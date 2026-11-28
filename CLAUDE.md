@@ -106,7 +106,10 @@ it on a BullMQ queue.
 
 ## Database
 
-- Schema changes go through Drizzle migrations that are generated and committed.
+- Schema changes go through Drizzle migrations that are generated and committed. A module's
+  tables live in `apps/api/src/<module>/<module>.schema.ts`, are re-exported from
+  `src/database/schema.ts`, and use the column helpers in `src/database/columns.ts`.
+- After a schema change run `pnpm db:generate` and commit the migration; a test fails otherwise.
 - Never edit a migration that has been merged. Create a new one.
 - Migrations never run on app startup; they run as a separate deploy step.
 - Add indexes for every foreign key and for query patterns you introduce.
@@ -192,6 +195,9 @@ pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @
 pnpm infra:up                     # start Postgres and Redis, wait until healthy
 pnpm infra:down                   # stop them (data kept)
 pnpm infra:reset                  # stop them and DELETE local data volumes
+pnpm db:generate                  # generate a migration from schema changes (commit it)
+pnpm db:migrate                   # build the API and apply pending migrations to the .env database
+pnpm db:check                     # validate migration files and that they match the schema
 pnpm --filter @shop/api dev       # API with reload on http://127.0.0.1:3000
 pnpm --filter @shop/storefront dev   # storefront on http://127.0.0.1:3001
 pnpm --filter @shop/admin dev        # admin on http://127.0.0.1:3002
@@ -206,7 +212,8 @@ docker run --rm -v "$PWD:/repo" -w /repo hashicorp/terraform:1.17.2 -chdir=infra
 CI (`.github/workflows/`): `verify` runs format check, lint, typecheck, test, and build on every
 PR and push to `main`; `pr-title` runs commitlint on the PR title, because it becomes the squash
 commit message. `docker-build` builds every app image in a matrix,
-waits for each health check, then scans each image with Trivy. All three are required checks on `main`;
+waits for each health check, applies the API image's migrations to a real Postgres, then scans
+each image with Trivy. All three are required checks on `main`;
 so are CodeQL (`codeql.yml`) and `dependency-review`. `terraform` (`terraform.yml`) runs fmt, validate,
 mock-provider tests, tflint and Trivy's misconfiguration scan on `infra/` without AWS credentials. Actions are pinned by commit SHA. Renovate
 (`renovate.json`) opens dependency update PRs weekly.
@@ -221,5 +228,3 @@ mock-provider tests, tflint and Trivy's misconfiguration scan on `infra/` withou
 Local infrastructure and `pnpm dev` read the root `.env` (copy `.env.example`); production,
 tests, and the Docker image read the real environment only. Image tags in `docker-compose.yml`
 must stay in sync with Testcontainers and AWS.
-
-To be added with later steps: migrations.

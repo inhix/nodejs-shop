@@ -9,13 +9,17 @@
     "start": "node dist/main.js",
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "nest build && node --env-file-if-exists=../../.env dist/database/migrate.js",
+    "db:check": "drizzle-kit check && vitest run test/database/migrations-in-sync.spec.ts"
   },
   "dependencies": {
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
     "@nestjs/platform-fastify": "12.5.1",
     "@shop/contracts": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "nestjs-pino": "5.3.2",
     "pg": "8.23.1",
@@ -35,6 +39,7 @@
     "@testcontainers/redis": "12.2.1",
     "@types/node": "catalog:",
     "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
     "eslint": "catalog:",
     "pino-pretty": "13.2.0",
     "testcontainers": "12.2.1",

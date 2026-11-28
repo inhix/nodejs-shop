@@ -1,3 +1,6 @@
 import { createBaseConfig } from '@shop/config-eslint';
+import { defineConfig } from 'eslint/config';
 
-export default createBaseConfig(import.meta.dirname);
+import { moduleBoundaries } from './eslint.module-boundaries.js';
+
+export default defineConfig(createBaseConfig(import.meta.dirname), moduleBoundaries);
