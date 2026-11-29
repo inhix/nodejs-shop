@@ -5,6 +5,5 @@
  * never gets a migration.
  *
  * This is the only file outside a module allowed to import its schema (see eslint.config.js).
- * Tables arrive with the modules that use them, starting with catalog in Phase 1d.
  */
-export {};
+export { categories, productImages, products, productVariants } from '../catalog/catalog.schema.js';

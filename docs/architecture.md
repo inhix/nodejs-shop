@@ -147,13 +147,13 @@ erDiagram
         text sku UK
         int price_amount ">= 0"
         char currency
-        jsonb attributes "Zod-validated per category"
+        jsonb attributes "flat key/value, Zod-validated"
         timestamptz deleted_at
     }
     product_images {
         uuid id PK
         uuid product_id FK
-        uuid variant_id FK "nullable"
+        uuid variant_id FK "nullable, same product"
         text s3_key UK
         jsonb alt "uk, en"
         int sort_order
@@ -389,7 +389,10 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
 - **Carts:** one cart per user (`UNIQUE (user_id)`), and a guest cart is found by the hash of
   its cookie token, never the token itself.
 - **Catalog:** `sku` and slugs are unique among all rows, deleted ones included, so an old
-  order's SKU never points to a different product.
+  order's SKU never points to a different product. An image's variant must belong to the same
+  product (a two-column foreign key to `product_variants (id, product_id)`). Translatable JSONB
+  columns must be objects with a non-empty `uk`. Variant attributes are a flat object such as
+  `{ "size": "42" }`; which keys a category uses is defined with admin catalog management.
 - **Carrier directories:** `delivery_cities` and `pickup_points` hold every carrier's cities
   and pickup points (staffed branches and parcel lockers), with `UNIQUE (carrier,
   provider_ref)`, so orders and addresses use one `pickup_point_id` whatever the carrier. The

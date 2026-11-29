@@ -41,7 +41,8 @@ const snapshotSchema = z.looseObject({
           type: z.string(),
           primaryKey: z.boolean(),
           notNull: z.boolean(),
-          default: z.string().optional(),
+          // SQL expressions are strings (`uuidv7()`, `'UAH'`); plain literals keep their JSON type.
+          default: z.union([z.string(), z.number(), z.boolean()]).optional(),
         }),
       ),
       checkConstraints: z.record(z.string(), z.looseObject({ value: z.string() })),

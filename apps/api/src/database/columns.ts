@@ -1,5 +1,6 @@
+import type { LocalizedText } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
-import { char, check, integer, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { char, check, integer, jsonb, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 /**
@@ -46,4 +47,24 @@ export function currency() {
 /** `CHECK (column >= 0)`, for amounts and stock counts. Name it `<table>_<column>_non_negative`. */
 export function nonNegative(name: string, column: AnyPgColumn) {
   return check(name, sql`${column} >= 0`);
+}
+
+/**
+ * Translatable text, `{ "uk": "...", "en": "..." }`. Pair it with `localizedTextCheck()`;
+ * Zod (`localizedTextSchema`) checks the full shape when it is written.
+ */
+export function localizedText() {
+  return jsonb().$type<LocalizedText>();
+}
+
+/**
+ * `CHECK` that the value is NULL or an object with a non-empty `uk` string. A CHECK passes when
+ * its expression is NULL, so the test is wrapped in `coalesce(..., false)`: otherwise a value
+ * without a `uk` key would slip through. Name it `<table>_<column>_localized`.
+ */
+export function localizedTextCheck(name: string, column: AnyPgColumn) {
+  return check(
+    name,
+    sql`${column} IS NULL OR coalesce(jsonb_typeof(${column}) = 'object' AND jsonb_typeof(${column} -> 'uk') = 'string' AND btrim(${column} ->> 'uk') <> '', false)`,
+  );
 }
