@@ -1,0 +1,139 @@
+import type { VariantAttributes } from '@shop/contracts';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+
+import {
+  currency,
+  id,
+  localizedText,
+  localizedTextCheck,
+  moneyAmount,
+  nonNegative,
+  softDelete,
+  timestamps,
+} from '../database/columns.js';
+
+/**
+ * Catalog tables (docs/architecture.md, "Users and catalog"). Owned by the catalog module;
+ * other modules read the catalog through its service, never these tables.
+ *
+ * Rows are soft-deleted (`deleted_at`) because orders and carts refer to them, so slugs and
+ * SKUs stay unique among deleted rows too: an old order's SKU never points to another product.
+ * Images are hard-deleted; nothing else refers to them.
+ */
+
+/** Same rule as `slugSchema` in @shop/contracts. */
+const SLUG_PATTERN = '^[a-z0-9]+(-[a-z0-9]+)*$';
+
+export const PRODUCT_STATUSES = ['draft', 'active', 'archived'] as const;
+
+export const categories = pgTable(
+  'categories',
+  {
+    id: id(),
+    parentId: uuid().references((): AnyPgColumn => categories.id, { onDelete: 'restrict' }),
+    slug: text().notNull().unique('categories_slug_unique'),
+    name: localizedText().notNull(),
+    sortOrder: integer().notNull().default(0),
+    ...timestamps(),
+    ...softDelete(),
+  },
+  (table) => [
+    index('categories_parent_id_idx').on(table.parentId),
+    check('categories_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
+    check('categories_not_own_parent', sql`${table.parentId} <> ${table.id}`),
+    localizedTextCheck('categories_name_localized', table.name),
+  ],
+);
+
+export const products = pgTable(
+  'products',
+  {
+    id: id(),
+    categoryId: uuid()
+      .notNull()
+      .references(() => categories.id, { onDelete: 'restrict' }),
+    slug: text().notNull().unique('products_slug_unique'),
+    name: localizedText().notNull(),
+    description: localizedText(),
+    status: text({ enum: PRODUCT_STATUSES }).notNull().default('draft'),
+    ...timestamps(),
+    ...softDelete(),
+  },
+  (table) => [
+    index('products_category_id_idx').on(table.categoryId),
+    // Storefront listing: a category's visible products, newest first.
+    index('products_listing_idx')
+      .on(table.categoryId, table.createdAt.desc())
+      .where(sql`${table.status} = 'active' AND ${table.deletedAt} IS NULL`),
+    check('products_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
+    check(
+      'products_status_valid',
+      sql`${table.status} IN (${sql.raw(PRODUCT_STATUSES.map((s) => `'${s}'`).join(', '))})`,
+    ),
+    localizedTextCheck('products_name_localized', table.name),
+    localizedTextCheck('products_description_localized', table.description),
+  ],
+);
+
+export const productVariants = pgTable(
+  'product_variants',
+  {
+    id: id(),
+    productId: uuid()
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    sku: text().notNull().unique('product_variants_sku_unique'),
+    priceAmount: moneyAmount(),
+    currency: currency(),
+    attributes: jsonb().$type<VariantAttributes>().notNull().default({}),
+    ...timestamps(),
+    ...softDelete(),
+  },
+  (table) => [
+    index('product_variants_product_id_idx').on(table.productId),
+    // Target of product_images' two-column foreign key (an image's variant is of its product).
+    unique('product_variants_id_product_id_unique').on(table.id, table.productId),
+    check('product_variants_sku_format', sql`${table.sku} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'`),
+    nonNegative('product_variants_price_amount_non_negative', table.priceAmount),
+    check('product_variants_attributes_object', sql`jsonb_typeof(${table.attributes}) = 'object'`),
+  ],
+);
+
+export const productImages = pgTable(
+  'product_images',
+  {
+    id: id(),
+    productId: uuid()
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    /** Set when the image shows one variant (for example one colour). */
+    variantId: uuid(),
+    s3Key: text().notNull().unique('product_images_s3_key_unique'),
+    alt: localizedText(),
+    sortOrder: integer().notNull().default(0),
+    ...timestamps(),
+  },
+  (table) => [
+    index('product_images_product_id_sort_order_idx').on(table.productId, table.sortOrder),
+    index('product_images_variant_id_product_id_idx').on(table.variantId, table.productId),
+    // A NULL variant_id skips the check (MATCH SIMPLE): product-wide images need no variant.
+    foreignKey({
+      name: 'product_images_variant_of_product_fk',
+      columns: [table.variantId, table.productId],
+      foreignColumns: [productVariants.id, productVariants.productId],
+    }).onDelete('restrict'),
+    localizedTextCheck('product_images_alt_localized', table.alt),
+  ],
+);

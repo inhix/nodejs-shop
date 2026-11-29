@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+
+import { localizedTextSchema, slugSchema } from '../common/localized-text.js';
+import {
+  MAX_VARIANT_ATTRIBUTES,
+  moneySchema,
+  productDetailSchema,
+  variantAttributesSchema,
+} from './catalog.js';
+
+const ID = '01938e2a-5c3b-7d4e-8f00-1a2b3c4d5e6f';
+
+describe('localized text', () => {
+  it('requires Ukrainian and allows English', () => {
+    expect(localizedTextSchema.parse({ uk: 'Взуття', en: 'Shoes' })).toEqual({
+      uk: 'Взуття',
+      en: 'Shoes',
+    });
+    expect(localizedTextSchema.safeParse({ en: 'Shoes' }).success).toBe(false);
+    expect(localizedTextSchema.safeParse({ uk: '   ' }).success).toBe(false);
+  });
+});
+
+describe('slugs', () => {
+  it.each(['shoes', 'womens-shoes-2026'])('accepts %s', (slug) => {
+    expect(slugSchema.safeParse(slug).success).toBe(true);
+  });
+
+  it.each(['Shoes', 'womens--shoes', '-shoes', 'взуття', 'a b'])('rejects %s', (slug) => {
+    expect(slugSchema.safeParse(slug).success).toBe(false);
+  });
+});
+
+describe('money', () => {
+  it('is a non-negative integer in minor units with an ISO currency', () => {
+    expect(moneySchema.safeParse({ amount: 125_000, currency: 'UAH' }).success).toBe(true);
+    expect(moneySchema.safeParse({ amount: 1250.5, currency: 'UAH' }).success).toBe(false);
+    expect(moneySchema.safeParse({ amount: -1, currency: 'UAH' }).success).toBe(false);
+    expect(moneySchema.safeParse({ amount: 100, currency: 'uah' }).success).toBe(false);
+  });
+});
+
+describe('variant attributes', () => {
+  it('accepts short lowercase keys with string values', () => {
+    expect(variantAttributesSchema.parse({ size: '42', color: 'чорний' })).toEqual({
+      size: '42',
+      color: 'чорний',
+    });
+  });
+
+  it.each([
+    ['an uppercase key', { Size: '42' }],
+    ['a nested value', { size: { eu: '42' } }],
+    ['a numeric value', { size: 42 }],
+    ['an empty value', { size: ' ' }],
+  ])('rejects %s', (_case, attributes) => {
+    expect(variantAttributesSchema.safeParse(attributes).success).toBe(false);
+  });
+
+  it(`allows at most ${String(MAX_VARIANT_ATTRIBUTES)} attributes`, () => {
+    const many = (count: number) =>
+      Object.fromEntries(Array.from({ length: count }, (_, i) => [`a${String(i)}`, 'x']));
+    expect(variantAttributesSchema.safeParse(many(MAX_VARIANT_ATTRIBUTES)).success).toBe(true);
+    expect(variantAttributesSchema.safeParse(many(MAX_VARIANT_ATTRIBUTES + 1)).success).toBe(false);
+  });
+});
+
+describe('product detail', () => {
+  const detail = {
+    id: ID,
+    slug: 'runner-2',
+    name: 'Кросівки Runner 2',
+    description: null,
+    category: { id: ID, parentId: null, slug: 'shoes', name: 'Взуття' },
+    variants: [
+      { id: ID, sku: 'RUN-2-42', price: { amount: 125_000, currency: 'UAH' }, attributes: {} },
+    ],
+    images: [{ url: 'https://cdn.example.com/a.webp', alt: null, variantId: null }],
+  };
+
+  it('accepts a product with text resolved to one language', () => {
+    expect(productDetailSchema.parse(detail)).toEqual(detail);
+  });
+
+  it('requires at least one variant', () => {
+    expect(productDetailSchema.safeParse({ ...detail, variants: [] }).success).toBe(false);
+  });
+});
