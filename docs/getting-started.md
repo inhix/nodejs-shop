@@ -91,6 +91,7 @@ work as they are. Create `.env` **before** step 4: `pnpm infra:up` refuses to st
 
 ```sh
 pnpm infra:up                          # Postgres and Redis, waits until both are healthy
+pnpm db:migrate                        # create the database tables
 ```
 
 The first run downloads the images. Data persists in a Docker volume between runs.
@@ -167,6 +168,7 @@ pnpm build
 
 ```sh
 pnpm infra:up       # after a reboot
+pnpm db:migrate     # after pulling changes that add migrations
 pnpm dev            # Ctrl+C stops all apps
 pnpm dev:urls       # links of the running pnpm dev (from another terminal)
 pnpm infra:down     # stop containers, keep data

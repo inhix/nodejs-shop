@@ -9,6 +9,7 @@ import tseslint from 'typescript-eslint';
 const DEFAULT_EXPORT_ALLOWED = [
   '**/eslint.config.{js,mjs,cjs,ts,mts}',
   '**/vitest.config.{js,mjs,ts,mts}',
+  '**/drizzle.config.ts',
 ];
 
 /**

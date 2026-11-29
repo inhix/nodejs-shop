@@ -91,6 +91,29 @@ jobs:
           docker logs app
           exit 1
 
+      # The deploy step runs migrations from this image, so prove the image contains them and
+      # its runner works: apply them to a real Postgres twice (the second run applies nothing).
+      - name: Migrate a real database with the image
+        if: ${{ matrix.app == 'api' }}
+        run: |
+          # Same Postgres image as docker-compose.yml and Testcontainers.
+          POSTGRES_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' docker-compose.yml)"
+          docker network create migrate
+          docker run --detach --name db --network migrate \
+            --env POSTGRES_USER=ci --env POSTGRES_PASSWORD=ci --env POSTGRES_DB=ci \
+            "$POSTGRES_IMAGE"
+          # TCP, not the socket: during init Postgres runs a temporary socket-only server.
+          for _ in $(seq 1 30); do
+            docker exec db pg_isready --host 127.0.0.1 --username ci --dbname ci && break
+            sleep 1
+          done
+          for run in first second; do
+            echo "Migration run: $run"
+            docker run --rm --network migrate \
+              --env DATABASE_URL=postgres://ci:ci@db:5432/ci \
+              shop-api:ci node dist/database/migrate.js
+          done
+
       # Trivy runs from its official image pinned by digest, not from trivy-action, whose
       # tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23). The image is scanned as a
       # tarball, so the scanner needs no access to the Docker daemon.

@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build from the repo root: docker build -f apps/api/Dockerfile .
-# One image for the API and the worker; they differ only in the start command.
+# One image for the API, the worker and the migration step; they differ only in the command:
+# migrations run with `node dist/database/migrate.js` before the new API version starts.
 
 ARG NODE_IMAGE=node:26.13.1-trixie-slim
 
@@ -42,6 +43,8 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=builder /prod/api/package.json ./package.json
 COPY --from=builder /prod/api/node_modules ./node_modules
 COPY --from=builder /prod/api/dist ./dist
+# Applied by the deploy step `node dist/database/migrate.js`, never on startup.
+COPY --from=builder /repo/apps/api/migrations ./migrations
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \

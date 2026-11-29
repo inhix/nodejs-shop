@@ -12,6 +12,11 @@ export const configSchema = z.object({
 
 export type AppConfig = z.infer<typeof configSchema>;
 
+/** The migration runner talks to Postgres only, so it does not require the rest. */
+export const migrationConfigSchema = configSchema.pick({ DATABASE_URL: true, LOG_LEVEL: true });
+
+export type MigrationConfig = z.infer<typeof migrationConfigSchema>;
+
 /** Thrown when the environment is invalid. Lists variable names and reasons, never values. */
 export class ConfigValidationError extends Error {
   constructor(readonly issues: readonly string[]) {
@@ -20,8 +25,18 @@ export class ConfigValidationError extends Error {
   }
 }
 
-export function parseConfig(env: Readonly<Record<string, string | undefined>>): AppConfig {
-  const result = configSchema.safeParse(env);
+type Env = Readonly<Record<string, string | undefined>>;
+
+export function parseConfig(env: Env): AppConfig {
+  return parseEnv(configSchema, env);
+}
+
+export function parseMigrationConfig(env: Env): MigrationConfig {
+  return parseEnv(migrationConfigSchema, env);
+}
+
+function parseEnv<T extends z.ZodType>(schema: T, env: Env): z.infer<T> {
+  const result = schema.safeParse(env);
   if (!result.success) {
     // Only the variable name and issue code: Zod messages can echo the received value.
     throw new ConfigValidationError(

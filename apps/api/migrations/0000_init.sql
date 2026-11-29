@@ -1,0 +1,2 @@
+-- First migration, intentionally empty. It starts the migration history so that generating,
+-- checking and applying migrations work before the first table exists (catalog, Phase 1d).

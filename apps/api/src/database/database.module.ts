@@ -2,8 +2,13 @@ import { Inject, Logger, Module } from '@nestjs/common';
 import type { DynamicModule, OnApplicationShutdown } from '@nestjs/common';
 import { Pool } from 'pg';
 
+import { createDatabase } from './drizzle.js';
+
 /** Injection token for the shared Postgres connection pool. */
 export const PG_POOL = Symbol('PG_POOL');
+
+/** Injection token for the Drizzle client (`Database`), built on `PG_POOL`. */
+export const DRIZZLE = Symbol('DRIZZLE');
 
 const logger = new Logger('Database');
 
@@ -24,7 +29,10 @@ export function createPool(connectionString: string): Pool {
   return pool;
 }
 
-/** Provides `PG_POOL` app-wide. Connections open lazily, on the first query. */
+/**
+ * Provides `PG_POOL` and `DRIZZLE` app-wide. Connections open lazily, on the first query.
+ * Drizzle uses the same pool, so the pool is the one thing to close on shutdown.
+ */
 @Module({})
 export class DatabaseModule implements OnApplicationShutdown {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
@@ -33,8 +41,11 @@ export class DatabaseModule implements OnApplicationShutdown {
     return {
       module: DatabaseModule,
       global: true,
-      providers: [{ provide: PG_POOL, useFactory: () => createPool(databaseUrl) }],
-      exports: [PG_POOL],
+      providers: [
+        { provide: PG_POOL, useFactory: () => createPool(databaseUrl) },
+        { provide: DRIZZLE, inject: [PG_POOL], useFactory: createDatabase },
+      ],
+      exports: [PG_POOL, DRIZZLE],
     };
   }
 

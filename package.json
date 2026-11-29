@@ -19,7 +19,10 @@
     "format:check": "prettier --check .",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
-    "infra:reset": "docker compose down --volumes"
+    "infra:reset": "docker compose down --volumes",
+    "db:generate": "pnpm --filter @shop/api db:generate",
+    "db:migrate": "pnpm --filter @shop/api db:migrate",
+    "db:check": "pnpm --filter @shop/api db:check"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.4",

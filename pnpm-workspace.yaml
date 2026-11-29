@@ -23,10 +23,18 @@ engineStrict: true
 saveExact: true
 # Only resolve package versions published at least 7 days ago (minutes).
 minimumReleaseAge: 10080
+# drizzle-kit 0.31 still loads @esbuild-kit/core-utils, which pins esbuild 0.18
+# (GHSA-67mh-4wv8-2f99, fixed in 0.25.0). Its esbuild calls work unchanged on 0.25.
+# Remove when drizzle-kit drops @esbuild-kit (the 1.0 release does).
+overrides:
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
+
 # Dependency install scripts run only when allowed here. Denied entries are not needed:
 # ssh2 and cpu-features are optional native speedups (Testcontainers via SSH Docker hosts),
-# protobufjs only prints a version check.
+# protobufjs only prints a version check, and esbuild's script only re-checks the platform
+# binary that its optional dependency already installs (esbuild is used by drizzle-kit and Vite).
 allowBuilds:
   cpu-features: false
+  esbuild: false
   protobufjs: false
   ssh2: false
