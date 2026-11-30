@@ -7,3 +7,5 @@
  * This is the only file outside a module allowed to import its schema (see eslint.config.js).
  */
 export { categories, productImages, products, productVariants } from '../catalog/catalog.schema.js';
+export { inventoryReservations, stockLevels } from '../inventory/inventory.schema.js';
+export { orderItems, orders, orderStatusHistory } from '../orders/orders.schema.js';

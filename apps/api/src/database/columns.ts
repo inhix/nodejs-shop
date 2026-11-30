@@ -50,6 +50,17 @@ export function nonNegative(name: string, column: AnyPgColumn) {
 }
 
 /**
+ * `CHECK (column IN (...))` for statuses and kinds, which are `text` + CHECK rather than Postgres
+ * enums (#41). Pass the same const list the code uses, so they cannot drift. NULL passes, so a
+ * nullable column stays optional. Name it `<table>_<column>_valid`.
+ */
+export function oneOf(name: string, column: AnyPgColumn, values: readonly string[]) {
+  // The values are code constants, never input; quote them as SQL literals.
+  const list = values.map((value) => `'${value.replaceAll("'", "''")}'`).join(', ');
+  return check(name, sql`${column} IN (${sql.raw(list)})`);
+}
+
+/**
  * Translatable text, `{ "uk": "...", "en": "..." }`. Pair it with `localizedTextCheck()`;
  * Zod (`localizedTextSchema`) checks the full shape when it is written.
  */
