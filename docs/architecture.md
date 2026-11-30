@@ -179,7 +179,7 @@ erDiagram
     inventory_reservations {
         uuid id PK
         uuid order_id FK
-        uuid variant_id FK
+        uuid variant_id FK "stock_levels"
         int quantity "> 0"
         text status "active | consumed | released"
     }
@@ -227,20 +227,21 @@ erDiagram
     orders {
         uuid id PK
         bigint number UK "from a sequence, shown to customers"
-        uuid user_id FK "nullable for guests"
+        uuid user_id FK "nullable for guests; Phase 2"
         text status "ADR 0011 states"
         text payment_method "card | cod"
         text customer_email
         text customer_phone "E.164"
         text customer_name
-        uuid pickup_point_id FK "pickup_points"
-        jsonb delivery_snapshot "city and branch as at purchase"
+        uuid pickup_point_id FK "pickup_points; Phase 4"
+        jsonb delivery_snapshot "city and branch as at purchase; Phase 4"
         char currency
         int subtotal_amount
         int discount_amount
         int shipping_amount
         int total_amount "= subtotal - discount + shipping"
         timestamptz payment_due_at "card, pending_payment only"
+        timestamptz status_changed_at "for the completion job"
         text locale "uk | en"
     }
     order_items {
@@ -365,10 +366,18 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
 
 - **Foreign keys, including between modules,** with `ON DELETE RESTRICT`, and an index on
   every foreign key. One database makes them cheap; extracting a module later means dropping
-  the ones that cross its boundary.
+  the ones that cross its boundary. Drizzle declares a foreign key with the referenced table,
+  so a module's `*.schema.ts` may import another module's schema for that alone; the lint rule
+  keeps every other file away from other modules' tables.
 - **Stock:** `CHECK (on_hand >= 0)`, `CHECK (reserved >= 0 AND reserved <= on_hand)`.
   Reservations change `reserved` inside the same transaction, with the `stock_levels` row
-  locked `FOR UPDATE`.
+  locked `FOR UPDATE`. A reservation points at the stock row, so only a stocked variant can be
+  reserved. Even if two checkouts race for the last unit, `reserved <= on_hand` lets only one
+  commit (covered by an integration test).
+- **Rules no CHECK can see** (they span rows), kept by the writing service in one transaction:
+  `stock_levels.reserved` equals the sum of the variant's active reservations; order item line
+  totals add up to `orders.subtotal_amount`; every status change writes
+  `order_status_history`, whose first row per order is `order_placed` with no previous status.
 - **Quantities:** `CHECK (quantity > 0)` on reservations, cart items and order items.
   `UNIQUE (order_id, variant_id)` on reservations and `UNIQUE (cart_id, variant_id)` on cart
   items.

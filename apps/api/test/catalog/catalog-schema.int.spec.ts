@@ -1,53 +1,25 @@
-import { fileURLToPath } from 'node:url';
-
 import type { LocalizedText, VariantAttributes } from '@shop/contracts';
-import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { DB_CASING } from '../../src/database/casing.js';
-import { runMigrations } from '../../src/database/migrator.js';
-import * as schema from '../../src/database/schema.js';
-import { composeImage } from '../support/images.js';
-
-const { categories, productImages, products, productVariants } = schema;
-
-const MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta.url));
-
-/** The Postgres error behind a rejected Drizzle query: its SQLSTATE and constraint name. */
-async function rejection(
-  query: PromiseLike<unknown>,
-): Promise<{ code: string; constraint: string }> {
-  try {
-    await query;
-  } catch (error) {
-    const cause: unknown = error instanceof Error ? error.cause : undefined;
-    if (cause !== null && typeof cause === 'object' && 'code' in cause && 'constraint' in cause) {
-      return { code: String(cause.code), constraint: String(cause.constraint) };
-    }
-    throw error;
-  }
-  throw new Error('Expected Postgres to reject the query');
-}
-
-const CHECK_VIOLATION = '23514';
-const UNIQUE_VIOLATION = '23505';
-const FOREIGN_KEY_VIOLATION = '23503';
-/** `ON DELETE RESTRICT` reports its own SQLSTATE, not the generic foreign key one. */
-const RESTRICT_VIOLATION = '23001';
+import { categories, productImages, products, productVariants } from '../../src/database/schema.js';
+import {
+  CHECK_VIOLATION,
+  FOREIGN_KEY_VIOLATION,
+  rejection,
+  RESTRICT_VIOLATION,
+  startMigratedDatabase,
+  UNIQUE_VIOLATION,
+} from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
 
 // Tests below cast with `as unknown as ...` on purpose: they send what a buggy caller could,
 // to prove the database rejects it even when TypeScript is bypassed.
 
 describe('catalog schema (real Postgres)', () => {
-  let container: StartedPostgreSqlContainer;
-  let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
+  let database: MigratedDatabase;
   let counter = 0;
+  const db = () => database.db;
 
   const unique = (prefix: string) => {
     counter += 1;
@@ -55,7 +27,7 @@ describe('catalog schema (real Postgres)', () => {
   };
 
   async function category(parentId: string | null = null) {
-    const [row] = await db
+    const [row] = await db()
       .insert(categories)
       .values({ slug: unique('cat'), name: { uk: 'Взуття', en: 'Shoes' }, parentId })
       .returning();
@@ -64,7 +36,7 @@ describe('catalog schema (real Postgres)', () => {
   }
 
   async function product(categoryId: string) {
-    const [row] = await db
+    const [row] = await db()
       .insert(products)
       .values({ categoryId, slug: unique('product'), name: { uk: 'Кросівки' }, status: 'active' })
       .returning();
@@ -73,7 +45,7 @@ describe('catalog schema (real Postgres)', () => {
   }
 
   async function variant(productId: string, sku = unique('SKU')) {
-    const [row] = await db
+    const [row] = await db()
       .insert(productVariants)
       .values({ productId, sku, priceAmount: 125_000, attributes: { size: '42' } })
       .returning();
@@ -82,18 +54,11 @@ describe('catalog schema (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer(composeImage('postgres')).start();
-    await runMigrations({
-      databaseUrl: container.getConnectionUri(),
-      migrationsFolder: MIGRATIONS,
-    });
-    pool = new Pool({ connectionString: container.getConnectionUri() });
-    db = drizzle({ client: pool, schema, casing: DB_CASING });
+    database = await startMigratedDatabase();
   });
 
   afterAll(async () => {
-    await pool.end();
-    await container.stop();
+    await database.stop();
   });
 
   it('stores a category tree with products, variants and images', async () => {
@@ -102,12 +67,14 @@ describe('catalog schema (real Postgres)', () => {
     const item = await product(sneakers.id);
     const black = await variant(item.id);
     await variant(item.id);
-    await db.insert(productImages).values([
-      { productId: item.id, s3Key: unique('img'), alt: { uk: 'Кросівки' } },
-      { productId: item.id, variantId: black.id, s3Key: unique('img'), sortOrder: 1 },
-    ]);
+    await db()
+      .insert(productImages)
+      .values([
+        { productId: item.id, s3Key: unique('img'), alt: { uk: 'Кросівки' } },
+        { productId: item.id, variantId: black.id, s3Key: unique('img'), sortOrder: 1 },
+      ]);
 
-    const stored = await db.query.productVariants.findMany({
+    const stored = await db().query.productVariants.findMany({
       where: eq(productVariants.productId, item.id),
     });
     expect(stored).toHaveLength(2);
@@ -122,7 +89,7 @@ describe('catalog schema (real Postgres)', () => {
     const item = await product((await category()).id);
     expect(
       await rejection(
-        db
+        db()
           .insert(productVariants)
           .values({ productId: item.id, sku: unique('SKU'), priceAmount: -1 }),
       ),
@@ -132,7 +99,7 @@ describe('catalog schema (real Postgres)', () => {
   it('keeps a SKU unique even after its variant is soft-deleted', async () => {
     const item = await product((await category()).id);
     const old = await variant(item.id);
-    await db
+    await db()
       .update(productVariants)
       .set({ deletedAt: new Date() })
       .where(eq(productVariants.id, old.id));
@@ -147,14 +114,16 @@ describe('catalog schema (real Postgres)', () => {
     const item = await product(parent.id);
     expect(
       await rejection(
-        db
+        db()
           .insert(products)
           .values({ categoryId: parent.id, slug: item.slug, name: { uk: 'Копія' } }),
       ),
     ).toEqual({ code: UNIQUE_VIOLATION, constraint: 'products_slug_unique' });
     expect(
       await rejection(
-        db.insert(products).values({ categoryId: parent.id, slug: 'Bad Slug', name: { uk: 'Х' } }),
+        db()
+          .insert(products)
+          .values({ categoryId: parent.id, slug: 'Bad Slug', name: { uk: 'Х' } }),
       ),
     ).toEqual({ code: CHECK_VIOLATION, constraint: 'products_slug_format' });
   });
@@ -167,7 +136,7 @@ describe('catalog schema (real Postgres)', () => {
   ])('rejects a name %s', async (_case, name) => {
     expect(
       await rejection(
-        db
+        db()
           .insert(categories)
           .values({ slug: unique('cat'), name: name as unknown as LocalizedText }),
       ),
@@ -178,12 +147,14 @@ describe('catalog schema (real Postgres)', () => {
     const parent = await category();
     expect(
       await rejection(
-        db.insert(products).values({
-          categoryId: parent.id,
-          slug: unique('product'),
-          name: { uk: 'Х' },
-          status: 'deleted' as unknown as 'draft',
-        }),
+        db()
+          .insert(products)
+          .values({
+            categoryId: parent.id,
+            slug: unique('product'),
+            name: { uk: 'Х' },
+            status: 'deleted' as unknown as 'draft',
+          }),
       ),
     ).toEqual({ code: CHECK_VIOLATION, constraint: 'products_status_valid' });
   });
@@ -192,12 +163,14 @@ describe('catalog schema (real Postgres)', () => {
     const item = await product((await category()).id);
     expect(
       await rejection(
-        db.insert(productVariants).values({
-          productId: item.id,
-          sku: unique('SKU'),
-          priceAmount: 100,
-          attributes: ['size', '42'] as unknown as VariantAttributes,
-        }),
+        db()
+          .insert(productVariants)
+          .values({
+            productId: item.id,
+            sku: unique('SKU'),
+            priceAmount: 100,
+            attributes: ['size', '42'] as unknown as VariantAttributes,
+          }),
       ),
     ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_variants_attributes_object' });
   });
@@ -208,11 +181,13 @@ describe('catalog schema (real Postgres)', () => {
     const otherVariant = await variant((await product(parent.id)).id);
     expect(
       await rejection(
-        db.insert(productImages).values({
-          productId: first.id,
-          variantId: otherVariant.id,
-          s3Key: unique('img'),
-        }),
+        db()
+          .insert(productImages)
+          .values({
+            productId: first.id,
+            variantId: otherVariant.id,
+            s3Key: unique('img'),
+          }),
       ),
     ).toEqual({ code: FOREIGN_KEY_VIOLATION, constraint: 'product_images_variant_of_product_fk' });
   });
@@ -221,11 +196,11 @@ describe('catalog schema (real Postgres)', () => {
     const parent = await category();
     const item = await product(parent.id);
     await variant(item.id);
-    expect(await rejection(db.delete(categories).where(eq(categories.id, parent.id)))).toEqual({
+    expect(await rejection(db().delete(categories).where(eq(categories.id, parent.id)))).toEqual({
       code: RESTRICT_VIOLATION,
       constraint: 'products_category_id_categories_id_fk',
     });
-    expect(await rejection(db.delete(products).where(eq(products.id, item.id)))).toEqual({
+    expect(await rejection(db().delete(products).where(eq(products.id, item.id)))).toEqual({
       code: RESTRICT_VIOLATION,
       constraint: 'product_variants_product_id_products_id_fk',
     });
@@ -235,7 +210,7 @@ describe('catalog schema (real Postgres)', () => {
     const self = await category();
     expect(
       await rejection(
-        db.update(categories).set({ parentId: self.id }).where(eq(categories.id, self.id)),
+        db().update(categories).set({ parentId: self.id }).where(eq(categories.id, self.id)),
       ),
     ).toEqual({ code: CHECK_VIOLATION, constraint: 'categories_not_own_parent' });
   });

@@ -29,7 +29,9 @@ const MESSAGE =
  * @param {readonly string[]} modules
  */
 function forbiddenSchemaImport(modules) {
-  return `(^|/)((${modules.join('|')})/[^/]+\\.schema|database/schema)(\\.js)?$`;
+  const targets = ['database/schema'];
+  if (modules.length > 0) targets.unshift(`(${modules.join('|')})/[^/]+\\.schema`);
+  return `(^|/)(${targets.join('|')})(\\.js)?$`;
 }
 
 /**
@@ -53,8 +55,15 @@ function restrict(modules) {
 export const moduleBoundaries = [
   ...MODULES.map((module) => ({
     files: [`src/${module}/**/*.ts`],
+    ignores: [`src/${module}/**/*.schema.ts`],
     rules: restrict(MODULES.filter((other) => other !== module)),
   })),
+  // A schema file may import another module's schema, only to declare a foreign key: Drizzle
+  // needs the referenced table. Real foreign keys between modules are intended (docs/architecture.md).
+  {
+    files: MODULES.map((module) => `src/${module}/**/*.schema.ts`),
+    rules: restrict([]),
+  },
   {
     files: ['src/**/*.ts'],
     ignores: [...MODULES.map((module) => `src/${module}/**`), 'src/database/**'],

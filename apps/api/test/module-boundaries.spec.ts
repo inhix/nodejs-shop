@@ -34,6 +34,23 @@ describe('module boundaries (eslint.module-boundaries.js)', () => {
     expect(isRejected('src/orders/orders.service.ts', '../catalog/catalog.service.js')).toBe(false);
   });
 
+  it("lets a schema file import another module's schema, to declare a foreign key", () => {
+    expect(isRejected('src/inventory/inventory.schema.ts', '../catalog/catalog.schema.js')).toBe(
+      false,
+    );
+    expect(isRejected('src/inventory/inventory.schema.ts', '../orders/orders.schema.js')).toBe(
+      false,
+    );
+  });
+
+  it('still keeps schema files away from database/schema, and services away from tables', () => {
+    expect(isRejected('src/inventory/inventory.schema.ts', '../database/schema.js')).toBe(true);
+    // Only `*.schema.ts` is exempt: a file that merely sits next to it is not.
+    expect(isRejected('src/inventory/inventory.service.ts', '../catalog/catalog.schema.js')).toBe(
+      true,
+    );
+  });
+
   it('rejects tables imported from outside any module', () => {
     expect(isRejected('src/health/probe.ts', '../catalog/catalog.schema.js')).toBe(true);
   });

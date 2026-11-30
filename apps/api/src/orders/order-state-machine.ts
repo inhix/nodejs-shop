@@ -21,7 +21,9 @@ import type { OrderStatus, PaymentMethod } from '@shop/contracts';
  */
 
 /** Who triggers an event. Webhooks, scheduled jobs and other modules are `system`. */
-export type Actor = 'customer' | 'staff' | 'system';
+export const ACTORS = ['customer', 'staff', 'system'] as const;
+
+export type Actor = (typeof ACTORS)[number];
 
 export const ORDER_EVENT_TYPES = [
   'payment_succeeded',

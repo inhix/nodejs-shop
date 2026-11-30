@@ -20,6 +20,7 @@ import {
   localizedTextCheck,
   moneyAmount,
   nonNegative,
+  oneOf,
   softDelete,
   timestamps,
 } from '../database/columns.js';
@@ -78,10 +79,7 @@ export const products = pgTable(
       .on(table.categoryId, table.createdAt.desc())
       .where(sql`${table.status} = 'active' AND ${table.deletedAt} IS NULL`),
     check('products_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
-    check(
-      'products_status_valid',
-      sql`${table.status} IN (${sql.raw(PRODUCT_STATUSES.map((s) => `'${s}'`).join(', '))})`,
-    ),
+    oneOf('products_status_valid', table.status, PRODUCT_STATUSES),
     localizedTextCheck('products_name_localized', table.name),
     localizedTextCheck('products_description_localized', table.description),
   ],
