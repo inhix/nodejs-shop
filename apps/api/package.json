@@ -18,6 +18,7 @@
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
     "@nestjs/platform-fastify": "12.5.1",
+    "@scalar/fastify-api-reference": "1.83.0",
     "@shop/contracts": "workspace:*",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",

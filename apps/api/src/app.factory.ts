@@ -7,6 +7,7 @@ import { Logger } from 'nestjs-pino';
 
 import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/config.js';
+import { registerApiDocs } from './http/api-docs.js';
 import { ProblemDetailsFilter } from './http/problem-details.filter.js';
 import { REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
 
@@ -28,6 +29,7 @@ export async function createApp(config: AppConfig): Promise<NestFastifyApplicati
   );
   app.useLogger(app.get(Logger));
   app.useGlobalFilters(new ProblemDetailsFilter());
+  if (config.API_DOCS_ENABLED) await registerApiDocs(app);
   // Lets ECS stop the task gracefully: in-flight requests finish on SIGTERM.
   app.enableShutdownHooks();
   return app;

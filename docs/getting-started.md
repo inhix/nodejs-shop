@@ -150,6 +150,8 @@ curl http://127.0.0.1:3000/health/ready
 # {"status":"ok","checks":{"postgres":"up","redis":"up"}}
 ```
 
+The API reference is at <http://127.0.0.1:3000/docs> (development only).
+
 Open the storefront link (<http://127.0.0.1:3001>): the page shows «API працює» when the
 storefront can reach the API. The admin (<http://127.0.0.1:3002>) shows the same status. It has
 no login yet (Phase 2), so never expose it outside your machine.
