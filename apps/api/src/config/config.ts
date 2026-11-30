@@ -8,9 +8,17 @@ export const configSchema = z.object({
   // Required, no defaults: a missing connection string must stop the app at boot.
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  // Scalar API reference at /docs. Unset: on in development only (see appConfigSchema).
+  API_DOCS_ENABLED: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] }).optional(),
 });
 
-export type AppConfig = z.infer<typeof configSchema>;
+/** The validated environment, with defaults that depend on other variables resolved. */
+export const appConfigSchema = configSchema.transform((config) => ({
+  ...config,
+  API_DOCS_ENABLED: config.API_DOCS_ENABLED ?? config.NODE_ENV === 'development',
+}));
+
+export type AppConfig = z.infer<typeof appConfigSchema>;
 
 /** The migration runner talks to Postgres only, so it does not require the rest. */
 export const migrationConfigSchema = configSchema.pick({ DATABASE_URL: true, LOG_LEVEL: true });
@@ -28,7 +36,7 @@ export class ConfigValidationError extends Error {
 type Env = Readonly<Record<string, string | undefined>>;
 
 export function parseConfig(env: Env): AppConfig {
-  return parseEnv(configSchema, env);
+  return parseEnv(appConfigSchema, env);
 }
 
 export function parseMigrationConfig(env: Env): MigrationConfig {

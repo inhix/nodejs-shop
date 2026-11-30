@@ -198,7 +198,7 @@ pnpm infra:reset                  # stop them and DELETE local data volumes
 pnpm db:generate                  # generate a migration from schema changes (commit it)
 pnpm db:migrate                   # build the API and apply pending migrations to the .env database
 pnpm db:check                     # validate migration files and that they match the schema
-pnpm --filter @shop/api dev       # API with reload on http://127.0.0.1:3000
+pnpm --filter @shop/api dev       # API with reload on http://127.0.0.1:3000 (API docs at /docs)
 pnpm --filter @shop/storefront dev   # storefront on http://127.0.0.1:3001
 pnpm --filter @shop/admin dev        # admin on http://127.0.0.1:3002
 pnpm --filter @shop/api exec vitest run test/app.spec.ts   # a single test file

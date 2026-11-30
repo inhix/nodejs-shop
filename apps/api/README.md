@@ -19,14 +19,26 @@ need a running Docker daemon but not `infra:up`. Image tags are read from `docke
 Validated with Zod at startup (`src/config/config.ts`). On invalid values the process prints the
 variable names (never the values) and exits with code 1.
 
-| Variable       | Default       | Notes                                                  |
-| -------------- | ------------- | ------------------------------------------------------ |
-| `NODE_ENV`     | `development` | `development` enables pretty logs                      |
-| `HOST`         | `127.0.0.1`   | `0.0.0.0` in the Docker image                          |
-| `PORT`         | `3000`        |                                                        |
-| `LOG_LEVEL`    | `info`        | `fatal` `error` `warn` `info` `debug` `trace` `silent` |
-| `DATABASE_URL` | required      | `postgres://` or `postgresql://`                       |
-| `REDIS_URL`    | required      | `redis://` or `rediss://` (TLS)                        |
+| Variable           | Default                       | Notes                                                  |
+| ------------------ | ----------------------------- | ------------------------------------------------------ |
+| `NODE_ENV`         | `development`                 | `development` enables pretty logs                      |
+| `HOST`             | `127.0.0.1`                   | `0.0.0.0` in the Docker image                          |
+| `PORT`             | `3000`                        |                                                        |
+| `LOG_LEVEL`        | `info`                        | `fatal` `error` `warn` `info` `debug` `trace` `silent` |
+| `DATABASE_URL`     | required                      | `postgres://` or `postgresql://`                       |
+| `REDIS_URL`        | required                      | `redis://` or `rediss://` (TLS)                        |
+| `API_DOCS_ENABLED` | on in `development`, else off | `true`/`1` or `false`/`0`; serves `/docs`              |
+
+## API docs
+
+With `API_DOCS_ENABLED` on (the default in development), `GET /docs` serves an interactive
+[Scalar](https://scalar.com) API reference and `GET /docs/openapi.json` the OpenAPI document.
+The document is the committed `@shop/contracts/openapi.json`, the same one the api-client is
+generated from, so it changes only through `pnpm generate` after a contract change.
+
+The page is self-contained: Scalar's script is served by the API, its web fonts are off and no
+request proxy is set, so opening it contacts no outside servers. It stays off in production until
+public docs are decided before launch.
 
 ## HTTP conventions
 

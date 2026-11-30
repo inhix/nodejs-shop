@@ -24,8 +24,28 @@ describe('parseConfig', () => {
       HOST: '127.0.0.1',
       PORT: 3000,
       LOG_LEVEL: 'info',
+      API_DOCS_ENABLED: true,
       ...REQUIRED,
     });
+  });
+
+  it('serves API docs by default in development only', () => {
+    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'development' }).API_DOCS_ENABLED).toBe(true);
+    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).API_DOCS_ENABLED).toBe(false);
+    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'production' }).API_DOCS_ENABLED).toBe(false);
+  });
+
+  it('lets API_DOCS_ENABLED override the default either way', () => {
+    const production = { ...REQUIRED, NODE_ENV: 'production' };
+    expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
+    expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);
+    expect(parseConfig({ ...REQUIRED, API_DOCS_ENABLED: 'false' }).API_DOCS_ENABLED).toBe(false);
+    expect(parseConfig({ ...REQUIRED, API_DOCS_ENABLED: '0' }).API_DOCS_ENABLED).toBe(false);
+  });
+
+  it.each(['yes', 'on', 'TRUE '])('rejects API_DOCS_ENABLED=%s by name', (value) => {
+    const { issues } = validationErrorFor({ ...REQUIRED, API_DOCS_ENABLED: value });
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual(['API_DOCS_ENABLED']);
   });
 
   it('coerces PORT from a string', () => {
