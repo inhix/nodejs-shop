@@ -10,7 +10,7 @@ import type { Observable } from 'rxjs';
 import { map } from 'rxjs';
 import type { z } from 'zod';
 
-const RESPONSE_SCHEMA = 'shop:response-schema';
+export const RESPONSE_SCHEMA = 'shop:response-schema';
 
 /**
  * The contract schema of a route's success response. Every route needs one: the response

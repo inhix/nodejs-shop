@@ -113,8 +113,10 @@ erDiagram
     users {
         uuid id PK
         text email UK "lower-cased"
-        text phone "E.164, nullable"
-        text password_hash "Argon2"
+        text password_hash "Argon2id"
+        text first_name
+        text last_name
+        text phone "E.164, nullable; added with SMS verification"
         text role "customer | staff | admin"
         text locale "uk | en"
     }

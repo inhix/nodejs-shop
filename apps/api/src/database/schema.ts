@@ -9,3 +9,4 @@
 export { categories, productImages, products, productVariants } from '../catalog/catalog.schema.js';
 export { inventoryReservations, stockLevels } from '../inventory/inventory.schema.js';
 export { orderItems, orders, orderStatusHistory } from '../orders/orders.schema.js';
+export { sessions, users } from '../users/users.schema.js';
