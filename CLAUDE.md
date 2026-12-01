@@ -129,7 +129,7 @@ it on a BullMQ queue.
 
 ## Redis
 
-- Key naming: `<domain>:<id>` (e.g. `session:{id}`, `ratelimit:{ip}`).
+- Key naming: `<domain>:<id>` (e.g. `ratelimit:{ip}`, `lock:{name}`).
 - Every key that should expire has a TTL.
 - The app degrades gracefully if Redis is unavailable; checkout must keep working.
 

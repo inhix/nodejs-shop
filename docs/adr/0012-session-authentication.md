@@ -1,0 +1,138 @@
+# 0012. Session authentication with tokens stored in Postgres
+
+- Status: Accepted
+- Date: 2026-12-01
+
+## Context
+
+Customers sign in to see their orders and check out faster; staff sign in to run the shop.
+The browser talks only to the Next.js apps, which call the API from their servers
+(ADR 0008), so the API never receives browser cookies directly. CLAUDE.md requires httpOnly,
+Secure, SameSite session cookies, Argon2 password hashes, and that checkout keeps working
+when Redis is down (ADR 0006). Sessions must be revocable at once: on logout, on a password
+change, and when staff lose a role.
+
+The project brief first placed sessions in Redis. That conflicts with ADR 0006: during a
+Redis outage every signed-in customer would silently become a guest and staff could not
+work at all. Email (SES) arrives in Phase 4, so email verification and password reset are
+out of scope here.
+
+## Decision
+
+We use opaque session tokens, stored as hashes in a Postgres `sessions` table owned by the
+users module. The implementation is our own (about 200 lines) and follows the OWASP Session
+Management Cheat Sheet and the Copenhagen Book.
+
+### Tokens and storage
+
+- A token is 32 random bytes from `crypto.randomBytes`, encoded as base64url.
+- Only `sha256(token)` is stored, in a unique `token_hash` column. A database dump holds no
+  usable tokens, and lookup by hash removes timing attacks on the comparison.
+- `sessions`: `id uuid` (UUIDv7, so the "your devices" list, revocation and the audit log
+  can refer to a session without its hash), `token_hash`, `user_id` (FK, `ON DELETE
+  CASCADE`, indexed), `expires_at`, `absolute_expires_at` (nullable), `last_seen_at`,
+  `user_agent` (truncated to 256 characters), `created_at`, `updated_at`. No IP address is
+  stored, to keep personal data to a minimum.
+- One query per request loads the session with its user, filtered by both expiry columns.
+  The role is read from `users` on every request, so permission changes apply at once.
+
+### Lifetimes
+
+| Role | Idle timeout (sliding) | Absolute limit |
+|---|---|---|
+| customer | 30 days | none |
+| staff, admin | 2 hours | 12 hours (a long working day) |
+
+- The lifetime is fixed from the role when the session is created.
+- `expires_at` is extended only when less than half of the idle window remains, so a
+  session is written at most every 15 days (customers) or every hour (staff).
+- Expired rows are ignored by the lookup. A scheduled job deletes them once BullMQ arrives
+  in Phase 3.
+
+### Rotation and revocation
+
+- Login always creates a new session (no session fixation). There is no anonymous session
+  to upgrade; guest carts use their own identifier (Phase 3).
+- Logout deletes the session row.
+- A password change deletes all of the user's sessions and issues a new one to the current
+  device, in one transaction.
+- A role change deletes all of the user's sessions, so the new lifetime applies.
+- Users can list and revoke their own sessions; admins can revoke anyone's.
+
+### Transport
+
+- The API never sets or reads cookies. `POST /auth/login` returns `{ token, expiresAt }` in
+  the response body, and every authenticated call sends `Authorization: Bearer <token>`.
+  No browser attaches this header on its own, so the API is not exposed to CSRF. A future
+  mobile app uses the same header.
+- The Next.js server keeps the token in an httpOnly, `Secure`, `SameSite=Lax`, `Path=/`
+  cookie named `__Host-session` on its own domain. The server-side expiry is authoritative;
+  Next.js sets the cookie's `Max-Age` from the expiry the API returns. Whether browsers
+  accept the `__Host-` prefix on `http://127.0.0.1` in development is checked when the
+  storefront login is built.
+- The token is never logged, never sent to the browser in a response body, and never put
+  in a URL. Logs may contain the session `id`.
+
+### CSRF in the Next.js apps
+
+Per the docs bundled with Next.js 16.4.6, server actions accept only `POST` and reject a
+request whose `Origin` differs from `Host`, but let a request with no `Origin` header through
+with a warning. `SameSite=Lax` covers that gap: browsers do not attach a Lax cookie to a
+cross-site `POST`. Rules:
+
+- State changes from the browser go through server actions.
+- A route handler that changes state checks `Origin` itself.
+- Running several Next.js instances needs a shared `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`
+  (Phase 8).
+
+### Passwords
+
+- Argon2id with m = 19 MiB, t = 2, p = 1 (the OWASP minimum). A hash with older parameters
+  is replaced at the next successful login.
+- Passwords are normalized to Unicode NFKC before hashing, as NIST SP 800-63B recommends.
+- Policy (NIST SP 800-63B): 8 to 128 characters, no composition rules, and new passwords
+  are rejected if they appear in the Have I Been Pwned range API. Only the first five
+  characters of the SHA-1 hash are sent; if the service is unreachable, the check is
+  skipped. Its docs go into `docs/vendor/` with the code.
+- Emails are trimmed and lower-cased before storage and lookup. Dots and `+` tags are kept.
+- A login with an unknown email still verifies against a fixed dummy hash, so response time
+  does not reveal which emails exist. Registration does report an email that is taken, as
+  shops commonly do; rate limits (separate ADR) limit enumeration and guessing.
+- No account lockout, because it lets anyone lock out a customer; rate limits do that job.
+
+### Redis outage
+
+Authentication does not use Redis. Only the login rate limit depends on it; what happens
+then is decided in the rate-limiting ADR.
+
+## Consequences
+
+- Signing in, checkout for signed-in customers, and the admin all keep working when Redis
+  is down. ADR 0006 is unchanged; sessions are simply no longer one of Redis's uses.
+- Every authenticated request costs one indexed Postgres read (well under a millisecond),
+  and extending a session costs an occasional write.
+- Revocation is immediate and transactional, and "your devices" is a plain query.
+- The API's authentication is a bearer token, so the API itself needs no CSRF protection;
+  the Next.js apps carry that responsibility, under the rules above.
+- **Known limitation:** staff have no second factor. TOTP for staff is planned for Phase 7.
+- **Known limitation:** no email verification or password reset until SES (Phase 4).
+- Revisit if k6 load tests (Phase 7) show session lookups matter: add a Redis cache behind
+  the same `SessionStore` interface, with a short TTL so a revocation missed during a Redis
+  outage expires quickly.
+
+## Alternatives considered
+
+- **Sessions in Redis** (the brief's first plan): fast and expire on their own. Common in
+  e-commerce (Magento, Shopware and Medusa recommend it), usually with replicated Redis.
+  Rejected because, with our single Redis node, an outage logs everyone out and a node
+  replacement loses every session.
+- **Postgres with a Redis cache in front** (Django's `cached_db`): fast reads and survives
+  outages, but a revocation made while Redis is down can let the cached session work again
+  after Redis returns. The speed gain (about 0.2 ms per request) does not justify that risk
+  now; kept as the measured upgrade path above.
+- **Better Auth:** a complete library with Postgres sessions by default. It would own the
+  `users` schema and its own routes, outside our contracts pipeline and module rules.
+- **JWT access tokens:** no lookup per request, but revocation needs a deny list or short
+  lifetimes with refresh tokens, which brings back server-side state.
+- **Rails-style encrypted cookie holding the session itself:** no server-side state, but
+  no revocation before the cookie expires.
