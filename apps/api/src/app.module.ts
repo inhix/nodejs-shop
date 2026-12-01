@@ -6,6 +6,7 @@ import type { AppConfig } from './config/config.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
+import { UsersModule } from './users/users.module.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
@@ -36,6 +37,7 @@ export class AppModule {
         }),
         DatabaseModule.forRoot(config.DATABASE_URL),
         RedisModule.forRoot(config.REDIS_URL),
+        UsersModule,
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_CONFIG, useValue: config }],

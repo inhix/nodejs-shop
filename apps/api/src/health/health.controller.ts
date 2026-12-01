@@ -4,6 +4,7 @@ import type { Liveness, Readiness } from '@shop/contracts';
 import type { Pool } from 'pg';
 
 import { PG_POOL } from '../database/database.module.js';
+import { Public } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { REDIS_CLIENT } from '../redis/redis.module.js';
@@ -12,7 +13,9 @@ import { probe, readinessStatus } from './probe.js';
 
 const CHECK_TIMEOUT_MS = 1_000;
 
+/** Called by the load balancer and probes, which carry no session. */
 @Controller('health')
+@Public()
 export class HealthController {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,

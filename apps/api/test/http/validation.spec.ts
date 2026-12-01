@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { createApp } from '../../src/app.factory.js';
 import { AppModule } from '../../src/app.module.js';
 import { parseConfig } from '../../src/config/config.js';
+import { Public } from '../../src/http/access.js';
 import { ResponseSchema } from '../../src/http/response-schema.js';
 import { ValidBody, ValidParams, ValidQuery } from '../../src/http/validation.js';
 
@@ -31,6 +32,7 @@ const thingListSchema = paginatedSchema(thingSchema).extend({ limit: z.int() });
 
 /** Exists only in this test, so the contract test's route list is unaffected. */
 @Controller('test-things')
+@Public()
 class ThingsController {
   @Post()
   @ResponseSchema(thingSchema)
@@ -63,6 +65,16 @@ class ThingsController {
   }
 }
 
+/** Has no access marker: the deny-by-default guard must refuse it (ADR 0013). */
+@Controller('test-unmarked')
+class UnmarkedController {
+  @Get()
+  @ResponseSchema(z.object({ secret: z.string() }))
+  get(): unknown {
+    return { secret: 'raw data' };
+  }
+}
+
 @Module({})
 class ValidationTestModule {}
 
@@ -79,7 +91,7 @@ describe('request validation and response schemas (HTTP)', () => {
     app = await createApp(config, {
       module: ValidationTestModule,
       imports: [AppModule.forRoot(config)],
-      controllers: [ThingsController],
+      controllers: [ThingsController, UnmarkedController],
     });
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -192,6 +204,12 @@ describe('request validation and response schemas (HTTP)', () => {
     expect(validationProblem(response).errors).toEqual([
       { in: 'params', pointer: '/id', code: 'invalid_format', detail: ANY_TEXT },
     ]);
+  });
+
+  it('fails closed with a 500 when a route has no access marker', async () => {
+    const response = await app.inject({ method: 'GET', url: '/test-unmarked' });
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain('raw data');
   });
 
   it('fails closed with a 500 when a route has no response schema', async () => {

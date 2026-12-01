@@ -21,6 +21,19 @@ get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ...
   catches client typos and stops mass assignment (e.g. a `role` or `price` field).
 - Query strings arrive as text: query schemas convert them (`z.coerce.number()`).
 
+## Access
+
+Every route says who may call it, on the method or the controller (ADR 0013, deny by
+default):
+
+- `@Public()`: anyone. A session, if sent, is still resolved.
+- `@Authenticated()`: a valid session (`Authorization: Bearer <token>`, ADR 0012); otherwise
+  401 `unauthenticated` with `WWW-Authenticate: Bearer`. Handlers read the user with
+  `@CurrentUser()` and the session with `@CurrentSessionId()`.
+- A route without a marker answers 500, and `test/route-markers.spec.ts` fails on it.
+- Ownership ("a customer reads only their own orders") is checked in the service with the
+  current user's ID, not by a marker.
+
 ## Responses
 
 - Every route has `@ResponseSchema(schema)`. The response is parsed through it, so fields

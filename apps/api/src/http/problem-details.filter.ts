@@ -13,6 +13,8 @@ export interface ProblemOptions {
   readonly detail?: string;
   /** Extra members, e.g. `checks`. They cannot replace the standard members. */
   readonly extensions?: Readonly<Record<string, unknown>>;
+  /** Response headers, e.g. `WWW-Authenticate` on a 401. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -22,11 +24,13 @@ export interface ProblemOptions {
 export class ProblemException extends HttpException {
   readonly code: string | undefined;
   readonly extensions: Readonly<Record<string, unknown>>;
+  readonly headers: Readonly<Record<string, string>>;
 
   constructor(status: HttpStatus, options: ProblemOptions = {}) {
     super(options.detail ?? statusTitle(status), status);
     this.code = options.code;
     this.extensions = options.extensions ?? {};
+    this.headers = options.headers ?? {};
   }
 }
 
@@ -88,6 +92,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       this.logger.error({ err: exception }, 'Unhandled exception');
     }
 
+    if (exception instanceof ProblemException) void reply.headers(exception.headers);
     void reply
       .status(problem.status)
       .header('content-type', 'application/problem+json')

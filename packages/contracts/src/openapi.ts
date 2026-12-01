@@ -1,10 +1,91 @@
 import { createDocument } from 'zod-openapi';
 import type { ZodOpenApiObject } from 'zod-openapi';
 
+import { problemDetailsSchema } from './common/problem-details.js';
+import { validationProblemSchema } from './common/validation-problem.js';
 import { livenessSchema, readinessProblemSchema, readinessSchema } from './health.js';
+import {
+  loginRequestSchema,
+  registerRequestSchema,
+  sessionSchema,
+  userSchema,
+} from './users/users.js';
+
+/** The session token from register or login, sent as `Authorization: Bearer <token>`. */
+const SESSION_SECURITY = [{ session: [] }];
+
+function problem(description: string) {
+  return { description, content: { 'application/problem+json': { schema: problemDetailsSchema } } };
+}
+
+const invalidRequest = {
+  description: 'The body is invalid (`validation_error`).',
+  content: { 'application/problem+json': { schema: validationProblemSchema } },
+};
+
+const unauthenticated = problem('No valid session (`unauthenticated`).');
 
 /** Every API route. The API's contract test fails if its routes and these paths differ. */
 const paths: ZodOpenApiObject['paths'] = {
+  '/auth/register': {
+    post: {
+      operationId: 'register',
+      tags: ['auth'],
+      summary: 'Create a customer account and sign in',
+      requestBody: { content: { 'application/json': { schema: registerRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The account was created; the response holds its first session.',
+          content: { 'application/json': { schema: sessionSchema } },
+        },
+        '400': invalidRequest,
+        '409': problem('The email is already registered (`email_taken`).'),
+      },
+    },
+  },
+  '/auth/login': {
+    post: {
+      operationId: 'login',
+      tags: ['auth'],
+      summary: 'Sign in with email and password',
+      requestBody: { content: { 'application/json': { schema: loginRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'A new session.',
+          content: { 'application/json': { schema: sessionSchema } },
+        },
+        '400': invalidRequest,
+        '401': problem('Unknown email or wrong password (`invalid_credentials`).'),
+      },
+    },
+  },
+  '/auth/logout': {
+    post: {
+      operationId: 'logout',
+      tags: ['auth'],
+      summary: 'End the current session',
+      security: SESSION_SECURITY,
+      responses: {
+        '204': { description: 'The session is revoked.' },
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me': {
+    get: {
+      operationId: 'getCurrentUser',
+      tags: ['auth'],
+      summary: 'The signed-in user',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'The user the session belongs to.',
+          content: { 'application/json': { schema: userSchema } },
+        },
+        '401': unauthenticated,
+      },
+    },
+  },
   '/health/live': {
     get: {
       operationId: 'getLiveness',
@@ -42,5 +123,14 @@ export function createOpenApiDocument(): ReturnType<typeof createDocument> {
     openapi: '3.1.0',
     info: { title: 'Shop API', version: '0.0.0' },
     paths,
+    components: {
+      securitySchemes: {
+        session: {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'Session token from `POST /auth/login` or `POST /auth/register` (ADR 0012).',
+        },
+      },
+    },
   });
 }
