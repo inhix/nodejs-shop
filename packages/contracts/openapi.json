@@ -131,6 +131,9 @@
             "type": "number",
             "const": 503
           },
+          "code": {
+            "$ref": "#/components/schemas/ProblemCode"
+          },
           "detail": {
             "type": "string"
           },
@@ -148,11 +151,16 @@
           "type",
           "title",
           "status",
+          "code",
           "instance",
           "checks"
         ],
         "additionalProperties": {},
         "description": "Postgres is down; the instance cannot serve."
+      },
+      "ProblemCode": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
       }
     }
   }

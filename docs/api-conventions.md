@@ -1,0 +1,73 @@
+# API conventions
+
+How every HTTP route in `apps/api` takes input, returns data, and reports errors. Shapes
+live in `packages/contracts`; every route is listed in `packages/contracts/src/openapi.ts`.
+
+## Validating input
+
+Each part of a request is parsed with a contract schema by a parameter decorator from
+`src/http/validation.ts`:
+
+```ts
+@Get(':id')
+@ResponseSchema(productDetailSchema)
+get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ... }
+```
+
+- `@ValidBody(schema)`, `@ValidQuery(schema)`, `@ValidParams(schema)`. The handler receives
+  the parsed value, with conversions and defaults applied. Annotate the parameter with the
+  schema's output type; Nest cannot check that it matches.
+- Request schemas use `z.strictObject`, so unknown fields are rejected, not ignored. This
+  catches client typos and stops mass assignment (e.g. a `role` or `price` field).
+- Query strings arrive as text: query schemas convert them (`z.coerce.number()`).
+
+## Responses
+
+- Every route has `@ResponseSchema(schema)`. The response is parsed through it, so fields
+  the contract does not list (a password hash, an internal column) never leave the API.
+  Response schemas use `z.object`, which strips unknown keys.
+- A route without `@ResponseSchema` answers 500 instead of sending unchecked data, and a
+  response that breaks its own schema is a server bug (500, logged).
+
+## Errors
+
+Every error is RFC 9457 Problem Details (`application/problem+json`), produced by the global
+filter in `src/http/problem-details.filter.ts`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "validation_error",
+  "detail": "The request has invalid fields; see errors.",
+  "instance": "/products",
+  "requestId": "4f1c...",
+  "errors": [
+    { "in": "body", "pointer": "/variants/0/price/amount", "code": "too_small", "detail": "..." }
+  ]
+}
+```
+
+- `code` is the stable, machine-readable identifier (snake_case). Clients branch on it and
+  translate it; `title` and `detail` are English and for people. `type` stays `about:blank`
+  until the shop has a domain for problem type URIs; `code` remains alongside them then.
+- Throw `ProblemException(status, { code, detail, extensions })` for a deliberate error,
+  e.g. `409` with `code: 'out_of_stock'`. Without a `code`, the status phrase is used
+  (`not_found`, `conflict`).
+- Every input validation failure is `400` with `code: 'validation_error'` and `errors[]`:
+  `in` (`body`, `query`, `params`), `pointer` (RFC 6901 JSON Pointer into that part),
+  `code` (Zod's issue code) and `detail`.
+- Server errors (5xx) never include a `detail` or internal messages; the request ID links
+  the response to the logs.
+
+## Lists
+
+- Query: `limit` (1–100, default 20) and an opaque `cursor`; filters `.extend()`
+  `paginationQuerySchema`.
+- Response: `paginatedSchema(item)`, i.e. `{ items, nextCursor }`, with `nextCursor: null`
+  on the last page. There is no total count: counting every match on every page is slow
+  on large tables.
+- Keyset pagination: the cursor is the last row's sort keys, encoded with `encodeCursor()`
+  and read back with `decodeCursor(cursor, schema)`, which answers 400 at `/cursor` when it
+  is invalid. Cursors are not signed; a changed cursor only selects a different page.
