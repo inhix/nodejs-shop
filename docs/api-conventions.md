@@ -71,6 +71,12 @@ filter in `src/http/problem-details.filter.ts`:
 - Every input validation failure is `400` with `code: 'validation_error'` and `errors[]`:
   `in` (`body`, `query`, `params`), `pointer` (RFC 6901 JSON Pointer into that part),
   `code` (Zod's issue code) and `detail`.
+- Rules checked by a service are reported the same way, as a field error with its own
+  `code`: `incorrect_password` (wrong current password on `POST /me/password`) and
+  `password_breached` (the password is in Have I Been Pwned's list). A wrong value the user
+  typed is a 400 field error, not a 401 or 403: the user is signed in and allowed to act.
+- Another user's resource answers 404, like an unknown one, so its existence is not
+  revealed (ADR 0013).
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
   the response to the logs.
 

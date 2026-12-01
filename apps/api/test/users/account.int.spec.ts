@@ -1,0 +1,259 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  activeSessionListSchema,
+  MAX_LISTED_SESSIONS,
+  problemDetailsSchema,
+  sessionSchema,
+  validationProblemSchema,
+} from '@shop/contracts';
+import type { Session } from '@shop/contracts';
+import type { SetupServer } from 'msw/node';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { parseConfig } from '../../src/config/config.js';
+import { hashSessionToken, newSessionToken } from '../../src/users/session-policy.js';
+import { sessions } from '../../src/users/users.schema.js';
+import { hibpRange, startHibpMock } from '../support/hibp.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const PASSWORD = 'correct horse battery staple';
+const NEW_PASSWORD = 'a different long passphrase';
+
+describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
+  let database: MigratedDatabase;
+  let hibp: SetupServer;
+  let app: NestFastifyApplication;
+  let emailCounter = 0;
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    hibp = startHibpMock();
+    app = await createApp(
+      parseConfig({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterEach(() => {
+    hibp.resetHandlers();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    hibp.close();
+    await database.stop();
+  });
+
+  function bearer(token: string) {
+    return { authorization: `Bearer ${token}` };
+  }
+
+  async function registered(): Promise<Session> {
+    emailCounter += 1;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      headers: { 'user-agent': 'device-1' },
+      payload: {
+        email: `account${String(emailCounter)}@example.com`,
+        password: PASSWORD,
+        firstName: 'Ірина',
+        lastName: 'Шевченко',
+      },
+    });
+    return sessionSchema.parse(response.json());
+  }
+
+  async function login(email: string, password: string, userAgent = 'device-2') {
+    return app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      headers: { 'user-agent': userAgent },
+      payload: { email, password },
+    });
+  }
+
+  async function signedInAgain(session: Session, userAgent = 'device-2'): Promise<Session> {
+    return sessionSchema.parse((await login(session.user.email, PASSWORD, userAgent)).json());
+  }
+
+  async function statusOfMe(token: string): Promise<number> {
+    return (await app.inject({ method: 'GET', url: '/me', headers: bearer(token) })).statusCode;
+  }
+
+  async function changePassword(token: string, body: Record<string, unknown>) {
+    return app.inject({
+      method: 'POST',
+      url: '/me/password',
+      headers: bearer(token),
+      payload: body,
+    });
+  }
+
+  async function listSessions(token: string) {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/me/sessions',
+      headers: bearer(token),
+    });
+    expect(response.statusCode).toBe(200);
+    return activeSessionListSchema.parse(response.json()).items;
+  }
+
+  async function revoke(token: string, id: string) {
+    return app.inject({ method: 'DELETE', url: `/me/sessions/${id}`, headers: bearer(token) });
+  }
+
+  async function sessionIdOf(token: string): Promise<string> {
+    const [row] = await database.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.tokenHash, hashSessionToken(token)));
+    if (row === undefined) throw new Error('No session for this token');
+    return row.id;
+  }
+
+  describe('POST /me/password', () => {
+    it('changes the password, ends every session and returns a new one', async () => {
+      const first = await registered();
+      const second = await signedInAgain(first);
+
+      const response = await changePassword(first.token, {
+        currentPassword: PASSWORD,
+        newPassword: NEW_PASSWORD,
+      });
+      expect(response.statusCode).toBe(200);
+      const renewed = sessionSchema.parse(response.json());
+
+      expect(await statusOfMe(first.token)).toBe(401);
+      expect(await statusOfMe(second.token)).toBe(401);
+      expect(await statusOfMe(renewed.token)).toBe(200);
+      expect((await login(first.user.email, PASSWORD)).statusCode).toBe(401);
+      expect((await login(first.user.email, NEW_PASSWORD)).statusCode).toBe(200);
+    });
+
+    it('answers 400 incorrect_password for a wrong current password and changes nothing', async () => {
+      const session = await registered();
+      const response = await changePassword(session.token, {
+        currentPassword: 'not my password',
+        newPassword: NEW_PASSWORD,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        {
+          in: 'body',
+          pointer: '/currentPassword',
+          code: 'incorrect_password',
+          detail: expect.any(String) as string,
+        },
+      ]);
+      expect(await statusOfMe(session.token)).toBe(200);
+      expect((await login(session.user.email, PASSWORD)).statusCode).toBe(200);
+    });
+
+    it('rejects a breached new password and changes nothing', async () => {
+      hibp.use(hibpRange(['another breached passphrase']));
+      const session = await registered();
+      const response = await changePassword(session.token, {
+        currentPassword: PASSWORD,
+        newPassword: 'another breached passphrase',
+      });
+      expect(response.statusCode).toBe(400);
+      const [error] = validationProblemSchema.parse(response.json()).errors;
+      expect(error).toMatchObject({ pointer: '/newPassword', code: 'password_breached' });
+      expect(await statusOfMe(session.token)).toBe(200);
+    });
+
+    it('requires a session', async () => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/me/password',
+        payload: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+      });
+      expect(response.statusCode).toBe(401);
+    });
+  });
+
+  describe('GET /me/sessions', () => {
+    it("lists only the user's own active sessions and marks the current one", async () => {
+      const first = await registered();
+      const second = await signedInAgain(first, 'device-2');
+      await registered(); // another user's sessions must not appear
+      const expired = await signedInAgain(first, 'device-3');
+      await database.db
+        .update(sessions)
+        .set({ expiresAt: sql`now() - interval '1 second'` })
+        .where(eq(sessions.tokenHash, hashSessionToken(expired.token)));
+
+      const items = await listSessions(second.token);
+      expect(items.map((item) => item.id).toSorted()).toEqual(
+        [await sessionIdOf(first.token), await sessionIdOf(second.token)].toSorted(),
+      );
+      expect(items.find((item) => item.current)?.id).toBe(await sessionIdOf(second.token));
+      expect(items.map((item) => item.userAgent).toSorted()).toEqual(['device-1', 'device-2']);
+    });
+
+    it(`lists at most ${String(MAX_LISTED_SESSIONS)}, most recently used first`, async () => {
+      const session = await registered();
+      const userId = session.user.id;
+      const now = Date.now();
+      await database.db.insert(sessions).values(
+        Array.from({ length: MAX_LISTED_SESSIONS + 5 }, (_unused, index) => ({
+          tokenHash: hashSessionToken(newSessionToken()),
+          userId,
+          expiresAt: new Date(now + 86_400_000),
+          lastSeenAt: new Date(now - (index + 1) * 60_000),
+        })),
+      );
+      const items = await listSessions(session.token);
+      expect(items).toHaveLength(MAX_LISTED_SESSIONS);
+      const seen = items.map((item) => Date.parse(item.lastSeenAt));
+      expect(seen).toEqual(seen.toSorted((a, b) => b - a));
+    });
+  });
+
+  describe('DELETE /me/sessions/{id}', () => {
+    it('signs out another device of the same user', async () => {
+      const first = await registered();
+      const second = await signedInAgain(first);
+      const response = await revoke(first.token, await sessionIdOf(second.token));
+      expect(response.statusCode).toBe(204);
+      expect(await statusOfMe(second.token)).toBe(401);
+      expect(await statusOfMe(first.token)).toBe(200);
+    });
+
+    it('can end the current session, like logout', async () => {
+      const session = await registered();
+      expect((await revoke(session.token, await sessionIdOf(session.token))).statusCode).toBe(204);
+      expect(await statusOfMe(session.token)).toBe(401);
+    });
+
+    it("answers 404 for another user's session and leaves it alone", async () => {
+      const alice = await registered();
+      const bob = await registered();
+      const response = await revoke(alice.token, await sessionIdOf(bob.token));
+      expect(response.statusCode).toBe(404);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('not_found');
+      expect(await statusOfMe(bob.token)).toBe(200);
+    });
+
+    it('answers 404 for an unknown session and 400 for a malformed ID', async () => {
+      const session = await registered();
+      expect((await revoke(session.token, randomUUID())).statusCode).toBe(404);
+      const malformed = await revoke(session.token, 'not-a-uuid');
+      expect(malformed.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(malformed.json()).errors[0]?.pointer).toBe('/id');
+    });
+  });
+});

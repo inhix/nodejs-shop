@@ -1,11 +1,22 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import type { LoginRequest, RegisterRequest, Session, User } from '@shop/contracts';
+import { PASSWORD_ERROR_CODES } from '@shop/contracts';
+import type {
+  ActiveSessionList,
+  ChangePasswordRequest,
+  LoginRequest,
+  RegisterRequest,
+  Session,
+  User,
+} from '@shop/contracts';
 import { eq } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { ValidationProblemException } from '../http/validation.js';
+import { BREACHED_PASSWORD_CHECKER } from './breached-passwords.js';
+import type { BreachedPasswordChecker } from './breached-passwords.js';
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from './password.js';
 import { SESSION_STORE } from './session.store.js';
 import type { CreatedSession, SessionStore } from './session.store.js';
@@ -38,10 +49,12 @@ export class AuthService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
+    @Inject(BREACHED_PASSWORD_CHECKER) private readonly breachedPasswords: BreachedPasswordChecker,
   ) {}
 
   /** Creates a customer account and its first session, in one transaction. */
   async register(request: RegisterRequest, userAgent: string | undefined): Promise<Session> {
+    await this.rejectIfBreached(request.password, '/password');
     // Hashing takes tens of milliseconds; do it before the transaction opens.
     const passwordHash = await hashPassword(request.password);
     try {
@@ -103,5 +116,71 @@ export class AuthService {
 
   async logout(sessionId: string): Promise<void> {
     await this.sessions.revoke(sessionId);
+  }
+
+  /**
+   * ADR 0012: a new password ends every session of the user, and this device gets a new one,
+   * in one transaction. A wrong current password is a field error (400), not a 401 or 403:
+   * the user is signed in and allowed to do this; one value they typed is wrong.
+   */
+  async changePassword(
+    user: User,
+    request: ChangePasswordRequest,
+    userAgent: string | undefined,
+  ): Promise<Session> {
+    const [account] = await this.db
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1);
+    if (
+      account === undefined ||
+      !(await verifyPassword(account.passwordHash, request.currentPassword))
+    ) {
+      throw new ValidationProblemException([
+        {
+          in: 'body',
+          pointer: '/currentPassword',
+          code: PASSWORD_ERROR_CODES.incorrect,
+          detail: 'The current password is incorrect.',
+        },
+      ]);
+    }
+    await this.rejectIfBreached(request.newPassword, '/newPassword');
+
+    const passwordHash = await hashPassword(request.newPassword);
+    return this.db.transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+      await this.sessions.revokeAllForUser(user.id, tx);
+      const created = await this.sessions.create(
+        { userId: user.id, role: user.role, userAgent },
+        tx,
+      );
+      return toSession(created, user);
+    });
+  }
+
+  async listSessions(userId: string, currentSessionId: string): Promise<ActiveSessionList> {
+    return { items: await this.sessions.listActive(userId, currentSessionId) };
+  }
+
+  /** Another user's session answers 404 like an unknown one, so IDs cannot be probed. */
+  async revokeSession(userId: string, sessionId: string): Promise<void> {
+    if (!(await this.sessions.revokeOwn(userId, sessionId))) {
+      throw new ProblemException(HttpStatus.NOT_FOUND, { detail: 'No such session.' });
+    }
+  }
+
+  private async rejectIfBreached(password: string, pointer: string): Promise<void> {
+    if (await this.breachedPasswords.isBreached(password)) {
+      throw new ValidationProblemException([
+        {
+          in: 'body',
+          pointer,
+          code: PASSWORD_ERROR_CODES.breached,
+          detail: 'This password has appeared in a data breach. Choose another one.',
+        },
+      ]);
+    }
   }
 }
