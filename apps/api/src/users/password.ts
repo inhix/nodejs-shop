@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { hash, parseOptions, verify } from '@node-rs/argon2';
 import type { Options } from '@node-rs/argon2';
 
@@ -16,8 +18,10 @@ export const PASSWORD_HASH_OPTIONS = {
  * NIST SP 800-63B: normalize before hashing, so the same password typed on different
  * keyboards (composed vs. decomposed characters) gives the same hash.
  */
-function normalize(password: string): string {
-  return password.normalize('NFKC');
+const UNICODE_FORM = 'NFKC';
+
+function normalize(input: string): string {
+  return input.normalize(UNICODE_FORM);
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -43,9 +47,10 @@ let dummyHash: Promise<string> | undefined;
 
 /**
  * Spends the same time as a real check when the email is unknown, so response times do not
- * reveal which emails have accounts (ADR 0012). The hash is made once, on first use.
+ * reveal which emails have accounts (ADR 0012). The hash is made once, on first use, from
+ * random bytes, so no input can match it.
  */
 export async function verifyAgainstDummy(password: string): Promise<void> {
-  dummyHash ??= hashPassword('dummy password, never matches a real account');
+  dummyHash ??= hashPassword(randomBytes(32).toString('base64url'));
   await verifyPassword(await dummyHash, password);
 }
