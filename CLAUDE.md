@@ -98,6 +98,8 @@ it on a BullMQ queue.
   contract change run `pnpm generate` and commit the generated files; tests fail otherwise.
 - Config is validated with Zod at startup; the app must refuse to boot on invalid config.
 - API errors use RFC 9457 Problem Details via the global exception filter.
+- Every route validates input with `@ValidBody`/`@ValidQuery`/`@ValidParams` and declares
+  `@ResponseSchema`; see `docs/api-conventions.md` (errors, `code`, pagination).
 - Logging: Pino, structured, with request ID. Never log secrets, tokens, card data, or full PII.
 - Named exports only, except where a framework requires default exports (Next.js pages).
 - Next.js changes quickly: before writing Next.js code, check the docs bundled with the installed

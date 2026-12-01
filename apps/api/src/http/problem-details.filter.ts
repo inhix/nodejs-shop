@@ -6,19 +6,46 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { ProblemDetails } from '@shop/contracts';
 
+export interface ProblemOptions {
+  /** Machine-readable `code`; defaults to the status phrase in snake_case (`not_found`). */
+  readonly code?: string;
+  /** Sent as `detail` on client errors. Never put internals here. */
+  readonly detail?: string;
+  /** Extra members, e.g. `checks`. They cannot replace the standard members. */
+  readonly extensions?: Readonly<Record<string, unknown>>;
+}
+
 /**
- * A deliberate error response with extra Problem Details members. It is part of normal
- * operation (e.g. readiness reporting 503), so the filter does not log it as unhandled.
+ * A deliberate error response. It is part of normal operation (e.g. readiness reporting
+ * 503, a validation failure), so the filter does not log it as unhandled.
  */
 export class ProblemException extends HttpException {
-  constructor(
-    status: HttpStatus,
-    readonly extensions: Readonly<Record<string, unknown>>,
-  ) {
-    super(STATUS_CODES[status] ?? 'Error', status);
+  readonly code: string | undefined;
+  readonly extensions: Readonly<Record<string, unknown>>;
+
+  constructor(status: HttpStatus, options: ProblemOptions = {}) {
+    super(options.detail ?? statusTitle(status), status);
+    this.code = options.code;
+    this.extensions = options.extensions ?? {};
   }
 }
 
+function statusTitle(status: number): string {
+  return STATUS_CODES[status] ?? 'Error';
+}
+
+/** `Unsupported Media Type` -> `unsupported_media_type`. */
+export function defaultProblemCode(status: number): string {
+  return statusTitle(status)
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, '_')
+    .replaceAll(/^_+|_+$/g, '');
+}
+
+/**
+ * Fastify's own client errors (malformed JSON 400, body too large 413, unsupported media
+ * type 415) arrive here as HttpExceptions: Nest's Fastify adapter maps them (`mapException`).
+ */
 export function toProblemDetails(
   exception: unknown,
   instance: string,
@@ -26,12 +53,14 @@ export function toProblemDetails(
 ): ProblemDetails {
   const status =
     exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
+  const code = exception instanceof ProblemException ? exception.code : undefined;
   const problem: ProblemDetails = {
-    // Extensions go first, so they cannot replace type, title, status or instance.
+    // Extensions go first, so they cannot replace the standard members.
     ...(exception instanceof ProblemException && exception.extensions),
     type: 'about:blank',
-    title: STATUS_CODES[status] ?? 'Error',
+    title: statusTitle(status),
     status,
+    code: code ?? defaultProblemCode(status),
     instance,
   };
   // Client errors explain themselves; server errors never expose internals.

@@ -65,6 +65,7 @@ export interface components {
             title: string;
             /** @constant */
             status: 503;
+            code: components["schemas"]["ProblemCode"];
             detail?: string;
             instance: string;
             requestId?: string;
@@ -72,6 +73,7 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        ProblemCode: string;
     };
     responses: never;
     parameters: never;
