@@ -6,6 +6,11 @@ import type { SetupServer } from 'msw/node';
 
 import { HIBP_RANGE_URL } from '../../src/users/breached-passwords.js';
 
+/**
+ * Builds the SHA-1 that HIBP's range API is keyed by, to fake its answers for the breach
+ * check in breached-passwords.ts. Test code only; no password is stored with it. CodeQL's
+ * js/insufficient-password-hash alert on it is dismissed as a false positive.
+ */
 function sha1(password: string): string {
   return createHash('sha1').update(password).digest('hex').toUpperCase();
 }
