@@ -41,7 +41,7 @@ Management Cheat Sheet and the Copenhagen Book.
 | Role | Idle timeout (sliding) | Absolute limit |
 |---|---|---|
 | customer | 30 days | none |
-| staff, admin | 2 hours | 8 hours |
+| staff, admin | 2 hours | 12 hours (a long working day) |
 
 - The lifetime is fixed from the role when the session is created.
 - `expires_at` is extended only when less than half of the idle window remains, so a
