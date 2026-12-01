@@ -8,13 +8,15 @@ import {
 } from '@shop/contracts';
 import type { Session } from '@shop/contracts';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { SetupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { hashPassword } from '../../src/users/password.js';
 import { hashSessionToken } from '../../src/users/session-policy.js';
 import { sessions, users } from '../../src/users/users.schema.js';
+import { hibpRange, hibpUnreachable, startHibpMock } from '../support/hibp.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -25,10 +27,12 @@ const DAY = 24 * HOUR;
 describe('accounts and sessions (real Postgres)', () => {
   let database: MigratedDatabase;
   let app: NestFastifyApplication;
+  let hibp: SetupServer;
   let emailCounter = 0;
 
   beforeAll(async () => {
     database = await startMigratedDatabase();
+    hibp = startHibpMock();
     app = await createApp(
       parseConfig({
         NODE_ENV: 'test',
@@ -42,8 +46,13 @@ describe('accounts and sessions (real Postgres)', () => {
     await app.getHttpAdapter().getInstance().ready();
   });
 
+  afterEach(() => {
+    hibp.resetHandlers();
+  });
+
   afterAll(async () => {
     await app.close();
+    hibp.close();
     await database.stop();
   });
 
@@ -134,6 +143,27 @@ describe('accounts and sessions (real Postgres)', () => {
       expect(response.statusCode).toBe(400);
       const pointers = validationProblemSchema.parse(response.json()).errors.map((e) => e.pointer);
       expect(pointers).toEqual(['/password', '/role']);
+    });
+
+    it('rejects a password known from a breach, creating no account', async () => {
+      hibp.use(hibpRange(['known breached passphrase']));
+      const email = uniqueEmail();
+      const response = await register({ email, password: 'known breached passphrase' });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        {
+          in: 'body',
+          pointer: '/password',
+          code: 'password_breached',
+          detail: expect.any(String) as string,
+        },
+      ]);
+      expect(await database.db.select().from(users).where(eq(users.email, email))).toEqual([]);
+    });
+
+    it('still signs up while HIBP is unreachable (fails open)', async () => {
+      hibp.use(hibpUnreachable);
+      expect((await register()).statusCode).toBe(201);
     });
   });
 

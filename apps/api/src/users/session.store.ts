@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Role } from '@shop/contracts';
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { MAX_LISTED_SESSIONS } from '@shop/contracts';
+import type { ActiveSession, Role } from '@shop/contracts';
+import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor } from '../database/drizzle.js';
@@ -43,6 +44,12 @@ export interface SessionStore {
    */
   authenticate(token: string): Promise<RequestAuth | undefined>;
   revoke(sessionId: string): Promise<void>;
+  /** Ends a session only if it belongs to the user; false when it does not or is unknown. */
+  revokeOwn(userId: string, sessionId: string): Promise<boolean>;
+  /** Ends every session of the user, e.g. on a password change. */
+  revokeAllForUser(userId: string, executor?: DbExecutor): Promise<void>;
+  /** The user's active sessions, most recently used first, at most `MAX_LISTED_SESSIONS`. */
+  listActive(userId: string, currentSessionId: string): Promise<ActiveSession[]>;
 }
 
 @Injectable()
@@ -86,13 +93,7 @@ export class PostgresSessionStore implements SessionStore {
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(
-        and(
-          eq(sessions.tokenHash, hashSessionToken(token)),
-          gt(sessions.expiresAt, now),
-          or(isNull(sessions.absoluteExpiresAt), gt(sessions.absoluteExpiresAt, now)),
-        ),
-      )
+      .where(and(eq(sessions.tokenHash, hashSessionToken(token)), isActiveAt(now)))
       .limit(1);
     if (row === undefined) return undefined;
 
@@ -109,4 +110,48 @@ export class PostgresSessionStore implements SessionStore {
   async revoke(sessionId: string): Promise<void> {
     await this.db.delete(sessions).where(eq(sessions.id, sessionId));
   }
+
+  async revokeOwn(userId: string, sessionId: string): Promise<boolean> {
+    const deleted = await this.db
+      .delete(sessions)
+      .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+      .returning({ id: sessions.id });
+    return deleted.length > 0;
+  }
+
+  async revokeAllForUser(userId: string, executor: DbExecutor = this.db): Promise<void> {
+    await executor.delete(sessions).where(eq(sessions.userId, userId));
+  }
+
+  async listActive(userId: string, currentSessionId: string): Promise<ActiveSession[]> {
+    const now = new Date();
+    const rows = await this.db
+      .select({
+        id: sessions.id,
+        createdAt: sessions.createdAt,
+        lastSeenAt: sessions.lastSeenAt,
+        expiresAt: sessions.expiresAt,
+        userAgent: sessions.userAgent,
+      })
+      .from(sessions)
+      .where(and(eq(sessions.userId, userId), isActiveAt(now)))
+      .orderBy(desc(sessions.lastSeenAt), desc(sessions.id))
+      .limit(MAX_LISTED_SESSIONS);
+    return rows.map((row) => ({
+      id: row.id,
+      createdAt: row.createdAt.toISOString(),
+      lastSeenAt: row.lastSeenAt.toISOString(),
+      expiresAt: row.expiresAt.toISOString(),
+      userAgent: row.userAgent,
+      current: row.id === currentSessionId,
+    }));
+  }
+}
+
+/** Not expired and not past the absolute limit. */
+function isActiveAt(now: Date) {
+  return and(
+    gt(sessions.expiresAt, now),
+    or(isNull(sessions.absoluteExpiresAt), gt(sessions.absoluteExpiresAt, now)),
+  );
 }

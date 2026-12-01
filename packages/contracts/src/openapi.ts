@@ -1,10 +1,13 @@
 import { createDocument } from 'zod-openapi';
 import type { ZodOpenApiObject } from 'zod-openapi';
 
+import { idParamsSchema } from './common/ids.js';
 import { problemDetailsSchema } from './common/problem-details.js';
 import { validationProblemSchema } from './common/validation-problem.js';
 import { livenessSchema, readinessProblemSchema, readinessSchema } from './health.js';
 import {
+  activeSessionListSchema,
+  changePasswordRequestSchema,
   loginRequestSchema,
   registerRequestSchema,
   sessionSchema,
@@ -83,6 +86,60 @@ const paths: ZodOpenApiObject['paths'] = {
           content: { 'application/json': { schema: userSchema } },
         },
         '401': unauthenticated,
+      },
+    },
+  },
+  '/me/password': {
+    post: {
+      operationId: 'changePassword',
+      tags: ['auth'],
+      summary: 'Change the password and sign out every other device',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: changePasswordRequestSchema } } },
+      responses: {
+        '200': {
+          description: "Every session of the user is ended; this is the device's new one.",
+          content: { 'application/json': { schema: sessionSchema } },
+        },
+        '400': {
+          description:
+            'Invalid body, wrong current password (`incorrect_password`) or a breached new password (`password_breached`).',
+          content: { 'application/problem+json': { schema: validationProblemSchema } },
+        },
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me/sessions': {
+    get: {
+      operationId: 'listSessions',
+      tags: ['auth'],
+      summary: 'Devices the user is signed in on',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Active sessions, most recently used first (at most 50).',
+          content: { 'application/json': { schema: activeSessionListSchema } },
+        },
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me/sessions/{id}': {
+    delete: {
+      operationId: 'revokeSession',
+      tags: ['auth'],
+      summary: 'Sign out one device',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '204': { description: 'The session is ended.' },
+        '400': {
+          description: 'The ID is not a UUID (`validation_error`).',
+          content: { 'application/problem+json': { schema: validationProblemSchema } },
+        },
+        '401': unauthenticated,
+        '404': problem("No such session among the user's own (`not_found`)."),
       },
     },
   },

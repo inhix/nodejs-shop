@@ -20,7 +20,7 @@ export const PASSWORD_HASH_OPTIONS = {
  */
 const UNICODE_FORM = 'NFKC';
 
-function normalize(input: string): string {
+export function normalize(input: string): string {
   return input.normalize(UNICODE_FORM);
 }
 

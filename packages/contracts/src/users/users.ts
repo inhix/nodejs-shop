@@ -68,3 +68,47 @@ export const sessionSchema = z
   .meta({ id: 'Session' });
 
 export type Session = z.infer<typeof sessionSchema>;
+
+export const changePasswordRequestSchema = z
+  .strictObject({
+    currentPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+    newPassword: newPasswordSchema,
+  })
+  .meta({
+    id: 'ChangePasswordRequest',
+    description: 'Ends every session of the user and returns a new one for this device.',
+  });
+
+export type ChangePasswordRequest = z.infer<typeof changePasswordRequestSchema>;
+
+/** Field error codes of the password rules, in `errors[].code` of a ValidationProblem. */
+export const PASSWORD_ERROR_CODES = {
+  /** The current password given to `POST /me/password` is wrong. */
+  incorrect: 'incorrect_password',
+  /** The new password appears in Have I Been Pwned's breached-password list. */
+  breached: 'password_breached',
+} as const;
+
+/** `GET /me/sessions` lists at most this many, most recently used first. */
+export const MAX_LISTED_SESSIONS = 50;
+
+export const activeSessionSchema = z
+  .object({
+    id: z.uuid(),
+    createdAt: z.iso.datetime(),
+    /** Updated with the expiry, so it can lag real use by up to half the idle window. */
+    lastSeenAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime(),
+    userAgent: z.string().nullable(),
+    /** The session this request was made with. */
+    current: z.boolean(),
+  })
+  .meta({ id: 'ActiveSession', description: 'A device the user is signed in on.' });
+
+export type ActiveSession = z.infer<typeof activeSessionSchema>;
+
+export const activeSessionListSchema = z
+  .object({ items: z.array(activeSessionSchema).max(MAX_LISTED_SESSIONS) })
+  .meta({ id: 'ActiveSessionList' });
+
+export type ActiveSessionList = z.infer<typeof activeSessionListSchema>;

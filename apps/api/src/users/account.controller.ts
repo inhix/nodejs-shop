@@ -1,0 +1,66 @@
+import {
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Post,
+} from '@nestjs/common';
+import {
+  activeSessionListSchema,
+  changePasswordRequestSchema,
+  idParamsSchema,
+  sessionSchema,
+} from '@shop/contracts';
+import type {
+  ActiveSessionList,
+  ChangePasswordRequest,
+  IdParams,
+  Session,
+  User,
+} from '@shop/contracts';
+import { z } from 'zod';
+
+import { Authenticated, CurrentSessionId, CurrentUser } from '../http/access.js';
+import { ResponseSchema } from '../http/response-schema.js';
+import { ValidBody, ValidParams } from '../http/validation.js';
+import { AuthService } from './auth.service.js';
+
+/** The signed-in user's own password and devices. */
+@Controller('me')
+@Authenticated()
+export class AccountController {
+  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+
+  @Post('password')
+  @HttpCode(HttpStatus.OK)
+  @ResponseSchema(sessionSchema)
+  changePassword(
+    @CurrentUser() user: User,
+    @ValidBody(changePasswordRequestSchema) body: ChangePasswordRequest,
+    @Headers('user-agent') userAgent: string | undefined,
+  ): Promise<Session> {
+    return this.auth.changePassword(user, body, userAgent);
+  }
+
+  @Get('sessions')
+  @ResponseSchema(activeSessionListSchema)
+  listSessions(
+    @CurrentUser() user: User,
+    @CurrentSessionId() sessionId: string,
+  ): Promise<ActiveSessionList> {
+    return this.auth.listSessions(user.id, sessionId);
+  }
+
+  @Delete('sessions/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ResponseSchema(z.undefined())
+  async revokeSession(
+    @CurrentUser() user: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+  ): Promise<void> {
+    await this.auth.revokeSession(user.id, params.id);
+  }
+}
