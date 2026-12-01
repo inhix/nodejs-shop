@@ -123,9 +123,9 @@ shop/
 | Backend | NestJS (Fastify adapter) | Enforced structure (modules, DI, guards, pipes) keeps code consistent across many AI-assisted sessions. DI makes provider interfaces and test fakes natural. Fastify removes the performance concern. |
 | Database | PostgreSQL | Transactional DDL (failed migrations roll back fully), JSONB for category-specific product attributes, constraints that enforce rules in the database, strong search (full-text + `pg_trgm`). |
 | ORM | Drizzle (+ drizzle-zod) | Typed access to more Postgres features: row locking for checkout, full-text and JSON queries for search, grouping and joins for admin reports, without falling back to raw SQL. Predictable one-to-one mapping to SQL; no code generation step. |
-| Cache, sessions, queues | Redis 7.x + BullMQ | Industry standard. Runs background jobs, stores sessions, provides shared rate limiting across instances, and caches selected lookups. Valkey was considered (cheaper on ElastiCache, protocol-compatible); Redis chosen for recognition and ecosystem. |
+| Cache, rate limits, queues | Redis 7.x + BullMQ | Industry standard. Runs background jobs, provides shared rate limiting across instances, and caches selected lookups. Valkey was considered (cheaper on ElastiCache, protocol-compatible); Redis chosen for recognition and ecosystem. |
 | Contracts | Zod -> OpenAPI -> generated client | One source of truth for request/response shapes across API and frontends. API docs via Scalar. |
-| Auth | Session cookies in Redis, Argon2, RBAC | Safer than browser-stored tokens for a web shop; instant revocation. Better Auth is an option. |
+| Auth | Session tokens stored in Postgres, Argon2, permission-based RBAC | Opaque tokens in an httpOnly cookie held by Next.js; instant revocation; keeps working during a Redis outage. ADRs 0012, 0013. |
 | Search | Postgres full-text + `pg_trgm` | Typo-tolerant search without extra infrastructure. Needs a Ukrainian dictionary setup. Meilisearch only if measured need arises. |
 
 ### Frontend
@@ -171,7 +171,7 @@ parallel with development. Sandboxes are sufficient for building and demoing.
 
 ### Core entities
 
-users, addresses (sessions live in Redis); categories, products, product_variants (SKU,
+users, sessions, addresses; categories, products, product_variants (SKU,
 price, JSONB attributes), product_images; stock_levels, inventory_reservations; carts,
 cart_items; discount_codes, discount_redemptions; orders, order_items (with price and name
 snapshots), order_status_history; payments, payment_events (processed webhook IDs), refunds;
@@ -211,7 +211,7 @@ refund is confirmed. States, transitions and triggers are defined in
   waybill from the admin panel), the API calls the service directly; if the work is a
   consequence of something that already happened (receipts, emails, tracking, directory
   sync), it goes through the queue. Full list in `CLAUDE.md`.
-- **Scaling:** stateless API, sessions in Redis, horizontal scaling on ECS, read replicas
+- **Scaling:** stateless API (sessions in Postgres), horizontal scaling on ECS, read replicas
   if needed.
 
 ## 7. Infrastructure (AWS, eu-central-1)
@@ -224,7 +224,7 @@ refund is confirmed. States, transitions and triggers are defined in
 | Cache and queues | ElastiCache for Redis OSS (7.x) |
 | Product images | S3 + CloudFront, presigned uploads |
 | Email | SES (domain verification: SPF, DKIM, DMARC; production access request) |
-| Secrets | Secrets Manager |
+| Secrets | Secrets Manager, injected by ECS as environment variables (no AWS SDK in the app) |
 | Traffic and TLS | ALB, Route 53, ACM |
 | Protection | AWS WAF |
 | Observability | CloudWatch, OpenTelemetry via AWS Distro collector, Pino logs, Sentry |
@@ -350,9 +350,10 @@ foundation is in place.
 ADRs are numbered in the order they are accepted; the index is `docs/adr/README.md`.
 Accepted so far: modular monolith, monorepo with pnpm and Turborepo, NestJS on Fastify,
 PostgreSQL, Drizzle over Prisma, Redis and node-redis, contracts pipeline, Next.js frontends,
-Terraform, AWS access model, order state machine.
+Terraform, AWS access model, order state machine, session authentication, permission-based
+authorization.
 
-Planned topics (unordered): session-based auth · payment provider abstraction (mono + LiqPay,
+Planned topics (unordered): rate limiting · payment provider abstraction (mono + LiqPay,
 in-house clients) · fiscalization via Checkbox · Nova Poshta and shipping abstraction · local AWS emulation ·
 AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy
 

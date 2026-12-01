@@ -15,7 +15,7 @@ first uses them, because untested tables tend to be designed wrong:
 | Phase | Tables |
 |---|---|
 | 1 | catalog, orders, inventory |
-| 2 | users, audit_log |
+| 2 | users, sessions, audit_log |
 | 3 | carts, payments, outbox_events |
 | 4 | discounts, refunds, shipping, fiscalization |
 
@@ -30,7 +30,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 
 | Module | Tables |
 |---|---|
-| users | `users`, `addresses` |
+| users | `users`, `sessions`, `addresses` |
 | catalog | `categories`, `products`, `product_variants`, `product_images` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
@@ -42,8 +42,8 @@ exported service, which may take the caller's transaction, or reacts to its even
 | notifications | none yet |
 | platform (shared infrastructure) | `outbox_events`, `audit_log` |
 
-- **Sessions** live in Redis (`session:{id}`), not Postgres; the Phase 2 auth ADR settles
-  the details.
+- **Sessions** live in Postgres, not Redis, so signing in keeps working during a Redis
+  outage (ADR 0012).
 - **Stock** belongs to inventory, not to `product_variants`, so checkout can lock and change
   it without writing catalog tables.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
@@ -68,6 +68,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 
 ```mermaid
 erDiagram
+    users ||--o{ sessions : has
     users ||--o{ addresses : has
     users ||--o{ orders : places
     users |o--o| carts : owns
@@ -103,6 +104,7 @@ keys, so they are not drawn.
 
 ```mermaid
 erDiagram
+    users ||--o{ sessions : has
     users ||--o{ addresses : has
     categories ||--o{ categories : parent_of
     categories ||--o{ products : contains
@@ -115,6 +117,15 @@ erDiagram
         text password_hash "Argon2"
         text role "customer | staff | admin"
         text locale "uk | en"
+    }
+    sessions {
+        uuid id PK
+        text token_hash UK "SHA-256 of the token"
+        uuid user_id FK
+        timestamptz expires_at "sliding"
+        timestamptz absolute_expires_at "staff only"
+        timestamptz last_seen_at
+        text user_agent "truncated, no IP"
     }
     addresses {
         uuid id PK

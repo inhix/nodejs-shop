@@ -28,5 +28,7 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0009](0009-terraform.md) | Terraform for AWS infrastructure | Accepted |
 | [0010](0010-aws-access-model.md) | AWS access model: one account, short-lived credentials only | Accepted |
 | [0011](0011-order-state-machine.md) | Order state machine | Accepted |
+| [0012](0012-session-authentication.md) | Session authentication with tokens stored in Postgres | Accepted |
+| [0013](0013-permission-based-authorization.md) | Permission-based authorization | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.
