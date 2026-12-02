@@ -8,5 +8,6 @@ export * from './common/localized-text.js';
 export * from './catalog/catalog.js';
 export * from './catalog/admin-categories.js';
 export * from './catalog/admin-products.js';
+export * from './inventory/stock.js';
 export * from './users/users.js';
 export * from './users/admin-users.js';

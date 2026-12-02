@@ -13,6 +13,10 @@ export const PERMISSIONS = [
   'catalog:read',
   /** Create, edit and delete categories (and, from 2g-2, products and variants). */
   'catalog:write',
+  /** See stock levels. */
+  'inventory:read',
+  /** Change stock levels (counts, deliveries, write-offs). */
+  'inventory:write',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -21,7 +25,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   customer: [],
   // Running the catalog is staff's daily work; managing users stays with admins (#72).
-  staff: ['catalog:read', 'catalog:write'],
+  staff: ['catalog:read', 'catalog:write', 'inventory:read', 'inventory:write'],
   admin: PERMISSIONS,
 };
 

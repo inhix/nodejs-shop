@@ -8,6 +8,7 @@ import {
 } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { versionSchema } from './admin-categories.js';
+import { stockSchema } from '../inventory/stock.js';
 import { moneySchema, variantAttributesSchema } from './catalog.js';
 
 /**
@@ -42,6 +43,8 @@ export const adminVariantSchema = z
     sku: skuSchema,
     price: moneySchema,
     attributes: variantAttributesSchema,
+    /** From the inventory module (#77). */
+    stock: stockSchema,
     version: versionSchema,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

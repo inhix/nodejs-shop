@@ -36,6 +36,7 @@ import {
   updateVariantRequestSchema,
   variantInputSchema,
 } from './catalog/admin-products.js';
+import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -354,6 +355,46 @@ const paths: ZodOpenApiObject['paths'] = {
         '404': problem('No such product (`not_found`).'),
         '409': problem(
           'SKU taken (`sku_taken`) or same attributes as another variant (`duplicate_variant`).',
+        ),
+      },
+    },
+  },
+  '/admin/variants/{id}/stock': {
+    get: {
+      operationId: 'getVariantStock',
+      tags: ['admin'],
+      summary: "A variant's stock (permission `inventory:read`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'On hand, reserved and available.',
+          content: { 'application/json': { schema: variantStockSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+      },
+    },
+    put: {
+      operationId: 'setVariantStock',
+      tags: ['admin'],
+      summary: 'Set the on-hand count (permission `inventory:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: setStockRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The stock after the change.',
+          content: { 'application/json': { schema: variantStockSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+        '409': problem(
+          'On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`).',
         ),
       },
     },

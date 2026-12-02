@@ -7,16 +7,20 @@ import type {
   CreateProductRequest,
   UpdateProductRequest,
   UpdateVariantRequest,
+  SetStockRequest,
+  Stock,
   VariantAttributes,
   VariantInput,
+  VariantStock,
 } from '@shop/contracts';
 import { and, asc, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database, Transaction } from '../database/drizzle.js';
+import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
+import { InventoryService } from '../inventory/inventory.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
 import { categories, products, productVariants } from './catalog.schema.js';
@@ -75,26 +79,35 @@ interface VariantRow {
 /** Products are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
 const cursorSchema = z.strictObject({ id: z.uuid() });
 
-function toAdminVariant(row: VariantRow): AdminVariant {
+function toAdminVariant(row: VariantRow, stock: Stock): AdminVariant {
   return {
     id: row.id,
     productId: row.productId,
     sku: row.sku,
     price: { amount: row.priceAmount, currency: row.currency },
     attributes: row.attributes,
+    stock,
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
-function toAdminProduct(row: ProductRow, variants: readonly VariantRow[]): AdminProduct {
+function toAdminProduct(
+  row: ProductRow,
+  variants: readonly VariantRow[],
+  stock: ReadonlyMap<string, Stock>,
+): AdminProduct {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    variants: variants.map(toAdminVariant),
+    variants: variants.map((variant) => toAdminVariant(variant, stockOf(stock, variant.id))),
   };
+}
+
+function stockOf(stock: ReadonlyMap<string, Stock>, variantId: string): Stock {
+  return stock.get(variantId) ?? { onHand: 0, reserved: 0, available: 0 };
 }
 
 /** `%`, `_` and `\` in a search are literal characters, not wildcards. */
@@ -156,7 +169,26 @@ export class AdminProductsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(InventoryService) private readonly inventory: InventoryService,
   ) {}
+
+  /** The product with its variants and their stock (one inventory query for all variants). */
+  private async productResponse(
+    product: ProductRow,
+    variants: readonly VariantRow[],
+    executor: DbExecutor,
+  ): Promise<AdminProduct> {
+    const stock = await this.inventory.stockFor(
+      variants.map((variant) => variant.id),
+      executor,
+    );
+    return toAdminProduct(product, variants, stock);
+  }
+
+  private async variantResponse(variant: VariantRow, executor: DbExecutor): Promise<AdminVariant> {
+    const stock = await this.inventory.stockFor([variant.id], executor);
+    return toAdminVariant(variant, stockOf(stock, variant.id));
+  }
 
   async list(query: AdminProductListQuery): Promise<AdminProductList> {
     const after =
@@ -212,7 +244,7 @@ export class AdminProductsService {
       .from(products)
       .where(and(eq(products.id, id), isNull(products.deletedAt)));
     if (product === undefined) throw notFound('product');
-    return toAdminProduct(product, await activeVariants(this.db, id));
+    return this.productResponse(product, await activeVariants(this.db, id), this.db);
   }
 
   async create(request: CreateProductRequest, context: AuditContext): Promise<AdminProduct> {
@@ -257,8 +289,11 @@ export class AdminProductsService {
         context,
         tx,
       );
-      for (const variant of variants) await this.recordVariantCreated(variant, context, tx);
-      return toAdminProduct(product, variants);
+      for (const variant of variants) {
+        await this.inventory.createStockLevel(variant.id, tx);
+        await this.recordVariantCreated(variant, context, tx);
+      }
+      return this.productResponse(product, variants, tx);
     });
   }
 
@@ -272,7 +307,7 @@ export class AdminProductsService {
       if (current.version !== request.version) throw staleVersion('product', current.version);
       const changes = changedFields(current, request);
       if (Object.keys(changes).length === 0) {
-        return toAdminProduct(current, await activeVariants(tx, id));
+        return this.productResponse(current, await activeVariants(tx, id), tx);
       }
       if (request.categoryId !== undefined && 'categoryId' in changes) {
         await lockActiveCategory(tx, request.categoryId, '/categoryId');
@@ -298,7 +333,7 @@ export class AdminProductsService {
         context,
         tx,
       );
-      return toAdminProduct(updated, await activeVariants(tx, id));
+      return this.productResponse(updated, await activeVariants(tx, id), tx);
     });
   }
 
@@ -340,8 +375,9 @@ export class AdminProductsService {
           .returning(VARIANT_COLUMNS),
       );
       if (variant === undefined) throw new Error('Variant insert returned no row');
+      await this.inventory.createStockLevel(variant.id, tx);
       await this.recordVariantCreated(variant, context, tx);
-      return toAdminVariant(variant);
+      return this.variantResponse(variant, tx);
     });
   }
 
@@ -361,7 +397,7 @@ export class AdminProductsService {
         },
         request,
       );
-      if (Object.keys(changes).length === 0) return toAdminVariant(current);
+      if (Object.keys(changes).length === 0) return this.variantResponse(current, tx);
       if (request.attributes !== undefined && 'attributes' in changes) {
         const others = (await activeVariants(tx, current.productId)).filter(
           (variant) => variant.id !== id,
@@ -390,7 +426,7 @@ export class AdminProductsService {
         context,
         tx,
       );
-      return toAdminVariant(updated);
+      return this.variantResponse(updated, tx);
     });
   }
 
@@ -425,6 +461,26 @@ export class AdminProductsService {
         context,
         tx,
       );
+    });
+  }
+
+  async getStock(variantId: string): Promise<VariantStock> {
+    await this.db.transaction(async (tx) => {
+      await shareActiveVariant(tx, variantId);
+    });
+    const stock = await this.inventory.stockFor([variantId]);
+    return { variantId, ...stockOf(stock, variantId) };
+  }
+
+  /** Holds the variant `FOR SHARE`, so it cannot be deleted while its stock changes. */
+  async setStock(
+    variantId: string,
+    request: SetStockRequest,
+    context: AuditContext,
+  ): Promise<VariantStock> {
+    return this.db.transaction(async (tx) => {
+      await shareActiveVariant(tx, variantId);
+      return this.inventory.setOnHand(variantId, request, context, tx);
     });
   }
 
@@ -489,6 +545,23 @@ async function lockActiveVariant(tx: Transaction, id: string): Promise<VariantRo
     .for('update');
   if (variant === undefined) throw notFound('variant');
   return variant;
+}
+
+/** An existing variant of an existing product, held `FOR SHARE` until the transaction ends. */
+async function shareActiveVariant(tx: Transaction, id: string): Promise<void> {
+  const [variant] = await tx
+    .select({ id: productVariants.id })
+    .from(productVariants)
+    .innerJoin(products, eq(products.id, productVariants.productId))
+    .where(
+      and(
+        eq(productVariants.id, id),
+        isNull(productVariants.deletedAt),
+        isNull(products.deletedAt),
+      ),
+    )
+    .for('share', { of: productVariants });
+  if (variant === undefined) throw notFound('variant');
 }
 
 /** Holds the category `FOR SHARE`: a concurrent delete of it waits for this transaction. */
