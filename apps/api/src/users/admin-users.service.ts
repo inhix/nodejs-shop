@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
+import { SerialQueue } from '../database/serial-queue.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { AuditService } from '../platform/audit/audit.service.js';
@@ -65,6 +66,8 @@ function refusalProblem(refusal: RoleChangeRefusal): ProblemException {
 
 @Injectable()
 export class AdminUsersService {
+  private readonly roleChanges = new SerialQueue();
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
@@ -103,45 +106,49 @@ export class AdminUsersService {
    */
   async changeRole(actor: User, userId: string, role: Role, requestId: string): Promise<AdminUser> {
     if (actor.id === userId) throw refusalProblem('own_role');
-    return this.db.transaction(async (tx) => {
-      // Lock the actor, the target and every admin, in ID order (no deadlocks), so two admins
-      // demoting each other at the same time cannot both succeed.
-      const locked = await tx
-        .select(ADMIN_USER_COLUMNS)
-        .from(users)
-        .where(or(inArray(users.id, [actor.id, userId]), eq(users.role, 'admin')))
-        .orderBy(users.id)
-        .for('update');
+    // Queued in this instance first, so a burst of role changes waiting on the same admin rows
+    // holds no database connections (#74); the row locks below still serialize instances.
+    return this.roleChanges.run(() =>
+      this.db.transaction(async (tx) => {
+        // Lock the actor, the target and every admin, in ID order (no deadlocks), so two admins
+        // demoting each other at the same time cannot both succeed.
+        const locked = await tx
+          .select(ADMIN_USER_COLUMNS)
+          .from(users)
+          .where(or(inArray(users.id, [actor.id, userId]), eq(users.role, 'admin')))
+          .orderBy(users.id)
+          .for('update');
 
-      // The actor's role may have changed since the request was authorized.
-      const current = locked.find((row) => row.id === actor.id);
-      const target = locked.find((row) => row.id === userId);
-      const refusal = roleChangeRefusal({
-        actorId: actor.id,
-        actorCanManage: current !== undefined && hasPermission(current.role, 'users:manage'),
-        target,
-        newRole: role,
-        adminCount: locked.filter((row) => row.role === 'admin').length,
-      });
-      if (refusal !== undefined) throw refusalProblem(refusal);
-      // Checked above: target is defined when there is no refusal.
-      if (target === undefined) throw notFound();
-      if (target.role === role) return toAdminUser(target);
+        // The actor's role may have changed since the request was authorized.
+        const current = locked.find((row) => row.id === actor.id);
+        const target = locked.find((row) => row.id === userId);
+        const refusal = roleChangeRefusal({
+          actorId: actor.id,
+          actorCanManage: current !== undefined && hasPermission(current.role, 'users:manage'),
+          target,
+          newRole: role,
+          adminCount: locked.filter((row) => row.role === 'admin').length,
+        });
+        if (refusal !== undefined) throw refusalProblem(refusal);
+        // Checked above: target is defined when there is no refusal.
+        if (target === undefined) throw notFound();
+        if (target.role === role) return toAdminUser(target);
 
-      await tx.update(users).set({ role }).where(eq(users.id, userId));
-      await this.sessions.revokeAllForUser(userId, tx);
-      await this.audit.record(
-        {
-          action: 'user.role_changed',
-          entityType: 'user',
-          entityId: userId,
-          changes: { role: { from: target.role, to: role } },
-        },
-        { actorId: actor.id, requestId },
-        tx,
-      );
-      return toAdminUser({ ...target, role });
-    });
+        await tx.update(users).set({ role }).where(eq(users.id, userId));
+        await this.sessions.revokeAllForUser(userId, tx);
+        await this.audit.record(
+          {
+            action: 'user.role_changed',
+            entityType: 'user',
+            entityId: userId,
+            changes: { role: { from: target.role, to: role } },
+          },
+          { actorId: actor.id, requestId },
+          tx,
+        );
+        return toAdminUser({ ...target, role });
+      }),
+    );
   }
 
   /** Signs a user out of every device, e.g. after a lost phone or a suspected break-in. */

@@ -18,7 +18,7 @@ import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
 import { categories, products } from './catalog.schema.js';
 import { categoryMoveRefusal } from './category-tree.js';
-import { SerialQueue } from './serial-queue.js';
+import { SerialQueue } from '../database/serial-queue.js';
 import { slugify } from './slug.js';
 
 const COLUMNS = {

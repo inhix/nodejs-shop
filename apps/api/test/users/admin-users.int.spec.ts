@@ -33,13 +33,13 @@ describe('staff administration of users (real Postgres)', () => {
   let database: MigratedDatabase;
   let hibp: SetupServer;
   let app: NestFastifyApplication;
+  /** A second API instance on the same database, as on ECS: in-process queues don't span it. */
+  let otherInstance: NestFastifyApplication;
   let passwordHash: string;
   let counter = 0;
 
-  beforeAll(async () => {
-    database = await startMigratedDatabase();
-    hibp = startHibpMock();
-    app = await createApp(
+  async function startApp(): Promise<NestFastifyApplication> {
+    const instance = await createApp(
       parseConfig({
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
@@ -47,13 +47,20 @@ describe('staff administration of users (real Postgres)', () => {
         REDIS_URL: 'redis://127.0.0.1:1',
       }),
     );
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    await instance.init();
+    await instance.getHttpAdapter().getInstance().ready();
+    return instance;
+  }
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    hibp = startHibpMock();
+    [app, otherInstance] = await Promise.all([startApp(), startApp()]);
     passwordHash = await hashPassword(PASSWORD);
   });
 
   afterAll(async () => {
-    await app.close();
+    await Promise.all([app.close(), otherInstance.close()]);
     hibp.close();
     await database.stop();
   });
@@ -83,8 +90,14 @@ describe('staff administration of users (real Postgres)', () => {
     return (await app.inject({ method: 'GET', url: '/me', headers: bearer(token) })).statusCode;
   }
 
-  async function changeRole(token: string, userId: string, role: string, requestId = 'req') {
-    return app.inject({
+  async function changeRole(
+    token: string,
+    userId: string,
+    role: string,
+    requestId = 'req',
+    target = app,
+  ) {
+    return target.inject({
       method: 'PUT',
       url: `/admin/users/${userId}/role`,
       headers: { ...bearer(token), 'x-request-id': requestId },
@@ -246,11 +259,19 @@ describe('staff administration of users (real Postgres)', () => {
         Array.from({ length: 10 }, async () => [await account('admin'), await account('admin')]),
       );
       const outcomes = await Promise.all(
-        pairs.map(async ([first, second]) => {
+        pairs.map(async ([first, second], index) => {
           if (first === undefined || second === undefined) throw new Error('Pair not created');
+          // Half the pairs race inside one instance (the in-process queue), half across two
+          // instances (only the row locks serialize those). No answer may be a 500 (#74).
           const responses = await Promise.all([
             changeRole(first.token, second.id, 'customer'),
-            changeRole(second.token, first.id, 'customer'),
+            changeRole(
+              second.token,
+              first.id,
+              'customer',
+              'req',
+              index % 2 === 0 ? app : otherInstance,
+            ),
           ]);
           const admins = await database.db
             .select({ id: users.id })
@@ -268,6 +289,59 @@ describe('staff administration of users (real Postgres)', () => {
         expect(statuses[0]).toBe(200);
         expect([401, 403]).toContain(statuses[1]);
         expect(admins).toBe(1);
+      }
+    });
+
+    it('keeps the pool free for other requests while role changes wait (#74)', async () => {
+      const admin = await account('admin');
+      const bystander = await account('customer');
+      const targets = await Promise.all(Array.from({ length: 12 }, () => account('customer')));
+      const other = await database.pool.connect();
+      try {
+        // Every role change below waits for this lock on the acting admin's row. More of them
+        // than the API's 10 pool connections: queued in-process, they hold none while waiting.
+        await other.query('BEGIN');
+        await other.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [admin.id]);
+        const changes = targets.map((target) => changeRole(admin.token, target.id, 'staff'));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+
+        const started = Date.now();
+        const me = await app.inject({
+          method: 'GET',
+          url: '/me',
+          headers: bearer(bystander.token),
+        });
+        expect(me.statusCode).toBe(200);
+        expect(Date.now() - started).toBeLessThan(2_000);
+
+        await other.query('COMMIT');
+        const statuses = (await Promise.all(changes)).map((response) => response.statusCode);
+        expect(statuses).toEqual(targets.map(() => 200));
+      } finally {
+        other.release();
+      }
+    });
+
+    it('waits while another instance holds an admin row lock, then proceeds', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      // Stands in for another instance in the middle of a role change. FOR NO KEY UPDATE
+      // conflicts with the service's FOR UPDATE but not with the KEY SHARE lock that the
+      // audit row's foreign key takes, so only the service's own row lock can make it wait.
+      const other = await database.pool.connect();
+      try {
+        await other.query('BEGIN');
+        await other.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [admin.id]);
+        let settled = false;
+        const change = changeRole(admin.token, customer.id, 'staff').finally(() => {
+          settled = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(settled).toBe(false);
+        await other.query('COMMIT');
+        expect((await change).statusCode).toBe(200);
+      } finally {
+        other.release();
       }
     });
   });
