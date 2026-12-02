@@ -1157,6 +1157,179 @@
         }
       }
     },
+    "/admin/variants/{id}/stock": {
+      "get": {
+        "operationId": "getVariantStock",
+        "tags": [
+          "admin"
+        ],
+        "summary": "A variant's stock (permission `inventory:read`)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "On hand, reserved and available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantStock"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is invalid (`validation_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such variant (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setVariantStock",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set the on-hand count (permission `inventory:write`)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stock after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantStock"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is invalid (`validation_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such variant (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/variants/{id}": {
       "patch": {
         "operationId": "updateVariant",
@@ -1995,6 +2168,40 @@
         ],
         "additionalProperties": false
       },
+      "SetStockRequest": {
+        "type": "object",
+        "properties": {
+          "onHand": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "expectedOnHand": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "reason": {
+            "$ref": "#/components/schemas/StockChangeReason"
+          }
+        },
+        "required": [
+          "onHand",
+          "expectedOnHand",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "StockChangeReason": {
+        "type": "string",
+        "enum": [
+          "count",
+          "received",
+          "damaged",
+          "correction"
+        ],
+        "description": "`count`: a stock count; `received`: goods arrived; `damaged`: written off; `correction`: fixing a mistake."
+      },
       "UpdateVariantRequest": {
         "type": "object",
         "properties": {
@@ -2540,6 +2747,9 @@
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
+          "stock": {
+            "$ref": "#/components/schemas/Stock"
+          },
           "version": {
             "$ref": "#/components/schemas/Version"
           },
@@ -2560,6 +2770,7 @@
           "sku",
           "price",
           "attributes",
+          "stock",
           "version",
           "createdAt",
           "updatedAt"
@@ -2585,6 +2796,64 @@
         ],
         "additionalProperties": false,
         "description": "`amount` is in minor units: 12500 UAH = 125.00 грн."
+      },
+      "Stock": {
+        "type": "object",
+        "properties": {
+          "onHand": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reserved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "available": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "onHand",
+          "reserved",
+          "available"
+        ],
+        "additionalProperties": false
+      },
+      "VariantStock": {
+        "type": "object",
+        "properties": {
+          "onHand": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reserved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "available": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "variantId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "onHand",
+          "reserved",
+          "available",
+          "variantId"
+        ],
+        "additionalProperties": false
       },
       "AdminUserList": {
         "type": "object",

@@ -1,4 +1,14 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Patch,
+  Post,
+  Put,
+} from '@nestjs/common';
 import {
   adminProductListQuerySchema,
   adminProductListSchema,
@@ -7,7 +17,9 @@ import {
   createProductRequestSchema,
   idParamsSchema,
   updateProductRequestSchema,
+  setStockRequestSchema,
   updateVariantRequestSchema,
+  variantStockSchema,
   variantInputSchema,
   versionQuerySchema,
 } from '@shop/contracts';
@@ -19,7 +31,9 @@ import type {
   CreateProductRequest,
   IdParams,
   UpdateProductRequest,
+  SetStockRequest,
   UpdateVariantRequest,
+  VariantStock,
   User,
   VariantInput,
   VersionQuery,
@@ -101,10 +115,29 @@ export class AdminProductsController {
   }
 }
 
-/** Staff management of single variants (#73). */
+/** Staff management of single variants (#73) and their stock (#77). */
 @Controller('admin/variants')
 export class AdminVariantsController {
   constructor(@Inject(AdminProductsService) private readonly service: AdminProductsService) {}
+
+  @Get(':id/stock')
+  @RequirePermission('inventory:read')
+  @ResponseSchema(variantStockSchema)
+  getStock(@ValidParams(idParamsSchema) params: IdParams): Promise<VariantStock> {
+    return this.service.getStock(params.id);
+  }
+
+  @Put(':id/stock')
+  @RequirePermission('inventory:write')
+  @ResponseSchema(variantStockSchema)
+  setStock(
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(setStockRequestSchema) body: SetStockRequest,
+    @CurrentUser() user: User,
+    @RequestId() requestId: string,
+  ): Promise<VariantStock> {
+    return this.service.setStock(params.id, body, { actorId: user.id, requestId });
+  }
 
   @Patch(':id')
   @RequirePermission('catalog:write')

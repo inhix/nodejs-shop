@@ -213,6 +213,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/variants/{id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A variant's stock (permission `inventory:read`) */
+        get: operations["getVariantStock"];
+        /** Set the on-hand count (permission `inventory:write`) */
+        put: operations["setVariantStock"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/variants/{id}": {
         parameters: {
             query?: never;
@@ -403,6 +421,16 @@ export interface components {
             slug?: components["schemas"]["Slug"];
             status?: components["schemas"]["ProductStatus"];
         };
+        SetStockRequest: {
+            onHand: number;
+            expectedOnHand: number;
+            reason: components["schemas"]["StockChangeReason"];
+        };
+        /**
+         * @description `count`: a stock count; `received`: goods arrived; `damaged`: written off; `correction`: fixing a mistake.
+         * @enum {string}
+         */
+        StockChangeReason: "count" | "received" | "damaged" | "correction";
         UpdateVariantRequest: {
             version: components["schemas"]["Version"];
             sku?: components["schemas"]["Sku"];
@@ -549,6 +577,7 @@ export interface components {
             sku: components["schemas"]["Sku"];
             price: components["schemas"]["Money"];
             attributes: components["schemas"]["VariantAttributes"];
+            stock: components["schemas"]["Stock"];
             version: components["schemas"]["Version"];
             /** Format: date-time */
             createdAt: string;
@@ -559,6 +588,18 @@ export interface components {
         Money: {
             amount: number;
             currency: string;
+        };
+        Stock: {
+            onHand: number;
+            reserved: number;
+            available: number;
+        };
+        VariantStock: {
+            onHand: number;
+            reserved: number;
+            available: number;
+            /** Format: uuid */
+            variantId: string;
         };
         AdminUserList: {
             items: components["schemas"]["AdminUser"][];
@@ -1480,6 +1521,135 @@ export interface operations {
                 };
             };
             /** @description SKU taken (`sku_taken`) or same attributes as another variant (`duplicate_variant`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getVariantStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description On hand, reserved and available. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantStock"];
+                };
+            };
+            /** @description The body is invalid (`validation_error`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such variant (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setVariantStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SetStockRequest"];
+            };
+        };
+        responses: {
+            /** @description The stock after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantStock"];
+                };
+            };
+            /** @description The body is invalid (`validation_error`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such variant (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`). */
             409: {
                 headers: {
                     [name: string]: unknown;

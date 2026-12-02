@@ -102,6 +102,10 @@ Staff-edited rows (categories, products, variants) carry a `version` (#72):
   changes nothing returns the row as it is: no new version, no audit entry.
 - A successful edit increments `version` and is audited with the changed fields.
 
+Stock is the exception (#77): checkout changes it constantly, so a stock edit does not use
+`version`. It sends the count it was based on (`expectedOnHand`) and is refused with 409
+`stock_changed` and `currentOnHand` if the count moved, like Shopify's `compareQuantity`.
+
 ## Auditing
 
 Record who changed what with `AuditService.record(entry, context, tx)` from

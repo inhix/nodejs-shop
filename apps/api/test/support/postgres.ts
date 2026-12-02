@@ -31,6 +31,10 @@ export async function startMigratedDatabase(): Promise<MigratedDatabase> {
   const url = container.getConnectionUri();
   await runMigrations({ databaseUrl: url, migrationsFolder: MIGRATIONS });
   const pool = new Pool({ connectionString: url });
+  // An idle connection the server drops (e.g. FATAL 57P01 while the container shuts down) is
+  // reported here. Without a listener it becomes an unhandled error that fails the run. A
+  // failing query still rejects its own promise, so nothing a test checks is hidden.
+  pool.on('error', () => undefined);
   return {
     db: drizzle({ client: pool, schema, casing: DB_CASING }),
     pool,

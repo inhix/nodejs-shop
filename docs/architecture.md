@@ -388,7 +388,10 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   Reservations change `reserved` inside the same transaction, with the `stock_levels` row
   locked `FOR UPDATE`. A reservation points at the stock row, so only a stocked variant can be
   reserved. Even if two checkouts race for the last unit, `reserved <= on_hand` lets only one
-  commit (covered by an integration test).
+  commit (covered by an integration test). Every variant has exactly one stock row, created
+  through `InventoryService` in the transaction that creates the variant (#77; migration
+  `0007` added rows for older variants). Staff set `on_hand` compare-and-set
+  (`expectedOnHand`, 409 `stock_changed`) and never below `reserved` (409 `below_reserved`).
 - **Rules no CHECK can see** (they span rows), kept by the writing service in one transaction:
   `stock_levels.reserved` equals the sum of the variant's active reservations; order item line
   totals add up to `orders.subtotal_amount`; every status change writes
