@@ -23,9 +23,19 @@ import {
   adminCategoryListSchema,
   adminCategorySchema,
   createCategoryRequestSchema,
-  deleteCategoryQuerySchema,
+  versionQuerySchema,
   updateCategoryRequestSchema,
 } from './catalog/admin-categories.js';
+import {
+  adminProductListQuerySchema,
+  adminProductListSchema,
+  adminProductSchema,
+  adminVariantSchema,
+  createProductRequestSchema,
+  updateProductRequestSchema,
+  updateVariantRequestSchema,
+  variantInputSchema,
+} from './catalog/admin-products.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -220,7 +230,7 @@ const paths: ZodOpenApiObject['paths'] = {
       tags: ['admin'],
       summary: 'Delete an empty category (permission `catalog:write`)',
       security: SESSION_SECURITY,
-      requestParams: { path: idParamsSchema, query: deleteCategoryQuerySchema },
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
       responses: {
         '204': { description: 'The category is deleted (soft delete).' },
         '400': invalidRequest,
@@ -229,6 +239,161 @@ const paths: ZodOpenApiObject['paths'] = {
         '404': problem('No such category (`not_found`).'),
         '409': problem(
           'Changed since `version` was read (`stale_version`), or it still has subcategories or products (`category_not_empty`).',
+        ),
+      },
+    },
+  },
+  '/admin/products': {
+    get: {
+      operationId: 'listProducts',
+      tags: ['admin'],
+      summary: 'Products, newest first (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminProductListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of products.',
+          content: { 'application/json': { schema: adminProductListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createProduct',
+      tags: ['admin'],
+      summary: 'Create a product with its variants (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: createProductRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The new product, version 1, with its variants.',
+          content: { 'application/json': { schema: adminProductSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem(
+          'Slug taken (`slug_taken`), SKU taken (`sku_taken`), or two variants with the same attributes (`duplicate_variant`).',
+        ),
+      },
+    },
+  },
+  '/admin/products/{id}': {
+    get: {
+      operationId: 'getProduct',
+      tags: ['admin'],
+      summary: 'A product with its variants (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The product.',
+          content: { 'application/json': { schema: adminProductSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+      },
+    },
+    patch: {
+      operationId: 'updateProduct',
+      tags: ['admin'],
+      summary: 'Edit a product (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateProductRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The product with its new version.',
+          content: { 'application/json': { schema: adminProductSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), or slug taken (`slug_taken`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteProduct',
+      tags: ['admin'],
+      summary: 'Delete a product and its variants (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'Deleted (soft delete).' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/products/{id}/variants': {
+    post: {
+      operationId: 'createVariant',
+      tags: ['admin'],
+      summary: 'Add a variant to a product (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: variantInputSchema } } },
+      responses: {
+        '201': {
+          description: 'The new variant, version 1.',
+          content: { 'application/json': { schema: adminVariantSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem(
+          'SKU taken (`sku_taken`) or same attributes as another variant (`duplicate_variant`).',
+        ),
+      },
+    },
+  },
+  '/admin/variants/{id}': {
+    patch: {
+      operationId: 'updateVariant',
+      tags: ['admin'],
+      summary: "Edit a variant's SKU, price or attributes (permission `catalog:write`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateVariantRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The variant with its new version.',
+          content: { 'application/json': { schema: adminVariantSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), SKU taken (`sku_taken`), or same attributes as another variant (`duplicate_variant`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteVariant',
+      tags: ['admin'],
+      summary: 'Delete a variant (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'Deleted (soft delete).' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+        '409': problem(
+          "Changed since `version` was read (`stale_version`), or it is the product's last variant (`last_variant`).",
         ),
       },
     },

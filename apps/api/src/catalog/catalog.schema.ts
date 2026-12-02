@@ -1,3 +1,4 @@
+import { PRODUCT_STATUSES } from '@shop/contracts';
 import type { VariantAttributes } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
@@ -38,8 +39,6 @@ import {
 
 /** Same rule as `slugSchema` in @shop/contracts. */
 const SLUG_PATTERN = '^[a-z0-9]+(-[a-z0-9]+)*$';
-
-export const PRODUCT_STATUSES = ['draft', 'active', 'archived'] as const;
 
 export const categories = pgTable(
   'categories',

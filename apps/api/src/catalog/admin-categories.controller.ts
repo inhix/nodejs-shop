@@ -3,7 +3,7 @@ import {
   adminCategoryListSchema,
   adminCategorySchema,
   createCategoryRequestSchema,
-  deleteCategoryQuerySchema,
+  versionQuerySchema,
   idParamsSchema,
   updateCategoryRequestSchema,
 } from '@shop/contracts';
@@ -11,7 +11,7 @@ import type {
   AdminCategory,
   AdminCategoryList,
   CreateCategoryRequest,
-  DeleteCategoryQuery,
+  VersionQuery,
   IdParams,
   UpdateCategoryRequest,
   User,
@@ -64,7 +64,7 @@ export class AdminCategoriesController {
   @ResponseSchema(z.undefined())
   async remove(
     @ValidParams(idParamsSchema) params: IdParams,
-    @ValidQuery(deleteCategoryQuerySchema) query: DeleteCategoryQuery,
+    @ValidQuery(versionQuerySchema) query: VersionQuery,
     @CurrentUser() user: User,
     @RequestId() requestId: string,
   ): Promise<void> {

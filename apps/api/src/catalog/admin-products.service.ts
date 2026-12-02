@@ -1,0 +1,502 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  AdminProduct,
+  AdminProductList,
+  AdminProductListQuery,
+  AdminVariant,
+  CreateProductRequest,
+  UpdateProductRequest,
+  UpdateVariantRequest,
+  VariantAttributes,
+  VariantInput,
+} from '@shop/contracts';
+import { and, asc, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+
+import { DRIZZLE } from '../database/database.module.js';
+import type { Database, Transaction } from '../database/drizzle.js';
+import { isUniqueViolation } from '../database/errors.js';
+import { decodeCursor, encodeCursor } from '../http/cursor.js';
+import { AuditService } from '../platform/audit/audit.service.js';
+import type { AuditContext } from '../platform/audit/audit.service.js';
+import { categories, products, productVariants } from './catalog.schema.js';
+import {
+  canonicalJson,
+  changedFields,
+  conflict,
+  notFound,
+  slugRequired,
+  staleVersion,
+  unknownCategory,
+} from './editing.js';
+import { slugify } from './slug.js';
+
+const PRODUCT_COLUMNS = {
+  id: products.id,
+  categoryId: products.categoryId,
+  slug: products.slug,
+  name: products.name,
+  description: products.description,
+  status: products.status,
+  version: products.version,
+  createdAt: products.createdAt,
+  updatedAt: products.updatedAt,
+};
+
+const VARIANT_COLUMNS = {
+  id: productVariants.id,
+  productId: productVariants.productId,
+  sku: productVariants.sku,
+  priceAmount: productVariants.priceAmount,
+  currency: productVariants.currency,
+  attributes: productVariants.attributes,
+  version: productVariants.version,
+  createdAt: productVariants.createdAt,
+  updatedAt: productVariants.updatedAt,
+};
+
+type ProductRow = Omit<AdminProduct, 'variants' | 'createdAt' | 'updatedAt'> & {
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+interface VariantRow {
+  id: string;
+  productId: string;
+  sku: string;
+  priceAmount: number;
+  currency: string;
+  attributes: VariantAttributes;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Products are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
+const cursorSchema = z.strictObject({ id: z.uuid() });
+
+function toAdminVariant(row: VariantRow): AdminVariant {
+  return {
+    id: row.id,
+    productId: row.productId,
+    sku: row.sku,
+    price: { amount: row.priceAmount, currency: row.currency },
+    attributes: row.attributes,
+    version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toAdminProduct(row: ProductRow, variants: readonly VariantRow[]): AdminProduct {
+  return {
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    variants: variants.map(toAdminVariant),
+  };
+}
+
+/** `%`, `_` and `\` in a search are literal characters, not wildcards. */
+function likePattern(text: string): string {
+  return `%${text.replaceAll(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
+function duplicateVariant() {
+  return conflict(
+    'duplicate_variant',
+    'Another variant of this product already has exactly these attributes.',
+  );
+}
+
+/** Throws 409 when two of the attribute sets are the same, ignoring key order. */
+function assertDistinct(attributeSets: readonly VariantAttributes[]): void {
+  const seen = new Set<string>();
+  for (const attributes of attributeSets) {
+    const key = canonicalJson(attributes);
+    if (seen.has(key)) throw duplicateVariant();
+    seen.add(key);
+  }
+}
+
+/** Unique-constraint violations as the API's 409s. */
+async function orConflict<T>(write: Promise<T>): Promise<T> {
+  try {
+    return await write;
+  } catch (error) {
+    if (isUniqueViolation(error, 'products_slug_unique')) {
+      throw conflict('slug_taken', 'Another product already uses this slug, or once did.');
+    }
+    if (isUniqueViolation(error, 'product_variants_sku_unique')) {
+      throw conflict('sku_taken', 'Another variant already uses this SKU, or once did.');
+    }
+    throw error;
+  }
+}
+
+function variantValues(productId: string, input: VariantInput) {
+  return {
+    productId,
+    sku: input.sku,
+    priceAmount: input.price.amount,
+    currency: input.price.currency,
+    attributes: input.attributes,
+  };
+}
+
+/**
+ * Staff management of products and variants (#73). Variant writes lock the product row first,
+ * then the variant, so the "no duplicate attributes" and "at least one variant" rules hold
+ * under concurrency and two writes can never deadlock. Creating or moving a product holds the
+ * category `FOR SHARE`, so a category being deleted at the same moment either sees the product
+ * (and refuses) or is seen as deleted (and the product is refused).
+ */
+@Injectable()
+export class AdminProductsService {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  async list(query: AdminProductListQuery): Promise<AdminProductList> {
+    const after =
+      query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema).id;
+    const pattern = query.q === undefined ? undefined : likePattern(query.q);
+    // The subqueries name the outer column as "products"."id" on purpose: Drizzle renders
+    // `${products.id}` here as a bare "id", which inside the subquery means the variant's id.
+    const rows = await this.db
+      .select({
+        ...PRODUCT_COLUMNS,
+        variantCount: sql<number>`(
+          SELECT count(*) FROM ${productVariants} v
+          WHERE v.product_id = "products"."id" AND v.deleted_at IS NULL
+        )`.mapWith(Number),
+      })
+      .from(products)
+      .where(
+        and(
+          isNull(products.deletedAt),
+          query.categoryId === undefined ? undefined : eq(products.categoryId, query.categoryId),
+          query.status === undefined ? undefined : eq(products.status, query.status),
+          pattern === undefined
+            ? undefined
+            : or(
+                sql`${products.name} ->> 'uk' ILIKE ${pattern}`,
+                sql`EXISTS (
+                  SELECT 1 FROM ${productVariants} v
+                  WHERE v.product_id = "products"."id" AND v.deleted_at IS NULL
+                    AND v.sku ILIKE ${pattern}
+                )`,
+              ),
+          after === undefined ? undefined : lt(products.id, after),
+        ),
+      )
+      .orderBy(desc(products.id))
+      .limit(query.limit + 1);
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+      nextCursor:
+        rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
+    };
+  }
+
+  async get(id: string): Promise<AdminProduct> {
+    const [product] = await this.db
+      .select(PRODUCT_COLUMNS)
+      .from(products)
+      .where(and(eq(products.id, id), isNull(products.deletedAt)));
+    if (product === undefined) throw notFound('product');
+    return toAdminProduct(product, await activeVariants(this.db, id));
+  }
+
+  async create(request: CreateProductRequest, context: AuditContext): Promise<AdminProduct> {
+    const slug = request.slug ?? slugify(request.name.uk);
+    if (slug === '') throw slugRequired();
+    assertDistinct(request.variants.map((variant) => variant.attributes));
+
+    return this.db.transaction(async (tx) => {
+      await lockActiveCategory(tx, request.categoryId, '/categoryId');
+      const [product] = await orConflict(
+        tx
+          .insert(products)
+          .values({
+            categoryId: request.categoryId,
+            slug,
+            name: request.name,
+            description: request.description,
+            status: request.status,
+          })
+          .returning(PRODUCT_COLUMNS),
+      );
+      if (product === undefined) throw new Error('Product insert returned no row');
+      const variants = await orConflict(
+        tx
+          .insert(productVariants)
+          .values(request.variants.map((variant) => variantValues(product.id, variant)))
+          .returning(VARIANT_COLUMNS),
+      );
+
+      await this.audit.record(
+        {
+          action: 'product.created',
+          entityType: 'product',
+          entityId: product.id,
+          changes: {
+            name: { from: null, to: product.name },
+            slug: { from: null, to: product.slug },
+            categoryId: { from: null, to: product.categoryId },
+            status: { from: null, to: product.status },
+          },
+        },
+        context,
+        tx,
+      );
+      for (const variant of variants) await this.recordVariantCreated(variant, context, tx);
+      return toAdminProduct(product, variants);
+    });
+  }
+
+  async update(
+    id: string,
+    request: UpdateProductRequest,
+    context: AuditContext,
+  ): Promise<AdminProduct> {
+    return this.db.transaction(async (tx) => {
+      const current = await lockActiveProduct(tx, id);
+      if (current.version !== request.version) throw staleVersion('product', current.version);
+      const changes = changedFields(current, request);
+      if (Object.keys(changes).length === 0) {
+        return toAdminProduct(current, await activeVariants(tx, id));
+      }
+      if (request.categoryId !== undefined && 'categoryId' in changes) {
+        await lockActiveCategory(tx, request.categoryId, '/categoryId');
+      }
+
+      const [updated] = await orConflict(
+        tx
+          .update(products)
+          .set({
+            ...(request.categoryId !== undefined && { categoryId: request.categoryId }),
+            ...(request.name !== undefined && { name: request.name }),
+            ...(request.description !== undefined && { description: request.description }),
+            ...(request.slug !== undefined && { slug: request.slug }),
+            ...(request.status !== undefined && { status: request.status }),
+            version: current.version + 1,
+          })
+          .where(eq(products.id, id))
+          .returning(PRODUCT_COLUMNS),
+      );
+      if (updated === undefined) throw new Error('Product update returned no row');
+      await this.audit.record(
+        { action: 'product.updated', entityType: 'product', entityId: id, changes },
+        context,
+        tx,
+      );
+      return toAdminProduct(updated, await activeVariants(tx, id));
+    });
+  }
+
+  /** Soft-deletes the product and its variants together. */
+  async remove(id: string, version: number, context: AuditContext): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const current = await lockActiveProduct(tx, id);
+      if (current.version !== version) throw staleVersion('product', current.version);
+      const deletedAt = new Date();
+      await tx
+        .update(productVariants)
+        .set({ deletedAt, version: sql`${productVariants.version} + 1` })
+        .where(and(eq(productVariants.productId, id), isNull(productVariants.deletedAt)));
+      await tx
+        .update(products)
+        .set({ deletedAt, version: current.version + 1 })
+        .where(eq(products.id, id));
+      await this.audit.record(
+        { action: 'product.deleted', entityType: 'product', entityId: id },
+        context,
+        tx,
+      );
+    });
+  }
+
+  async addVariant(
+    productId: string,
+    input: VariantInput,
+    context: AuditContext,
+  ): Promise<AdminVariant> {
+    return this.db.transaction(async (tx) => {
+      await lockActiveProduct(tx, productId);
+      const existing = await activeVariants(tx, productId);
+      assertDistinct([...existing.map((variant) => variant.attributes), input.attributes]);
+      const [variant] = await orConflict(
+        tx
+          .insert(productVariants)
+          .values(variantValues(productId, input))
+          .returning(VARIANT_COLUMNS),
+      );
+      if (variant === undefined) throw new Error('Variant insert returned no row');
+      await this.recordVariantCreated(variant, context, tx);
+      return toAdminVariant(variant);
+    });
+  }
+
+  async updateVariant(
+    id: string,
+    request: UpdateVariantRequest,
+    context: AuditContext,
+  ): Promise<AdminVariant> {
+    return this.db.transaction(async (tx) => {
+      const current = await lockActiveVariant(tx, id);
+      if (current.version !== request.version) throw staleVersion('variant', current.version);
+      const changes = changedFields(
+        {
+          sku: current.sku,
+          price: { amount: current.priceAmount, currency: current.currency },
+          attributes: current.attributes,
+        },
+        request,
+      );
+      if (Object.keys(changes).length === 0) return toAdminVariant(current);
+      if (request.attributes !== undefined && 'attributes' in changes) {
+        const others = (await activeVariants(tx, current.productId)).filter(
+          (variant) => variant.id !== id,
+        );
+        assertDistinct([...others.map((variant) => variant.attributes), request.attributes]);
+      }
+
+      const [updated] = await orConflict(
+        tx
+          .update(productVariants)
+          .set({
+            ...(request.sku !== undefined && { sku: request.sku }),
+            ...(request.price !== undefined && {
+              priceAmount: request.price.amount,
+              currency: request.price.currency,
+            }),
+            ...(request.attributes !== undefined && { attributes: request.attributes }),
+            version: current.version + 1,
+          })
+          .where(eq(productVariants.id, id))
+          .returning(VARIANT_COLUMNS),
+      );
+      if (updated === undefined) throw new Error('Variant update returned no row');
+      await this.audit.record(
+        { action: 'variant.updated', entityType: 'product_variant', entityId: id, changes },
+        context,
+        tx,
+      );
+      return toAdminVariant(updated);
+    });
+  }
+
+  /** A product keeps at least one variant: delete the product instead of its last one. */
+  async removeVariant(id: string, version: number, context: AuditContext): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const current = await lockActiveVariant(tx, id);
+      if (current.version !== version) throw staleVersion('variant', current.version);
+      const [others] = await tx
+        .select({ id: productVariants.id })
+        .from(productVariants)
+        .where(
+          and(
+            eq(productVariants.productId, current.productId),
+            ne(productVariants.id, id),
+            isNull(productVariants.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (others === undefined) {
+        throw conflict(
+          'last_variant',
+          'A product needs at least one variant. Delete the product instead.',
+        );
+      }
+      await tx
+        .update(productVariants)
+        .set({ deletedAt: new Date(), version: current.version + 1 })
+        .where(eq(productVariants.id, id));
+      await this.audit.record(
+        { action: 'variant.deleted', entityType: 'product_variant', entityId: id },
+        context,
+        tx,
+      );
+    });
+  }
+
+  private async recordVariantCreated(
+    variant: VariantRow,
+    context: AuditContext,
+    tx: Transaction,
+  ): Promise<void> {
+    await this.audit.record(
+      {
+        action: 'variant.created',
+        entityType: 'product_variant',
+        entityId: variant.id,
+        changes: {
+          productId: { from: null, to: variant.productId },
+          sku: { from: null, to: variant.sku },
+          price: { from: null, to: { amount: variant.priceAmount, currency: variant.currency } },
+          attributes: { from: null, to: variant.attributes },
+        },
+      },
+      context,
+      tx,
+    );
+  }
+}
+
+async function activeVariants(db: Database | Transaction, productId: string) {
+  return db
+    .select(VARIANT_COLUMNS)
+    .from(productVariants)
+    .where(and(eq(productVariants.productId, productId), isNull(productVariants.deletedAt)))
+    .orderBy(asc(productVariants.createdAt), asc(productVariants.id));
+}
+
+async function lockActiveProduct(tx: Transaction, id: string): Promise<ProductRow> {
+  const [row] = await tx
+    .select(PRODUCT_COLUMNS)
+    .from(products)
+    .where(and(eq(products.id, id), isNull(products.deletedAt)))
+    .for('update');
+  if (row === undefined) throw notFound('product');
+  return row;
+}
+
+/** Locks the variant's product, then the variant (always in that order: no deadlocks). */
+async function lockActiveVariant(tx: Transaction, id: string): Promise<VariantRow> {
+  const [found] = await tx
+    .select({ productId: productVariants.productId })
+    .from(productVariants)
+    .where(eq(productVariants.id, id));
+  if (found === undefined) throw notFound('variant');
+  const [product] = await tx
+    .select({ id: products.id })
+    .from(products)
+    .where(and(eq(products.id, found.productId), isNull(products.deletedAt)))
+    .for('update');
+  if (product === undefined) throw notFound('variant');
+  const [variant] = await tx
+    .select(VARIANT_COLUMNS)
+    .from(productVariants)
+    .where(and(eq(productVariants.id, id), isNull(productVariants.deletedAt)))
+    .for('update');
+  if (variant === undefined) throw notFound('variant');
+  return variant;
+}
+
+/** Holds the category `FOR SHARE`: a concurrent delete of it waits for this transaction. */
+async function lockActiveCategory(tx: Transaction, id: string, pointer: string): Promise<void> {
+  const [category] = await tx
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.id, id), isNull(categories.deletedAt)))
+    .for('share');
+  if (category === undefined) throw unknownCategory(pointer);
+}
