@@ -9,6 +9,10 @@ export const PERMISSIONS = [
   'users:read',
   /** Change roles and sign users out. */
   'users:manage',
+  /** See the catalog as staff do, including drafts and deleted-free admin views. */
+  'catalog:read',
+  /** Create, edit and delete categories (and, from 2g-2, products and variants). */
+  'catalog:write',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -16,7 +20,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 /** Which role may do what. `admin` has every permission; guards never check roles. */
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   customer: [],
-  staff: [],
+  // Running the catalog is staff's daily work; managing users stays with admins (#72).
+  staff: ['catalog:read', 'catalog:write'],
   admin: PERMISSIONS,
 };
 

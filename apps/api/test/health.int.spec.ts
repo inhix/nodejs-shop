@@ -48,9 +48,10 @@ describe('GET /health/ready (real Postgres and Redis)', () => {
   });
 
   it('is ok when Postgres and Redis are up', async () => {
-    // Redis connects in the background, so the first probe may run before it is ready.
+    // Redis connects in the background, so the first probe may run before it is ready. The
+    // default 1 s was too short when the whole suite runs its containers in parallel.
     await expect
-      .poll(async () => (await readiness(app)).body)
+      .poll(async () => (await readiness(app)).body, { timeout: 10_000 })
       .toEqual({
         status: 'ok',
         checks: { postgres: 'up', redis: 'up' },

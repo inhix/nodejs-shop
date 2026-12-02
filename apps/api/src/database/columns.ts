@@ -29,6 +29,19 @@ export function timestamps() {
   };
 }
 
+/**
+ * Optimistic concurrency (docs/api-conventions.md): every edit sends the version it was based
+ * on and increments it; a stale version is refused with 409. Pair it with `positive()`.
+ */
+export function version() {
+  return integer().notNull().default(1);
+}
+
+/** `CHECK (column > 0)`. Name it `<table>_<column>_positive`. */
+export function positive(name: string, column: AnyPgColumn) {
+  return check(name, sql`${column} > 0`);
+}
+
 /** `deletedAt`, set instead of deleting rows that other rows or past orders refer to. */
 export function softDelete() {
   return { deletedAt: timestamp({ withTimezone: true }) };
