@@ -10,8 +10,22 @@ import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/config.js';
 import { registerApiDocs } from './http/api-docs.js';
 import { ProblemDetailsFilter } from './http/problem-details.filter.js';
+import { RATE_LIMITS } from './http/rate-limit/policies.js';
+import { RateLimiter } from './http/rate-limit/rate-limiter.js';
 import { REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
 import { ResponseSchemaInterceptor } from './http/response-schema.js';
+
+/**
+ * Fastify's `trustProxy` option. A hop count becomes "trust the nearest N hops", which is
+ * what proxy-addr does for a number; Fastify's types do not accept the number itself.
+ */
+export function toTrustProxy(
+  setting: AppConfig['TRUST_PROXY'],
+): false | string[] | ((address: string, hop: number) => boolean) {
+  if (setting === undefined) return false;
+  if (typeof setting === 'number') return (_address, hop) => hop < setting;
+  return setting;
+}
 
 /**
  * Builds a fully configured app without listening, so tests can use `inject()`.
@@ -23,6 +37,8 @@ export async function createApp(
 ): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({
     genReqId: (req: IncomingMessage) => resolveRequestId(req.headers[REQUEST_ID_HEADER]),
+    // ADR 0014: X-Forwarded-For is believed only from these hops; unset, request.ip is the peer.
+    trustProxy: toTrustProxy(config.TRUST_PROXY),
   });
   adapter.getInstance().addHook('onRequest', async (request, reply) => {
     void reply.header(REQUEST_ID_HEADER, request.id);
@@ -36,6 +52,14 @@ export async function createApp(
     { bufferLogs: true },
   );
   app.useLogger(app.get(Logger));
+
+  // Before routing, so unknown URLs (scanners) count too. Health probes come from the load
+  // balancer at a fixed rate and are never limited.
+  const rateLimiter = app.get(RateLimiter);
+  adapter.getInstance().addHook('onRequest', async (request) => {
+    if (request.url.startsWith('/health/')) return;
+    await rateLimiter.consume(RATE_LIMITS.perIp, request.ip);
+  });
   app.useGlobalFilters(new ProblemDetailsFilter());
   app.useGlobalInterceptors(new ResponseSchemaInterceptor(app.get(Reflector)));
   if (config.API_DOCS_ENABLED) await registerApiDocs(app);

@@ -13,7 +13,10 @@ import { eq } from 'drizzle-orm';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
+import type { ClientInfo } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { RATE_LIMITS } from '../http/rate-limit/policies.js';
+import { loginAccountKey, RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { BREACHED_PASSWORD_CHECKER } from './breached-passwords.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
@@ -50,11 +53,15 @@ export class AuthService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
     @Inject(BREACHED_PASSWORD_CHECKER) private readonly breachedPasswords: BreachedPasswordChecker,
+    @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
   ) {}
 
   /** Creates a customer account and its first session, in one transaction. */
-  async register(request: RegisterRequest, userAgent: string | undefined): Promise<Session> {
+  async register(request: RegisterRequest, client: ClientInfo): Promise<Session> {
+    // Counted before any work: also limits probing which emails are taken (ADR 0014).
+    await this.rateLimiter.consume(RATE_LIMITS.registrationsPerIp, client.ip);
     await this.rejectIfBreached(request.password, '/password');
+    const { userAgent } = client;
     // Hashing takes tens of milliseconds; do it before the transaction opens.
     const passwordHash = await hashPassword(request.password);
     try {
@@ -88,21 +95,32 @@ export class AuthService {
     }
   }
 
-  /** Always creates a new session (no session fixation). */
-  async login(request: LoginRequest, userAgent: string | undefined): Promise<Session> {
+  /**
+   * Always creates a new session (no session fixation). Only failed attempts count toward the
+   * limits (ADR 0014); a success clears the email + IP window.
+   */
+  async login(request: LoginRequest, client: ClientInfo): Promise<Session> {
+    const accountKey = loginAccountKey(request.email, client.ip);
+    await this.rateLimiter.assertNotLimited(RATE_LIMITS.loginFailuresPerIp, client.ip);
+    await this.rateLimiter.assertNotLimited(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+
     const [account] = await this.db
       .select({ ...USER_COLUMNS, passwordHash: users.passwordHash })
       .from(users)
       .where(eq(users.email, request.email))
       .limit(1);
-    if (account === undefined) {
-      await verifyAgainstDummy(request.password);
+    const valid =
+      account === undefined
+        ? await verifyAgainstDummy(request.password).then(() => false)
+        : await verifyPassword(account.passwordHash, request.password);
+    if (account === undefined || !valid) {
+      await this.rateLimiter.recordFailure(RATE_LIMITS.loginFailuresPerIp, client.ip);
+      await this.rateLimiter.recordFailure(RATE_LIMITS.loginFailuresPerAccount, accountKey);
       throw invalidCredentials();
     }
-    if (!(await verifyPassword(account.passwordHash, request.password))) {
-      throw invalidCredentials();
-    }
+    await this.rateLimiter.reset(RATE_LIMITS.loginFailuresPerAccount, accountKey);
 
+    const { userAgent } = client;
     const { passwordHash, ...user } = account;
     if (needsRehash(passwordHash)) {
       await this.db
@@ -128,6 +146,8 @@ export class AuthService {
     request: ChangePasswordRequest,
     userAgent: string | undefined,
   ): Promise<Session> {
+    // A stolen session must not be able to guess the current password without limit.
+    await this.rateLimiter.assertNotLimited(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
     const [account] = await this.db
       .select({ passwordHash: users.passwordHash })
       .from(users)
@@ -137,6 +157,7 @@ export class AuthService {
       account === undefined ||
       !(await verifyPassword(account.passwordHash, request.currentPassword))
     ) {
+      await this.rateLimiter.recordFailure(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
       throw new ValidationProblemException([
         {
           in: 'body',

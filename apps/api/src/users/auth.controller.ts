@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
 import {
   loginRequestSchema,
   registerRequestSchema,
@@ -8,7 +8,8 @@ import {
 import type { LoginRequest, RegisterRequest, Session, User } from '@shop/contracts';
 import { z } from 'zod';
 
-import { Authenticated, CurrentSessionId, CurrentUser, Public } from '../http/access.js';
+import { Authenticated, Client, CurrentSessionId, CurrentUser, Public } from '../http/access.js';
+import type { ClientInfo } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
 import { AuthService } from './auth.service.js';
@@ -22,9 +23,9 @@ export class AuthController {
   @ResponseSchema(sessionSchema)
   register(
     @ValidBody(registerRequestSchema) body: RegisterRequest,
-    @Headers('user-agent') userAgent: string | undefined,
+    @Client() client: ClientInfo,
   ): Promise<Session> {
-    return this.auth.register(body, userAgent);
+    return this.auth.register(body, client);
   }
 
   @Post('auth/login')
@@ -33,9 +34,9 @@ export class AuthController {
   @ResponseSchema(sessionSchema)
   login(
     @ValidBody(loginRequestSchema) body: LoginRequest,
-    @Headers('user-agent') userAgent: string | undefined,
+    @Client() client: ClientInfo,
   ): Promise<Session> {
-    return this.auth.login(body, userAgent);
+    return this.auth.login(body, client);
   }
 
   @Post('auth/logout')

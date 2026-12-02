@@ -29,6 +29,25 @@ describe('parseConfig', () => {
     });
   });
 
+  it('trusts no proxy unless TRUST_PROXY is set', () => {
+    expect(parseConfig(REQUIRED).TRUST_PROXY).toBeUndefined();
+  });
+
+  it('reads TRUST_PROXY as a hop count or a list of addresses and CIDR ranges', () => {
+    expect(parseConfig({ ...REQUIRED, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(
+      parseConfig({ ...REQUIRED, TRUST_PROXY: '10.0.0.0/16, 127.0.0.1,::1' }).TRUST_PROXY,
+    ).toEqual(['10.0.0.0/16', '127.0.0.1', '::1']);
+  });
+
+  it.each(['true', '*', '10.0.0.0/99', 'proxy.internal', '10.0.0.1,'])(
+    'rejects TRUST_PROXY=%j by name',
+    (value) => {
+      const { issues } = validationErrorFor({ ...REQUIRED, TRUST_PROXY: value });
+      expect(issues.map((issue) => issue.split(':')[0])).toEqual(['TRUST_PROXY']);
+    },
+  );
+
   it('serves API docs by default in development only', () => {
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'development' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).API_DOCS_ENABLED).toBe(false);

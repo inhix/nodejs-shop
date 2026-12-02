@@ -62,6 +62,18 @@ export const CurrentSessionId = createParamDecorator(
   (_data: unknown, context: ExecutionContext) => requireAuth(context).sessionId,
 );
 
+/** Who is calling: the client IP (ADR 0014, `TRUST_PROXY`) and the browser's user agent. */
+export interface ClientInfo {
+  readonly ip: string;
+  readonly userAgent: string | undefined;
+}
+
+/** The caller's IP and user agent, e.g. for rate limits and the session's device name. */
+export const Client = createParamDecorator((_data: unknown, context: ExecutionContext) => {
+  const request = context.switchToHttp().getRequest<FastifyRequest>();
+  return { ip: request.ip, userAgent: request.headers['user-agent'] } satisfies ClientInfo;
+});
+
 /** The request ID (also in the logs and in problem responses), e.g. for the audit log. */
 export const RequestId = createParamDecorator(
   (_data: unknown, context: ExecutionContext) =>

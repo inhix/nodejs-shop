@@ -1,5 +1,27 @@
 import { z } from 'zod';
 
+const proxyAddressSchema = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
+
+/**
+ * Which proxies may set `X-Forwarded-For` (ADR 0014): a hop count (`1`) or a comma-separated
+ * list of addresses and CIDR ranges (`10.0.0.0/16`). Unset: none, so the client IP is the
+ * TCP peer and a forged header is ignored. "Trust everyone" is not accepted on purpose.
+ */
+export const trustProxySchema = z
+  .string()
+  .trim()
+  .transform((value, context): number | string[] => {
+    if (/^\d+$/.test(value)) return Number(value);
+    const entries = value.split(',').map((entry) => entry.trim());
+    for (const entry of entries) {
+      if (!proxyAddressSchema.safeParse(entry).success) {
+        context.addIssue({ code: 'custom', message: 'Expected a hop count or IPs/CIDR ranges' });
+        return z.NEVER;
+      }
+    }
+    return entries;
+  });
+
 export const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),
@@ -10,6 +32,7 @@ export const configSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   // Scalar API reference at /docs. Unset: on in development only (see appConfigSchema).
   API_DOCS_ENABLED: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] }).optional(),
+  TRUST_PROXY: trustProxySchema.optional(),
 });
 
 /** The validated environment, with defaults that depend on other variables resolved. */
