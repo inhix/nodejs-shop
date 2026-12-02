@@ -20,6 +20,14 @@ export const localizedTextSchema = z
 
 export type LocalizedText = z.infer<typeof localizedTextSchema>;
 
+/** The same shape in request bodies, where unknown keys are rejected (docs/api-conventions.md). */
+export const localizedTextInputSchema = z
+  .strictObject({
+    uk: z.string().trim().min(1).max(200),
+    en: z.string().trim().min(1).max(200).optional(),
+  })
+  .meta({ id: 'LocalizedTextInput', description: 'Ukrainian is required; English is optional.' });
+
 /** URL-safe identifier: lowercase letters, digits and single hyphens (`womens-shoes`). */
 export const slugSchema = z
   .string()

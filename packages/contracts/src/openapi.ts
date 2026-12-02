@@ -19,6 +19,13 @@ import {
   adminUserSchema,
   changeRoleRequestSchema,
 } from './users/admin-users.js';
+import {
+  adminCategoryListSchema,
+  adminCategorySchema,
+  createCategoryRequestSchema,
+  deleteCategoryQuerySchema,
+  updateCategoryRequestSchema,
+} from './catalog/admin-categories.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -148,6 +155,81 @@ const paths: ZodOpenApiObject['paths'] = {
         },
         '401': unauthenticated,
         '404': problem("No such session among the user's own (`not_found`)."),
+      },
+    },
+  },
+  '/admin/categories': {
+    get: {
+      operationId: 'listCategories',
+      tags: ['admin'],
+      summary: 'Every category, flat (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Categories with `parentId` and `sortOrder`, to build the tree.',
+          content: { 'application/json': { schema: adminCategoryListSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createCategory',
+      tags: ['admin'],
+      summary: 'Create a category (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: createCategoryRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The new category, version 1.',
+          content: { 'application/json': { schema: adminCategorySchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem(
+          'The slug is taken (`slug_taken`) or the parent is already at the deepest level (`category_too_deep`).',
+        ),
+      },
+    },
+  },
+  '/admin/categories/{id}': {
+    patch: {
+      operationId: 'updateCategory',
+      tags: ['admin'],
+      summary: 'Rename, re-slug, reorder or move a category (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateCategoryRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The category with its new version.',
+          content: { 'application/json': { schema: adminCategorySchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such category (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), slug taken (`slug_taken`), a move into its own subtree (`category_cycle`) or below the deepest level (`category_too_deep`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteCategory',
+      tags: ['admin'],
+      summary: 'Delete an empty category (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: deleteCategoryQuerySchema },
+      responses: {
+        '204': { description: 'The category is deleted (soft delete).' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such category (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), or it still has subcategories or products (`category_not_empty`).',
+        ),
       },
     },
   },

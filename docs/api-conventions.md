@@ -89,6 +89,19 @@ filter in `src/http/problem-details.filter.ts`:
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
   the response to the logs.
 
+## Editing: optimistic concurrency
+
+Staff-edited rows (categories, products, variants) carry a `version` (#72):
+
+- Every response includes `version`. An edit (`PATCH`) or delete sends the version it was
+  based on (`DELETE …?version=N`); the row is locked, and a different current version answers
+  409 `stale_version` with `currentVersion`, so two people never silently overwrite each
+  other. The admin app reloads and shows the newer data.
+- `PATCH` bodies hold only the fields to change. Omitted means unchanged; `null` clears an
+  optional field (e.g. `parentId: null` moves a category to the top level). An edit that
+  changes nothing returns the row as it is: no new version, no audit entry.
+- A successful edit increments `version` and is audited with the changed fields.
+
 ## Auditing
 
 Record who changed what with `AuditService.record(entry, context, tx)` from

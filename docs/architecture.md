@@ -59,6 +59,8 @@ exported service, which may take the caller's transaction, or reacts to its even
 - Money: `<name>_amount integer` in minor units with `CHECK (<name>_amount >= 0)`, and
   `currency char(3) NOT NULL DEFAULT 'UAH'`. An order has one currency; its rows use it.
 - Statuses and kinds: `text` with a `CHECK` listing the allowed values, not Postgres enums.
+- Optimistic concurrency: `version integer NOT NULL DEFAULT 1` (`CHECK > 0`) on rows staff
+  edit (categories, products, product variants); see docs/api-conventions.md.
 - Soft delete: `deleted_at timestamptz` on catalog tables. Rows other tables refer to are
   never hard-deleted.
 - Translatable text: `jsonb` `{ "uk": "...", "en": "..." }`, `uk` required, validated with Zod.

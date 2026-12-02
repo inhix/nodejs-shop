@@ -21,8 +21,10 @@ import {
   moneyAmount,
   nonNegative,
   oneOf,
+  positive,
   softDelete,
   timestamps,
+  version,
 } from '../database/columns.js';
 
 /**
@@ -47,6 +49,7 @@ export const categories = pgTable(
     slug: text().notNull().unique('categories_slug_unique'),
     name: localizedText().notNull(),
     sortOrder: integer().notNull().default(0),
+    version: version(),
     ...timestamps(),
     ...softDelete(),
   },
@@ -54,6 +57,7 @@ export const categories = pgTable(
     index('categories_parent_id_idx').on(table.parentId),
     check('categories_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
     check('categories_not_own_parent', sql`${table.parentId} <> ${table.id}`),
+    positive('categories_version_positive', table.version),
     localizedTextCheck('categories_name_localized', table.name),
   ],
 );
@@ -69,6 +73,7 @@ export const products = pgTable(
     name: localizedText().notNull(),
     description: localizedText(),
     status: text({ enum: PRODUCT_STATUSES }).notNull().default('draft'),
+    version: version(),
     ...timestamps(),
     ...softDelete(),
   },
@@ -80,6 +85,7 @@ export const products = pgTable(
       .where(sql`${table.status} = 'active' AND ${table.deletedAt} IS NULL`),
     check('products_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
     oneOf('products_status_valid', table.status, PRODUCT_STATUSES),
+    positive('products_version_positive', table.version),
     localizedTextCheck('products_name_localized', table.name),
     localizedTextCheck('products_description_localized', table.description),
   ],
@@ -96,6 +102,7 @@ export const productVariants = pgTable(
     priceAmount: moneyAmount(),
     currency: currency(),
     attributes: jsonb().$type<VariantAttributes>().notNull().default({}),
+    version: version(),
     ...timestamps(),
     ...softDelete(),
   },
@@ -106,6 +113,7 @@ export const productVariants = pgTable(
     check('product_variants_sku_format', sql`${table.sku} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'`),
     nonNegative('product_variants_price_amount_non_negative', table.priceAmount),
     check('product_variants_attributes_object', sql`jsonb_typeof(${table.attributes}) = 'object'`),
+    positive('product_variants_version_positive', table.version),
   ],
 );
 
