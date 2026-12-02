@@ -62,9 +62,9 @@ export const updateCategoryRequestSchema = z
 
 export type UpdateCategoryRequest = z.infer<typeof updateCategoryRequestSchema>;
 
-/** `DELETE /admin/categories/{id}?version=N`. */
-export const deleteCategoryQuerySchema = z.strictObject({
+/** `DELETE /admin/<things>/{id}?version=N`: the version the delete is based on. */
+export const versionQuerySchema = z.strictObject({
   version: z.coerce.number().pipe(versionSchema),
 });
 
-export type DeleteCategoryQuery = z.infer<typeof deleteCategoryQuerySchema>;
+export type VersionQuery = z.infer<typeof versionQuerySchema>;

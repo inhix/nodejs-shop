@@ -28,6 +28,14 @@ export const localizedTextInputSchema = z
   })
   .meta({ id: 'LocalizedTextInput', description: 'Ukrainian is required; English is optional.' });
 
+/** Longer text in request bodies, e.g. a product description. */
+export const localizedLongTextInputSchema = z
+  .strictObject({
+    uk: z.string().trim().min(1).max(10_000),
+    en: z.string().trim().min(1).max(10_000).optional(),
+  })
+  .meta({ id: 'LocalizedLongTextInput' });
+
 /** URL-safe identifier: lowercase letters, digits and single hyphens (`womens-shoes`). */
 export const slugSchema = z
   .string()

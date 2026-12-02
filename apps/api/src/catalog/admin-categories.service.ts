@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
 import type {
   AdminCategory,
@@ -13,11 +13,18 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
-import { ValidationProblemException } from '../http/validation.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
 import { categories, products } from './catalog.schema.js';
 import { categoryMoveRefusal } from './category-tree.js';
+import {
+  conflict,
+  notFound,
+  sameValue,
+  slugRequired,
+  staleVersion,
+  unknownCategory,
+} from './editing.js';
 import { SerialQueue } from '../database/serial-queue.js';
 import { slugify } from './slug.js';
 
@@ -39,20 +46,6 @@ type CategoryRow = Omit<AdminCategory, 'createdAt' | 'updatedAt'> & {
 
 function toAdminCategory(row: CategoryRow): AdminCategory {
   return { ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
-}
-
-function conflict(code: string, detail: string, extensions?: Record<string, unknown>) {
-  return new ProblemException(HttpStatus.CONFLICT, { code, detail, extensions });
-}
-
-function notFound(): ProblemException {
-  return new ProblemException(HttpStatus.NOT_FOUND, { detail: 'No such category.' });
-}
-
-function unknownParent(): ValidationProblemException {
-  return new ValidationProblemException([
-    { in: 'body', pointer: '/parentId', code: 'unknown_category', detail: 'No such category.' },
-  ]);
 }
 
 /** A row's `{ n: ... }` from a raw query, checked. */
@@ -99,19 +92,10 @@ export class AdminCategoriesService {
 
   async create(request: CreateCategoryRequest, context: AuditContext): Promise<AdminCategory> {
     const slug = request.slug ?? slugify(request.name.uk);
-    if (slug === '') {
-      throw new ValidationProblemException([
-        {
-          in: 'body',
-          pointer: '/slug',
-          code: 'slug_required',
-          detail: 'The name has no letters or digits to build a slug from; give a slug.',
-        },
-      ]);
-    }
+    if (slug === '') throw slugRequired();
     return this.writeTree(async (tx) => {
       if (request.parentId !== null) {
-        if (!(await isActive(tx, request.parentId))) throw unknownParent();
+        if (!(await isActive(tx, request.parentId))) throw unknownCategory('/parentId');
         if ((await depthOf(tx, request.parentId)) + 1 > MAX_CATEGORY_DEPTH) throw tooDeep();
       }
       const row = await insertOrSlugTaken(tx, {
@@ -145,7 +129,7 @@ export class AdminCategoriesService {
   ): Promise<AdminCategory> {
     return this.writeTree(async (tx) => {
       const current = await lockActive(tx, id);
-      if (current.version !== request.version) throw stale(current.version);
+      if (current.version !== request.version) throw staleVersion('category', current.version);
 
       // Only fields that are sent and differ count; an edit that changes nothing is a no-op.
       const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -162,7 +146,7 @@ export class AdminCategoriesService {
 
       if (request.parentId !== undefined && 'parentId' in changes) {
         if (request.parentId !== null && !(await isActive(tx, request.parentId))) {
-          throw unknownParent();
+          throw unknownCategory('/parentId');
         }
         const subtree = await subtreeOf(tx, id);
         const refusal = categoryMoveRefusal({
@@ -201,7 +185,7 @@ export class AdminCategoriesService {
   async remove(id: string, version: number, context: AuditContext): Promise<void> {
     await this.writeTree(async (tx) => {
       const current = await lockActive(tx, id);
-      if (current.version !== version) throw stale(current.version);
+      if (current.version !== version) throw staleVersion('category', current.version);
       if (await hasContents(tx, id)) {
         throw conflict(
           'category_not_empty',
@@ -219,30 +203,6 @@ export class AdminCategoriesService {
       );
     });
   }
-}
-
-/** Equal values, ignoring object key order (jsonb stores `{ uk, en }` in its own order). */
-export function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
-}
-
-function canonical(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(canonical);
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, entry]) => [key, canonical(entry)]),
-  );
-}
-
-function stale(currentVersion: number): ProblemException {
-  return conflict(
-    'stale_version',
-    'Someone changed this category since you loaded it. Reload and try again.',
-    { currentVersion },
-  );
 }
 
 function tooDeep(): ProblemException {
@@ -275,7 +235,7 @@ async function lockActive(tx: Transaction, id: string): Promise<CategoryRow> {
     .from(categories)
     .where(and(eq(categories.id, id), isNull(categories.deletedAt)))
     .for('update');
-  if (row === undefined) throw notFound();
+  if (row === undefined) throw notFound('category');
   return row;
 }
 
