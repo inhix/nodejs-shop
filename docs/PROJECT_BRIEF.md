@@ -351,9 +351,9 @@ ADRs are numbered in the order they are accepted; the index is `docs/adr/README.
 Accepted so far: modular monolith, monorepo with pnpm and Turborepo, NestJS on Fastify,
 PostgreSQL, Drizzle over Prisma, Redis and node-redis, contracts pipeline, Next.js frontends,
 Terraform, AWS access model, order state machine, session authentication, permission-based
-authorization.
+authorization, rate limiting.
 
-Planned topics (unordered): rate limiting · payment provider abstraction (mono + LiqPay,
+Planned topics (unordered): payment provider abstraction (mono + LiqPay,
 in-house clients) · fiscalization via Checkbox · Nova Poshta and shipping abstraction · local AWS emulation ·
 AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy
 

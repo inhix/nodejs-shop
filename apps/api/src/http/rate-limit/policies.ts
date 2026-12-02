@@ -1,0 +1,51 @@
+const MINUTE_MS = 60_000;
+
+export interface RateLimitPolicy {
+  /** Part of the Redis key: `ratelimit:<scope>:<key>`. */
+  readonly scope: string;
+  /** Hits allowed per window; the next one is refused. */
+  readonly limit: number;
+  readonly windowMs: number;
+  /** When Redis is down: let everything through, or count in this instance's memory. */
+  readonly whenRedisIsDown: 'allow' | 'count-in-memory';
+}
+
+/**
+ * The limits (ADR 0014, #70). Fixed windows: a client can send up to twice a limit across a
+ * window boundary, which is acceptable at these numbers.
+ */
+export const RATE_LIMITS = {
+  /** Every request except health probes, per client IP. */
+  perIp: { scope: 'ip', limit: 600, windowMs: MINUTE_MS, whenRedisIsDown: 'allow' },
+  /** Failed logins from one IP, whatever the email: stops one machine trying many accounts. */
+  loginFailuresPerIp: {
+    scope: 'login-ip',
+    limit: 100,
+    windowMs: 15 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /**
+   * Failed logins for one email from one IP. There is deliberately no limit per email across
+   * IPs: anyone could then lock a customer out by failing logins on their email.
+   */
+  loginFailuresPerAccount: {
+    scope: 'login-account',
+    limit: 10,
+    windowMs: 15 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /** Sign-ups from one IP. */
+  registrationsPerIp: {
+    scope: 'register-ip',
+    limit: 10,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
+  /** Wrong current passwords on `POST /me/password`, per user (a stolen session guessing). */
+  passwordChangeFailuresPerUser: {
+    scope: 'password-user',
+    limit: 10,
+    windowMs: 15 * MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
+} as const satisfies Record<string, RateLimitPolicy>;

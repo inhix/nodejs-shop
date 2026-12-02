@@ -82,6 +82,10 @@ filter in `src/http/problem-details.filter.ts`:
   typed is a 400 field error, not a 401 or 403: the user is signed in and allowed to act.
 - Another user's resource answers 404, like an unknown one, so its existence is not
   revealed (ADR 0013).
+- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). The limits
+  and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
+  (`src/http/rate-limit/`): `consume()` counts every attempt; for failures, call
+  `assertNotLimited()` before and `recordFailure()` only when the attempt fails.
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
   the response to the logs.
 

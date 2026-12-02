@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+
+import { MemoryWindowCounter } from './memory-counter.js';
+
+function clock(start = 1_000_000) {
+  let now = start;
+  return { now: () => now, advance: (ms: number) => (now += ms) };
+}
+
+describe('MemoryWindowCounter', () => {
+  it('counts hits within a window and reports the time left', () => {
+    const time = clock();
+    const counter = new MemoryWindowCounter(100, time.now);
+    expect(counter.increment('a', 60_000)).toEqual({ count: 1, remainingMs: 60_000 });
+    time.advance(10_000);
+    expect(counter.increment('a', 60_000)).toEqual({ count: 2, remainingMs: 50_000 });
+    expect(counter.read('a')).toEqual({ count: 2, remainingMs: 50_000 });
+  });
+
+  it('starts a new window once the old one has ended', () => {
+    const time = clock();
+    const counter = new MemoryWindowCounter(100, time.now);
+    counter.increment('a', 60_000);
+    time.advance(60_000);
+    expect(counter.read('a')).toBeUndefined();
+    expect(counter.increment('a', 60_000).count).toBe(1);
+  });
+
+  it('forgets a key on delete', () => {
+    const counter = new MemoryWindowCounter();
+    counter.increment('a', 60_000);
+    counter.delete('a');
+    expect(counter.read('a')).toBeUndefined();
+  });
+
+  it('never holds more than its maximum, dropping expired then oldest windows', () => {
+    const time = clock();
+    const counter = new MemoryWindowCounter(3, time.now);
+    counter.increment('old', 1_000);
+    counter.increment('b', 60_000);
+    counter.increment('c', 60_000);
+    time.advance(1_000);
+    counter.increment('d', 60_000);
+    expect(counter.read('old')).toBeUndefined();
+    expect(counter.size).toBe(3);
+    counter.increment('e', 60_000);
+    expect(counter.size).toBe(3);
+    expect(counter.read('b')).toBeUndefined();
+    expect(counter.read('e')?.count).toBe(1);
+  });
+});
