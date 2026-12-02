@@ -3,12 +3,13 @@ import type { CustomDecorator, ExecutionContext } from '@nestjs/common';
 import type { User } from '@shop/contracts';
 import type { FastifyRequest } from 'fastify';
 
+import type { Permission } from '../users/permissions.js';
+
 /**
  * Who may call a route (ADR 0013). Every route is marked, on the method or the controller;
- * the global guard answers 500 for an unmarked one, and a test fails on it. 2d adds
- * permission checks.
+ * the global guard answers 500 for an unmarked one, and a test fails on it.
  */
-export type Access = 'public' | 'authenticated';
+export type Access = 'public' | 'authenticated' | { readonly permission: Permission };
 
 export const ACCESS = 'shop:access';
 
@@ -20,6 +21,14 @@ export function Public(): CustomDecorator {
 /** Only a signed-in user; otherwise 401 `unauthenticated`. */
 export function Authenticated(): CustomDecorator {
   return SetMetadata(ACCESS, 'authenticated' satisfies Access);
+}
+
+/**
+ * A signed-in user whose role grants the permission (src/users/permissions.ts): 401
+ * `unauthenticated` without a session, 403 `forbidden` without the permission.
+ */
+export function RequirePermission(permission: Permission): CustomDecorator {
+  return SetMetadata(ACCESS, { permission } satisfies Access);
 }
 
 /** The session behind a request, set by the guard. */
@@ -51,4 +60,10 @@ export const CurrentUser = createParamDecorator(
 /** The ID of the current session, e.g. to end it on logout. */
 export const CurrentSessionId = createParamDecorator(
   (_data: unknown, context: ExecutionContext) => requireAuth(context).sessionId,
+);
+
+/** The request ID (also in the logs and in problem responses), e.g. for the audit log. */
+export const RequestId = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<FastifyRequest>().id,
 );

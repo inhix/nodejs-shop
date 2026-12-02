@@ -13,6 +13,12 @@ import {
   sessionSchema,
   userSchema,
 } from './users/users.js';
+import {
+  adminUserListQuerySchema,
+  adminUserListSchema,
+  adminUserSchema,
+  changeRoleRequestSchema,
+} from './users/admin-users.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -27,6 +33,8 @@ const invalidRequest = {
 };
 
 const unauthenticated = problem('No valid session (`unauthenticated`).');
+
+const forbidden = problem('Signed in, but missing the permission (`forbidden`).');
 
 /** Every API route. The API's contract test fails if its routes and these paths differ. */
 const paths: ZodOpenApiObject['paths'] = {
@@ -140,6 +148,63 @@ const paths: ZodOpenApiObject['paths'] = {
         },
         '401': unauthenticated,
         '404': problem("No such session among the user's own (`not_found`)."),
+      },
+    },
+  },
+  '/admin/users': {
+    get: {
+      operationId: 'listUsers',
+      tags: ['admin'],
+      summary: 'Users, newest first (permission `users:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminUserListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of users.',
+          content: { 'application/json': { schema: adminUserListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/users/{id}/role': {
+    put: {
+      operationId: 'changeUserRole',
+      tags: ['admin'],
+      summary: "Change a user's role and end their sessions (permission `users:manage`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: changeRoleRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The user with the new role.',
+          content: { 'application/json': { schema: adminUserSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': problem(
+          'Missing the permission (`forbidden`), or the user is changing their own role (`own_role`).',
+        ),
+        '404': problem('No such user (`not_found`).'),
+        '409': problem('It would leave the shop without an admin (`last_admin`).'),
+      },
+    },
+  },
+  '/admin/users/{id}/sessions': {
+    delete: {
+      operationId: 'revokeUserSessions',
+      tags: ['admin'],
+      summary: 'Sign a user out of every device (permission `users:manage`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '204': { description: "The user's sessions are ended." },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such user (`not_found`).'),
       },
     },
   },

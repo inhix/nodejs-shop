@@ -179,6 +179,18 @@ pnpm infra:reset    # stop containers and DELETE local data
 
 After pulling changes, run `pnpm install` again; if `.nvmrc` changed, run `fnm install` too.
 
+### Create an admin account
+
+Staff accounts are never created through the API. Create the first admin from the command
+line (it asks for the password twice and does not echo it):
+
+```sh
+pnpm --filter @shop/api create-admin --email you@example.com --first-name Ім'я --last-name Прізвище
+```
+
+To make an existing account an admin, pass only `--email` (add `--yes` to skip the
+question). Details, including production, are in `docs/runbooks/first-admin.md`.
+
 ## Troubleshooting
 
 | Symptom                                                    | Fix                                                                                                                                                    |

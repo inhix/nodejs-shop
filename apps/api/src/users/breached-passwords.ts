@@ -31,8 +31,9 @@ export class HibpPasswordChecker implements BreachedPasswordChecker {
     // SHA-1 here is not how passwords are stored (that is Argon2id, password.ts). It is only
     // used to check whether the password appears in known data breaches on Have I Been Pwned,
     // whose range API is keyed by SHA-1. Only the first 5 characters leave the server, and the
-    // hash is never stored or logged. CodeQL's js/insufficient-password-hash flags this line;
-    // the alert is dismissed as a false positive for this reason.
+    // hash is never stored or logged. CodeQL flags this line (js/insufficient-password-hash and
+    // js/weak-cryptographic-algorithm); those alerts are dismissed as false positives for this
+    // reason.
     const digest = createHash('sha1').update(normalize(password)).digest('hex').toUpperCase();
     const prefix = digest.slice(0, 5);
     const suffix = digest.slice(5);

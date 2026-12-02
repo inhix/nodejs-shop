@@ -1,0 +1,164 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import type { AdminUser, AdminUserList, AdminUserListQuery, Role, User } from '@shop/contracts';
+import { and, desc, eq, ilike, inArray, lt, or } from 'drizzle-orm';
+import { z } from 'zod';
+
+import { DRIZZLE } from '../database/database.module.js';
+import type { Database } from '../database/drizzle.js';
+import { decodeCursor, encodeCursor } from '../http/cursor.js';
+import { ProblemException } from '../http/problem-details.filter.js';
+import { AuditService } from '../platform/audit/audit.service.js';
+import { hasPermission } from './permissions.js';
+import { roleChangeRefusal } from './role-change-policy.js';
+import type { RoleChangeRefusal } from './role-change-policy.js';
+import { SESSION_STORE } from './session.store.js';
+import type { SessionStore } from './session.store.js';
+import { users } from './users.schema.js';
+
+const ADMIN_USER_COLUMNS = {
+  id: users.id,
+  email: users.email,
+  firstName: users.firstName,
+  lastName: users.lastName,
+  role: users.role,
+  locale: users.locale,
+  createdAt: users.createdAt,
+};
+
+/** Users are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
+const cursorSchema = z.strictObject({ id: z.uuid() });
+
+function toAdminUser(row: Omit<AdminUser, 'createdAt'> & { createdAt: Date }): AdminUser {
+  return { ...row, createdAt: row.createdAt.toISOString() };
+}
+
+/** `%` and `_` in a search are literal characters, not wildcards. */
+function escapeLike(text: string): string {
+  return text.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
+}
+
+function notFound(): ProblemException {
+  return new ProblemException(HttpStatus.NOT_FOUND, { detail: 'No such user.' });
+}
+
+function refusalProblem(refusal: RoleChangeRefusal): ProblemException {
+  switch (refusal) {
+    case 'own_role':
+      return new ProblemException(HttpStatus.FORBIDDEN, {
+        code: 'own_role',
+        detail: 'You cannot change your own role.',
+      });
+    case 'forbidden':
+      return new ProblemException(HttpStatus.FORBIDDEN, {
+        code: 'forbidden',
+        detail: 'You do not have permission to do this.',
+      });
+    case 'not_found':
+      return notFound();
+    case 'last_admin':
+      return new ProblemException(HttpStatus.CONFLICT, {
+        code: 'last_admin',
+        detail: 'The shop must keep at least one admin.',
+      });
+  }
+}
+
+@Injectable()
+export class AdminUsersService {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(SESSION_STORE) private readonly sessions: SessionStore,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  async list(query: AdminUserListQuery): Promise<AdminUserList> {
+    const after =
+      query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema).id;
+    const rows = await this.db
+      .select(ADMIN_USER_COLUMNS)
+      .from(users)
+      .where(
+        and(
+          query.email === undefined
+            ? undefined
+            : ilike(users.email, `%${escapeLike(query.email)}%`),
+          after === undefined ? undefined : lt(users.id, after),
+        ),
+      )
+      .orderBy(desc(users.id))
+      // One extra row tells whether another page follows.
+      .limit(query.limit + 1);
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map(toAdminUser),
+      nextCursor:
+        rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
+    };
+  }
+
+  /**
+   * ADR 0013: nobody changes their own role, and the shop never loses its last admin. The
+   * user's sessions end, so the new role's session lifetime applies (ADR 0012).
+   */
+  async changeRole(actor: User, userId: string, role: Role, requestId: string): Promise<AdminUser> {
+    if (actor.id === userId) throw refusalProblem('own_role');
+    return this.db.transaction(async (tx) => {
+      // Lock the actor, the target and every admin, in ID order (no deadlocks), so two admins
+      // demoting each other at the same time cannot both succeed.
+      const locked = await tx
+        .select(ADMIN_USER_COLUMNS)
+        .from(users)
+        .where(or(inArray(users.id, [actor.id, userId]), eq(users.role, 'admin')))
+        .orderBy(users.id)
+        .for('update');
+
+      // The actor's role may have changed since the request was authorized.
+      const current = locked.find((row) => row.id === actor.id);
+      const target = locked.find((row) => row.id === userId);
+      const refusal = roleChangeRefusal({
+        actorId: actor.id,
+        actorCanManage: current !== undefined && hasPermission(current.role, 'users:manage'),
+        target,
+        newRole: role,
+        adminCount: locked.filter((row) => row.role === 'admin').length,
+      });
+      if (refusal !== undefined) throw refusalProblem(refusal);
+      // Checked above: target is defined when there is no refusal.
+      if (target === undefined) throw notFound();
+      if (target.role === role) return toAdminUser(target);
+
+      await tx.update(users).set({ role }).where(eq(users.id, userId));
+      await this.sessions.revokeAllForUser(userId, tx);
+      await this.audit.record(
+        {
+          action: 'user.role_changed',
+          entityType: 'user',
+          entityId: userId,
+          changes: { role: { from: target.role, to: role } },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      return toAdminUser({ ...target, role });
+    });
+  }
+
+  /** Signs a user out of every device, e.g. after a lost phone or a suspected break-in. */
+  async revokeSessions(actor: User, userId: string, requestId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (target === undefined) throw notFound();
+      await this.sessions.revokeAllForUser(userId, tx);
+      await this.audit.record(
+        { action: 'user.sessions_revoked', entityType: 'user', entityId: userId },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+    });
+  }
+}

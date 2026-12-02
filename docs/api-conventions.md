@@ -30,6 +30,11 @@ default):
 - `@Authenticated()`: a valid session (`Authorization: Bearer <token>`, ADR 0012); otherwise
   401 `unauthenticated` with `WWW-Authenticate: Bearer`. Handlers read the user with
   `@CurrentUser()` and the session with `@CurrentSessionId()`.
+- `@RequirePermission('users:manage')`: a session whose role grants the permission
+  (`src/users/permissions.ts`); otherwise 401 without a session, 403 `forbidden` without the
+  permission. Guards check permissions, never roles. Add a permission in the PR whose route
+  first checks it, and decide there which roles get it.
+- Staff-only routes live under `/admin/...`.
 - A route without a marker answers 500, and `test/route-markers.spec.ts` fails on it.
 - Ownership ("a customer reads only their own orders") is checked in the service with the
   current user's ID, not by a marker.
