@@ -6,6 +6,7 @@ import type { FastifyRequest } from 'fastify';
 import { ACCESS } from '../http/access.js';
 import type { Access } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { hasPermission } from './permissions.js';
 import { bearerToken } from './session-policy.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
@@ -28,22 +29,28 @@ export class SessionGuard implements CanActivate {
     ]);
     if (access === undefined) {
       throw new Error(
-        `${context.getClass().name}.${context.getHandler().name} has no access marker (@Public() or @Authenticated())`,
+        `${context.getClass().name}.${context.getHandler().name} has no access marker (@Public(), @Authenticated() or @RequirePermission())`,
       );
     }
 
     const request = context.switchToHttp().getRequest<FastifyRequest>();
     const token = bearerToken(request.headers.authorization);
-    if (token !== undefined) {
-      const auth = await this.sessions.authenticate(token);
-      if (auth !== undefined) request.auth = auth;
-    }
+    const auth = token === undefined ? undefined : await this.sessions.authenticate(token);
+    if (auth !== undefined) request.auth = auth;
 
-    if (access === 'authenticated' && request.auth === undefined) {
+    if (access === 'public') return true;
+    if (auth === undefined) {
       throw new ProblemException(HttpStatus.UNAUTHORIZED, {
         code: 'unauthenticated',
         detail: 'Sign in to continue.',
         headers: { 'www-authenticate': 'Bearer' },
+      });
+    }
+    // The role comes from the users row on every request, so a role change applies at once.
+    if (access !== 'authenticated' && !hasPermission(auth.user.role, access.permission)) {
+      throw new ProblemException(HttpStatus.FORBIDDEN, {
+        code: 'forbidden',
+        detail: 'You do not have permission to do this.',
       });
     }
     return true;

@@ -1,0 +1,59 @@
+import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Put } from '@nestjs/common';
+import {
+  adminUserListQuerySchema,
+  adminUserListSchema,
+  adminUserSchema,
+  changeRoleRequestSchema,
+  idParamsSchema,
+} from '@shop/contracts';
+import type {
+  AdminUser,
+  AdminUserList,
+  AdminUserListQuery,
+  ChangeRoleRequest,
+  IdParams,
+  User,
+} from '@shop/contracts';
+import { z } from 'zod';
+
+import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
+import { ResponseSchema } from '../http/response-schema.js';
+import { ValidBody, ValidParams, ValidQuery } from '../http/validation.js';
+import { AdminUsersService } from './admin-users.service.js';
+
+/** Staff administration of users (permissions in src/users/permissions.ts). */
+@Controller('admin/users')
+export class AdminUsersController {
+  constructor(@Inject(AdminUsersService) private readonly adminUsers: AdminUsersService) {}
+
+  @Get()
+  @RequirePermission('users:read')
+  @ResponseSchema(adminUserListSchema)
+  list(@ValidQuery(adminUserListQuerySchema) query: AdminUserListQuery): Promise<AdminUserList> {
+    return this.adminUsers.list(query);
+  }
+
+  @Put(':id/role')
+  @RequirePermission('users:manage')
+  @ResponseSchema(adminUserSchema)
+  changeRole(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(changeRoleRequestSchema) body: ChangeRoleRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminUser> {
+    return this.adminUsers.changeRole(actor, params.id, body.role, requestId);
+  }
+
+  @Delete(':id/sessions')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermission('users:manage')
+  @ResponseSchema(z.undefined())
+  async revokeSessions(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @RequestId() requestId: string,
+  ): Promise<void> {
+    await this.adminUsers.revokeSessions(actor, params.id, requestId);
+  }
+}
