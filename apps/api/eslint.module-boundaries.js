@@ -17,6 +17,8 @@ export const MODULES = [
   'shipping',
   'fiscalization',
   'notifications',
+  // Shared infrastructure (audit log, outbox): its tables are written only through its services.
+  'platform',
 ];
 
 const MESSAGE =

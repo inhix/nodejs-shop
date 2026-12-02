@@ -67,6 +67,7 @@
           "shipping",
           "fiscalization",
           "notifications",
+          "platform",
           "api",
           "storefront",
           "admin",

@@ -80,6 +80,23 @@ filter in `src/http/problem-details.filter.ts`:
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
   the response to the logs.
 
+## Auditing
+
+Record who changed what with `AuditService.record(entry, context, tx)` from
+`src/platform/audit/`, passing the same transaction as the change, so both are committed
+together or not at all (#67).
+
+- **Audit:** changes by staff or the system to business data (roles, products, prices,
+  stock, orders, refunds), and account-security actions done to a user by someone else
+  (an admin changing their role or signing them out).
+- **Do not audit:** logins and failed logins (structured logs and rate limits cover them),
+  or customers' own actions on their account.
+- `action` is `<entity>.<verb>` (`user.role_changed`); `changes` lists only the changed
+  fields as `{ field: { from, to } }`. Never secrets (the service throws on keys like
+  `password` or `token`); mask full personal data such as emails.
+- `context` is passed explicitly from the controller: `{ actorId, requestId }`, with
+  `actorId: null` and a job reference for background work.
+
 ## Lists
 
 - Query: `limit` (1–100, default 20) and an opaque `cursor`; filters `.extend()`
