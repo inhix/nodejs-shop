@@ -365,11 +365,11 @@ erDiagram
     audit_log {
         uuid id PK
         uuid actor_id FK "users, nullable for system"
-        text action
+        text action "entity.verb, e.g. user.role_changed"
         text entity_type
         uuid entity_id
-        jsonb changes "no secrets or full PII"
-        text request_id
+        jsonb changes "field: from/to; no secrets or full PII"
+        text request_id "or job reference"
     }
 ```
 
@@ -415,6 +415,9 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   product (a two-column foreign key to `product_variants (id, product_id)`). Translatable JSONB
   columns must be objects with a non-empty `uk`. Variant attributes are a flat object such as
   `{ "size": "42" }`; which keys a category uses is defined with admin catalog management.
+- **Audit log:** append-only. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` on
+  `audit_log` (migration `0005`); `action` matches `<entity>.<verb>`; an actor with entries
+  cannot be deleted (users are anonymized instead).
 - **Carrier directories:** `delivery_cities` and `pickup_points` hold every carrier's cities
   and pickup points (staffed branches and parcel lockers), with `UNIQUE (carrier,
   provider_ref)`, so orders and addresses use one `pickup_point_id` whatever the carrier. The
