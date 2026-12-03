@@ -400,6 +400,15 @@
           },
           {
             "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "in": "query",
             "name": "category",
             "schema": {
               "$ref": "#/components/schemas/Slug"
@@ -434,7 +443,6 @@
             "in": "query",
             "name": "sort",
             "schema": {
-              "default": "newest",
               "$ref": "#/components/schemas/StoreProductSort"
             }
           }
@@ -2123,6 +2131,7 @@
       "StoreProductSort": {
         "type": "string",
         "enum": [
+          "relevance",
           "newest",
           "price_asc",
           "price_desc"

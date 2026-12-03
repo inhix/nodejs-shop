@@ -26,7 +26,8 @@ get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ...
 - `/admin/...`: staff, every language, drafts and stock counts, permission-checked.
 - `/store/...`: the storefront's read API (#80), public and rate-limited per IP. Only active
   products in categories that exist; text in one language (`?locale=uk|en`, falling back to
-  Ukrainian); stock only as `inStock`, never counts. Customer-facing page URLs are the
+  Ukrainian); stock only as `inStock`, never counts; search with `q` on `GET /store/products`
+  (#82). Customer-facing page URLs are the
   storefront's (Phase 5); they never show these paths.
 - `/auth/...`, `/me/...`: accounts and the signed-in user (ADR 0012).
 

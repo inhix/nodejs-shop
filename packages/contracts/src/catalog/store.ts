@@ -22,7 +22,8 @@ export const storeCategoryListSchema = z
 
 export type StoreCategoryList = z.infer<typeof storeCategoryListSchema>;
 
-export const STORE_PRODUCT_SORTS = ['newest', 'price_asc', 'price_desc'] as const;
+/** `relevance` needs `q` (#82). */
+export const STORE_PRODUCT_SORTS = ['relevance', 'newest', 'price_asc', 'price_desc'] as const;
 
 export const storeProductSortSchema = z.enum(STORE_PRODUCT_SORTS).meta({ id: 'StoreProductSort' });
 
@@ -33,13 +34,19 @@ const kopiykasSchema = z.coerce.number().int().min(0).max(2_147_483_647);
 /** `GET /store/products`. Prices are kopiykas, compared with each product's lowest price. */
 export const storeProductListQuerySchema = paginationQuerySchema.extend({
   locale: localeSchema.default('uk'),
+  /**
+   * Search (#82): words of the name (either language), the Latin slug or the description,
+   * matched by word start; typos tolerated from 3 characters; SKUs by their start.
+   */
+  q: z.string().trim().min(1).max(100).optional(),
   /** A category's slug; its subcategories' products are included. */
   category: slugSchema.optional(),
   minPrice: kopiykasSchema.optional(),
   maxPrice: kopiykasSchema.optional(),
   /** `true`: only products with at least one variant in stock. */
   inStock: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
-  sort: storeProductSortSchema.default('newest'),
+  /** Default: `relevance` with `q`, otherwise `newest`. */
+  sort: storeProductSortSchema.optional(),
 });
 
 export type StoreProductListQuery = z.infer<typeof storeProductListQuerySchema>;
