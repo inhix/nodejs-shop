@@ -85,7 +85,11 @@ filter in `src/http/problem-details.filter.ts`:
   (`not_found`, `conflict`).
 - Every input validation failure is `400` with `code: 'validation_error'` and `errors[]`:
   `in` (`body`, `query`, `params`), `pointer` (RFC 6901 JSON Pointer into that part),
-  `code` (Zod's issue code) and `detail`.
+  `code` (Zod's issue code) and `detail`. A body that is not JSON at all (malformed or
+  empty) is refused before validation: 400 `bad_request`, with a `detail` but no `errors[]`.
+- Whole numbers in a query string (`limit`, prices, `version`) are plain digits only
+  (`queryInteger` in `packages/contracts`): `0x10`, `1e1`, padded or empty values are
+  refused, not converted (#102).
 - Rules checked by a service are reported the same way, as a field error with its own
   `code`: `incorrect_password` (wrong current password on `POST /me/password`) and
   `password_breached` (the password is in Have I Been Pwned's list). A wrong value the user

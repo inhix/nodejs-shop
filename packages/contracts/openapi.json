@@ -781,7 +781,7 @@
             "in": "query",
             "name": "version",
             "schema": {
-              "type": "number"
+              "$ref": "#/components/schemas/Version"
             },
             "required": true
           }
@@ -1216,7 +1216,7 @@
             "in": "query",
             "name": "version",
             "schema": {
-              "type": "number"
+              "$ref": "#/components/schemas/Version"
             },
             "required": true
           }
@@ -1703,7 +1703,7 @@
             "in": "query",
             "name": "version",
             "schema": {
-              "type": "number"
+              "$ref": "#/components/schemas/Version"
             },
             "required": true
           }
@@ -2060,7 +2060,7 @@
             "in": "query",
             "name": "version",
             "schema": {
-              "type": "number"
+              "$ref": "#/components/schemas/Version"
             },
             "required": true
           }

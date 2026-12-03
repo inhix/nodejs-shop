@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { localeSchema, slugSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
+import { queryInteger } from '../common/query.js';
 import { categorySchema, productSummarySchema } from './catalog.js';
 
 /**
@@ -29,7 +30,10 @@ export const storeProductSortSchema = z.enum(STORE_PRODUCT_SORTS).meta({ id: 'St
 
 export type StoreProductSort = z.infer<typeof storeProductSortSchema>;
 
-const kopiykasSchema = z.coerce.number().int().min(0).max(2_147_483_647);
+/** Fits the `integer` price columns. */
+export const MAX_KOPIYKAS = 2_147_483_647;
+
+const kopiykasSchema = queryInteger(z.int().min(0).max(MAX_KOPIYKAS));
 
 /** `GET /store/products`. Prices are kopiykas, compared with each product's lowest price. */
 export const storeProductListQuerySchema = paginationQuerySchema.extend({
