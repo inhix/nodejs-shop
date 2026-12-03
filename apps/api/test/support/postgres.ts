@@ -89,14 +89,14 @@ export async function failInsertsInto(
   };
 }
 
-/** Resolves once some query is waiting for a lock; fails after 5 s. */
-export async function waitForLockWait(pool: Pool): Promise<void> {
+/** Resolves once at least `queries` queries are waiting for a lock; fails after 5 s. */
+export async function waitForLockWait(pool: Pool, queries = 1): Promise<void> {
   const deadline = Date.now() + 5_000;
   for (;;) {
     const { rows } = await pool.query<{ waiting: number }>(
-      'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
+      'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
     );
-    if ((rows[0]?.waiting ?? 0) > 0) return;
+    if ((rows[0]?.waiting ?? 0) >= queries) return;
     if (Date.now() > deadline) throw new Error('No query waited for a lock');
     await new Promise((resolve) => setTimeout(resolve, 20));
   }

@@ -379,6 +379,11 @@ describe('product images (real Postgres and SeaweedFS)', () => {
       sortOrder: 1,
     });
     expect(adminProductImageSchema.parse(unchanged.json()).version).toBe(1);
+    const auditedForSecond = await database.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, second.id));
+    expect(auditedForSecond.map((row) => row.action)).toEqual(['product_image.added']);
 
     const moved = await call('PATCH', `/admin/product-images/${second.id}`, {
       version: 1,
