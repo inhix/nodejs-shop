@@ -337,7 +337,7 @@ foundation is in place.
 | 1. Domain modeling | Data and contracts | ERD, order state machine, Drizzle schema and first migrations, Zod contracts, OpenAPI + Scalar |
 | 2. Backend core | Auth and catalog | Sessions, RBAC, rate limiting, catalog CRUD, search, S3 presigned uploads, Problem Details errors, request IDs, config from Secrets Manager |
 | 3. Checkout and payments | The hard part | Guest/user carts and merge, stock reservation with locking, mono adapter, LiqPay adapter, idempotent webhooks, outbox, reservation expiry, payment reconciliation job, signed webhook simulator |
-| 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email |
+| 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email (with email verification, then required to promote an account to staff or admin, #88) |
 | 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility |
 | 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts |
 | 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, OWASP review, WAF rules, IAM review, k6 load tests, index tuning, measured Redis caching |
