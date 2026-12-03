@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { SetStockRequest, Stock, StockChangeReason, VariantStock } from '@shop/contracts';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
@@ -34,6 +35,16 @@ export class InventoryService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
+
+  /**
+   * `SELECT variant_id …` of the variants that can be ordered now (on hand above reserved),
+   * for other modules to compose into their own queries, e.g. the storefront's "in stock"
+   * filter, which must work inside one SQL query to page correctly. The tables stay private
+   * to this module: callers get the subquery, never the table names (#80).
+   */
+  availableVariantIds(): SQL {
+    return sql`SELECT ${stockLevels.variantId} FROM ${stockLevels} WHERE ${stockLevels.onHand} > ${stockLevels.reserved}`;
+  }
 
   /** Call in the transaction that creates the variant. Zero on hand. */
   async createStockLevel(variantId: string, executor: DbExecutor): Promise<void> {

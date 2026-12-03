@@ -71,9 +71,15 @@ describe('product detail', () => {
     slug: 'runner-2',
     name: 'Кросівки Runner 2',
     description: null,
-    category: { id: ID, parentId: null, slug: 'shoes', name: 'Взуття' },
+    category: { id: ID, parentId: null, slug: 'shoes', name: 'Взуття', sortOrder: 0 },
     variants: [
-      { id: ID, sku: 'RUN-2-42', price: { amount: 125_000, currency: 'UAH' }, attributes: {} },
+      {
+        id: ID,
+        sku: 'RUN-2-42',
+        price: { amount: 125_000, currency: 'UAH' },
+        attributes: {},
+        inStock: true,
+      },
     ],
     images: [{ url: 'https://cdn.example.com/a.webp', alt: null, variantId: null }],
   };

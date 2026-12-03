@@ -123,6 +123,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visible categories, for menus and breadcrumbs */
+        get: operations["listStoreCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Product cards, filtered and sorted */
+        get: operations["listStoreProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/products/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A product page */
+        get: operations["getStoreProduct"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/categories": {
         parameters: {
             query?: never;
@@ -357,6 +408,9 @@ export interface components {
             currentPassword: string;
             newPassword: string;
         };
+        Slug: string;
+        /** @enum {string} */
+        StoreProductSort: "newest" | "price_asc" | "price_desc";
         CreateCategoryRequest: {
             name: components["schemas"]["LocalizedTextInput"];
             slug?: components["schemas"]["Slug"];
@@ -370,7 +424,6 @@ export interface components {
             uk: string;
             en?: string;
         };
-        Slug: string;
         UpdateCategoryRequest: {
             version: components["schemas"]["Version"];
             name?: components["schemas"]["LocalizedTextInput"];
@@ -512,6 +565,61 @@ export interface components {
             userAgent: string | null;
             current: boolean;
         };
+        StoreCategoryList: {
+            items: components["schemas"]["Category"][];
+        };
+        Category: {
+            /** Format: uuid */
+            id: string;
+            parentId: string | null;
+            slug: components["schemas"]["Slug"];
+            name: string;
+            sortOrder: number;
+        };
+        StoreProductList: {
+            items: components["schemas"]["ProductSummary"][];
+            nextCursor: string | null;
+        };
+        ProductSummary: {
+            /** Format: uuid */
+            id: string;
+            slug: components["schemas"]["Slug"];
+            name: string;
+            /** Format: uuid */
+            categoryId: string;
+            priceFrom: components["schemas"]["Money"];
+            image: components["schemas"]["ProductImage"] | null;
+            inStock: boolean;
+        };
+        /** @description `amount` is in minor units: 12500 UAH = 125.00 грн. */
+        Money: {
+            amount: number;
+            currency: string;
+        };
+        ProductImage: {
+            /** Format: uri */
+            url: string;
+            alt: string | null;
+            variantId: string | null;
+        };
+        ProductDetail: {
+            /** Format: uuid */
+            id: string;
+            slug: components["schemas"]["Slug"];
+            name: string;
+            description: string | null;
+            category: components["schemas"]["Category"];
+            variants: components["schemas"]["ProductVariant"][];
+            images: components["schemas"]["ProductImage"][];
+        };
+        ProductVariant: {
+            /** Format: uuid */
+            id: string;
+            sku: string;
+            price: components["schemas"]["Money"];
+            attributes: components["schemas"]["VariantAttributes"];
+            inStock: boolean;
+        };
         AdminCategoryList: {
             items: components["schemas"]["AdminCategory"][];
         };
@@ -583,11 +691,6 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-        };
-        /** @description `amount` is in minor units: 12500 UAH = 125.00 грн. */
-        Money: {
-            amount: number;
-            currency: string;
         };
         Stock: {
             onHand: number;
@@ -905,6 +1008,126 @@ export interface operations {
                 };
             };
             /** @description No such session among the user's own (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listStoreCategories: {
+        parameters: {
+            query?: {
+                locale?: components["schemas"]["Locale"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Categories, flat with `parentId` and `sortOrder`, in the requested language. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreCategoryList"];
+                };
+            };
+            /** @description The body is invalid (`validation_error`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    listStoreProducts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                locale?: components["schemas"]["Locale"];
+                category?: components["schemas"]["Slug"];
+                minPrice?: number;
+                maxPrice?: number;
+                inStock?: string;
+                sort?: components["schemas"]["StoreProductSort"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of active products in the requested language. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreProductList"];
+                };
+            };
+            /** @description The body is invalid (`validation_error`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description No such category (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getStoreProduct: {
+        parameters: {
+            query?: {
+                locale?: components["schemas"]["Locale"];
+            };
+            header?: never;
+            path: {
+                slug: components["schemas"]["Slug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The product with its variants, in the requested language. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            /** @description The body is invalid (`validation_error`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description No such product, or not on sale (`not_found`). */
             404: {
                 headers: {
                     [name: string]: unknown;
