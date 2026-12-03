@@ -48,4 +48,19 @@ describe('MemoryWindowCounter', () => {
     expect(counter.read('b')).toBeUndefined();
     expect(counter.read('e')?.count).toBe(1);
   });
+
+  it('takes hits back without going below zero or moving the window end', () => {
+    let now = 1_000;
+    const counter = new MemoryWindowCounter(10, () => now);
+    counter.increment('a', 60_000);
+    counter.increment('a', 60_000);
+    now += 10_000;
+    counter.decrement('a');
+    expect(counter.read('a')).toEqual({ count: 1, remainingMs: 50_000 });
+    counter.decrement('a');
+    counter.decrement('a');
+    expect(counter.read('a')).toEqual({ count: 0, remainingMs: 50_000 });
+    counter.decrement('unknown');
+    expect(counter.read('unknown')).toBeUndefined();
+  });
 });

@@ -1,6 +1,7 @@
 # 0014. Rate limiting
 
-- Status: Accepted
+- Status: Accepted; how failures are counted, and the password-change limit during Redis
+  outages, superseded by 0016
 - Date: 2026-12-02
 
 ## Context
