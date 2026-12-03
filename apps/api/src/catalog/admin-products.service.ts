@@ -23,7 +23,9 @@ import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
-import { categories, products, productVariants } from './catalog.schema.js';
+import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
+import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { categories, productImages, products, productVariants } from './catalog.schema.js';
 import {
   canonicalJson,
   changedFields,
@@ -33,6 +35,7 @@ import {
   staleVersion,
   unknownCategory,
 } from './editing.js';
+import { imagesOf, toAdminImage } from './images.js';
 import { slugify } from './slug.js';
 
 const PRODUCT_COLUMNS = {
@@ -59,7 +62,7 @@ const VARIANT_COLUMNS = {
   updatedAt: productVariants.updatedAt,
 };
 
-type ProductRow = Omit<AdminProduct, 'variants' | 'createdAt' | 'updatedAt'> & {
+type ProductRow = Omit<AdminProduct, 'variants' | 'images' | 'createdAt' | 'updatedAt'> & {
   createdAt: Date;
   updatedAt: Date;
 };
@@ -97,12 +100,14 @@ function toAdminProduct(
   row: ProductRow,
   variants: readonly VariantRow[],
   stock: ReadonlyMap<string, Stock>,
+  images: AdminProduct['images'],
 ): AdminProduct {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     variants: variants.map((variant) => toAdminVariant(variant, stockOf(stock, variant.id))),
+    images,
   };
 }
 
@@ -170,9 +175,10 @@ export class AdminProductsService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
-  /** The product with its variants and their stock (one inventory query for all variants). */
+  /** The product with its variants, their stock (one inventory query for all), and images. */
   private async productResponse(
     product: ProductRow,
     variants: readonly VariantRow[],
@@ -182,7 +188,13 @@ export class AdminProductsService {
       variants.map((variant) => variant.id),
       executor,
     );
-    return toAdminProduct(product, variants, stock);
+    const images = await imagesOf(executor, product.id);
+    return toAdminProduct(
+      product,
+      variants,
+      stock,
+      images.map((image) => toAdminImage(image, this.storage)),
+    );
   }
 
   private async variantResponse(variant: VariantRow, executor: DbExecutor): Promise<AdminVariant> {
@@ -456,6 +468,11 @@ export class AdminProductsService {
         .update(productVariants)
         .set({ deletedAt: new Date(), version: current.version + 1 })
         .where(eq(productVariants.id, id));
+      // Its images stay, now showing the whole product (#84).
+      await tx
+        .update(productImages)
+        .set({ variantId: null, version: sql`${productImages.version} + 1` })
+        .where(eq(productImages.variantId, id));
       await this.audit.record(
         { action: 'variant.deleted', entityType: 'product_variant', entityId: id },
         context,

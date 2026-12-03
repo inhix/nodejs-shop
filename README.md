@@ -19,7 +19,7 @@ Docker with Docker Compose.
 nvm use            # or fnm use / volta; any tool that reads .nvmrc
 pnpm install       # also installs the git hooks
 cp .env.example .env
-pnpm infra:up      # Postgres and Redis on localhost, waits until healthy
+pnpm infra:up      # Postgres, Redis and SeaweedFS (S3) on localhost, waits until healthy
 pnpm lint
 pnpm typecheck
 pnpm dev           # API :3000, storefront :3001, admin :3002 (or the next free slot, see below)

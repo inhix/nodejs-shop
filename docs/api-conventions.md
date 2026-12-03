@@ -101,7 +101,7 @@ filter in `src/http/problem-details.filter.ts`:
 
 ## Editing: optimistic concurrency
 
-Staff-edited rows (categories, products, variants) carry a `version` (#72):
+Staff-edited rows (categories, products, variants, product images) carry a `version` (#72):
 
 - Every response includes `version`. An edit (`PATCH`) or delete sends the version it was
   based on (`DELETE …?version=N`); the row is locked, and a different current version answers
@@ -115,6 +115,23 @@ Staff-edited rows (categories, products, variants) carry a `version` (#72):
 Stock is the exception (#77): checkout changes it constantly, so a stock edit does not use
 `version`. It sends the count it was based on (`expectedOnHand`) and is refused with 409
 `stock_changed` and `currentOnHand` if the count moved, like Shopify's `compareQuantity`.
+
+## File uploads
+
+Files go straight from the browser to storage, never through the API (ADR 0015, #84), the
+way Shopify's staged uploads work:
+
+1. Ask for a form (`POST …/uploads` with the file's type). The server picks the key; the
+   form's signed policy fixes the type, the size limit, the key and a 10-minute expiry, and
+   storage enforces them.
+2. `POST` the file to the form's `url` as `multipart/form-data`: every field of `fields`
+   first, then the file as the last field, named `file`.
+3. Confirm with the `key`. The API checks the stored file (size, type, and that its first
+   bytes match the type) and only then records it; a file that fails is deleted (400
+   `not_an_image`).
+
+Storage is called outside database transactions. When it does not answer, the API returns
+503 `storage_unavailable` with `Retry-After`, and nothing is saved.
 
 ## Auditing
 

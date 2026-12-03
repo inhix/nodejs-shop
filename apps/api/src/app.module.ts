@@ -9,6 +9,7 @@ import { RedisModule } from './redis/redis.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { RateLimitModule } from './http/rate-limit/rate-limit.module.js';
 import { PlatformModule } from './platform/platform.module.js';
+import { StorageModule } from './platform/storage/storage.module.js';
 import { UsersModule } from './users/users.module.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -41,6 +42,7 @@ export class AppModule {
         DatabaseModule.forRoot(config.DATABASE_URL),
         RedisModule.forRoot(config.REDIS_URL),
         PlatformModule,
+        StorageModule.forRoot(config),
         RateLimitModule,
         UsersModule,
         CatalogModule,

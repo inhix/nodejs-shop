@@ -5,6 +5,9 @@ import { ConfigValidationError, parseConfig, parseMigrationConfig } from './conf
 const REQUIRED = {
   DATABASE_URL: 'postgres://shop:secret-password@127.0.0.1:5432/shop',
   REDIS_URL: 'redis://127.0.0.1:6379',
+  S3_BUCKET: 'shop-media',
+  S3_REGION: 'eu-central-1',
+  ASSETS_BASE_URL: 'https://media.example.com',
 };
 
 function validationErrorFor(env: Record<string, string>): ConfigValidationError {
@@ -76,13 +79,20 @@ describe('parseConfig', () => {
     expect(issues.map((issue) => issue.split(':')[0])).toEqual(['NODE_ENV', 'PORT']);
   });
 
-  it('requires the connection strings', () => {
+  it('requires the connection strings and the image storage', () => {
     const { issues } = validationErrorFor({});
-    expect(issues.map((issue) => issue.split(':')[0])).toEqual(['DATABASE_URL', 'REDIS_URL']);
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual([
+      'DATABASE_URL',
+      'REDIS_URL',
+      'S3_BUCKET',
+      'S3_REGION',
+      'ASSETS_BASE_URL',
+    ]);
   });
 
   it('accepts postgresql:// and rediss:// (TLS)', () => {
     const config = parseConfig({
+      ...REQUIRED,
       DATABASE_URL: 'postgresql://shop@db.internal/shop',
       REDIS_URL: 'rediss://cache.internal:6379',
     });
@@ -91,6 +101,7 @@ describe('parseConfig', () => {
 
   it('rejects connection strings with the wrong scheme', () => {
     const { issues } = validationErrorFor({
+      ...REQUIRED,
       DATABASE_URL: 'mysql://shop@127.0.0.1/shop',
       REDIS_URL: 'http://127.0.0.1:6379',
     });
@@ -99,12 +110,54 @@ describe('parseConfig', () => {
 
   it('never includes the received values in the error', () => {
     const error = validationErrorFor({
+      ...REQUIRED,
       DATABASE_URL: 'mysql://shop:secret-password@127.0.0.1/shop',
-      REDIS_URL: REQUIRED.REDIS_URL,
       LOG_LEVEL: 'super-secret-value',
     });
     expect(error.message).not.toContain('super-secret-value');
     expect(error.message).not.toContain('secret-password');
+  });
+});
+
+describe('parseConfig: image storage', () => {
+  it('uses the default AWS credentials unless both local keys are set', () => {
+    const config = parseConfig(REQUIRED);
+    expect(config.S3_ENDPOINT).toBeUndefined();
+    expect(config.S3_ACCESS_KEY_ID).toBeUndefined();
+    const local = parseConfig({
+      ...REQUIRED,
+      S3_ENDPOINT: 'http://127.0.0.1:8333',
+      S3_ACCESS_KEY_ID: 'local-key',
+      S3_SECRET_ACCESS_KEY: 'local-secret',
+    });
+    expect(local.S3_ACCESS_KEY_ID).toBe('local-key');
+  });
+
+  it.each<Record<string, string>>([
+    { S3_ACCESS_KEY_ID: 'local-key' },
+    { S3_SECRET_ACCESS_KEY: 'local-secret' },
+  ])('refuses one S3 key without the other (%j), without echoing it', (keys) => {
+    const error = validationErrorFor({ ...REQUIRED, ...keys });
+    expect(error.issues).toEqual(['S3_SECRET_ACCESS_KEY: custom']);
+    expect(error.message).not.toContain('local-');
+  });
+
+  it('drops trailing slashes from ASSETS_BASE_URL, so keys join with one slash', () => {
+    const config = parseConfig({
+      ...REQUIRED,
+      ASSETS_BASE_URL: 'http://127.0.0.1:8333/shop-media/',
+    });
+    expect(config.ASSETS_BASE_URL).toBe('http://127.0.0.1:8333/shop-media');
+  });
+
+  it.each([
+    ['S3_BUCKET', 'Shop_Media'],
+    ['S3_REGION', 'frankfurt'],
+    ['S3_ENDPOINT', 'ftp://127.0.0.1'],
+    ['ASSETS_BASE_URL', 'media.example.com'],
+  ])('rejects %s=%j by name', (name, value) => {
+    const { issues } = validationErrorFor({ ...REQUIRED, [name]: value });
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual([name]);
   });
 });
 

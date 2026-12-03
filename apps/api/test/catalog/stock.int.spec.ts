@@ -23,6 +23,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { UNUSED_STORAGE } from '../support/config.js';
 
 const PASSWORD = 'correct horse battery staple';
 const BACKFILL = new URL(
@@ -41,6 +42,7 @@ describe('stock levels (real Postgres)', () => {
     database = await startMigratedDatabase();
     app = await createApp(
       parseConfig({
+        ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: database.url,

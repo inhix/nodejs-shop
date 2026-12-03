@@ -33,13 +33,29 @@ export const configSchema = z.object({
   // Scalar API reference at /docs. Unset: on in development only (see appConfigSchema).
   API_DOCS_ENABLED: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] }).optional(),
   TRUST_PROXY: trustProxySchema.optional(),
+  // Object storage for product images (ADR 0015): S3 in AWS, SeaweedFS locally.
+  S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/),
+  S3_REGION: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/),
+  // The local emulator's address. Unset in AWS, where the SDK finds S3 itself.
+  S3_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
+  // Local keys for the emulator. Unset in AWS, where the ECS task role signs requests.
+  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  // Where customers load images from: CloudFront in AWS. An image's URL is this plus its key.
+  ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
 });
 
 /** The validated environment, with defaults that depend on other variables resolved. */
-export const appConfigSchema = configSchema.transform((config) => ({
-  ...config,
-  API_DOCS_ENABLED: config.API_DOCS_ENABLED ?? config.NODE_ENV === 'development',
-}));
+export const appConfigSchema = configSchema
+  .refine(
+    (config) =>
+      (config.S3_ACCESS_KEY_ID === undefined) === (config.S3_SECRET_ACCESS_KEY === undefined),
+    { path: ['S3_SECRET_ACCESS_KEY'], message: 'Set both S3 keys or neither' },
+  )
+  .transform((config) => ({
+    ...config,
+    API_DOCS_ENABLED: config.API_DOCS_ENABLED ?? config.NODE_ENV === 'development',
+  }));
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
 

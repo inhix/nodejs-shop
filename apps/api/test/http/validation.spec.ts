@@ -17,6 +17,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { Public } from '../../src/http/access.js';
 import { ResponseSchema } from '../../src/http/response-schema.js';
 import { ValidBody, ValidParams, ValidQuery } from '../../src/http/validation.js';
+import { UNUSED_STORAGE } from '../support/config.js';
 
 const ID = '0190a8e2-8f4c-7cc0-9d3e-5a1b2c3d4e5f';
 
@@ -83,6 +84,7 @@ describe('request validation and response schemas (HTTP)', () => {
 
   beforeAll(async () => {
     const config = parseConfig({
+      ...UNUSED_STORAGE,
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
       DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',

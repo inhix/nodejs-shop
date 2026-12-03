@@ -36,6 +36,13 @@ import {
   updateVariantRequestSchema,
   variantInputSchema,
 } from './catalog/admin-products.js';
+import {
+  addImageRequestSchema,
+  adminProductImageSchema,
+  imageUploadRequestSchema,
+  imageUploadSchema,
+  updateImageRequestSchema,
+} from './catalog/admin-images.js';
 import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
 import { productDetailSchema } from './catalog/catalog.js';
 import {
@@ -61,6 +68,10 @@ const invalidRequest = {
 const unauthenticated = problem('No valid session (`unauthenticated`).');
 
 const forbidden = problem('Signed in, but missing the permission (`forbidden`).');
+
+const storageUnavailable = problem(
+  'Image storage is not responding (`storage_unavailable`); nothing was saved. Retry after `Retry-After` seconds.',
+);
 
 /** Every API route. The API's contract test fails if its routes and these paths differ. */
 const paths: ZodOpenApiObject['paths'] = {
@@ -412,6 +423,93 @@ const paths: ZodOpenApiObject['paths'] = {
         '409': problem(
           'SKU taken (`sku_taken`) or same attributes as another variant (`duplicate_variant`).',
         ),
+      },
+    },
+  },
+  '/admin/products/{id}/images/uploads': {
+    post: {
+      operationId: 'createImageUpload',
+      tags: ['admin'],
+      summary: 'Get a form to upload an image to storage (permission `catalog:write`)',
+      description:
+        'Step 1 of 2. Send the file with the returned form straight to storage, then add it with `addImage`. Storage refuses other types, files over `maxBytes`, and expired forms.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: imageUploadRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The upload form, valid until `expiresAt`.',
+          content: { 'application/json': { schema: imageUploadSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/products/{id}/images': {
+    post: {
+      operationId: 'addImage',
+      tags: ['admin'],
+      summary: 'Add an uploaded image to a product, last (permission `catalog:write`)',
+      description:
+        'Step 2 of 2. Checks the stored file (size, type, and that it really is that type of image) and records it.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: addImageRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The new image, version 1.',
+          content: { 'application/json': { schema: adminProductImageSchema } },
+        },
+        '400': {
+          description:
+            'Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`).',
+          content: { 'application/problem+json': { schema: validationProblemSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem('This upload was already added (`image_exists`).'),
+        '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/product-images/{id}': {
+    patch: {
+      operationId: 'updateImage',
+      tags: ['admin'],
+      summary: "Edit an image's alt text, variant or order (permission `catalog:write`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateImageRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The image with its new version.',
+          content: { 'application/json': { schema: adminProductImageSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such image (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+    delete: {
+      operationId: 'deleteImage',
+      tags: ['admin'],
+      summary: 'Delete an image and its file (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'Deleted.' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such image (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
       },
     },
   },

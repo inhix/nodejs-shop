@@ -8,6 +8,7 @@ import {
 } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { versionSchema } from './admin-categories.js';
+import { adminProductImageSchema } from './admin-images.js';
 import { stockSchema } from '../inventory/stock.js';
 import { moneySchema, variantAttributesSchema } from './catalog.js';
 
@@ -65,9 +66,13 @@ const adminProductFields = {
   updatedAt: z.iso.datetime(),
 };
 
-/** A product as staff see it, with its variants. */
+/** A product as staff see it, with its variants and images (in display order). */
 export const adminProductSchema = z
-  .object({ ...adminProductFields, variants: z.array(adminVariantSchema).min(1) })
+  .object({
+    ...adminProductFields,
+    variants: z.array(adminVariantSchema).min(1),
+    images: z.array(adminProductImageSchema),
+  })
   .meta({ id: 'AdminProduct' });
 
 export type AdminProduct = z.infer<typeof adminProductSchema>;

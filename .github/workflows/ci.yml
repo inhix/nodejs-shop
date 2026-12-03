@@ -62,6 +62,9 @@ jobs:
             env: >-
               --env DATABASE_URL=postgres://ci:ci@127.0.0.1:1/ci
               --env REDIS_URL=redis://127.0.0.1:1
+              --env S3_BUCKET=ci-media
+              --env S3_REGION=eu-central-1
+              --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media
           - app: storefront
             env: --env API_URL=http://127.0.0.1:1
           - app: admin

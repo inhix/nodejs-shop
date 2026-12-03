@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
+import { UNUSED_STORAGE } from './support/config.js';
 
 interface OpenApiDocument {
   paths: Record<string, Record<string, unknown>>;
@@ -31,6 +32,7 @@ describe('API matches @shop/contracts', () => {
   beforeAll(async () => {
     app = await createApp(
       parseConfig({
+        ...UNUSED_STORAGE,
         LOG_LEVEL: 'silent',
         DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
         REDIS_URL: 'redis://127.0.0.1:1',
