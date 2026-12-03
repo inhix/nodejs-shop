@@ -85,6 +85,13 @@
       "when": 1796283953813,
       "tag": "0011_users_email_search_index",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796316050775,
+      "tag": "0012_variant_sku_prefix_index",
+      "breakpoints": true
     }
   ]
 }

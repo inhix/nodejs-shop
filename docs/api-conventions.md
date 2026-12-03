@@ -186,3 +186,17 @@ together or not at all (#67).
 - Keyset pagination: the cursor is the last row's sort keys, encoded with `encodeCursor()`
   and read back with `decodeCursor(cursor, schema)`, which answers 400 at `/cursor` when it
   is invalid. Cursors are not signed; a changed cursor only selects a different page.
+
+## Search
+
+Storefront search (`q` on `GET /store/products`, `searchTerms` in
+`src/catalog/store-catalog.service.ts`):
+
+- Query words come from Postgres's own parser over the unaccented query, the same way the
+  stored text is split, so `1.5` or a URL stays one word. Each word is quoted and matched as a
+  prefix; never build a `tsquery` by joining strings, which lets characters in the query
+  become operators (#107).
+- Candidates come from separate lookups combined with `UNION`, each served by an index:
+  full text (`search_vector`), typos (trigram on `search_name`, queries of 3+ letters and
+  digits) and SKU prefixes (`lower(sku)`, live variants). An `OR` across them makes Postgres
+  read every product. `test/catalog/search-plan.int.spec.ts` checks the plan.
