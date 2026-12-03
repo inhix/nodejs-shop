@@ -1,5 +1,7 @@
 import type { LocalizedText, VariantAttributes } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { categories, productImages, products, productVariants } from '../../src/database/schema.js';
@@ -94,6 +96,32 @@ describe('catalog schema (real Postgres)', () => {
           .values({ productId: item.id, sku: unique('SKU'), priceAmount: -1 }),
       ),
     ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_variants_price_amount_non_negative' });
+  });
+
+  it('refuses a price in any currency but UAH (#111)', async () => {
+    const item = await product((await category()).id);
+    expect(
+      await rejection(
+        db()
+          .insert(productVariants)
+          .values({ productId: item.id, sku: unique('EUR'), priceAmount: 100, currency: 'EUR' }),
+      ),
+    ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_variants_currency_uah' });
+  });
+
+  it('serves a category listing in id order from its index (#111)', async () => {
+    const plan = await db().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+      const result = await tx.execute(sql`
+        EXPLAIN (FORMAT JSON)
+        SELECT id FROM products
+        WHERE category_id = ${randomUUID()} AND status = 'active' AND deleted_at IS NULL
+        ORDER BY id DESC LIMIT 20`);
+      return JSON.stringify(result.rows);
+    });
+    expect(plan).toContain('products_listing_idx');
+    // Read in index order: no separate sort step.
+    expect(plan).not.toContain('"Node Type":"Sort"');
   });
 
   it('keeps a SKU unique even after its variant is soft-deleted', async () => {

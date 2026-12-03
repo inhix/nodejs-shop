@@ -20,6 +20,7 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
+import { ValidationProblemException } from '../http/validation.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
@@ -134,6 +135,28 @@ function assertDistinct(attributeSets: readonly VariantAttributes[]): void {
     const key = canonicalJson(attributes);
     if (seen.has(key)) throw duplicateVariant();
     seen.add(key);
+  }
+}
+
+/**
+ * 400 at the repeated variant when one new product repeats a SKU. Without this the database
+ * answers 409 `sku_taken`, "another variant already uses this SKU", which points staff at a
+ * different product (#111).
+ */
+function assertUniqueSkus(skus: readonly string[]): void {
+  const seen = new Set<string>();
+  for (const [index, sku] of skus.entries()) {
+    if (seen.has(sku)) {
+      throw new ValidationProblemException([
+        {
+          in: 'body',
+          pointer: `/variants/${String(index)}/sku`,
+          code: 'duplicate_sku',
+          detail: 'Another variant of this product has the same SKU.',
+        },
+      ]);
+    }
+    seen.add(sku);
   }
 }
 
@@ -262,6 +285,7 @@ export class AdminProductsService {
   async create(request: CreateProductRequest, context: AuditContext): Promise<AdminProduct> {
     const slug = request.slug ?? slugify(request.name.uk);
     if (slug === '') throw slugRequired();
+    assertUniqueSkus(request.variants.map((variant) => variant.sku));
     assertDistinct(request.variants.map((variant) => variant.attributes));
 
     return this.db.transaction(async (tx) => {
@@ -355,10 +379,11 @@ export class AdminProductsService {
       const current = await lockActiveProduct(tx, id);
       if (current.version !== version) throw staleVersion('product', current.version);
       const deletedAt = new Date();
-      await tx
+      const variants = await tx
         .update(productVariants)
         .set({ deletedAt, version: sql`${productVariants.version} + 1` })
-        .where(and(eq(productVariants.productId, id), isNull(productVariants.deletedAt)));
+        .where(and(eq(productVariants.productId, id), isNull(productVariants.deletedAt)))
+        .returning({ id: productVariants.id });
       await tx
         .update(products)
         .set({ deletedAt, version: current.version + 1 })
@@ -368,6 +393,14 @@ export class AdminProductsService {
         context,
         tx,
       );
+      // Each variant is a change of its own (#111).
+      for (const variant of variants) {
+        await this.audit.record(
+          { action: 'variant.deleted', entityType: 'product_variant', entityId: variant.id },
+          context,
+          tx,
+        );
+      }
     });
   }
 
@@ -468,16 +501,29 @@ export class AdminProductsService {
         .update(productVariants)
         .set({ deletedAt: new Date(), version: current.version + 1 })
         .where(eq(productVariants.id, id));
-      // Its images stay, now showing the whole product (#84).
-      await tx
+      // Its images stay, now showing the whole product (#84), each change audited (#111).
+      const unlinked = await tx
         .update(productImages)
         .set({ variantId: null, version: sql`${productImages.version} + 1` })
-        .where(eq(productImages.variantId, id));
+        .where(eq(productImages.variantId, id))
+        .returning({ id: productImages.id });
       await this.audit.record(
         { action: 'variant.deleted', entityType: 'product_variant', entityId: id },
         context,
         tx,
       );
+      for (const image of unlinked) {
+        await this.audit.record(
+          {
+            action: 'product_image.updated',
+            entityType: 'product_image',
+            entityId: image.id,
+            changes: { variantId: { from: id, to: null } },
+          },
+          context,
+          tx,
+        );
+      }
     });
   }
 

@@ -475,6 +475,14 @@ describe('product images (real Postgres and SeaweedFS)', () => {
     expect(admin.images).toEqual([
       expect.objectContaining({ id: image.id, variantId: null, version: 2 }),
     ]);
+    // The unlinking is audited like any other image change (#111).
+    const entries = await database.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, image.id), eq(auditLog.action, 'product_image.updated')));
+    expect(entries.map((entry) => entry.changes)).toEqual([
+      { variantId: { from: variant.id, to: null } },
+    ]);
   });
 
   it('refuses images of deleted products and unknown images', async () => {

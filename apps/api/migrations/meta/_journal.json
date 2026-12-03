@@ -92,6 +92,13 @@
       "when": 1796316050775,
       "tag": "0012_variant_sku_prefix_index",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796326719969,
+      "tag": "0013_catalog_currency_and_listing_index",
+      "breakpoints": true
     }
   ]
 }
