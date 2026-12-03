@@ -35,8 +35,10 @@ async function run(env: Record<string, string>): Promise<Run> {
 describe('migrate command (real Postgres)', () => {
   let container: StartedPostgreSqlContainer;
   let databases = 0;
-  // Long and random, so finding it in the output cannot be a coincidence.
-  const password = `pw-${randomBytes(12).toString('hex')}`;
+  // Long and random, so finding it in the output cannot be a coincidence. Not a secret: it is
+  // generated on every run for a role in a throwaway test container. Marked for GitGuardian,
+  // which flags it as a generic password (false positive on #115).
+  const password = `pw-${randomBytes(12).toString('hex')}`; // ggignore
 
   /** An empty database owned by a role with `password`, and its connection string. */
   async function freshDatabase(): Promise<{ url: string; admin: Client }> {
