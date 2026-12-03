@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { queryInteger } from './query.js';
+
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
 
@@ -8,7 +10,7 @@ export const MAX_PAGE_SIZE = 100;
  * `cursor` is opaque: clients pass back the previous page's `nextCursor` unchanged.
  */
 export const paginationQuerySchema = z.strictObject({
-  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+  limit: queryInteger(z.int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE)),
   cursor: z
     .string()
     .max(512)

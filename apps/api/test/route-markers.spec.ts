@@ -1,4 +1,6 @@
-import { METHOD_METADATA } from '@nestjs/common/constants.js';
+import { METHOD_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants.js';
+import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum.js';
+import type { z } from 'zod';
 import { ModulesContainer, Reflector } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,12 +9,32 @@ import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
 import { ACCESS } from '../src/http/access.js';
 import { RESPONSE_SCHEMA } from '../src/http/response-schema.js';
+import { ZodValidationPipe } from '../src/http/validation.js';
 import { UNUSED_STORAGE } from './support/config.js';
 
 interface RouteHandler {
   readonly route: string;
+  readonly name: string;
   readonly handler: object;
   readonly controller: object;
+}
+
+interface RouteArgument {
+  readonly index: number;
+  readonly pipes?: readonly unknown[];
+}
+
+/** Where a route argument comes from, for the ones a client controls. */
+const CLIENT_INPUT: ReadonlyMap<number, string> = new Map([
+  [RouteParamtypes.BODY, 'body'],
+  [RouteParamtypes.QUERY, 'query'],
+  [RouteParamtypes.PARAM, 'path'],
+]);
+
+/** True when the schema refuses a key it does not know (`z.strictObject`). */
+function refusesUnknownKeys(schema: z.ZodType): boolean {
+  const result = schema.safeParse({ notInTheContract: 'x' });
+  return !result.success && result.error.issues.some((issue) => issue.code === 'unrecognized_keys');
 }
 
 /** Every method of every controller in the app that Nest registers as a route. */
@@ -27,7 +49,7 @@ function routeHandlers(app: NestFastifyApplication): RouteHandler[] {
         const handler = prototype[name];
         if (typeof handler !== 'function' || name === 'constructor') continue;
         if (Reflect.getMetadata(METHOD_METADATA, handler) === undefined) continue;
-        handlers.push({ route: `${controller.name}.${name}`, handler, controller });
+        handlers.push({ route: `${controller.name}.${name}`, name, handler, controller });
       }
     }
   }
@@ -77,6 +99,33 @@ describe('route markers', () => {
       })
       .map(({ route }) => route);
     expect(unmarked).toEqual([]);
+  });
+
+  // docs/api-conventions.md: every input is validated with a contract schema, and request
+  // schemas are strict. A raw @Body()/@Query()/@Param(), or a schema loosened to z.object,
+  // would let unknown fields through (mass assignment) without any other test noticing (#102).
+  it('every body, query and path argument is validated with a strict schema', () => {
+    const problems: string[] = [];
+    for (const { route, name, controller } of handlers) {
+      const args = (Reflect.getMetadata(ROUTE_ARGS_METADATA, controller, name) ?? {}) as Record<
+        string,
+        RouteArgument
+      >;
+      for (const [key, arg] of Object.entries(args)) {
+        const source = CLIENT_INPUT.get(Number(key.split(':')[0]));
+        if (source === undefined) continue;
+        const pipe = arg.pipes?.find((candidate) => candidate instanceof ZodValidationPipe);
+        if (pipe === undefined) {
+          problems.push(`${route}: ${source} argument ${String(arg.index)} is not validated`);
+          continue;
+        }
+        const { schema } = pipe as unknown as { schema: z.ZodType };
+        if (!refusesUnknownKeys(schema)) {
+          problems.push(`${route}: the ${source} schema accepts unknown keys`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
   });
 
   it('every route has @ResponseSchema()', () => {

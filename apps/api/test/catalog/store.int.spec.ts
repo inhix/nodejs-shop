@@ -3,6 +3,7 @@ import {
   adminCategorySchema,
   adminProductSchema,
   problemDetailsSchema,
+  validationProblemSchema,
   productDetailSchema,
   sessionSchema,
   storeCategoryListSchema,
@@ -287,6 +288,32 @@ describe('storefront catalog (real Postgres)', () => {
       });
       expect(response.statusCode).toBe(400);
       expect(problemDetailsSchema.parse(response.json()).code).toBe('validation_error');
+    });
+
+    it('refuses a tampered cursor with numbers its query cannot hold (#102)', async () => {
+      const tampered = [
+        { sort: 'price_asc', id: '0196a3b0-0000-7000-8000-000000000001', price: 3_000_000_000 },
+        { sort: 'relevance', id: '0196a3b0-0000-7000-8000-000000000001', rank: '1'.repeat(40) },
+      ];
+      for (const keys of tampered) {
+        const cursor = Buffer.from(JSON.stringify(keys)).toString('base64url');
+        const response = await app.inject({
+          method: 'GET',
+          url: `/store/products?sort=${keys.sort}&q=lamp&cursor=${cursor}`,
+        });
+        expect(response.statusCode).toBe(400);
+        expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+          { in: 'query', pointer: '/cursor', code: 'invalid_cursor', detail: 'Invalid cursor' },
+        ]);
+      }
+    });
+
+    it('accepts whole numbers in the query only as plain digits (#102)', async () => {
+      for (const query of ['limit=0x10', 'limit=1e1', 'limit=%205', 'minPrice=', 'maxPrice=-1']) {
+        const response = await app.inject({ method: 'GET', url: `/store/products?${query}` });
+        expect(response.statusCode, query).toBe(400);
+      }
+      expect((await list('limit=5&minPrice=0')).items.length).toBeLessThanOrEqual(5);
     });
   });
 });

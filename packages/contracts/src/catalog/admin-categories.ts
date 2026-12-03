@@ -5,6 +5,7 @@ import {
   localizedTextSchema,
   slugSchema,
 } from '../common/localized-text.js';
+import { queryInteger } from '../common/query.js';
 
 /** Categories nest at most this deep: Clothing → Women → Shoes → Boots (#72). */
 export const MAX_CATEGORY_DEPTH = 4;
@@ -64,7 +65,7 @@ export type UpdateCategoryRequest = z.infer<typeof updateCategoryRequestSchema>;
 
 /** `DELETE /admin/<things>/{id}?version=N`: the version the delete is based on. */
 export const versionQuerySchema = z.strictObject({
-  version: z.coerce.number().pipe(versionSchema),
+  version: queryInteger(versionSchema),
 });
 
 export type VersionQuery = z.infer<typeof versionQuerySchema>;

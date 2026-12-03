@@ -1347,7 +1347,7 @@ export interface operations {
     deleteCategory: {
         parameters: {
             query: {
-                version: number;
+                version: components["schemas"]["Version"];
             };
             header?: never;
             path: {
@@ -1656,7 +1656,7 @@ export interface operations {
     deleteProduct: {
         parameters: {
             query: {
-                version: number;
+                version: components["schemas"]["Version"];
             };
             header?: never;
             path: {
@@ -2016,7 +2016,7 @@ export interface operations {
     deleteImage: {
         parameters: {
             query: {
-                version: number;
+                version: components["schemas"]["Version"];
             };
             header?: never;
             path: {
@@ -2283,7 +2283,7 @@ export interface operations {
     deleteVariant: {
         parameters: {
             query: {
-                version: number;
+                version: components["schemas"]["Version"];
             };
             header?: never;
             path: {

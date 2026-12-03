@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { MAX_KOPIYKAS } from '@shop/contracts';
 import type {
   Category,
   Locale,
@@ -34,10 +35,12 @@ export function resolveText(text: LocalizedText, locale: Locale): string {
 const cursorSchema = z.strictObject({
   sort: z.enum(['relevance', 'newest', 'price_asc', 'price_desc']),
   id: z.uuid(),
-  price: z.int().min(0).optional(),
+  // Bounded like the price filters: a larger number would reach Postgres and fail (#102).
+  price: z.int().min(0).max(MAX_KOPIYKAS).optional(),
   /** The search score as an exact decimal string, so paging never drifts on floats. */
   rank: z
     .string()
+    .max(32)
     .regex(/^\d+(\.\d+)?$/)
     .optional(),
 });

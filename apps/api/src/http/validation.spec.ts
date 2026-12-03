@@ -107,6 +107,17 @@ describe('cursors', () => {
     ['wrong shape', encodeCursor({ price: 'cheap' })],
     ['extra keys', encodeCursor({ ...last, admin: true })],
   ])('reject %s with a validation problem at /cursor', (_name, cursor) => {
-    expect(() => decodeCursor(cursor, keys)).toThrow(ValidationProblemException);
+    let thrown: unknown;
+    try {
+      decodeCursor(cursor, keys);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ValidationProblemException);
+    expect((thrown as ValidationProblemException).extensions).toEqual({
+      errors: [
+        { in: 'query', pointer: '/cursor', code: 'invalid_cursor', detail: 'Invalid cursor' },
+      ],
+    });
   });
 });
