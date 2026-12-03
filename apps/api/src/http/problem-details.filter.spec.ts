@@ -7,6 +7,42 @@ import {
   toProblemDetails,
 } from './problem-details.filter.js';
 
+describe('extensions (#100)', () => {
+  it('cannot set a detail on a 5xx, or any other standard member', () => {
+    const problem = toProblemDetails(
+      new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
+        extensions: {
+          detail: 'connect ECONNREFUSED 10.0.3.7:5432',
+          requestId: 'forged',
+          type: 'https://example.com/x',
+          status: 200,
+          checks: { postgres: 'down' },
+        },
+      }),
+      '/health/ready',
+      'req-1',
+    );
+    expect(problem).toEqual({
+      type: 'about:blank',
+      title: 'Service Unavailable',
+      status: 503,
+      code: 'service_unavailable',
+      instance: '/health/ready',
+      requestId: 'req-1',
+      checks: { postgres: 'down' },
+    });
+  });
+
+  it('cannot add a request ID when the request has none', () => {
+    const problem = toProblemDetails(
+      new ProblemException(HttpStatus.BAD_REQUEST, { extensions: { requestId: 'forged' } }),
+      '/x',
+      undefined,
+    );
+    expect(problem).not.toHaveProperty('requestId');
+  });
+});
+
 describe('toProblemDetails', () => {
   it('maps an HttpException to its status with a detail message and a code', () => {
     expect(toProblemDetails(new NotFoundException('Product not found'), '/p/1', 'r1')).toEqual({

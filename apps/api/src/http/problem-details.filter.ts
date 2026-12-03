@@ -34,6 +34,17 @@ export class ProblemException extends HttpException {
   }
 }
 
+/** Members the filter sets itself; an extension with one of these names is dropped. */
+const RESERVED_MEMBERS = new Set([
+  'type',
+  'title',
+  'status',
+  'code',
+  'instance',
+  'detail',
+  'requestId',
+]);
+
 function statusTitle(status: number): string {
   return STATUS_CODES[status] ?? 'Error';
 }
@@ -58,9 +69,16 @@ export function toProblemDetails(
   const status =
     exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
   const code = exception instanceof ProblemException ? exception.code : undefined;
+  const extensions =
+    exception instanceof ProblemException
+      ? Object.fromEntries(
+          Object.entries(exception.extensions).filter(([name]) => !RESERVED_MEMBERS.has(name)),
+        )
+      : {};
   const problem: ProblemDetails = {
-    // Extensions go first, so they cannot replace the standard members.
-    ...(exception instanceof ProblemException && exception.extensions),
+    // Standard members come only from the filter: an extension cannot slip a `detail` into a
+    // 5xx or replace the request ID (#100).
+    ...extensions,
     type: 'about:blank',
     title: statusTitle(status),
     status,

@@ -83,6 +83,57 @@ describe('serializeError', () => {
     expect(serializeError('not an error')).toBe('not an error');
   });
 
+  it('drops the message of causes beyond the depth limit, which could hold values (#100)', () => {
+    let deep: Error = failedInsert();
+    for (let level = 0; level < 8; level += 1)
+      deep = new Error(`level ${String(level)}`, { cause: deep });
+    const output = written(deep);
+    expect(output).not.toContain(EMAIL);
+    expect(output).not.toContain(HASH);
+    expect(output).toContain('cause not logged: too deep');
+  });
+
+  it('masks values that Postgres quotes in its messages, keeping the names it quotes', () => {
+    const quoting = (message: string) =>
+      Object.assign(new DatabaseError(message, 0, 'error'), { code: '22P02' });
+    const cases = [
+      [
+        'invalid input syntax for type uuid: "someone@example.com"',
+        'invalid input syntax for type uuid: "…"',
+      ],
+      [
+        'value "3000000000" is out of range for type integer',
+        'value "…" is out of range for type integer',
+      ],
+      ['invalid input value for enum role: "superuser"', 'invalid input value for enum role: "…"'],
+      [
+        'new row for relation "users" violates check constraint "users_role_valid"',
+        'new row for relation "users" violates check constraint "users_role_valid"',
+      ],
+    ] as const;
+    for (const [message, logged] of cases) {
+      expect((serializeError(quoting(message)) as { message: string }).message).toBe(logged);
+    }
+  });
+
+  it("unwraps only pino's own form, not any error with a `raw` field", () => {
+    const providerError = Object.assign(new Error('Provider answered 502'), {
+      raw: '<html>upstream body</html>',
+    });
+    expect(serializeError(providerError)).toMatchObject({
+      type: 'Error',
+      message: 'Provider answered 502',
+    });
+    // Some libraries keep the underlying error under `raw`: the outer error is what was thrown.
+    const wrapping = Object.assign(new TypeError('Payment provider failed'), {
+      raw: new Error('socket hang up'),
+    });
+    expect(serializeError(wrapping)).toMatchObject({
+      type: 'TypeError',
+      message: 'Payment provider failed',
+    });
+  });
+
   it('stops at a deep or circular cause chain', () => {
     const first = new Error('first');
     const second = new Error('second', { cause: first });

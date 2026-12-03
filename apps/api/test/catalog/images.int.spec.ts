@@ -58,6 +58,9 @@ describe('product images (real Postgres and SeaweedFS)', () => {
         ...storageSettings,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
+        // Requests come from a trusted proxy (inject's 127.0.0.1), as behind Next.js and the
+        // load balancer, so the request IDs these tests send are used (#100).
+        TRUST_PROXY: '127.0.0.1',
         DATABASE_URL: database.url,
         REDIS_URL: 'redis://127.0.0.1:1',
       }),

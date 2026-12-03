@@ -98,6 +98,16 @@ filter in `src/http/problem-details.filter.ts`:
   the limit. To limit only failures, call `release()` when the attempt does not fail; never
   check first and count afterwards, which lets parallel attempts through (ADR 0016). Key
   per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017).
+- Errors Fastify answers before routing (a malformed URL) are Problem Details too, with the
+  request ID (400 `bad_request`).
+- Extensions cannot set the standard members (`type`, `title`, `status`, `code`,
+  `instance`, `detail`, `requestId`); the filter drops them.
+- Every response carries `X-Request-Id`. The API keeps an incoming one only from a trusted
+  proxy (`TRUST_PROXY`, ADR 0014), so a request keeps one ID from the load balancer onward;
+  from anyone else it generates its own (#100).
+- Request log lines carry the path without its query string (which can hold an email or
+  search terms) and only the headers `user-agent`, `content-type`, `content-length` and
+  `host` (`src/logging/request-serializer.ts`).
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
   the response to the logs. Logged errors go through `src/logging/error-serializer.ts`
   (every pino logger in the app, and `create-admin`): a failed query keeps its SQL and the

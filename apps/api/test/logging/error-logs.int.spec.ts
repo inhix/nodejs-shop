@@ -51,6 +51,30 @@ describe('error logs (real Postgres)', () => {
     await database.stop();
   });
 
+  it('logs requests without query strings, tokens, cookies or unknown headers (#100)', async () => {
+    lines.length = 0;
+    const response = await app.inject({
+      method: 'GET',
+      url: '/admin/users?email=query-marker%40example.com',
+      headers: {
+        authorization: 'Bearer token-marker-token-marker-token-marker-12',
+        cookie: 'session=cookie-marker',
+        'x-api-key': 'header-marker',
+        'user-agent': 'log-test-agent',
+      },
+    });
+    expect(response.statusCode).toBe(401);
+    const logged = lines.join('\n');
+    for (const marker of ['query-marker', 'token-marker', 'cookie-marker', 'header-marker']) {
+      expect(logged).not.toContain(marker);
+    }
+    const request = lines
+      .map((line) => JSON.parse(line) as { req?: { url?: string; headers?: unknown } })
+      .find((line) => line.req !== undefined)?.req;
+    expect(request?.url).toBe('/admin/users');
+    expect(request?.headers).toMatchObject({ 'user-agent': 'log-test-agent' });
+  });
+
   it('logs a failed query with its SQL and Postgres code, never the values it was sent', async () => {
     // Any failure other than a taken email reaches the logs as a 500. A check constraint makes
     // one happen on demand; in production it would be a dropped connection or a timeout.
