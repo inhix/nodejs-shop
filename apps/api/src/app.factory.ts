@@ -1,19 +1,25 @@
 import type { IncomingMessage } from 'node:http';
 
+import { HttpStatus } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { Logger } from 'nestjs-pino';
 
 import { AppModule } from './app.module.js';
 import type { AppConfig } from './config/config.js';
 import { registerApiDocs } from './http/api-docs.js';
-import { ProblemDetailsFilter } from './http/problem-details.filter.js';
+import {
+  ProblemDetailsFilter,
+  ProblemException,
+  toProblemDetails,
+} from './http/problem-details.filter.js';
 import { clientKey } from './http/rate-limit/client-key.js';
 import { RATE_LIMITS } from './http/rate-limit/policies.js';
 import { RateLimiter } from './http/rate-limit/rate-limiter.js';
-import { REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
+import { isTrustedProxy, REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
 import { ResponseSchemaInterceptor } from './http/response-schema.js';
 
 /**
@@ -39,10 +45,29 @@ export async function createApp(
   config: AppConfig,
   rootModule: DynamicModule = AppModule.forRoot(config),
 ): Promise<NestFastifyApplication> {
+  const fromProxy = isTrustedProxy(config.TRUST_PROXY);
   const adapter = new FastifyAdapter({
-    genReqId: (req: IncomingMessage) => resolveRequestId(req.headers[REQUEST_ID_HEADER]),
+    genReqId: (req: IncomingMessage) =>
+      resolveRequestId(req.headers[REQUEST_ID_HEADER], fromProxy(req.socket.remoteAddress)),
     // ADR 0014: X-Forwarded-For is believed only from these hops; unset, request.ip is the peer.
     trustProxy: toTrustProxy(config.TRUST_PROXY),
+    // Errors Fastify answers itself, before routing (a malformed URL), never reach Nest's
+    // filter: answer them as Problem Details with the request ID too (#100).
+    frameworkErrors: (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+      // A malformed URL is the client's error; anything else Fastify routes here is ours.
+      const badUrl = error.code === 'FST_ERR_BAD_URL';
+      const status = badUrl ? HttpStatus.BAD_REQUEST : HttpStatus.INTERNAL_SERVER_ERROR;
+      const problem = toProblemDetails(
+        new ProblemException(status, { detail: badUrl ? 'The URL is malformed.' : undefined }),
+        request.url,
+        request.id,
+      );
+      void reply
+        .status(status)
+        .header(REQUEST_ID_HEADER, request.id)
+        .header('content-type', 'application/problem+json')
+        .send(problem);
+    },
   });
   adapter.getInstance().addHook('onRequest', async (request, reply) => {
     void reply.header(REQUEST_ID_HEADER, request.id);

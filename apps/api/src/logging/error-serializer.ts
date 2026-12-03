@@ -24,10 +24,30 @@ const POSTGRES_FIELDS = [
 /** How many causes deep to clean; deeper causes are dropped. */
 const MAX_DEPTH = 5;
 
-/** pino's serialized form keeps the original error, not enumerable, under `raw`. */
+/**
+ * pino's serialized form keeps the original error, not enumerable, under `raw`. Only that
+ * form is unwrapped: an error of some library with its own `raw` field stays an error.
+ */
 function original(value: unknown): unknown {
-  if (value !== null && typeof value === 'object' && 'raw' in value) return value.raw;
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof Error) &&
+    'raw' in value &&
+    value.raw instanceof Error
+  ) {
+    return value.raw;
+  }
   return value;
+}
+
+/**
+ * Postgres quotes the value it rejected in some messages (`invalid input syntax for type
+ * uuid: "…"`, `value "…" is out of range`). Those values are masked; quoted names (`relation
+ * "users"`) stay, since they are what the message is about.
+ */
+function maskQuotedValues(message: string): string {
+  return message.replaceAll(/(:\s*|\bvalue\s+)"(?:[^"\\]|\\.)*"/g, '$1"…"');
 }
 
 /** A copy of `error` (same class, so its type is logged) with only the given own fields. */
@@ -55,7 +75,8 @@ function postgresFields(error: DatabaseError): Record<string, unknown> {
 /** `error` and its causes without the values of queries. Non-errors are returned as they are. */
 export function withoutQueryValues(error: unknown, depth = 0): unknown {
   if (!(error instanceof Error)) return error;
-  if (depth >= MAX_DEPTH) return copyOf(error, error.message, {});
+  // Deeper causes are not inspected, so their message (which may hold values) is dropped.
+  if (depth >= MAX_DEPTH) return copyOf(error, '(cause not logged: too deep)', {});
   const cause =
     error.cause === undefined ? {} : { cause: withoutQueryValues(error.cause, depth + 1) };
 
@@ -70,7 +91,7 @@ export function withoutQueryValues(error: unknown, depth = 0): unknown {
     });
   }
   if (error instanceof DatabaseError) {
-    return copyOf(error, error.message, { ...postgresFields(error), ...cause });
+    return copyOf(error, maskQuotedValues(error.message), { ...postgresFields(error), ...cause });
   }
   // Any other error keeps its own fields; only its causes are cleaned.
   const own = Object.fromEntries(Object.entries(error).filter(([key]) => key !== 'cause'));
