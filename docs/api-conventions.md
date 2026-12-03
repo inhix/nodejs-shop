@@ -96,7 +96,8 @@ filter in `src/http/problem-details.filter.ts`:
   and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
   (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over
   the limit. To limit only failures, call `release()` when the attempt does not fail; never
-  check first and count afterwards, which lets parallel attempts through (ADR 0016).
+  check first and count afterwards, which lets parallel attempts through (ADR 0016). Key
+  per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017).
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
   the response to the logs. Logged errors go through `src/logging/error-serializer.ts`
   (every pino logger in the app, and `create-admin`): a failed query keeps its SQL and the

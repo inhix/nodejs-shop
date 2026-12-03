@@ -23,7 +23,7 @@ describe('MemoryWindowCounter', () => {
     counter.increment('a', 60_000);
     time.advance(60_000);
     expect(counter.read('a')).toBeUndefined();
-    expect(counter.increment('a', 60_000).count).toBe(1);
+    expect(counter.increment('a', 60_000)?.count).toBe(1);
   });
 
   it('forgets a key on delete', () => {
@@ -33,20 +33,23 @@ describe('MemoryWindowCounter', () => {
     expect(counter.read('a')).toBeUndefined();
   });
 
-  it('never holds more than its maximum, dropping expired then oldest windows', () => {
+  it('never holds more than its maximum: drops expired windows, then refuses new ones', () => {
     const time = clock();
     const counter = new MemoryWindowCounter(3, time.now);
     counter.increment('old', 1_000);
     counter.increment('b', 60_000);
     counter.increment('c', 60_000);
     time.advance(1_000);
-    counter.increment('d', 60_000);
+    // Full, but 'old' has expired: it makes room.
+    expect(counter.increment('d', 60_000)?.count).toBe(1);
     expect(counter.read('old')).toBeUndefined();
     expect(counter.size).toBe(3);
-    counter.increment('e', 60_000);
+    // Full of live windows: a new key is refused, and no live window is dropped (#98).
+    expect(counter.increment('e', 60_000)).toBeUndefined();
     expect(counter.size).toBe(3);
-    expect(counter.read('b')).toBeUndefined();
-    expect(counter.read('e')?.count).toBe(1);
+    expect(counter.read('b')?.count).toBe(1);
+    // Existing windows still count.
+    expect(counter.increment('b', 60_000)?.count).toBe(2);
   });
 
   it('takes hits back without going below zero or moving the window end', () => {

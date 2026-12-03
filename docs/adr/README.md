@@ -30,8 +30,9 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0011](0011-order-state-machine.md) | Order state machine | Accepted |
 | [0012](0012-session-authentication.md) | Session authentication with tokens stored in Postgres | Accepted |
 | [0013](0013-permission-based-authorization.md) | Permission-based authorization | Accepted |
-| [0014](0014-rate-limiting.md) | Rate limiting | Accepted (partly superseded by 0016) |
+| [0014](0014-rate-limiting.md) | Rate limiting | Accepted (partly superseded by 0016, 0017) |
 | [0015](0015-object-storage-and-local-s3.md) | Object storage for product images, SeaweedFS for local S3 | Accepted |
 | [0016](0016-count-attempts-before-checking.md) | Count sign-in attempts before checking them | Accepted |
+| [0017](0017-rate-limit-keys-and-failure-modes.md) | Rate-limit keys and failure modes | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.
