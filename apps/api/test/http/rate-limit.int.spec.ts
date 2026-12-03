@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
+import { loginAccountKey, RateLimiter } from '../../src/http/rate-limit/rate-limiter.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
 import { startHibpMock } from '../support/hibp.js';
@@ -205,6 +206,18 @@ describe('rate limits (real Redis and Postgres)', () => {
       expect((await login(app, ip, nextEmail(), WRONG)).statusCode).toBe(401);
     }
     expectRateLimited(await login(app, ip, nextEmail(), WRONG));
+    // A refused attempt creates no email + IP window, so refused attempts cannot fill the
+    // in-memory fallback during an outage (#98).
+    const refusedEmail = nextEmail();
+    expectRateLimited(await login(app, ip, refusedEmail, WRONG));
+    const client = createClient({ url: redis.getConnectionUrl() });
+    await client.connect();
+    try {
+      const key = `ratelimit:${RATE_LIMITS.loginFailuresPerAccount.scope}:${loginAccountKey(refusedEmail, ip)}`;
+      expect(await client.exists(key)).toBe(0);
+    } finally {
+      client.destroy();
+    }
     // 101 deliberately slow Argon2 checks; slower still when test files run in parallel.
   }, 30_000);
 
@@ -258,7 +271,76 @@ describe('rate limits (real Redis and Postgres)', () => {
     );
     const probe = await app.inject({ method: 'GET', url: '/health/live', remoteAddress: ip });
     expect(probe.statusCode).toBe(200);
+    // Only the exact probe URLs are exempt; nothing else under /health/ is (#98).
+    for (const url of ['/health/ready?x=1', '/health/anything', '/health/live/']) {
+      expectRateLimited(await app.inject({ method: 'GET', url, remoteAddress: ip }));
+    }
   }, 30_000);
+
+  it('limits an IPv6 client per /64 on every route (#98)', async () => {
+    counter += 1;
+    const network = `2001:db8:99:${String(counter)}`;
+    for (let request = 0; request < RATE_LIMITS.perIp.limit; request += 1) {
+      const ip = `${network}::${(request + 1).toString(16)}`;
+      const response = await app.inject({ method: 'GET', url: '/me', remoteAddress: ip });
+      expect(response.statusCode).toBe(401);
+    }
+    expectRateLimited(
+      await app.inject({ method: 'GET', url: '/me', remoteAddress: `${network}::beef` }),
+    );
+  }, 30_000);
+
+  it('counts an IPv6 client by its /64, and IPv4 written as IPv6 as IPv4 (#98)', async () => {
+    const email = nextEmail();
+    // Ten failed logins, each from a different address in the same /64.
+    for (let attempt = 1; attempt <= RATE_LIMITS.loginFailuresPerAccount.limit; attempt += 1) {
+      const ip = `2001:db8:77:${String(counter)}::${attempt.toString(16)}`;
+      expect((await login(app, ip, email, WRONG)).statusCode).toBe(401);
+    }
+    expectRateLimited(await login(app, `2001:db8:77:${String(counter)}::ffff`, email, WRONG));
+    // Another /64 is another client.
+    expect((await login(app, `2001:db8:78:${String(counter)}::1`, email, WRONG)).statusCode).toBe(
+      401,
+    );
+
+    const v4 = nextIp();
+    const mappedEmail = nextEmail();
+    for (let attempt = 0; attempt < RATE_LIMITS.loginFailuresPerAccount.limit; attempt += 1) {
+      const ip = attempt % 2 === 0 ? v4 : `::ffff:${v4}`;
+      expect((await login(app, ip, mappedEmail, WRONG)).statusCode).toBe(401);
+    }
+    expectRateLimited(await login(app, v4, mappedEmail, WRONG));
+  });
+
+  it('gives a counter that lost its TTL a new one, and never releases below zero', async () => {
+    const limiter = app.get(RateLimiter);
+    const client = createClient({ url: redis.getConnectionUrl() });
+    await client.connect();
+    try {
+      const lost = `ratelimit:${RATE_LIMITS.perIp.scope}:ttl-lost-${String(counter)}`;
+      await client.set(lost, '5');
+      expect(await client.pTTL(lost)).toBe(-1);
+      await limiter.consume(RATE_LIMITS.perIp, `ttl-lost-${String(counter)}`);
+      expect(await client.get(lost)).toBe('6');
+      expect(await client.pTTL(lost)).toBeGreaterThan(0);
+
+      // Releasing a window that has already expired must not create a -1 counter, which would
+      // have no TTL and give extra attempts.
+      const gone = `release-${String(counter)}`;
+      await limiter.release(RATE_LIMITS.loginFailuresPerIp, gone);
+      expect(await client.exists(`ratelimit:${RATE_LIMITS.loginFailuresPerIp.scope}:${gone}`)).toBe(
+        0,
+      );
+      await limiter.consume(RATE_LIMITS.loginFailuresPerIp, gone);
+      await limiter.release(RATE_LIMITS.loginFailuresPerIp, gone);
+      await limiter.release(RATE_LIMITS.loginFailuresPerIp, gone);
+      expect(await client.get(`ratelimit:${RATE_LIMITS.loginFailuresPerIp.scope}:${gone}`)).toBe(
+        '0',
+      );
+    } finally {
+      client.destroy();
+    }
+  });
 
   it('ignores X-Forwarded-For unless TRUST_PROXY is set', async () => {
     const ip = nextIp();
@@ -289,13 +371,13 @@ describe('rate limits (real Redis and Postgres)', () => {
       hibp.listen({ onUnhandledFrame: 'error' });
     });
 
-    it('lets ordinary requests through (fails open)', async () => {
+    it('lets ordinary requests through (fails open), past the per-IP limit', async () => {
       const ip = nextIp();
-      for (let request = 0; request < 5; request += 1) {
+      for (let request = 0; request <= RATE_LIMITS.perIp.limit + 10; request += 1) {
         const response = await app.inject({ method: 'GET', url: '/me', remoteAddress: ip });
         expect(response.statusCode).toBe(401);
       }
-    });
+    }, 30_000);
 
     it('still limits failed logins, counting in memory, parallel bursts included', async () => {
       const ip = nextIp();

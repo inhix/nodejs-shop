@@ -15,6 +15,7 @@ import type { Database } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import type { ClientInfo } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { clientKey } from '../http/rate-limit/client-key.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { loginAccountKey, RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
@@ -73,7 +74,7 @@ export class AuthService {
   /** Creates a customer account and its first session, in one transaction. */
   async register(request: RegisterRequest, client: ClientInfo): Promise<Session> {
     // Counted before any work: also limits probing which emails are taken (ADR 0014).
-    await this.rateLimiter.consume(RATE_LIMITS.registrationsPerIp, client.ip);
+    await this.rateLimiter.consume(RATE_LIMITS.registrationsPerIp, clientKey(client.ip));
     await this.rejectIfBreached(request.password, '/password');
     const { userAgent } = client;
     // Hashing takes tens of milliseconds; do it before the transaction opens.
@@ -115,12 +116,15 @@ export class AuthService {
    * guesses cannot pass the limit, and a successful one gives its slot back (ADR 0016).
    */
   async login(request: LoginRequest, client: ClientInfo): Promise<Session> {
-    const accountKey = loginAccountKey(request.email, client.ip);
-    await this.rateLimiter.consume(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+    const ipKey = clientKey(client.ip);
+    const accountKey = loginAccountKey(request.email, ipKey);
+    // The IP first: an attempt the IP limit refuses creates no email + IP window, so refused
+    // attempts cannot fill the in-memory fallback during a Redis outage (#98).
+    await this.rateLimiter.consume(RATE_LIMITS.loginFailuresPerIp, ipKey);
     try {
-      await this.rateLimiter.consume(RATE_LIMITS.loginFailuresPerIp, client.ip);
+      await this.rateLimiter.consume(RATE_LIMITS.loginFailuresPerAccount, accountKey);
     } catch (error) {
-      await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+      await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, ipKey);
       throw error;
     }
 
@@ -139,7 +143,7 @@ export class AuthService {
       this.logger.log({ userId: account?.id ?? null, ip: client.ip }, 'Sign-in failed');
       throw invalidCredentials();
     }
-    await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, client.ip);
+    await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, ipKey);
     await this.rateLimiter.reset(RATE_LIMITS.loginFailuresPerAccount, accountKey);
     this.logger.log({ userId: signedIn.user.id, ip: client.ip }, 'Sign-in succeeded');
     return signedIn;

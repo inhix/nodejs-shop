@@ -35,6 +35,35 @@ return count
 
 const scriptResultSchema = z.tuple([z.number().int().min(0), z.number().int().min(0)]);
 
+/**
+ * How long a limiter call waits for Redis. Redis answers in about a millisecond; a Redis that
+ * accepts commands but stops answering (a failover, a dropped network path) must not hold
+ * every request, so a late answer counts as "Redis down" (#98).
+ */
+export const REDIS_DEADLINE_MS = 200;
+
+class RedisDeadlineError extends Error {
+  constructor() {
+    super(`Redis did not answer within ${String(REDIS_DEADLINE_MS)} ms`);
+  }
+}
+
+/** `call` or a `RedisDeadlineError`, whichever comes first. A late answer is ignored. */
+async function withinDeadline<T>(call: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new RedisDeadlineError());
+    }, REDIS_DEADLINE_MS);
+  });
+  call.catch(() => undefined);
+  try {
+    return await Promise.race([call, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Warn at most this often while Redis is down, so an outage does not flood the logs. */
 const OUTAGE_WARNING_INTERVAL_MS = 60_000;
 
@@ -81,7 +110,7 @@ export class RateLimiter {
   async release(policy: RateLimitPolicy, key: string): Promise<void> {
     const redisKey = redisKeyOf(policy, key);
     try {
-      await this.redis.eval(RELEASE_SCRIPT, { keys: [redisKey], arguments: [] });
+      await withinDeadline(this.redis.eval(RELEASE_SCRIPT, { keys: [redisKey], arguments: [] }));
     } catch (error) {
       this.warnRedisDown(error);
       if (policy.whenRedisIsDown === 'count-in-memory') this.memory.decrement(redisKey);
@@ -93,7 +122,7 @@ export class RateLimiter {
     const redisKey = redisKeyOf(policy, key);
     this.memory.delete(redisKey);
     try {
-      await this.redis.del(redisKey);
+      await withinDeadline(this.redis.del(redisKey));
     } catch (error) {
       this.warnRedisDown(error);
     }
@@ -102,17 +131,24 @@ export class RateLimiter {
   private async increment(policy: RateLimitPolicy, key: string): Promise<WindowCount | undefined> {
     const redisKey = redisKeyOf(policy, key);
     try {
-      const result = await this.redis.eval(INCREMENT_SCRIPT, {
-        keys: [redisKey],
-        arguments: [String(policy.windowMs)],
-      });
+      const result = await withinDeadline(
+        this.redis.eval(INCREMENT_SCRIPT, {
+          keys: [redisKey],
+          arguments: [String(policy.windowMs)],
+        }),
+      );
       const [count, remainingMs] = scriptResultSchema.parse(result);
       return { count, remainingMs };
     } catch (error) {
       this.warnRedisDown(error);
-      return policy.whenRedisIsDown === 'count-in-memory'
-        ? this.memory.increment(redisKey, policy.windowMs)
-        : undefined;
+      if (policy.whenRedisIsDown === 'allow') return undefined;
+      // Full: refuse rather than forget a window an attacker is still being counted in (#98).
+      return (
+        this.memory.increment(redisKey, policy.windowMs) ?? {
+          count: Number.POSITIVE_INFINITY,
+          remainingMs: policy.windowMs,
+        }
+      );
     }
   }
 

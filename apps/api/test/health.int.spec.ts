@@ -4,10 +4,13 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
+import { PG_POOL } from '../src/database/database.module.js';
+import { READINESS_CACHE_MS } from '../src/health/health.controller.js';
 import { composeImage } from './support/images.js';
 import { UNUSED_STORAGE } from './support/config.js';
 
@@ -77,16 +80,33 @@ describe('GET /health/ready (real Postgres and Redis)', () => {
     }
   });
 
+  it('reuses its result for a second, so a flood of probes costs one query (#98)', async () => {
+    const pool = app.get<Pool>(PG_POOL);
+    await new Promise((resolve) => setTimeout(resolve, READINESS_CACHE_MS + 50));
+    const query = vi.spyOn(pool, 'query');
+    try {
+      const answers = await Promise.all(Array.from({ length: 20 }, () => readiness(app)));
+      expect(answers.every((answer) => answer.statusCode === 200)).toBe(true);
+      expect(query).toHaveBeenCalledTimes(1);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
   it('stays in service as degraded when Redis goes down', async () => {
     await redis.stop();
-    expect(await readiness(app)).toEqual({
-      statusCode: 200,
-      body: { status: 'degraded', checks: { postgres: 'up', redis: 'down' } },
-    });
+    // Polled: the previous result may be reused for up to a second.
+    await expect
+      .poll(() => readiness(app), { timeout: 5_000 })
+      .toEqual({
+        statusCode: 200,
+        body: { status: 'degraded', checks: { postgres: 'up', redis: 'down' } },
+      });
   });
 
   it('answers 503 Problem Details when Postgres goes down', async () => {
     await postgres.stop();
+    await expect.poll(async () => (await readiness(app)).statusCode, { timeout: 5_000 }).toBe(503);
     const response = await app.inject({ method: 'GET', url: '/health/ready' });
     expect(response.statusCode).toBe(503);
     expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
