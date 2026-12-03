@@ -18,7 +18,8 @@ export const PASSWORD_MAX_LENGTH = 128;
 
 export const newPasswordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH);
 
-const personNameSchema = z.string().trim().min(1).max(100);
+/** A first or last name, as people type it. */
+export const personNameSchema = z.string().trim().min(1).max(100);
 
 export const userSchema = z
   .object({
