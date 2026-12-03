@@ -16,6 +16,8 @@
     "create-admin": "nest build && node --env-file-if-exists=../../.env dist/users/create-admin.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1178.0",
+    "@aws-sdk/s3-presigned-post": "3.1178.0",
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
     "@nestjs/platform-fastify": "12.5.1",

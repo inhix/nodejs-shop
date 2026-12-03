@@ -9,13 +9,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
 import { composeImage } from './support/images.js';
+import { UNUSED_STORAGE } from './support/config.js';
 
 // Nothing listens on port 1, so connections are refused immediately.
 const UNREACHABLE_REDIS_URL = 'redis://127.0.0.1:1';
 
 async function startApp(databaseUrl: string, redisUrl: string): Promise<NestFastifyApplication> {
   const app = await createApp(
-    parseConfig({ LOG_LEVEL: 'silent', DATABASE_URL: databaseUrl, REDIS_URL: redisUrl }),
+    parseConfig({
+      ...UNUSED_STORAGE,
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: databaseUrl,
+      REDIS_URL: redisUrl,
+    }),
   );
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
