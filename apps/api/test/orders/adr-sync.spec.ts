@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { TERMINAL_ORDER_STATUSES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { initialStatus, TRANSITIONS } from '../../src/orders/order-state-machine.js';
@@ -81,6 +82,14 @@ describe('ADR 0011 and the code', () => {
     expect(fromCode.sort((a, b) => key(a).localeCompare(key(b)))).toEqual(
       fromAdr.sort((a, b) => key(a).localeCompare(key(b))),
     );
+  });
+
+  it('marks as terminal the statuses the contracts list as terminal', () => {
+    // The state tables: | `status` | meaning | yes... / no |
+    const terminal = [
+      ...readFileSync(ADR, 'utf8').matchAll(/^\| `([a-z_]+)` \| [^|]+ \| yes\b/gm),
+    ].map((match) => match[1]);
+    expect(terminal.sort()).toEqual([...TERMINAL_ORDER_STATUSES].sort());
   });
 
   it('starts new orders where the "(new)" rows say', () => {

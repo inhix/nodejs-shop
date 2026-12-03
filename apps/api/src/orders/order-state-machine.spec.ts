@@ -46,7 +46,12 @@ describe('transition: every combination', () => {
     if (rules.length === 0) {
       expect(result).toEqual({ ok: false, error: { kind: 'not_allowed', status, event: type } });
     } else if (rule === undefined) {
-      expect(result).toMatchObject({ ok: false, error: { kind: 'guard_failed' } });
+      // The event exists for the other payment method only, and the refusal says which (#113).
+      const only = rules.find((r) => r.paymentMethod !== undefined)?.paymentMethod;
+      expect(result).toEqual({
+        ok: false,
+        error: { kind: 'guard_failed', status, event: type, reason: `${String(only)}_only` },
+      });
     } else if (!rule.actors.includes(actor)) {
       expect(result).toEqual({
         ok: false,
@@ -57,13 +62,17 @@ describe('transition: every combination', () => {
     }
   });
 
-  it('accepts nothing in a terminal status', () => {
-    for (const status of TERMINAL_ORDER_STATUSES) {
-      expect(TRANSITIONS.filter((rule) => rule.from === status)).toEqual([]);
-    }
+  it('treats as terminal exactly the statuses with no way out', () => {
+    // Both ways: a terminal status accepts nothing, and a status that accepts nothing is listed
+    // as terminal (#113, D8).
+    const withWayOut = new Set(TRANSITIONS.map((rule) => rule.from));
+    expect([...TERMINAL_ORDER_STATUSES].sort()).toEqual(
+      ORDER_STATUSES.filter((status) => !withWayOut.has(status)).sort(),
+    );
   });
 
-  it('uses exactly the statuses in the contracts list, and every one is reachable', () => {
+  // That every status is reachable from where orders start: test/orders/order-states.spec.ts.
+  it('uses exactly the statuses in the contracts list', () => {
     const used = new Set(TRANSITIONS.flatMap((rule) => [rule.from, rule.to]));
     expect([...used].sort()).toEqual([...ORDER_STATUSES].sort());
   });
