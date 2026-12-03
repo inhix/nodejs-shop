@@ -217,6 +217,49 @@ describe('storefront catalog (real Postgres)', () => {
     });
   });
 
+  it('ignores deleted variants for the price, the price filters and the in-stock flag (#109)', async () => {
+    const shop = await newCategory('Видалені варіанти', undefined, null);
+    // The cheap variant has stock; deleting it must leave neither its price nor its stock.
+    const product = await newProduct(shop.id, [100, 900], { stock: 5 });
+    const cheap = product.variants[0];
+    if (cheap === undefined) throw new Error('No variant');
+    expect((await admin('DELETE', `/admin/variants/${cheap.id}?version=1`)).statusCode).toBe(204);
+
+    const [card] = (await list(`category=${shop.slug}`)).items;
+    expect(card).toMatchObject({ priceFrom: { amount: 900, currency: 'UAH' }, inStock: false });
+    expect((await list(`category=${shop.slug}&maxPrice=500`)).items).toEqual([]);
+    expect((await list(`category=${shop.slug}&inStock=true`)).items).toEqual([]);
+  });
+
+  it('shows nothing in stock when all of it is reserved (#109)', async () => {
+    const shop = await newCategory('Зарезервовано', undefined, null);
+    const product = await newProduct(shop.id, [100], { stock: 3 });
+    // What checkout will do (Phase 3): reserve every unit.
+    await database.pool.query('UPDATE stock_levels SET reserved = on_hand WHERE variant_id = $1', [
+      product.variants[0]?.id,
+    ]);
+    expect((await list(`category=${shop.slug}`)).items[0]?.inStock).toBe(false);
+    expect((await list(`category=${shop.slug}&inStock=true`)).items).toEqual([]);
+    const page = productDetailSchema.parse(
+      (await app.inject({ method: 'GET', url: `/store/products/${product.slug}` })).json(),
+    );
+    expect(page.variants.map((variant) => variant.inStock)).toEqual([false]);
+  });
+
+  it('hides deleted categories, and their slug answers 404 (#109)', async () => {
+    const gone = await newCategory('Видалена', undefined, null);
+    expect((await admin('DELETE', `/admin/categories/${gone.id}?version=1`)).statusCode).toBe(204);
+    const categories = storeCategoryListSchema.parse(
+      (await app.inject({ method: 'GET', url: '/store/categories' })).json(),
+    );
+    expect(categories.items.map((item) => item.id)).not.toContain(gone.id);
+    const products = await app.inject({
+      method: 'GET',
+      url: `/store/products?category=${gone.slug}`,
+    });
+    expect(products.statusCode).toBe(404);
+  });
+
   it('shows a product page in the requested language, with in-stock flags but no counts', async () => {
     const product = await newProduct(category.other.id, [100, 200], { stock: 3, en: 'Lamp' });
     const response = await app.inject({

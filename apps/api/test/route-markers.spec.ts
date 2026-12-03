@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
 import { ACCESS } from '../src/http/access.js';
+import type { Access } from '../src/http/access.js';
 import { RESPONSE_SCHEMA } from '../src/http/response-schema.js';
 import { ZodValidationPipe } from '../src/http/validation.js';
 import { UNUSED_STORAGE } from './support/config.js';
@@ -126,6 +127,54 @@ describe('route markers', () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  // The permission each route needs, pinned: a write route marked `catalog:read`, or a
+  // marker dropped to @Authenticated(), fails here even while every role holds both (#109).
+  it('every route needs exactly the access it is meant to', () => {
+    const reflector = app.get(Reflector);
+    const actual = Object.fromEntries(
+      handlers.map(({ route, handler, controller }) => {
+        const targets = [handler, controller] as [() => void, () => void];
+        const access = reflector.getAllAndOverride<Access | undefined>(ACCESS, targets);
+        return [route, typeof access === 'object' ? access.permission : access];
+      }),
+    );
+    expect(actual).toEqual({
+      'AccountController.changePassword': 'authenticated',
+      'AccountController.listSessions': 'authenticated',
+      'AccountController.revokeSession': 'authenticated',
+      'AdminCategoriesController.create': 'catalog:write',
+      'AdminCategoriesController.list': 'catalog:read',
+      'AdminCategoriesController.remove': 'catalog:write',
+      'AdminCategoriesController.update': 'catalog:write',
+      'AdminImagesController.add': 'catalog:write',
+      'AdminImagesController.createUpload': 'catalog:write',
+      'AdminImagesController.remove': 'catalog:write',
+      'AdminImagesController.update': 'catalog:write',
+      'AdminProductsController.addVariant': 'catalog:write',
+      'AdminProductsController.create': 'catalog:write',
+      'AdminProductsController.get': 'catalog:read',
+      'AdminProductsController.list': 'catalog:read',
+      'AdminProductsController.remove': 'catalog:write',
+      'AdminProductsController.update': 'catalog:write',
+      'AdminUsersController.changeRole': 'users:manage',
+      'AdminUsersController.list': 'users:read',
+      'AdminUsersController.revokeSessions': 'users:manage',
+      'AdminVariantsController.getStock': 'inventory:read',
+      'AdminVariantsController.remove': 'catalog:write',
+      'AdminVariantsController.setStock': 'inventory:write',
+      'AdminVariantsController.update': 'catalog:write',
+      'AuthController.login': 'public',
+      'AuthController.logout': 'authenticated',
+      'AuthController.me': 'authenticated',
+      'AuthController.register': 'public',
+      'HealthController.live': 'public',
+      'HealthController.ready': 'public',
+      'StoreCatalogController.categories': 'public',
+      'StoreCatalogController.product': 'public',
+      'StoreCatalogController.products': 'public',
+    });
   });
 
   it('every route has @ResponseSchema()', () => {

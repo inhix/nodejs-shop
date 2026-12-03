@@ -21,7 +21,7 @@ import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -276,16 +276,13 @@ describe('stock levels (real Postgres)', () => {
       // What checkout will do (Phase 3): lock the stock row and take a unit.
       await sale.query('BEGIN');
       await sale.query('SELECT 1 FROM stock_levels WHERE variant_id = $1 FOR UPDATE', [variantId]);
-      let settled = false;
       const change = setStock(variantId, {
         onHand: 15,
         expectedOnHand: 10,
         reason: 'received',
-      }).finally(() => {
-        settled = true;
       });
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(settled).toBe(false);
+      // The request is waiting for the lock: Postgres reports it, no sleep needed (#109).
+      await waitForLockWait(database.pool);
       await sale.query('UPDATE stock_levels SET on_hand = on_hand - 1 WHERE variant_id = $1', [
         variantId,
       ]);
@@ -297,6 +294,8 @@ describe('stock levels (real Postgres)', () => {
         currentOnHand: 9,
       });
     } finally {
+      // A no-op after COMMIT; after a failed assertion it frees the lock (#109).
+      await sale.query('ROLLBACK');
       sale.release();
     }
   });

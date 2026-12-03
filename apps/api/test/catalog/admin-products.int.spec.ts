@@ -20,7 +20,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -125,15 +125,38 @@ describe('admin products and variants (real Postgres)', () => {
   }
 
   describe('access', () => {
-    it('needs a session, and is forbidden to customers', async () => {
-      expect((await app.inject({ method: 'GET', url: '/admin/products' })).statusCode).toBe(401);
+    it('needs a session and the catalog permission on every route, changing nothing (#109)', async () => {
+      const product = await created({ variants: [variant({ size: 'S' }), variant({ size: 'M' })] });
+      const variantId = product.variants[0]?.id ?? '';
+      const routes = [
+        ['GET', '/admin/products', undefined],
+        ['POST', '/admin/products', { categoryId, name: { uk: 'Ні' }, variants: [variant()] }],
+        ['GET', `/admin/products/${product.id}`, undefined],
+        ['PATCH', `/admin/products/${product.id}`, { version: 1, status: 'active' }],
+        ['DELETE', `/admin/products/${product.id}?version=1`, undefined],
+        ['POST', `/admin/products/${product.id}/variants`, variant({ size: 'L' })],
+        ['PATCH', `/admin/variants/${variantId}`, { version: 1, sku: unique('NEW') }],
+        ['DELETE', `/admin/variants/${variantId}?version=1`, undefined],
+      ] as const;
       const customer = await tokenFor('customer');
-      const response = await app.inject({
-        method: 'GET',
-        url: '/admin/products',
-        headers: bearer(customer),
-      });
-      expect(response.statusCode).toBe(403);
+      for (const [method, url, payload] of routes) {
+        for (const token of [undefined, customer]) {
+          const headers = token === undefined ? {} : bearer(token);
+          const response =
+            payload === undefined
+              ? await app.inject({ method, url, headers })
+              : await app.inject({ method, url, headers, payload });
+          expect(response.statusCode, `${method} ${url}`).toBe(token === undefined ? 401 : 403);
+        }
+      }
+      const after = adminProductSchema.parse(
+        (await call('GET', `/admin/products/${product.id}`)).json(),
+      );
+      expect(after.version).toBe(1);
+      expect(after.status).toBe('draft');
+      expect(after.variants.map((item) => [item.id, item.version])).toEqual(
+        product.variants.map((item) => [item.id, 1]),
+      );
     });
   });
 
@@ -198,16 +221,15 @@ describe('admin products and variants (real Postgres)', () => {
         // What a category delete holds while it runs.
         await other.query('BEGIN');
         await other.query('SELECT id FROM categories WHERE id = $1 FOR UPDATE', [doomed]);
-        let settled = false;
-        const create = createProduct({ categoryId: doomed }).finally(() => {
-          settled = true;
-        });
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        expect(settled).toBe(false);
+        const create = createProduct({ categoryId: doomed });
+        // The request is waiting for the lock: Postgres reports it, no sleep needed (#109).
+        await waitForLockWait(database.pool);
         await other.query('UPDATE categories SET deleted_at = now() WHERE id = $1', [doomed]);
         await other.query('COMMIT');
         expect((await create).statusCode).toBe(400);
       } finally {
+        // A no-op after COMMIT; after a failed assertion it frees the lock (#109).
+        await other.query('ROLLBACK');
         other.release();
       }
     });
@@ -281,13 +303,39 @@ describe('admin products and variants (real Postgres)', () => {
       expect(code(stale)).toBe('stale_version');
     });
 
-    it('treats an edit that changes nothing as a no-op', async () => {
+    it('treats an edit that changes nothing as a no-op, writing no audit entry', async () => {
       const product = await created();
+      const before = await auditActions(product.id);
       const response = await call('PATCH', `/admin/products/${product.id}`, {
         version: 1,
         status: 'draft',
       });
       expect(adminProductSchema.parse(response.json()).version).toBe(1);
+      expect(await auditActions(product.id)).toEqual(before);
+    });
+
+    it('answers 409 slug_taken when an edit takes a used slug (#109)', async () => {
+      const first = await created();
+      const second = await created();
+      const response = await call('PATCH', `/admin/products/${second.id}`, {
+        version: 1,
+        slug: first.slug,
+      });
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('slug_taken');
+    });
+
+    it('lists no deleted products, and counts only live variants (#109)', async () => {
+      const kept = await created({ variants: [variant({ size: 'S' }), variant({ size: 'M' })] });
+      const gone = await created();
+      await call('DELETE', `/admin/products/${gone.id}?version=1`);
+      await call('DELETE', `/admin/variants/${kept.variants[0]?.id ?? ''}?version=1`);
+      const list = adminProductListSchema.parse(
+        (await call('GET', `/admin/products?categoryId=${categoryId}&limit=100`)).json(),
+      );
+      const ids = list.items.map((item) => item.id);
+      expect(ids).not.toContain(gone.id);
+      expect(list.items.find((item) => item.id === kept.id)?.variantCount).toBe(1);
     });
 
     it('moves a product only to an existing category', async () => {
@@ -387,6 +435,68 @@ describe('admin products and variants (real Postgres)', () => {
       expect(adminVariantSchema.parse(noop.json()).version).toBe(1);
     });
 
+    it('audits a variant edit with the changed fields, and refuses a stale delete (#109)', async () => {
+      const product = await created();
+      const only = product.variants[0];
+      if (only === undefined) throw new Error('No variant');
+      const sku = unique('EDITED');
+      expect(
+        (await call('PATCH', `/admin/variants/${only.id}`, { version: 1, sku })).statusCode,
+      ).toBe(200);
+      const [entry] = await database.db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, 'variant.updated'))
+        .orderBy(auditLog.createdAt)
+        .then((rows) => rows.filter((row) => row.entityId === only.id));
+      expect(entry?.changes).toEqual({ sku: { from: only.sku, to: sku } });
+      expect(code(await call('DELETE', `/admin/variants/${only.id}?version=1`))).toBe(
+        'stale_version',
+      );
+
+      // An edit that changes nothing writes no audit entry.
+      const before = await auditActions(only.id);
+      const noop = await call('PATCH', `/admin/variants/${only.id}`, { version: 2, sku });
+      expect(adminVariantSchema.parse(noop.json()).version).toBe(2);
+      expect(await auditActions(only.id)).toEqual(before);
+    });
+
+    it('answers 409 sku_taken when an edit takes a used SKU (#109)', async () => {
+      const first = await created();
+      const second = await created();
+      const response = await call('PATCH', `/admin/variants/${second.variants[0]?.id ?? ''}`, {
+        version: 1,
+        sku: first.variants[0]?.sku,
+      });
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('sku_taken');
+    });
+
+    it('lets only one of two simultaneous deletes take a product to no variants (#109)', async () => {
+      const product = await created({ variants: [variant({ size: 'S' }), variant({ size: 'M' })] });
+      const other = await database.pool.connect();
+      try {
+        // Both deletes wait for the product row, so they run one after the other; without
+        // the product lock each would see the other variant still live and both would win.
+        await other.query('BEGIN');
+        await other.query('SELECT id FROM products WHERE id = $1 FOR NO KEY UPDATE', [product.id]);
+        const deletes = product.variants.map((item) =>
+          call('DELETE', `/admin/variants/${item.id}?version=1`),
+        );
+        await waitForLockWait(database.pool, 2);
+        await other.query('COMMIT');
+        const statuses = (await Promise.all(deletes)).map((response) => response.statusCode);
+        expect(statuses.toSorted()).toEqual([204, 409]);
+      } finally {
+        await other.query('ROLLBACK');
+        other.release();
+      }
+      const after = adminProductSchema.parse(
+        (await call('GET', `/admin/products/${product.id}`)).json(),
+      );
+      expect(after.variants).toHaveLength(1);
+    });
+
     it("deletes a variant, but never a product's last one", async () => {
       const product = await created({ variants: [variant({ size: 'S' }), variant({ size: 'M' })] });
       const [small, medium] = product.variants;
@@ -431,19 +541,14 @@ describe('admin products and variants (real Postgres)', () => {
         // lock the new variant's foreign key takes: only the service's own lock can wait.
         await other.query('BEGIN');
         await other.query('SELECT id FROM products WHERE id = $1 FOR NO KEY UPDATE', [product.id]);
-        let settled = false;
-        const add = call(
-          'POST',
-          `/admin/products/${product.id}/variants`,
-          variant({ size: 'L' }),
-        ).finally(() => {
-          settled = true;
-        });
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        expect(settled).toBe(false);
+        const add = call('POST', `/admin/products/${product.id}/variants`, variant({ size: 'L' }));
+        // The request is waiting for the lock: Postgres reports it, no sleep needed (#109).
+        await waitForLockWait(database.pool);
         await other.query('COMMIT');
         expect((await add).statusCode).toBe(201);
       } finally {
+        // A no-op after COMMIT; after a failed assertion it frees the lock (#109).
+        await other.query('ROLLBACK');
         other.release();
       }
     });

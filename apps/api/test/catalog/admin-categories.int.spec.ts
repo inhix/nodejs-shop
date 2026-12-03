@@ -19,7 +19,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -139,6 +139,28 @@ describe('admin categories (real Postgres)', () => {
       });
       expect(list.statusCode).toBe(403);
       expect((await create({ name: { uk: 'Ні' } }, customer)).statusCode).toBe(403);
+    });
+
+    it('needs a session and catalog:write to edit or delete (#109)', async () => {
+      const category = await created();
+      const customer = await tokenFor('customer');
+      for (const token of [undefined, customer]) {
+        const headers = token === undefined ? {} : bearer(token);
+        const edit = await app.inject({
+          method: 'PATCH',
+          url: `/admin/categories/${category.id}`,
+          headers,
+          payload: { version: 1, sortOrder: 9 },
+        });
+        const removal = await app.inject({
+          method: 'DELETE',
+          url: `/admin/categories/${category.id}?version=1`,
+          headers,
+        });
+        const expected = token === undefined ? 401 : 403;
+        expect([edit.statusCode, removal.statusCode]).toEqual([expected, expected]);
+      }
+      expect(await auditFor(category.id)).toHaveLength(1);
     });
 
     it('lets staff and admins manage the catalog', async () => {
@@ -282,17 +304,34 @@ describe('admin categories (real Postgres)', () => {
       try {
         await other.query('BEGIN');
         await other.query('SELECT pg_advisory_xact_lock(hashtext($1))', [CATEGORY_TREE_LOCK]);
-        let settled = false;
-        const edit = patch(category.id, { version: 1, sortOrder: 3 }).finally(() => {
-          settled = true;
-        });
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        expect(settled).toBe(false);
+        const edit = patch(category.id, { version: 1, sortOrder: 3 });
+        // The request is waiting for the lock: Postgres reports it, no sleep needed (#109).
+        await waitForLockWait(database.pool);
         await other.query('COMMIT');
         expect((await edit).statusCode).toBe(200);
       } finally {
+        // A no-op after COMMIT; after a failed assertion it frees the lock (#109).
+        await other.query('ROLLBACK');
         other.release();
       }
+    });
+
+    it('refuses moving a category under a deleted parent (#109)', async () => {
+      const parent = await created();
+      expect((await remove(parent.id, 1)).statusCode).toBe(204);
+      const child = await created();
+      const response = await patch(child.id, { version: 1, parentId: parent.id });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors[0]).toMatchObject({
+        pointer: '/parentId',
+        code: 'unknown_category',
+      });
+    });
+
+    it('answers 409 slug_taken when an edit takes a used slug (#109)', async () => {
+      const first = await created();
+      const second = await created();
+      expect(code(await patch(second.id, { version: 1, slug: first.slug }))).toBe('slug_taken');
     });
 
     it('answers 404 for an unknown or deleted category', async () => {
