@@ -96,13 +96,14 @@ describe('orders and inventory schema (real Postgres)', () => {
     await database.stop();
   });
 
-  // First, so that no rejected insert has used up order numbers yet.
   it('stores card and COD orders with items, history, stock and reservations', async () => {
     const shoe = await stocked(5);
     const card = await order();
     const cod = await order(COD_ORDER);
-    expect(card.number).toBe(100_001);
-    expect(cod.number).toBe(100_002);
+    // Not exact numbers: a rejected insert in another test uses one up (#113, D13). That the
+    // sequence starts at 100001 is pinned by schema-in-database.int.spec.ts.
+    expect(card.number).toBeGreaterThanOrEqual(100_001);
+    expect(cod.number).toBe(card.number + 1);
 
     await db()
       .insert(orderItems)

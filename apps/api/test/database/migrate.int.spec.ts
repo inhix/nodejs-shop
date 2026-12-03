@@ -7,24 +7,39 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Client } from 'pg';
+import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { DB_CASING } from '../../src/database/casing.js';
-import { MIGRATION_LOCK_KEY, runMigrations } from '../../src/database/migrator.js';
+import {
+  MIGRATION_LOCK_KEY,
+  MigrationHistoryError,
+  runMigrations,
+} from '../../src/database/migrator.js';
 import { composeImage } from '../support/images.js';
+import { waitForLockWait } from '../support/postgres.js';
 import { createSql, widgets } from '../support/schema.js';
 
 const REAL_MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta.url));
 
+interface TestMigration {
+  readonly sql: string;
+  /** The journal date; by default each migration is a millisecond after the previous. */
+  readonly when?: number;
+  readonly tag?: string;
+}
+
+const FIRST_DATE = 1_700_000_000_000;
+
 /** Writes a migrations folder in drizzle-kit's format, for testing the runner itself. */
-function migrationsFolder(sqlPerMigration: readonly string[]): string {
+function migrationsFolder(migrations: readonly (string | TestMigration)[]): string {
   const folder = mkdtempSync(join(tmpdir(), 'shop-migrations-'));
   mkdirSync(join(folder, 'meta'));
-  const entries = sqlPerMigration.map((sql, idx) => {
-    const tag = `${String(idx).padStart(4, '0')}_test`;
-    writeFileSync(join(folder, `${tag}.sql`), sql);
-    return { idx, version: '7', when: 1_700_000_000_000 + idx, tag, breakpoints: true };
+  const entries = migrations.map((migration, idx) => {
+    const { sql, when, tag } = typeof migration === 'string' ? { sql: migration } : migration;
+    const name = tag ?? `${String(idx).padStart(4, '0')}_test`;
+    writeFileSync(join(folder, `${name}.sql`), sql);
+    return { idx, version: '7', when: when ?? FIRST_DATE + idx, tag: name, breakpoints: true };
   });
   writeFileSync(
     join(folder, 'meta', '_journal.json'),
@@ -125,14 +140,92 @@ describe('runMigrations (real Postgres)', () => {
 
   it('lets only one of two concurrent runners apply each migration', async () => {
     const url = await freshDatabase();
-    // The sleep keeps the first runner inside its transaction while the second one starts.
-    const folder = migrationsFolder(['SELECT pg_sleep(1);\nCREATE TABLE once (id int);']);
-    const results = await Promise.all([
-      runMigrations({ databaseUrl: url, migrationsFolder: folder }),
-      runMigrations({ databaseUrl: url, migrationsFolder: folder }),
-    ]);
-    expect(results.map((result) => result.applied).sort()).toEqual([0, 1]);
+    await withClient(url, (client) => client.query('CREATE TABLE gate (id int)'));
+    // The migration reads `gate`, which the holder below keeps locked, so the first runner
+    // stays inside its migration until both runners are known to be waiting (#113, D13).
+    const folder = migrationsFolder(['SELECT count(*) FROM gate;\nCREATE TABLE once (id int);']);
+    const watcher = new Pool({ connectionString: url, max: 1 });
+    try {
+      await withClient(url, async (holder) => {
+        await holder.query('BEGIN');
+        await holder.query('LOCK TABLE gate IN ACCESS EXCLUSIVE MODE');
+        const runs = Promise.all([
+          runMigrations({ databaseUrl: url, migrationsFolder: folder }),
+          runMigrations({ databaseUrl: url, migrationsFolder: folder }),
+        ]);
+        // One runner waits for `gate`, the other for the advisory lock.
+        await waitForLockWait(watcher, 2);
+        await holder.query('ROLLBACK');
+        const results = await runs;
+        expect(results.map((result) => result.applied).sort()).toEqual([0, 1]);
+      });
+    } finally {
+      await watcher.end();
+    }
     expect(await tableExists(url, 'once')).toBe(true);
+  });
+
+  describe('refuses, applying nothing, when Drizzle would silently do the wrong thing (#113, D2)', () => {
+    async function refusal(url: string, folder: string): Promise<string> {
+      try {
+        await runMigrations({ databaseUrl: url, migrationsFolder: folder });
+      } catch (error) {
+        expect(error).toBeInstanceOf(MigrationHistoryError);
+        return (error as Error).message;
+      }
+      throw new Error('Expected the migration to be refused');
+    }
+
+    it('a journal whose dates do not increase', async () => {
+      const url = await freshDatabase();
+      const folder = migrationsFolder([
+        { sql: 'CREATE TABLE first (id int);', when: FIRST_DATE + 2 },
+        { sql: 'CREATE TABLE second (id int);', when: FIRST_DATE + 1 },
+      ]);
+      expect(await refusal(url, folder)).toContain('0001_test is not dated after 0000_test');
+      expect(await tableExists(url, 'first')).toBe(false);
+    });
+
+    it('a migration dated before the newest applied one, which Drizzle would skip', async () => {
+      const url = await freshDatabase();
+      const deployed = { sql: 'CREATE TABLE deployed (id int);', when: FIRST_DATE + 10, tag: 'b' };
+      await runMigrations({ databaseUrl: url, migrationsFolder: migrationsFolder([deployed]) });
+      // Merged later, but generated earlier on another branch.
+      const older = { sql: 'CREATE TABLE older (id int);', when: FIRST_DATE + 5, tag: 'a' };
+      const later = { sql: 'CREATE TABLE later (id int);', when: FIRST_DATE + 20, tag: 'c' };
+      expect(await refusal(url, migrationsFolder([older, deployed, later]))).toContain(
+        'Migration a is dated before the newest applied migration',
+      );
+      expect(await tableExists(url, 'later')).toBe(false);
+    });
+
+    it('a migration changed after it was applied', async () => {
+      const url = await freshDatabase();
+      await runMigrations({
+        databaseUrl: url,
+        migrationsFolder: migrationsFolder(['CREATE TABLE first (id int);']),
+      });
+      const edited = migrationsFolder([
+        'CREATE TABLE first (id int, extra int);',
+        'CREATE TABLE second (id int);',
+      ]);
+      expect(await refusal(url, edited)).toContain('0000_test was changed after it was applied');
+      expect(await tableExists(url, 'second')).toBe(false);
+    });
+
+    it('an applied migration missing from the folder', async () => {
+      const url = await freshDatabase();
+      await runMigrations({
+        databaseUrl: url,
+        migrationsFolder: migrationsFolder([
+          'CREATE TABLE first (id int);',
+          'CREATE TABLE second (id int);',
+        ]),
+      });
+      expect(await refusal(url, migrationsFolder(['CREATE TABLE first (id int);']))).toContain(
+        `dated ${String(FIRST_DATE + 1)}) is missing`,
+      );
+    });
   });
 
   it('rolls back every pending migration when one fails', async () => {
