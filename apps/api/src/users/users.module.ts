@@ -20,7 +20,7 @@ import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
     AuthService,
     AdminUsersService,
     { provide: SESSION_STORE, useClass: PostgresSessionStore },
-    { provide: BREACHED_PASSWORD_CHECKER, useClass: HibpPasswordChecker },
+    { provide: BREACHED_PASSWORD_CHECKER, useFactory: () => new HibpPasswordChecker() },
     { provide: APP_GUARD, useClass: SessionGuard },
   ],
 })

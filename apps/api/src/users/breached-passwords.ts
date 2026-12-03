@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 
 import { normalize } from './password.js';
 
@@ -17,15 +17,17 @@ export interface BreachedPasswordChecker {
 
 /** docs/vendor/hibp/pwned-passwords.md */
 export const HIBP_RANGE_URL = 'https://api.pwnedpasswords.com/range';
-const TIMEOUT_MS = 2_000;
+/** How long to wait for HIBP before skipping the check. */
+export const HIBP_TIMEOUT_MS = 2_000;
 
 /**
  * Have I Been Pwned's range API (k-anonymity): only the first 5 hex characters of the SHA-1
  * leave the server, and the response is padded so its size reveals nothing either.
  */
-@Injectable()
 export class HibpPasswordChecker implements BreachedPasswordChecker {
   private readonly logger = new Logger(HibpPasswordChecker.name);
+
+  constructor(private readonly timeoutMs = HIBP_TIMEOUT_MS) {}
 
   async isBreached(password: string): Promise<boolean> {
     // SHA-1 here is not how passwords are stored (that is Argon2id, password.ts). It is only
@@ -41,7 +43,7 @@ export class HibpPasswordChecker implements BreachedPasswordChecker {
       const response = await fetch(`${HIBP_RANGE_URL}/${prefix}`, {
         // A generic name: the docs recommend identifying the client, not the shop or a person.
         headers: { 'add-padding': 'true', 'user-agent': 'shop-api' },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
       if (!response.ok) throw new Error(`HIBP answered ${String(response.status)}`);
       return breachCount(await response.text(), suffix) > 0;

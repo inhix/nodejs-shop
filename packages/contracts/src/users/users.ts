@@ -97,7 +97,7 @@ export const activeSessionSchema = z
   .object({
     id: z.uuid(),
     createdAt: z.iso.datetime(),
-    /** Updated with the expiry, so it can lag real use by up to half the idle window. */
+    /** When the session was last used, to within an hour. */
     lastSeenAt: z.iso.datetime(),
     expiresAt: z.iso.datetime(),
     userAgent: z.string().nullable(),

@@ -25,6 +25,9 @@ export const users = pgTable(
   },
   (table) => [
     unique('users_email_unique').on(table.email),
+    // The admin user search matches any part of the email (`ILIKE '%…%'`), which a B-tree
+    // index cannot serve (#95). pg_trgm is installed by migration 0008.
+    index('users_email_trgm_idx').using('gin', table.email.op('gin_trgm_ops')),
     check('users_email_lower_case', sql`${table.email} = lower(${table.email})`),
     oneOf('users_role_valid', table.role, ROLES),
     oneOf('users_locale_valid', table.locale, LOCALES),

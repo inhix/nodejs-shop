@@ -272,7 +272,8 @@ describe('accounts and sessions (real Postgres)', () => {
       expect(row?.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 2 * HOUR);
       expect(row?.absoluteExpiresAt?.getTime()).toBeGreaterThan(Date.now() + 11 * HOUR);
 
-      // Still inside the idle window, but the absolute limit has passed.
+      // The absolute limit has passed. The database keeps expires_at at or before it
+      // (sessions_expiry_within_absolute), so both move into the past together.
       await database.db
         .update(sessions)
         .set({
@@ -281,6 +282,59 @@ describe('accounts and sessions (real Postgres)', () => {
         })
         .where(eq(sessions.id, row?.id ?? ''));
       expect((await me(session.token)).statusCode).toBe(401);
+    });
+
+    it('extend a staff session by the staff idle window, never to the 12-hour limit', async () => {
+      const email = uniqueEmail();
+      await database.db.insert(users).values({
+        email,
+        passwordHash: await hashPassword(PASSWORD),
+        firstName: 'Staff',
+        lastName: 'Member',
+        role: 'staff',
+      });
+      const session = sessionSchema.parse((await login(email, PASSWORD)).json());
+      const id = (await sessionRow(session.token))?.id ?? '';
+      const setExpiry = (minutes: number) =>
+        database.db
+          .update(sessions)
+          .set({ expiresAt: new Date(Date.now() + minutes * 60_000) })
+          .where(eq(sessions.id, id));
+
+      // More than half of the 2-hour window left: not extended.
+      await setExpiry(90);
+      const before = (await sessionRow(session.token))?.expiresAt.getTime() ?? 0;
+      expect((await me(session.token)).statusCode).toBe(200);
+      expect((await sessionRow(session.token))?.expiresAt.getTime()).toBe(before);
+
+      // Less than half left: extended to 2 hours from now, as for staff, not 30 days.
+      await setExpiry(30);
+      expect((await me(session.token)).statusCode).toBe(200);
+      const extended = (await sessionRow(session.token))?.expiresAt.getTime() ?? 0;
+      expect(extended).toBeGreaterThan(Date.now() + 2 * HOUR - 60_000);
+      expect(extended).toBeLessThanOrEqual(Date.now() + 2 * HOUR);
+    });
+
+    it('record when a session was last used, to within an hour', async () => {
+      const session = await registered();
+      const id = (await sessionRow(session.token))?.id ?? '';
+      const lastSeen = async () => (await sessionRow(session.token))?.lastSeenAt.getTime() ?? 0;
+
+      // Seen 10 minutes ago: not written again (most requests write nothing).
+      const recently = new Date(Date.now() - 10 * 60_000);
+      await database.db.update(sessions).set({ lastSeenAt: recently }).where(eq(sessions.id, id));
+      expect((await me(session.token)).statusCode).toBe(200);
+      expect(await lastSeen()).toBe(recently.getTime());
+
+      // Seen 2 hours ago, with the expiry far off: written now, without extending the expiry.
+      await database.db
+        .update(sessions)
+        .set({ lastSeenAt: new Date(Date.now() - 2 * HOUR) })
+        .where(eq(sessions.id, id));
+      const expiresAt = (await sessionRow(session.token))?.expiresAt.getTime();
+      expect((await me(session.token)).statusCode).toBe(200);
+      expect(await lastSeen()).toBeGreaterThan(Date.now() - 60_000);
+      expect((await sessionRow(session.token))?.expiresAt.getTime()).toBe(expiresAt);
     });
   });
 });

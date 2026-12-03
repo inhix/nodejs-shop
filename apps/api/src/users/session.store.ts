@@ -19,6 +19,9 @@ export const SESSION_STORE = Symbol('SESSION_STORE');
 
 const USER_AGENT_MAX_LENGTH = 256;
 
+/** `last_seen_at` is written at most this often, so most requests write nothing (#95). */
+export const LAST_SEEN_RESOLUTION_MS = 60 * 60 * 1000;
+
 export interface NewSession {
   readonly userId: string;
   readonly role: Role;
@@ -83,6 +86,7 @@ export class PostgresSessionStore implements SessionStore {
         sessionId: sessions.id,
         expiresAt: sessions.expiresAt,
         absoluteExpiresAt: sessions.absoluteExpiresAt,
+        lastSeenAt: sessions.lastSeenAt,
         user: {
           id: users.id,
           email: users.email,
@@ -105,10 +109,11 @@ export class PostgresSessionStore implements SessionStore {
     }
 
     const expiresAt = extendedExpiry(row.user.role, row, now);
-    if (expiresAt !== undefined) {
+    const seenLongAgo = now.getTime() - row.lastSeenAt.getTime() >= LAST_SEEN_RESOLUTION_MS;
+    if (expiresAt !== undefined || seenLongAgo) {
       await this.db
         .update(sessions)
-        .set({ expiresAt, lastSeenAt: now })
+        .set({ ...(expiresAt !== undefined && { expiresAt }), lastSeenAt: now })
         .where(eq(sessions.id, row.sessionId));
     }
     return { user: row.user, sessionId: row.sessionId };

@@ -48,9 +48,13 @@ let dummyHash: Promise<string> | undefined;
 /**
  * Spends the same time as a real check when the email is unknown, so response times do not
  * reveal which emails have accounts (ADR 0012). The hash is made once, on first use, from
- * random bytes, so no input can match it.
+ * random bytes, so no input can match it. If making it fails, the next call tries again:
+ * a cached failure would answer unknown emails with 500 and known ones with 401 (#95).
  */
 export async function verifyAgainstDummy(password: string): Promise<void> {
-  dummyHash ??= hashPassword(randomBytes(32).toString('base64url'));
+  dummyHash ??= hashPassword(randomBytes(32).toString('base64url')).catch((error: unknown) => {
+    dummyHash = undefined;
+    throw error;
+  });
   await verifyPassword(await dummyHash, password);
 }
