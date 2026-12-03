@@ -18,7 +18,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { hashSessionToken, newSessionToken } from '../../src/users/session-policy.js';
 import { sessions } from '../../src/users/users.schema.js';
 import { hibpRange, startHibpMock } from '../support/hibp.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { failInsertsInto, startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -66,6 +66,8 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/auth/register',
+      // Its own IP: the sign-up limit (10 per IP an hour) must not decide these tests (#95).
+      remoteAddress: `10.7.${String(Math.floor(emailCounter / 250))}.${String(emailCounter % 250)}`,
       headers: { 'user-agent': 'device-1' },
       payload: {
         email: `account${String(emailCounter)}@example.com`,
@@ -175,6 +177,27 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
       const [error] = validationProblemSchema.parse(response.json()).errors;
       expect(error).toMatchObject({ pointer: '/newPassword', code: 'password_breached' });
       expect(await statusOfMe(session.token)).toBe(200);
+    });
+
+    it('changes nothing when its last step fails (one transaction)', async () => {
+      const first = await registered();
+      const second = await signedInAgain(first);
+      // The new session for this device is the last write; make it fail.
+      const undo = await failInsertsInto(database.pool, 'sessions', 'user_id', first.user.id);
+      try {
+        const response = await changePassword(first.token, {
+          currentPassword: PASSWORD,
+          newPassword: NEW_PASSWORD,
+        });
+        expect(response.statusCode).toBe(500);
+      } finally {
+        await undo();
+      }
+      // The password did not change and no session was ended.
+      expect(await statusOfMe(first.token)).toBe(200);
+      expect(await statusOfMe(second.token)).toBe(200);
+      expect((await login(first.user.email, NEW_PASSWORD)).statusCode).toBe(401);
+      expect((await login(first.user.email, PASSWORD)).statusCode).toBe(200);
     });
 
     it('requires a session', async () => {

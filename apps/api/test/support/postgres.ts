@@ -28,7 +28,9 @@ export interface MigratedDatabase {
 /** Postgres from docker-compose.yml's image, with every committed migration applied. */
 export async function startMigratedDatabase(): Promise<MigratedDatabase> {
   const container = await new PostgreSqlContainer(composeImage('postgres')).start();
-  const url = container.getConnectionUri();
+  // A query waiting on a lock for more than 10 s fails, so a locking mistake fails its test
+  // quickly instead of hanging the run (#95). Deliberate waits in tests last well under that.
+  const url = `${container.getConnectionUri()}?options=${encodeURIComponent('-c lock_timeout=10000')}`;
   await runMigrations({ databaseUrl: url, migrationsFolder: MIGRATIONS });
   const pool = new Pool({ connectionString: url });
   // An idle connection the server drops (e.g. FATAL 57P01 while the container shuts down) is
@@ -59,6 +61,45 @@ export function pgError(error: unknown): PgError | undefined {
     return { code: String(cause.code), constraint: String(cause.constraint) };
   }
   return undefined;
+}
+
+/**
+ * Makes inserts into `table` fail for rows whose `column` is `value`, so a test can break the
+ * last step of a transaction and check that nothing before it was kept. Returns the undo.
+ */
+export async function failInsertsInto(
+  pool: Pool,
+  table: 'sessions' | 'audit_log',
+  column: 'user_id' | 'entity_id',
+  value: string,
+): Promise<() => Promise<void>> {
+  if (!/^[0-9a-f-]{36}$/.test(value)) throw new Error('Expected a UUID');
+  const name = `test_fail_${table}_${value.replaceAll('-', '')}`;
+  await pool.query(
+    `CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$
+     BEGIN RAISE EXCEPTION 'insert into ${table} failed on purpose (test)'; END $$`,
+  );
+  await pool.query(
+    `CREATE TRIGGER ${name} BEFORE INSERT ON ${table} FOR EACH ROW
+     WHEN (NEW.${column} = '${value}') EXECUTE FUNCTION ${name}()`,
+  );
+  return async () => {
+    await pool.query(`DROP TRIGGER ${name} ON ${table}`);
+    await pool.query(`DROP FUNCTION ${name}()`);
+  };
+}
+
+/** Resolves once some query is waiting for a lock; fails after 5 s. */
+export async function waitForLockWait(pool: Pool): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    const { rows } = await pool.query<{ waiting: number }>(
+      'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
+    );
+    if ((rows[0]?.waiting ?? 0) > 0) return;
+    if (Date.now() > deadline) throw new Error('No query waited for a lock');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 /** The Postgres error behind a rejected query: its SQLSTATE and constraint name. */

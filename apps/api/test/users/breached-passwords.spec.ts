@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   breachCount,
   HIBP_RANGE_URL,
+  HIBP_TIMEOUT_MS,
   HibpPasswordChecker,
 } from '../../src/users/breached-passwords.js';
 import { hibpRange, hibpUnreachable, startHibpMock } from '../support/hibp.js';
@@ -63,20 +64,22 @@ describe('HibpPasswordChecker (HIBP mocked with MSW)', () => {
     expect(await checker.isBreached('breached example phrase')).toBe(false);
   });
 
-  it('fails open when HIBP does not answer within 2 seconds', async () => {
+  it('fails open when HIBP does not answer within the timeout', async () => {
     server.use(
       http.get(`${HIBP_RANGE_URL}/:prefix`, async () => {
-        // Longer than the client's 2-second timeout.
-        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
         return HttpResponse.text('');
       }),
     );
+    // The production timeout is HIBP_TIMEOUT_MS (2 s); a short one keeps the test fast.
+    const impatient = new HibpPasswordChecker(200);
     const started = Date.now();
-    expect(await checker.isBreached('breached example phrase')).toBe(false);
+    expect(await impatient.isBreached('breached example phrase')).toBe(false);
     // It waited for the timeout, rather than failing on something else first.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1_900);
-    expect(Date.now() - started).toBeLessThan(3_000);
-  }, 5_000);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(180);
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(HIBP_TIMEOUT_MS).toBe(2_000);
+  });
 });
 
 describe('breachCount', () => {

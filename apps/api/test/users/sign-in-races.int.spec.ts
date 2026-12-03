@@ -14,7 +14,7 @@ import { hashSessionToken } from '../../src/users/session-policy.js';
 import { sessions, users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { startHibpMock } from '../support/hibp.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const PASSWORD = 'correct horse battery staple';
@@ -105,25 +105,12 @@ describe('sign-in races (real Postgres)', () => {
     other.release();
   }
 
-  /** Resolves once some query is waiting for a lock; fails after 5 s. */
-  async function blockedOnLock(): Promise<void> {
-    const deadline = Date.now() + 5_000;
-    for (;;) {
-      const { rows } = await database.pool.query<{ waiting: number }>(
-        'SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted',
-      );
-      if ((rows[0]?.waiting ?? 0) > 0) return;
-      if (Date.now() > deadline) throw new Error('No request waited for the row lock');
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  }
-
   it('refuses a sign-in whose password was changed while it was being checked', async () => {
     const user = await account();
     const other = await lockUser(user.id);
     try {
       const signIn = login(user.email);
-      await blockedOnLock();
+      await waitForLockWait(database.pool);
       // Another device changes the password and ends every session, then commits.
       await other.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
         await hashPassword('a completely new passphrase'),
@@ -143,7 +130,7 @@ describe('sign-in races (real Postgres)', () => {
     const other = await lockUser(user.id);
     try {
       const signIn = login(user.email);
-      await blockedOnLock();
+      await waitForLockWait(database.pool);
       await other.query(`UPDATE users SET role = 'staff' WHERE id = $1`, [user.id]);
       await other.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
       await other.query('COMMIT');
@@ -171,7 +158,7 @@ describe('sign-in races (real Postgres)', () => {
         headers: { authorization: `Bearer ${session.token}` },
         payload: { currentPassword: PASSWORD, newPassword: 'changed on this device' },
       });
-      await blockedOnLock();
+      await waitForLockWait(database.pool);
       await other.query('UPDATE users SET password_hash = $1 WHERE id = $2', [theirs, user.id]);
       await other.query('COMMIT');
       const response = await change;

@@ -18,7 +18,7 @@ import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { startHibpMock } from '../support/hibp.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { failInsertsInto, startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -348,7 +348,70 @@ describe('staff administration of users (real Postgres)', () => {
     });
   });
 
+  describe('one transaction', () => {
+    it('keeps the role and the sessions when the audit entry of a role change fails', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      const undo = await failInsertsInto(database.pool, 'audit_log', 'entity_id', customer.id);
+      try {
+        expect((await changeRole(admin.token, customer.id, 'staff')).statusCode).toBe(500);
+      } finally {
+        await undo();
+      }
+      const [row] = await database.db
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, customer.id));
+      expect(row?.role).toBe('customer');
+      expect(await statusOfMe(customer.token)).toBe(200);
+    });
+
+    it('signs nobody out when the audit entry of a sign-out fails', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      const undo = await failInsertsInto(database.pool, 'audit_log', 'entity_id', customer.id);
+      try {
+        const response = await app.inject({
+          method: 'DELETE',
+          url: `/admin/users/${customer.id}/sessions`,
+          headers: bearer(admin.token),
+        });
+        expect(response.statusCode).toBe(500);
+      } finally {
+        await undo();
+      }
+      expect(await statusOfMe(customer.token)).toBe(200);
+    });
+  });
+
   describe('DELETE /admin/users/{id}/sessions', () => {
+    it('refuses an admin demoted after the request was authorized (#95)', async () => {
+      const admin = await account('admin');
+      await account('admin'); // another admin, so demoting this one is allowed
+      const customer = await account('customer');
+      // Another instance holds the acting admin's row, in the middle of demoting them.
+      const other = await database.pool.connect();
+      try {
+        await other.query('BEGIN');
+        await other.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [admin.id]);
+        const signOut = app.inject({
+          method: 'DELETE',
+          url: `/admin/users/${customer.id}/sessions`,
+          headers: bearer(admin.token),
+        });
+        await waitForLockWait(database.pool);
+        await other.query(`UPDATE users SET role = 'staff' WHERE id = $1`, [admin.id]);
+        await other.query('COMMIT');
+        const response = await signOut;
+        expect(response.statusCode).toBe(403);
+        expect(problemDetailsSchema.parse(response.json()).code).toBe('forbidden');
+      } finally {
+        await other.query('ROLLBACK');
+        other.release();
+      }
+      expect(await statusOfMe(customer.token)).toBe(200);
+    });
+
     it('signs the user out everywhere and records who did it', async () => {
       const admin = await account('admin');
       const customer = await account('customer');

@@ -154,6 +154,16 @@ export class AdminUsersService {
   /** Signs a user out of every device, e.g. after a lost phone or a suspected break-in. */
   async revokeSessions(actor: User, userId: string, requestId: string): Promise<void> {
     await this.db.transaction(async (tx) => {
+      // The actor's role may have changed since the request was authorized; FOR SHARE makes a
+      // demotion of the actor wait until this is done (#95).
+      const [current] = await tx
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, actor.id))
+        .for('share');
+      if (current === undefined || !hasPermission(current.role, 'users:manage')) {
+        throw refusalProblem('forbidden');
+      }
       const [target] = await tx
         .select({ id: users.id })
         .from(users)
