@@ -128,6 +128,10 @@ export const productVariants = pgTable(
   },
   (table) => [
     index('product_variants_product_id_idx').on(table.productId),
+    // Storefront search by SKU prefix (`lower(sku) LIKE 'abc%'`), live variants only (#107).
+    index('product_variants_sku_prefix_idx')
+      .using('btree', sql`lower(${table.sku}) text_pattern_ops`)
+      .where(sql`${table.deletedAt} IS NULL`),
     // Target of product_images' two-column foreign key (an image's variant is of its product).
     unique('product_variants_id_product_id_unique').on(table.id, table.productId),
     check('product_variants_sku_format', sql`${table.sku} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'`),

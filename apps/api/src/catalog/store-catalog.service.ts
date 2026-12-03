@@ -74,26 +74,40 @@ function escapeLike(text: string): string {
  * The search parts of the query for `q` (#82). Postgres has no Ukrainian configuration, so
  * words are matched by their start (`сукн` finds «сукня» and «сукні»), typos by trigram word
  * similarity at pg_trgm's default threshold (0.6), and SKUs by their start.
+ *
+ * The query's words come from Postgres's own parser, like the stored text (so `1.5` stays one
+ * word), each unaccented, quoted and matched as a prefix: no character in `q` can become
+ * `tsquery` syntax (#107). Candidates come from three lookups combined with UNION, each served
+ * by its own index (text: GIN on `search_vector`; typos: trigram GIN on `search_name`; SKUs:
+ * `lower(sku)` prefix); an OR across them made Postgres read every product (#107). Exported
+ * for the plan test.
  */
-function searchTerms(q: string): { match: SQL; rank: SQL } {
-  const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  const query =
-    words.length === 0
-      ? undefined
-      : sql`to_tsquery('simple', shop_unaccent(${words.map((word) => `${word}:*`).join(' & ')}))`;
-  const fuzzy = words.join('').length >= MIN_FUZZY_LENGTH;
+export function searchTerms(q: string): { match: SQL; rank: SQL } {
+  const fuzzy = (q.match(/[\p{L}\p{N}]/gu) ?? []).length >= MIN_FUZZY_LENGTH;
+  // Lexemes are quoted for to_tsquery (quotes doubled, backslashes dropped): the parser keeps
+  // `:` inside URLs and paths (`shop.ua/x:1`), which unquoted would be tsquery syntax.
+  const query = sql`(
+    SELECT to_tsquery('simple', string_agg(
+      '''' || replace(replace(lexeme, '\\', ''), '''', '''''') || ''':*', ' & '))
+    FROM unnest(to_tsvector('simple', shop_unaccent(${q})))
+  )`;
   const normalized = sql`lower(shop_unaccent(${q}))`;
-
-  const textMatch = query === undefined ? sql`false` : sql`p.search_vector @@ ${query}`;
-  const fuzzyMatch = fuzzy ? sql`(${normalized} <% p.search_name)` : sql`false`;
+  const skuPrefix = `${escapeLike(q.trim().toLowerCase())}%`;
+  const candidates = sql`(
+    SELECT id FROM products WHERE search_vector @@ ${query}
+    ${fuzzy ? sql`UNION SELECT id FROM products WHERE ${normalized} <% search_name` : sql``}
+    UNION
+    SELECT product_id FROM product_variants
+    WHERE deleted_at IS NULL AND lower(sku) LIKE ${skuPrefix}
+  )`;
   const skuMatch = sql`EXISTS (
     SELECT 1 FROM product_variants v
-    WHERE v.product_id = p.id AND v.deleted_at IS NULL AND v.sku ILIKE ${`${escapeLike(q)}%`}
+    WHERE v.product_id = p.id AND v.deleted_at IS NULL AND lower(v.sku) LIKE ${skuPrefix}
   )`;
-  const textScore = query === undefined ? sql`0` : sql`ts_rank(p.search_vector, ${query})`;
+  const textScore = sql`coalesce(ts_rank(p.search_vector, ${query}), 0)`;
   const fuzzyScore = fuzzy ? sql`word_similarity(${normalized}, p.search_name)` : sql`0`;
   return {
-    match: sql`(${textMatch} OR ${fuzzyMatch} OR ${skuMatch})`,
+    match: sql`p.id IN ${candidates}`,
     rank: sql`round(((CASE WHEN ${skuMatch} THEN ${SKU_MATCH_BOOST} ELSE 0 END) + ${textScore} + ${fuzzyScore})::numeric, 6)`,
   };
 }

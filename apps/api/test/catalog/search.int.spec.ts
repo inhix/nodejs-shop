@@ -52,12 +52,17 @@ const SEEDS: readonly Seed[] = [
   { key: 'draft', uk: 'Сукня чернетка', price: 1_000, status: 'draft' },
   // Its SKU starts with the word another product is named after.
   { key: 'stand', uk: 'Підставка', sku: 'LAMP-STAND-01', price: 300 },
+  // A decimal Postgres stores as one word, and the Ukrainian apostrophe (U+02BC) (#107).
+  { key: 'cable', uk: 'Кабель 1.5 м', price: 150 },
+  { key: 'ball', uk: 'Мʼяч футбольний', price: 700 },
 ];
 
 describe('storefront search (real Postgres)', () => {
   let database: MigratedDatabase;
   let app: NestFastifyApplication;
   let category: string;
+  let categoryId: string;
+  let staffHeaders: Record<string, string>;
   const ids = new Map<string, string>();
 
   beforeAll(async () => {
@@ -88,6 +93,7 @@ describe('storefront search (real Postgres)', () => {
       payload: { email, password: PASSWORD },
     });
     const headers = { authorization: `Bearer ${sessionSchema.parse(login.json()).token}` };
+    staffHeaders = headers;
 
     const created = await app.inject({
       method: 'POST',
@@ -96,7 +102,7 @@ describe('storefront search (real Postgres)', () => {
       payload: { name: { uk: 'Пошук' } },
     });
     category = adminCategorySchema.parse(created.json()).slug;
-    const categoryId = adminCategorySchema.parse(created.json()).id;
+    categoryId = adminCategorySchema.parse(created.json()).id;
 
     for (const [index, seed] of SEEDS.entries()) {
       const response = await app.inject({
@@ -222,6 +228,72 @@ describe('storefront search (real Postgres)', () => {
       cursor = page.nextCursor;
     } while (cursor !== null);
     expect(paged).toEqual(all);
+  });
+
+  it('answers every query, whatever characters it holds (#107)', async () => {
+    // Each used to turn into tsquery syntax after unaccent and answer 500. URLs and paths keep
+    // `:` inside one word (`shop.ua/x:1`), which is why words are quoted.
+    for (const text of [
+      'труба 1½',
+      '⑴',
+      'ʼa',
+      'aːb',
+      "it's",
+      'back\\slash',
+      '!!!',
+      '&|:*()',
+      'shop.ua/x:1',
+      '/tmp/a:b',
+    ]) {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/store/products?category=${category}&${q(text)}`,
+      });
+      expect(response.statusCode, text).toBe(200);
+    }
+  });
+
+  it('finds decimals and words with an apostrophe (#107)', async () => {
+    expect(await search(q('1.5'))).toEqual(['cable']);
+    expect(await search(q('2.5'))).toEqual([]);
+    expect(await search(q('мʼяч'))).toContain('ball');
+    expect(await search(q("м'яч"))).toContain('ball');
+  });
+
+  it('matches accented query text against unaccented names', async () => {
+    expect(await search(q('café'))).toEqual(['cafe']);
+  });
+
+  it("never matches a deleted variant's SKU (#107)", async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/admin/products',
+      headers: staffHeaders,
+      payload: {
+        categoryId,
+        name: { uk: 'Ліхтар' },
+        status: 'active',
+        variants: [
+          {
+            sku: 'TORCH-KEPT-1',
+            price: { amount: 500, currency: 'UAH' },
+            attributes: { color: 'black' },
+          },
+          { sku: 'GONE-77', price: { amount: 500, currency: 'UAH' }, attributes: { color: 'red' } },
+        ],
+      },
+    });
+    const product = adminProductSchema.parse(created.json());
+    const gone = product.variants.find((variant) => variant.sku === 'GONE-77');
+    expect(await search(q('gone-77'))).toEqual([product.id]);
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/admin/variants/${gone?.id ?? ''}?version=${String(gone?.version ?? 0)}`,
+      headers: staffHeaders,
+    });
+    expect(deleted.statusCode).toBe(204);
+    expect(await search(q('gone-77'))).toEqual([]);
+    expect(await search(q('torch-kept'))).toEqual([product.id]);
   });
 
   it('refuses sorting by relevance without a query', async () => {
