@@ -149,6 +149,7 @@ export const productImages = pgTable(
     s3Key: text().notNull().unique('product_images_s3_key_unique'),
     alt: localizedText(),
     sortOrder: integer().notNull().default(0),
+    version: version(),
     ...timestamps(),
   },
   (table) => [
@@ -161,5 +162,7 @@ export const productImages = pgTable(
       foreignColumns: [productVariants.id, productVariants.productId],
     }).onDelete('restrict'),
     localizedTextCheck('product_images_alt_localized', table.alt),
+    nonNegative('product_images_sort_order_non_negative', table.sortOrder),
+    positive('product_images_version_positive', table.version),
   ],
 );

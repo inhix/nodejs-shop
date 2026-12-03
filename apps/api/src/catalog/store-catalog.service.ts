@@ -4,12 +4,13 @@ import type {
   Locale,
   LocalizedText,
   ProductDetail,
+  ProductImage,
   StoreCategoryList,
   StoreProductList,
   StoreProductListQuery,
   StoreProductSort,
 } from '@shop/contracts';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -18,8 +19,11 @@ import type { Database } from '../database/drizzle.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { InventoryService } from '../inventory/inventory.service.js';
-import { categories, products, productVariants } from './catalog.schema.js';
+import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
+import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { categories, productImages, products, productVariants } from './catalog.schema.js';
 import { notFound } from './editing.js';
+import { imagesOf } from './images.js';
 
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
@@ -147,7 +151,35 @@ export class StoreCatalogService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
+
+  private toImage(
+    image: { s3Key: string; alt: LocalizedText | null; variantId: string | null },
+    locale: Locale,
+  ): ProductImage {
+    return {
+      url: this.storage.publicUrl(image.s3Key),
+      alt: image.alt === null ? null : resolveText(image.alt, locale),
+      variantId: image.variantId,
+    };
+  }
+
+  /** Each product's first image (the card picture), for one page of products. */
+  private async firstImages(productIds: readonly string[]) {
+    if (productIds.length === 0) return new Map<string, never>();
+    const rows = await this.db
+      .selectDistinctOn([productImages.productId], {
+        productId: productImages.productId,
+        s3Key: productImages.s3Key,
+        alt: productImages.alt,
+        variantId: productImages.variantId,
+      })
+      .from(productImages)
+      .where(inArray(productImages.productId, [...productIds]))
+      .orderBy(productImages.productId, asc(productImages.sortOrder), asc(productImages.id));
+    return new Map(rows.map((row) => [row.productId, row]));
+  }
 
   async categories(locale: Locale): Promise<StoreCategoryList> {
     const rows = await this.db
@@ -239,6 +271,7 @@ export class StoreCatalogService {
 
     const rows = z.array(cardRowSchema).parse(result.rows);
     const page = rows.slice(0, query.limit);
+    const images = await this.firstImages(page.map((row) => row.id));
     const last = page.at(-1);
     const nextCursor =
       rows.length > query.limit && last !== undefined
@@ -250,16 +283,18 @@ export class StoreCatalogService {
           })
         : null;
     return {
-      items: page.map((row) => ({
-        id: row.id,
-        slug: row.slug,
-        name: resolveText(row.name, query.locale),
-        categoryId: row.category_id,
-        priceFrom: { amount: row.price_amount, currency: row.currency },
-        // Images arrive with 2j.
-        image: null,
-        inStock: row.in_stock,
-      })),
+      items: page.map((row) => {
+        const image = images.get(row.id);
+        return {
+          id: row.id,
+          slug: row.slug,
+          name: resolveText(row.name, query.locale),
+          categoryId: row.category_id,
+          priceFrom: { amount: row.price_amount, currency: row.currency },
+          image: image === undefined ? null : this.toImage(image, query.locale),
+          inStock: row.in_stock,
+        };
+      }),
       nextCursor,
     };
   }
@@ -318,8 +353,7 @@ export class StoreCatalogService {
         attributes: variant.attributes,
         inStock: (stock.get(variant.id)?.available ?? 0) > 0,
       })),
-      // Images arrive with 2j.
-      images: [],
+      images: (await imagesOf(this.db, row.id)).map((image) => this.toImage(image, locale)),
     };
   }
 }

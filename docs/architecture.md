@@ -60,7 +60,7 @@ exported service, which may take the caller's transaction, or reacts to its even
   `currency char(3) NOT NULL DEFAULT 'UAH'`. An order has one currency; its rows use it.
 - Statuses and kinds: `text` with a `CHECK` listing the allowed values, not Postgres enums.
 - Optimistic concurrency: `version integer NOT NULL DEFAULT 1` (`CHECK > 0`) on rows staff
-  edit (categories, products, product variants); see docs/api-conventions.md.
+  edit (categories, products, product variants, product images); see docs/api-conventions.md.
 - Soft delete: `deleted_at timestamptz` on catalog tables. Rows other tables refer to are
   never hard-deleted.
 - Translatable text: `jsonb` `{ "uk": "...", "en": "..." }`, `uk` required, validated with Zod.
@@ -169,9 +169,9 @@ erDiagram
         uuid id PK
         uuid product_id FK
         uuid variant_id FK "nullable, same product"
-        text s3_key UK
+        text s3_key UK "products/{product_id}/{uuid}.{ext}"
         jsonb alt "uk, en"
-        int sort_order
+        int sort_order ">= 0, then id"
     }
 ```
 
