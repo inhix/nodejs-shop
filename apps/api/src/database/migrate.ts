@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { pino } from 'pino';
 
 import { ConfigValidationError, parseMigrationConfig } from '../config/config.js';
+import { serializeError } from '../logging/error-serializer.js';
 import { runMigrations } from './migrator.js';
 
 // dist/database/migrate.js -> apps/api/migrations locally, /app/migrations in the image.
@@ -23,7 +24,11 @@ async function main(): Promise<number> {
   }
 
   // The connection string is never logged: it contains the password.
-  const logger = pino({ level: config.LOG_LEVEL, base: { service: 'shop-migrate' } });
+  const logger = pino({
+    level: config.LOG_LEVEL,
+    base: { service: 'shop-migrate' },
+    serializers: { err: serializeError },
+  });
   try {
     const result = await runMigrations({
       databaseUrl: config.DATABASE_URL,

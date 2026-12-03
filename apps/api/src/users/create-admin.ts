@@ -12,6 +12,7 @@ import { createDatabase } from '../database/drizzle.js';
 import { createAdmin } from './admin-bootstrap.js';
 import type { BootstrapIo } from './admin-bootstrap.js';
 import { HibpPasswordChecker } from './breached-passwords.js';
+import { describeError } from '../logging/error-serializer.js';
 
 /** Asks a question on the terminal; with `hidden`, typed characters are not echoed. */
 async function prompt(question: string, { hidden }: { readonly hidden: boolean }) {
@@ -58,6 +59,10 @@ async function main(): Promise<number> {
       db: createDatabase(pool),
       breachedPasswords: new HibpPasswordChecker(),
     });
+  } catch (error) {
+    // Not a crash dump: a failed query's error would print the values it was sent.
+    io.error(`create-admin failed: ${describeError(error)}`);
+    return 1;
   } finally {
     await pool.end();
   }

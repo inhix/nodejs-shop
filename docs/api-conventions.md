@@ -97,7 +97,11 @@ filter in `src/http/problem-details.filter.ts`:
   (`src/http/rate-limit/`): `consume()` counts every attempt; for failures, call
   `assertNotLimited()` before and `recordFailure()` only when the attempt fails.
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
-  the response to the logs.
+  the response to the logs. Logged errors go through `src/logging/error-serializer.ts`
+  (every pino logger in the app, and `create-admin`): a failed query keeps its SQL and the
+  Postgres `code`, `constraint`, `table` and `column`, but never the values it was sent or
+  Postgres's `detail`, which can quote emails and password hashes. Log errors as
+  `{ err: error }` so they pass through it.
 
 ## Editing: optimistic concurrency
 
