@@ -11,6 +11,7 @@ import { versionSchema } from './admin-categories.js';
 import { adminProductImageSchema } from './admin-images.js';
 import { stockSchema } from '../inventory/stock.js';
 import { moneySchema, variantAttributesSchema } from './catalog.js';
+import { uuidInputSchema } from '../common/ids.js';
 
 /**
  * Product statuses (#73): `draft` while being prepared, `active` on sale, `archived` hidden
@@ -86,7 +87,7 @@ export type AdminProductSummary = z.infer<typeof adminProductSummarySchema>;
 
 /** `GET /admin/products`: newest first; `q` matches the Ukrainian name or a SKU. */
 export const adminProductListQuerySchema = paginationQuerySchema.extend({
-  categoryId: z.uuid().optional(),
+  categoryId: uuidInputSchema.optional(),
   status: productStatusSchema.optional(),
   q: z.string().trim().min(1).max(100).optional(),
 });
@@ -112,7 +113,7 @@ export type VariantInput = z.infer<typeof variantInputSchema>;
 
 export const createProductRequestSchema = z
   .strictObject({
-    categoryId: z.uuid(),
+    categoryId: uuidInputSchema,
     name: localizedTextInputSchema,
     description: localizedLongTextInputSchema.nullable().default(null),
     /** Generated from the Ukrainian name when omitted. */
@@ -128,7 +129,7 @@ export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 export const updateProductRequestSchema = z
   .strictObject({
     version: versionSchema,
-    categoryId: z.uuid().optional(),
+    categoryId: uuidInputSchema.optional(),
     name: localizedTextInputSchema.optional(),
     description: localizedLongTextInputSchema.nullable().optional(),
     slug: slugSchema.optional(),

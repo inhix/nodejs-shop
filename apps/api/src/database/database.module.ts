@@ -20,6 +20,11 @@ export function createPool(connectionString: string): Pool {
     // Fail fast instead of queueing requests behind an unreachable database.
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
+    // No query runs longer, and nothing waits for a lock longer, than this: a stuck holder or
+    // a runaway query fails its request (503, see isDatabaseBusy) instead of holding a
+    // connection forever (#105). Requests normally finish in milliseconds.
+    statement_timeout: 10_000,
+    lock_timeout: 5_000,
   });
   // An idle connection dropped by the server (restart, failover) is emitted here.
   // Without a listener Node treats it as unhandled and the process crashes.

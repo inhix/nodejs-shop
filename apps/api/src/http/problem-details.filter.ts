@@ -6,6 +6,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { ProblemDetails } from '@shop/contracts';
 
+import { isDatabaseBusy } from '../database/errors.js';
+
 export interface ProblemOptions {
   /** Machine-readable `code`; defaults to the status phrase in snake_case (`not_found`). */
   readonly code?: string;
@@ -99,10 +101,20 @@ export function toProblemDetails(
 export class ProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger(ProblemDetailsFilter.name);
 
-  catch(exception: unknown, host: ArgumentsHost): void {
+  catch(caught: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const request = http.getRequest<FastifyRequest>();
     const reply = http.getResponse<FastifyReply>();
+
+    // A lock or statement timeout is load, not a bug: answer 503 and let the client retry.
+    let exception = caught;
+    if (isDatabaseBusy(caught)) {
+      this.logger.warn({ err: caught }, 'Database busy: query timed out');
+      exception = new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
+        code: 'database_busy',
+        headers: { 'Retry-After': '5' },
+      });
+    }
 
     const problem = toProblemDetails(exception, request.url, request.id);
 
