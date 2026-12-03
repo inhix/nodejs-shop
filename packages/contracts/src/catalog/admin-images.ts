@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { localizedTextInputSchema, localizedTextSchema } from '../common/localized-text.js';
 import { versionSchema } from './admin-categories.js';
+import { uuidInputSchema } from '../common/ids.js';
 
 /**
  * Product images (#84). Staff upload a file straight to storage with a presigned form, then
@@ -56,7 +57,7 @@ export const addImageRequestSchema = z
     key: imageKeySchema,
     alt: localizedTextInputSchema.nullable().default(null),
     /** Set when the image shows one variant (for example one colour). */
-    variantId: z.uuid().nullable().default(null),
+    variantId: uuidInputSchema.nullable().default(null),
   })
   .meta({ id: 'AddImageRequest' });
 
@@ -67,7 +68,7 @@ export const updateImageRequestSchema = z
   .strictObject({
     version: versionSchema,
     alt: localizedTextInputSchema.nullable().optional(),
-    variantId: z.uuid().nullable().optional(),
+    variantId: uuidInputSchema.nullable().optional(),
     /** Lower comes first; ties keep upload order. The first image is the product's card. */
     sortOrder: z.int().min(0).max(10_000).optional(),
   })

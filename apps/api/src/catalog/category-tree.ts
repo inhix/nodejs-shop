@@ -18,7 +18,9 @@ export interface CategoryMove {
  * its own subtree, and never so that its deepest descendant ends up below the deepest level.
  */
 export function categoryMoveRefusal(move: CategoryMove): CategoryMoveRefusal | undefined {
-  if (move.newParentId !== null && move.subtreeIds.has(move.newParentId)) {
+  // IDs from Postgres are lower case; requests are lower-cased too (#105), but compare as
+  // Postgres does in case one is not.
+  if (move.newParentId !== null && move.subtreeIds.has(move.newParentId.toLowerCase())) {
     return 'category_cycle';
   }
   if (move.newParentDepth + move.subtreeHeight > MAX_CATEGORY_DEPTH) {

@@ -15,3 +15,21 @@ export function isUniqueViolation(error: unknown, constraint: string): boolean {
     cause.constraint === constraint
   );
 }
+
+/** `lock_not_available` (lock_timeout) and `query_canceled` (statement_timeout). */
+const BUSY_CODES = new Set(['55P03', '57014']);
+
+/**
+ * True when Postgres gave up on a query because it waited too long for a lock or ran too long
+ * (the pool's timeouts, #105): the request may succeed if retried shortly.
+ */
+export function isDatabaseBusy(error: unknown): boolean {
+  const cause: unknown = error instanceof Error && error.cause !== undefined ? error.cause : error;
+  return (
+    cause !== null &&
+    typeof cause === 'object' &&
+    'code' in cause &&
+    typeof cause.code === 'string' &&
+    BUSY_CODES.has(cause.code)
+  );
+}

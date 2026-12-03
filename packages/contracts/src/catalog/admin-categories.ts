@@ -6,6 +6,7 @@ import {
   slugSchema,
 } from '../common/localized-text.js';
 import { queryInteger } from '../common/query.js';
+import { uuidInputSchema } from '../common/ids.js';
 
 /** Categories nest at most this deep: Clothing → Women → Shoes → Boots (#72). */
 export const MAX_CATEGORY_DEPTH = 4;
@@ -43,7 +44,7 @@ export const createCategoryRequestSchema = z
     name: localizedTextInputSchema,
     /** Generated from the Ukrainian name when omitted. */
     slug: slugSchema.optional(),
-    parentId: z.uuid().nullable().default(null),
+    parentId: uuidInputSchema.nullable().default(null),
     sortOrder: sortOrderSchema.default(0),
   })
   .meta({ id: 'CreateCategoryRequest' });
@@ -56,7 +57,7 @@ export const updateCategoryRequestSchema = z
     version: versionSchema,
     name: localizedTextInputSchema.optional(),
     slug: slugSchema.optional(),
-    parentId: z.uuid().nullable().optional(),
+    parentId: uuidInputSchema.nullable().optional(),
     sortOrder: sortOrderSchema.optional(),
   })
   .meta({ id: 'UpdateCategoryRequest' });

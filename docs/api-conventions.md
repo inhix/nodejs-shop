@@ -19,7 +19,10 @@ get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ...
   schema's output type; Nest cannot check that it matches.
 - Request schemas use `z.strictObject`, so unknown fields are rejected, not ignored. This
   catches client typos and stops mass assignment (e.g. a `role` or `price` field).
-- Query strings arrive as text: query schemas convert them (`z.coerce.number()`).
+- Query strings arrive as text: query schemas convert them (`queryInteger` for whole
+  numbers, see Errors).
+- IDs in requests use `uuidInputSchema` (path parameters through `idParamsSchema`), which
+  lower-cases them: UUIDs are case-insensitive, and code compares them as text (#105).
 
 ## Namespaces
 
@@ -96,6 +99,9 @@ filter in `src/http/problem-details.filter.ts`:
   typed is a 400 field error, not a 401 or 403: the user is signed in and allowed to act.
 - Another user's resource answers 404, like an unknown one, so its existence is not
   revealed (ADR 0013).
+- Database busy: a query that waits for a lock longer than 5 s or runs longer than 10 s
+  (the pool's `lock_timeout` and `statement_timeout`) answers `503` with
+  `code: database_busy` and `Retry-After`, and is logged as a warning (#105).
 - Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). The limits
   and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
   (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
 import { MAX_KOPIYKAS } from '@shop/contracts';
 import type {
   Category,
@@ -225,10 +226,11 @@ export class StoreCatalogService {
       if (category === undefined) throw notFound('category');
       scope = sql`p.category_id IN (
         WITH RECURSIVE scope AS (
-          SELECT c.id FROM categories c WHERE c.id = ${category.id}
+          SELECT c.id, 1 AS level FROM categories c WHERE c.id = ${category.id}
           UNION ALL
-          SELECT c.id FROM categories c JOIN scope s ON c.parent_id = s.id
-          WHERE c.deleted_at IS NULL
+          SELECT c.id, s.level + 1 FROM categories c JOIN scope s ON c.parent_id = s.id
+          -- A tree is never deeper; the bound stops a cycle from running forever (#105).
+          WHERE c.deleted_at IS NULL AND s.level <= ${MAX_CATEGORY_DEPTH}
         )
         SELECT scope.id FROM scope
       )`;

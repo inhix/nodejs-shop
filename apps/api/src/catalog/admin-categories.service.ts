@@ -243,9 +243,12 @@ async function lockActive(tx: Transaction, id: string): Promise<CategoryRow> {
 async function depthOf(tx: Transaction, id: string): Promise<number> {
   const result = await tx.execute(sql`
     WITH RECURSIVE ancestors AS (
-      SELECT ${categories.id}, ${categories.parentId} FROM ${categories} WHERE ${categories.id} = ${id}
+      SELECT ${categories.id}, ${categories.parentId}, 1 AS level
+      FROM ${categories} WHERE ${categories.id} = ${id}
       UNION ALL
-      SELECT c.id, c.parent_id FROM ${categories} c JOIN ancestors a ON c.id = a.parent_id
+      SELECT c.id, c.parent_id, a.level + 1 FROM ${categories} c JOIN ancestors a ON c.id = a.parent_id
+      -- A tree is never deeper; the bound stops a cycle from running forever (#105).
+      WHERE a.level <= ${MAX_CATEGORY_DEPTH}
     )
     SELECT count(*) AS n FROM ancestors`);
   return countRowSchema.parse(result.rows[0]).n;
@@ -262,7 +265,8 @@ async function subtreeOf(
       UNION ALL
       SELECT c.id, s.level + 1 FROM ${categories} c
       JOIN subtree s ON c.parent_id = s.id
-      WHERE c.deleted_at IS NULL
+      -- Bounded like ancestors (#105).
+      WHERE c.deleted_at IS NULL AND s.level <= ${MAX_CATEGORY_DEPTH}
     )
     SELECT id, level FROM subtree`);
   const rows = z.array(subtreeRowSchema).parse(result.rows);
