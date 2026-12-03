@@ -291,10 +291,10 @@ inventory), not chased to 100% everywhere.
   Docker build + Trivy scan; `terraform plan` on PRs; on merge deploy to staging with
   migrations as a one-off ECS task; production on tagged releases.
 - **Security scanning:** CodeQL, Renovate, Trivy.
-- **Local development:** Docker Compose with Postgres and Redis 7.x; Cloudflare Tunnel for
-  receiving real sandbox webhooks. Local AWS emulation (S3, SES) is chosen in an ADR when first
-  needed: LocalStack now requires an account and auth token, and its free plan is
-  non-commercial only.
+- **Local development:** Docker Compose with Postgres, Redis 7.x and SeaweedFS as local S3
+  (ADR 0015); Cloudflare Tunnel for receiving real sandbox webhooks. Local SES emulation is
+  chosen in an ADR when first needed: LocalStack now requires an account and auth token, and
+  its free plan is non-commercial only.
 
 ### Definition of Done
 

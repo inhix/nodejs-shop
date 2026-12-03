@@ -13,7 +13,7 @@ read those pins:
 | Node.js            | `.nvmrc`                             | 26.13.1                                |
 | pnpm               | `packageManager` in `package.json`   | 12.21.0                                |
 | Dependencies       | `pnpm-lock.yaml`                     |                                        |
-| Postgres and Redis | image tags in `docker-compose.yml`   | postgres 18.7, redis 7.2.17            |
+| Infrastructure     | image tags in `docker-compose.yml`   | postgres 18.7, redis 7.2.17, seaweedfs 4.55 |
 
 ## 1. Install the tools
 
@@ -90,7 +90,7 @@ work as they are. Create `.env` **before** step 4: `pnpm infra:up` refuses to st
 ## 4. Start the infrastructure
 
 ```sh
-pnpm infra:up                          # Postgres and Redis, waits until both are healthy
+pnpm infra:up                          # Postgres, Redis and SeaweedFS (S3 for images), waits until healthy
 pnpm db:migrate                        # create the database tables
 ```
 
@@ -206,6 +206,7 @@ question). Details, including production, are in `docs/runbooks/first-admin.md`.
 | API exits with a list of invalid variables                 | `.env` is missing or incomplete. Compare it with `.env.example`.                                                                                       |
 | `/health/ready` returns 503                                | Postgres is down: run `pnpm infra:up` and check `docker compose ps`.                                                                                   |
 | `pnpm infra:up`: `required variable POSTGRES_PASSWORD is missing a value` | There is no `.env`: `cp .env.example .env`, then run it again.                                                                          |
+| `pnpm infra:up`: `Add the S3 settings from .env.example to .env` | Your `.env` is older than image uploads: copy the `S3_*` and `ASSETS_BASE_URL` lines from `.env.example`.                                      |
 | `[dev] Cannot start: There is no .env file` / `DATABASE_URL is missing` | Create `.env` from `.env.example`, or add the lines your `.env` is missing.                                                              |
 | `[dev] Cannot start: Postgres is not reachable`            | Run `pnpm infra:up`. If it fails with "port is already allocated", see the row above.                                                                  |
 | `[dev] Cannot start: Postgres rejected DATABASE_URL` (`password authentication failed`) | The database was created with other credentials than `DATABASE_URL` now has (for example, `pnpm infra:up` ran before `.env` existed). Set `DATABASE_URL` to the values it was created with, or, if local data can go, `pnpm infra:reset && pnpm infra:up`. |

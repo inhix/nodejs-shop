@@ -1,0 +1,37 @@
+/** Injection token for the app's `ObjectStorage`. */
+export const OBJECT_STORAGE = Symbol('OBJECT_STORAGE');
+
+/** What an upload form lets the browser send (ADR 0015). The storage enforces it, not us. */
+export interface UploadPolicy {
+  readonly contentType: string;
+  readonly maxBytes: number;
+  readonly expiresInSeconds: number;
+}
+
+/** An HTML form POST: send `fields` first, then the file as the last field, `file`. */
+export interface PresignedUpload {
+  readonly url: string;
+  readonly fields: Readonly<Record<string, string>>;
+}
+
+export interface StoredObject {
+  readonly size: number;
+  readonly contentType: string | undefined;
+}
+
+/**
+ * Files the app keeps outside the database (product images). Business code depends on this
+ * interface, never on S3, so tests and other providers can stand in (ADR 0015).
+ */
+export interface ObjectStorage {
+  /** A form that uploads one file straight to `key`, within the policy's limits. */
+  presignUpload(key: string, policy: UploadPolicy): Promise<PresignedUpload>;
+  /** The object's size and type, or undefined when there is none. */
+  head(key: string): Promise<StoredObject | undefined>;
+  /** Up to the first `length` bytes of the object. */
+  readStart(key: string, length: number): Promise<Uint8Array>;
+  /** Deletes the object; deleting a missing object succeeds. */
+  delete(key: string): Promise<void>;
+  /** Where customers load the object from (CloudFront in AWS). */
+  publicUrl(key: string): string;
+}

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.factory.js';
 import { bootstrap } from '../src/bootstrap.js';
 import { ConfigValidationError, parseConfig } from '../src/config/config.js';
+import { UNUSED_STORAGE } from './support/config.js';
 
 describe('API (HTTP)', () => {
   let app: NestFastifyApplication;
@@ -12,6 +13,7 @@ describe('API (HTTP)', () => {
     // No database or Redis needed: the pool connects lazily and Redis in the background.
     app = await createApp(
       parseConfig({
+        ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',

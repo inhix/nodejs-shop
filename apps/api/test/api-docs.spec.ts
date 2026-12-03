@@ -4,11 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
 import { readOpenApiDocument } from '../src/http/api-docs.js';
+import { UNUSED_STORAGE } from './support/config.js';
 
 /** An app with no reachable database or Redis: neither is needed to serve the docs. */
 async function startApp(env: Record<string, string>): Promise<NestFastifyApplication> {
   const app = await createApp(
     parseConfig({
+      ...UNUSED_STORAGE,
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
       DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',

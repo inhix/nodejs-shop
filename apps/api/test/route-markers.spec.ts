@@ -7,6 +7,7 @@ import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
 import { ACCESS } from '../src/http/access.js';
 import { RESPONSE_SCHEMA } from '../src/http/response-schema.js';
+import { UNUSED_STORAGE } from './support/config.js';
 
 interface RouteHandler {
   readonly route: string;
@@ -45,6 +46,7 @@ describe('route markers', () => {
   beforeAll(async () => {
     app = await createApp(
       parseConfig({
+        ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',

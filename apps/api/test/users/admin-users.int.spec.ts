@@ -20,6 +20,7 @@ import { users } from '../../src/users/users.schema.js';
 import { startHibpMock } from '../support/hibp.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { UNUSED_STORAGE } from '../support/config.js';
 
 const PASSWORD = 'correct horse battery staple';
 
@@ -41,6 +42,7 @@ describe('staff administration of users (real Postgres)', () => {
   async function startApp(): Promise<NestFastifyApplication> {
     const instance = await createApp(
       parseConfig({
+        ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: database.url,

@@ -20,6 +20,7 @@ import { sessions } from '../../src/users/users.schema.js';
 import { hibpRange, startHibpMock } from '../support/hibp.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { UNUSED_STORAGE } from '../support/config.js';
 
 const PASSWORD = 'correct horse battery staple';
 const NEW_PASSWORD = 'a different long passphrase';
@@ -35,6 +36,7 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
     hibp = startHibpMock();
     app = await createApp(
       parseConfig({
+        ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: database.url,

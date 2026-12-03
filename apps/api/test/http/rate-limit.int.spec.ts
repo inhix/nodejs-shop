@@ -15,6 +15,7 @@ import { startHibpMock } from '../support/hibp.js';
 import { composeImage } from '../support/images.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { UNUSED_STORAGE } from '../support/config.js';
 
 const PASSWORD = 'correct horse battery staple';
 const WRONG = 'not the right password';
@@ -31,6 +32,7 @@ describe('rate limits (real Redis and Postgres)', () => {
   async function startApp(env: Record<string, string> = {}) {
     const instance = await createApp(
       parseConfig({
+        ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: database.url,
