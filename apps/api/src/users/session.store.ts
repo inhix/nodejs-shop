@@ -11,6 +11,7 @@ import {
   hashSessionToken,
   initialExpiry,
   newSessionToken,
+  SESSION_LIFETIMES,
 } from './session-policy.js';
 import { sessions, users } from './users.schema.js';
 
@@ -96,6 +97,12 @@ export class PostgresSessionStore implements SessionStore {
       .where(and(eq(sessions.tokenHash, hashSessionToken(token)), isActiveAt(now)))
       .limit(1);
     if (row === undefined) return undefined;
+    // Sessions are created with the role the user has at that moment (#91). A staff or admin
+    // session without the absolute limit their role requires is a leftover: end it.
+    if (row.absoluteExpiresAt === null && SESSION_LIFETIMES[row.user.role].absoluteMs !== null) {
+      await this.revoke(row.sessionId);
+      return undefined;
+    }
 
     const expiresAt = extendedExpiry(row.user.role, row, now);
     if (expiresAt !== undefined) {

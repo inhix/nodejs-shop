@@ -35,6 +35,12 @@ export class MemoryWindowCounter {
     return { count: entry.count, remainingMs: entry.endsAt - now };
   }
 
+  /** Takes one hit back, never below zero; the window keeps its end. */
+  decrement(key: string): void {
+    const entry = this.entries.get(key);
+    if (entry !== undefined && entry.count > 0) entry.count -= 1;
+  }
+
   read(key: string): WindowCount | undefined {
     const entry = this.entries.get(key);
     const now = this.now();

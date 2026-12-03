@@ -41,11 +41,14 @@ export const RATE_LIMITS = {
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
-  /** Wrong current passwords on `POST /me/password`, per user (a stolen session guessing). */
+  /**
+   * Wrong current passwords on `POST /me/password`, per user (a stolen session guessing).
+   * Counted in memory while Redis is down, like failed logins (ADR 0016).
+   */
   passwordChangeFailuresPerUser: {
     scope: 'password-user',
     limit: 10,
     windowMs: 15 * MINUTE_MS,
-    whenRedisIsDown: 'allow',
+    whenRedisIsDown: 'count-in-memory',
   },
 } as const satisfies Record<string, RateLimitPolicy>;

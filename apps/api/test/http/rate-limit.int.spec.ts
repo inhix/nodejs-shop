@@ -163,6 +163,42 @@ describe('rate limits (real Redis and Postgres)', () => {
     }
   });
 
+  it('lets a parallel burst of wrong passwords through only up to the limit', async () => {
+    const ip = nextIp();
+    const email = nextEmail();
+    await register(nextIp(), email);
+    // Every attempt takes its slot before the slow password check (#91), so a burst cannot
+    // pass the check while earlier failures are still being counted.
+    const burst = await Promise.all(Array.from({ length: 30 }, () => login(app, ip, email, WRONG)));
+    const statuses = burst.map((response) => response.statusCode);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(
+      RATE_LIMITS.loginFailuresPerAccount.limit,
+    );
+    expect(statuses.filter((status) => status === 429)).toHaveLength(
+      30 - RATE_LIMITS.loginFailuresPerAccount.limit,
+    );
+    expectRateLimited(await login(app, ip, email, PASSWORD));
+  }, 30_000);
+
+  it('gives back the IP slot of a successful login, counting only failures', async () => {
+    const ip = nextIp();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect((await login(app, ip, nextEmail(), WRONG)).statusCode).toBe(401);
+    }
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const email = nextEmail();
+      await register(nextIp(), email);
+      expect((await login(app, ip, email, PASSWORD)).statusCode).toBe(200);
+    }
+    const client = createClient({ url: redis.getConnectionUrl() });
+    await client.connect();
+    try {
+      expect(await client.get(`ratelimit:${RATE_LIMITS.loginFailuresPerIp.scope}:${ip}`)).toBe('3');
+    } finally {
+      client.destroy();
+    }
+  });
+
   it('blocks an IP after 100 failed logins across many emails', async () => {
     const ip = nextIp();
     for (let attempt = 0; attempt < RATE_LIMITS.loginFailuresPerIp.limit; attempt += 1) {
@@ -187,6 +223,28 @@ describe('rate limits (real Redis and Postgres)', () => {
     }
     expectRateLimited(await changePassword(PASSWORD));
   });
+
+  it('lets a parallel burst of wrong current passwords through only up to the limit', async () => {
+    const session = sessionSchema.parse((await register(nextIp())).json());
+    const burst = await Promise.all(
+      Array.from({ length: 30 }, () =>
+        app.inject({
+          method: 'POST',
+          url: '/me/password',
+          remoteAddress: nextIp(),
+          headers: { authorization: `Bearer ${session.token}` },
+          payload: { currentPassword: WRONG, newPassword: 'a brand new passphrase' },
+        }),
+      ),
+    );
+    const statuses = burst.map((response) => response.statusCode);
+    expect(statuses.filter((status) => status === 400)).toHaveLength(
+      RATE_LIMITS.passwordChangeFailuresPerUser.limit,
+    );
+    expect(statuses.filter((status) => status === 429)).toHaveLength(
+      30 - RATE_LIMITS.passwordChangeFailuresPerUser.limit,
+    );
+  }, 30_000);
 
   it('limits every IP to 600 requests a minute, health probes excepted', async () => {
     const ip = nextIp();
@@ -239,13 +297,43 @@ describe('rate limits (real Redis and Postgres)', () => {
       }
     });
 
-    it('still limits failed logins, counting in memory', async () => {
+    it('still limits failed logins, counting in memory, parallel bursts included', async () => {
       const ip = nextIp();
       const email = nextEmail();
       for (let attempt = 0; attempt < RATE_LIMITS.loginFailuresPerAccount.limit; attempt += 1) {
         expect((await login(app, ip, email, WRONG)).statusCode).toBe(401);
       }
       expectRateLimited(await login(app, ip, email, WRONG));
+
+      const burstIp = nextIp();
+      const burstEmail = nextEmail();
+      const burst = await Promise.all(
+        Array.from({ length: 20 }, () => login(app, burstIp, burstEmail, WRONG)),
+      );
+      expect(burst.filter((response) => response.statusCode === 401)).toHaveLength(
+        RATE_LIMITS.loginFailuresPerAccount.limit,
+      );
+    }, 30_000);
+
+    it('still limits wrong current passwords, counting in memory (#91)', async () => {
+      // Signed up before Redis stopped would be cleaner, but sign-ups fail open: fine here.
+      const session = sessionSchema.parse((await register(nextIp())).json());
+      const changePassword = () =>
+        app.inject({
+          method: 'POST',
+          url: '/me/password',
+          remoteAddress: nextIp(),
+          headers: { authorization: `Bearer ${session.token}` },
+          payload: { currentPassword: WRONG, newPassword: 'a brand new passphrase' },
+        });
+      for (
+        let attempt = 0;
+        attempt < RATE_LIMITS.passwordChangeFailuresPerUser.limit;
+        attempt += 1
+      ) {
+        expect((await changePassword()).statusCode).toBe(400);
+      }
+      expectRateLimited(await changePassword());
     });
   });
 });
