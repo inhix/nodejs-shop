@@ -2,7 +2,7 @@ import { LOCALES, ROLES } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import { check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
-import { id, oneOf, timestamps } from '../database/columns.js';
+import { emailCheck, id, oneOf, timestamps } from '../database/columns.js';
 
 /**
  * Users tables (docs/architecture.md, "Users and catalog"), owned by the users module.
@@ -28,7 +28,7 @@ export const users = pgTable(
     // The admin user search matches any part of the email (`ILIKE '%…%'`), which a B-tree
     // index cannot serve (#95). pg_trgm is installed by migration 0008.
     index('users_email_trgm_idx').using('gin', table.email.op('gin_trgm_ops')),
-    check('users_email_lower_case', sql`${table.email} = lower(${table.email})`),
+    emailCheck('users_email_format', table.email),
     oneOf('users_role_valid', table.role, ROLES),
     oneOf('users_locale_valid', table.locale, LOCALES),
   ],

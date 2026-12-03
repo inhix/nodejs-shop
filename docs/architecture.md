@@ -242,7 +242,7 @@ erDiagram
     orders {
         uuid id PK
         bigint number UK "from a sequence, shown to customers"
-        uuid user_id FK "nullable for guests; Phase 2"
+        uuid user_id FK "users; nullable for guests"
         text status "ADR 0011 states"
         text payment_method "card | cod"
         text customer_email
@@ -265,6 +265,7 @@ erDiagram
         uuid variant_id FK
         jsonb product_name "snapshot, uk and en"
         text sku "snapshot"
+        jsonb variant_attributes "snapshot, e.g. size and colour"
         int unit_price_amount "snapshot"
         int quantity "> 0"
         int line_total_amount "= unit price x quantity"
@@ -276,7 +277,7 @@ erDiagram
         text to_status
         text event
         text actor_type "customer | staff | system"
-        uuid actor_id "nullable"
+        uuid actor_id FK "users, nullable for system"
     }
     payments {
         uuid id PK
@@ -395,15 +396,22 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
 - **Rules no CHECK can see** (they span rows), kept by the writing service in one transaction:
   `stock_levels.reserved` equals the sum of the variant's active reservations; order item line
   totals add up to `orders.subtotal_amount`; every status change writes
-  `order_status_history`, whose first row per order is `order_placed` with no previous status.
+  `order_status_history`.
 - **Quantities:** `CHECK (quantity > 0)` on reservations, cart items and order items.
   `UNIQUE (order_id, variant_id)` on reservations and `UNIQUE (cart_id, variant_id)` on cart
   items.
 - **Order totals:** `CHECK (total_amount = subtotal_amount - discount_amount +
   shipping_amount)` and `CHECK (line_total_amount = unit_price_amount * quantity)`.
-  `payment_due_at` is set only for card orders.
-- **Statuses:** a `CHECK` on every status column; for `orders.status` a test asserts it
-  matches the state machine in code.
+  `payment_due_at` is set only for card orders, and always while one waits for payment.
+- **Statuses:** a `CHECK` on every status column. For orders the database also keeps the state
+  machine (#113), even for writes that skip the code:
+  - a trigger accepts a new order only at its first status (`pending_payment` for card,
+    `confirmed` for COD), and a status or payment method change only if it is in
+    `TRANSITIONS`; a test tries every combination against the code;
+  - `CHECK`s keep statuses only one method reaches (`pending_payment`, `paid` for card;
+    `confirmed`, `returned` for COD) to that method;
+  - `order_status_history` is append-only (a trigger, as for `audit_log`), each row is a step
+    from `TRANSITIONS` (a `CHECK` built from it), and an order has one `order_placed` row.
 - **Payments:** `UNIQUE (provider, provider_ref)`; a partial unique index allows at most one
   `succeeded` payment per order; a `CHECK` pairs `method = 'cod'` with
   `provider = 'nova_poshta'` and `card` with the card providers.

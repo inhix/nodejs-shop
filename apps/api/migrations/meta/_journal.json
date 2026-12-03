@@ -99,6 +99,20 @@
       "when": 1796326719969,
       "tag": "0013_catalog_currency_and_listing_index",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796332838845,
+      "tag": "0014_orders_data_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796332839459,
+      "tag": "0015_orders_status_triggers",
+      "breakpoints": true
     }
   ]
 }

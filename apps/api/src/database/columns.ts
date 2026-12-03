@@ -1,5 +1,6 @@
 import type { LocalizedText } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { char, check, integer, jsonb, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
@@ -18,6 +19,8 @@ export function id() {
 /**
  * `createdAt` and `updatedAt`. Drizzle sets `updatedAt` on every `update()` that does not set
  * it explicitly; writes that bypass Drizzle do not, which is why all writes go through it.
+ * Both come from the database's clock, so a skewed app server can never make `updatedAt`
+ * earlier than `createdAt` (#113, D12).
  */
 export function timestamps() {
   return {
@@ -25,7 +28,7 @@ export function timestamps() {
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
-      .$onUpdate(() => new Date()),
+      .$onUpdate(() => sql`now()`),
   };
 }
 
@@ -68,9 +71,24 @@ export function nonNegative(name: string, column: AnyPgColumn) {
  * nullable column stays optional. Name it `<table>_<column>_valid`.
  */
 export function oneOf(name: string, column: AnyPgColumn, values: readonly string[]) {
-  // The values are code constants, never input; quote them as SQL literals.
-  const list = values.map((value) => `'${value.replaceAll("'", "''")}'`).join(', ');
-  return check(name, sql`${column} IN (${sql.raw(list)})`);
+  return check(name, sql`${column} IN (${sqlList(values)})`);
+}
+
+/**
+ * `CHECK` that an email is stored as the app normalises it: lower-case, no spaces (so trimmed),
+ * and something on both sides of one `@`. Zod checks the full format on input; this stops a
+ * write that skipped it from breaking exact lookups (#113, D10).
+ */
+export function emailCheck(name: string, column: AnyPgColumn) {
+  return check(
+    name,
+    sql`${column} = lower(${column}) AND ${column} ~ '^[^@[:space:]]+@[^@[:space:]]+$'`,
+  );
+}
+
+/** Code constants (never input) as a list of SQL string literals, for `IN (...)`. */
+export function sqlList(values: readonly string[]): SQL {
+  return sql.raw(values.map((value) => `'${value.replaceAll("'", "''")}'`).join(', '));
 }
 
 /**

@@ -148,6 +148,13 @@ export type TransitionResult =
   | { readonly ok: true; readonly from: OrderStatus; readonly to: OrderStatus }
   | { readonly ok: false; readonly error: TransitionError };
 
+/**
+ * Statuses only one payment method can reach (a test derives them from `TRANSITIONS`). The
+ * database refuses an order in any other combination (#113, D3).
+ */
+export const CARD_ONLY_STATUSES = ['pending_payment', 'paid'] as const satisfies OrderStatus[];
+export const COD_ONLY_STATUSES = ['confirmed', 'returned'] as const satisfies OrderStatus[];
+
 /** The status a new order starts in; ADR 0011's "(new)" rows. */
 export function initialStatus(paymentMethod: PaymentMethod): 'pending_payment' | 'confirmed' {
   return paymentMethod === 'card' ? 'pending_payment' : 'confirmed';
@@ -155,7 +162,8 @@ export function initialStatus(paymentMethod: PaymentMethod): 'pending_payment' |
 
 /**
  * The status `event` moves `order` to, or why it cannot. For `switched_to_cod` the caller also
- * sets the order's payment method to `cod`, in the same update.
+ * sets the order's payment method to `cod` and clears `payment_due_at`, in the same update: the
+ * database refuses a payment deadline on a COD order (#113, D3).
  */
 export function transition(order: OrderState, event: OrderEvent): TransitionResult {
   const { status } = order;
