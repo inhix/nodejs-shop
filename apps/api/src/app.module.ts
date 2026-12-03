@@ -1,9 +1,11 @@
 import { Module, RequestMethod } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
+import type { DestinationStream } from 'pino';
 
 import type { AppConfig } from './config/config.js';
 import { DatabaseModule } from './database/database.module.js';
+import { serializeError } from './logging/error-serializer.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
@@ -16,7 +18,18 @@ export const APP_CONFIG = Symbol('APP_CONFIG');
 
 @Module({})
 export class AppModule {
-  static forRoot(config: AppConfig): DynamicModule {
+  /** `logDestination`: where logs go instead of stdout; tests use it to read them. */
+  static forRoot(config: AppConfig, logDestination?: DestinationStream): DynamicModule {
+    const pinoOptions = {
+      level: config.LOG_LEVEL,
+      // The request ID comes from Fastify (see app.factory.ts); pino-http reuses req.id.
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      // Failed queries carry the values they were sent: keep those out of the logs.
+      serializers: { err: serializeError },
+      ...(config.NODE_ENV === 'development' && {
+        transport: { target: 'pino-pretty', options: { singleLine: true } },
+      }),
+    };
     return {
       module: AppModule,
       imports: [
@@ -26,18 +39,7 @@ export class AppModule {
             { method: RequestMethod.GET, path: 'health/live' },
             { method: RequestMethod.GET, path: 'health/ready' },
           ],
-          pinoHttp: {
-            level: config.LOG_LEVEL,
-            // The request ID comes from Fastify (see app.factory.ts); pino-http reuses req.id.
-            redact: [
-              'req.headers.authorization',
-              'req.headers.cookie',
-              'res.headers["set-cookie"]',
-            ],
-            ...(config.NODE_ENV === 'development' && {
-              transport: { target: 'pino-pretty', options: { singleLine: true } },
-            }),
-          },
+          pinoHttp: logDestination === undefined ? pinoOptions : [pinoOptions, logDestination],
         }),
         DatabaseModule.forRoot(config.DATABASE_URL),
         RedisModule.forRoot(config.REDIS_URL),
