@@ -11,7 +11,7 @@ import type { OrderStatus, PaymentMethod } from '@shop/contracts';
  * | --------------------- | ------------------------------------------------------------- |
  * | order placed          | stock reserved; for COD, the COD limits pass                  |
  * | `switched_to_cod`     | no payment attempt in progress or succeeded; COD limits pass  |
- * | `cancel_requested`    | from `pending_payment`: no payment attempt in progress        |
+ * | `cancel_requested`    | from `pending_payment`: no payment in progress or succeeded   |
  * | `reservation_expired` | the reservation is still unpaid (`payment_due_at` passed)     |
  * | `parcel_accepted`     | a shipment exists for the order                               |
  * | `parcel_returned`     | for card orders: the parcel is back with us                   |
