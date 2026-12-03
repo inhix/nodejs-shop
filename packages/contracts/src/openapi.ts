@@ -37,6 +37,14 @@ import {
   variantInputSchema,
 } from './catalog/admin-products.js';
 import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
+import { productDetailSchema } from './catalog/catalog.js';
+import {
+  storeCategoryListSchema,
+  storeLocaleQuerySchema,
+  storeProductListQuerySchema,
+  storeProductListSchema,
+  storeProductParamsSchema,
+} from './catalog/store.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -166,6 +174,54 @@ const paths: ZodOpenApiObject['paths'] = {
         },
         '401': unauthenticated,
         '404': problem("No such session among the user's own (`not_found`)."),
+      },
+    },
+  },
+  '/store/categories': {
+    get: {
+      operationId: 'listStoreCategories',
+      tags: ['store'],
+      summary: 'Visible categories, for menus and breadcrumbs',
+      requestParams: { query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description:
+            'Categories, flat with `parentId` and `sortOrder`, in the requested language.',
+          content: { 'application/json': { schema: storeCategoryListSchema } },
+        },
+        '400': invalidRequest,
+      },
+    },
+  },
+  '/store/products': {
+    get: {
+      operationId: 'listStoreProducts',
+      tags: ['store'],
+      summary: 'Product cards, filtered and sorted',
+      requestParams: { query: storeProductListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of active products in the requested language.',
+          content: { 'application/json': { schema: storeProductListSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such category (`not_found`).'),
+      },
+    },
+  },
+  '/store/products/{slug}': {
+    get: {
+      operationId: 'getStoreProduct',
+      tags: ['store'],
+      summary: 'A product page',
+      requestParams: { path: storeProductParamsSchema, query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description: 'The product with its variants, in the requested language.',
+          content: { 'application/json': { schema: productDetailSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such product, or not on sale (`not_found`).'),
       },
     },
   },

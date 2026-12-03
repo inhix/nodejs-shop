@@ -21,6 +21,15 @@ get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ...
   catches client typos and stops mass assignment (e.g. a `role` or `price` field).
 - Query strings arrive as text: query schemas convert them (`z.coerce.number()`).
 
+## Namespaces
+
+- `/admin/...`: staff, every language, drafts and stock counts, permission-checked.
+- `/store/...`: the storefront's read API (#80), public and rate-limited per IP. Only active
+  products in categories that exist; text in one language (`?locale=uk|en`, falling back to
+  Ukrainian); stock only as `inStock`, never counts. Customer-facing page URLs are the
+  storefront's (Phase 5); they never show these paths.
+- `/auth/...`, `/me/...`: accounts and the signed-in user (ADR 0012).
+
 ## Access
 
 Every route says who may call it, on the method or the controller (ADR 0013, deny by

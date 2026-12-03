@@ -35,6 +35,7 @@ export const categorySchema = z
     parentId: z.uuid().nullable(),
     slug: slugSchema,
     name: z.string(),
+    sortOrder: z.int(),
   })
   .meta({ id: 'Category' });
 
@@ -52,6 +53,8 @@ export const productVariantSchema = z
     sku: z.string(),
     price: moneySchema,
     attributes: variantAttributesSchema,
+    /** Whether it can be ordered now. Customers never see stock counts (#80). */
+    inStock: z.boolean(),
   })
   .meta({ id: 'ProductVariant' });
 
@@ -65,6 +68,8 @@ export const productSummarySchema = z
     /** The lowest price among the product's variants ("від 1 250 грн"). */
     priceFrom: moneySchema,
     image: productImageSchema.nullable(),
+    /** At least one variant can be ordered now. */
+    inStock: z.boolean(),
   })
   .meta({ id: 'ProductSummary' });
 

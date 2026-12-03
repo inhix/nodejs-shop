@@ -1,0 +1,290 @@
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminCategorySchema,
+  adminProductSchema,
+  problemDetailsSchema,
+  productDetailSchema,
+  sessionSchema,
+  storeCategoryListSchema,
+  storeProductListSchema,
+} from '@shop/contracts';
+import type { AdminProduct } from '@shop/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { parseConfig } from '../../src/config/config.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const PASSWORD = 'correct horse battery staple';
+
+/**
+ * The tree used below:
+ *   clothing ── women ── dresses
+ *            └─ men
+ *   other
+ */
+describe('storefront catalog (real Postgres)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let staffToken: string;
+  let counter = 0;
+  const category: Record<
+    'clothing' | 'women' | 'dresses' | 'men' | 'other',
+    { id: string; slug: string }
+  > = {} as never;
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    app = await createApp(
+      parseConfig({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+
+    const email = 'store-staff@example.com';
+    await database.db.insert(users).values({
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      firstName: 'Staff',
+      lastName: 'Member',
+      role: 'staff',
+    });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    staffToken = sessionSchema.parse(login.json()).token;
+
+    category.clothing = await newCategory('Одяг', 'Clothing', null);
+    category.women = await newCategory('Жіноче', 'Women', category.clothing.id);
+    category.dresses = await newCategory('Сукні', undefined, category.women.id);
+    category.men = await newCategory('Чоловіче', 'Men', category.clothing.id);
+    category.other = await newCategory('Інше', 'Other', null);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await database.stop();
+  });
+
+  function unique(prefix: string): string {
+    counter += 1;
+    return `${prefix}-${String(counter)}`;
+  }
+
+  async function admin(
+    method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    url: string,
+    payload?: Record<string, unknown>,
+  ) {
+    const headers = { authorization: `Bearer ${staffToken}` };
+    return payload === undefined
+      ? app.inject({ method, url, headers })
+      : app.inject({ method, url, headers, payload });
+  }
+
+  async function newCategory(uk: string, en: string | undefined, parentId: string | null) {
+    const response = await admin('POST', '/admin/categories', {
+      name: en === undefined ? { uk } : { uk, en },
+      slug: unique('cat'),
+      parentId,
+    });
+    const created = adminCategorySchema.parse(response.json());
+    return { id: created.id, slug: created.slug };
+  }
+
+  /** An active product with one variant per price; `stock` units of the first variant. */
+  async function newProduct(
+    categoryId: string,
+    prices: readonly number[],
+    options: { status?: string; stock?: number; en?: string } = {},
+  ): Promise<AdminProduct> {
+    const response = await admin('POST', '/admin/products', {
+      categoryId,
+      name:
+        options.en === undefined
+          ? { uk: unique('Товар') }
+          : { uk: unique('Товар'), en: options.en },
+      description: { uk: 'Опис' },
+      status: options.status ?? 'active',
+      variants: prices.map((amount, index) => ({
+        sku: unique('SKU'),
+        price: { amount, currency: 'UAH' },
+        attributes: { option: String(index) },
+      })),
+    });
+    const product = adminProductSchema.parse(response.json());
+    const first = product.variants[0];
+    if (options.stock !== undefined && first !== undefined) {
+      await admin('PUT', `/admin/variants/${first.id}/stock`, {
+        onHand: options.stock,
+        expectedOnHand: 0,
+        reason: 'received',
+      });
+    }
+    return product;
+  }
+
+  async function list(query: string) {
+    const response = await app.inject({ method: 'GET', url: `/store/products?${query}` });
+    expect(response.statusCode).toBe(200);
+    return storeProductListSchema.parse(response.json());
+  }
+
+  /** Every page of a list, following `nextCursor`. */
+  async function allPages(query: string, limit = 2): Promise<string[]> {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await list(
+        `${query}&limit=${String(limit)}${cursor === null ? '' : `&cursor=${cursor}`}`,
+      );
+      ids.push(...page.items.map((item) => item.id));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return ids;
+  }
+
+  it('needs no session', async () => {
+    expect((await app.inject({ method: 'GET', url: '/store/categories' })).statusCode).toBe(200);
+  });
+
+  it('lists categories in the requested language, falling back to Ukrainian', async () => {
+    const english = storeCategoryListSchema.parse(
+      (await app.inject({ method: 'GET', url: '/store/categories?locale=en' })).json(),
+    );
+    const byId = new Map(english.items.map((item) => [item.id, item]));
+    expect(byId.get(category.women.id)).toMatchObject({
+      name: 'Women',
+      parentId: category.clothing.id,
+    });
+    expect(byId.get(category.dresses.id)?.name).toBe('Сукні');
+  });
+
+  it("includes subcategories' products in a category's list", async () => {
+    const dress = await newProduct(category.dresses.id, [100]);
+    const shirt = await newProduct(category.men.id, [100]);
+    const other = await newProduct(category.other.id, [100]);
+    const clothing = await allPages(`category=${category.clothing.slug}`);
+    expect(clothing).toEqual(expect.arrayContaining([dress.id, shirt.id]));
+    expect(clothing).not.toContain(other.id);
+    expect(await allPages(`category=${category.women.slug}`)).toEqual(
+      expect.arrayContaining([dress.id]),
+    );
+    const unknown = await app.inject({
+      method: 'GET',
+      url: '/store/products?category=no-such-category',
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('shows only active products and live variants', async () => {
+    const shop = await newCategory('Видимість', undefined, null);
+    const active = await newProduct(shop.id, [100, 200]);
+    const draft = await newProduct(shop.id, [100], { status: 'draft' });
+    const archived = await newProduct(shop.id, [100], { status: 'archived' });
+    const deleted = await newProduct(shop.id, [100]);
+    await admin('DELETE', `/admin/products/${deleted.id}?version=1`);
+    const second = active.variants[1];
+    if (second === undefined) throw new Error('No variant');
+    await admin('DELETE', `/admin/variants/${second.id}?version=1`);
+
+    expect(await allPages(`category=${shop.slug}`)).toEqual([active.id]);
+    for (const hidden of [draft, archived, deleted]) {
+      const page = await app.inject({ method: 'GET', url: `/store/products/${hidden.slug}` });
+      expect(page.statusCode).toBe(404);
+    }
+    const page = productDetailSchema.parse(
+      (await app.inject({ method: 'GET', url: `/store/products/${active.slug}` })).json(),
+    );
+    expect(page.variants.map((variant) => variant.id)).toEqual([active.variants[0]?.id]);
+    // The card's lowest price ignores the deleted (more expensive) variant either way.
+    expect((await list(`category=${shop.slug}`)).items[0]?.priceFrom).toEqual({
+      amount: 100,
+      currency: 'UAH',
+    });
+  });
+
+  it('shows a product page in the requested language, with in-stock flags but no counts', async () => {
+    const product = await newProduct(category.other.id, [100, 200], { stock: 3, en: 'Lamp' });
+    const response = await app.inject({
+      method: 'GET',
+      url: `/store/products/${product.slug}?locale=en`,
+    });
+    const page = productDetailSchema.parse(response.json());
+    expect(page).toMatchObject({ name: 'Lamp', description: 'Опис' });
+    expect(page.category.name).toBe('Other');
+    expect(page.variants.map((variant) => variant.inStock)).toEqual([true, false]);
+    expect(response.body).not.toMatch(/onHand|reserved|available/);
+  });
+
+  describe('filters and sorts, across pages', () => {
+    let shop: { id: string; slug: string };
+    let byPrice: AdminProduct[];
+
+    beforeAll(async () => {
+      shop = await newCategory('Сортування', undefined, null);
+      // Created in this order, so "newest" is the reverse. Two share a price: the id breaks ties.
+      byPrice = [];
+      for (const [prices, stock] of [
+        [[500], 1],
+        [[100, 900], 0],
+        [[300], 2],
+        [[300], 0],
+        [[700], 1],
+      ] as const) {
+        byPrice.push(await newProduct(shop.id, prices, { stock }));
+      }
+    });
+
+    it('sorts newest first by default', async () => {
+      expect(await allPages(`category=${shop.slug}`)).toEqual(
+        byPrice.map((product) => product.id).toReversed(),
+      );
+    });
+
+    it('sorts by lowest price, both ways, without gaps or repeats', async () => {
+      const ascending = await allPages(`category=${shop.slug}&sort=price_asc`);
+      const prices = new Map(
+        byPrice.map((product) => [
+          product.id,
+          Math.min(...product.variants.map((v) => v.price.amount)),
+        ]),
+      );
+      expect(ascending.map((id) => prices.get(id))).toEqual([100, 300, 300, 500, 700]);
+      expect(new Set(ascending).size).toBe(5);
+      const descending = await allPages(`category=${shop.slug}&sort=price_desc`);
+      expect(descending.map((id) => prices.get(id))).toEqual([700, 500, 300, 300, 100]);
+      expect(descending).toEqual(ascending.toReversed());
+    });
+
+    it('filters by price range and by stock', async () => {
+      const ranged = await list(`category=${shop.slug}&minPrice=300&maxPrice=500&sort=price_asc`);
+      expect(ranged.items.map((item) => item.priceFrom.amount)).toEqual([300, 300, 500]);
+      const inStock = await list(`category=${shop.slug}&inStock=true`);
+      expect(inStock.items.every((item) => item.inStock)).toBe(true);
+      expect(inStock.items).toHaveLength(3);
+      const everything = await list(`category=${shop.slug}`);
+      expect(everything.items.filter((item) => !item.inStock)).toHaveLength(2);
+    });
+
+    it('refuses a cursor from another sort', async () => {
+      const page = await list(`category=${shop.slug}&limit=2&sort=price_asc`);
+      const response = await app.inject({
+        method: 'GET',
+        url: `/store/products?category=${shop.slug}&sort=newest&cursor=${page.nextCursor ?? ''}`,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('validation_error');
+    });
+  });
+});
