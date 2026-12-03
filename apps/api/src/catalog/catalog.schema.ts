@@ -99,9 +99,11 @@ export const products = pgTable(
     index('products_category_id_idx').on(table.categoryId),
     index('products_search_vector_idx').using('gin', table.searchVector),
     index('products_search_name_trgm_idx').using('gin', table.searchName.op('gin_trgm_ops')),
-    // Storefront listing: a category's visible products, newest first.
+    // Storefront listing: a category's visible products, newest first. Listings sort by id
+    // (UUIDv7, so creation order), which is what the index must hold (#111).
     index('products_listing_idx')
-      .on(table.categoryId, table.createdAt.desc())
+      // NULLS FIRST is what `ORDER BY id DESC` means; with NULLS LAST Postgres sorts anyway.
+      .on(table.categoryId, table.id.desc().nullsFirst())
       .where(sql`${table.status} = 'active' AND ${table.deletedAt} IS NULL`),
     check('products_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
     oneOf('products_status_valid', table.status, PRODUCT_STATUSES),
@@ -138,6 +140,9 @@ export const productVariants = pgTable(
     nonNegative('product_variants_price_amount_non_negative', table.priceAmount),
     check('product_variants_attributes_object', sql`jsonb_typeof(${table.attributes}) = 'object'`),
     positive('product_variants_version_positive', table.version),
+    // Prices are compared and sorted across variants: one currency, until there are more
+    // (#111). The contract allows only UAH too.
+    check('product_variants_currency_uah', sql`${table.currency} = 'UAH'`),
   ],
 );
 

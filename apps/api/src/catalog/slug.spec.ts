@@ -37,6 +37,21 @@ describe('slugify', () => {
     expect(slugSchema.safeParse(slugify(name)).success).toBe(true);
   });
 
+  it.each([
+    ['Кава Café Noir', 'kava-cafe-noir'],
+    ['Crème brûlée', 'creme-brulee'],
+    ['Чёрный', 'chernyi'],
+    ['Объём', 'obem'],
+    ['Эко сумка', 'eko-sumka'],
+  ])('keeps accented and Russian letters: %j -> %s (#111)', (name, expected) => {
+    expect(slugify(name)).toBe(expected);
+  });
+
+  it('strips accents only after the Ukrainian rules, so «й» and «ї» keep theirs (#111)', () => {
+    expect(slugify('Стрий')).toBe('stryi');
+    expect(slugify('Їжак')).toBe('yizhak');
+  });
+
   it('is empty when nothing can be kept', () => {
     expect(slugify('— !!! —')).toBe('');
   });

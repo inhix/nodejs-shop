@@ -179,6 +179,25 @@ describe('admin products and variants (real Postgres)', () => {
       }
     });
 
+    it('refuses a SKU repeated within one new product, at the repeated variant (#111)', async () => {
+      const sku = unique('TWICE');
+      const response = await createProduct({
+        variants: [
+          { sku, price: { amount: 100, currency: 'UAH' }, attributes: { size: 'S' } },
+          { sku, price: { amount: 100, currency: 'UAH' }, attributes: { size: 'M' } },
+        ],
+      });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        {
+          in: 'body',
+          pointer: '/variants/1/sku',
+          code: 'duplicate_sku',
+          detail: expect.any(String) as string,
+        },
+      ]);
+    });
+
     it('refuses two variants with the same attributes, whatever the key order', async () => {
       const response = await createProduct({
         variants: [variant({ size: 'M', color: 'black' }), variant({ color: 'black', size: 'M' })],
@@ -368,6 +387,10 @@ describe('admin products and variants (real Postgres)', () => {
         .where(eq(productVariants.productId, product.id));
       expect(rows.every((row) => row.deletedAt !== null)).toBe(true);
       expect(await auditActions(product.id)).toContain('product.deleted');
+      // Each variant's deletion is recorded too (#111).
+      for (const row of rows) {
+        expect(await auditActions(row.id)).toEqual(['variant.created', 'variant.deleted']);
+      }
     });
   });
 

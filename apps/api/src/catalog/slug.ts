@@ -39,6 +39,11 @@ const LETTERS: Readonly<
   ь: '',
   ю: ['yu', 'iu'],
   я: ['ya', 'ia'],
+  // Letters of Russian, not Ukrainian, that product names still use (#111).
+  ё: 'e',
+  ы: 'y',
+  э: 'e',
+  ъ: '',
   // The apostrophe (in its several forms) is dropped.
   "'": '',
   '’': '',
@@ -77,8 +82,14 @@ export function transliterate(text: string): string {
  * 100 characters (the `slugSchema` rule). Empty when the name has no letters or digits.
  */
 export function slugify(name: string): string {
-  return transliterate(name.normalize('NFC'))
-    .replaceAll(/[^a-z0-9]+/g, '-')
-    .slice(0, MAX_SLUG_LENGTH)
-    .replaceAll(/^-+|-+$/g, '');
+  return (
+    transliterate(name.normalize('NFC'))
+      // Latin letters with accents lose them (Café -> cafe). Only after transliterating:
+      // decomposing first would turn «й» into «и» and change its rule (#111).
+      .normalize('NFD')
+      .replaceAll(/\p{M}/gu, '')
+      .replaceAll(/[^a-z0-9]+/g, '-')
+      .slice(0, MAX_SLUG_LENGTH)
+      .replaceAll(/^-+|-+$/g, '')
+  );
 }
