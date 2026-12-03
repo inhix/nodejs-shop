@@ -1,7 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
-import type { ImageUpload } from '@shop/contracts';
 import { GenericContainer, Wait } from 'testcontainers';
 
 import { composeImage } from './images.js';
@@ -71,11 +70,11 @@ export async function startStorage(): Promise<TestStorage> {
 }
 
 /**
- * Sends a file with an upload form, as the admin app's browser does. Returns the storage's
+ * Sends a file with a presigned upload form, as the admin app's browser does. Returns the storage's
  * status and its error code (`EntityTooLarge`, `AccessDenied`...), if any.
  */
 export async function postUpload(
-  form: ImageUpload,
+  form: { readonly url: string; readonly fields: Readonly<Record<string, string>> },
   file: Uint8Array,
   overrides: Readonly<Record<string, string>> = {},
 ): Promise<{ status: number; code: string | undefined }> {
