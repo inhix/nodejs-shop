@@ -1,44 +1,72 @@
 import { LOCALES, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
+import type { VariantAttributes } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
 import { productVariants } from '../catalog/catalog.schema.js';
 import {
   currency,
+  emailCheck,
   id,
   localizedText,
   localizedTextCheck,
   moneyAmount,
   nonNegative,
   oneOf,
+  sqlList,
   timestamps,
 } from '../database/columns.js';
-import { ACTORS, ORDER_EVENT_TYPES } from './order-state-machine.js';
+import { users } from '../users/users.schema.js';
+import {
+  ACTORS,
+  CARD_ONLY_STATUSES,
+  COD_ONLY_STATUSES,
+  initialStatus,
+  ORDER_EVENT_TYPES,
+  TRANSITIONS,
+} from './order-state-machine.js';
 
 /**
  * Orders tables (docs/architecture.md, "Orders and payments"), owned by the orders module.
  * `status` changes only through the state machine (ADR 0011); the CHECKs below are built from
  * the same lists, so the database and the code cannot disagree on which values exist.
  *
- * Added in later phases, with the tables they point to: `user_id` (users, Phase 2),
- * `pickup_point_id` and `delivery_snapshot` (shipping, Phase 4).
+ * Added in later phases, with the tables they point to: `pickup_point_id` and
+ * `delivery_snapshot` (shipping, Phase 4).
  *
- * Rules that span rows are kept by the service that writes them, in one transaction: the line
- * totals add up to `subtotal_amount`, and every status change writes `order_status_history`.
+ * The database also refuses a status change that is not in `TRANSITIONS`, and any change to
+ * `order_status_history` (triggers in migration 0015, #113). Rules that span rows are kept by
+ * the service that writes them, in one transaction: the line totals add up to
+ * `subtotal_amount`, and every status change writes `order_status_history`.
  */
 
 /** The first history row of an order has no `from_status`; its event is the order being placed. */
 export const ORDER_PLACED_EVENT = 'order_placed';
+
+/**
+ * Every history row the state machine can write, as `from:event:to` (an empty `from` for the
+ * first row). Built from `TRANSITIONS`, so the database check cannot drift from the code.
+ */
+export const HISTORY_STEPS: readonly string[] = [
+  ...new Set([
+    ...(['card', 'cod'] as const).map(
+      (method) => `:${ORDER_PLACED_EVENT}:${initialStatus(method)}`,
+    ),
+    ...TRANSITIONS.map((step) => `${step.from}:${step.event}:${step.to}`),
+  ]),
+];
 
 export const orders = pgTable(
   'orders',
@@ -46,6 +74,8 @@ export const orders = pgTable(
     id: id(),
     /** Shown to customers (№100001). Gaps after a rolled-back insert are normal. */
     number: bigint({ mode: 'number' }).notNull().generatedAlwaysAsIdentity({ startWith: 100_001 }),
+    /** The customer's account; null for a guest order. */
+    userId: uuid().references(() => users.id, { onDelete: 'restrict' }),
     status: text({ enum: ORDER_STATUSES }).notNull(),
     /** When `status` last changed: the completion job finds orders delivered 14+ days ago. */
     statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -65,6 +95,8 @@ export const orders = pgTable(
   },
   (table) => [
     unique('orders_number_unique').on(table.number),
+    // A customer's order list.
+    index('orders_user_id_idx').on(table.userId),
     oneOf('orders_status_valid', table.status, ORDER_STATUSES),
     oneOf('orders_payment_method_valid', table.paymentMethod, PAYMENT_METHODS),
     oneOf('orders_locale_valid', table.locale, LOCALES),
@@ -84,11 +116,23 @@ export const orders = pgTable(
       'orders_payment_due_card_only',
       sql`${table.paymentMethod} = 'card' OR ${table.paymentDueAt} IS NULL`,
     ),
-    check('orders_customer_phone_e164', sql`${table.customerPhone} ~ '^\\+[1-9][0-9]{7,14}$'`),
+    // Without a deadline the expiry job never finds the order, and its stock stays reserved.
     check(
-      'orders_customer_email_format',
-      sql`${table.customerEmail} = lower(${table.customerEmail}) AND position('@' in ${table.customerEmail}) > 1`,
+      'orders_payment_due_while_pending',
+      sql`${table.status} <> 'pending_payment' OR ${table.paymentDueAt} IS NOT NULL`,
     ),
+    check(
+      'orders_card_only_statuses',
+      sql`${table.paymentMethod} = 'card' OR ${table.status} NOT IN (${sqlList(CARD_ONLY_STATUSES)})`,
+    ),
+    check(
+      'orders_cod_only_statuses',
+      sql`${table.paymentMethod} = 'cod' OR ${table.status} NOT IN (${sqlList(COD_ONLY_STATUSES)})`,
+    ),
+    // Totals are compared with what the provider says was paid: one currency, as for prices.
+    check('orders_currency_uah', sql`${table.currency} = 'UAH'`),
+    check('orders_customer_phone_e164', sql`${table.customerPhone} ~ '^\\+[1-9][0-9]{7,14}$'`),
+    emailCheck('orders_customer_email_format', table.customerEmail),
     check('orders_customer_name_present', sql`btrim(${table.customerName}) <> ''`),
     // Reservation expiry job: unpaid card orders past their due time.
     index('orders_payment_due_idx')
@@ -114,6 +158,8 @@ export const orderItems = pgTable(
     // Snapshots taken at purchase: catalog edits never change a past order.
     productName: localizedText().notNull(),
     sku: text().notNull(),
+    /** The variant's size, colour and so on: variants can be edited later (#113, D11). */
+    variantAttributes: jsonb().$type<VariantAttributes>().notNull(),
     unitPriceAmount: moneyAmount(),
     quantity: integer().notNull(),
     lineTotalAmount: moneyAmount(),
@@ -130,6 +176,11 @@ export const orderItems = pgTable(
       sql`${table.lineTotalAmount} = ${table.unitPriceAmount} * ${table.quantity}`,
     ),
     localizedTextCheck('order_items_product_name_localized', table.productName),
+    check('order_items_sku_present', sql`btrim(${table.sku}) <> ''`),
+    check(
+      'order_items_variant_attributes_object',
+      sql`jsonb_typeof(${table.variantAttributes}) = 'object'`,
+    ),
   ],
 );
 
@@ -144,12 +195,17 @@ export const orderStatusHistory = pgTable(
     toStatus: text({ enum: ORDER_STATUSES }).notNull(),
     event: text().notNull(),
     actorType: text({ enum: ACTORS }).notNull(),
-    /** The user who acted, when a person did; foreign key added with users (Phase 2). */
-    actorId: uuid(),
+    /** The user who acted, when a person did. */
+    actorId: uuid().references(() => users.id, { onDelete: 'restrict' }),
     ...timestamps(),
   },
   (table) => [
     index('order_status_history_order_id_created_at_idx').on(table.orderId, table.createdAt),
+    index('order_status_history_actor_id_idx').on(table.actorId),
+    // An order is placed once.
+    uniqueIndex('order_status_history_one_first_row')
+      .on(table.orderId)
+      .where(sql`${table.fromStatus} IS NULL`),
     oneOf('order_status_history_from_status_valid', table.fromStatus, ORDER_STATUSES),
     oneOf('order_status_history_to_status_valid', table.toStatus, ORDER_STATUSES),
     oneOf('order_status_history_event_valid', table.event, [
@@ -165,6 +221,11 @@ export const orderStatusHistory = pgTable(
     check(
       'order_status_history_first_row',
       sql`(${table.fromStatus} IS NULL) = (${table.event} = ${sql.raw(`'${ORDER_PLACED_EVENT}'`)})`,
+    ),
+    // Each row is a step the state machine can take (#113, D4).
+    check(
+      'order_status_history_transition_valid',
+      sql`coalesce(${table.fromStatus}, '') || ':' || ${table.event} || ':' || ${table.toStatus} IN (${sqlList(HISTORY_STEPS)})`,
     ),
   ],
 );

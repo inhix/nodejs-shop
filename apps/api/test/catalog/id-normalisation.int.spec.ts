@@ -199,13 +199,15 @@ describe('IDs, category loops and database timeouts (#105)', () => {
     expect(move.statusCode).toBe(409);
   });
 
-  it("sets the pool's statement and lock timeouts", async () => {
+  it("sets the pool's statement, lock and idle-in-transaction timeouts", async () => {
     const pool = app.get<Pool>(PG_POOL);
-    const { rows } = await pool.query<{ statement: string; lock: string }>(
+    const { rows } = await pool.query<{ statement: string; lock: string; idle: string }>(
       `SELECT current_setting('statement_timeout') AS statement,
-              current_setting('lock_timeout') AS lock`,
+              current_setting('lock_timeout') AS lock,
+              current_setting('idle_in_transaction_session_timeout') AS idle`,
     );
-    expect(rows[0]).toEqual({ statement: '10s', lock: '5s' });
+    // The last ends a transaction left open by a bug, with its row locks (#113, D9).
+    expect(rows[0]).toEqual({ statement: '10s', lock: '5s', idle: '1min' });
   });
 
   it('answers 503 database_busy when a lock is held longer than the lock timeout', async () => {

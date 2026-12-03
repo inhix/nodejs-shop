@@ -1,0 +1,18 @@
+ALTER TABLE "orders" DROP CONSTRAINT "orders_customer_email_format";--> statement-breakpoint
+ALTER TABLE "users" DROP CONSTRAINT "users_email_lower_case";--> statement-breakpoint
+ALTER TABLE "order_items" ADD COLUMN "variant_attributes" jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "orders" ADD COLUMN "user_id" uuid;--> statement-breakpoint
+ALTER TABLE "order_status_history" ADD CONSTRAINT "order_status_history_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "order_status_history_actor_id_idx" ON "order_status_history" USING btree ("actor_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "order_status_history_one_first_row" ON "order_status_history" USING btree ("order_id") WHERE "order_status_history"."from_status" IS NULL;--> statement-breakpoint
+CREATE INDEX "orders_user_id_idx" ON "orders" USING btree ("user_id");--> statement-breakpoint
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_sku_present" CHECK (btrim("order_items"."sku") <> '');--> statement-breakpoint
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_variant_attributes_object" CHECK (jsonb_typeof("order_items"."variant_attributes") = 'object');--> statement-breakpoint
+ALTER TABLE "order_status_history" ADD CONSTRAINT "order_status_history_transition_valid" CHECK (coalesce("order_status_history"."from_status", '') || ':' || "order_status_history"."event" || ':' || "order_status_history"."to_status" IN (':order_placed:pending_payment', ':order_placed:confirmed', 'pending_payment:payment_succeeded:paid', 'pending_payment:switched_to_cod:confirmed', 'paid:fulfilment_started:fulfilling', 'confirmed:fulfilment_started:fulfilling', 'fulfilling:parcel_accepted:shipped', 'shipped:parcel_delivered:delivered', 'delivered:return_period_ended:completed', 'pending_payment:reservation_expired:cancelled', 'pending_payment:cancel_requested:cancelled', 'confirmed:cancel_requested:cancelled', 'fulfilling:cancel_requested:cancelled', 'shipped:parcel_returned:returned', 'paid:cancel_requested:refund_pending', 'fulfilling:cancel_requested:refund_pending', 'shipped:parcel_returned:refund_pending', 'delivered:return_received:refund_pending', 'refund_pending:refund_completed:refunded'));--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_payment_due_while_pending" CHECK ("orders"."status" <> 'pending_payment' OR "orders"."payment_due_at" IS NOT NULL);--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_card_only_statuses" CHECK ("orders"."payment_method" = 'card' OR "orders"."status" NOT IN ('pending_payment', 'paid'));--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_cod_only_statuses" CHECK ("orders"."payment_method" = 'cod' OR "orders"."status" NOT IN ('confirmed', 'returned'));--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_currency_uah" CHECK ("orders"."currency" = 'UAH');--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_customer_email_format" CHECK ("orders"."customer_email" = lower("orders"."customer_email") AND "orders"."customer_email" ~ '^[^@[:space:]]+@[^@[:space:]]+$');--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_email_format" CHECK ("users"."email" = lower("users"."email") AND "users"."email" ~ '^[^@[:space:]]+@[^@[:space:]]+$');

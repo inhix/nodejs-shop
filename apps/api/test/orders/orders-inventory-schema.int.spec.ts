@@ -24,6 +24,7 @@ import {
   UNIQUE_VIOLATION,
 } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { reachablePositions } from '../support/order-states.js';
 
 type NewOrder = typeof orders.$inferInsert;
 
@@ -112,6 +113,7 @@ describe('orders and inventory schema (real Postgres)', () => {
         variantId: shoe.id,
         productName: { uk: 'Кросівки', en: 'Sneakers' },
         sku: shoe.sku,
+        variantAttributes: { size: '42' },
         unitPriceAmount: 125_000,
         quantity: 2,
         lineTotalAmount: 250_000,
@@ -142,10 +144,26 @@ describe('orders and inventory schema (real Postgres)', () => {
     expect(stock).toMatchObject({ onHand: 5, reserved: 2 });
   });
 
-  it('accepts every status in the contracts list', async () => {
-    for (const status of ORDER_STATUSES) {
-      await expect(order({ status })).resolves.toMatchObject({ status });
+  it('accepts every status in the contracts list, reached through the state machine', async () => {
+    // An order is placed at its first status and moved from there (#113, D4); every path is
+    // tried in orders-status-rules.int.spec.ts.
+    const reached = new Set<string>();
+    for (const { start, steps } of reachablePositions().values()) {
+      const placed = await order(start.paymentMethod === 'cod' ? COD_ORDER : {});
+      for (const step of steps) {
+        await db()
+          .update(orders)
+          .set({
+            status: step.status,
+            paymentMethod: step.paymentMethod,
+            ...(step.paymentMethod === 'cod' ? { paymentDueAt: null } : {}),
+          })
+          .where(eq(orders.id, placed.id));
+      }
+      const [stored] = await db().select().from(orders).where(eq(orders.id, placed.id));
+      reached.add(stored?.status ?? '');
     }
+    expect([...reached].sort()).toEqual([...ORDER_STATUSES].sort());
   });
 
   it('rejects a status outside the state machine', async () => {
@@ -194,6 +212,7 @@ describe('orders and inventory schema (real Postgres)', () => {
       variantId: shoe.id,
       productName: { uk: 'Кросівки' },
       sku: shoe.sku,
+      variantAttributes: { size: '42' },
       unitPriceAmount: 125_000,
       quantity: 1,
       lineTotalAmount: 125_000,
@@ -308,6 +327,7 @@ describe('orders and inventory schema (real Postgres)', () => {
         variantId: orderedShoe.id,
         productName: { uk: 'Кросівки' },
         sku: orderedShoe.sku,
+        variantAttributes: { size: '42' },
         unitPriceAmount: 1,
         quantity: 1,
         lineTotalAmount: 1,
