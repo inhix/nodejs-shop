@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { PASSWORD_ERROR_CODES } from '@shop/contracts';
 import type {
   ActiveSessionList,
@@ -8,7 +8,7 @@ import type {
   Session,
   User,
 } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -47,8 +47,22 @@ function invalidCredentials(): ProblemException {
   });
 }
 
+function incorrectCurrentPassword(): ValidationProblemException {
+  return new ValidationProblemException([
+    {
+      in: 'body',
+      pointer: '/currentPassword',
+      code: PASSWORD_ERROR_CODES.incorrect,
+      detail: 'The current password is incorrect.',
+    },
+  ]);
+}
+
 @Injectable()
 export class AuthService {
+  /** Sign-ins are logged with the user ID and IP, never the email (#88, D3). */
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
@@ -97,12 +111,18 @@ export class AuthService {
 
   /**
    * Always creates a new session (no session fixation). Only failed attempts count toward the
-   * limits (ADR 0014); a success clears the email + IP window.
+   * limits (ADR 0014): each attempt takes a slot before the password is checked, so parallel
+   * guesses cannot pass the limit, and a successful one gives its slot back (ADR 0016).
    */
   async login(request: LoginRequest, client: ClientInfo): Promise<Session> {
     const accountKey = loginAccountKey(request.email, client.ip);
-    await this.rateLimiter.assertNotLimited(RATE_LIMITS.loginFailuresPerIp, client.ip);
-    await this.rateLimiter.assertNotLimited(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+    await this.rateLimiter.consume(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+    try {
+      await this.rateLimiter.consume(RATE_LIMITS.loginFailuresPerIp, client.ip);
+    } catch (error) {
+      await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+      throw error;
+    }
 
     const [account] = await this.db
       .select({ ...USER_COLUMNS, passwordHash: users.passwordHash })
@@ -113,23 +133,51 @@ export class AuthService {
       account === undefined
         ? await verifyAgainstDummy(request.password).then(() => false)
         : await verifyPassword(account.passwordHash, request.password);
-    if (account === undefined || !valid) {
-      await this.rateLimiter.recordFailure(RATE_LIMITS.loginFailuresPerIp, client.ip);
-      await this.rateLimiter.recordFailure(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+    const signedIn =
+      valid && account !== undefined ? await this.signIn(account, request, client) : undefined;
+    if (signedIn === undefined) {
+      this.logger.log({ userId: account?.id ?? null, ip: client.ip }, 'Sign-in failed');
       throw invalidCredentials();
     }
+    await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, client.ip);
     await this.rateLimiter.reset(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+    this.logger.log({ userId: signedIn.user.id, ip: client.ip }, 'Sign-in succeeded');
+    return signedIn;
+  }
 
-    const { userAgent } = client;
-    const { passwordHash, ...user } = account;
-    if (needsRehash(passwordHash)) {
-      await this.db
-        .update(users)
-        .set({ passwordHash: await hashPassword(request.password) })
-        .where(eq(users.id, user.id));
-    }
-    const created = await this.sessions.create({ userId: user.id, role: user.role, userAgent });
-    return toSession(created, user);
+  /**
+   * The session for a verified password. The password was checked without a lock, which takes
+   * tens of milliseconds; a password or role change may have committed meanwhile. So the user
+   * row is locked and read again here: a changed hash refuses the sign-in (`undefined`), and
+   * the session gets the role the user has now (#91).
+   */
+  private async signIn(
+    verified: User & { passwordHash: string },
+    request: LoginRequest,
+    client: ClientInfo,
+  ): Promise<Session | undefined> {
+    const upgradedHash = needsRehash(verified.passwordHash)
+      ? await hashPassword(request.password)
+      : undefined;
+    return this.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ user: USER_COLUMNS, passwordHash: users.passwordHash })
+        .from(users)
+        .where(eq(users.id, verified.id))
+        // FOR SHARE blocks a password or role change until the session exists; that change
+        // then ends it. A hash upgrade writes the row, so it needs the stronger lock.
+        .for(upgradedHash === undefined ? 'share' : 'no key update');
+      if (current?.passwordHash !== verified.passwordHash) return undefined;
+      const { user } = current;
+      if (upgradedHash !== undefined) {
+        await tx.update(users).set({ passwordHash: upgradedHash }).where(eq(users.id, user.id));
+      }
+      const created = await this.sessions.create(
+        { userId: user.id, role: user.role, userAgent: client.userAgent },
+        tx,
+      );
+      return toSession(created, user);
+    });
   }
 
   async logout(sessionId: string): Promise<void> {
@@ -146,39 +194,52 @@ export class AuthService {
     request: ChangePasswordRequest,
     userAgent: string | undefined,
   ): Promise<Session> {
-    // A stolen session must not be able to guess the current password without limit.
-    await this.rateLimiter.assertNotLimited(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
-    const [account] = await this.db
-      .select({ passwordHash: users.passwordHash })
-      .from(users)
-      .where(eq(users.id, user.id))
-      .limit(1);
-    if (
-      account === undefined ||
-      !(await verifyPassword(account.passwordHash, request.currentPassword))
-    ) {
-      await this.rateLimiter.recordFailure(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
-      throw new ValidationProblemException([
-        {
-          in: 'body',
-          pointer: '/currentPassword',
-          code: PASSWORD_ERROR_CODES.incorrect,
-          detail: 'The current password is incorrect.',
-        },
-      ]);
-    }
-    await this.rejectIfBreached(request.newPassword, '/newPassword');
+    // A stolen session must not be able to guess the current password without limit. The
+    // attempt is counted first; only a wrong current password keeps its slot (ADR 0016).
+    await this.rateLimiter.consume(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
+    let wrongPassword = false;
+    try {
+      const [account] = await this.db
+        .select({ passwordHash: users.passwordHash })
+        .from(users)
+        .where(eq(users.id, user.id))
+        .limit(1);
+      if (
+        account === undefined ||
+        !(await verifyPassword(account.passwordHash, request.currentPassword))
+      ) {
+        wrongPassword = true;
+        throw incorrectCurrentPassword();
+      }
+      await this.rejectIfBreached(request.newPassword, '/newPassword');
 
-    const passwordHash = await hashPassword(request.newPassword);
-    return this.db.transaction(async (tx) => {
-      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
-      await this.sessions.revokeAllForUser(user.id, tx);
-      const created = await this.sessions.create(
-        { userId: user.id, role: user.role, userAgent },
-        tx,
-      );
-      return toSession(created, user);
-    });
+      const passwordHash = await hashPassword(request.newPassword);
+      const changed = await this.db.transaction(async (tx) => {
+        // Only if the password is still the one just verified: two changes at once cannot
+        // overwrite each other, and the role is the user's current one (#91).
+        const [updated] = await tx
+          .update(users)
+          .set({ passwordHash })
+          .where(and(eq(users.id, user.id), eq(users.passwordHash, account.passwordHash)))
+          .returning(USER_COLUMNS);
+        if (updated === undefined) return undefined;
+        await this.sessions.revokeAllForUser(user.id, tx);
+        const created = await this.sessions.create(
+          { userId: user.id, role: updated.role, userAgent },
+          tx,
+        );
+        return toSession(created, updated);
+      });
+      if (changed === undefined) {
+        wrongPassword = true;
+        throw incorrectCurrentPassword();
+      }
+      return changed;
+    } finally {
+      if (!wrongPassword) {
+        await this.rateLimiter.release(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
+      }
+    }
   }
 
   async listSessions(userId: string, currentSessionId: string): Promise<ActiveSessionList> {

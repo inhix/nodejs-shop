@@ -24,12 +24,13 @@ end
 return {count, ttl}
 `;
 
-/** The current window without counting: {count, ms left}, or {0, 0} when there is none. */
-const READ_SCRIPT = `
+/** Takes one hit back, never below zero, keeping the window's TTL. Returns the new count. */
+const RELEASE_SCRIPT = `
 local count = tonumber(redis.call('GET', KEYS[1]) or '0')
-local ttl = redis.call('PTTL', KEYS[1])
-if ttl < 0 then ttl = 0 end
-return {count, ttl}
+if count > 0 then
+  count = redis.call('DECR', KEYS[1])
+end
+return count
 `;
 
 const scriptResultSchema = z.tuple([z.number().int().min(0), z.number().int().min(0)]);
@@ -66,23 +67,25 @@ export class RateLimiter {
 
   constructor(@Inject(REDIS_CLIENT) private readonly redis: RedisClient) {}
 
-  /** Counts this request, and refuses it once the limit is exceeded. */
+  /**
+   * Counts this attempt, and refuses it once the limit is exceeded. It counts before the
+   * attempt runs, so parallel attempts each take a slot and a burst cannot pass the limit.
+   * To limit only failures, `release()` the slot when the attempt turns out fine (ADR 0016).
+   */
   async consume(policy: RateLimitPolicy, key: string): Promise<void> {
     const window = await this.increment(policy, key);
     if (window !== undefined && window.count > policy.limit) throw rateLimited(window.remainingMs);
   }
 
-  /**
-   * Refuses when the limit is already reached, without counting. For failures: check before
-   * the attempt, then `recordFailure()` only if it fails.
-   */
-  async assertNotLimited(policy: RateLimitPolicy, key: string): Promise<void> {
-    const window = await this.read(policy, key);
-    if (window !== undefined && window.count >= policy.limit) throw rateLimited(window.remainingMs);
-  }
-
-  async recordFailure(policy: RateLimitPolicy, key: string): Promise<void> {
-    await this.increment(policy, key);
+  /** Gives back a slot taken by `consume()`, for an attempt that did not fail. */
+  async release(policy: RateLimitPolicy, key: string): Promise<void> {
+    const redisKey = redisKeyOf(policy, key);
+    try {
+      await this.redis.eval(RELEASE_SCRIPT, { keys: [redisKey], arguments: [] });
+    } catch (error) {
+      this.warnRedisDown(error);
+      if (policy.whenRedisIsDown === 'count-in-memory') this.memory.decrement(redisKey);
+    }
   }
 
   /** Forgets the window, e.g. failed logins after a successful one. */
@@ -110,18 +113,6 @@ export class RateLimiter {
       return policy.whenRedisIsDown === 'count-in-memory'
         ? this.memory.increment(redisKey, policy.windowMs)
         : undefined;
-    }
-  }
-
-  private async read(policy: RateLimitPolicy, key: string): Promise<WindowCount | undefined> {
-    const redisKey = redisKeyOf(policy, key);
-    try {
-      const result = await this.redis.eval(READ_SCRIPT, { keys: [redisKey], arguments: [] });
-      const [count, remainingMs] = scriptResultSchema.parse(result);
-      return { count, remainingMs };
-    } catch (error) {
-      this.warnRedisDown(error);
-      return policy.whenRedisIsDown === 'count-in-memory' ? this.memory.read(redisKey) : undefined;
     }
   }
 
