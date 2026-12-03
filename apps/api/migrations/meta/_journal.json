@@ -57,6 +57,20 @@
       "when": 1796251628186,
       "tag": "0007_stock_levels_for_existing_variants",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796260407302,
+      "tag": "0008_search_extensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796260425029,
+      "tag": "0009_product_search",
+      "breakpoints": true
     }
   ]
 }

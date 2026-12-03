@@ -126,7 +126,7 @@ shop/
 | Cache, rate limits, queues | Redis 7.x + BullMQ | Industry standard. Runs background jobs, provides shared rate limiting across instances, and caches selected lookups. Valkey was considered (cheaper on ElastiCache, protocol-compatible); Redis chosen for recognition and ecosystem. |
 | Contracts | Zod -> OpenAPI -> generated client | One source of truth for request/response shapes across API and frontends. API docs via Scalar. |
 | Auth | Session tokens stored in Postgres, Argon2, permission-based RBAC | Opaque tokens in an httpOnly cookie held by Next.js; instant revocation; keeps working during a Redis outage. ADRs 0012, 0013. |
-| Search | Postgres full-text + `pg_trgm` | Typo-tolerant search without extra infrastructure. Needs a Ukrainian dictionary setup. Meilisearch only if measured need arises. |
+| Search | Postgres full-text + `pg_trgm` | Typo-tolerant search without extra infrastructure. Postgres has no Ukrainian dictionary (checked on 18.7), so words match by their start and `pg_trgm` covers word endings and typos (#82). Meilisearch only if measured need arises. |
 
 ### Frontend
 

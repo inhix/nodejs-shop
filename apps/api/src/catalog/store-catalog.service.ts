@@ -28,9 +28,14 @@ export function resolveText(text: LocalizedText, locale: Locale): string {
 
 /** The last card of a page: which sort it belongs to, and that sort's keys. */
 const cursorSchema = z.strictObject({
-  sort: z.enum(['newest', 'price_asc', 'price_desc']),
+  sort: z.enum(['relevance', 'newest', 'price_asc', 'price_desc']),
   id: z.uuid(),
   price: z.int().min(0).optional(),
+  /** The search score as an exact decimal string, so paging never drifts on floats. */
+  rank: z
+    .string()
+    .regex(/^\d+(\.\d+)?$/)
+    .optional(),
 });
 
 type Cursor = z.infer<typeof cursorSchema>;
@@ -43,7 +48,47 @@ const cardRowSchema = z.object({
   price_amount: z.coerce.number().int(),
   currency: z.string(),
   in_stock: z.boolean(),
+  rank: z.string().nullable(),
 });
+
+/** SKU matches outrank any text match (#82). */
+const SKU_MATCH_BOOST = 10;
+
+/** Below this many letters and digits, typos are not tolerated: «ак» would match too much. */
+const MIN_FUZZY_LENGTH = 3;
+
+/** `%`, `_` and `\\` in a query are literal characters, not wildcards. */
+function escapeLike(text: string): string {
+  return text.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
+}
+
+/**
+ * The search parts of the query for `q` (#82). Postgres has no Ukrainian configuration, so
+ * words are matched by their start (`сукн` finds «сукня» and «сукні»), typos by trigram word
+ * similarity at pg_trgm's default threshold (0.6), and SKUs by their start.
+ */
+function searchTerms(q: string): { match: SQL; rank: SQL } {
+  const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const query =
+    words.length === 0
+      ? undefined
+      : sql`to_tsquery('simple', shop_unaccent(${words.map((word) => `${word}:*`).join(' & ')}))`;
+  const fuzzy = words.join('').length >= MIN_FUZZY_LENGTH;
+  const normalized = sql`lower(shop_unaccent(${q}))`;
+
+  const textMatch = query === undefined ? sql`false` : sql`p.search_vector @@ ${query}`;
+  const fuzzyMatch = fuzzy ? sql`(${normalized} <% p.search_name)` : sql`false`;
+  const skuMatch = sql`EXISTS (
+    SELECT 1 FROM product_variants v
+    WHERE v.product_id = p.id AND v.deleted_at IS NULL AND v.sku ILIKE ${`${escapeLike(q)}%`}
+  )`;
+  const textScore = query === undefined ? sql`0` : sql`ts_rank(p.search_vector, ${query})`;
+  const fuzzyScore = fuzzy ? sql`word_similarity(${normalized}, p.search_name)` : sql`0`;
+  return {
+    match: sql`(${textMatch} OR ${fuzzyMatch} OR ${skuMatch})`,
+    rank: sql`round(((CASE WHEN ${skuMatch} THEN ${SKU_MATCH_BOOST} ELSE 0 END) + ${textScore} + ${fuzzyScore})::numeric, 6)`,
+  };
+}
 
 function invalidCursor(): ValidationProblemException {
   return new ValidationProblemException([
@@ -51,9 +96,26 @@ function invalidCursor(): ValidationProblemException {
   ]);
 }
 
+/** A cursor belongs to one sort and carries exactly that sort's keys. */
+function cursorFits(cursor: Cursor, sort: StoreProductSort): boolean {
+  const pricedSort = sort === 'price_asc' || sort === 'price_desc';
+  return (
+    cursor.sort === sort &&
+    pricedSort === (cursor.price !== undefined) &&
+    (sort === 'relevance') === (cursor.rank !== undefined)
+  );
+}
+
 /** ORDER BY and the keyset condition "after this cursor" for each sort. */
 function ordering(sort: StoreProductSort, after: Cursor | undefined): { order: SQL; after?: SQL } {
   switch (sort) {
+    case 'relevance':
+      return {
+        order: sql`cards.rank DESC, cards.id DESC`,
+        ...(after && {
+          after: sql`(cards.rank, cards.id) < (${after.rank}::numeric, ${after.id})`,
+        }),
+      };
     case 'newest':
       return {
         order: sql`cards.id DESC`,
@@ -103,13 +165,20 @@ export class StoreCatalogService {
   }
 
   async products(query: StoreProductListQuery): Promise<StoreProductList> {
-    const after = query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema);
-    if (
-      after !== undefined &&
-      (after.sort !== query.sort || (after.sort !== 'newest') !== (after.price !== undefined))
-    ) {
-      throw invalidCursor();
+    const sort: StoreProductSort = query.sort ?? (query.q === undefined ? 'newest' : 'relevance');
+    if (sort === 'relevance' && query.q === undefined) {
+      throw new ValidationProblemException([
+        {
+          in: 'query',
+          pointer: '/sort',
+          code: 'relevance_needs_q',
+          detail: 'Sorting by relevance needs a search query (q).',
+        },
+      ]);
     }
+    const after = query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema);
+    if (after !== undefined && !cursorFits(after, sort)) throw invalidCursor();
+    const search = query.q === undefined ? undefined : searchTerms(query.q);
 
     // A category's list includes every category below it (#80, decision 3).
     let scope: SQL | undefined;
@@ -130,7 +199,7 @@ export class StoreCatalogService {
       )`;
     }
 
-    const { order, after: afterCursor } = ordering(query.sort, after);
+    const { order, after: afterCursor } = ordering(sort, after);
     const filters = [
       query.minPrice === undefined ? undefined : sql`cards.price_amount >= ${query.minPrice}`,
       query.maxPrice === undefined ? undefined : sql`cards.price_amount <= ${query.maxPrice}`,
@@ -143,6 +212,7 @@ export class StoreCatalogService {
     const result = await this.db.execute(sql`
       WITH cards AS (
         SELECT p.id, p.slug, p.name, p.category_id,
+          ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
           cheapest.price_amount, cheapest.currency,
           EXISTS (
             SELECT 1 FROM product_variants v
@@ -159,6 +229,7 @@ export class StoreCatalogService {
         ) cheapest ON true
         WHERE p.status = 'active' AND p.deleted_at IS NULL
           ${scope === undefined ? sql`` : sql`AND ${scope}`}
+          ${search === undefined ? sql`` : sql`AND ${search.match}`}
       )
       SELECT * FROM cards
       ${filters.length === 0 ? sql`` : sql`WHERE ${sql.join(filters, sql` AND `)}`}
@@ -172,9 +243,10 @@ export class StoreCatalogService {
     const nextCursor =
       rows.length > query.limit && last !== undefined
         ? encodeCursor({
-            sort: query.sort,
+            sort,
             id: last.id,
-            ...(query.sort !== 'newest' && { price: last.price_amount }),
+            ...((sort === 'price_asc' || sort === 'price_desc') && { price: last.price_amount }),
+            ...(sort === 'relevance' && last.rank !== null && { rank: last.rank }),
           })
         : null;
     return {

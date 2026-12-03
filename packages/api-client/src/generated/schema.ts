@@ -410,7 +410,7 @@ export interface components {
         };
         Slug: string;
         /** @enum {string} */
-        StoreProductSort: "newest" | "price_asc" | "price_desc";
+        StoreProductSort: "relevance" | "newest" | "price_asc" | "price_desc";
         CreateCategoryRequest: {
             name: components["schemas"]["LocalizedTextInput"];
             slug?: components["schemas"]["Slug"];
@@ -1055,6 +1055,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 locale?: components["schemas"]["Locale"];
+                q?: string;
                 category?: components["schemas"]["Slug"];
                 minPrice?: number;
                 maxPrice?: number;

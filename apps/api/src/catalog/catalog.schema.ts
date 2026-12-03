@@ -3,6 +3,7 @@ import type { VariantAttributes } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -13,6 +14,13 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+
+/** Postgres's `tsvector`, which Drizzle has no built-in column type for. */
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return 'tsvector';
+  },
+});
 
 import {
   currency,
@@ -73,11 +81,24 @@ export const products = pgTable(
     description: localizedText(),
     status: text({ enum: PRODUCT_STATUSES }).notNull().default('draft'),
     version: version(),
+    /**
+     * Search (#82), kept up to date by Postgres. Words of the name (weight A), the slug, which
+     * is the Latin transliteration (B), and the description (C), unaccented, `simple` config.
+     */
+    searchVector: tsvector().generatedAlwaysAs(
+      sql`setweight(to_tsvector('simple', shop_unaccent(coalesce(name ->> 'uk', '') || ' ' || coalesce(name ->> 'en', ''))), 'A') || setweight(to_tsvector('simple', replace(slug, '-', ' ')), 'B') || setweight(to_tsvector('simple', shop_unaccent(coalesce(description ->> 'uk', '') || ' ' || coalesce(description ->> 'en', ''))), 'C')`,
+    ),
+    /** The name in both languages and the slug's words, lower-cased, for typo matching. */
+    searchName: text().generatedAlwaysAs(
+      sql`lower(shop_unaccent(coalesce(name ->> 'uk', '') || ' ' || coalesce(name ->> 'en', '') || ' ' || replace(slug, '-', ' ')))`,
+    ),
     ...timestamps(),
     ...softDelete(),
   },
   (table) => [
     index('products_category_id_idx').on(table.categoryId),
+    index('products_search_vector_idx').using('gin', table.searchVector),
+    index('products_search_name_trgm_idx').using('gin', table.searchName.op('gin_trgm_ops')),
     // Storefront listing: a category's visible products, newest first.
     index('products_listing_idx')
       .on(table.categoryId, table.createdAt.desc())
