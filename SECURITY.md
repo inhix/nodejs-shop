@@ -15,7 +15,20 @@ Only the `main` branch is supported. There are no released versions yet.
 ## How this repository is checked
 
 - CodeQL scans the code on every pull request and weekly.
-- Trivy scans the API container image on every pull request and weekly.
+- Trivy scans the API, storefront and admin images on every pull request and weekly.
 - Dependency review blocks pull requests that add vulnerable or strong-copyleft dependencies.
-- Renovate keeps dependencies current; only versions at least 7 days old are installed.
+- Renovate (the GitHub app) opens dependency update PRs weekly; only versions at least 7 days old
+  are installed. A weekly `pnpm audit` fails on high or critical advisories in any dependency,
+  dev tooling included.
 - Secret scanning with push protection is enabled; GitHub Actions are pinned by commit SHA.
+
+## Urgent security fixes
+
+pnpm installs only versions published at least 7 days ago (`minimumReleaseAge` in
+`pnpm-workspace.yaml`), which also delays a security fix by up to a week. When a fix cannot
+wait, with the owner's approval:
+
+1. Add that exact version to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, with a
+   comment giving the advisory and the date it may be removed (7 days after publication).
+2. Update the dependency (`pnpm update -r <package>`), and commit the lockfile in the same PR.
+3. Remove the exclusion once that date has passed.

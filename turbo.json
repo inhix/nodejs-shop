@@ -1,6 +1,7 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "ui": "stream",
+  "globalDependencies": ["docker-compose.yml", ".nvmrc"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -18,7 +19,7 @@
     },
     "dev": {
       "dependsOn": ["^build"],
-      "passThroughEnv": ["PORT", "API_URL", "STOREFRONT_PORT"],
+      "passThroughEnv": ["PORT", "API_URL", "STOREFRONT_PORT", "ADMIN_PORT"],
       "cache": false,
       "persistent": true
     },
