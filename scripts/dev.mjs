@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   appUrls,
   describeRunningDev,
+  devAppEnv,
   findNextDevServers,
   findPortOwner,
   formatLinks,
@@ -111,7 +112,9 @@ async function main() {
   }
 
   const turbo = join(import.meta.dirname, '..', 'node_modules', '.bin', 'turbo');
-  const child = spawn(turbo, ['run', 'dev', ...process.argv.slice(2)], {
+  // Loose env mode: turbo otherwise passes only the variables listed in turbo.json, so a real
+  // variable set in the shell would not reach the apps, and could not win over .env (#120).
+  const child = spawn(turbo, ['run', 'dev', '--env-mode=loose', ...process.argv.slice(2)], {
     stdio: 'inherit',
     // Own process group, so one signal reaches turbo and every app. turbo's Node wrapper does not
     // forward signals to the native binary, so signalling only the direct child would leave the
@@ -120,10 +123,7 @@ async function main() {
     env: {
       ...process.env,
       // Real environment variables win over the root .env in both apps (see their dev scripts).
-      PORT: String(ports.api),
-      API_URL: appUrls(ports).api,
-      STOREFRONT_PORT: String(ports.storefront),
-      ADMIN_PORT: String(ports.admin),
+      ...devAppEnv(ports),
     },
   });
 

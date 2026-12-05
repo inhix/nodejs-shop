@@ -303,6 +303,21 @@ export async function isAppUp(baseUrl) {
 }
 
 /**
+ * The variables `pnpm dev` gives the apps, so each runs on its slot's port. turbo.json's
+ * `dev.passThroughEnv` must list every one: turbo drops the rest (a test checks it, #120).
+ * @param {SlotPorts} ports
+ * @returns {Record<string, string>}
+ */
+export function devAppEnv(ports) {
+  return {
+    PORT: String(ports.api),
+    API_URL: appUrls(ports).api,
+    STOREFRONT_PORT: String(ports.storefront),
+    ADMIN_PORT: String(ports.admin),
+  };
+}
+
+/**
  * @param {SlotPorts} ports
  * @returns {string} the block of links printed by `pnpm dev` and `pnpm dev:urls`
  */

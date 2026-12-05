@@ -19,7 +19,9 @@ services:
       # Postgres 18+ images keep data in a version-specific subdirectory of this path.
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      # Over TCP, not the socket: on a fresh volume the image's init server answers only on the
+      # socket, then restarts, so a socket check reports healthy too early (#120). CI does the same.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 3s
       retries: 10
