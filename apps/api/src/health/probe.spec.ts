@@ -14,6 +14,23 @@ describe('probe', () => {
   it('reports down when the check hangs past the timeout', async () => {
     await expect(probe(() => new Promise(() => undefined), 20)).resolves.toBe('down');
   });
+
+  it('reports down, and leaves no unhandled rejection, when the check throws at once', async () => {
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', record);
+    try {
+      const failing = (): Promise<unknown> => {
+        throw new Error('bad argument');
+      };
+      await expect(probe(failing, 1_000)).resolves.toBe('down');
+      // Rejections are reported after the microtask queue drains.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
 });
 
 describe('readinessStatus', () => {

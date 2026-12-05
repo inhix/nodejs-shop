@@ -111,6 +111,7 @@ export class RateLimiter {
     const redisKey = redisKeyOf(policy, key);
     try {
       await withinDeadline(this.redis.eval(RELEASE_SCRIPT, { keys: [redisKey], arguments: [] }));
+      if (policy.whenRedisIsDown === 'count-in-memory') this.memory.decrement(redisKey);
     } catch (error) {
       this.warnRedisDown(error);
       if (policy.whenRedisIsDown === 'count-in-memory') this.memory.decrement(redisKey);
@@ -138,6 +139,10 @@ export class RateLimiter {
         }),
       );
       const [count, remainingMs] = scriptResultSchema.parse(result);
+      // Kept in step, so one late answer later does not restart the count at 1 (#120, E2).
+      if (policy.whenRedisIsDown === 'count-in-memory') {
+        this.memory.observe(redisKey, count, remainingMs);
+      }
       return { count, remainingMs };
     } catch (error) {
       this.warnRedisDown(error);

@@ -159,10 +159,30 @@ export async function readState(file = STATE_FILE) {
     return null;
   }
   if (!isDevState(data) || !isProcessAlive(data.pid)) return null;
+  // After a crash the record stays, and the system may give its PID to another process. That
+  // process started after the record was written, so it is not our `pnpm dev` (#120).
+  const started = await processStartedAt(data.pid);
+  if (started !== null && started > Date.parse(data.startedAt) + START_TIME_SLACK_MS) return null;
   return data;
 }
 
-/** @returns {Promise<void>} */
+/** `ps` reports start times to the second; allow that much and a little more. */
+const START_TIME_SLACK_MS = 2_000;
+
+/**
+ * Best effort: when a process started, via ps (macOS, Linux). Null if unknown.
+ * @param {number} pid
+ * @returns {Promise<number | null>} epoch milliseconds
+ */
+export function processStartedAt(pid) {
+  return new Promise((resolve) => {
+    execFile('ps', ['-o', 'lstart=', '-p', String(pid)], (error, stdout) => {
+      const started = error ? Number.NaN : Date.parse(stdout.trim());
+      resolve(Number.isNaN(started) ? null : started);
+    });
+  });
+}
+
 /**
  * Deletes the record, but only if it belongs to `pid`: never the record of another run.
  * @param {number} pid

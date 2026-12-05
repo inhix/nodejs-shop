@@ -14,6 +14,9 @@ export async function probe(
   const timeout = setTimeout(timeoutMs, undefined, { signal: timer.signal }).then(() => {
     throw new Error(`Check timed out after ${String(timeoutMs)} ms`);
   });
+  // Aborting the timer rejects `timeout`. If `check` throws before the race starts, nothing
+  // else handles that rejection, and an unhandled rejection ends the process (#120, E9).
+  timeout.catch(() => undefined);
   try {
     await Promise.race([check(), timeout]);
     return 'up';

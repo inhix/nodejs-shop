@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
-import { PG_POOL } from '../src/database/database.module.js';
+import { PG_POOL, PG_PROBE_POOL } from '../src/database/database.module.js';
 import { READINESS_CACHE_MS } from '../src/health/health.controller.js';
 import { composeImage } from './support/images.js';
 import { UNUSED_STORAGE } from './support/config.js';
@@ -80,8 +80,24 @@ describe('GET /health/ready (real Postgres and Redis)', () => {
     }
   });
 
-  it('reuses its result for a second, so a flood of probes costs one query (#98)', async () => {
+  it('stays ready while requests hold every pooled connection (#120, E1)', async () => {
     const pool = app.get<Pool>(PG_POOL);
+    // Every connection of the request pool busy for 3 s, longer than the probe's 1 s limit.
+    const busy = Array.from({ length: pool.options.max }, () => pool.query('SELECT pg_sleep(3)'));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, READINESS_CACHE_MS + 50));
+      expect(pool.waitingCount + pool.totalCount).toBeGreaterThanOrEqual(pool.options.max);
+      expect(await readiness(app)).toEqual({
+        statusCode: 200,
+        body: { status: 'ok', checks: { postgres: 'up', redis: 'up' } },
+      });
+    } finally {
+      await Promise.all(busy);
+    }
+  });
+
+  it('reuses its result for a second, so a flood of probes costs one query (#98)', async () => {
+    const pool = app.get<Pool>(PG_PROBE_POOL);
     await new Promise((resolve) => setTimeout(resolve, READINESS_CACHE_MS + 50));
     const query = vi.spyOn(pool, 'query');
     try {

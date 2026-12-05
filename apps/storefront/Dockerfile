@@ -27,10 +27,13 @@ RUN pnpm turbo run build --filter=@shop/storefront
 
 # 3. Runtime: the standalone server and static assets only, running as non-root.
 FROM ${NODE_IMAGE} AS runtime
+# KEEP_ALIVE_TIMEOUT: longer than the load balancer's 60 s idle timeout. With Node's default
+# 5 s the server closes connections the ALB still reuses, giving intermittent 502s (#120).
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
-    PORT=3000
+    PORT=3000 \
+    KEEP_ALIVE_TIMEOUT=65000
 WORKDIR /app
 # Install Debian security fixes released since the Node base image was last rebuilt.
 RUN apt-get update \

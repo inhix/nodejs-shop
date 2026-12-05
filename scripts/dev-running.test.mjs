@@ -28,9 +28,12 @@ function tempDir() {
   return mkdtemp(join(tmpdir(), 'shop-dev-test-'));
 }
 
-/** @param {number} pid */
+/**
+ * A record as `pnpm dev` writes it: after its process started.
+ * @param {number} pid
+ */
 function state(pid) {
-  return { pid, ...slotPorts(0), startedAt: '2026-11-26T00:00:00.000Z' };
+  return { pid, ...slotPorts(0), startedAt: new Date().toISOString() };
 }
 
 /**
@@ -51,6 +54,14 @@ await test('readState returns a live run and ignores a dead one', async () => {
   assert.equal((await readState(file))?.pid, process.pid);
 
   await writeFile(file, JSON.stringify(state(await deadPid())));
+  assert.equal(await readState(file), null);
+});
+
+await test('readState ignores a record whose PID now belongs to a newer process (#120)', async () => {
+  const file = join(await tempDir(), 'ports.json');
+  // Left by a run that crashed before this process existed; the system reused its PID.
+  const old = { ...state(process.pid), startedAt: '2026-01-01T00:00:00.000Z' };
+  await writeFile(file, JSON.stringify(old));
   assert.equal(await readState(file), null);
 });
 
