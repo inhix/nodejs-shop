@@ -61,3 +61,63 @@ describe('RateLimiter while Redis is down', () => {
     }
   });
 });
+
+/** A Redis that counts like the limiter's scripts until `down` is set, then fails at once. */
+function flakyRedis() {
+  const counts = new Map<string, number>();
+  const state = { down: false };
+  const redis = {
+    eval: (script: string, { keys }: { keys: string[] }) => {
+      if (state.down) return Promise.reject(new Error('Redis did not answer in time'));
+      const key = keys[0] ?? '';
+      const current = counts.get(key) ?? 0;
+      if (script.includes('INCR')) {
+        counts.set(key, current + 1);
+        return Promise.resolve([current + 1, 60_000]);
+      }
+      counts.set(key, Math.max(0, current - 1));
+      return Promise.resolve(Math.max(0, current - 1));
+    },
+  } as unknown as RedisClient;
+  return { redis, state };
+}
+
+describe('RateLimiter when Redis stops answering mid-window (#120, E2)', () => {
+  it('still refuses the attempt over the limit, counting on from what Redis said', async () => {
+    const { redis, state } = flakyRedis();
+    const limiter = new RateLimiter(redis);
+    for (let attempt = 0; attempt < loginLike.limit; attempt += 1) {
+      await limiter.consume(loginLike, 'victim');
+    }
+    // One late answer, on exactly the attempt that must be refused.
+    state.down = true;
+    await expect(limiter.consume(loginLike, 'victim')).rejects.toMatchObject({
+      code: 'rate_limited',
+    });
+  });
+
+  it('gives back a released attempt in memory too', async () => {
+    const { redis, state } = flakyRedis();
+    const limiter = new RateLimiter(redis);
+    for (let attempt = 0; attempt < loginLike.limit; attempt += 1) {
+      await limiter.consume(loginLike, 'victim');
+    }
+    await limiter.release(loginLike, 'victim');
+    state.down = true;
+    await limiter.consume(loginLike, 'victim');
+    await expect(limiter.consume(loginLike, 'victim')).rejects.toMatchObject({
+      code: 'rate_limited',
+    });
+  });
+
+  it('lets limits that need no memory through, as before', async () => {
+    const { redis, state } = flakyRedis();
+    const limiter = new RateLimiter(redis);
+    const open: RateLimitPolicy = { ...loginLike, whenRedisIsDown: 'allow' };
+    for (let attempt = 0; attempt < open.limit; attempt += 1) {
+      await limiter.consume(open, 'client');
+    }
+    state.down = true;
+    await limiter.consume(open, 'client');
+  });
+});

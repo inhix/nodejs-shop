@@ -10,13 +10,26 @@ export const PG_POOL = Symbol('PG_POOL');
 /** Injection token for the Drizzle client (`Database`), built on `PG_POOL`. */
 export const DRIZZLE = Symbol('DRIZZLE');
 
+/**
+ * Injection token for the readiness probe's own connection. Through `PG_POOL` the probe would
+ * wait for a free connection when requests hold them all, time out, and report a busy but
+ * healthy instance as down, so the load balancer would pull it (#120, E1).
+ */
+export const PG_PROBE_POOL = Symbol('PG_PROBE_POOL');
+
 const logger = new Logger('Database');
 
-export function createPool(connectionString: string): Pool {
+export interface PoolOptions {
+  readonly max?: number;
+  /** Shown in `pg_stat_activity`. */
+  readonly applicationName?: string;
+}
+
+export function createPool(connectionString: string, options: PoolOptions = {}): Pool {
   const pool = new Pool({
     connectionString,
-    application_name: 'shop-api',
-    max: 10,
+    application_name: options.applicationName ?? 'shop-api',
+    max: options.max ?? 10,
     // Fail fast instead of queueing requests behind an unreachable database.
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
@@ -38,12 +51,15 @@ export function createPool(connectionString: string): Pool {
 }
 
 /**
- * Provides `PG_POOL` and `DRIZZLE` app-wide. Connections open lazily, on the first query.
- * Drizzle uses the same pool, so the pool is the one thing to close on shutdown.
+ * Provides `PG_POOL`, `DRIZZLE` and `PG_PROBE_POOL` app-wide. Connections open lazily, on the
+ * first query. Drizzle uses `PG_POOL`, so the two pools are what to close on shutdown.
  */
 @Module({})
 export class DatabaseModule implements OnApplicationShutdown {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(PG_PROBE_POOL) private readonly probePool: Pool,
+  ) {}
 
   static forRoot(databaseUrl: string): DynamicModule {
     return {
@@ -52,12 +68,16 @@ export class DatabaseModule implements OnApplicationShutdown {
       providers: [
         { provide: PG_POOL, useFactory: () => createPool(databaseUrl) },
         { provide: DRIZZLE, inject: [PG_POOL], useFactory: createDatabase },
+        {
+          provide: PG_PROBE_POOL,
+          useFactory: () => createPool(databaseUrl, { max: 1, applicationName: 'shop-api-probe' }),
+        },
       ],
-      exports: [PG_POOL, DRIZZLE],
+      exports: [PG_POOL, DRIZZLE, PG_PROBE_POOL],
     };
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.pool.end();
+    await Promise.all([this.pool.end(), this.probePool.end()]);
   }
 }

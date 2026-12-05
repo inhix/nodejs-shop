@@ -62,8 +62,13 @@ export async function runMigrations(options: MigrationOptions): Promise<Migratio
         migrationsSchema: MIGRATIONS_SCHEMA,
         migrationsTable: MIGRATIONS_TABLE,
       });
-      const total = await countApplied(client);
-      return { applied: total - before, total };
+      // Committed: whatever fails from here on must not be reported as "nothing applied".
+      try {
+        const total = await countApplied(client);
+        return { applied: total - before, total };
+      } catch (error) {
+        throw new MigrationsAppliedError(error);
+      }
     } finally {
       // Postgres also releases the lock when the connection closes, so a failed unlock (for
       // example after the connection dropped) must not hide the error that got us here.
@@ -72,7 +77,17 @@ export async function runMigrations(options: MigrationOptions): Promise<Migratio
         .catch(() => undefined);
     }
   } finally {
-    await client.end();
+    // Closing can fail on a dropped connection; that must not turn a success into a failure,
+    // or hide the error that got us here.
+    await client.end().catch(() => undefined);
+  }
+}
+
+/** The migrations committed, then a later step failed (#120). */
+export class MigrationsAppliedError extends Error {
+  constructor(cause: unknown) {
+    super('The migrations were applied, but a later step failed', { cause });
+    this.name = 'MigrationsAppliedError';
   }
 }
 

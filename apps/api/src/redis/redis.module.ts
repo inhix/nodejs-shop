@@ -7,6 +7,12 @@ export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 
 const MAX_RECONNECT_DELAY_MS = 5_000;
 
+/**
+ * Warn at most this often about failed (re)connects: the client retries every few seconds for as
+ * long as Redis is down, which would otherwise be thousands of warnings an hour (#120).
+ */
+export const CONNECTION_WARNING_INTERVAL_MS = 60_000;
+
 const logger = new Logger('Redis');
 
 export function createRedisClient(url: string) {
@@ -22,8 +28,12 @@ export function createRedisClient(url: string) {
     },
   });
   // Emitted on every failed (re)connect attempt. Without a listener the process crashes.
+  let lastWarning = Number.NEGATIVE_INFINITY;
   client.on('error', (error: unknown) => {
-    logger.warn({ err: error }, 'Redis connection error');
+    const now = Date.now();
+    if (now - lastWarning < CONNECTION_WARNING_INTERVAL_MS) return;
+    lastWarning = now;
+    logger.warn({ err: error }, 'Redis connection error (repeats logged at most once a minute)');
   });
   return client;
 }

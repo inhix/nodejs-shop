@@ -67,3 +67,29 @@ describe('MemoryWindowCounter', () => {
     expect(counter.read('unknown')).toBeUndefined();
   });
 });
+
+describe('MemoryWindowCounter.observe (#120, E2)', () => {
+  it('continues from a count it was told, in a window it was told', () => {
+    let now = 0;
+    const counter = new MemoryWindowCounter(10, () => now);
+    counter.observe('key', 7, 1_000);
+    expect(counter.increment('key', 60_000)).toEqual({ count: 8, remainingMs: 1_000 });
+    now = 1_000;
+    expect(counter.increment('key', 60_000)).toEqual({ count: 1, remainingMs: 60_000 });
+  });
+
+  it('keeps the higher count when it already counted more', () => {
+    const counter = new MemoryWindowCounter(10, () => 0);
+    counter.increment('key', 60_000);
+    counter.increment('key', 60_000);
+    counter.observe('key', 1, 60_000);
+    expect(counter.read('key')).toEqual({ count: 2, remainingMs: 60_000 });
+  });
+
+  it('records nothing when full', () => {
+    const counter = new MemoryWindowCounter(1, () => 0);
+    counter.observe('first', 1, 60_000);
+    counter.observe('second', 5, 60_000);
+    expect(counter.read('second')).toBeUndefined();
+  });
+});

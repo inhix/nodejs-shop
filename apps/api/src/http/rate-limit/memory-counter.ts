@@ -38,6 +38,22 @@ export class MemoryWindowCounter {
     return { count: entry.count, remainingMs: entry.endsAt - now };
   }
 
+  /**
+   * Records a count Redis gave, so a fallback continues from it instead of from zero (#120,
+   * E2). Keeps the higher count when this instance already counted more (hits it counted
+   * while Redis was down). Skipped when full: the fallback then refuses new windows anyway.
+   */
+  observe(key: string, count: number, remainingMs: number): void {
+    const now = this.now();
+    const entry = this.entries.get(key);
+    if (entry !== undefined && entry.endsAt > now) {
+      entry.count = Math.max(entry.count, count);
+      return;
+    }
+    if (!this.makeRoom(now)) return;
+    this.entries.set(key, { count, endsAt: now + remainingMs });
+  }
+
   /** Takes one hit back, never below zero; the window keeps its end. */
   decrement(key: string): void {
     const entry = this.entries.get(key);

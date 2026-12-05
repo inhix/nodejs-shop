@@ -3,7 +3,7 @@ import { livenessSchema, readinessSchema } from '@shop/contracts';
 import type { Liveness, Readiness, ReadinessChecks } from '@shop/contracts';
 import type { Pool } from 'pg';
 
-import { PG_POOL } from '../database/database.module.js';
+import { PG_PROBE_POOL } from '../database/database.module.js';
 import { Public } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { ResponseSchema } from '../http/response-schema.js';
@@ -26,7 +26,8 @@ export class HealthController {
   private recent: { readonly until: number; readonly checks: Promise<ReadinessChecks> } | undefined;
 
   constructor(
-    @Inject(PG_POOL) private readonly pool: Pool,
+    // Its own connection: a full request pool is busy, not down (#120, E1).
+    @Inject(PG_PROBE_POOL) private readonly pool: Pool,
     @Inject(REDIS_CLIENT) private readonly redis: RedisClient,
   ) {}
 
