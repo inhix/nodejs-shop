@@ -1,6 +1,10 @@
 # Copy to terraform.tfvars (not committed) and fill in.
 alert_emails = ["you@example.com"]
 
+# If the account already has an AWS services cost anomaly monitor (Cost Management >
+# Cost Anomaly Detection > Cost monitors; AWS allows only one), use it instead of creating one:
+# services_monitor_arn = "arn:aws:ce::123456789012:anomalymonitor/..."
+
 # Optional overrides (defaults shown):
 # monthly_budget_usd          = 20
 # anomaly_alert_threshold_usd = 5
