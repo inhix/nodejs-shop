@@ -64,6 +64,30 @@ run "state_bucket_is_private_versioned_encrypted" {
     condition     = jsondecode(aws_s3_bucket_policy.state.policy).Statement[0].Condition.Bool["aws:SecureTransport"] == "false"
     error_message = "The bucket policy must deny requests without TLS."
   }
+
+  # The condition alone proves nothing: the statement must deny, every action, on the bucket
+  # and every object in it. Each could be changed with the tests and Trivy green (#120).
+  assert {
+    condition = (
+      jsondecode(aws_s3_bucket_policy.state.policy).Statement[0].Effect == "Deny" &&
+      jsondecode(aws_s3_bucket_policy.state.policy).Statement[0].Principal == "*" &&
+      jsondecode(aws_s3_bucket_policy.state.policy).Statement[0].Action == "s3:*"
+    )
+    error_message = "The TLS statement must deny every action to everyone."
+  }
+
+  assert {
+    condition = toset(jsondecode(aws_s3_bucket_policy.state.policy).Statement[0].Resource) == toset([
+      "arn:aws:s3:::nodejs-shop-tfstate-123456789012",
+      "arn:aws:s3:::nodejs-shop-tfstate-123456789012/*",
+    ])
+    error_message = "The TLS statement must cover the bucket and every object in it."
+  }
+
+  assert {
+    condition     = one(aws_s3_bucket_ownership_controls.state.rule).object_ownership == "BucketOwnerEnforced"
+    error_message = "ACLs must be disabled (BucketOwnerEnforced)."
+  }
 }
 
 run "plan_role_trusts_only_this_repository" {
@@ -107,6 +131,48 @@ run "budget_alerts_at_50_80_100_percent_and_forecast" {
     ])
     error_message = "Budget notifications must cover 50/80/100% actual and 100% forecast."
   }
+}
+
+run "creates_the_anomaly_monitor_when_none_is_given" {
+  command = apply
+
+  assert {
+    condition     = length(aws_ce_anomaly_monitor.services) == 1
+    error_message = "Without services_monitor_arn the stack creates the monitor."
+  }
+
+  assert {
+    condition     = tolist(aws_ce_anomaly_subscription.email.monitor_arn_list) == tolist([aws_ce_anomaly_monitor.services[0].arn])
+    error_message = "The subscription must use the created monitor."
+  }
+}
+
+run "subscribes_to_an_existing_anomaly_monitor" {
+  command = apply
+
+  variables {
+    services_monitor_arn = "arn:aws:ce::123456789012:anomalymonitor/11111111-1111-1111-1111-111111111111"
+  }
+
+  assert {
+    condition     = length(aws_ce_anomaly_monitor.services) == 0
+    error_message = "AWS allows one services monitor per account: with an ARN given, none is created."
+  }
+
+  assert {
+    condition     = tolist(aws_ce_anomaly_subscription.email.monitor_arn_list) == tolist(["arn:aws:ce::123456789012:anomalymonitor/11111111-1111-1111-1111-111111111111"])
+    error_message = "The subscription must use the given monitor."
+  }
+}
+
+run "rejects_a_region_the_backend_does_not_use" {
+  command = plan
+
+  variables {
+    aws_region = "eu-west-1"
+  }
+
+  expect_failures = [var.aws_region]
 }
 
 run "rejects_invalid_alert_email" {

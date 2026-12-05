@@ -101,6 +101,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # The Dockerfile itself: non-root user, pinned base image, no `latest` and the like.
+      # Nothing checked these before; the image scan below only sees packages (#120).
+      - name: Trivy Dockerfile scan
+        uses: docker://aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        with:
+          args: >-
+            config --ignorefile .trivyignore --severity MEDIUM,HIGH,CRITICAL --exit-code 1
+            apps/${{ matrix.app }}/Dockerfile
+
       - name: Build image
         run: docker build --file "apps/$APP/Dockerfile" --tag "shop-$APP:ci" .
 
@@ -140,6 +149,15 @@ jobs:
               --env DATABASE_URL=postgres://ci:ci@db:5432/ci \
               shop-api:ci node dist/database/migrate.js
           done
+          # A failure must fail the deploy step: the entry point has to pass the exit code on,
+          # or a deploy would report success against an old schema (#120).
+          echo "Migration run: wrong password, must fail"
+          if docker run --rm --network migrate \
+            --env DATABASE_URL=postgres://ci:wrong@db:5432/ci \
+            shop-api:ci node dist/database/migrate.js; then
+            echo "The migrate command exited 0 although it could not connect."
+            exit 1
+          fi
 
       # Trivy runs from its official image pinned by digest, not from trivy-action, whose
       # tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23). The image is scanned as a

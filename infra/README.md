@@ -57,6 +57,11 @@ hashicorp/tap/terraform`), and optionally tflint.
 The stack creates the bucket its own state should live in. So the first apply keeps state on
 your laptop, then moves it into the bucket.
 
+Before planning, check **Cost Management → Cost Anomaly Detection → Cost monitors** in the AWS
+console. AWS allows one "AWS services" monitor per account, and Cost Explorer usually creates
+it. If one is listed, copy its ARN into `services_monitor_arn` in `terraform.tfvars`; otherwise
+the apply fails trying to create a second one.
+
 ```sh
 cd infra/bootstrap
 export AWS_PROFILE=shop-admin

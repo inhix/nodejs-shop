@@ -271,6 +271,9 @@ describe('rate limits (real Redis and Postgres)', () => {
     );
     const probe = await app.inject({ method: 'GET', url: '/health/live', remoteAddress: ip });
     expect(probe.statusCode).toBe(200);
+    // Readiness too: the load balancer must never be told "too many requests" (#120).
+    const ready = await app.inject({ method: 'GET', url: '/health/ready', remoteAddress: ip });
+    expect(ready.statusCode).not.toBe(429);
     // Only the exact probe URLs are exempt; nothing else under /health/ is (#98).
     for (const url of ['/health/ready?x=1', '/health/anything', '/health/live/']) {
       expectRateLimited(await app.inject({ method: 'GET', url, remoteAddress: ip }));

@@ -26,16 +26,25 @@ resource "aws_budgets_budget" "monthly" {
 }
 
 # Catches unusual spend per AWS service (e.g. a forgotten NAT gateway) before the budget does.
+# AWS allows one services monitor per account, and accounts that have used Cost Explorer
+# usually have its default one already: then pass its ARN and only the subscription is
+# created (#120). Otherwise this stack creates the monitor.
 resource "aws_ce_anomaly_monitor" "services" {
+  count = var.services_monitor_arn == null ? 1 : 0
+
   name              = "${var.project_name}-services"
   monitor_type      = "DIMENSIONAL"
   monitor_dimension = "SERVICE"
 }
 
+locals {
+  services_monitor_arn = coalesce(var.services_monitor_arn, one(aws_ce_anomaly_monitor.services[*].arn))
+}
+
 resource "aws_ce_anomaly_subscription" "email" {
   name             = "${var.project_name}-anomalies"
   frequency        = "DAILY" # email subscribers need DAILY or WEEKLY
-  monitor_arn_list = [aws_ce_anomaly_monitor.services.arn]
+  monitor_arn_list = [local.services_monitor_arn]
 
   dynamic "subscriber" {
     for_each = var.alert_emails
