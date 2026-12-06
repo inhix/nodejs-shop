@@ -38,6 +38,49 @@ function refusesUnknownKeys(schema: z.ZodType): boolean {
   return !result.success && result.error.issues.some((issue) => issue.code === 'unrecognized_keys');
 }
 
+interface SchemaDef {
+  readonly type: string;
+  readonly shape?: Record<string, { def: SchemaDef }>;
+  readonly catchall?: { def: SchemaDef };
+  readonly element?: { def: SchemaDef };
+  readonly innerType?: { def: SchemaDef };
+  readonly in?: { def: SchemaDef };
+  readonly options?: readonly { def: SchemaDef }[];
+  readonly valueType?: { def: SchemaDef };
+  readonly items?: readonly { def: SchemaDef }[];
+}
+
+/**
+ * Where a schema has an object that does not refuse unknown keys, nested anywhere (#128, F5):
+ * a loose `price` inside a variant would drop an unknown key silently, where the API refuses
+ * it everywhere else. Paths are JSON-Pointer-like (`/variants/*\/price`).
+ */
+function looseObjects(def: SchemaDef, path = ''): string[] {
+  const children = (entries: [string, { def: SchemaDef } | undefined][]) =>
+    entries.flatMap(([segment, child]) =>
+      child === undefined ? [] : looseObjects(child.def, `${path}${segment}`),
+    );
+  switch (def.type) {
+    case 'object':
+      return [
+        ...(def.catchall?.def.type === 'never' ? [] : [path || '/']),
+        ...children(Object.entries(def.shape ?? {}).map(([key, child]) => [`/${key}`, child])),
+      ];
+    case 'array':
+      return children([['/*', def.element]]);
+    case 'record':
+      return children([['/*', def.valueType]]);
+    case 'pipe':
+      return children([['', def.in]]);
+    case 'union':
+      return children((def.options ?? []).map((option) => ['', option]));
+    case 'tuple':
+      return children((def.items ?? []).map((item, index) => [`/${String(index)}`, item]));
+    default:
+      return def.innerType === undefined ? [] : children([['', def.innerType]]);
+  }
+}
+
 /** Every method of every controller in the app that Nest registers as a route. */
 function routeHandlers(app: NestFastifyApplication): RouteHandler[] {
   const handlers: RouteHandler[] = [];
@@ -123,6 +166,9 @@ describe('route markers', () => {
         const { schema } = pipe as unknown as { schema: z.ZodType };
         if (!refusesUnknownKeys(schema)) {
           problems.push(`${route}: the ${source} schema accepts unknown keys`);
+        }
+        for (const loose of looseObjects((schema as unknown as { def: SchemaDef }).def)) {
+          problems.push(`${route}: the ${source} schema accepts unknown keys at ${loose}`);
         }
       }
     }

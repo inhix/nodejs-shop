@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { localizedTextSchema, slugSchema } from '../common/localized-text.js';
+import { sessionSchema, userSchema } from '../users/users.js';
 import {
+  categorySchema,
   MAX_VARIANT_ATTRIBUTES,
   moneySchema,
   productDetailSchema,
+  productImageSchema,
+  productSummarySchema,
+  productVariantSchema,
   variantAttributesSchema,
 } from './catalog.js';
 import { storeProductListQuerySchema } from './store.js';
@@ -91,6 +96,31 @@ describe('product detail', () => {
 
   it('requires at least one variant', () => {
     expect(productDetailSchema.safeParse({ ...detail, variants: [] }).success).toBe(false);
+  });
+});
+
+// What customers and the signed-in user see, pinned field by field (#128, F5). A new field
+// here is a deliberate change: a stock count under any name (#80, ADR 0012: customers see
+// only `inStock`), or anything from a user row beyond these, would leak otherwise.
+describe('what the storefront and the user endpoints expose', () => {
+  it.each([
+    ['ProductVariant', productVariantSchema, ['id', 'sku', 'price', 'attributes', 'inStock']],
+    [
+      'ProductSummary',
+      productSummarySchema,
+      ['id', 'slug', 'name', 'categoryId', 'priceFrom', 'image', 'inStock'],
+    ],
+    [
+      'ProductDetail',
+      productDetailSchema,
+      ['id', 'slug', 'name', 'description', 'category', 'variants', 'images'],
+    ],
+    ['ProductImage', productImageSchema, ['url', 'alt', 'variantId']],
+    ['Category', categorySchema, ['id', 'parentId', 'slug', 'name', 'sortOrder']],
+    ['User', userSchema, ['id', 'email', 'firstName', 'lastName', 'role', 'locale']],
+    ['Session', sessionSchema, ['token', 'expiresAt', 'user']],
+  ] as const)('%s has exactly its fields', (_name, schema, fields) => {
+    expect(Object.keys(schema.shape)).toEqual(fields);
   });
 });
 
