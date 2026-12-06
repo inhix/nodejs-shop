@@ -1,0 +1,447 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminUserListSchema,
+  adminUserSchema,
+  problemDetailsSchema,
+  sessionSchema,
+} from '@shop/contracts';
+import type { Role } from '@shop/contracts';
+import { and, eq, inArray } from 'drizzle-orm';
+import type { SetupServer } from 'msw/node';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { parseConfig } from '../../src/config/config.js';
+import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { startHibpMock } from '../support/hibp.js';
+import { failInsertsInto, startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+
+const PASSWORD = 'correct horse battery staple';
+
+interface Account {
+  readonly id: string;
+  readonly email: string;
+  readonly token: string;
+}
+
+describe('staff administration of users (real Postgres)', () => {
+  let database: MigratedDatabase;
+  let hibp: SetupServer;
+  let app: NestFastifyApplication;
+  /** A second API instance on the same database, as on ECS: in-process queues don't span it. */
+  let otherInstance: NestFastifyApplication;
+  let passwordHash: string;
+  let counter = 0;
+
+  async function startApp(): Promise<NestFastifyApplication> {
+    const instance = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        // Requests come from a trusted proxy (inject's 127.0.0.1), as behind Next.js and the
+        // load balancer, so the request IDs these tests send are used (#100).
+        TRUST_PROXY: '127.0.0.1',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await instance.init();
+    await instance.getHttpAdapter().getInstance().ready();
+    return instance;
+  }
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    hibp = startHibpMock();
+    [app, otherInstance] = await Promise.all([startApp(), startApp()]);
+    passwordHash = await hashPassword(PASSWORD);
+  });
+
+  afterAll(async () => {
+    await Promise.all([app.close(), otherInstance.close()]);
+    hibp.close();
+    await database.stop();
+  });
+
+  /** A user with the given role, signed in. Staff accounts never come from sign-up. */
+  async function account(role: Role, emailPrefix = 'user'): Promise<Account> {
+    counter += 1;
+    const email = `${emailPrefix}${String(counter)}@example.com`;
+    const [user] = await database.db
+      .insert(users)
+      .values({ email, passwordHash, firstName: 'Test', lastName: 'User', role })
+      .returning({ id: users.id });
+    if (user === undefined) throw new Error('No user inserted');
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return { id: user.id, email, token: sessionSchema.parse(login.json()).token };
+  }
+
+  function bearer(token: string) {
+    return { authorization: `Bearer ${token}` };
+  }
+
+  async function statusOfMe(token: string): Promise<number> {
+    return (await app.inject({ method: 'GET', url: '/me', headers: bearer(token) })).statusCode;
+  }
+
+  async function changeRole(
+    token: string,
+    userId: string,
+    role: string,
+    requestId = 'req',
+    target = app,
+  ) {
+    return target.inject({
+      method: 'PUT',
+      url: `/admin/users/${userId}/role`,
+      headers: { ...bearer(token), 'x-request-id': requestId },
+      payload: { role },
+    });
+  }
+
+  async function auditFor(entityId: string) {
+    return database.db.select().from(auditLog).where(eq(auditLog.entityId, entityId));
+  }
+
+  describe('access', () => {
+    const routes = [
+      ['GET /admin/users', 'GET', () => '/admin/users'],
+      ['PUT /admin/users/{id}/role', 'PUT', () => `/admin/users/${randomUUID()}/role`],
+      [
+        'DELETE /admin/users/{id}/sessions',
+        'DELETE',
+        () => `/admin/users/${randomUUID()}/sessions`,
+      ],
+    ] as const;
+
+    it.each(routes)('%s needs a session (401)', async (_name, method, url) => {
+      const response = await app.inject({ method, url: url(), payload: { role: 'staff' } });
+      expect(response.statusCode).toBe(401);
+    });
+
+    it.each(routes)('%s is forbidden to customers and staff (403)', async (_name, method, url) => {
+      for (const role of ['customer', 'staff'] as const) {
+        const { token } = await account(role);
+        const response = await app.inject({
+          method,
+          url: url(),
+          headers: bearer(token),
+          payload: { role: 'staff' },
+        });
+        expect(response.statusCode).toBe(403);
+        expect(problemDetailsSchema.parse(response.json()).code).toBe('forbidden');
+      }
+    });
+  });
+
+  describe('GET /admin/users', () => {
+    it('lists users newest first, page by page, without gaps or repeats', async () => {
+      const admin = await account('admin');
+      const created = [];
+      for (let index = 0; index < 5; index += 1) created.push(await account('customer', 'page'));
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const query: string = cursor === null ? '' : `&cursor=${cursor}`;
+        const response = await app.inject({
+          method: 'GET',
+          url: `/admin/users?limit=2&email=page${query}`,
+          headers: bearer(admin.token),
+        });
+        expect(response.statusCode).toBe(200);
+        const page = adminUserListSchema.parse(response.json());
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        seen.push(...page.items.map((item) => item.id));
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+
+      expect(seen).toEqual(created.map((user) => user.id).toReversed());
+    });
+
+    it('matches any part of the email, case-insensitively, with % taken literally', async () => {
+      const admin = await account('admin');
+      const target = await account('customer', 'needle');
+      const search = async (email: string) =>
+        adminUserListSchema
+          .parse(
+            (
+              await app.inject({
+                method: 'GET',
+                url: `/admin/users?email=${encodeURIComponent(email)}`,
+                headers: bearer(admin.token),
+              })
+            ).json(),
+          )
+          .items.map((item) => item.id);
+      expect(await search(target.email.slice(1, 9).toUpperCase())).toEqual([target.id]);
+      expect(await search('%')).toEqual([]);
+    });
+
+    it('rejects a cursor that was not issued by the API', async () => {
+      const admin = await account('admin');
+      const response = await app.inject({
+        method: 'GET',
+        url: '/admin/users?cursor=bm90LWEtY3Vyc29y',
+        headers: bearer(admin.token),
+      });
+      expect(response.statusCode).toBe(400);
+    });
+  });
+
+  describe('PUT /admin/users/{id}/role', () => {
+    it('changes the role, ends the user’s sessions and records who did it', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      const response = await changeRole(admin.token, customer.id, 'staff', 'req-role-1');
+      expect(response.statusCode).toBe(200);
+      expect(adminUserSchema.parse(response.json())).toMatchObject({
+        id: customer.id,
+        role: 'staff',
+      });
+      expect(await statusOfMe(customer.token)).toBe(401);
+      expect(await auditFor(customer.id)).toEqual([
+        expect.objectContaining({
+          actorId: admin.id,
+          action: 'user.role_changed',
+          changes: { role: { from: 'customer', to: 'staff' } },
+          requestId: 'req-role-1',
+        }),
+      ]);
+    });
+
+    it('applies the new permissions at once', async () => {
+      const admin = await account('admin');
+      const promoted = await account('customer');
+      await changeRole(admin.token, promoted.id, 'admin');
+      const login = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: promoted.email, password: PASSWORD },
+      });
+      const token = sessionSchema.parse(login.json()).token;
+      const list = await app.inject({ method: 'GET', url: '/admin/users', headers: bearer(token) });
+      expect(list.statusCode).toBe(200);
+    });
+
+    it('refuses an admin’s own role with 403 own_role', async () => {
+      const admin = await account('admin');
+      const response = await changeRole(admin.token, admin.id, 'customer');
+      expect(response.statusCode).toBe(403);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('own_role');
+      expect(await statusOfMe(admin.token)).toBe(200);
+    });
+
+    it('answers 404 for an unknown user and 400 for an unknown role', async () => {
+      const admin = await account('admin');
+      expect((await changeRole(admin.token, randomUUID(), 'staff')).statusCode).toBe(404);
+      const customer = await account('customer');
+      expect((await changeRole(admin.token, customer.id, 'owner')).statusCode).toBe(400);
+    });
+
+    it('changes nothing and records nothing when the role is the same', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      expect((await changeRole(admin.token, customer.id, 'customer')).statusCode).toBe(200);
+      expect(await statusOfMe(customer.token)).toBe(200);
+      expect(await auditFor(customer.id)).toEqual([]);
+    });
+
+    it('lets only one of two admins demoting each other at once succeed', async () => {
+      // A race only shows when the two requests interleave, so try several pairs at once.
+      const pairs = await Promise.all(
+        Array.from({ length: 10 }, async () => [await account('admin'), await account('admin')]),
+      );
+      const outcomes = await Promise.all(
+        pairs.map(async ([first, second], index) => {
+          if (first === undefined || second === undefined) throw new Error('Pair not created');
+          // Half the pairs race inside one instance (the in-process queue), half across two
+          // instances (only the row locks serialize those). No answer may be a 500 (#74).
+          const responses = await Promise.all([
+            changeRole(first.token, second.id, 'customer'),
+            changeRole(
+              second.token,
+              first.id,
+              'customer',
+              'req',
+              index % 2 === 0 ? app : otherInstance,
+            ),
+          ]);
+          const admins = await database.db
+            .select({ id: users.id })
+            .from(users)
+            .where(and(eq(users.role, 'admin'), inArray(users.id, [first.id, second.id])));
+          return {
+            statuses: responses.map((response) => response.statusCode).toSorted(),
+            admins: admins.length,
+          };
+        }),
+      );
+      for (const { statuses, admins } of outcomes) {
+        // The loser is refused inside the transaction (403), or, if it started after the
+        // winner committed, its revoked session is rejected (401).
+        expect(statuses[0]).toBe(200);
+        expect([401, 403]).toContain(statuses[1]);
+        expect(admins).toBe(1);
+      }
+    });
+
+    it('keeps the pool free for other requests while role changes wait (#74)', async () => {
+      const admin = await account('admin');
+      const bystander = await account('customer');
+      const targets = await Promise.all(Array.from({ length: 12 }, () => account('customer')));
+      const other = await database.pool.connect();
+      try {
+        // Every role change below waits for this lock on the acting admin's row. More of them
+        // than the API's 10 pool connections: queued in-process, they hold none while waiting.
+        await other.query('BEGIN');
+        await other.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [admin.id]);
+        const changes = targets.map((target) => changeRole(admin.token, target.id, 'staff'));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+
+        const started = Date.now();
+        const me = await app.inject({
+          method: 'GET',
+          url: '/me',
+          headers: bearer(bystander.token),
+        });
+        expect(me.statusCode).toBe(200);
+        expect(Date.now() - started).toBeLessThan(2_000);
+
+        await other.query('COMMIT');
+        const statuses = (await Promise.all(changes)).map((response) => response.statusCode);
+        expect(statuses).toEqual(targets.map(() => 200));
+      } finally {
+        other.release();
+      }
+    });
+
+    it('waits while another instance holds an admin row lock, then proceeds', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      // Stands in for another instance in the middle of a role change. FOR NO KEY UPDATE
+      // conflicts with the service's FOR UPDATE but not with the KEY SHARE lock that the
+      // audit row's foreign key takes, so only the service's own row lock can make it wait.
+      const other = await database.pool.connect();
+      try {
+        await other.query('BEGIN');
+        await other.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [admin.id]);
+        let settled = false;
+        const change = changeRole(admin.token, customer.id, 'staff').finally(() => {
+          settled = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(settled).toBe(false);
+        await other.query('COMMIT');
+        expect((await change).statusCode).toBe(200);
+      } finally {
+        other.release();
+      }
+    });
+  });
+
+  describe('one transaction', () => {
+    it('keeps the role and the sessions when the audit entry of a role change fails', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      const undo = await failInsertsInto(database.pool, 'audit_log', 'entity_id', customer.id);
+      try {
+        expect((await changeRole(admin.token, customer.id, 'staff')).statusCode).toBe(500);
+      } finally {
+        await undo();
+      }
+      const [row] = await database.db
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, customer.id));
+      expect(row?.role).toBe('customer');
+      expect(await statusOfMe(customer.token)).toBe(200);
+    });
+
+    it('signs nobody out when the audit entry of a sign-out fails', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      const undo = await failInsertsInto(database.pool, 'audit_log', 'entity_id', customer.id);
+      try {
+        const response = await app.inject({
+          method: 'DELETE',
+          url: `/admin/users/${customer.id}/sessions`,
+          headers: bearer(admin.token),
+        });
+        expect(response.statusCode).toBe(500);
+      } finally {
+        await undo();
+      }
+      expect(await statusOfMe(customer.token)).toBe(200);
+    });
+  });
+
+  describe('DELETE /admin/users/{id}/sessions', () => {
+    it('refuses an admin demoted after the request was authorized (#95)', async () => {
+      const admin = await account('admin');
+      await account('admin'); // another admin, so demoting this one is allowed
+      const customer = await account('customer');
+      // Another instance holds the acting admin's row, in the middle of demoting them.
+      const other = await database.pool.connect();
+      try {
+        await other.query('BEGIN');
+        await other.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [admin.id]);
+        const signOut = app.inject({
+          method: 'DELETE',
+          url: `/admin/users/${customer.id}/sessions`,
+          headers: bearer(admin.token),
+        });
+        await waitForLockWait(database.pool);
+        await other.query(`UPDATE users SET role = 'staff' WHERE id = $1`, [admin.id]);
+        await other.query('COMMIT');
+        const response = await signOut;
+        expect(response.statusCode).toBe(403);
+        expect(problemDetailsSchema.parse(response.json()).code).toBe('forbidden');
+      } finally {
+        await other.query('ROLLBACK');
+        other.release();
+      }
+      expect(await statusOfMe(customer.token)).toBe(200);
+    });
+
+    it('signs the user out everywhere and records who did it', async () => {
+      const admin = await account('admin');
+      const customer = await account('customer');
+      const response = await app.inject({
+        method: 'DELETE',
+        url: `/admin/users/${customer.id}/sessions`,
+        headers: { ...bearer(admin.token), 'x-request-id': 'req-signout' },
+      });
+      expect(response.statusCode).toBe(204);
+      expect(await statusOfMe(customer.token)).toBe(401);
+      expect(await auditFor(customer.id)).toEqual([
+        expect.objectContaining({
+          actorId: admin.id,
+          action: 'user.sessions_revoked',
+          requestId: 'req-signout',
+        }),
+      ]);
+    });
+
+    it('answers 404 for an unknown user', async () => {
+      const admin = await account('admin');
+      const response = await app.inject({
+        method: 'DELETE',
+        url: `/admin/users/${randomUUID()}/sessions`,
+        headers: bearer(admin.token),
+      });
+      expect(response.statusCode).toBe(404);
+    });
+  });
+});

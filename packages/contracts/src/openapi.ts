@@ -1,0 +1,778 @@
+import { z } from 'zod';
+import { createDocument } from 'zod-openapi';
+import type {
+  ZodOpenApiObject,
+  ZodOpenApiOperationObject,
+  ZodOpenApiResponseObject,
+} from 'zod-openapi';
+
+import { idParamsSchema } from './common/ids.js';
+import { problemDetailsSchema } from './common/problem-details.js';
+import { validationProblemSchema } from './common/validation-problem.js';
+import { livenessSchema, readinessProblemSchema, readinessSchema } from './health.js';
+import {
+  activeSessionListSchema,
+  changePasswordRequestSchema,
+  loginRequestSchema,
+  registerRequestSchema,
+  sessionSchema,
+  userSchema,
+} from './users/users.js';
+import {
+  adminUserListQuerySchema,
+  adminUserListSchema,
+  adminUserSchema,
+  changeRoleRequestSchema,
+} from './users/admin-users.js';
+import {
+  adminCategoryListSchema,
+  adminCategorySchema,
+  createCategoryRequestSchema,
+  versionQuerySchema,
+  updateCategoryRequestSchema,
+} from './catalog/admin-categories.js';
+import {
+  adminProductListQuerySchema,
+  adminProductListSchema,
+  adminProductSchema,
+  adminVariantSchema,
+  createProductRequestSchema,
+  updateProductRequestSchema,
+  updateVariantRequestSchema,
+  variantInputSchema,
+} from './catalog/admin-products.js';
+import {
+  addImageRequestSchema,
+  adminProductImageSchema,
+  imageUploadRequestSchema,
+  imageUploadSchema,
+  updateImageRequestSchema,
+} from './catalog/admin-images.js';
+import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
+import { productDetailSchema } from './catalog/catalog.js';
+import {
+  storeCategoryListSchema,
+  storeLocaleQuerySchema,
+  storeProductListQuerySchema,
+  storeProductListSchema,
+  storeProductParamsSchema,
+} from './catalog/store.js';
+
+/** The session token from register or login, sent as `Authorization: Bearer <token>`. */
+const SESSION_SECURITY = [{ session: [] }];
+
+function problem(description: string) {
+  return { description, content: { 'application/problem+json': { schema: problemDetailsSchema } } };
+}
+
+/**
+ * Invalid input: `validation_error` lists each field in `errors`. A body that is not JSON, or a
+ * malformed URL, gets `bad_request` without `errors` (docs/api-conventions.md), so the type is
+ * either (#128).
+ */
+function badRequest(description: string) {
+  return {
+    description,
+    content: {
+      'application/problem+json': {
+        schema: z.union([validationProblemSchema, problemDetailsSchema]),
+      },
+    },
+  };
+}
+
+const invalidRequest = badRequest(
+  'The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.',
+);
+
+/** Seconds to wait before retrying (ADR 0014, docs/api-conventions.md). */
+const retryAfter = z.object({
+  'Retry-After': z
+    .string()
+    .regex(/^\d+$/)
+    .meta({ description: 'Seconds to wait before retrying.' }),
+});
+
+/** The per-IP limit applies to every route but the health probes; some routes add their own. */
+const rateLimited: ZodOpenApiResponseObject = {
+  description: 'Too many requests (`rate_limited`). Retry after `Retry-After` seconds.',
+  headers: retryAfter,
+  content: { 'application/problem+json': { schema: problemDetailsSchema } },
+};
+
+const DATABASE_BUSY =
+  'The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.';
+
+const unauthenticated = problem('No valid session (`unauthenticated`).');
+
+const forbidden = problem('Signed in, but missing the permission (`forbidden`).');
+
+const storageUnavailable = problem(
+  'Image storage is not responding (`storage_unavailable`); nothing was saved. Retry after `Retry-After` seconds.',
+);
+
+/** Every API route. The API's contract test fails if its routes and these paths differ. */
+const paths: NonNullable<ZodOpenApiObject['paths']> = {
+  '/auth/register': {
+    post: {
+      operationId: 'register',
+      tags: ['auth'],
+      summary: 'Create a customer account and sign in',
+      requestBody: { content: { 'application/json': { schema: registerRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The account was created; the response holds its first session.',
+          content: { 'application/json': { schema: sessionSchema } },
+        },
+        '400': invalidRequest,
+        '409': problem('The email is already registered (`email_taken`).'),
+      },
+    },
+  },
+  '/auth/login': {
+    post: {
+      operationId: 'login',
+      tags: ['auth'],
+      summary: 'Sign in with email and password',
+      requestBody: { content: { 'application/json': { schema: loginRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'A new session.',
+          content: { 'application/json': { schema: sessionSchema } },
+        },
+        '400': invalidRequest,
+        '401': problem('Unknown email or wrong password (`invalid_credentials`).'),
+      },
+    },
+  },
+  '/auth/logout': {
+    post: {
+      operationId: 'logout',
+      tags: ['auth'],
+      summary: 'End the current session',
+      security: SESSION_SECURITY,
+      responses: {
+        '204': { description: 'The session is revoked.' },
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me': {
+    get: {
+      operationId: 'getCurrentUser',
+      tags: ['auth'],
+      summary: 'The signed-in user',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'The user the session belongs to.',
+          content: { 'application/json': { schema: userSchema } },
+        },
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me/password': {
+    post: {
+      operationId: 'changePassword',
+      tags: ['auth'],
+      summary: 'Change the password and sign out every other device',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: changePasswordRequestSchema } } },
+      responses: {
+        '200': {
+          description: "Every session of the user is ended; this is the device's new one.",
+          content: { 'application/json': { schema: sessionSchema } },
+        },
+        '400': badRequest(
+          'Invalid body, wrong current password (`incorrect_password`) or a breached new password (`password_breached`).',
+        ),
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me/sessions': {
+    get: {
+      operationId: 'listSessions',
+      tags: ['auth'],
+      summary: 'Devices the user is signed in on',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Active sessions, most recently used first (at most 50).',
+          content: { 'application/json': { schema: activeSessionListSchema } },
+        },
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me/sessions/{id}': {
+    delete: {
+      operationId: 'revokeSession',
+      tags: ['auth'],
+      summary: 'Sign out one device',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '204': { description: 'The session is ended.' },
+        '400': badRequest('The ID is not a UUID (`validation_error`).'),
+        '401': unauthenticated,
+        '404': problem("No such session among the user's own (`not_found`)."),
+      },
+    },
+  },
+  '/store/categories': {
+    get: {
+      operationId: 'listStoreCategories',
+      tags: ['store'],
+      summary: 'Visible categories, for menus and breadcrumbs',
+      requestParams: { query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description:
+            'Categories, flat with `parentId` and `sortOrder`, in the requested language.',
+          content: { 'application/json': { schema: storeCategoryListSchema } },
+        },
+        '400': invalidRequest,
+      },
+    },
+  },
+  '/store/products': {
+    get: {
+      operationId: 'listStoreProducts',
+      tags: ['store'],
+      summary: 'Product cards, filtered and sorted',
+      requestParams: { query: storeProductListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of active products in the requested language.',
+          content: { 'application/json': { schema: storeProductListSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such category (`not_found`).'),
+      },
+    },
+  },
+  '/store/products/{slug}': {
+    get: {
+      operationId: 'getStoreProduct',
+      tags: ['store'],
+      summary: 'A product page',
+      requestParams: { path: storeProductParamsSchema, query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description: 'The product with its variants, in the requested language.',
+          content: { 'application/json': { schema: productDetailSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such product, or not on sale (`not_found`).'),
+      },
+    },
+  },
+  '/admin/categories': {
+    get: {
+      operationId: 'listCategories',
+      tags: ['admin'],
+      summary: 'Every category, flat (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Categories with `parentId` and `sortOrder`, to build the tree.',
+          content: { 'application/json': { schema: adminCategoryListSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createCategory',
+      tags: ['admin'],
+      summary: 'Create a category (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: createCategoryRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The new category, version 1.',
+          content: { 'application/json': { schema: adminCategorySchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem(
+          'The slug is taken (`slug_taken`) or the parent is already at the deepest level (`category_too_deep`).',
+        ),
+      },
+    },
+  },
+  '/admin/categories/{id}': {
+    patch: {
+      operationId: 'updateCategory',
+      tags: ['admin'],
+      summary: 'Rename, re-slug, reorder or move a category (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateCategoryRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The category with its new version.',
+          content: { 'application/json': { schema: adminCategorySchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such category (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), slug taken (`slug_taken`), a move into its own subtree (`category_cycle`) or below the deepest level (`category_too_deep`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteCategory',
+      tags: ['admin'],
+      summary: 'Delete an empty category (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'The category is deleted (soft delete).' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such category (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), or it still has subcategories or products (`category_not_empty`).',
+        ),
+      },
+    },
+  },
+  '/admin/products': {
+    get: {
+      operationId: 'listProducts',
+      tags: ['admin'],
+      summary: 'Products, newest first (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminProductListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of products.',
+          content: { 'application/json': { schema: adminProductListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createProduct',
+      tags: ['admin'],
+      summary: 'Create a product with its variants (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: createProductRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The new product, version 1, with its variants.',
+          content: { 'application/json': { schema: adminProductSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem(
+          'Slug taken (`slug_taken`), SKU taken (`sku_taken`), or two variants with the same attributes (`duplicate_variant`).',
+        ),
+      },
+    },
+  },
+  '/admin/products/{id}': {
+    get: {
+      operationId: 'getProduct',
+      tags: ['admin'],
+      summary: 'A product with its variants (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The product.',
+          content: { 'application/json': { schema: adminProductSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+      },
+    },
+    patch: {
+      operationId: 'updateProduct',
+      tags: ['admin'],
+      summary: 'Edit a product (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateProductRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The product with its new version.',
+          content: { 'application/json': { schema: adminProductSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), or slug taken (`slug_taken`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteProduct',
+      tags: ['admin'],
+      summary: 'Delete a product and its variants (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'Deleted (soft delete).' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/products/{id}/variants': {
+    post: {
+      operationId: 'createVariant',
+      tags: ['admin'],
+      summary: 'Add a variant to a product (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: variantInputSchema } } },
+      responses: {
+        '201': {
+          description: 'The new variant, version 1.',
+          content: { 'application/json': { schema: adminVariantSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem(
+          'SKU taken (`sku_taken`) or same attributes as another variant (`duplicate_variant`).',
+        ),
+      },
+    },
+  },
+  '/admin/products/{id}/images/uploads': {
+    post: {
+      operationId: 'createImageUpload',
+      tags: ['admin'],
+      summary: 'Get a form to upload an image to storage (permission `catalog:write`)',
+      description:
+        'Step 1 of 2. Send the file with the returned form straight to storage, then add it with `addImage`. Storage refuses other types, files over `maxBytes`, and expired forms.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: imageUploadRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The upload form, valid until `expiresAt`.',
+          content: { 'application/json': { schema: imageUploadSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/products/{id}/images': {
+    post: {
+      operationId: 'addImage',
+      tags: ['admin'],
+      summary: 'Add an uploaded image to a product, last (permission `catalog:write`)',
+      description:
+        'Step 2 of 2. Checks the stored file (size, type, and that it really is that type of image) and records it.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: addImageRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The new image, version 1.',
+          content: { 'application/json': { schema: adminProductImageSchema } },
+        },
+        '400': badRequest(
+          'Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`).',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem('This upload was already added (`image_exists`).'),
+        '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/product-images/{id}': {
+    patch: {
+      operationId: 'updateImage',
+      tags: ['admin'],
+      summary: "Edit an image's alt text, variant or order (permission `catalog:write`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateImageRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The image with its new version.',
+          content: { 'application/json': { schema: adminProductImageSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such image (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+    delete: {
+      operationId: 'deleteImage',
+      tags: ['admin'],
+      summary: 'Delete an image and its file (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'Deleted.' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such image (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/variants/{id}/stock': {
+    get: {
+      operationId: 'getVariantStock',
+      tags: ['admin'],
+      summary: "A variant's stock (permission `inventory:read`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'On hand, reserved and available.',
+          content: { 'application/json': { schema: variantStockSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+      },
+    },
+    put: {
+      operationId: 'setVariantStock',
+      tags: ['admin'],
+      summary: 'Set the on-hand count (permission `inventory:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: setStockRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The stock after the change.',
+          content: { 'application/json': { schema: variantStockSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+        '409': problem(
+          'On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`).',
+        ),
+      },
+    },
+  },
+  '/admin/variants/{id}': {
+    patch: {
+      operationId: 'updateVariant',
+      tags: ['admin'],
+      summary: "Edit a variant's SKU, price or attributes (permission `catalog:write`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: updateVariantRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The variant with its new version.',
+          content: { 'application/json': { schema: adminVariantSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), SKU taken (`sku_taken`), or same attributes as another variant (`duplicate_variant`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteVariant',
+      tags: ['admin'],
+      summary: 'Delete a variant (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'Deleted (soft delete).' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such variant (`not_found`).'),
+        '409': problem(
+          "Changed since `version` was read (`stale_version`), or it is the product's last variant (`last_variant`).",
+        ),
+      },
+    },
+  },
+  '/admin/users': {
+    get: {
+      operationId: 'listUsers',
+      tags: ['admin'],
+      summary: 'Users, newest first (permission `users:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminUserListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of users.',
+          content: { 'application/json': { schema: adminUserListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/users/{id}/role': {
+    put: {
+      operationId: 'changeUserRole',
+      tags: ['admin'],
+      summary: "Change a user's role and end their sessions (permission `users:manage`)",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: changeRoleRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The user with the new role.',
+          content: { 'application/json': { schema: adminUserSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': problem(
+          'Missing the permission (`forbidden`), or the user is changing their own role (`own_role`).',
+        ),
+        '404': problem('No such user (`not_found`).'),
+        '409': problem('It would leave the shop without an admin (`last_admin`).'),
+      },
+    },
+  },
+  '/admin/users/{id}/sessions': {
+    delete: {
+      operationId: 'revokeUserSessions',
+      tags: ['admin'],
+      summary: 'Sign a user out of every device (permission `users:manage`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '204': { description: "The user's sessions are ended." },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such user (`not_found`).'),
+      },
+    },
+  },
+  '/health/live': {
+    get: {
+      operationId: 'getLiveness',
+      tags: ['health'],
+      summary: 'Liveness probe',
+      responses: {
+        '200': {
+          description: 'The process is up.',
+          content: { 'application/json': { schema: livenessSchema } },
+        },
+      },
+    },
+  },
+  '/health/ready': {
+    get: {
+      operationId: 'getReadiness',
+      tags: ['health'],
+      summary: 'Readiness probe for the load balancer',
+      responses: {
+        '200': {
+          description: 'The instance can serve traffic (possibly degraded).',
+          content: { 'application/json': { schema: readinessSchema } },
+        },
+        '503': {
+          description: 'Postgres is unavailable.',
+          content: { 'application/problem+json': { schema: readinessProblemSchema } },
+        },
+      },
+    },
+  },
+};
+
+/**
+ * The documented operations, with their Zod schemas: the API's contract test checks that each
+ * route validates, answers and parses its response with these very schemas (#128, F1).
+ */
+export const API_PATHS = paths;
+
+const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
+
+/**
+ * What every operation shares, added in one place so no route can miss it (#128):
+ * - 429 `rate_limited` and 503 `database_busy`, which any route but the health probes can
+ *   answer. A route's own 503 (`storage_unavailable`) keeps its description, extended;
+ * - a request body, when there is one, is required: generated clients must not let a call
+ *   without it compile.
+ */
+function withSharedResponses(all: NonNullable<ZodOpenApiObject['paths']>) {
+  return Object.fromEntries(
+    Object.entries(all).map(([path, item]) => {
+      if (path.startsWith('/health/')) return [path, item];
+      const shared = { ...item };
+      for (const method of METHODS) {
+        const operation = item[method];
+        if (operation !== undefined) shared[method] = withShared(operation);
+      }
+      return [path, shared];
+    }),
+  );
+}
+
+function withShared(operation: ZodOpenApiOperationObject): ZodOpenApiOperationObject {
+  const responses = { ...operation.responses };
+  const own = responses['503'] as ZodOpenApiResponseObject | undefined;
+  responses['429'] = rateLimited;
+  responses['503'] = {
+    description: [own?.description, DATABASE_BUSY].filter(Boolean).join(' '),
+    headers: retryAfter,
+    content: { 'application/problem+json': { schema: problemDetailsSchema } },
+  };
+  return {
+    ...operation,
+    ...(operation.requestBody === undefined
+      ? {}
+      : { requestBody: { ...operation.requestBody, required: true } }),
+    responses,
+  };
+}
+
+export function createOpenApiDocument(): ReturnType<typeof createDocument> {
+  return createDocument({
+    openapi: '3.1.0',
+    info: { title: 'Shop API', version: '0.0.0' },
+    paths: withSharedResponses(paths),
+    components: {
+      securitySchemes: {
+        session: {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'Session token from `POST /auth/login` or `POST /auth/register` (ADR 0012).',
+        },
+      },
+    },
+  });
+}

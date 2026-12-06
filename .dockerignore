@@ -1,0 +1,19 @@
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+.git
+.husky
+.claude
+# Secrets and local state anywhere in the tree, not only at the root (#120): an app's own
+# .env, and the bootstrap stack's local Terraform state, variables and providers.
+**/.env*
+!**/.env.example
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+**/backend.hcl
+**/*.log
+.DS_Store

@@ -1,0 +1,81 @@
+import { createParamDecorator, SetMetadata } from '@nestjs/common';
+import type { CustomDecorator, ExecutionContext } from '@nestjs/common';
+import type { User } from '@shop/contracts';
+import type { FastifyRequest } from 'fastify';
+
+import type { Permission } from '../users/permissions.js';
+
+/**
+ * Who may call a route (ADR 0013). Every route is marked, on the method or the controller;
+ * the global guard answers 500 for an unmarked one, and a test fails on it.
+ */
+export type Access = 'public' | 'authenticated' | { readonly permission: Permission };
+
+export const ACCESS = 'shop:access';
+
+/** Anyone may call the route. A valid session, if sent, is still resolved. */
+export function Public(): CustomDecorator {
+  return SetMetadata(ACCESS, 'public' satisfies Access);
+}
+
+/** Only a signed-in user; otherwise 401 `unauthenticated`. */
+export function Authenticated(): CustomDecorator {
+  return SetMetadata(ACCESS, 'authenticated' satisfies Access);
+}
+
+/**
+ * A signed-in user whose role grants the permission (src/users/permissions.ts): 401
+ * `unauthenticated` without a session, 403 `forbidden` without the permission.
+ */
+export function RequirePermission(permission: Permission): CustomDecorator {
+  return SetMetadata(ACCESS, { permission } satisfies Access);
+}
+
+/** The session behind a request, set by the guard. */
+export interface RequestAuth {
+  readonly user: User;
+  readonly sessionId: string;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    auth?: RequestAuth;
+  }
+}
+
+function requireAuth(context: ExecutionContext): RequestAuth {
+  const { auth } = context.switchToHttp().getRequest<FastifyRequest>();
+  if (auth === undefined) {
+    // Only reachable on a route that is not @Authenticated(): a programming error.
+    throw new Error('No session on this request; mark the route @Authenticated()');
+  }
+  return auth;
+}
+
+/** The signed-in user. Use on `@Authenticated()` routes only. */
+export const CurrentUser = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) => requireAuth(context).user,
+);
+
+/** The ID of the current session, e.g. to end it on logout. */
+export const CurrentSessionId = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) => requireAuth(context).sessionId,
+);
+
+/** Who is calling: the client IP (ADR 0014, `TRUST_PROXY`) and the browser's user agent. */
+export interface ClientInfo {
+  readonly ip: string;
+  readonly userAgent: string | undefined;
+}
+
+/** The caller's IP and user agent, e.g. for rate limits and the session's device name. */
+export const Client = createParamDecorator((_data: unknown, context: ExecutionContext) => {
+  const request = context.switchToHttp().getRequest<FastifyRequest>();
+  return { ip: request.ip, userAgent: request.headers['user-agent'] } satisfies ClientInfo;
+});
+
+/** The request ID (also in the logs and in problem responses), e.g. for the audit log. */
+export const RequestId = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<FastifyRequest>().id,
+);

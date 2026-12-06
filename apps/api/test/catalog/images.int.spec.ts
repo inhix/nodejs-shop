@@ -1,0 +1,581 @@
+import { HeadObjectCommand } from '@aws-sdk/client-s3';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminCategorySchema,
+  adminProductImageSchema,
+  adminProductSchema,
+  imageUploadSchema,
+  MAX_IMAGE_BYTES,
+  problemDetailsSchema,
+  productDetailSchema,
+  sessionSchema,
+  storeProductListSchema,
+  validationProblemSchema,
+} from '@shop/contracts';
+import type { AdminProduct, AdminProductImage, ImageUpload, Role } from '@shop/contracts';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { productImages } from '../../src/catalog/catalog.schema.js';
+import { parseConfig } from '../../src/config/config.js';
+import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+import { postUpload, startStorage } from '../support/storage.js';
+import type { TestStorage } from '../support/storage.js';
+
+const PASSWORD = 'correct horse battery staple';
+
+/** Files that start like their type. Storage and the API only look at the first bytes. */
+function file(signature: readonly number[], size = 64): Uint8Array {
+  const bytes = new Uint8Array(size);
+  bytes.set(signature);
+  return bytes;
+}
+const PNG = file([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const JPEG = file([0xff, 0xd8, 0xff, 0xe0]);
+const HTML = new TextEncoder().encode('<html><script>alert(1)</script></html>');
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+describe('product images (real Postgres and SeaweedFS)', () => {
+  let database: MigratedDatabase;
+  let storage: TestStorage;
+  let app: NestFastifyApplication;
+  /** The same API with storage unreachable, sharing the database (and so the sessions). */
+  let offline: NestFastifyApplication;
+  let staffToken: string;
+  let categoryId: string;
+  let counter = 0;
+
+  async function start(storageSettings: Record<string, string>) {
+    const instance = await createApp(
+      parseConfig({
+        ...storageSettings,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        // Requests come from a trusted proxy (inject's 127.0.0.1), as behind Next.js and the
+        // load balancer, so the request IDs these tests send are used (#100).
+        TRUST_PROXY: '127.0.0.1',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await instance.init();
+    await instance.getHttpAdapter().getInstance().ready();
+    return instance;
+  }
+
+  beforeAll(async () => {
+    [database, storage] = await Promise.all([startMigratedDatabase(), startStorage()]);
+    app = await start({ ...storage.settings });
+    offline = await start({ ...UNUSED_STORAGE });
+    staffToken = await tokenFor('staff');
+    const category = await call('POST', '/admin/categories', { name: { uk: 'Фото' } });
+    categoryId = adminCategorySchema.parse(category.json()).id;
+  });
+
+  afterAll(async () => {
+    await offline.close();
+    await app.close();
+    await Promise.all([database.stop(), storage.stop()]);
+  });
+
+  function unique(prefix: string): string {
+    counter += 1;
+    return `${prefix}-${String(counter)}`;
+  }
+
+  async function tokenFor(role: Role): Promise<string> {
+    const email = `${unique('images')}@example.com`;
+    await database.db.insert(users).values({
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      firstName: 'Test',
+      lastName: 'User',
+      role,
+    });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return sessionSchema.parse(login.json()).token;
+  }
+
+  async function call(
+    method: Method,
+    url: string,
+    payload?: Record<string, unknown>,
+    token: string | null = staffToken,
+    on = app,
+  ) {
+    const headers = {
+      'x-request-id': 'req-images',
+      ...(token !== null && { authorization: `Bearer ${token}` }),
+    };
+    return payload === undefined
+      ? on.inject({ method, url, headers })
+      : on.inject({ method, url, headers, payload });
+  }
+
+  async function newProduct(): Promise<AdminProduct> {
+    const response = await call('POST', '/admin/products', {
+      categoryId,
+      name: { uk: unique('Сукня'), en: 'Dress' },
+      status: 'active',
+      variants: [
+        { sku: unique('IMG'), price: { amount: 100, currency: 'UAH' }, attributes: { color: 'a' } },
+        { sku: unique('IMG'), price: { amount: 100, currency: 'UAH' }, attributes: { color: 'b' } },
+      ],
+    });
+    return adminProductSchema.parse(response.json());
+  }
+
+  async function uploadForm(productId: string, contentType = 'image/png'): Promise<ImageUpload> {
+    const response = await call('POST', `/admin/products/${productId}/images/uploads`, {
+      contentType,
+    });
+    expect(response.statusCode).toBe(200);
+    return imageUploadSchema.parse(response.json());
+  }
+
+  /** Uploads a file and adds it: the admin app's whole flow. */
+  async function addImage(
+    productId: string,
+    extra: Record<string, unknown> = {},
+  ): Promise<AdminProductImage> {
+    const form = await uploadForm(productId);
+    expect((await postUpload(form, PNG)).status).toBe(204);
+    const response = await call('POST', `/admin/products/${productId}/images`, {
+      key: form.key,
+      ...extra,
+    });
+    expect(response.statusCode).toBe(201);
+    return adminProductImageSchema.parse(response.json());
+  }
+
+  async function stored(key: string): Promise<boolean> {
+    return storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: key })).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  function code(response: { json: () => unknown }): string {
+    return problemDetailsSchema.parse(response.json()).code;
+  }
+
+  function fieldCodes(response: { json: () => unknown }): string[] {
+    return validationProblemSchema.parse(response.json()).errors.map((error) => error.code);
+  }
+
+  it('uploads straight to storage, adds the image, and shows it to customers', async () => {
+    const product = await newProduct();
+    const form = await uploadForm(product.id);
+    expect(form.key).toMatch(new RegExp(`^products/${product.id}/[0-9a-f-]{36}\\.png$`));
+    expect(form.maxBytes).toBe(MAX_IMAGE_BYTES);
+    const minutes = (Date.parse(form.expiresAt) - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(9);
+    expect(minutes).toBeLessThanOrEqual(10);
+
+    expect(await postUpload(form, PNG)).toEqual({ status: 204, code: undefined });
+    const response = await call('POST', `/admin/products/${product.id}/images`, {
+      key: form.key,
+      alt: { uk: 'Сукня спереду', en: 'Dress, front' },
+    });
+    expect(response.statusCode).toBe(201);
+    const image = adminProductImageSchema.parse(response.json());
+    expect(image).toMatchObject({
+      productId: product.id,
+      variantId: null,
+      key: form.key,
+      url: `${storage.settings.ASSETS_BASE_URL}/${form.key}`,
+      sortOrder: 0,
+      version: 1,
+    });
+
+    // Anyone can load it, as customers will from CloudFront.
+    const served = await fetch(image.url);
+    expect(served.status).toBe(200);
+    expect(served.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);
+
+    const admin = adminProductSchema.parse(
+      (await call('GET', `/admin/products/${product.id}`)).json(),
+    );
+    expect(admin.images).toEqual([image]);
+
+    const page = productDetailSchema.parse(
+      (await call('GET', `/store/products/${product.slug}?locale=en`, undefined, null)).json(),
+    );
+    expect(page.images).toEqual([{ url: image.url, alt: 'Dress, front', variantId: null }]);
+    const list = storeProductListSchema.parse(
+      (await call('GET', '/store/products?limit=100', undefined, null)).json(),
+    );
+    expect(list.items.find((item) => item.id === product.id)?.image).toEqual({
+      url: image.url,
+      alt: 'Сукня спереду',
+      variantId: null,
+    });
+
+    const [entry] = await database.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, image.id), eq(auditLog.action, 'product_image.added')));
+    expect(entry).toMatchObject({
+      entityType: 'product_image',
+      requestId: 'req-images',
+      changes: { key: { from: null, to: form.key }, productId: { from: null, to: product.id } },
+    });
+  });
+
+  it('shows products without images with none', async () => {
+    const product = await newProduct();
+    const page = productDetailSchema.parse(
+      (await call('GET', `/store/products/${product.slug}`, undefined, null)).json(),
+    );
+    expect(page.images).toEqual([]);
+    const list = storeProductListSchema.parse(
+      (await call('GET', '/store/products?limit=100', undefined, null)).json(),
+    );
+    expect(list.items.find((item) => item.id === product.id)?.image).toBeNull();
+  });
+
+  it('lets storage refuse files the form does not allow, storing nothing', async () => {
+    const product = await newProduct();
+    const cases: {
+      form: ImageUpload;
+      file: Uint8Array;
+      overrides?: Record<string, string>;
+      code: string;
+    }[] = [
+      {
+        form: await uploadForm(product.id),
+        file: file([], MAX_IMAGE_BYTES + 1),
+        code: 'EntityTooLarge',
+      },
+      { form: await uploadForm(product.id), file: new Uint8Array(), code: 'EntityTooSmall' },
+      {
+        form: await uploadForm(product.id),
+        file: HTML,
+        overrides: { 'Content-Type': 'text/html' },
+        code: 'AccessDenied',
+      },
+      {
+        form: await uploadForm(product.id),
+        file: PNG,
+        overrides: { key: `products/${product.id}/chosen-by-the-browser.png` },
+        code: 'AccessDenied',
+      },
+    ];
+    for (const { form, file: body, overrides, code: expected } of cases) {
+      const result = await postUpload(form, body, overrides);
+      expect(result.status).toBeGreaterThanOrEqual(400);
+      expect(result.code).toBe(expected);
+      expect(await stored(form.key)).toBe(false);
+    }
+    expect(await stored(`products/${product.id}/chosen-by-the-browser.png`)).toBe(false);
+  });
+
+  it('accepts only the image types it can serve', async () => {
+    const product = await newProduct();
+    for (const contentType of ['image/gif', 'image/svg+xml', 'text/html']) {
+      const response = await call('POST', `/admin/products/${product.id}/images/uploads`, {
+        contentType,
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    expect((await uploadForm(product.id, 'image/webp')).key).toMatch(/\.webp$/);
+  });
+
+  it('adds only files that were uploaded for this product and are what they claim', async () => {
+    const product = await newProduct();
+    const other = await newProduct();
+
+    const foreign = await uploadForm(other.id);
+    await postUpload(foreign, PNG);
+    const wrongProduct = await call('POST', `/admin/products/${product.id}/images`, {
+      key: foreign.key,
+    });
+    expect(wrongProduct.statusCode).toBe(400);
+    expect(fieldCodes(wrongProduct)).toEqual(['foreign_key']);
+
+    const never = await uploadForm(product.id);
+    const missing = await call('POST', `/admin/products/${product.id}/images`, { key: never.key });
+    expect(missing.statusCode).toBe(400);
+    expect(fieldCodes(missing)).toEqual(['upload_missing']);
+
+    // The form only fixes the declared type; the bytes are checked when adding, and the file
+    // is deleted when they do not match.
+    for (const [contentType, body] of [
+      ['image/png', HTML],
+      ['image/jpeg', PNG],
+    ] as const) {
+      const renamed = await uploadForm(product.id, contentType);
+      expect((await postUpload(renamed, body)).status).toBe(204);
+      const response = await call('POST', `/admin/products/${product.id}/images`, {
+        key: renamed.key,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(fieldCodes(response)).toEqual(['not_an_image']);
+      expect(await stored(renamed.key)).toBe(false);
+    }
+
+    const jpeg = await uploadForm(product.id, 'image/jpeg');
+    await postUpload(jpeg, JPEG);
+    const added = await call('POST', `/admin/products/${product.id}/images`, { key: jpeg.key });
+    expect(added.statusCode).toBe(201);
+    const twice = await call('POST', `/admin/products/${product.id}/images`, { key: jpeg.key });
+    expect(twice.statusCode).toBe(409);
+    expect(code(twice)).toBe('image_exists');
+
+    const garbage = await call('POST', `/admin/products/${product.id}/images`, {
+      key: '../../etc/passwd',
+    });
+    expect(garbage.statusCode).toBe(400);
+
+    const rows = await database.db
+      .select()
+      .from(productImages)
+      .where(eq(productImages.productId, product.id));
+    expect(rows.map((row) => row.s3Key)).toEqual([jpeg.key]);
+  });
+
+  it('links an image to a variant of its own product only', async () => {
+    const product = await newProduct();
+    const other = await newProduct();
+    const variantId = product.variants[1]?.id ?? '';
+    const image = await addImage(product.id, { variantId });
+    expect(image.variantId).toBe(variantId);
+
+    const form = await uploadForm(product.id);
+    await postUpload(form, PNG);
+    const response = await call('POST', `/admin/products/${product.id}/images`, {
+      key: form.key,
+      variantId: other.variants[0]?.id,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(fieldCodes(response)).toEqual(['unknown_variant']);
+
+    const page = productDetailSchema.parse(
+      (await call('GET', `/store/products/${product.slug}`, undefined, null)).json(),
+    );
+    expect(page.images.map((shown) => shown.variantId)).toEqual([variantId]);
+  });
+
+  it('orders images, edits them with optimistic concurrency, and uses the first as the card', async () => {
+    const product = await newProduct();
+    const first = await addImage(product.id);
+    const second = await addImage(product.id);
+    expect([first.sortOrder, second.sortOrder]).toEqual([0, 1]);
+
+    const unchanged = await call('PATCH', `/admin/product-images/${second.id}`, {
+      version: 1,
+      sortOrder: 1,
+    });
+    expect(adminProductImageSchema.parse(unchanged.json()).version).toBe(1);
+    const auditedForSecond = await database.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, second.id));
+    expect(auditedForSecond.map((row) => row.action)).toEqual(['product_image.added']);
+
+    const moved = await call('PATCH', `/admin/product-images/${second.id}`, {
+      version: 1,
+      sortOrder: 0,
+      alt: { uk: 'Ззаду' },
+    });
+    expect(moved.statusCode).toBe(200);
+    expect(adminProductImageSchema.parse(moved.json())).toMatchObject({
+      sortOrder: 0,
+      alt: { uk: 'Ззаду' },
+      version: 2,
+    });
+    // Same sort order: the earlier upload comes first, so move the first one down.
+    await call('PATCH', `/admin/product-images/${first.id}`, { version: 1, sortOrder: 5 });
+
+    const admin = adminProductSchema.parse(
+      (await call('GET', `/admin/products/${product.id}`)).json(),
+    );
+    expect(admin.images.map((image) => image.id)).toEqual([second.id, first.id]);
+    const list = storeProductListSchema.parse(
+      (await call('GET', '/store/products?limit=100', undefined, null)).json(),
+    );
+    expect(list.items.find((item) => item.id === product.id)?.image?.url).toBe(second.url);
+
+    const stale = await call('PATCH', `/admin/product-images/${second.id}`, {
+      version: 1,
+      alt: null,
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(code(stale)).toBe('stale_version');
+    expect(stale.json()).toMatchObject({ currentVersion: 2 });
+
+    const badVariant = await call('PATCH', `/admin/product-images/${second.id}`, {
+      version: 2,
+      variantId: (await newProduct()).variants[0]?.id,
+    });
+    expect(badVariant.statusCode).toBe(400);
+    expect(fieldCodes(badVariant)).toEqual(['unknown_variant']);
+
+    const [entry] = await database.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, second.id), eq(auditLog.action, 'product_image.updated')));
+    expect(entry?.changes).toEqual({
+      sortOrder: { from: 1, to: 0 },
+      alt: { from: null, to: { uk: 'Ззаду' } },
+    });
+  });
+
+  it('deletes the row and the file', async () => {
+    const product = await newProduct();
+    const image = await addImage(product.id);
+    expect(await stored(image.key)).toBe(true);
+
+    const stale = await call('DELETE', `/admin/product-images/${image.id}?version=2`);
+    expect(stale.statusCode).toBe(409);
+    expect(code(stale)).toBe('stale_version');
+
+    const removed = await call('DELETE', `/admin/product-images/${image.id}?version=1`);
+    expect(removed.statusCode).toBe(204);
+    expect(await stored(image.key)).toBe(false);
+    expect(
+      (await call('PATCH', `/admin/product-images/${image.id}`, { version: 1 })).statusCode,
+    ).toBe(404);
+    const admin = adminProductSchema.parse(
+      (await call('GET', `/admin/products/${product.id}`)).json(),
+    );
+    expect(admin.images).toEqual([]);
+    const [entry] = await database.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, image.id), eq(auditLog.action, 'product_image.deleted')));
+    expect(entry?.changes).toEqual({ key: { from: image.key, to: null } });
+  });
+
+  it('keeps the images of a deleted variant, for the whole product', async () => {
+    const product = await newProduct();
+    const variant = product.variants[0];
+    if (variant === undefined) throw new Error('No variant');
+    const image = await addImage(product.id, { variantId: variant.id });
+    const deleted = await call(
+      'DELETE',
+      `/admin/variants/${variant.id}?version=${String(variant.version)}`,
+    );
+    expect(deleted.statusCode).toBe(204);
+    const admin = adminProductSchema.parse(
+      (await call('GET', `/admin/products/${product.id}`)).json(),
+    );
+    expect(admin.images).toEqual([
+      expect.objectContaining({ id: image.id, variantId: null, version: 2 }),
+    ]);
+    // The unlinking is audited like any other image change (#111).
+    const entries = await database.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, image.id), eq(auditLog.action, 'product_image.updated')));
+    expect(entries.map((entry) => entry.changes)).toEqual([
+      { variantId: { from: variant.id, to: null } },
+    ]);
+  });
+
+  it('refuses images of deleted products and unknown images', async () => {
+    const product = await newProduct();
+    const form = await uploadForm(product.id);
+    await postUpload(form, PNG);
+    await call('DELETE', `/admin/products/${product.id}?version=${String(product.version)}`);
+    expect(
+      (
+        await call('POST', `/admin/products/${product.id}/images/uploads`, {
+          contentType: 'image/png',
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (await call('POST', `/admin/products/${product.id}/images`, { key: form.key })).statusCode,
+    ).toBe(404);
+    const unknown = '0196a3b0-0000-7000-8000-000000000000';
+    expect(
+      (await call('PATCH', `/admin/product-images/${unknown}`, { version: 1 })).statusCode,
+    ).toBe(404);
+    expect((await call('DELETE', `/admin/product-images/${unknown}?version=1`)).statusCode).toBe(
+      404,
+    );
+  });
+
+  it('answers 503 when storage is down, and saves nothing', async () => {
+    const product = await newProduct();
+    const form = await uploadForm(product.id);
+    await postUpload(form, PNG);
+    const response = await call(
+      'POST',
+      `/admin/products/${product.id}/images`,
+      { key: form.key },
+      staffToken,
+      offline,
+    );
+    expect(response.statusCode).toBe(503);
+    expect(code(response)).toBe('storage_unavailable');
+    expect(response.headers['retry-after']).toBe('60');
+    const rows = await database.db
+      .select()
+      .from(productImages)
+      .where(eq(productImages.productId, product.id));
+    expect(rows).toEqual([]);
+  });
+
+  it('still deletes the image when storage is down, leaving the file for the sweep', async () => {
+    const product = await newProduct();
+    const image = await addImage(product.id);
+    const removed = await call(
+      'DELETE',
+      `/admin/product-images/${image.id}?version=1`,
+      undefined,
+      staffToken,
+      offline,
+    );
+    expect(removed.statusCode).toBe(204);
+    expect(await stored(image.key)).toBe(true);
+    const rows = await database.db
+      .select()
+      .from(productImages)
+      .where(eq(productImages.id, image.id));
+    expect(rows).toEqual([]);
+  });
+
+  describe('access', () => {
+    const routes = (productId: string, imageId: string) =>
+      [
+        ['POST', `/admin/products/${productId}/images/uploads`, { contentType: 'image/png' }],
+        ['POST', `/admin/products/${productId}/images`, { key: `products/${productId}/x.png` }],
+        ['PATCH', `/admin/product-images/${imageId}`, { version: 1 }],
+        ['DELETE', `/admin/product-images/${imageId}?version=1`, undefined],
+      ] as const;
+
+    it('needs a session (401) and catalog:write (403); customers cannot touch images', async () => {
+      const product = await newProduct();
+      const image = await addImage(product.id);
+      const customer = await tokenFor('customer');
+      for (const [method, url, body] of routes(product.id, image.id)) {
+        const anonymous = await call(method, url, body, null);
+        expect(anonymous.statusCode, `${method} ${url}`).toBe(401);
+        expect(code(anonymous)).toBe('unauthenticated');
+        const forbidden = await call(method, url, body, customer);
+        expect(forbidden.statusCode, `${method} ${url}`).toBe(403);
+        expect(code(forbidden)).toBe('forbidden');
+      }
+      // Nothing changed.
+      const admin = adminProductSchema.parse(
+        (await call('GET', `/admin/products/${product.id}`)).json(),
+      );
+      expect(admin.images).toEqual([image]);
+      expect(await stored(image.key)).toBe(true);
+    });
+  });
+});

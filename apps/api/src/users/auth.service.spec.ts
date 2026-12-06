@@ -1,0 +1,59 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Database } from '../database/drizzle.js';
+import type { RateLimiter } from '../http/rate-limit/rate-limiter.js';
+import { AuthService } from './auth.service.js';
+import type { BreachedPasswordChecker } from './breached-passwords.js';
+import { verifyAgainstDummy, verifyPassword } from './password.js';
+import type * as PasswordModule from './password.js';
+import type { SessionStore } from './session.store.js';
+
+vi.mock('./password.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof PasswordModule>()),
+  verifyAgainstDummy: vi.fn(() => Promise.resolve()),
+  verifyPassword: vi.fn(() => Promise.resolve(false)),
+}));
+
+/** A database whose user lookup finds `rows`; nothing else is used on a failed login. */
+function databaseFinding(rows: readonly unknown[]): Database {
+  const query = { from: () => query, where: () => query, limit: () => Promise.resolve(rows) };
+  return { select: () => query } as unknown as Database;
+}
+
+function service(db: Database): AuthService {
+  const limiter = {
+    consume: () => Promise.resolve(),
+    release: () => Promise.resolve(),
+    reset: () => Promise.resolve(),
+  } as unknown as RateLimiter;
+  return new AuthService(db, {} as SessionStore, {} as BreachedPasswordChecker, limiter);
+}
+
+const client = { ip: '10.0.0.1', userAgent: undefined };
+
+describe('AuthService.login timing (ADR 0012)', () => {
+  beforeEach(() => {
+    vi.mocked(verifyAgainstDummy).mockClear();
+    vi.mocked(verifyPassword).mockClear();
+  });
+
+  it('still runs a full password check for an unknown email, so timing reveals nothing', async () => {
+    const auth = service(databaseFinding([]));
+    await expect(
+      auth.login({ email: 'nobody@example.com', password: 'some guess' }, client),
+    ).rejects.toMatchObject({ code: 'invalid_credentials' });
+    expect(verifyAgainstDummy).toHaveBeenCalledExactlyOnceWith('some guess');
+    expect(verifyPassword).not.toHaveBeenCalled();
+  });
+
+  it('checks a known email against its own hash, not the dummy', async () => {
+    const auth = service(
+      databaseFinding([{ id: 'u1', passwordHash: '$argon2id$stored', role: 'customer' }]),
+    );
+    await expect(
+      auth.login({ email: 'someone@example.com', password: 'wrong' }, client),
+    ).rejects.toMatchObject({ code: 'invalid_credentials' });
+    expect(verifyPassword).toHaveBeenCalledExactlyOnceWith('$argon2id$stored', 'wrong');
+    expect(verifyAgainstDummy).not.toHaveBeenCalled();
+  });
+});

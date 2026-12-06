@@ -1,0 +1,13 @@
+/**
+ * Every table in the database. Each module defines its tables in
+ * `src/<module>/<module>.schema.ts` and they are re-exported here, for two readers:
+ * the Drizzle client (query types) and drizzle-kit (migrations). A table missing here
+ * never gets a migration.
+ *
+ * This is the only file outside a module allowed to import its schema (see eslint.config.js).
+ */
+export { categories, productImages, products, productVariants } from '../catalog/catalog.schema.js';
+export { inventoryReservations, stockLevels } from '../inventory/inventory.schema.js';
+export { orderItems, orders, orderStatusHistory } from '../orders/orders.schema.js';
+export { auditLog } from '../platform/audit/audit.schema.js';
+export { sessions, users } from '../users/users.schema.js';

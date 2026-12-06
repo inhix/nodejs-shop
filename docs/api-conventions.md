@@ -1,0 +1,212 @@
+# API conventions
+
+How every HTTP route in `apps/api` takes input, returns data, and reports errors. Shapes
+live in `packages/contracts`; every route is listed in `packages/contracts/src/openapi.ts`.
+
+## Validating input
+
+Each part of a request is parsed with a contract schema by a parameter decorator from
+`src/http/validation.ts`:
+
+```ts
+@Get(':id')
+@ResponseSchema(productDetailSchema)
+get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ... }
+```
+
+- `@ValidBody(schema)`, `@ValidQuery(schema)`, `@ValidParams(schema)`. The handler receives
+  the parsed value, with conversions and defaults applied. Annotate the parameter with the
+  schema's output type; Nest cannot check that it matches.
+- Request schemas use `z.strictObject`, so unknown fields are rejected, not ignored. This
+  catches client typos and stops mass assignment (e.g. a `role` or `price` field).
+- Query strings arrive as text: query schemas convert them (`queryInteger` for whole
+  numbers, see Errors).
+- IDs in requests use `uuidInputSchema` (path parameters through `idParamsSchema`), which
+  lower-cases them: UUIDs are case-insensitive, and code compares them as text (#105).
+
+## Namespaces
+
+- `/admin/...`: staff, every language, drafts and stock counts, permission-checked.
+- `/store/...`: the storefront's read API (#80), public and rate-limited per IP. Only active
+  products in categories that exist; text in one language (`?locale=uk|en`, falling back to
+  Ukrainian); stock only as `inStock`, never counts; search with `q` on `GET /store/products`
+  (#82). Customer-facing page URLs are the
+  storefront's (Phase 5); they never show these paths.
+- `/auth/...`, `/me/...`: accounts and the signed-in user (ADR 0012).
+
+## Access
+
+Every route says who may call it, on the method or the controller (ADR 0013, deny by
+default):
+
+- `@Public()`: anyone. A session, if sent, is still resolved.
+- `@Authenticated()`: a valid session (`Authorization: Bearer <token>`, ADR 0012); otherwise
+  401 `unauthenticated` with `WWW-Authenticate: Bearer`. Handlers read the user with
+  `@CurrentUser()` and the session with `@CurrentSessionId()`.
+- `@RequirePermission('users:manage')`: a session whose role grants the permission
+  (`src/users/permissions.ts`); otherwise 401 without a session, 403 `forbidden` without the
+  permission. Guards check permissions, never roles. Add a permission in the PR whose route
+  first checks it, and decide there which roles get it.
+- Staff-only routes live under `/admin/...`.
+- A route without a marker answers 500, and `test/route-markers.spec.ts` fails on it.
+- Ownership ("a customer reads only their own orders") is checked in the service with the
+  current user's ID, not by a marker.
+
+## Responses
+
+- Every route has `@ResponseSchema(schema)`. The response is parsed through it, so fields
+  the contract does not list (a password hash, an internal column) never leave the API.
+  Response schemas use `z.object`, which strips unknown keys.
+- A route without `@ResponseSchema` answers 500 instead of sending unchecked data, and a
+  response that breaks its own schema is a server bug (500, logged).
+
+## Errors
+
+Every error is RFC 9457 Problem Details (`application/problem+json`), produced by the global
+filter in `src/http/problem-details.filter.ts`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "validation_error",
+  "detail": "The request has invalid fields; see errors.",
+  "instance": "/products",
+  "requestId": "4f1c...",
+  "errors": [
+    { "in": "body", "pointer": "/variants/0/price/amount", "code": "too_small", "detail": "..." }
+  ]
+}
+```
+
+- `code` is the stable, machine-readable identifier (snake_case). Clients branch on it and
+  translate it; `title` and `detail` are English and for people. `type` stays `about:blank`
+  until the shop has a domain for problem type URIs; `code` remains alongside them then.
+- Throw `ProblemException(status, { code, detail, extensions })` for a deliberate error,
+  e.g. `409` with `code: 'out_of_stock'`. Without a `code`, the status phrase is used
+  (`not_found`, `conflict`).
+- Every input validation failure is `400` with `code: 'validation_error'` and `errors[]`:
+  `in` (`body`, `query`, `params`), `pointer` (RFC 6901 JSON Pointer into that part),
+  `code` (Zod's issue code) and `detail`. A body that is not JSON at all (malformed or
+  empty) is refused before validation: 400 `bad_request`, with a `detail` but no `errors[]`.
+- Whole numbers in a query string (`limit`, prices, `version`) are plain digits only
+  (`queryInteger` in `packages/contracts`): `0x10`, `1e1`, padded or empty values are
+  refused, not converted (#102).
+- Names and single-line texts refuse control and invisible formatting characters (NUL,
+  escapes, zero-width spaces, right-to-left overrides); long texts keep line breaks, tabs and
+  the zero-width joiner. Use `lineTextSchema` / `longTextSchema` from `packages/contracts`
+  for new text fields (#128).
+- A rule across fields is reported at the field to fix, with Zod's `custom` code: e.g.
+  `minPrice` above `maxPrice` on `GET /store/products` (#128).
+- Rules checked by a service are reported the same way, as a field error with its own
+  `code`: `incorrect_password` (wrong current password on `POST /me/password`) and
+  `password_breached` (the password is in Have I Been Pwned's list). A wrong value the user
+  typed is a 400 field error, not a 401 or 403: the user is signed in and allowed to act.
+- Another user's resource answers 404, like an unknown one, so its existence is not
+  revealed (ADR 0013).
+- Database busy: a query that waits for a lock longer than 5 s or runs longer than 10 s
+  (the pool's `lock_timeout` and `statement_timeout`) answers `503` with
+  `code: database_busy` and `Retry-After`, and is logged as a warning (#105).
+- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). The limits
+  and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
+  (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over
+  the limit. To limit only failures, call `release()` when the attempt does not fail; never
+  check first and count afterwards, which lets parallel attempts through (ADR 0016). Key
+  per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017).
+- Errors Fastify answers before routing (a malformed URL) are Problem Details too, with the
+  request ID (400 `bad_request`).
+- The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
+  `Retry-After` on every operation but the health probes, types every 400 as a
+  `ValidationProblem` or plain Problem Details, and marks every request body required. These
+  are added in one place (`withSharedResponses`), so a new route cannot miss them (#128).
+- Extensions cannot set the standard members (`type`, `title`, `status`, `code`,
+  `instance`, `detail`, `requestId`); the filter drops them.
+- Every response carries `X-Request-Id`. The API keeps an incoming one only from a trusted
+  proxy (`TRUST_PROXY`, ADR 0014), so a request keeps one ID from the load balancer onward;
+  from anyone else it generates its own (#100).
+- Request log lines carry the path without its query string (which can hold an email or
+  search terms) and only the headers `user-agent`, `content-type`, `content-length` and
+  `host` (`src/logging/request-serializer.ts`).
+- Server errors (5xx) never include a `detail` or internal messages; the request ID links
+  the response to the logs. Logged errors go through `src/logging/error-serializer.ts`
+  (every pino logger in the app, and `create-admin`): a failed query keeps its SQL and the
+  Postgres `code`, `constraint`, `table` and `column`, but never the values it was sent or
+  Postgres's `detail`, which can quote emails and password hashes. Log errors as
+  `{ err: error }` so they pass through it.
+
+## Editing: optimistic concurrency
+
+Staff-edited rows (categories, products, variants, product images) carry a `version` (#72):
+
+- Every response includes `version`. An edit (`PATCH`) or delete sends the version it was
+  based on (`DELETE …?version=N`); the row is locked, and a different current version answers
+  409 `stale_version` with `currentVersion`, so two people never silently overwrite each
+  other. The admin app reloads and shows the newer data.
+- `PATCH` bodies hold only the fields to change. Omitted means unchanged; `null` clears an
+  optional field (e.g. `parentId: null` moves a category to the top level). An edit that
+  changes nothing returns the row as it is: no new version, no audit entry.
+- A successful edit increments `version` and is audited with the changed fields.
+
+Stock is the exception (#77): checkout changes it constantly, so a stock edit does not use
+`version`. It sends the count it was based on (`expectedOnHand`) and is refused with 409
+`stock_changed` and `currentOnHand` if the count moved, like Shopify's `compareQuantity`.
+
+## File uploads
+
+Files go straight from the browser to storage, never through the API (ADR 0015, #84), the
+way Shopify's staged uploads work:
+
+1. Ask for a form (`POST …/uploads` with the file's type). The server picks the key; the
+   form's signed policy fixes the type, the size limit, the key and a 10-minute expiry, and
+   storage enforces them.
+2. `POST` the file to the form's `url` as `multipart/form-data`: every field of `fields`
+   first, then the file as the last field, named `file`.
+3. Confirm with the `key`. The API checks the stored file (size, type, and that its first
+   bytes match the type) and only then records it; a file that fails is deleted (400
+   `not_an_image`).
+
+Storage is called outside database transactions. When it does not answer, the API returns
+503 `storage_unavailable` with `Retry-After`, and nothing is saved.
+
+## Auditing
+
+Record who changed what with `AuditService.record(entry, context, tx)` from
+`src/platform/audit/`, passing the same transaction as the change, so both are committed
+together or not at all (#67).
+
+- **Audit:** changes by staff or the system to business data (roles, products, prices,
+  stock, orders, refunds), and account-security actions done to a user by someone else
+  (an admin changing their role or signing them out).
+- **Do not audit:** logins and failed logins (structured logs and rate limits cover them),
+  or customers' own actions on their account.
+- `action` is `<entity>.<verb>` (`user.role_changed`); `changes` lists only the changed
+  fields as `{ field: { from, to } }`. Never secrets (the service throws on keys like
+  `password` or `token`); mask full personal data such as emails.
+- `context` is passed explicitly from the controller: `{ actorId, requestId }`, with
+  `actorId: null` and a job reference for background work.
+
+## Lists
+
+- Query: `limit` (1–100, default 20) and an opaque `cursor`; filters `.extend()`
+  `paginationQuerySchema`.
+- Response: `paginatedSchema(item)`, i.e. `{ items, nextCursor }`, with `nextCursor: null`
+  on the last page. There is no total count: counting every match on every page is slow
+  on large tables.
+- Keyset pagination: the cursor is the last row's sort keys, encoded with `encodeCursor()`
+  and read back with `decodeCursor(cursor, schema)`, which answers 400 at `/cursor` when it
+  is invalid. Cursors are not signed; a changed cursor only selects a different page.
+
+## Search
+
+Storefront search (`q` on `GET /store/products`, `searchTerms` in
+`src/catalog/store-catalog.service.ts`):
+
+- Query words come from Postgres's own parser over the unaccented query, the same way the
+  stored text is split, so `1.5` or a URL stays one word. Each word is quoted and matched as a
+  prefix; never build a `tsquery` by joining strings, which lets characters in the query
+  become operators (#107).
+- Candidates come from separate lookups combined with `UNION`, each served by an index:
+  full text (`search_vector`), typos (trigram on `search_name`, queries of 3+ letters and
+  digits) and SKU prefixes (`lower(sku)`, live variants). An `OR` across them makes Postgres
+  read every product. `test/catalog/search-plan.int.spec.ts` checks the plan.

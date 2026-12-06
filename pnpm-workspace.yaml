@@ -1,0 +1,45 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Versions shared by several workspace packages. Reference them with "catalog:".
+catalog:
+  '@tailwindcss/postcss': 4.3.5
+  '@types/node': 26.6.6
+  '@types/react': 19.3.0
+  '@types/react-dom': 19.3.0
+  eslint: 10.15.0
+  next: 16.4.6
+  react: 19.3.1
+  react-dom: 19.3.1
+  tailwindcss: 4.3.5
+  typescript: 6.0.3
+  vitest: 5.1.0
+  zod: 4.6.7
+
+# Fail install when the Node version does not satisfy "engines".
+engineStrict: true
+# `pnpm add` saves exact versions (no ^ or ~).
+saveExact: true
+# Only resolve package versions published at least 7 days ago (minutes).
+minimumReleaseAge: 10080
+# Security overrides for transitive dev dependencies. Remove each when its parent updates.
+overrides:
+  # drizzle-kit 0.31 still loads @esbuild-kit/core-utils, which pins esbuild 0.18
+  # (GHSA-67mh-4wv8-2f99, fixed in 0.25.0). Its esbuild calls work unchanged on 0.25.
+  # Remove when drizzle-kit drops @esbuild-kit (the 1.0 release does).
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
+  # Testcontainers -> archiver -> archiver-utils 5 pins glob 10 (GHSA-3g3m-2fjr-6pw4), which
+  # brings minimatch 9 (GHSA-g3hv-75wg-m249). archiver-utils only calls glob.sync, which glob 14
+  # keeps. Remove when archiver-utils depends on a patched glob.
+  'archiver-utils>glob': 14.0.6
+
+# Dependency install scripts run only when allowed here. Denied entries are not needed:
+# ssh2 and cpu-features are optional native speedups (Testcontainers via SSH Docker hosts),
+# protobufjs only prints a version check, and esbuild's script only re-checks the platform
+# binary that its optional dependency already installs (esbuild is used by drizzle-kit and Vite).
+allowBuilds:
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false

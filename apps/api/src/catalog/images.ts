@@ -1,0 +1,97 @@
+import type { AdminProductImage, ImageContentType, LocalizedText } from '@shop/contracts';
+import { asc, eq } from 'drizzle-orm';
+
+import type { DbExecutor } from '../database/drizzle.js';
+import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { productImages } from './catalog.schema.js';
+
+/** Product images (#84): keys, file checks, and the staff read model. */
+
+const EXTENSIONS: Readonly<Record<ImageContentType, string>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+const TYPES_BY_EXTENSION = new Map(
+  Object.entries(EXTENSIONS).map(([type, extension]) => [extension, type as ImageContentType]),
+);
+
+/** `products/{productId}/{imageKeyId}.{ext}`: the server picks it, never the browser. */
+export function imageKey(productId: string, keyId: string, contentType: ImageContentType): string {
+  return `products/${productId}/${keyId}.${EXTENSIONS[contentType]}`;
+}
+
+/** The image type a key promises, if the key belongs to this product. */
+export function keyContentType(key: string, productId: string): ImageContentType | undefined {
+  const prefix = `products/${productId}/`;
+  if (!key.startsWith(prefix)) return undefined;
+  return TYPES_BY_EXTENSION.get(key.slice(key.lastIndexOf('.') + 1));
+}
+
+/** How many leading bytes `hasImageSignature` needs. */
+export const SIGNATURE_LENGTH = 12;
+
+/**
+ * Whether a file starts the way its type says (its "magic number"), so a renamed HTML or
+ * script file is never served as an image from our domain.
+ */
+export function hasImageSignature(start: Uint8Array, contentType: ImageContentType): boolean {
+  const ascii = (from: number, to: number) => String.fromCharCode(...start.subarray(from, to));
+  switch (contentType) {
+    case 'image/jpeg':
+      return start[0] === 0xff && start[1] === 0xd8 && start[2] === 0xff;
+    case 'image/png':
+      return ascii(0, 8) === '\x89PNG\r\n\x1a\n';
+    case 'image/webp':
+      return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP';
+  }
+}
+
+export const IMAGE_COLUMNS = {
+  id: productImages.id,
+  productId: productImages.productId,
+  variantId: productImages.variantId,
+  s3Key: productImages.s3Key,
+  alt: productImages.alt,
+  sortOrder: productImages.sortOrder,
+  version: productImages.version,
+  createdAt: productImages.createdAt,
+  updatedAt: productImages.updatedAt,
+};
+
+export interface ImageRow {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  s3Key: string;
+  alt: LocalizedText | null;
+  sortOrder: number;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** A product's images in display order: sort order, then upload order (UUIDv7). */
+export async function imagesOf(executor: DbExecutor, productId: string): Promise<ImageRow[]> {
+  return executor
+    .select(IMAGE_COLUMNS)
+    .from(productImages)
+    .where(eq(productImages.productId, productId))
+    .orderBy(asc(productImages.sortOrder), asc(productImages.id));
+}
+
+export function toAdminImage(row: ImageRow, storage: ObjectStorage): AdminProductImage {
+  return {
+    id: row.id,
+    productId: row.productId,
+    variantId: row.variantId,
+    key: row.s3Key,
+    url: storage.publicUrl(row.s3Key),
+    alt: row.alt,
+    sortOrder: row.sortOrder,
+    version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}

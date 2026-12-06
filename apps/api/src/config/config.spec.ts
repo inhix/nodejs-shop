@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+
+import { ConfigValidationError, parseConfig, parseMigrationConfig } from './config.js';
+
+const REQUIRED = {
+  DATABASE_URL: 'postgres://shop:secret-password@127.0.0.1:5432/shop',
+  REDIS_URL: 'redis://127.0.0.1:6379',
+  S3_BUCKET: 'shop-media',
+  S3_REGION: 'eu-central-1',
+  ASSETS_BASE_URL: 'https://media.example.com',
+};
+
+function validationErrorFor(env: Record<string, string>): ConfigValidationError {
+  try {
+    parseConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigValidationError) return error;
+    throw error;
+  }
+  throw new Error('Expected parseConfig to throw ConfigValidationError');
+}
+
+describe('parseConfig', () => {
+  it('applies defaults when only the required variables are set', () => {
+    expect(parseConfig(REQUIRED)).toEqual({
+      NODE_ENV: 'development',
+      HOST: '127.0.0.1',
+      PORT: 3000,
+      LOG_LEVEL: 'info',
+      API_DOCS_ENABLED: true,
+      ...REQUIRED,
+    });
+  });
+
+  it('trusts no proxy unless TRUST_PROXY is set', () => {
+    expect(parseConfig(REQUIRED).TRUST_PROXY).toBeUndefined();
+  });
+
+  it('reads TRUST_PROXY as a hop count or a list of addresses and CIDR ranges', () => {
+    expect(parseConfig({ ...REQUIRED, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(
+      parseConfig({ ...REQUIRED, TRUST_PROXY: '10.0.0.0/16, 127.0.0.1,::1' }).TRUST_PROXY,
+    ).toEqual(['10.0.0.0/16', '127.0.0.1', '::1']);
+  });
+
+  it.each(['true', '*', '10.0.0.0/99', 'proxy.internal', '10.0.0.1,'])(
+    'rejects TRUST_PROXY=%j by name',
+    (value) => {
+      const { issues } = validationErrorFor({ ...REQUIRED, TRUST_PROXY: value });
+      expect(issues.map((issue) => issue.split(':')[0])).toEqual(['TRUST_PROXY']);
+    },
+  );
+
+  it('serves API docs by default in development only', () => {
+    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'development' }).API_DOCS_ENABLED).toBe(true);
+    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).API_DOCS_ENABLED).toBe(false);
+    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'production' }).API_DOCS_ENABLED).toBe(false);
+  });
+
+  it('lets API_DOCS_ENABLED override the default either way', () => {
+    const production = { ...REQUIRED, NODE_ENV: 'production' };
+    expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
+    expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);
+    expect(parseConfig({ ...REQUIRED, API_DOCS_ENABLED: 'false' }).API_DOCS_ENABLED).toBe(false);
+    expect(parseConfig({ ...REQUIRED, API_DOCS_ENABLED: '0' }).API_DOCS_ENABLED).toBe(false);
+  });
+
+  it.each(['yes', 'on', 'TRUE '])('rejects API_DOCS_ENABLED=%s by name', (value) => {
+    const { issues } = validationErrorFor({ ...REQUIRED, API_DOCS_ENABLED: value });
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual(['API_DOCS_ENABLED']);
+  });
+
+  it('coerces PORT from a string', () => {
+    expect(parseConfig({ ...REQUIRED, PORT: '8080' }).PORT).toBe(8080);
+  });
+
+  it('names every invalid variable', () => {
+    const { issues } = validationErrorFor({ ...REQUIRED, PORT: '70000', NODE_ENV: 'staging' });
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual(['NODE_ENV', 'PORT']);
+  });
+
+  it('requires the connection strings and the image storage', () => {
+    const { issues } = validationErrorFor({});
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual([
+      'DATABASE_URL',
+      'REDIS_URL',
+      'S3_BUCKET',
+      'S3_REGION',
+      'ASSETS_BASE_URL',
+    ]);
+  });
+
+  it('accepts postgresql:// and rediss:// (TLS)', () => {
+    const config = parseConfig({
+      ...REQUIRED,
+      DATABASE_URL: 'postgresql://shop@db.internal/shop',
+      REDIS_URL: 'rediss://cache.internal:6379',
+    });
+    expect(config.DATABASE_URL).toBe('postgresql://shop@db.internal/shop');
+  });
+
+  it('rejects connection strings with the wrong scheme', () => {
+    const { issues } = validationErrorFor({
+      ...REQUIRED,
+      DATABASE_URL: 'mysql://shop@127.0.0.1/shop',
+      REDIS_URL: 'http://127.0.0.1:6379',
+    });
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual(['DATABASE_URL', 'REDIS_URL']);
+  });
+
+  it('never includes the received values in the error', () => {
+    const error = validationErrorFor({
+      ...REQUIRED,
+      DATABASE_URL: 'mysql://shop:secret-password@127.0.0.1/shop',
+      LOG_LEVEL: 'super-secret-value',
+    });
+    expect(error.message).not.toContain('super-secret-value');
+    expect(error.message).not.toContain('secret-password');
+  });
+});
+
+describe('parseConfig: image storage', () => {
+  it('uses the default AWS credentials unless both local keys are set', () => {
+    const config = parseConfig(REQUIRED);
+    expect(config.S3_ENDPOINT).toBeUndefined();
+    expect(config.S3_ACCESS_KEY_ID).toBeUndefined();
+    const local = parseConfig({
+      ...REQUIRED,
+      S3_ENDPOINT: 'http://127.0.0.1:8333',
+      S3_ACCESS_KEY_ID: 'local-key',
+      S3_SECRET_ACCESS_KEY: 'local-secret',
+    });
+    expect(local.S3_ACCESS_KEY_ID).toBe('local-key');
+  });
+
+  it.each<Record<string, string>>([
+    { S3_ACCESS_KEY_ID: 'local-key' },
+    { S3_SECRET_ACCESS_KEY: 'local-secret' },
+  ])('refuses one S3 key without the other (%j), without echoing it', (keys) => {
+    const error = validationErrorFor({ ...REQUIRED, ...keys });
+    expect(error.issues).toEqual(['S3_SECRET_ACCESS_KEY: custom']);
+    expect(error.message).not.toContain('local-');
+  });
+
+  it('drops trailing slashes from ASSETS_BASE_URL, so keys join with one slash', () => {
+    const config = parseConfig({
+      ...REQUIRED,
+      ASSETS_BASE_URL: 'http://127.0.0.1:8333/shop-media/',
+    });
+    expect(config.ASSETS_BASE_URL).toBe('http://127.0.0.1:8333/shop-media');
+  });
+
+  it.each([
+    ['S3_BUCKET', 'Shop_Media'],
+    ['S3_REGION', 'frankfurt'],
+    ['S3_ENDPOINT', 'ftp://127.0.0.1'],
+    ['ASSETS_BASE_URL', 'media.example.com'],
+  ])('rejects %s=%j by name', (name, value) => {
+    const { issues } = validationErrorFor({ ...REQUIRED, [name]: value });
+    expect(issues.map((issue) => issue.split(':')[0])).toEqual([name]);
+  });
+});
+
+describe('parseMigrationConfig', () => {
+  it('needs only DATABASE_URL, so a migration can run without Redis', () => {
+    expect(parseMigrationConfig({ DATABASE_URL: REQUIRED.DATABASE_URL })).toEqual({
+      DATABASE_URL: REQUIRED.DATABASE_URL,
+      LOG_LEVEL: 'info',
+    });
+  });
+
+  it('rejects a bad DATABASE_URL without echoing it', () => {
+    let error: unknown;
+    try {
+      parseMigrationConfig({ DATABASE_URL: 'mysql://shop:secret-password@127.0.0.1/shop' });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConfigValidationError);
+    expect((error as ConfigValidationError).issues).toEqual(['DATABASE_URL: invalid_format']);
+    expect((error as ConfigValidationError).message).not.toContain('secret-password');
+  });
+});

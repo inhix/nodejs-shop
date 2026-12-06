@@ -1,0 +1,93 @@
+# 0014. Rate limiting
+
+- Status: Accepted; how failures are counted, and the password-change limit during Redis
+  outages, superseded by 0016; client keys and Redis failure handling refined by 0017
+- Date: 2026-12-02
+
+## Context
+
+Sign-in, sign-up and password changes invite guessing: credential stuffing from one machine,
+password guessing on one account, and sign-up probing to learn which emails have accounts
+(ADR 0012 says so on purpose). Every route also needs a ceiling so one client cannot exhaust
+the API. Limits must be shared by every API instance on ECS, and ADR 0006 requires the shop
+to keep working when Redis is down.
+
+Browsers talk only to the Next.js servers (ADR 0008), which call the API. Without extra
+work, the API sees the Next.js server's IP for every customer, and a per-IP limit would
+throttle all customers together.
+
+## Decision
+
+We limit requests in the API with our own fixed-window counters in Redis
+(`src/http/rate-limit/`, about 150 lines), no library.
+
+### Algorithm
+
+- One counter per key and window: a Lua script increments `ratelimit:<scope>:<key>`, sets
+  the TTL on the first hit (and on any key that lost it), and returns the count and time left,
+  in one atomic round trip.
+- Fixed windows let a client send up to twice a limit across a window boundary. At the
+  numbers below that is acceptable; GitHub's API limits work the same way.
+- Over the limit: `429` Problem Details with `code: rate_limited` and `Retry-After` in
+  seconds. No rate-limit headers on other responses: our clients are our own Next.js servers,
+  and the headers would show an attacker how much budget is left.
+
+### Limits
+
+| Limit | Key | Allowed |
+|---|---|---|
+| Every route except `/health/*` | client IP | 600 per minute |
+| Failed logins | client IP | 100 per 15 minutes |
+| Failed logins | email + client IP (hashed) | 10 per 15 minutes |
+| Sign-ups | client IP | 10 per hour |
+| Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
+
+- Login and password limits count failures only: the API checks the window before the
+  attempt and counts it only if it fails. A successful login clears the email + IP window.
+- There is deliberately **no limit per email across IPs**: anyone could then lock a customer
+  out of their account by failing logins on their email (OWASP). Distributed guessing on one
+  account is left to the per-IP limits and, later, the WAF.
+- The per-IP limit runs in a Fastify `onRequest` hook, before routing, so unknown URLs count
+  too. Health probes are exempt: the load balancer sends them at a fixed rate.
+- The values live in `RATE_LIMITS` (`policies.ts`).
+
+### Client IP
+
+- `TRUST_PROXY` (validated at startup) lists the proxies allowed to set `X-Forwarded-For`:
+  a hop count or IPs/CIDR ranges, passed to Fastify's `trustProxy`. Unset (the default), the
+  client IP is the TCP peer and a forged header is ignored. "Trust everyone" is rejected.
+- **Required before production:** the Next.js servers must forward the browser's IP in
+  `X-Forwarded-For` when they call the API (with the storefront login, Phase 5), and
+  `TRUST_PROXY` must name the Next.js and ALB hops (Terraform, Phase 8).
+
+### When Redis is down
+
+- Every limit lets requests through (ADR 0006), except the two failed-login limits, which
+  count in a bounded in-memory map in each instance (ADR 0012). With N instances, an attacker
+  gets up to N times the login limit during an outage.
+- The limiter logs a warning at most once a minute while Redis is down.
+
+## Consequences
+
+- Guessing passwords or probing sign-ups from one IP is cut off quickly, without locking out
+  real customers.
+- The per-IP limit is only meaningful once `TRUST_PROXY` and the Next.js forwarding are in
+  place; until then, in production every request through Next.js would share one IP. This
+  must be done before launch, not after.
+- Each request costs one Redis round trip (sub-millisecond on ElastiCache).
+- Right after an API instance starts, while Redis is still connecting, limits fail open for a
+  moment.
+- Changing a limit is a code change and a deploy.
+
+## Alternatives considered
+
+- **`@nestjs/throttler` with a third-party Redis storage:** two more dependencies, and less
+  control over failure counting and Redis outages (decided in #57).
+- **Sliding windows** (Cloudflare's approximation) or **token buckets** (Stripe): smoother
+  at window boundaries, more code; revisit if boundary bursts become a problem.
+- **Only at the edge (AWS WAF rate-based rules):** coarse IP limits only; WAF cannot count
+  failed logins or key on email + IP. Planned as an outer layer in Phase 7, not a substitute.
+- **A per-email limit across all IPs:** stops distributed guessing on one account, but lets
+  anyone lock a customer out.
+- **Rate-limit headers (`RateLimit`, `RateLimit-Policy`) on every response:** useful for
+  public APIs; ours has no public clients yet.
