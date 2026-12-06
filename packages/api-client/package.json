@@ -15,7 +15,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
-    "generate": "openapi-typescript node_modules/@shop/contracts/openapi.json --output src/generated/schema.ts",
+    "generate": "openapi-typescript node_modules/@shop/contracts/openapi.json --default-non-nullable=false --output src/generated/schema.ts",
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

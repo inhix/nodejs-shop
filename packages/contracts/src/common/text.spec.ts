@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+
+import { personNameSchema } from '../users/users.js';
+import { localizedLongTextInputSchema, localizedTextInputSchema } from './localized-text.js';
+import { httpUrlSchema } from './text.js';
+
+// Names and titles are shown to staff, in emails and on receipts (#128, Q3).
+describe('names and texts', () => {
+  it.each([
+    ['a NUL', 'Оле\u0000на'],
+    ['an escape', 'Олена\u001b[31m'],
+    ['a right-to-left override', '‮Олена'],
+    ['only a zero-width space', '​'],
+    ['a zero-width space inside', 'Оле​на'],
+    ['a line break', 'Олена\nКоваль'],
+  ])('refuse %s in a name or a title', (_case, text) => {
+    expect(personNameSchema.safeParse(text).success).toBe(false);
+    expect(localizedTextInputSchema.safeParse({ uk: text }).success).toBe(false);
+  });
+
+  it.each([
+    ['an apostrophe', 'Мар’яна'],
+    ['a hyphen and accents', 'Анна-Марія Café'],
+    ['a plain emoji', 'Кросівки 👟'],
+  ])('accept %s', (_case, text) => {
+    expect(personNameSchema.safeParse(text).success).toBe(true);
+    expect(localizedTextInputSchema.safeParse({ uk: text }).success).toBe(true);
+  });
+
+  it('refuse a zero-width joiner in one line, so no name can be made of joiners alone', () => {
+    expect(personNameSchema.safeParse('‍').success).toBe(false);
+    expect(localizedTextInputSchema.safeParse({ uk: 'Кросівки 👩‍💻' }).success).toBe(false);
+  });
+
+  it('keep line breaks, tabs and joined emoji in long text, and refuse the rest', () => {
+    expect(
+      localizedLongTextInputSchema.safeParse({ uk: 'Рядок 1\nРядок 2\r\n\tпункт 👩‍💻' }).success,
+    ).toBe(true);
+    expect(localizedLongTextInputSchema.safeParse({ uk: 'Опис ‮текст' }).success).toBe(false);
+    expect(localizedLongTextInputSchema.safeParse({ uk: 'Опис\u0000' }).success).toBe(false);
+  });
+});
+
+describe('httpUrlSchema', () => {
+  it('accepts only http and https', () => {
+    expect(httpUrlSchema.safeParse('https://cdn.example.com/a.webp').success).toBe(true);
+    expect(httpUrlSchema.safeParse('http://127.0.0.1:8333/media/a.webp').success).toBe(true);
+    for (const url of ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/a']) {
+      expect(httpUrlSchema.safeParse(url).success, url).toBe(false);
+    }
+  });
+});

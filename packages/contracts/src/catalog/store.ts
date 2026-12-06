@@ -36,22 +36,42 @@ export const MAX_KOPIYKAS = 2_147_483_647;
 const kopiykasSchema = queryInteger(z.int().min(0).max(MAX_KOPIYKAS));
 
 /** `GET /store/products`. Prices are kopiykas, compared with each product's lowest price. */
-export const storeProductListQuerySchema = paginationQuerySchema.extend({
-  locale: localeSchema.default('uk'),
-  /**
-   * Search (#82): words of the name (either language), the Latin slug or the description,
-   * matched by word start; typos tolerated from 3 characters; SKUs by their start.
-   */
-  q: z.string().trim().min(1).max(100).optional(),
-  /** A category's slug; its subcategories' products are included. */
-  category: slugSchema.optional(),
-  minPrice: kopiykasSchema.optional(),
-  maxPrice: kopiykasSchema.optional(),
-  /** `true`: only products with at least one variant in stock. */
-  inStock: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
-  /** Default: `relevance` with `q`, otherwise `newest`. */
-  sort: storeProductSortSchema.optional(),
-});
+export const storeProductListQuerySchema = paginationQuerySchema
+  .extend({
+    locale: localeSchema.default('uk'),
+    /**
+     * Search (#82): words of the name (either language), the Latin slug or the description,
+     * matched by word start; typos tolerated from 3 characters; SKUs by their start.
+     */
+    q: z.string().trim().min(1).max(100).optional(),
+    /** A category's slug; its subcategories' products are included. */
+    category: slugSchema.optional(),
+    minPrice: kopiykasSchema.optional(),
+    maxPrice: kopiykasSchema.optional(),
+    /** `true`: only products with at least one variant in stock. */
+    inStock: z
+      .stringbool({ truthy: ['true'], falsy: ['false'] })
+      // The document would show any string; only these two are accepted (#128).
+      .meta({ enum: ['true', 'false'] })
+      .optional(),
+    /** Default: `relevance` with `q`, otherwise `newest`. */
+    sort: storeProductSortSchema.optional(),
+  })
+  .superRefine((query, context) => {
+    // An inverted range matches nothing; say so instead of answering an empty page. The
+    // storefront swaps the two before sending them (#128, Q4).
+    if (
+      query.minPrice !== undefined &&
+      query.maxPrice !== undefined &&
+      query.minPrice > query.maxPrice
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['minPrice'],
+        message: 'minPrice is greater than maxPrice.',
+      });
+    }
+  });
 
 export type StoreProductListQuery = z.infer<typeof storeProductListQuerySchema>;
 

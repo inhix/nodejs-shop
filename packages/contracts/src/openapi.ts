@@ -1,5 +1,10 @@
+import { z } from 'zod';
 import { createDocument } from 'zod-openapi';
-import type { ZodOpenApiObject } from 'zod-openapi';
+import type {
+  ZodOpenApiObject,
+  ZodOpenApiOperationObject,
+  ZodOpenApiResponseObject,
+} from 'zod-openapi';
 
 import { idParamsSchema } from './common/ids.js';
 import { problemDetailsSchema } from './common/problem-details.js';
@@ -60,10 +65,43 @@ function problem(description: string) {
   return { description, content: { 'application/problem+json': { schema: problemDetailsSchema } } };
 }
 
-const invalidRequest = {
-  description: 'The body is invalid (`validation_error`).',
-  content: { 'application/problem+json': { schema: validationProblemSchema } },
+/**
+ * Invalid input: `validation_error` lists each field in `errors`. A body that is not JSON, or a
+ * malformed URL, gets `bad_request` without `errors` (docs/api-conventions.md), so the type is
+ * either (#128).
+ */
+function badRequest(description: string) {
+  return {
+    description,
+    content: {
+      'application/problem+json': {
+        schema: z.union([validationProblemSchema, problemDetailsSchema]),
+      },
+    },
+  };
+}
+
+const invalidRequest = badRequest(
+  'The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.',
+);
+
+/** Seconds to wait before retrying (ADR 0014, docs/api-conventions.md). */
+const retryAfter = z.object({
+  'Retry-After': z
+    .string()
+    .regex(/^\d+$/)
+    .meta({ description: 'Seconds to wait before retrying.' }),
+});
+
+/** The per-IP limit applies to every route but the health probes; some routes add their own. */
+const rateLimited: ZodOpenApiResponseObject = {
+  description: 'Too many requests (`rate_limited`). Retry after `Retry-After` seconds.',
+  headers: retryAfter,
+  content: { 'application/problem+json': { schema: problemDetailsSchema } },
 };
+
+const DATABASE_BUSY =
+  'The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.';
 
 const unauthenticated = problem('No valid session (`unauthenticated`).');
 
@@ -74,7 +112,7 @@ const storageUnavailable = problem(
 );
 
 /** Every API route. The API's contract test fails if its routes and these paths differ. */
-const paths: ZodOpenApiObject['paths'] = {
+const paths: NonNullable<ZodOpenApiObject['paths']> = {
   '/auth/register': {
     post: {
       operationId: 'register',
@@ -146,11 +184,9 @@ const paths: ZodOpenApiObject['paths'] = {
           description: "Every session of the user is ended; this is the device's new one.",
           content: { 'application/json': { schema: sessionSchema } },
         },
-        '400': {
-          description:
-            'Invalid body, wrong current password (`incorrect_password`) or a breached new password (`password_breached`).',
-          content: { 'application/problem+json': { schema: validationProblemSchema } },
-        },
+        '400': badRequest(
+          'Invalid body, wrong current password (`incorrect_password`) or a breached new password (`password_breached`).',
+        ),
         '401': unauthenticated,
       },
     },
@@ -179,10 +215,7 @@ const paths: ZodOpenApiObject['paths'] = {
       requestParams: { path: idParamsSchema },
       responses: {
         '204': { description: 'The session is ended.' },
-        '400': {
-          description: 'The ID is not a UUID (`validation_error`).',
-          content: { 'application/problem+json': { schema: validationProblemSchema } },
-        },
+        '400': badRequest('The ID is not a UUID (`validation_error`).'),
         '401': unauthenticated,
         '404': problem("No such session among the user's own (`not_found`)."),
       },
@@ -464,11 +497,9 @@ const paths: ZodOpenApiObject['paths'] = {
           description: 'The new image, version 1.',
           content: { 'application/json': { schema: adminProductImageSchema } },
         },
-        '400': {
-          description:
-            'Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`).',
-          content: { 'application/problem+json': { schema: validationProblemSchema } },
-        },
+        '400': badRequest(
+          'Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`).',
+        ),
         '401': unauthenticated,
         '403': forbidden,
         '404': problem('No such product (`not_found`).'),
@@ -682,11 +713,52 @@ const paths: ZodOpenApiObject['paths'] = {
   },
 };
 
+const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
+
+/**
+ * What every operation shares, added in one place so no route can miss it (#128):
+ * - 429 `rate_limited` and 503 `database_busy`, which any route but the health probes can
+ *   answer. A route's own 503 (`storage_unavailable`) keeps its description, extended;
+ * - a request body, when there is one, is required: generated clients must not let a call
+ *   without it compile.
+ */
+function withSharedResponses(all: NonNullable<ZodOpenApiObject['paths']>) {
+  return Object.fromEntries(
+    Object.entries(all).map(([path, item]) => {
+      if (path.startsWith('/health/')) return [path, item];
+      const shared = { ...item };
+      for (const method of METHODS) {
+        const operation = item[method];
+        if (operation !== undefined) shared[method] = withShared(operation);
+      }
+      return [path, shared];
+    }),
+  );
+}
+
+function withShared(operation: ZodOpenApiOperationObject): ZodOpenApiOperationObject {
+  const responses = { ...operation.responses };
+  const own = responses['503'] as ZodOpenApiResponseObject | undefined;
+  responses['429'] = rateLimited;
+  responses['503'] = {
+    description: [own?.description, DATABASE_BUSY].filter(Boolean).join(' '),
+    headers: retryAfter,
+    content: { 'application/problem+json': { schema: problemDetailsSchema } },
+  };
+  return {
+    ...operation,
+    ...(operation.requestBody === undefined
+      ? {}
+      : { requestBody: { ...operation.requestBody, required: true } }),
+    responses,
+  };
+}
+
 export function createOpenApiDocument(): ReturnType<typeof createDocument> {
   return createDocument({
     openapi: '3.1.0',
     info: { title: 'Shop API', version: '0.0.0' },
-    paths,
+    paths: withSharedResponses(paths),
     components: {
       securitySchemes: {
         session: {

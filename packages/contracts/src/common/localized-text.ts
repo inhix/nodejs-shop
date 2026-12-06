@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { lineTextSchema, longTextSchema } from './text.js';
+
 /** Supported languages. `uk` is the default and is always present. */
 export const LOCALES = ['uk', 'en'] as const;
 
@@ -23,16 +25,16 @@ export type LocalizedText = z.infer<typeof localizedTextSchema>;
 /** The same shape in request bodies, where unknown keys are rejected (docs/api-conventions.md). */
 export const localizedTextInputSchema = z
   .strictObject({
-    uk: z.string().trim().min(1).max(200),
-    en: z.string().trim().min(1).max(200).optional(),
+    uk: lineTextSchema(200),
+    en: lineTextSchema(200).optional(),
   })
   .meta({ id: 'LocalizedTextInput', description: 'Ukrainian is required; English is optional.' });
 
 /** Longer text in request bodies, e.g. a product description. */
 export const localizedLongTextInputSchema = z
   .strictObject({
-    uk: z.string().trim().min(1).max(10_000),
-    en: z.string().trim().min(1).max(10_000).optional(),
+    uk: longTextSchema(10_000),
+    en: longTextSchema(10_000).optional(),
   })
   .meta({ id: 'LocalizedLongTextInput' });
 

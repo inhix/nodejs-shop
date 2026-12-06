@@ -93,6 +93,12 @@ filter in `src/http/problem-details.filter.ts`:
 - Whole numbers in a query string (`limit`, prices, `version`) are plain digits only
   (`queryInteger` in `packages/contracts`): `0x10`, `1e1`, padded or empty values are
   refused, not converted (#102).
+- Names and single-line texts refuse control and invisible formatting characters (NUL,
+  escapes, zero-width spaces, right-to-left overrides); long texts keep line breaks, tabs and
+  the zero-width joiner. Use `lineTextSchema` / `longTextSchema` from `packages/contracts`
+  for new text fields (#128).
+- A rule across fields is reported at the field to fix, with Zod's `custom` code: e.g.
+  `minPrice` above `maxPrice` on `GET /store/products` (#128).
 - Rules checked by a service are reported the same way, as a field error with its own
   `code`: `incorrect_password` (wrong current password on `POST /me/password`) and
   `password_breached` (the password is in Have I Been Pwned's list). A wrong value the user
@@ -110,6 +116,10 @@ filter in `src/http/problem-details.filter.ts`:
   per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017).
 - Errors Fastify answers before routing (a malformed URL) are Problem Details too, with the
   request ID (400 `bad_request`).
+- The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
+  `Retry-After` on every operation but the health probes, types every 400 as a
+  `ValidationProblem` or plain Problem Details, and marks every request body required. These
+  are added in one place (`withSharedResponses`), so a new route cannot miss them (#128).
 - Extensions cannot set the standard members (`type`, `title`, `status`, `code`,
   `instance`, `detail`, `requestId`); the filter drops them.
 - Every response carries `X-Request-Id`. The API keeps an incoming one only from a trusted

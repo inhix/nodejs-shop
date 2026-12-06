@@ -7,6 +7,7 @@ import {
   productDetailSchema,
   variantAttributesSchema,
 } from './catalog.js';
+import { storeProductListQuerySchema } from './store.js';
 
 const ID = '01938e2a-5c3b-7d4e-8f00-1a2b3c4d5e6f';
 
@@ -90,5 +91,32 @@ describe('product detail', () => {
 
   it('requires at least one variant', () => {
     expect(productDetailSchema.safeParse({ ...detail, variants: [] }).success).toBe(false);
+  });
+});
+
+describe('store product list query', () => {
+  it('refuses an inverted price range at minPrice (#128, Q4)', () => {
+    const result = storeProductListQuerySchema.safeParse({ minPrice: '5000', maxPrice: '1000' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['minPrice']]);
+  });
+
+  it('accepts an equal or ordered range, or either end alone', () => {
+    for (const query of [
+      { minPrice: '1000', maxPrice: '1000' },
+      { minPrice: '1000', maxPrice: '5000' },
+      { minPrice: '5000' },
+      { maxPrice: '1000' },
+    ]) {
+      expect(storeProductListQuerySchema.safeParse(query).success, JSON.stringify(query)).toBe(
+        true,
+      );
+    }
+  });
+
+  it('takes inStock as exactly "true" or "false"', () => {
+    expect(storeProductListQuerySchema.parse({ inStock: 'true' }).inStock).toBe(true);
+    expect(storeProductListQuerySchema.parse({ inStock: 'false' }).inStock).toBe(false);
+    expect(storeProductListQuerySchema.safeParse({ inStock: '1' }).success).toBe(false);
   });
 });
