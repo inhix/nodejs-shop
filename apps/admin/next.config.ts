@@ -10,6 +10,38 @@ const repoRoot = join(import.meta.dirname, '../..');
 /** Staff-only app: search engines must not index any response, including non-HTML files. */
 export const NOINDEX_HEADER = { key: 'X-Robots-Tag', value: 'noindex, nofollow' };
 
+/**
+ * Browser security headers on every response (#128, F4; Q1). A static policy, as in the Next.js
+ * guide ("Without Nonces"): no page may frame this app (clickjacking), scripts and styles come
+ * from this origin, and nothing loads plugins or posts forms elsewhere. Next's own inline
+ * scripts need 'unsafe-inline' without nonces; revisit with nonces when a third-party script
+ * (the payment widget) arrives. Development adds 'unsafe-eval' for fast refresh and drops the
+ * upgrade to https, which would break http://127.0.0.1.
+ */
+export function securityHeaders(development: boolean) {
+  const policy = [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob: data:",
+    "font-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    ...(development ? [] : ['upgrade-insecure-requests']),
+  ].join('; ');
+  return [
+    { key: 'Content-Security-Policy', value: policy },
+    // Two years, the usual value; browsers ignore it over plain http.
+    { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+    { key: 'X-Content-Type-Options', value: 'nosniff' },
+    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+    // For browsers without frame-ancestors.
+    { key: 'X-Frame-Options', value: 'DENY' },
+  ];
+}
+
 export default function config(phase: string): NextConfig {
   // Local development shares the repo root .env with the API and Docker Compose. Next only
   // reads .env files next to the app, so load it here. Variables already set win.
@@ -27,6 +59,12 @@ export default function config(phase: string): NextConfig {
     poweredByHeader: false,
     // Agent rules live in the repo's CLAUDE.md; stop `next dev` from writing AGENTS.md.
     agentRules: false,
-    headers: () => Promise.resolve([{ source: '/:path*', headers: [NOINDEX_HEADER] }]),
+    headers: () =>
+      Promise.resolve([
+        {
+          source: '/:path*',
+          headers: [NOINDEX_HEADER, ...securityHeaders(phase === PHASE_DEVELOPMENT_SERVER)],
+        },
+      ]),
   };
 }
