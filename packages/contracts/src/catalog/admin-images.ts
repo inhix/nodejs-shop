@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { localizedTextInputSchema, localizedTextSchema } from '../common/localized-text.js';
+import { httpUrlSchema } from '../common/text.js';
 import { versionSchema } from './admin-categories.js';
 import { uuidInputSchema } from '../common/ids.js';
 
@@ -42,7 +43,7 @@ export type ImageUploadRequest = z.infer<typeof imageUploadRequestSchema>;
 export const imageUploadSchema = z
   .object({
     key: imageKeySchema,
-    url: z.url(),
+    url: httpUrlSchema,
     fields: z.record(z.string(), z.string()),
     maxBytes: z.int().min(1),
     expiresAt: z.iso.datetime(),
@@ -82,7 +83,7 @@ export const adminProductImageSchema = z
     productId: z.uuid(),
     variantId: z.uuid().nullable(),
     key: imageKeySchema,
-    url: z.url(),
+    url: httpUrlSchema,
     alt: localizedTextSchema.nullable(),
     sortOrder: z.int().min(0),
     version: versionSchema,

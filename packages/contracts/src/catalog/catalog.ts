@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { slugSchema } from '../common/localized-text.js';
+import { httpUrlSchema } from '../common/text.js';
 
 /** Money in minor units (kopiykas) and an ISO 4217 code. Never a float. */
 export const moneySchema = z
@@ -41,7 +42,7 @@ export const categorySchema = z
 
 export const productImageSchema = z
   .object({
-    url: z.url(),
+    url: httpUrlSchema,
     alt: z.string().nullable(),
     variantId: z.uuid().nullable(),
   })

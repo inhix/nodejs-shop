@@ -358,5 +358,17 @@ describe('storefront catalog (real Postgres)', () => {
       }
       expect((await list('limit=5&minPrice=0')).items.length).toBeLessThanOrEqual(5);
     });
+
+    it('refuses an inverted price range at minPrice instead of answering an empty page (#128)', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/store/products?minPrice=5000&maxPrice=1000',
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        code: 'validation_error',
+        errors: [{ in: 'query', pointer: '/minPrice', code: 'custom' }],
+      });
+    });
   });
 });

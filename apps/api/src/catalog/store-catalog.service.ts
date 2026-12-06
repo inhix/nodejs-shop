@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
-import { MAX_KOPIYKAS } from '@shop/contracts';
+import { MAX_KOPIYKAS, STORE_PRODUCT_SORTS } from '@shop/contracts';
 import type {
   Category,
   Locale,
@@ -34,7 +34,8 @@ export function resolveText(text: LocalizedText, locale: Locale): string {
 
 /** The last card of a page: which sort it belongs to, and that sort's keys. */
 const cursorSchema = z.strictObject({
-  sort: z.enum(['relevance', 'newest', 'price_asc', 'price_desc']),
+  // The contract's list: a sort added there must page too (#128).
+  sort: z.enum(STORE_PRODUCT_SORTS),
   id: z.uuid(),
   // Bounded like the price filters: a larger number would reach Postgres and fail (#102).
   price: z.int().min(0).max(MAX_KOPIYKAS).optional(),
