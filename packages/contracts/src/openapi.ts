@@ -713,6 +713,12 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
   },
 };
 
+/**
+ * The documented operations, with their Zod schemas: the API's contract test checks that each
+ * route validates, answers and parses its response with these very schemas (#128, F1).
+ */
+export const API_PATHS = paths;
+
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 /**

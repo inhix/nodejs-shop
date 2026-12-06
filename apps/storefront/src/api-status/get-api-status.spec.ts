@@ -29,6 +29,8 @@ describe('getApiStatus', () => {
           type: 'about:blank',
           title: 'Service Unavailable',
           status: 503,
+          // As the API sends it: every problem has a code (#128).
+          code: 'service_unavailable',
           instance: '/health/ready',
           checks: { postgres: 'down', redis: 'up' },
         }),
@@ -44,6 +46,32 @@ describe('getApiStatus', () => {
           type: 'about:blank',
           title: 'Internal Server Error',
           status: 500,
+          code: 'internal_server_error',
+          instance: '/health/ready',
+        }),
+      ),
+    );
+    await expect(getApiStatus(client)).resolves.toBe('unavailable');
+  });
+
+  // Not the contract's shape: a newer API, or a proxy in between (#128, F8).
+  it('reports unavailable when a 200 carries a status outside the contract', async () => {
+    const client = clientReturning(() =>
+      Promise.resolve(
+        json(200, { status: 'maintenance', checks: { postgres: 'up', redis: 'up' } }),
+      ),
+    );
+    await expect(getApiStatus(client)).resolves.toBe('unavailable');
+  });
+
+  it('reports unavailable when a 503 carries no readiness checks', async () => {
+    const client = clientReturning(() =>
+      Promise.resolve(
+        json(503, {
+          type: 'about:blank',
+          title: 'Service Unavailable',
+          status: 503,
+          code: 'service_unavailable',
           instance: '/health/ready',
         }),
       ),

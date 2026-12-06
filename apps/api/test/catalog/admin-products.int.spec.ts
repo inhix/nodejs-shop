@@ -231,6 +231,13 @@ describe('admin products and variants (real Postgres)', () => {
       });
       expect(euro.statusCode).toBe(400);
       expect((await createProduct({ variants: [] })).statusCode).toBe(400);
+      // Whole kopiykas only: a fraction would be rounded somewhere along the way (#128).
+      const fraction = await createProduct({
+        variants: [{ ...variant(), price: { amount: 1250.5, currency: 'UAH' } }],
+      });
+      expect(validationProblemSchema.parse(fraction.json()).errors[0]).toMatchObject({
+        pointer: '/variants/0/price/amount',
+      });
     });
 
     it('waits while the category is being deleted, then refuses it', async () => {

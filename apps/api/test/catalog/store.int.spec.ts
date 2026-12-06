@@ -271,6 +271,14 @@ describe('storefront catalog (real Postgres)', () => {
     expect(page.category.name).toBe('Other');
     expect(page.variants.map((variant) => variant.inStock)).toEqual([true, false]);
     expect(response.body).not.toMatch(/onHand|reserved|available/);
+    // The list too, which had no such check (#128). The fields themselves are pinned in
+    // packages/contracts (catalog.spec.ts).
+    const list = await app.inject({
+      method: 'GET',
+      url: `/store/products?category=${category.other.slug}`,
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.body).not.toMatch(/onHand|reserved|available|quantity/);
   });
 
   describe('filters and sorts, across pages', () => {
@@ -357,6 +365,13 @@ describe('storefront catalog (real Postgres)', () => {
         expect(response.statusCode, query).toBe(400);
       }
       expect((await list('limit=5&minPrice=0')).items.length).toBeLessThanOrEqual(5);
+      // Within the integer column, or the query would reach Postgres and fail with 500 (#128).
+      const tooBig = await app.inject({
+        method: 'GET',
+        url: '/store/products?maxPrice=2147483648',
+      });
+      expect(tooBig.statusCode).toBe(400);
+      expect((await list('maxPrice=2147483647')).items).toBeDefined();
     });
 
     it('refuses an inverted price range at minPrice instead of answering an empty page (#128)', async () => {

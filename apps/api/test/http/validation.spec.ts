@@ -193,6 +193,8 @@ describe('request validation and response schemas (HTTP)', () => {
   it.each([
     ['limit=abc', '/limit', 'invalid_type'],
     ['limit=1000', '/limit', 'too_big'],
+    // The first page size over the limit, not only a far-off one (#128).
+    ['limit=101', '/limit', 'too_big'],
     ['page=2', '/page', 'unrecognized_keys'],
   ])('rejects the query %s', async (query, pointer, code) => {
     const response = await app.inject({ method: 'GET', url: `/test-things?${query}` });

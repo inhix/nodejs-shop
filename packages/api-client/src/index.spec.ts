@@ -37,6 +37,7 @@ describe('createApiClient', () => {
               type: 'about:blank',
               title: 'Service Unavailable',
               status: 503,
+              code: 'service_unavailable',
               instance: '/health/ready',
               checks: { postgres: 'down', redis: 'up' },
             },

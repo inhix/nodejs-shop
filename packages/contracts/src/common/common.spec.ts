@@ -64,6 +64,20 @@ describe('problems', () => {
     expect(problemDetailsSchema.safeParse({ ...base, code: 'Bad-Request' }).success).toBe(false);
   });
 
+  // The members every client reads, as RFC 9457 and docs/api-conventions.md require (#128).
+  it('require type, title and instance, and an error status', () => {
+    const problem = { ...base, code: 'bad_request' };
+    for (const member of ['type', 'title', 'instance'] as const) {
+      const without = Object.fromEntries(Object.entries(problem).filter(([key]) => key !== member));
+      expect(problemDetailsSchema.safeParse(without).success, member).toBe(false);
+    }
+    for (const status of [200, 399, 600]) {
+      expect(problemDetailsSchema.safeParse({ ...problem, status }).success, String(status)).toBe(
+        false,
+      );
+    }
+  });
+
   it('a validation problem lists at least one field error', () => {
     const problem = { ...base, code: 'validation_error' };
     const error = { in: 'body', pointer: '/name', code: 'invalid_type', detail: 'Required' };

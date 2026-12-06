@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@shop/api-client": "workspace:*",
+    "@shop/contracts": "workspace:*",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
