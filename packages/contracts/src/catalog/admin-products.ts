@@ -10,7 +10,7 @@ import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js'
 import { versionSchema } from './admin-categories.js';
 import { adminProductImageSchema } from './admin-images.js';
 import { stockSchema } from '../inventory/stock.js';
-import { moneySchema, variantAttributesSchema } from './catalog.js';
+import { MAX_KOPIYKAS, moneySchema, variantAttributesSchema } from './catalog.js';
 import { uuidInputSchema } from '../common/ids.js';
 
 /**
@@ -32,8 +32,7 @@ export const skuSchema = z
 /** A price in kopiykas. Only UAH for now; the shape leaves room for other currencies. */
 export const priceInputSchema = z
   .strictObject({
-    // Fits the `integer` column (2^31 - 1 kopiykas, about 21 million UAH).
-    amount: z.int().min(0).max(2_147_483_647),
+    amount: z.int().min(0).max(MAX_KOPIYKAS),
     currency: z.literal('UAH'),
   })
   .meta({ id: 'PriceInput' });

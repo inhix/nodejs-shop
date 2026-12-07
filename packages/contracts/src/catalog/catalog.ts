@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
 import { slugSchema } from '../common/localized-text.js';
-import { httpUrlSchema } from '../common/text.js';
+import { httpUrlSchema, lineTextSchema } from '../common/text.js';
+
+/** The largest amount in kopiykas: fits the `integer` price columns (about 21 million UAH). */
+export const MAX_KOPIYKAS = 2_147_483_647;
 
 /** Money in minor units (kopiykas) and an ISO 4217 code. Never a float. */
 export const moneySchema = z
@@ -20,7 +23,8 @@ export const MAX_VARIANT_ATTRIBUTES = 20;
  * Which keys a category uses, and their translated labels, come with admin catalog management.
  */
 export const variantAttributesSchema = z
-  .record(z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), z.string().trim().min(1).max(100))
+  // Values show on the storefront, in the admin and on receipts: no invisible characters (#141).
+  .record(z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), lineTextSchema(100))
   .refine((attributes) => Object.keys(attributes).length <= MAX_VARIANT_ATTRIBUTES, {
     message: `At most ${String(MAX_VARIANT_ATTRIBUTES)} attributes`,
   })

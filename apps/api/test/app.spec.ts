@@ -104,6 +104,21 @@ describe('API (HTTP)', () => {
       requestId,
     });
   });
+
+  // A search can hold an email or a customer's words; error bodies may be logged by callers.
+  it('keeps the query string out of problem responses (#141)', async () => {
+    const notFound = await app.inject({
+      method: 'GET',
+      url: '/does-not-exist?email=olena%40example.com',
+    });
+    expect(notFound.json()).toMatchObject({ status: 404, instance: '/does-not-exist' });
+    const malformed = await app.inject({
+      method: 'GET',
+      url: '/auth/%E0%A4%A?email=olena%40example.com',
+    });
+    expect(malformed.json()).toMatchObject({ status: 400, instance: '/auth/%E0%A4%A' });
+    expect(notFound.body + malformed.body).not.toContain('olena');
+  });
 });
 
 describe('bootstrap', () => {

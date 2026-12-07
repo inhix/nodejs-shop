@@ -107,6 +107,22 @@ describe('toProblemDetails', () => {
     expect(problem.status).toBe(500);
     expect(problem.detail).toBeUndefined();
   });
+
+  it('names the path only, never the query (#141)', () => {
+    const problem = toProblemDetails(
+      new NotFoundException(),
+      '/admin/users?email=olena%40example.com&limit=20',
+      'r6',
+    );
+    expect(problem.instance).toBe('/admin/users');
+    expect(JSON.stringify(problem)).not.toContain('olena');
+  });
+
+  it('cuts the query from a framework message that repeats the URL (#141)', () => {
+    const url = '/does-not-exist?email=olena%40example.com';
+    const problem = toProblemDetails(new NotFoundException(`Cannot GET ${url}`), url, 'r7');
+    expect(problem.detail).toBe('Cannot GET /does-not-exist');
+  });
 });
 
 describe('defaultProblemCode', () => {

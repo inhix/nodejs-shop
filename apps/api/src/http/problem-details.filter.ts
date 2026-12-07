@@ -65,7 +65,7 @@ export function defaultProblemCode(status: number): string {
  */
 export function toProblemDetails(
   exception: unknown,
-  instance: string,
+  url: string,
   requestId: string | undefined,
 ): ProblemDetails {
   const status =
@@ -77,6 +77,10 @@ export function toProblemDetails(
           Object.entries(exception.extensions).filter(([name]) => !RESERVED_MEMBERS.has(name)),
         )
       : {};
+  // The path only: a query can hold an email being searched for or a customer's search words,
+  // and whoever logs this body (the Next.js servers) would keep them; the request ID already
+  // identifies the occurrence (#141).
+  const path = url.split('?')[0] ?? url;
   const problem: ProblemDetails = {
     // Standard members come only from the filter: an extension cannot slip a `detail` into a
     // 5xx or replace the request ID (#100).
@@ -85,11 +89,12 @@ export function toProblemDetails(
     title: statusTitle(status),
     status,
     code: code ?? defaultProblemCode(status),
-    instance,
+    instance: path,
   };
-  // Client errors explain themselves; server errors never expose internals.
+  // Client errors explain themselves; server errors never expose internals. Framework messages
+  // repeat the URL ("Cannot GET /x?q=…"), so it is cut to the path there too.
   if (exception instanceof HttpException && status < 500) {
-    problem.detail = exception.message;
+    problem.detail = exception.message.replaceAll(url, path);
   }
   if (requestId !== undefined) {
     problem.requestId = requestId;
