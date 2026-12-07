@@ -268,7 +268,8 @@ export class AuthService {
   }
 
   private async rejectIfBreached(password: string, pointer: string): Promise<void> {
-    if (await this.breachedPasswords.isBreached(password)) {
+    // Fails open: when HIBP cannot be asked, the password is accepted (#145).
+    if ((await this.breachedPasswords.check(password)) === 'breached') {
       throw new ValidationProblemException([
         {
           in: 'body',

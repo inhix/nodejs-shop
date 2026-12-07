@@ -30,12 +30,12 @@ describe('HibpPasswordChecker (HIBP mocked with MSW)', () => {
 
   it('reports a breached password', async () => {
     server.use(hibpRange(['breached example phrase']));
-    expect(await checker.isBreached('breached example phrase')).toBe(true);
+    expect(await checker.check('breached example phrase')).toBe('breached');
   });
 
   it('reports other passwords as not breached', async () => {
     server.use(hibpRange(['breached example phrase']));
-    expect(await checker.isBreached('a long unusual passphrase 42')).toBe(false);
+    expect(await checker.check('a long unusual passphrase 42')).toBe('not_breached');
   });
 
   it('sends only the 5-character SHA-1 prefix, with padding and a generic user agent', async () => {
@@ -46,7 +46,7 @@ describe('HibpPasswordChecker (HIBP mocked with MSW)', () => {
         return HttpResponse.text('');
       }),
     );
-    await checker.isBreached('breached example phrase');
+    await checker.check('breached example phrase');
     const digest = createHash('sha1').update('breached example phrase').digest('hex').toUpperCase();
     expect(seen.map((request) => request.url)).toEqual([`${HIBP_RANGE_URL}/${digest.slice(0, 5)}`]);
     expect(seen[0]?.headers.get('add-padding')).toBe('true');
@@ -59,12 +59,12 @@ describe('HibpPasswordChecker (HIBP mocked with MSW)', () => {
       'answers 503',
       http.get(`${HIBP_RANGE_URL}/:prefix`, () => new HttpResponse(null, { status: 503 })),
     ],
-  ])('fails open when HIBP %s', async (_name, handler) => {
+  ])('reports the check as unavailable when HIBP %s (#145)', async (_name, handler) => {
     server.use(handler);
-    expect(await checker.isBreached('breached example phrase')).toBe(false);
+    expect(await checker.check('breached example phrase')).toBe('unavailable');
   });
 
-  it('fails open when HIBP does not answer within the timeout', async () => {
+  it('reports the check as unavailable when HIBP does not answer in time (#145)', async () => {
     server.use(
       http.get(`${HIBP_RANGE_URL}/:prefix`, async () => {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -74,7 +74,7 @@ describe('HibpPasswordChecker (HIBP mocked with MSW)', () => {
     // The production timeout is HIBP_TIMEOUT_MS (2 s); a short one keeps the test fast.
     const impatient = new HibpPasswordChecker(200);
     const started = Date.now();
-    expect(await impatient.isBreached('breached example phrase')).toBe(false);
+    expect(await impatient.check('breached example phrase')).toBe('unavailable');
     // It waited for the timeout, rather than failing on something else first.
     expect(Date.now() - started).toBeGreaterThanOrEqual(180);
     expect(Date.now() - started).toBeLessThan(1_500);

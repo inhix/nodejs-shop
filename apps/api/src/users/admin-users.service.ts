@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { AdminUser, AdminUserList, AdminUserListQuery, Role, User } from '@shop/contracts';
 import { and, desc, eq, ilike, inArray, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
@@ -66,6 +66,7 @@ function refusalProblem(refusal: RoleChangeRefusal): ProblemException {
 
 @Injectable()
 export class AdminUsersService {
+  private readonly logger = new Logger(AdminUsersService.name);
   private readonly roleChanges = new SerialQueue();
 
   constructor(
@@ -104,8 +105,22 @@ export class AdminUsersService {
    * ADR 0013: nobody changes their own role, and the shop never loses its last admin. The
    * user's sessions end, so the new role's session lifetime applies (ADR 0012).
    */
+  /**
+   * Logs a refused admin action (who, on whom, why), then returns its problem (#145). A log
+   * line, not an audit row: the audit log records changes, and nothing changed.
+   */
+  private refused(
+    refusal: RoleChangeRefusal,
+    action: 'change_role' | 'revoke_sessions',
+    actorId: string,
+    targetId: string,
+  ): ProblemException {
+    this.logger.warn({ actorId, targetId, action, reason: refusal }, 'Admin action refused');
+    return refusalProblem(refusal);
+  }
+
   async changeRole(actor: User, userId: string, role: Role, requestId: string): Promise<AdminUser> {
-    if (actor.id === userId) throw refusalProblem('own_role');
+    if (actor.id === userId) throw this.refused('own_role', 'change_role', actor.id, userId);
     // Queued in this instance first, so a burst of role changes waiting on the same admin rows
     // holds no database connections (#74); the row locks below still serialize instances.
     return this.roleChanges.run(() =>
@@ -129,7 +144,7 @@ export class AdminUsersService {
           newRole: role,
           adminCount: locked.filter((row) => row.role === 'admin').length,
         });
-        if (refusal !== undefined) throw refusalProblem(refusal);
+        if (refusal !== undefined) throw this.refused(refusal, 'change_role', actor.id, userId);
         // Checked above: target is defined when there is no refusal.
         if (target === undefined) throw notFound();
         if (target.role === role) return toAdminUser(target);
@@ -162,7 +177,7 @@ export class AdminUsersService {
         .where(eq(users.id, actor.id))
         .for('share');
       if (current === undefined || !hasPermission(current.role, 'users:manage')) {
-        throw refusalProblem('forbidden');
+        throw this.refused('forbidden', 'revoke_sessions', actor.id, userId);
       }
       const [target] = await tx
         .select({ id: users.id })

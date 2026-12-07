@@ -36,7 +36,7 @@ function fakeIo(options: { interactive: boolean; answers?: string[]; stdin?: str
 }
 
 const breachedPasswords: BreachedPasswordChecker = {
-  isBreached: (candidate) => Promise.resolve(candidate === BREACHED),
+  check: (candidate) => Promise.resolve(candidate === BREACHED ? 'breached' : 'not_breached'),
 };
 
 describe('create-admin (real Postgres)', () => {
@@ -67,12 +67,12 @@ describe('create-admin (real Postgres)', () => {
   function checkerThatAlso(meanwhile: () => Promise<unknown>): BreachedPasswordChecker {
     let done = false;
     return {
-      isBreached: async (candidate) => {
+      check: async (candidate) => {
         if (!done) {
           done = true;
           await meanwhile();
         }
-        return candidate === BREACHED;
+        return candidate === BREACHED ? 'breached' : 'not_breached';
       },
     };
   }
@@ -159,6 +159,16 @@ describe('create-admin (real Postgres)', () => {
     expect(await run(['--email', address, ...names, '--password-stdin'], io, checker)).toBe(1);
     expect(errors.join('\n')).toContain('run create-admin again');
     expect((await userByEmail(address))?.role).toBe('customer');
+  });
+
+  // Unlike sign-up, which fails open: an operator can retry, and this is the strongest account.
+  it('refuses, changing nothing, while the breach check cannot run (#145)', async () => {
+    const address = email();
+    const { io, errors } = fakeIo({ interactive: false, stdin: `${SECRET}\n` });
+    const unavailable: BreachedPasswordChecker = { check: () => Promise.resolve('unavailable') };
+    expect(await run(['--email', address, ...names, '--password-stdin'], io, unavailable)).toBe(1);
+    expect(errors.join('\n')).toContain('try again later');
+    expect(await userByEmail(address)).toBeUndefined();
   });
 
   it('needs a terminal or --password-stdin for a new user', async () => {

@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
@@ -17,6 +17,8 @@ import type { SessionStore } from './session.store.js';
  */
 @Injectable()
 export class SessionGuard implements CanActivate {
+  private readonly logger = new Logger(SessionGuard.name);
+
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
@@ -48,6 +50,18 @@ export class SessionGuard implements CanActivate {
     }
     // The role comes from the users row on every request, so a role change applies at once.
     if (access !== 'authenticated' && !hasPermission(auth.user.role, access.permission)) {
+      // Someone probing routes their role does not allow is worth seeing (#145). The route
+      // pattern, not the URL: no IDs, no query.
+      this.logger.warn(
+        {
+          userId: auth.user.id,
+          role: auth.user.role,
+          permission: access.permission,
+          method: request.method,
+          route: request.routeOptions.url,
+        },
+        'Permission denied',
+      );
       throw new ProblemException(HttpStatus.FORBIDDEN, {
         code: 'forbidden',
         detail: 'You do not have permission to do this.',
