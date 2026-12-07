@@ -286,6 +286,38 @@ describe('order status rules (real Postgres)', () => {
       // now() is the transaction's start, so only the database's clock gives this value.
       expect(updated).toEqual(now);
     });
+
+    // The completion job reads it; a stale time would end the return period at delivery (#137).
+    it('moves status_changed_at to the database clock on a status change, and only then', async () => {
+      const order = await orderAt({ paymentMethod: 'cod', status: 'confirmed' });
+      const earlier = new Date('2026-01-01T00:00:00.000Z');
+      const statusChangedAt = async () => {
+        const [row] = await db()
+          .select({ at: orders.statusChangedAt })
+          .from(orders)
+          .where(eq(orders.id, order.id));
+        return row?.at;
+      };
+
+      // A manual fix may set it directly; other columns and the same status leave it alone.
+      await db().update(orders).set({ statusChangedAt: earlier }).where(eq(orders.id, order.id));
+      await db()
+        .update(orders)
+        .set({ status: 'confirmed', customerName: 'Олена К.' })
+        .where(eq(orders.id, order.id));
+      expect(await statusChangedAt()).toEqual(earlier);
+
+      // A real change takes the database's clock, even when the write passes another time.
+      const now = await db().transaction(async (tx) => {
+        const result = await tx.execute<{ now: Date }>(sql`SELECT now() AS now`);
+        await tx
+          .update(orders)
+          .set({ status: 'fulfilling', statusChangedAt: earlier })
+          .where(eq(orders.id, order.id));
+        return new Date(result.rows[0]?.now ?? 0);
+      });
+      expect(await statusChangedAt()).toEqual(now);
+    });
   });
 
   describe('accounts (D5)', () => {
