@@ -12,7 +12,12 @@ interface Lifetime {
   readonly absoluteMs: number | null;
 }
 
-/** ADR 0012: customers 30 days idle; staff 2 hours idle, 12 hours at most. */
+/**
+ * ADR 0012: customers 30 days idle; staff 2 hours idle, 12 hours at most. A session is extended
+ * only once less than half of its idle window is left (`extendedExpiry`), so the effective idle
+ * timeout is between half the window and all of it: 1 to 2 hours for staff, 15 to 30 days for
+ * customers, depending on when the last extension happened (#143).
+ */
 export const SESSION_LIFETIMES: Readonly<Record<Role, Lifetime>> = {
   customer: { idleMs: 30 * DAY_MS, absoluteMs: null },
   staff: { idleMs: 2 * HOUR_MS, absoluteMs: 12 * HOUR_MS },

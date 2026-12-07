@@ -80,7 +80,9 @@ export class InventoryService {
     context: AuditContext,
     tx: Transaction,
   ): Promise<VariantStock> {
-    // Normally the row exists already; this only guards against a variant from before #77.
+    // Every variant gets its row when it is created, and migration 0007 gave older ones theirs.
+    // Kept as a guard for a variant inserted some other way (a script, a future code path):
+    // one no-op insert on a rare staff action, instead of a 500 (#143).
     await this.createStockLevel(variantId, tx);
     const [current] = await tx
       .select({ onHand: stockLevels.onHand, reserved: stockLevels.reserved })

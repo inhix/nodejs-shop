@@ -253,6 +253,7 @@ describe('stock levels (real Postgres)', () => {
       (await setStock(second.id, { onHand: 1, expectedOnHand: 0, reason: 'count' })).statusCode,
     ).toBe(404);
     expect((await call('GET', `/admin/variants/${second.id}/stock`)).statusCode).toBe(404);
+    expect((await call('GET', `/admin/variants/${randomUUID()}/stock`)).statusCode).toBe(404);
   });
 
   it('lets only one of two changes based on the same count win', async () => {
