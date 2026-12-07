@@ -1,6 +1,14 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
 import { defineConfig } from 'vitest/config';
 
+// `server-only` throws when imported outside a Next.js server build, on purpose. Tests run
+// server code, so they get the empty module Next.js itself uses on the server (#147).
+const serverOnly = join(dirname(createRequire(import.meta.url).resolve('server-only')), 'empty.js');
+
 export default defineConfig({
+  resolve: { alias: { 'server-only': serverOnly } },
   test: {
     include: ['src/**/*.spec.ts'],
     environment: 'node',
