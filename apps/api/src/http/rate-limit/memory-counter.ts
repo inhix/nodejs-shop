@@ -15,7 +15,10 @@ interface Entry {
  * limit times the number of instances. Bounded, so an attack during an outage cannot grow it
  * without end. When full, it refuses new windows instead of dropping live ones: dropping
  * them would let an attacker flood the map to wipe the window they are being counted in
- * (#98). About 100 bytes a window, so the default bound is around 10 MB.
+ * (#98). About 100 bytes a window, so the default bound is around 10 MB. Since #120 the
+ * sign-in windows Redis counts are mirrored here on healthy traffic too (`observe`), so the
+ * bound covers every sign-in window live in this instance, not only those counted during an
+ * outage (#143).
  */
 export class MemoryWindowCounter {
   private readonly entries = new Map<string, Entry>();

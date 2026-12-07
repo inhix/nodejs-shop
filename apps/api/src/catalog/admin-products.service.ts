@@ -528,9 +528,8 @@ export class AdminProductsService {
   }
 
   async getStock(variantId: string): Promise<VariantStock> {
-    await this.db.transaction(async (tx) => {
-      await shareActiveVariant(tx, variantId);
-    });
+    // A read needs no lock: it would end before the stock is read anyway (#143).
+    await findActiveVariant(this.db, variantId);
     const stock = await this.inventory.stockFor([variantId]);
     return { variantId, ...stockOf(stock, variantId) };
   }
@@ -610,9 +609,9 @@ async function lockActiveVariant(tx: Transaction, id: string): Promise<VariantRo
   return variant;
 }
 
-/** An existing variant of an existing product, held `FOR SHARE` until the transaction ends. */
-async function shareActiveVariant(tx: Transaction, id: string): Promise<void> {
-  const [variant] = await tx
+/** A variant that is not deleted, of a product that is not deleted. */
+function activeVariantQuery(executor: DbExecutor, id: string) {
+  return executor
     .select({ id: productVariants.id })
     .from(productVariants)
     .innerJoin(products, eq(products.id, productVariants.productId))
@@ -622,8 +621,18 @@ async function shareActiveVariant(tx: Transaction, id: string): Promise<void> {
         isNull(productVariants.deletedAt),
         isNull(products.deletedAt),
       ),
-    )
-    .for('share', { of: productVariants });
+    );
+}
+
+/** 404 unless the variant exists, without locking it. */
+async function findActiveVariant(executor: DbExecutor, id: string): Promise<void> {
+  const [variant] = await activeVariantQuery(executor, id);
+  if (variant === undefined) throw notFound('variant');
+}
+
+/** An existing variant of an existing product, held `FOR SHARE` until the transaction ends. */
+async function shareActiveVariant(tx: Transaction, id: string): Promise<void> {
+  const [variant] = await activeVariantQuery(tx, id).for('share', { of: productVariants });
   if (variant === undefined) throw notFound('variant');
 }
 
