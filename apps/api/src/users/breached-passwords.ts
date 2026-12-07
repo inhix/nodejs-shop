@@ -6,13 +6,16 @@ import { normalize } from './password.js';
 
 export const BREACHED_PASSWORD_CHECKER = Symbol('BREACHED_PASSWORD_CHECKER');
 
+/**
+ * `unavailable`: the check could not run (HIBP down or slow). Each caller decides: sign-up fails
+ * open so an outage never blocks customers; `create-admin` refuses, since an operator can retry
+ * (#145).
+ */
+export type BreachCheck = 'breached' | 'not_breached' | 'unavailable';
+
 /** Checks new passwords against known breaches (ADR 0012, NIST SP 800-63B). */
 export interface BreachedPasswordChecker {
-  /**
-   * True when the password is known from a breach. False when it is not, and also when the
-   * check could not run: the check fails open, so an outage never blocks sign-up.
-   */
-  isBreached(password: string): Promise<boolean>;
+  check(password: string): Promise<BreachCheck>;
 }
 
 /** docs/vendor/hibp/pwned-passwords.md */
@@ -29,7 +32,7 @@ export class HibpPasswordChecker implements BreachedPasswordChecker {
 
   constructor(private readonly timeoutMs = HIBP_TIMEOUT_MS) {}
 
-  async isBreached(password: string): Promise<boolean> {
+  async check(password: string): Promise<BreachCheck> {
     // SHA-1 here is not how passwords are stored (that is Argon2id, password.ts). It is only
     // used to check whether the password appears in known data breaches on Have I Been Pwned,
     // whose range API is keyed by SHA-1. Only the first 5 characters leave the server, and the
@@ -46,10 +49,10 @@ export class HibpPasswordChecker implements BreachedPasswordChecker {
         signal: AbortSignal.timeout(this.timeoutMs),
       });
       if (!response.ok) throw new Error(`HIBP answered ${String(response.status)}`);
-      return breachCount(await response.text(), suffix) > 0;
+      return breachCount(await response.text(), suffix) > 0 ? 'breached' : 'not_breached';
     } catch (error) {
-      this.logger.warn({ err: error }, 'Breached-password check skipped: HIBP unavailable');
-      return false;
+      this.logger.warn({ err: error }, 'Breached-password check could not run: HIBP unavailable');
+      return 'unavailable';
     }
   }
 }

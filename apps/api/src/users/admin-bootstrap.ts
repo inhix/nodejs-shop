@@ -125,8 +125,16 @@ export async function createAdmin(
     );
     return 1;
   }
-  if (await deps.breachedPasswords.isBreached(secret)) {
+  const breach = await deps.breachedPasswords.check(secret);
+  if (breach === 'breached') {
     io.error('This password has appeared in a data breach. Choose another one.');
+    return 1;
+  }
+  // Unlike sign-up, this fails closed: an operator can retry, and this is the strongest account.
+  if (breach === 'unavailable') {
+    io.error(
+      'Could not check the password against known data breaches (HIBP did not answer). Nothing changed; try again later.',
+    );
     return 1;
   }
   const passwordHash = await hashPassword(secret);

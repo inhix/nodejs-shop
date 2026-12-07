@@ -180,6 +180,9 @@ together or not at all (#67).
   (an admin changing their role or signing them out).
 - **Do not audit:** logins and failed logins (structured logs and rate limits cover them),
   or customers' own actions on their account.
+- **Refused privileged attempts** are warnings in the structured log, not audit rows, since
+  nothing changed (#145): the guard logs every 403 `forbidden` with user ID, role, permission
+  and route pattern; admin actions log their refusal with actor, target and reason.
 - `action` is `<entity>.<verb>` (`user.role_changed`); `changes` lists only the changed
   fields as `{ field: { from, to } }`. Never secrets (the service throws on keys like
   `password` or `token`); mask full personal data such as emails.

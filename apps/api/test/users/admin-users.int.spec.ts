@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminUserListSchema,
@@ -10,7 +11,7 @@ import {
 import type { Role } from '@shop/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { SetupServer } from 'msw/node';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
@@ -233,6 +234,35 @@ describe('staff administration of users (real Postgres)', () => {
       const token = sessionSchema.parse(login.json()).token;
       const list = await app.inject({ method: 'GET', url: '/admin/users', headers: bearer(token) });
       expect(list.statusCode).toBe(200);
+    });
+
+    it('logs who was refused and why, never an email (#145)', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      try {
+        const staff = await account('staff');
+        const admin = await account('admin');
+        expect((await changeRole(staff.token, admin.id, 'customer')).statusCode).toBe(403);
+        expect((await changeRole(admin.token, admin.id, 'customer')).statusCode).toBe(403);
+
+        const calls = warn.mock.calls as unknown as [unknown, unknown][];
+        expect(calls).toContainEqual([
+          {
+            userId: staff.id,
+            role: 'staff',
+            permission: 'users:manage',
+            method: 'PUT',
+            route: '/admin/users/:id/role',
+          },
+          'Permission denied',
+        ]);
+        expect(calls).toContainEqual([
+          { actorId: admin.id, targetId: admin.id, action: 'change_role', reason: 'own_role' },
+          'Admin action refused',
+        ]);
+        expect(JSON.stringify(calls)).not.toContain('@example.com');
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('refuses an admin’s own role with 403 own_role', async () => {
