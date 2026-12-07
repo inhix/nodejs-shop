@@ -151,8 +151,10 @@ type SaveOutcome = 'created' | 'promoted' | 'changed';
 
 /**
  * Creates or promotes the admin in one transaction, after locking the user row and checking
- * it is still what the operator confirmed: a sign-up or role change at the same moment is
- * neither overwritten nor a crash.
+ * it is still the account the operator confirmed (the same ID, not an admin already): a
+ * sign-up with the email at the same moment is neither overwritten nor a crash. A role change
+ * in between (customer to staff) is still promoted, since the operator asked for an admin; the
+ * audit entry records the role it had.
  */
 async function saveAdmin(
   db: Database,

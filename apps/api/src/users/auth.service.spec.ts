@@ -57,3 +57,45 @@ describe('AuthService.login timing (ADR 0012)', () => {
     expect(verifyAgainstDummy).not.toHaveBeenCalled();
   });
 });
+
+describe('AuthService.login rate-limit slots (ADR 0016)', () => {
+  /** A limiter that records which windows got a slot back. */
+  function recordingLimiter() {
+    const released: string[] = [];
+    const limiter = {
+      consume: () => Promise.resolve(),
+      release: (policy: { scope: string }) => {
+        released.push(policy.scope);
+        return Promise.resolve();
+      },
+      reset: () => Promise.resolve(),
+    } as unknown as RateLimiter;
+    return { limiter, released };
+  }
+
+  function serviceWith(db: Database, limiter: RateLimiter): AuthService {
+    return new AuthService(db, {} as SessionStore, {} as BreachedPasswordChecker, limiter);
+  }
+
+  it('gives both slots back when the attempt fails for another reason (#139)', async () => {
+    const busy = new Error('canceling statement due to statement timeout');
+    const query = { from: () => query, where: () => query, limit: () => Promise.reject(busy) };
+    const { limiter, released } = recordingLimiter();
+    const auth = serviceWith({ select: () => query } as unknown as Database, limiter);
+
+    await expect(
+      auth.login({ email: 'olena@example.com', password: 'right one' }, client),
+    ).rejects.toBe(busy);
+    expect(released.sort()).toEqual(['login-account', 'login-ip']);
+  });
+
+  it('keeps both slots for a wrong password', async () => {
+    const { limiter, released } = recordingLimiter();
+    const auth = serviceWith(databaseFinding([]), limiter);
+
+    await expect(
+      auth.login({ email: 'nobody@example.com', password: 'a guess' }, client),
+    ).rejects.toMatchObject({ code: 'invalid_credentials' });
+    expect(released).toEqual([]);
+  });
+});

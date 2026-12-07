@@ -9,9 +9,9 @@ export const PERMISSIONS = [
   'users:read',
   /** Change roles and sign users out. */
   'users:manage',
-  /** See the catalog as staff do, including drafts and deleted-free admin views. */
+  /** See the catalog as staff do: categories, and products in every status (draft, archived). */
   'catalog:read',
-  /** Create, edit and delete categories (and, from 2g-2, products and variants). */
+  /** Create, edit and delete categories, products, variants and product images. */
   'catalog:write',
   /** See stock levels. */
   'inventory:read',

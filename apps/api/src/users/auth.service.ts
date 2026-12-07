@@ -128,17 +128,27 @@ export class AuthService {
       throw error;
     }
 
-    const [account] = await this.db
-      .select({ ...USER_COLUMNS, passwordHash: users.passwordHash })
-      .from(users)
-      .where(eq(users.email, request.email))
-      .limit(1);
-    const valid =
-      account === undefined
-        ? await verifyAgainstDummy(request.password).then(() => false)
-        : await verifyPassword(account.passwordHash, request.password);
-    const signedIn =
-      valid && account !== undefined ? await this.signIn(account, request, client) : undefined;
+    let account: (User & { passwordHash: string }) | undefined;
+    let signedIn: Session | undefined;
+    try {
+      [account] = await this.db
+        .select({ ...USER_COLUMNS, passwordHash: users.passwordHash })
+        .from(users)
+        .where(eq(users.email, request.email))
+        .limit(1);
+      const valid =
+        account === undefined
+          ? await verifyAgainstDummy(request.password).then(() => false)
+          : await verifyPassword(account.passwordHash, request.password);
+      signedIn =
+        valid && account !== undefined ? await this.signIn(account, request, client) : undefined;
+    } catch (error) {
+      // Not a wrong password (the database was busy, say): only failures count, so both slots
+      // go back, as changePassword does (ADR 0016, #139).
+      await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, ipKey);
+      await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+      throw error;
+    }
     if (signedIn === undefined) {
       this.logger.log({ userId: account?.id ?? null, ip: client.ip }, 'Sign-in failed');
       throw invalidCredentials();
