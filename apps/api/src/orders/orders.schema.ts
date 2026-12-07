@@ -77,7 +77,10 @@ export const orders = pgTable(
     /** The customer's account; null for a guest order. */
     userId: uuid().references(() => users.id, { onDelete: 'restrict' }),
     status: text({ enum: ORDER_STATUSES }).notNull(),
-    /** When `status` last changed: the completion job finds orders delivered 14+ days ago. */
+    /**
+     * When `status` last changed: the completion job finds orders delivered 14+ days ago. The
+     * database sets it on every status change (trigger in migration `0016`), so code never does.
+     */
     statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     paymentMethod: text({ enum: PAYMENT_METHODS }).notNull(),
     customerEmail: text().notNull(),

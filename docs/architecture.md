@@ -256,7 +256,7 @@ erDiagram
         int shipping_amount
         int total_amount "= subtotal - discount + shipping"
         timestamptz payment_due_at "card, pending_payment only"
-        timestamptz status_changed_at "for the completion job"
+        timestamptz status_changed_at "set by the database on status change"
         text locale "uk | en"
     }
     order_items {
@@ -411,7 +411,9 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   - `CHECK`s keep statuses only one method reaches (`pending_payment`, `paid` for card;
     `confirmed`, `returned` for COD) to that method;
   - `order_status_history` is append-only (a trigger, as for `audit_log`), each row is a step
-    from `TRANSITIONS` (a `CHECK` built from it), and an order has one `order_placed` row.
+    from `TRANSITIONS` (a `CHECK` built from it), and an order has one `order_placed` row;
+  - a trigger sets `status_changed_at` from the database clock whenever the status changes
+    (#137), so the completion job never sees a stale time.
 - **Payments:** `UNIQUE (provider, provider_ref)`; a partial unique index allows at most one
   `succeeded` payment per order; a `CHECK` pairs `method = 'cod'` with
   `provider = 'nova_poshta'` and `card` with the card providers.
