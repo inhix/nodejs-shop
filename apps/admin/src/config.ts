@@ -1,3 +1,5 @@
+// A build error if a client component imports this file: its values must not reach the browser (#147).
+import 'server-only';
 import { z } from 'zod';
 
 /** Server-only settings. Never prefix these with NEXT_PUBLIC_: they must not reach the browser. */
