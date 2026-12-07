@@ -59,6 +59,10 @@ describe('variant attributes', () => {
     ['a nested value', { size: { eu: '42' } }],
     ['a numeric value', { size: 42 }],
     ['an empty value', { size: ' ' }],
+    // Shown on receipts and in the admin, where they could hide or reorder text (#141).
+    ['a right-to-left override in a value', { size: 'M‮' }],
+    ['a zero-width space in a value', { color: 'чор​ний' }],
+    ['a control character in a value', { size: '4\u00002' }],
   ])('rejects %s', (_case, attributes) => {
     expect(variantAttributesSchema.safeParse(attributes).success).toBe(false);
   });
