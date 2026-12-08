@@ -284,13 +284,17 @@ erDiagram
         uuid order_id FK
         text method "card | cod"
         text provider "monobank | liqpay | nova_poshta"
-        text provider_ref "UK with provider, nullable for COD"
+        text provider_ref "UK with provider; null for COD and until the provider answers"
         text status "created | processing | succeeded | failed | expired"
         int amount
         char currency
+        text idempotency_key UK "card attempts, from the Idempotency-Key header"
+        jsonb payment_action "redirect URL or form fields, replayed for the same key"
+        timestamptz expires_at "card attempts: when the invoice stops accepting payment"
         timestamptz provider_modified_at "stale-update check"
         timestamptz settled_at "money reached our account"
         text failure_reason
+        text excess_reason "duplicate | order_not_payable; money to return (ADR 0019)"
     }
     payment_events {
         uuid id PK
@@ -414,9 +418,12 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
     from `TRANSITIONS` (a `CHECK` built from it), and an order has one `order_placed` row;
   - a trigger sets `status_changed_at` from the database clock whenever the status changes
     (#137), so the completion job never sees a stale time.
-- **Payments:** `UNIQUE (provider, provider_ref)`; a partial unique index allows at most one
-  `succeeded` payment per order; a `CHECK` pairs `method = 'cod'` with
-  `provider = 'nova_poshta'` and `card` with the card providers.
+- **Payments:** `UNIQUE (provider, provider_ref)`; a `CHECK` pairs `method = 'cod'` with
+  `provider = 'nova_poshta'` and `card` with the card providers. An order may have several
+  `succeeded` payments: a customer can pay at both providers, or after the order was
+  cancelled. Every one is recorded, and the extra ones carry `excess_reason` so their money
+  goes back (ADR 0019). A unique index here would reject the second payment, and the money
+  would go unrecorded.
 - **Webhooks:** `UNIQUE (provider, dedup_key)` on `payment_events`, so a duplicate webhook
   fails the insert and is skipped.
 - **Refunds:** full refunds only in v1, so a partial unique index allows one refund per order
@@ -476,6 +483,12 @@ The webhook handler verifies the signature, records the payment status and appli
 events and responds. It calls no external service. Doing the order transition in the same
 transaction, not through an event, keeps the window for a late payment as small as possible.
 
+A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
+different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
+reconciliation job asks the provider about attempts still open after 2 minutes, through the
+same code path, so a lost webhook only delays the result. Steps, status mapping and
+duplicate checks are in [ADR 0019](adr/0019-payments.md).
+
 ### Cash on delivery
 
 A COD order gets a `payments` row (`method = 'cod'`, `status = 'created'`) in the
@@ -500,8 +513,9 @@ decides, and the loser sees zero updated rows.
 
 ### Domain events
 
-Each state change writes an outbox event in the same transaction. A publisher moves them to
-BullMQ; consumers are idempotent.
+Each state change writes an outbox event in the same transaction. A relay in the worker moves
+them to BullMQ, as one job per consumer in that consumer's module queue. Consumers are
+idempotent and must not rely on events arriving in order ([ADR 0018](adr/0018-background-jobs-and-outbox.md)).
 
 | Event | Producer | Consumers |
 |---|---|---|
