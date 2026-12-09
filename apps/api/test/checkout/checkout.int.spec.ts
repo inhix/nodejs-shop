@@ -19,6 +19,7 @@ import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
+import { payments } from '../../src/payments/payments.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -229,6 +230,10 @@ describe('checkout (real Postgres)', () => {
         .from(outboxEvents)
         .where(eq(outboxEvents.aggregateId, placed.orderId));
       expect(events.map((event) => event.type)).toEqual(['order.placed']);
+      // A card order's attempts start when the customer pays (#169).
+      expect(
+        await database.db.select().from(payments).where(eq(payments.orderId, placed.orderId)),
+      ).toEqual([]);
     });
 
     it('turns a customer’s cart into a COD order on their account, with no token', async () => {
@@ -253,6 +258,12 @@ describe('checkout (real Postgres)', () => {
       expect(mine.statusCode).toBe(200);
       const [row] = await database.db.select().from(orders).where(eq(orders.id, placed.orderId));
       expect(row).toMatchObject({ customerPhone: '+380677654321', paymentDueAt: null });
+      // Every order has a payment record; a COD one from checkout on (#169).
+      expect(
+        await database.db.select().from(payments).where(eq(payments.orderId, placed.orderId)),
+      ).toMatchObject([
+        { method: 'cod', provider: 'nova_poshta', status: 'created', amount: placed.total.amount },
+      ]);
     });
 
     it('prices every line at checkout, not when it was added', async () => {

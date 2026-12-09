@@ -12,6 +12,7 @@ import { ValidationProblemException } from '../http/validation.js';
 import { InsufficientStockError, InventoryService } from '../inventory/inventory.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { PlacedOrder } from '../orders/orders.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { hashSecretToken } from '../platform/secret-token.js';
 import { ukrainianPhone } from './phone.js';
 
@@ -36,6 +37,7 @@ export class CheckoutService {
     @Inject(CatalogService) private readonly catalog: CatalogService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
   ) {}
 
   async checkout(
@@ -146,6 +148,11 @@ export class CheckoutService {
           tx,
         );
         await this.inventory.reserve(order.id, lines, tx);
+        // Every order has a payment record (docs/architecture.md, "Cash on delivery"); a card
+        // order gets its attempts when the customer pays (#169).
+        if (request.paymentMethod === 'cod') {
+          await this.payments.createCodPayment(order.id, order.totalAmount, tx);
+        }
         await this.cart.removeLines(contents.cartId, variantIds, tx);
         return order;
       });

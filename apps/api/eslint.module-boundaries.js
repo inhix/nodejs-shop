@@ -38,6 +38,7 @@ export const MODULE_TABLES = {
   catalog: ['categories', 'product_images', 'product_variants', 'products'],
   inventory: ['inventory_reservations', 'stock_levels'],
   orders: ['order_items', 'order_status_history', 'orders'],
+  payments: ['payments'],
   platform: ['audit_log', 'outbox_events'],
   users: ['sessions', 'users'],
 };

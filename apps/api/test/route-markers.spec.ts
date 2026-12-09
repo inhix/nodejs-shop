@@ -220,6 +220,8 @@ describe('route markers', () => {
       'AuthController.register': 'public',
       'GuestOrdersController.get': 'public',
       'HealthController.live': 'public',
+      // Guests pay too: the order's customer or the holder of its token (#169).
+      'OrderPaymentsController.create': 'public',
       'HealthController.ready': 'public',
       // Guests have carts; each call reaches only the caller's own cart (#159).
       'StoreCartController.addItem': 'public',

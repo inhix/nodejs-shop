@@ -20,6 +20,54 @@ function validationErrorFor(env: Record<string, string>): ConfigValidationError 
   throw new Error('Expected parseConfig to throw ConfigValidationError');
 }
 
+describe('card payment config (#169)', () => {
+  const PAYMENTS = {
+    ...REQUIRED,
+    CARD_PAYMENT_PROVIDERS: 'monobank',
+    MONOBANK_TOKEN: 'test-token',
+    PUBLIC_API_URL: 'https://api.example.ua/',
+    STOREFRONT_URL: 'https://shop.example.ua',
+  };
+
+  it('reads the enabled providers and trims the URLs', () => {
+    expect(
+      parseConfig({ ...PAYMENTS, CARD_PAYMENT_PROVIDERS: ' monobank , monobank ' }),
+    ).toMatchObject({
+      CARD_PAYMENT_PROVIDERS: ['monobank'],
+      PUBLIC_API_URL: 'https://api.example.ua',
+    });
+  });
+
+  it('turns card payments off when no provider is listed, needing nothing else', () => {
+    expect(parseConfig({ ...REQUIRED, CARD_PAYMENT_PROVIDERS: '' }).CARD_PAYMENT_PROVIDERS).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ['MONOBANK_TOKEN', 'MONOBANK_TOKEN: custom'],
+    ['PUBLIC_API_URL', 'PUBLIC_API_URL: custom'],
+    ['STOREFRONT_URL', 'STOREFRONT_URL: custom'],
+  ])('refuses to start with monobank enabled but no %s', (name, issue) => {
+    const env = Object.fromEntries(Object.entries(PAYMENTS).filter(([key]) => key !== name));
+    expect(validationErrorFor(env).issues).toContain(issue);
+  });
+
+  it('refuses an unknown provider, and LiqPay until its adapter exists', () => {
+    expect(validationErrorFor({ ...PAYMENTS, CARD_PAYMENT_PROVIDERS: 'paypal' }).issues).toContain(
+      'CARD_PAYMENT_PROVIDERS: custom',
+    );
+    expect(validationErrorFor({ ...PAYMENTS, CARD_PAYMENT_PROVIDERS: 'liqpay' }).issues).toContain(
+      'CARD_PAYMENT_PROVIDERS: custom',
+    );
+  });
+
+  it('never puts the token in an error', () => {
+    const error = validationErrorFor({ ...PAYMENTS, MONOBANK_TOKEN: '' });
+    expect(error.message).not.toContain('test-token');
+  });
+});
+
 describe('parseConfig', () => {
   it('applies defaults when only the required variables are set', () => {
     expect(parseConfig(REQUIRED)).toEqual({
@@ -28,6 +76,8 @@ describe('parseConfig', () => {
       PORT: 3000,
       LOG_LEVEL: 'info',
       API_DOCS_ENABLED: true,
+      CARD_PAYMENT_PROVIDERS: [],
+      MONOBANK_API_URL: 'https://api.monobank.ua',
       ...REQUIRED,
     });
   });

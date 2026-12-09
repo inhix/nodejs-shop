@@ -7,6 +7,7 @@ export * from './health.js';
 export * from './orders/order-status.js';
 export * from './orders/orders.js';
 export * from './checkout/checkout.js';
+export * from './payments/payments.js';
 export * from './common/localized-text.js';
 export * from './common/text.js';
 export * from './catalog/catalog.js';

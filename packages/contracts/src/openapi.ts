@@ -65,6 +65,7 @@ import {
   updateCartItemRequestSchema,
 } from './cart/cart.js';
 import {
+  ORDER_TOKEN_HEADER,
   orderListQuerySchema,
   orderListSchema,
   orderLocaleQuerySchema,
@@ -77,6 +78,7 @@ import {
   idempotencyKeyHeaderSchema,
   placedOrderSchema,
 } from './checkout/checkout.js';
+import { createPaymentRequestSchema, paymentAttemptSchema } from './payments/payments.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -419,6 +421,41 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': cartResponse('The customer’s cart after the merge.'),
         '400': invalidRequest,
         '401': unauthenticated,
+      },
+    },
+  },
+  '/store/orders/{id}/payments': {
+    post: {
+      operationId: 'createPayment',
+      tags: ['orders'],
+      summary: 'Start paying a card order',
+      description:
+        'Creates an invoice with the chosen provider and answers with how to reach its payment page. The order’s customer (session) or a guest with `X-Order-Token` may call it. Send a new `Idempotency-Key` per attempt; a repeat returns the same attempt. Starting a new attempt retires an earlier unpaid one. The payment itself is confirmed only by the provider, never by the customer’s return.',
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        path: orderParamsSchema,
+        header: idempotencyKeyHeaderSchema.extend({
+          [ORDER_TOKEN_HEADER]: z.string().optional().meta({
+            description: 'Guests only: the token returned with the order.',
+          }),
+        }),
+      },
+      requestBody: { content: { 'application/json': { schema: createPaymentRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The attempt, and how to reach the payment page.',
+          content: { 'application/json': { schema: paymentAttemptSchema } },
+        },
+        '400': badRequest(
+          'Invalid request (`validation_error`), or a missing or malformed `Idempotency-Key` (`idempotency_key_required`).',
+        ),
+        '404': problem('No such order, or not the caller’s (`not_found`).'),
+        '409': problem(
+          'The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), or a payment is already being processed (`payment_in_progress`).',
+        ),
+        '503': problem(
+          'The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again, or choose another provider.',
+        ),
       },
     },
   },

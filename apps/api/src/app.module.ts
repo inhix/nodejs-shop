@@ -12,6 +12,7 @@ import { CartModule } from './cart/cart.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { CheckoutModule } from './checkout/checkout.module.js';
 import { OrdersModule } from './orders/orders.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 import { RateLimitModule } from './http/rate-limit/rate-limit.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { StorageModule } from './platform/storage/storage.module.js';
@@ -44,6 +45,7 @@ export class AppModule {
         CatalogModule,
         CartModule,
         OrdersModule,
+        PaymentsModule.forRoot(config),
         CheckoutModule,
       ],
       controllers: [HealthController],
