@@ -1,6 +1,7 @@
 // `pnpm dev`: picks free ports for the apps, then runs `turbo run dev` with them.
-// Slots are tried in order: 3000-3002, 3100-3102, 3200-3202, ... The API, storefront and admin
-// always share a slot, and both frontends get the matching API_URL. Extra arguments go to turbo.
+// Slots are tried in order: 3000-3003, 3100-3103, 3200-3203, ... The API, storefront, admin and
+// worker (its health checks) always share a slot, and both frontends get the matching API_URL.
+// Extra arguments go to turbo.
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -92,7 +93,7 @@ async function main() {
   if (!picked) {
     const last = slotPorts(MAX_SLOTS - 1);
     console.error(
-      `[dev] No free ports between ${String(slotPorts(0).api)} and ${String(last.admin)}. ` +
+      `[dev] No free ports between ${String(slotPorts(0).api)} and ${String(last.worker)}. ` +
         'Stop other dev servers (`pnpm dev:urls` shows this checkout’s) and try again.',
     );
     process.exitCode = 1;
@@ -114,18 +115,22 @@ async function main() {
   const turbo = join(import.meta.dirname, '..', 'node_modules', '.bin', 'turbo');
   // Loose env mode: turbo otherwise passes only the variables listed in turbo.json, so a real
   // variable set in the shell would not reach the apps, and could not win over .env (#120).
-  const child = spawn(turbo, ['run', 'dev', '--env-mode=loose', ...process.argv.slice(2)], {
-    stdio: 'inherit',
-    // Own process group, so one signal reaches turbo and every app. turbo's Node wrapper does not
-    // forward signals to the native binary, so signalling only the direct child would leave the
-    // apps running when the launcher is stopped by anything other than Ctrl+C in a terminal.
-    detached: true,
-    env: {
-      ...process.env,
-      // Real environment variables win over the root .env in both apps (see their dev scripts).
-      ...devAppEnv(ports),
+  const child = spawn(
+    turbo,
+    ['run', 'dev', 'dev:worker', '--env-mode=loose', ...process.argv.slice(2)],
+    {
+      stdio: 'inherit',
+      // Own process group, so one signal reaches turbo and every app. turbo's Node wrapper does not
+      // forward signals to the native binary, so signalling only the direct child would leave the
+      // apps running when the launcher is stopped by anything other than Ctrl+C in a terminal.
+      detached: true,
+      env: {
+        ...process.env,
+        // Real environment variables win over the root .env in both apps (see their dev scripts).
+        ...devAppEnv(ports),
+      },
     },
-  });
+  );
 
   let stopped = false;
   let exited = false;

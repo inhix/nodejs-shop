@@ -39,8 +39,11 @@ overrides:
 # ssh2 and cpu-features are optional native speedups (Testcontainers via SSH Docker hosts),
 # protobufjs only prints a version check, and esbuild's script only re-checks the platform
 # binary that its optional dependency already installs (esbuild is used by drizzle-kit and Vite).
+# msgpackr-extract is an optional native speedup for msgpackr (BullMQ); msgpackr falls back to
+# plain JavaScript without it.
 allowBuilds:
   cpu-features: false
   esbuild: false
+  msgpackr-extract: false
   protobufjs: false
   ssh2: false

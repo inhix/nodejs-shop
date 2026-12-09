@@ -22,11 +22,11 @@ cp .env.example .env
 pnpm infra:up      # Postgres, Redis and SeaweedFS (S3) on localhost, waits until healthy
 pnpm lint
 pnpm typecheck
-pnpm dev           # API :3000, storefront :3001, admin :3002 (or the next free slot, see below)
+pnpm dev           # API :3000, storefront :3001, admin :3002, worker :3003 (or the next free slot)
 ```
 
-`pnpm dev` picks free ports: if any of 3000-3002 is taken by another checkout or program, it uses
-3100-3102, then 3200-3202, and prints the links in the console. `pnpm dev:urls` shows them again.
+`pnpm dev` picks free ports: if any of 3000-3003 is taken by another checkout or program, it uses
+3100-3103, then 3200-3203, and prints the links in the console. `pnpm dev:urls` shows them again.
 If this checkout already runs `pnpm dev` (or a frontend's `next dev`), a second `pnpm dev` starts
 nothing: it prints the running links and how to stop that run, because Next.js allows only one
 dev server per app folder.
