@@ -1,0 +1,238 @@
+import { Logger } from '@nestjs/common';
+import { RedisContainer } from '@testcontainers/redis';
+import type { StartedRedisContainer } from '@testcontainers/redis';
+import { Queue } from 'bullmq';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+
+import type { JobHandler } from '../../src/platform/queue/job-handler.js';
+import { JobRunner } from '../../src/platform/queue/job-runner.js';
+import { createQueueRedisClient, queueConnection } from '../../src/platform/queue/queue-redis.js';
+import { DEFAULT_JOB_OPTIONS, QUEUE_PREFIX } from '../../src/platform/queue/queues.js';
+import { composeImage } from '../support/images.js';
+import { cuttableProxy } from '../support/tcp-proxy.js';
+import type { CuttableProxy } from '../support/tcp-proxy.js';
+
+/** Fast retries for tests that need several attempts; the defaults would take 20 minutes. */
+const QUICK_RETRIES = { attempts: 3, backoff: { type: 'fixed', delay: 20 } } as const;
+
+/** A handler on the `housekeeping` queue that records what it ran and may fail on purpose. */
+function recordingHandler(
+  name: string,
+  behaviour: (value: string) => Promise<void> = () => Promise.resolve(),
+) {
+  const runs: { value: string; attempt: number }[] = [];
+  const handler: JobHandler<{ value: string }> = {
+    queue: 'housekeeping',
+    name,
+    schema: z.object({ value: z.string() }).strict(),
+    async handle(data, context) {
+      runs.push({ value: data.value, attempt: context.attempt });
+      await behaviour(data.value);
+    },
+  };
+  return { handler, runs };
+}
+
+describe('JobRunner (real Redis)', () => {
+  let redis: StartedRedisContainer;
+  let url: string;
+  const runners: JobRunner[] = [];
+
+  /** A runner that the test's afterEach closes, so a failing test leaves no worker behind. */
+  async function startRunner(handlers: JobHandler[], redisUrl = url): Promise<JobRunner> {
+    const runner = new JobRunner(handlers, { redisUrl, drainDelaySeconds: 1 });
+    runners.push(runner);
+    await runner.start();
+    return runner;
+  }
+
+  async function stateOf(runner: JobRunner, jobId: string): Promise<string | undefined> {
+    const job = await runner.queue('housekeeping').getJob(jobId);
+    return job === undefined ? undefined : job.getState();
+  }
+
+  beforeAll(async () => {
+    redis = await new RedisContainer(composeImage('redis')).start();
+    url = `redis://${redis.getHost()}:${String(redis.getFirstMappedPort())}`;
+  });
+
+  afterEach(async () => {
+    await Promise.all(runners.splice(0).map((runner) => runner.close()));
+    // Each test starts from an empty Redis: jobs and schedules of one test never leak.
+    const client = createQueueRedisClient(url);
+    await client.connect();
+    await client.flushAll();
+    await client.close();
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await redis.stop();
+  });
+
+  it('refuses two handlers with the same name', () => {
+    const { handler } = recordingHandler('test.same');
+    expect(() => new JobRunner([handler, handler], { redisUrl: url })).toThrow(/test\.same/);
+  });
+
+  it('runs a job with validated data, using the ADR 0018 defaults', async () => {
+    const { handler, runs } = recordingHandler('test.record');
+    const runner = await startRunner([handler]);
+
+    const job = await runner.queue('housekeeping').add('test.record', { value: 'a' });
+
+    await expect.poll(() => stateOf(runner, job.id ?? ''), { timeout: 10_000 }).toBe('completed');
+    expect(runs).toEqual([{ value: 'a', attempt: 1 }]);
+    expect(job.opts).toMatchObject({
+      attempts: 8,
+      backoff: { type: 'exponential', delay: 10_000 },
+      removeOnFail: DEFAULT_JOB_OPTIONS.removeOnFail,
+    });
+  });
+
+  it('retries a failing job, then keeps it as failed and logs an error', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { handler, runs } = recordingHandler('test.fails', () =>
+      Promise.reject(new Error('provider down')),
+    );
+    const runner = await startRunner([handler]);
+
+    const job = await runner.queue('housekeeping').add('test.fails', { value: 'b' }, QUICK_RETRIES);
+
+    await expect.poll(() => stateOf(runner, job.id ?? ''), { timeout: 10_000 }).toBe('failed');
+    expect(runs.map((run) => run.attempt)).toEqual([1, 2, 3]);
+    const failed = await runner.queue('housekeeping').getJob(job.id ?? '');
+    expect(failed?.failedReason).toBe('provider down');
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]?.[0]).toMatchObject({ job: 'test.fails', attempt: 3, attempts: 3 });
+    // The job's data never reaches the logs: it may hold personal data.
+    expect(JSON.stringify([...error.mock.calls, ...warn.mock.calls])).not.toContain('"b"');
+  });
+
+  it('fails invalid job data at once, without retries or echoing the data', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { handler, runs } = recordingHandler('test.record');
+    const runner = await startRunner([handler]);
+
+    const job = await runner
+      .queue('housekeeping')
+      .add('test.record', { value: 42, email: 'someone@example.com' }, QUICK_RETRIES);
+
+    await expect.poll(() => stateOf(runner, job.id ?? ''), { timeout: 10_000 }).toBe('failed');
+    const failed = await runner.queue('housekeeping').getJob(job.id ?? '');
+    expect(runs).toEqual([]);
+    expect(failed?.attemptsMade).toBe(1);
+    expect(failed?.failedReason).toMatch(/^Invalid data for job test\.record: /);
+    expect(failed?.failedReason).not.toContain('someone@example.com');
+  });
+
+  it('fails a job no handler knows at once', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { handler } = recordingHandler('test.record');
+    const runner = await startRunner([handler]);
+
+    const job = await runner.queue('housekeeping').add('test.unknown', {}, QUICK_RETRIES);
+
+    await expect.poll(() => stateOf(runner, job.id ?? ''), { timeout: 10_000 }).toBe('failed');
+    const failed = await runner.queue('housekeeping').getJob(job.id ?? '');
+    expect(failed?.attemptsMade).toBe(1);
+    expect(failed?.failedReason).toBe('No handler for job test.unknown');
+  });
+
+  it('registers a schedule once, however many workers start, and removes stale ones', async () => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    // A schedule left behind by a job that was renamed or deleted.
+    const leftover = new Queue('housekeeping', {
+      connection: queueConnection(createQueueRedisClient(url)),
+      prefix: QUEUE_PREFIX,
+    });
+    await leftover.upsertJobScheduler(
+      'test.old_name',
+      { every: 60_000 },
+      { name: 'test.old_name' },
+    );
+    await leftover.close();
+    const { handler } = recordingHandler('test.scheduled');
+    const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
+
+    const [first] = await Promise.all([startRunner([scheduled]), startRunner([scheduled])]);
+
+    const schedulers = await first.queue('housekeeping').getJobSchedulers();
+    expect(schedulers.map(({ key, every }) => ({ key, every }))).toEqual([
+      { key: 'test.scheduled', every: 3_600_000 },
+    ]);
+  });
+
+  it('lets a running job finish before close() resolves', async () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { handler, runs } = recordingHandler('test.slow', () => gate);
+    const runner = await startRunner([handler]);
+    const job = await runner.queue('housekeeping').add('test.slow', { value: 'c' });
+    await expect.poll(() => runs.length, { timeout: 10_000 }).toBe(1);
+    // Read through a separate queue: the runner's own connections close below.
+    const observer = new Queue('housekeeping', {
+      connection: queueConnection(createQueueRedisClient(url)),
+      prefix: QUEUE_PREFIX,
+    });
+
+    let closed = false;
+    const closing = runner.close().then(() => {
+      closed = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(closed).toBe(false);
+
+    release();
+    await closing;
+    expect(await (await observer.getJob(job.id ?? ''))?.getState()).toBe('completed');
+    await observer.close();
+  });
+
+  describe('when every Redis connection is cut', () => {
+    let proxy: CuttableProxy;
+    let proxied: string;
+
+    beforeAll(async () => {
+      proxy = cuttableProxy({ host: redis.getHost(), port: redis.getFirstMappedPort() });
+      proxied = `redis://127.0.0.1:${String(await proxy.listen())}`;
+    });
+
+    afterAll(async () => {
+      await proxy.close();
+    });
+
+    it('reconnects and keeps running jobs', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const { handler, runs } = recordingHandler('test.record');
+      const runner = await startRunner([handler], proxied);
+      const first = await runner.queue('housekeeping').add('test.record', { value: 'before' });
+      await expect
+        .poll(() => stateOf(runner, first.id ?? ''), { timeout: 10_000 })
+        .toBe('completed');
+
+      proxy.cutAll();
+
+      // Adding may fail while the producer reconnects; retry the add, as the relay will.
+      await expect
+        .poll(
+          () =>
+            runner
+              .queue('housekeeping')
+              .add('test.record', { value: 'after' })
+              .then(() => true)
+              .catch(() => false),
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+      await expect
+        .poll(() => runs.map((run) => run.value), { timeout: 15_000 })
+        .toEqual(['before', 'after']);
+    });
+  });
+});

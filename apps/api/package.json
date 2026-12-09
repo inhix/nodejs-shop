@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "nest start --watch --exec \"node --env-file-if-exists=../../.env\"",
+    "dev:worker": "node scripts/dev-worker.mjs",
     "build": "nest build",
     "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -24,6 +26,7 @@
     "@node-rs/argon2": "2.2.2",
     "@scalar/fastify-api-reference": "1.83.0",
     "@shop/contracts": "workspace:*",
+    "bullmq": "6.7.10",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "nestjs-pino": "5.3.2",

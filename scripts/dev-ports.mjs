@@ -4,8 +4,11 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { dirname, join } from 'node:path';
 
-/** Apps started by `pnpm dev` and their offset inside a slot. */
-export const APP_OFFSETS = Object.freeze({ api: 0, storefront: 1, admin: 2 });
+/**
+ * Apps started by `pnpm dev` and their offset inside a slot. The worker serves only its health
+ * checks on its port (ADR 0018).
+ */
+export const APP_OFFSETS = Object.freeze({ api: 0, storefront: 1, admin: 2, worker: 3 });
 
 export const BASE_PORT = 3000;
 export const SLOT_STEP = 100;
@@ -22,8 +25,8 @@ export const STATE_FILE = join(
 );
 
 /**
- * @typedef {{ api: number, storefront: number, admin: number }} SlotPorts
- * @typedef {{ pid: number, api: number, storefront: number, admin: number, startedAt: string }} DevState
+ * @typedef {{ api: number, storefront: number, admin: number, worker: number }} SlotPorts
+ * @typedef {SlotPorts & { pid: number, startedAt: string }} DevState
  * @typedef {{ pid: number, command: string }} PortOwner
  * @typedef {{ app: string, pid: number, url: string }} NextDevServer
  */
@@ -38,6 +41,7 @@ export function slotPorts(slot) {
     api: base + APP_OFFSETS.api,
     storefront: base + APP_OFFSETS.storefront,
     admin: base + APP_OFFSETS.admin,
+    worker: base + APP_OFFSETS.worker,
   };
 }
 
@@ -279,6 +283,7 @@ function isDevState(data) {
     Number.isInteger(record.api) &&
     Number.isInteger(record.storefront) &&
     Number.isInteger(record.admin) &&
+    Number.isInteger(record.worker) &&
     typeof record.startedAt === 'string'
   );
 }
@@ -299,13 +304,15 @@ function isProcessAlive(pid) {
 
 /**
  * @param {SlotPorts} ports
- * @returns {{ api: string, storefront: string, admin: string }}
+ * @returns {{ api: string, storefront: string, admin: string, worker: string }}
  */
 export function appUrls(ports) {
   return {
     api: `http://127.0.0.1:${String(ports.api)}`,
     storefront: `http://127.0.0.1:${String(ports.storefront)}`,
     admin: `http://127.0.0.1:${String(ports.admin)}`,
+    // Health checks only: /health/live and /health/ready.
+    worker: `http://127.0.0.1:${String(ports.worker)}`,
   };
 }
 
@@ -334,6 +341,7 @@ export function devAppEnv(ports) {
     API_URL: appUrls(ports).api,
     STOREFRONT_PORT: String(ports.storefront),
     ADMIN_PORT: String(ports.admin),
+    WORKER_PORT: String(ports.worker),
   };
 }
 
@@ -347,5 +355,6 @@ export function formatLinks(ports) {
     `  API         ${urls.api}`,
     `  Storefront  ${urls.storefront}`,
     `  Admin       ${urls.admin}`,
+    `  Worker      ${urls.worker}/health/ready`,
   ].join('\n');
 }

@@ -159,6 +159,43 @@ jobs:
             exit 1
           fi
 
+      # The worker runs from the same image (ADR 0018). Start it against the database migrated
+      # above and a real Redis, wait for its HEALTHCHECK, require readiness (Postgres, Redis and
+      # every queue worker up), then stop it: it must exit on SIGTERM, not be killed (#155).
+      - name: Smoke test the worker with the image
+        if: ${{ matrix.app == 'api' }}
+        run: |
+          REDIS_IMAGE="$(sed -n 's/^ *image: \(redis:[^ ]*\)$/\1/p' docker-compose.yml)"
+          docker run --detach --name redis --network migrate "$REDIS_IMAGE"
+          docker run --detach --name worker --network migrate \
+            --env DATABASE_URL=postgres://ci:ci@db:5432/ci \
+            --env REDIS_URL=redis://redis:6379 \
+            --env S3_BUCKET=ci-media \
+            --env S3_REGION=eu-central-1 \
+            --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media \
+            shop-api:ci node dist/worker.js
+          healthy=false
+          for _ in $(seq 1 30); do
+            if [ "$(docker inspect --format '{{.State.Health.Status}}' worker)" = healthy ]; then
+              healthy=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$healthy" != true ]; then
+            docker logs worker
+            exit 1
+          fi
+          docker exec worker node -e "fetch('http://127.0.0.1:3000/health/ready').then(async (r) => { console.log(r.status, await r.text()); process.exit(r.status === 200 ? 0 : 1); }, () => process.exit(1))"
+          docker stop --time 20 worker
+          # 143: ended by SIGTERM after Nest's shutdown hooks ran. 137 would mean it was killed.
+          code="$(docker inspect --format '{{.State.ExitCode}}' worker)"
+          echo "Worker exit code: $code"
+          if [ "$code" != 0 ] && [ "$code" != 143 ]; then
+            docker logs worker
+            exit 1
+          fi
+
       # Trivy runs from its official image pinned by digest, not from trivy-action, whose
       # tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23). The image is scanned as a
       # tarball, so the scanner needs no access to the Docker daemon.

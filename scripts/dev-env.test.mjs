@@ -27,5 +27,6 @@ await test('gives each app its slot port', () => {
     API_URL: `http://127.0.0.1:${String(slotPorts(1).api)}`,
     STOREFRONT_PORT: String(slotPorts(1).storefront),
     ADMIN_PORT: String(slotPorts(1).admin),
+    WORKER_PORT: String(slotPorts(1).worker),
   });
 });

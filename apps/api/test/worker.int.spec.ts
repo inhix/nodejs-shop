@@ -1,0 +1,123 @@
+import { RedisContainer } from '@testcontainers/redis';
+import type { StartedRedisContainer } from '@testcontainers/redis';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { ConfigValidationError, parseConfig } from '../src/config/config.js';
+import { JobRunner } from '../src/platform/queue/job-runner.js';
+import { sessions, users } from '../src/users/users.schema.js';
+import { bootstrapWorker, createWorker } from '../src/worker/worker-bootstrap.js';
+import type { StartedWorker } from '../src/worker/worker-bootstrap.js';
+import { UNUSED_STORAGE } from './support/config.js';
+import { composeImage } from './support/images.js';
+import { startMigratedDatabase } from './support/postgres.js';
+import type { MigratedDatabase } from './support/postgres.js';
+
+describe('worker process (real Postgres and Redis)', () => {
+  let database: MigratedDatabase;
+  let redis: StartedRedisContainer;
+  let worker: StartedWorker;
+  let base: string;
+
+  beforeAll(async () => {
+    [database, redis] = await Promise.all([
+      startMigratedDatabase(),
+      new RedisContainer(composeImage('redis')).start(),
+    ]);
+    const config = parseConfig({
+      ...UNUSED_STORAGE,
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: database.url,
+      REDIS_URL: `redis://${redis.getHost()}:${String(redis.getFirstMappedPort())}`,
+    });
+    worker = await createWorker(config, { healthPort: 0, drainDelaySeconds: 1 });
+    base = `http://127.0.0.1:${String(worker.healthPort)}`;
+  });
+
+  afterAll(async () => {
+    await worker.app.close();
+    await Promise.all([database.stop(), redis.stop()]);
+  });
+
+  it('answers its liveness and readiness checks', async () => {
+    const live = await fetch(`${base}/health/live`);
+    expect(live.status).toBe(200);
+    expect(await live.json()).toEqual({ status: 'ok' });
+
+    await expect
+      .poll(async () => (await fetch(`${base}/health/ready`)).status, { timeout: 10_000 })
+      .toBe(200);
+    expect(await (await fetch(`${base}/health/ready`)).json()).toEqual({
+      status: 'ok',
+      checks: { postgres: 'up', redis: 'up', workers: 'up' },
+    });
+  });
+
+  it('answers 404 for other paths and 405 for other methods', async () => {
+    expect((await fetch(`${base}/health`)).status).toBe(404);
+    expect((await fetch(`${base}/health/live`, { method: 'POST' })).status).toBe(405);
+  });
+
+  it('schedules the expired-session cleanup every hour', async () => {
+    const schedulers = await worker.app.get(JobRunner).queue('housekeeping').getJobSchedulers();
+    expect(schedulers.map(({ key, every }) => ({ key, every }))).toEqual([
+      { key: 'sessions.delete_expired', every: 60 * 60 * 1000 },
+    ]);
+  });
+
+  it('runs the cleanup job end to end', async () => {
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        email: 'worker@example.com',
+        passwordHash: 'not a real hash',
+        firstName: 'Worker',
+        lastName: 'Test',
+        role: 'customer',
+      })
+      .returning({ id: users.id });
+    await database.db.insert(sessions).values({
+      tokenHash: 'expired-session',
+      userId: user?.id ?? '',
+      expiresAt: new Date(Date.now() - 1_000),
+    });
+
+    await worker.app.get(JobRunner).queue('housekeeping').add('sessions.delete_expired', {});
+
+    await expect
+      .poll(async () => (await database.db.select().from(sessions)).length, { timeout: 10_000 })
+      .toBe(0);
+  });
+
+  it('refuses to start on invalid config', async () => {
+    await expect(bootstrapWorker({ DATABASE_URL: 'not a url' })).rejects.toBeInstanceOf(
+      ConfigValidationError,
+    );
+  });
+});
+
+describe('worker shutdown', () => {
+  it('stops serving health checks once closed', async () => {
+    const [database, redis] = await Promise.all([
+      startMigratedDatabase(),
+      new RedisContainer(composeImage('redis')).start(),
+    ]);
+    const { app, healthPort } = await createWorker(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: `redis://${redis.getHost()}:${String(redis.getFirstMappedPort())}`,
+      }),
+      { healthPort: 0, drainDelaySeconds: 1 },
+    );
+    expect((await fetch(`http://127.0.0.1:${String(healthPort)}/health/live`)).status).toBe(200);
+
+    await app.close();
+
+    await expect(fetch(`http://127.0.0.1:${String(healthPort)}/health/live`)).rejects.toThrow();
+    expect(app.get(JobRunner).isRunning()).toBe(false);
+    await Promise.all([database.stop(), redis.stop()]);
+  });
+});

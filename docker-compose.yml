@@ -32,7 +32,9 @@ services:
     # Closest to ElastiCache for Redis OSS 7.1 (7.0-compatible); avoids 7.4-only features.
     image: redis:7.2.17
     # Local cache and queue data are disposable: no RDB snapshots, no AOF.
-    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    # BullMQ needs keys never evicted (ADR 0018); noeviction is the default, stated so it stays.
+    command:
+      ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
     ports:
       - '127.0.0.1:${REDIS_PORT:-6379}:6379'
     healthcheck:

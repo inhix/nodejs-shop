@@ -5,8 +5,7 @@ import type { DestinationStream } from 'pino';
 
 import type { AppConfig } from './config/config.js';
 import { DatabaseModule } from './database/database.module.js';
-import { serializeError } from './logging/error-serializer.js';
-import { serializeRequest } from './logging/request-serializer.js';
+import { pinoOptions } from './logging/pino-options.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
@@ -21,17 +20,7 @@ export const APP_CONFIG = Symbol('APP_CONFIG');
 export class AppModule {
   /** `logDestination`: where logs go instead of stdout; tests use it to read them. */
   static forRoot(config: AppConfig, logDestination?: DestinationStream): DynamicModule {
-    const pinoOptions = {
-      level: config.LOG_LEVEL,
-      // The request ID comes from Fastify (see app.factory.ts); pino-http reuses req.id.
-      redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
-      // Failed queries carry the values they were sent, and query strings can hold emails or
-      // search terms: keep both out of the logs (#90, #100).
-      serializers: { err: serializeError, req: serializeRequest },
-      ...(config.NODE_ENV === 'development' && {
-        transport: { target: 'pino-pretty', options: { singleLine: true } },
-      }),
-    };
+    const options = pinoOptions(config);
     return {
       module: AppModule,
       imports: [
@@ -41,7 +30,7 @@ export class AppModule {
             { method: RequestMethod.GET, path: 'health/live' },
             { method: RequestMethod.GET, path: 'health/ready' },
           ],
-          pinoHttp: logDestination === undefined ? pinoOptions : [pinoOptions, logDestination],
+          pinoHttp: logDestination === undefined ? options : [options, logDestination],
         }),
         DatabaseModule.forRoot(config.DATABASE_URL),
         RedisModule.forRoot(config.REDIS_URL),

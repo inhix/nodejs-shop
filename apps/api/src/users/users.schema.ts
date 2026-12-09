@@ -58,6 +58,8 @@ export const sessions = pgTable(
   (table) => [
     unique('sessions_token_hash_unique').on(table.tokenHash),
     index('sessions_user_id_idx').on(table.userId),
+    // For the hourly cleanup job's `expires_at <= now` (#155).
+    index('sessions_expires_at_idx').on(table.expiresAt),
     check(
       'sessions_expiry_within_absolute',
       sql`${table.absoluteExpiresAt} IS NULL OR ${table.expiresAt} <= ${table.absoluteExpiresAt}`,

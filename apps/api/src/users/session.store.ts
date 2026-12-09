@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_LISTED_SESSIONS } from '@shop/contracts';
 import type { ActiveSession, Role } from '@shop/contracts';
-import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor } from '../database/drizzle.js';
@@ -54,6 +54,11 @@ export interface SessionStore {
   revokeAllForUser(userId: string, executor?: DbExecutor): Promise<void>;
   /** The user's active sessions, most recently used first, at most `MAX_LISTED_SESSIONS`. */
   listActive(userId: string, currentSessionId: string): Promise<ActiveSession[]>;
+  /**
+   * Deletes up to `limit` sessions that are no longer active at `now`; returns how many.
+   * Callers repeat it until it returns less than `limit`, so no single statement runs long.
+   */
+  deleteExpired(now: Date, limit: number): Promise<number>;
 }
 
 @Injectable()
@@ -157,6 +162,23 @@ export class PostgresSessionStore implements SessionStore {
       userAgent: row.userAgent,
       current: row.id === currentSessionId,
     }));
+  }
+
+  async deleteExpired(now: Date, limit: number): Promise<number> {
+    // `expires_at <= now` is exactly "not active" (isActiveAt): a CHECK keeps expires_at at or
+    // before absolute_expires_at, so a session past its absolute limit is past expires_at too.
+    // SKIP LOCKED: rows another run is deleting right now are left to it.
+    const batch = this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(lte(sessions.expiresAt, now))
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    const deleted = await this.db
+      .delete(sessions)
+      .where(inArray(sessions.id, batch))
+      .returning({ id: sessions.id });
+    return deleted.length;
   }
 }
 
