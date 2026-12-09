@@ -1,0 +1,94 @@
+import { z } from 'zod';
+
+import { moneySchema, variantAttributesSchema } from '../catalog/catalog.js';
+import { uuidInputSchema } from '../common/ids.js';
+import { localeSchema } from '../common/localized-text.js';
+import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
+import { orderStatusSchema, paymentMethodSchema } from './order-status.js';
+
+/**
+ * The customer's view of their orders (#165): `/me/orders` for a signed-in customer, and
+ * `/store/orders/{id}` with `X-Order-Token` for a guest. Items are as they were bought: later
+ * catalog changes never show here. No staff details, no actor IDs.
+ */
+
+/** Request header carrying a guest order's token, returned once when the order was placed. */
+export const ORDER_TOKEN_HEADER = 'x-order-token';
+
+export const orderTokenHeaderSchema = z.object({
+  [ORDER_TOKEN_HEADER]: z.string().meta({
+    description: 'The token returned with the order when it was placed.',
+  }),
+});
+
+export const orderParamsSchema = z.strictObject({ id: uuidInputSchema });
+
+export type OrderParams = z.infer<typeof orderParamsSchema>;
+
+/** `?locale` for item names, which are kept in both languages. */
+export const orderLocaleQuerySchema = z.strictObject({ locale: localeSchema.default('uk') });
+
+export type OrderLocaleQuery = z.infer<typeof orderLocaleQuerySchema>;
+
+export const orderListQuerySchema = paginationQuerySchema;
+
+export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
+
+export const orderItemSchema = z
+  .object({
+    variantId: z.uuid(),
+    /** The product's name when bought, in the requested language. */
+    name: z.string(),
+    sku: z.string(),
+    attributes: variantAttributesSchema,
+    unitPrice: moneySchema,
+    quantity: z.int().min(1),
+    lineTotal: moneySchema,
+  })
+  .meta({ id: 'OrderItem' });
+
+/** One step of the order's history: which status it reached, and when. */
+export const orderTimelineEntrySchema = z
+  .object({ status: orderStatusSchema, at: z.iso.datetime({ offset: true }) })
+  .meta({ id: 'OrderTimelineEntry' });
+
+export const orderSchema = z
+  .object({
+    id: z.uuid(),
+    /** Shown to customers, e.g. №100001. */
+    number: z.int(),
+    status: orderStatusSchema,
+    paymentMethod: paymentMethodSchema,
+    placedAt: z.iso.datetime({ offset: true }),
+    /** Card orders waiting for payment: pay before this, or the order is cancelled. */
+    paymentDueAt: z.iso.datetime({ offset: true }).nullable(),
+    items: z.array(orderItemSchema).min(1),
+    subtotal: moneySchema,
+    discount: moneySchema,
+    shipping: moneySchema,
+    total: moneySchema,
+    /** Oldest first; the first entry is the order being placed. */
+    timeline: z.array(orderTimelineEntrySchema).min(1),
+  })
+  .meta({ id: 'Order' });
+
+export type Order = z.infer<typeof orderSchema>;
+
+export const orderSummarySchema = z
+  .object({
+    id: z.uuid(),
+    number: z.int(),
+    status: orderStatusSchema,
+    paymentMethod: paymentMethodSchema,
+    placedAt: z.iso.datetime({ offset: true }),
+    total: moneySchema,
+    /** Units across all lines. */
+    itemCount: z.int().min(1),
+  })
+  .meta({ id: 'OrderSummary' });
+
+export type OrderSummary = z.infer<typeof orderSummarySchema>;
+
+export const orderListSchema = paginatedSchema(orderSummarySchema).meta({ id: 'OrderList' });
+
+export type OrderList = z.infer<typeof orderListSchema>;

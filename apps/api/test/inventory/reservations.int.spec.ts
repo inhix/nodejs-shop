@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -56,6 +58,8 @@ describe('stock reservations (real Postgres)', () => {
         customerName: 'Олена Коваль',
         subtotalAmount: 125_000,
         totalAmount: 125_000,
+        // A guest order: it carries its own token hash (#165).
+        accessTokenHash: randomUUID(),
       })
       .returning({ id: orders.id });
     return row?.id ?? '';

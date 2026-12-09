@@ -76,6 +76,11 @@ export const orders = pgTable(
     number: bigint({ mode: 'number' }).notNull().generatedAlwaysAsIdentity({ startWith: 100_001 }),
     /** The customer's account; null for a guest order. */
     userId: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    /**
+     * Guest orders only: SHA-256 of the token that opens the order page (#165). The token is
+     * returned once, when the order is placed, and never stored.
+     */
+    accessTokenHash: text(),
     status: text({ enum: ORDER_STATUSES }).notNull(),
     /**
      * When `status` last changed: the completion job finds orders delivered 14+ days ago. The
@@ -98,6 +103,12 @@ export const orders = pgTable(
   },
   (table) => [
     unique('orders_number_unique').on(table.number),
+    unique('orders_access_token_hash_unique').on(table.accessTokenHash),
+    // A guest order is opened by its token; a customer's by their session, never a token.
+    check(
+      'orders_token_for_guests',
+      sql`(${table.userId} IS NULL) = (${table.accessTokenHash} IS NOT NULL)`,
+    ),
     // A customer's order list.
     index('orders_user_id_idx').on(table.userId),
     oneOf('orders_status_valid', table.status, ORDER_STATUSES),

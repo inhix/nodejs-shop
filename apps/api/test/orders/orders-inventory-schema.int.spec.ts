@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { ORDER_STATUSES } from '@shop/contracts';
 import type { OrderStatus } from '@shop/contracts';
 import { eq } from 'drizzle-orm';
@@ -77,7 +79,12 @@ describe('orders and inventory schema (real Postgres)', () => {
   async function order(values: Partial<NewOrder> = {}) {
     const [row] = await db()
       .insert(orders)
-      .values({ ...CARD_ORDER, ...values })
+      .values({
+        ...CARD_ORDER,
+        // A guest order carries its own token hash; a customer's has none (#165).
+        accessTokenHash: values.userId == null ? randomUUID() : null,
+        ...values,
+      })
       .returning();
     if (row === undefined) throw new Error('No order');
     return row;

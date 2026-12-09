@@ -43,6 +43,8 @@ function newOrder(paymentMethod: PaymentMethod, values: Partial<NewOrder> = {}):
     subtotalAmount: 100_000,
     totalAmount: 100_000,
     paymentDueAt: paymentMethod === 'card' ? new Date(Date.now() + 15 * 60_000) : null,
+    // A guest order carries its own token hash; a customer's has none (#165).
+    accessTokenHash: values.userId == null ? randomUUID() : null,
     ...values,
   };
 }
@@ -145,8 +147,8 @@ describe('order status rules (real Postgres)', () => {
           const order = newOrder(paymentMethod, { status });
           const ok = await accepted(
             `INSERT INTO orders (status, payment_method, customer_email, customer_phone,
-               customer_name, subtotal_amount, total_amount, payment_due_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+               customer_name, subtotal_amount, total_amount, payment_due_at, access_token_hash)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
             [
               order.status,
               order.paymentMethod,
@@ -156,6 +158,7 @@ describe('order status rules (real Postgres)', () => {
               order.subtotalAmount,
               order.totalAmount,
               order.paymentDueAt,
+              order.accessTokenHash,
             ],
           );
           if (ok !== expected) wrong.push(`${paymentMethod}:${status} ${String(ok)}`);
