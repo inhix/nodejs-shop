@@ -134,6 +134,13 @@
       "when": 1796822942549,
       "tag": "0018_outbox_events",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796826290949,
+      "tag": "0019_carts",
+      "breakpoints": true
     }
   ]
 }

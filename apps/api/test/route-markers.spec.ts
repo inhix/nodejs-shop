@@ -217,6 +217,11 @@ describe('route markers', () => {
       'AuthController.register': 'public',
       'HealthController.live': 'public',
       'HealthController.ready': 'public',
+      // Guests have carts; each call reaches only the caller's own cart (#159).
+      'StoreCartController.addItem': 'public',
+      'StoreCartController.get': 'public',
+      'StoreCartController.removeItem': 'public',
+      'StoreCartController.updateItem': 'public',
       'StoreCatalogController.categories': 'public',
       'StoreCatalogController.product': 'public',
       'StoreCatalogController.products': 'public',

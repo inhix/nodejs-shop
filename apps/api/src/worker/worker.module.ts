@@ -4,6 +4,8 @@ import { LoggerModule } from 'nestjs-pino';
 import type { DestinationStream } from 'pino';
 import type { Pool } from 'pg';
 
+import { CartCleanupJob } from '../cart/cart-cleanup.job.js';
+import { CartJobsModule } from '../cart/cart.module.js';
 import type { AppConfig } from '../config/config.js';
 import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -53,6 +55,7 @@ export class WorkerModule {
         RedisModule.forRoot(config.REDIS_URL),
         PlatformModule,
         UsersJobsModule,
+        CartJobsModule,
       ],
       providers: [
         OutboxRetentionJob,
@@ -60,7 +63,7 @@ export class WorkerModule {
         // routes outbox events to the handlers in this list that declare `consumes`.
         {
           provide: JOB_HANDLERS,
-          inject: [SessionCleanupJob, OutboxRetentionJob],
+          inject: [SessionCleanupJob, OutboxRetentionJob, CartCleanupJob],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
         {

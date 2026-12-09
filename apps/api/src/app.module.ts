@@ -8,6 +8,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { pinoOptions } from './logging/pino-options.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
+import { CartModule } from './cart/cart.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { RateLimitModule } from './http/rate-limit/rate-limit.module.js';
 import { PlatformModule } from './platform/platform.module.js';
@@ -39,6 +40,7 @@ export class AppModule {
         RateLimitModule,
         UsersModule,
         CatalogModule,
+        CartModule,
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_CONFIG, useValue: config }],
