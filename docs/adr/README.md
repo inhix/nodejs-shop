@@ -34,5 +34,7 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0015](0015-object-storage-and-local-s3.md) | Object storage for product images, SeaweedFS for local S3 | Accepted |
 | [0016](0016-count-attempts-before-checking.md) | Count sign-in attempts before checking them | Accepted |
 | [0017](0017-rate-limit-keys-and-failure-modes.md) | Rate-limit keys and failure modes | Accepted |
+| [0018](0018-background-jobs-and-outbox.md) | Background jobs with BullMQ and a transactional outbox | Accepted |
+| [0019](0019-payments.md) | Card payments: provider interface, webhooks and reconciliation | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

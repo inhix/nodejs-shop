@@ -1,0 +1,218 @@
+# 0019. Card payments: provider interface, webhooks and reconciliation
+
+- Status: Accepted
+- Date: 2026-12-09
+
+## Context
+
+Card payments go through plata by mono (monobank acquiring) and LiqPay. We write both clients
+ourselves from the official docs in `docs/vendor/monobank/acquiring.md` and
+`docs/vendor/liqpay/checkout.md`; no third-party SDKs (CLAUDE.md). The rules that apply:
+- payment status changes only from verified webhooks or the reconciliation job, never from the
+  customer's redirect back;
+- webhooks are verified on the raw body, deduplicated, checked for staleness, and handled fast,
+  with no external calls;
+- a customer payment is never retried automatically.
+
+ADR 0011 left one question to this ADR: how a payment that succeeds on a cancelled order is
+recorded and returned.
+
+Facts from the vendor docs that shape the design:
+
+- **monobank:**
+  - sends **no webhook for `expired`**;
+  - can deliver webhooks **out of order** ("the one with the larger `modifiedDate` is current");
+  - makes **at most 3 attempts**;
+  - signs with ECDSA (`X-Sign`) under a public key that can be cached;
+  - can invalidate an unpaid invoice (`invoice/remove`).
+- **LiqPay:**
+  - signs `data` with SHA3-256 and a shared private key;
+  - takes amounts in **decimal hryvnias**;
+  - looks a payment up by **our `order_id` alone**;
+  - opens its payment page through a **browser POST form**, not a URL.
+- **Neither provider sends an event ID.**
+
+Decisions already taken in #149: immediate charge (`debit`, no hold); the customer chooses the
+provider for each attempt and may switch on a retry; an `Idempotency-Key` header on payment
+creation; an extra or late payment is recorded and returned by the refund work in Phase 4.
+
+## Decision
+
+### Provider interface
+
+Business code in the payments module depends on `PaymentProvider`. `MonobankProvider` and
+`LiqpayProvider` implement it:
+
+| Method | monobank | LiqPay |
+|---|---|---|
+| `createPayment(attempt)` returns a payment action | `invoice/create`, gives `{ kind: 'redirect', url: pageUrl }` | Signs `data` locally (no network call), gives `{ kind: 'form', action: '…/api/3/checkout', fields: { data, signature } }` |
+| `fetchStatus(payment)` | `invoice/status` | `action: status` |
+| `cancelUnpaid(payment)` | `invoice/remove` | No-op; the checkout expires through `expired_date` |
+| `refund(payment, refundId)` | `invoice/cancel` with `extRef` = refund ID | `action: refund` (Phase 4) |
+| `verifyWebhook(rawBody, headers)` | ECDSA over SHA-256 of the raw body | SHA3-256 of `private_key + data + private_key`, constant-time comparison |
+
+Every method returns provider-neutral values: amounts in kopiykas, currency `UAH`, our status
+names, the provider's modification time, and a dedup key. Converting money stays inside each
+client:
+- monobank `ccy` `980` ⇄ `UAH`;
+- LiqPay decimal strings ⇄ kopiykas, parsed exactly, never through floating point.
+
+The storefront receives the payment action and either redirects or submits the form. It never
+sees a key.
+
+**Configuration.** `CARD_PAYMENT_PROVIDERS` (e.g. `monobank,liqpay`) lists the providers a
+customer can choose for new attempts. Webhooks and reconciliation work for every provider with
+credentials configured, so attempts already under way finish after a provider is disabled.
+Config validation refuses to boot if an enabled provider lacks credentials.
+
+### Statuses
+
+`payments.status` keeps its values: `created | processing | succeeded | failed | expired`.
+
+| Ours | monobank | LiqPay |
+|---|---|---|
+| `processing` | `processing` | `processing`, `prepared`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff) |
+| `succeeded` | `success` | `success`; also `wait_compensation` (the customer has paid; the payout to the shop is a settlement matter, like any card payout) |
+| `failed` | `failure` | `failure`, `error` |
+| `expired` | `expired` (reconciliation only) | Not reported; treated as `expired` once our `expires_at` has passed and the status call shows no payment |
+| none | `hold`, `created` | `hold_wait`, `cash_wait`, `wait_card`, `wait_lc`, `wait_reserve`, subscriptions: recorded as `ignored` |
+
+**`reversed` from either provider when we did not request a refund** (e.g. a refund made by hand
+in the provider's merchant account): recorded, logged as an error for staff, order unchanged.
+Phase 4 refunds request `reversed` themselves and handle it there.
+
+A failed payment is not an order transition (ADR 0011). The order stays `pending_payment`, and
+the customer can retry with either provider or switch to COD.
+
+### Payment attempt
+
+`POST /store/orders/{id}/payments` with `{ provider }` and an `Idempotency-Key`. The customer is
+waiting, so the provider is called directly:
+
+1. **Check.** The caller may read the order (ADR 0013). The order is `pending_payment`, the
+   provider is enabled, and `payment_due_at` is at least 5 minutes away; otherwise 409.
+2. **Retire the previous attempt.** If an attempt is still `created`, call its provider's
+   `cancelUnpaid`. A failure there is only logged: that invoice expires on its own. An attempt in
+   `processing` blocks a new one (409 `payment_in_progress`), because the customer may be on its
+   3DS page right now.
+3. **Insert** the `payments` row (`created`, no provider reference yet, the idempotency key,
+   `expires_at = payment_due_at − 5 min`) and commit.
+4. **Call the provider** with our payment ID as monobank `reference` / LiqPay `order_id`, the
+   validity up to `expires_at`, and webhook and return URLs. Timeout 10 s.
+5. **Store** the provider reference and the payment action, then return the action.
+
+If the provider call fails, the attempt is marked `failed` (`provider_unavailable`) and the
+customer gets 503 Problem Details. They can try again or choose the other provider. Nothing
+retries on their behalf.
+
+If we crash between steps 4 and 5, an invoice exists that nobody was shown. It cannot be paid and
+simply expires. The opposite order (provider first, row second) could leave a paid invoice with
+no row.
+
+The same `Idempotency-Key` returns the stored action instead of a second invoice.
+
+### Webhooks
+
+`POST /webhooks/monobank` and `POST /webhooks/liqpay` are public routes (no session) that read
+the raw body. In one transaction they:
+
+1. **Verify** the signature on the raw bytes. If it fails: 401, nothing stored, logged as a
+   warning. LiqPay's callback must also carry our `public_key`.
+2. **Parse** the verified payload with Zod. If a verified payload does not parse: stored as
+   `ignored`, logged as an error, 200. A retry would not fix it.
+3. **Deduplicate.** Insert into `payment_events` with the dedup key, `UNIQUE (provider,
+   dedup_key)`. On conflict: 200, nothing else.
+   - monobank: `invoiceId:status:modifiedDate`
+   - LiqPay: `payment_id:status:end_date` (the format of `end_date` is confirmed in the sandbox
+     in 3m)
+4. **Match** the payment by provider reference (monobank) or our payment ID (LiqPay `order_id`).
+   Unknown: `ignored`, 200.
+5. **Ignore stale updates.** If the provider's modification time is not newer than
+   `payments.provider_modified_at`, the event is `stale`: 200, no change.
+6. **Apply.** Update the payment's status and `provider_modified_at`. For `succeeded`:
+   - check the amount and currency against the payment;
+   - apply `payment_succeeded` to the order through the orders service, compare-and-set, in the
+     same transaction.
+7. **Write outbox events** (`payment.succeeded`, `payment.failed`, `payment.excess`) and answer
+   200.
+
+No external call happens anywhere in this path. Stored payloads have card and personal fields
+removed (monobank `paymentInfo.maskedPan`; LiqPay `sender_*`, `ip`, `card_token`). Signatures,
+tokens and keys are never logged.
+
+**monobank public key.** Fetched on first use and cached in memory. When verification fails, the
+key is fetched again (at most once a minute per process) and verification retried once. This is
+what monobank's docs recommend.
+
+### Reconciliation
+
+A job in the `payments` queue runs every 5 minutes. It checks every attempt that has been
+`created` or `processing` for more than 2 minutes, through `fetchStatus`. It feeds the result
+into the **same code path as a webhook** (steps 2 to 7, with the same dedup key formula), so a
+later webhook for the same change is a harmless duplicate.
+
+- Attempts on **cancelled** orders are still checked until the provider reports a final status.
+  That is how a late payment whose webhook was lost is still found.
+- It is the **only** way we learn that a monobank invoice expired.
+- A provider outage only delays the next run. The job retries the status query, never the
+  payment.
+
+### Extra and late payments
+
+A payment that succeeds but cannot pay its order stays `succeeded`, because the money really was
+taken, and gets `excess_reason`:
+
+| `excess_reason` | When |
+|---|---|
+| `duplicate` | The order is already `paid` (the customer paid at both providers) |
+| `order_not_payable` | The order is no longer `pending_payment` (cancelled by expiry or by the customer), or the amount or currency does not match the order |
+
+The order is not changed: ADR 0011's machine rejects `payment_succeeded` there. A
+`payment.excess` outbox event alerts staff. The money is returned by the refund work in Phase 4
+(#150), automatically: returning money we should not hold is not a retry of a customer payment.
+
+This settles ADR 0011's open question, with one caveat. Whether such a payment needs a sale
+receipt and a return receipt is a question for the accountant, listed in #150.
+
+### Data changes (made in PR 3j)
+
+- `payments`:
+  - add `idempotency_key` (unique), `excess_reason` (CHECK, nullable), `expires_at`,
+    `payment_action` (jsonb);
+  - `provider_ref` is nullable until the provider answers, with `UNIQUE (provider,
+    provider_ref)` as before;
+  - **drop** the planned partial unique index "one `succeeded` payment per order". It would make
+    the insert or update fail for a real second payment, and that money would go unrecorded.
+- `payment_events.outcome`: `applied | stale | ignored`, as planned.
+
+## Consequences
+
+- Duplicate, out-of-order and lost webhooks are all harmless. Duplicates stop at the unique key,
+  out-of-order ones at the modification time, lost ones are found by reconciliation.
+- A customer who pays twice, or pays after expiry, is never charged without a record. Staff see
+  it at once; the money goes back in Phase 4.
+- A customer may wait up to 5 minutes longer to see "paid" if a webhook is lost.
+- Adding a third provider means one class implementing `PaymentProvider`, one webhook route and
+  its docs in `docs/vendor/`.
+- Two provider-specific unknowns stay open until the sandbox (3k, 3m): the format of LiqPay's
+  `end_date`, and which hash LiqPay callbacks actually carry. Both are listed in the vendor docs.
+- Revisit `debit` if the shop ever needs to confirm stock or fraud after the customer pays;
+  that is what holds are for.
+
+## Alternatives considered
+
+- **Hold, then capture (`paymentType: hold`, LiqPay `hold`):** lets the shop cancel without a
+  refund. Rejected for now: stock is reserved before payment, so there is nothing left to
+  confirm, and a hold adds a capture step and a 9-day expiry.
+- **One provider chosen by configuration:** simpler, but the owner chose to let the customer pick
+  (#149, decision 8).
+- **A `refund_required` payment status:** mixes what the provider did (took the money) with
+  what we must do (return it), and every status consumer would have to know it means "paid".
+- **Calling the provider before inserting the row:** saves an update, but a crash can leave a
+  paid invoice with no record.
+- **Trusting the redirect back from the payment page:** the customer controls it, and CLAUDE.md
+  forbids it.
+- **Reconciliation only, no webhooks:** simpler, but every payment would take up to 5 minutes to
+  confirm.
+- **Third-party SDKs (`liqpay` on npm, community monobank clients):** forbidden by CLAUDE.md.
+  LiqPay's own samples also still show the outdated SHA-1 signature.

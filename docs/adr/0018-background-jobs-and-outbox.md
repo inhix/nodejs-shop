@@ -1,0 +1,138 @@
+# 0018. Background jobs with BullMQ and a transactional outbox
+
+- Status: Accepted
+- Date: 2026-12-09
+
+## Context
+
+Phase 3 adds the first work that must happen after a request ends:
+- consequences of a state change: emails, fiscal receipts, stock updates, refunds;
+- scheduled jobs: reservation expiry, payment reconciliation, deleting expired sessions
+  (ADR 0012), sweeping orphaned images (ADR 0015).
+
+CLAUDE.md fixes the rules: side effects go through a transactional outbox and queued jobs; a
+failing external service never blocks or loses an order; jobs are idempotent, retry a bounded
+number of times with backoff, and leave failures visible; checkout keeps working when Redis is
+down.
+
+**The problem the outbox solves.** If a request commits an order and then pushes a job to
+Redis, a crash or a Redis outage between the two loses the job. Pushing first and committing
+second can run a job for an order that never committed. Writing the event in the same Postgres
+transaction as the state change, and moving it to the queue afterwards, removes both failure
+modes. This is the transactional outbox pattern (Chris Richardson, microservices.io), used by
+Debezium-based pipelines and by in-process relays alike.
+
+ADR 0006 chose Redis with the node-redis client and noted that BullMQ supports it. BullMQ
+6.7.13 lists `redis` (≥ 5) and `ioredis` as optional peer dependencies; we have `redis` 5.12.4.
+Nothing queues jobs yet: there is no worker process and no scheduler.
+
+## Decision
+
+### Library and process
+
+- **`bullmq`**, used directly through a thin module in `apps/api/src/platform/queue/`, on the
+  existing node-redis client. Not `@nestjs/bullmq`: the extra layer adds little, and the rest of
+  the code wires providers explicitly. The exact version is pinned in 3c after the 7-day check.
+- **One worker process**, `node dist/worker.js`, from the same Docker image as the API (CLAUDE.md).
+  It is a Nest application context without HTTP. It runs the job processors, the scheduled jobs
+  and the outbox relay. The API process only writes outbox rows; it never processes jobs.
+- **Scheduled jobs** are BullMQ job schedulers (`upsertJobScheduler`), registered when the
+  worker starts. Running several workers is safe: a scheduler fires once per interval, not once
+  per worker.
+- **Job data is validated with Zod** when a job is processed, like any external input. A job
+  that fails validation goes straight to failed, without retries.
+
+### Queues
+
+One queue per consuming module: `notifications`, `fiscalization`, `payments`, `orders`,
+`inventory`, `housekeeping`. A slow or failing provider then fills only its own queue: a
+Checkbox outage never delays order emails. Concurrency is set per queue.
+
+### Outbox
+
+- **Table** `outbox_events` (platform module, as drawn in `architecture.md`). Each row stores the
+  event type, the aggregate type and ID, a Zod-validated payload, `published_at`, and `attempts`.
+  It has a partial index on `created_at WHERE published_at IS NULL`.
+- **Writing.** `OutboxService.write(event, tx)` is called inside the transaction that changes
+  the state. An event exists only if its state change committed.
+- **Relay.** It runs in the worker and polls every second:
+  1. select up to 100 unpublished rows `FOR UPDATE SKIP LOCKED`, oldest first;
+  2. add one job per consumer of each event, in a single round trip;
+  3. set `published_at`.
+
+  `SKIP LOCKED` lets several workers relay at once without taking the same rows.
+- **One job per consumer.** A code-defined routing table maps each event type to its consumers.
+  Each consumer gets its own job in its module's queue, with the job ID `{eventId}.{consumer}`.
+  So each consumer retries on its own, and one consumer's failure never re-runs another.
+  BullMQ ignores an add whose job ID already exists. If the relay crashes after adding jobs but
+  before setting `published_at`, the next run adds them again harmlessly. (BullMQ rejects custom
+  IDs with a single `:`, hence the dot.)
+- **Retention.** A daily housekeeping job deletes published rows older than 7 days. Unpublished
+  rows are never deleted. Any older than 5 minutes are logged as an error, because the relay
+  should have moved them.
+
+### Retries and failures
+
+- **Default:** 8 attempts with exponential backoff from 10 seconds, so about 40 minutes in
+  total. A job type can override this. For example, fiscal receipts may retry for longer,
+  because a receipt must eventually be issued.
+- **Failed jobs are kept for 30 days** (`removeOnFail: { age }`). Each failure is logged as an
+  error with the job ID, queue, attempt and reason, without payload PII. Completed jobs are kept
+  for 1 day for debugging.
+- A staff screen for failed jobs comes with the admin app (Phase 6). Until then, logs and Redis
+  hold them.
+
+### Rules for job code
+
+- **Idempotent.** Every job may run more than once: retries, a relay re-add after a crash, or
+  two workers during a deploy. A job checks the current state before acting. For example, the
+  receipt job does nothing if the receipt is already `issued`. Outside effects use the provider's
+  idempotency key where one exists.
+- **No ordering guarantee.** Two events about the same order can be processed in either order.
+  Consumers read the current state instead of trusting the event's payload to be the latest.
+- **State changes still go through their owner.** A job in one module calls the other module's
+  exported service, as a request would (ADR 0001).
+
+### When Redis is down
+
+- Requests keep working: they only write outbox rows to Postgres. Checkout is unaffected.
+- The relay cannot add jobs, so rows wait in the outbox and are published once Redis is back.
+- Scheduled jobs do not fire during the outage. Each one is written as a catch-up: the expiry
+  job handles every overdue reservation, not only the last minute's. A missed run is just
+  delayed.
+
+## Consequences
+
+- No event is lost: if the state change committed, its event is in Postgres and will be
+  published.
+- A second Redis use joins rate limiting. BullMQ needs Redis persistence and no key eviction
+  (`maxmemory-policy noeviction`). ElastiCache is configured for this in Phase 8, and Compose
+  matches it in 3c.
+- Side effects are delayed by up to about a second of relay polling plus queue time. That is
+  acceptable for emails, receipts and stock updates.
+- Polling costs one cheap indexed query per second per worker while idle.
+- Two writers to Redis (rate limiting, BullMQ) share one instance; a separate one is considered
+  only if measurements in Phase 7 call for it.
+- Revisit if the outbox grows beyond what polling handles (thousands of events a second); that
+  would be the point for LISTEN/NOTIFY or change data capture.
+
+## Alternatives considered
+
+- **`@nestjs/bullmq`:** the official Nest wrapper with decorator-based processors. Rejected: one
+  more dependency over plain BullMQ for little gain, and its support for the node-redis client
+  is unverified.
+- **Push to the queue right after commit, no outbox:** simpler, but a crash or Redis outage
+  between commit and push loses the side effect. CLAUDE.md requires the outbox.
+- **Postgres-only jobs (pg-boss, or the Postgres backend that BullMQ 6 ships, `dist/postgres/`):**
+  one system fewer, and jobs would survive a Redis outage. Rejected for now: the stack already
+  runs Redis (ADR 0006), BullMQ's Redis backend is the one with years of production use (the
+  Postgres one is new in 6.x and we have not assessed it), and the outbox already keeps events
+  safe in Postgres. Worth revisiting if the Postgres backend matures.
+- **LISTEN/NOTIFY to wake the relay:** lower latency, but notifications are lost while no
+  listener is connected, so polling is still needed as a fallback. Not worth it at our volume.
+- **Change data capture (Debezium) reading the WAL:** no polling and strict ordering, but it
+  adds Kafka Connect or a similar runtime to operate. Far beyond this shop's scale.
+- **One shared queue:** simpler to set up, but a failing provider's retries would delay every
+  other job type.
+- **One job per event that calls every consumer:** fewer jobs, but one consumer's failure
+  re-runs all the others, so every consumer must tolerate repeats caused by its neighbours.
