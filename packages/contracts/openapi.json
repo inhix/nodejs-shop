@@ -1884,6 +1884,134 @@
         }
       }
     },
+    "/store/checkout": {
+      "post": {
+        "operationId": "checkout",
+        "tags": [
+          "store"
+        ],
+        "summary": "Place an order from the cart",
+        "description": "Turns the caller’s cart (signed-in customer, or the guest in `X-Cart-Token`) into an order: prices from the catalog now, stock reserved, cart cleared, all at once. Card orders then need a payment within 30 minutes. Send a new `Idempotency-Key` per attempt and the same one to retry: a repeat returns the first order.",
+        "security": [
+          {
+            "session": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-cart-token",
+            "schema": {
+              "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
+              "type": "string"
+            },
+            "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "description": "A new random value (e.g. a UUID) per checkout attempt; send the same one again to retry safely. 8–128 characters: letters, digits, `-` and `_`."
+            },
+            "required": true,
+            "description": "A new random value (e.g. a UUID) per checkout attempt; send the same one again to retry safely. 8–128 characters: letters, digits, `-` and `_`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The order, placed (or the first one, for a repeated key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacedOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), or a total of zero (`zero_total`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), or this phone already has 2 cash-on-delivery orders on their way (`cod_limit`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/store/orders/{id}": {
       "get": {
         "operationId": "getGuestOrder",
@@ -5041,6 +5169,57 @@
         ],
         "additionalProperties": false
       },
+      "CheckoutRequest": {
+        "type": "object",
+        "properties": {
+          "paymentMethod": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          },
+          "customer": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "email": {
+                "format": "email",
+                "type": "string",
+                "maxLength": 254
+              },
+              "phone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "name",
+              "email",
+              "phone"
+            ],
+            "additionalProperties": false
+          },
+          "locale": {
+            "default": "uk",
+            "$ref": "#/components/schemas/Locale"
+          }
+        },
+        "required": [
+          "paymentMethod",
+          "customer"
+        ],
+        "additionalProperties": false
+      },
+      "PaymentMethod": {
+        "type": "string",
+        "enum": [
+          "card",
+          "cod"
+        ],
+        "description": "`cod`: cash on delivery, paid to the carrier when the parcel is collected."
+      },
       "CreateCategoryRequest": {
         "type": "object",
         "properties": {
@@ -5735,14 +5914,6 @@
         ],
         "description": "Lifecycle of the goods. Payment and refund status are tracked separately."
       },
-      "PaymentMethod": {
-        "type": "string",
-        "enum": [
-          "card",
-          "cod"
-        ],
-        "description": "`cod`: cash on delivery, paid to the carrier when the parcel is collected."
-      },
       "Money": {
         "type": "object",
         "properties": {
@@ -6290,6 +6461,41 @@
           "insufficient_stock",
           "unavailable"
         ]
+      },
+      "PlacedOrder": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "paymentMethod": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "accessToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orderId",
+          "number",
+          "status",
+          "paymentMethod",
+          "total"
+        ],
+        "additionalProperties": false
       },
       "AdminCategoryList": {
         "type": "object",

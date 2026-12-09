@@ -227,6 +227,8 @@ describe('route markers', () => {
       'StoreCartController.removeItem': 'public',
       'StoreCartController.updateItem': 'public',
       'StoreCatalogController.categories': 'public',
+      // Guests check out too; it reaches only the caller's own cart (#167).
+      'StoreCheckoutController.checkout': 'public',
       'StoreCatalogController.product': 'public',
       'StoreCatalogController.products': 'public',
     });
