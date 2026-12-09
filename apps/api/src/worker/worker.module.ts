@@ -5,8 +5,13 @@ import type { DestinationStream } from 'pino';
 import type { Pool } from 'pg';
 
 import type { AppConfig } from '../config/config.js';
-import { DatabaseModule, PG_PROBE_POOL } from '../database/database.module.js';
+import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.module.js';
+import type { Database } from '../database/drizzle.js';
 import { pinoOptions } from '../logging/pino-options.js';
+import { OutboxRelay } from '../platform/outbox/outbox-relay.js';
+import type { OutboxRelayOptions } from '../platform/outbox/outbox-relay.js';
+import { OutboxRetentionJob } from '../platform/outbox/outbox-retention.job.js';
+import { PlatformModule } from '../platform/platform.module.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
@@ -14,6 +19,7 @@ import type { RedisClient } from '../redis/redis.module.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { WorkerHealthServer } from './health-server.js';
+import { WorkerLifecycle } from './worker-lifecycle.js';
 
 /** Every job handler the worker runs. Each module's jobs module exports its handlers. */
 export const JOB_HANDLERS = Symbol('JOB_HANDLERS');
@@ -23,11 +29,13 @@ export interface WorkerModuleOptions {
   readonly logDestination?: DestinationStream;
   /** Tests shorten how long an idle worker waits before polling again. */
   readonly drainDelaySeconds?: number;
+  /** Tests shorten the relay's polling. */
+  readonly relay?: OutboxRelayOptions;
 }
 
 /**
- * The worker process (ADR 0018): runs queued and scheduled jobs. No HTTP API, no session
- * guard, no rate limiter; it serves only its own health endpoints.
+ * The worker process (ADR 0018): runs queued and scheduled jobs and relays outbox events. No
+ * HTTP API, no session guard, no rate limiter; it serves only its own health endpoints.
  */
 @Module({})
 export class WorkerModule {
@@ -43,13 +51,16 @@ export class WorkerModule {
         DatabaseModule.forRoot(config.DATABASE_URL),
         // For the readiness check only; jobs get their own connections (queue-redis.ts).
         RedisModule.forRoot(config.REDIS_URL),
+        PlatformModule,
         UsersJobsModule,
       ],
       providers: [
-        // Listed explicitly (#155, decision 3): a new job is one more entry here.
+        OutboxRetentionJob,
+        // Listed explicitly (#155, decision 3): a new job is one more entry here. The relay
+        // routes outbox events to the handlers in this list that declare `consumes`.
         {
           provide: JOB_HANDLERS,
-          inject: [SessionCleanupJob],
+          inject: [SessionCleanupJob, OutboxRetentionJob],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
         {
@@ -60,6 +71,17 @@ export class WorkerModule {
               redisUrl: config.REDIS_URL,
               drainDelaySeconds: options.drainDelaySeconds,
             }),
+        },
+        {
+          provide: OutboxRelay,
+          inject: [DRIZZLE, JobRunner, JOB_HANDLERS],
+          useFactory: (db: Database, runner: JobRunner, handlers: JobHandler[]) =>
+            new OutboxRelay(db, runner, handlers, options.relay),
+        },
+        {
+          provide: WorkerLifecycle,
+          inject: [JobRunner, OutboxRelay],
+          useFactory: (runner: JobRunner, relay: OutboxRelay) => new WorkerLifecycle(runner, relay),
         },
         {
           provide: WorkerHealthServer,

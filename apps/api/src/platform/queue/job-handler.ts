@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import type { AnyOutboxEvent } from '../outbox/outbox-event.js';
 import type { QueueName } from './queues.js';
 
 /** What a handler learns about the job it runs. */
@@ -25,6 +26,11 @@ export interface JobHandler<T = unknown> {
   readonly schema: z.ZodType<T>;
   /** Run on a fixed interval, started by the worker. Omit for jobs added by events. */
   readonly schedule?: { readonly everyMs: number };
+  /**
+   * The outbox event this handler consumes. The relay adds one job per consumer for each such
+   * event, with job ID `{eventId}.{name}`. Use `envelopeSchema(event)` as `schema`.
+   */
+  readonly consumes?: AnyOutboxEvent;
   // Method syntax on purpose: it lets a JobHandler<{...}> sit in a JobHandler[] list.
   handle(data: T, context: JobContext): Promise<void>;
 }

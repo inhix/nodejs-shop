@@ -4,7 +4,7 @@ import { Logger } from 'nestjs-pino';
 
 import { parseConfig } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
-import { JobRunner } from '../platform/queue/job-runner.js';
+import { WorkerLifecycle } from './worker-lifecycle.js';
 import { WorkerHealthServer } from './health-server.js';
 import { WorkerModule } from './worker.module.js';
 import type { WorkerModuleOptions } from './worker.module.js';
@@ -34,7 +34,7 @@ export async function createWorker(
   app.useLogger(app.get(Logger));
   // On SIGTERM (ECS stopping the task), running jobs finish before the process exits.
   app.enableShutdownHooks();
-  await app.get(JobRunner).start();
+  await app.get(WorkerLifecycle).start();
   const healthPort = await app
     .get(WorkerHealthServer)
     .listen(config.HOST, options.healthPort ?? config.PORT);

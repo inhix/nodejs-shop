@@ -127,6 +127,13 @@
       "when": 1796793209911,
       "tag": "0017_sessions_expires_at_index",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796822942549,
+      "tag": "0018_outbox_events",
+      "breakpoints": true
     }
   ]
 }

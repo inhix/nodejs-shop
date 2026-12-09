@@ -1,7 +1,6 @@
 import { Logger } from '@nestjs/common';
-import type { BeforeApplicationShutdown } from '@nestjs/common';
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
-import type { IRedisClient, Job } from 'bullmq';
+import type { DefaultJobOptions, IRedisClient, Job } from 'bullmq';
 
 import type { JobHandler } from './job-handler.js';
 import { createQueueRedisClient, queueConnection } from './queue-redis.js';
@@ -16,13 +15,15 @@ export interface JobRunnerOptions {
   readonly redisUrl: string;
   /** Tests shorten it; production keeps BullMQ's default (5 s). */
   readonly drainDelaySeconds?: number;
+  /** Tests shorten retries; production uses DEFAULT_JOB_OPTIONS (ADR 0018). */
+  readonly defaultJobOptions?: DefaultJobOptions;
 }
 
 /**
  * Runs the job handlers (ADR 0018): one BullMQ worker per queue that has handlers, and the
  * schedules declared by handlers. Used by the worker process only; the API never runs jobs.
  */
-export class JobRunner implements BeforeApplicationShutdown {
+export class JobRunner {
   private readonly logger = new Logger(JobRunner.name);
   private readonly byName: ReadonlyMap<string, JobHandler>;
   private readonly clients: QueueRedisClient[] = [];
@@ -37,6 +38,9 @@ export class JobRunner implements BeforeApplicationShutdown {
     const byName = new Map<string, JobHandler>();
     for (const handler of handlers) {
       if (byName.has(handler.name)) throw new Error(`Two job handlers are named ${handler.name}`);
+      // Names end up in job IDs (`{eventId}.{name}`), and BullMQ rejects IDs with a `:`.
+      if (handler.name.includes(':'))
+        throw new Error(`Job names cannot contain ":": ${handler.name}`);
       byName.set(handler.name, handler);
     }
     this.byName = byName;
@@ -48,7 +52,7 @@ export class JobRunner implements BeforeApplicationShutdown {
       const queue = new Queue(name, {
         connection: this.connection(),
         prefix: QUEUE_PREFIX,
-        defaultJobOptions: DEFAULT_JOB_OPTIONS,
+        defaultJobOptions: this.options.defaultJobOptions ?? DEFAULT_JOB_OPTIONS,
       });
       queue.on('error', (error) => {
         this.warnRateLimited(error, name, 'Queue error');
@@ -84,14 +88,6 @@ export class JobRunner implements BeforeApplicationShutdown {
     for (const client of this.clients) {
       if (client.isOpen) client.destroy();
     }
-  }
-
-  /**
-   * Before the database pools and other connections close (those use onApplicationShutdown),
-   * so a job still running on SIGTERM can finish its queries.
-   */
-  async beforeApplicationShutdown(): Promise<void> {
-    await this.close();
   }
 
   /** A fresh client per queue and worker, wrapped so its errors never go unhandled. */
