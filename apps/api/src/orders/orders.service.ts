@@ -9,7 +9,7 @@ import type {
   PaymentMethod,
   VariantAttributes,
 } from '@shop/contracts';
-import { and, asc, count, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -68,6 +68,18 @@ export interface PlacedOrder {
   readonly totalAmount: number;
   /** Guest orders only, returned once: it opens `/store/orders/{id}` (#165). */
   readonly accessToken?: string;
+}
+
+/** What payments needs to know about an order it is asked to take money for (#169). */
+export interface PayableOrder {
+  readonly id: string;
+  readonly number: number;
+  readonly status: OrderStatus;
+  readonly paymentMethod: PaymentMethod;
+  /** Kopiykas. */
+  readonly totalAmount: number;
+  readonly paymentDueAt: Date | null;
+  readonly locale: Locale;
 }
 
 /** `applyEvent`'s outcome: the state machine's result, or no such order. */
@@ -235,6 +247,39 @@ export class OrdersService {
       );
     }
     return result;
+  }
+
+  /**
+   * The order as payments needs it (#169), if the caller may pay it: its customer (by session)
+   * or, for a guest order, whoever holds its token. Undefined otherwise, as for no order: the
+   * caller answers 404 either way.
+   */
+  async orderForPayment(
+    orderId: string,
+    caller: { readonly userId?: string; readonly orderToken?: string },
+  ): Promise<PayableOrder | undefined> {
+    // Either proves the right to pay: a guest who signed in meanwhile still holds the token.
+    const conditions = [
+      ...(caller.userId === undefined ? [] : [eq(orders.userId, caller.userId)]),
+      ...(caller.orderToken === undefined
+        ? []
+        : [eq(orders.accessTokenHash, hashSecretToken(caller.orderToken))]),
+    ];
+    if (conditions.length === 0) return undefined;
+    const access = or(...conditions);
+    const [row] = await this.db
+      .select({
+        id: orders.id,
+        number: orders.number,
+        status: orders.status,
+        paymentMethod: orders.paymentMethod,
+        totalAmount: orders.totalAmount,
+        paymentDueAt: orders.paymentDueAt,
+        locale: orders.locale,
+      })
+      .from(orders)
+      .where(and(eq(orders.id, orderId), access));
+    return row;
   }
 
   /** The order a checkout with this (scoped) key placed, if any (#167). */

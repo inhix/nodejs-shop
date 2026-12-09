@@ -1,0 +1,79 @@
+import {
+  EXCESS_REASONS,
+  PAYMENT_METHODS,
+  PAYMENT_PROVIDERS,
+  PAYMENT_STATUSES,
+} from '@shop/contracts';
+import type { PaymentAction } from '@shop/contracts';
+import { sql } from 'drizzle-orm';
+import { check, index, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+
+import { currency, id, moneyAmount, oneOf, timestamps } from '../database/columns.js';
+import { orders } from '../orders/orders.schema.js';
+
+/**
+ * Payments (ADR 0019, #169), owned by the payments module. One row per attempt: a card order
+ * may have several (a failed one, then another; or one per provider). A COD order has one,
+ * created at checkout, that succeeds when Nova Poshta collects the money (Phase 4).
+ *
+ * There is deliberately no "one succeeded payment per order" index: a customer who pays at both
+ * providers, or after the order was cancelled, must still be recorded; such a payment gets an
+ * `excess_reason` and its money goes back (ADR 0019).
+ */
+export const payments = pgTable(
+  'payments',
+  {
+    id: id(),
+    orderId: uuid()
+      .notNull()
+      .references(() => orders.id, { onDelete: 'restrict' }),
+    method: text({ enum: PAYMENT_METHODS }).notNull(),
+    provider: text({ enum: PAYMENT_PROVIDERS }).notNull(),
+    /** The provider's ID (monobank `invoiceId`); null for COD and until the provider answers. */
+    providerRef: text(),
+    status: text({ enum: PAYMENT_STATUSES }).notNull().default('created'),
+    amount: moneyAmount(),
+    currency: currency(),
+    /** Card attempts: hash of the order and the `Idempotency-Key`, so a repeat finds this row. */
+    idempotencyKey: text(),
+    /** What the customer was given (redirect URL or form), returned again for the same key. */
+    paymentAction: jsonb().$type<PaymentAction>(),
+    /** Card attempts: when the provider's page stops accepting payment. */
+    expiresAt: timestamp({ withTimezone: true }),
+    /** The provider's modification time of the last update applied (stale-update check, 3k). */
+    providerModifiedAt: timestamp({ withTimezone: true }),
+    /** When the money reached our account. */
+    settledAt: timestamp({ withTimezone: true }),
+    /** Why the attempt failed, e.g. `provider_unavailable`, `replaced`, a provider error code. */
+    failureReason: text(),
+    /** Set when a succeeded payment's money has to go back (ADR 0019). */
+    excessReason: text({ enum: EXCESS_REASONS }),
+    ...timestamps(),
+  },
+  (table) => [
+    unique('payments_provider_ref_unique').on(table.provider, table.providerRef),
+    unique('payments_idempotency_key_unique').on(table.idempotencyKey),
+    index('payments_order_id_idx').on(table.orderId),
+    oneOf('payments_method_valid', table.method, PAYMENT_METHODS),
+    oneOf('payments_provider_valid', table.provider, PAYMENT_PROVIDERS),
+    oneOf('payments_status_valid', table.status, PAYMENT_STATUSES),
+    // NULL passes: only a payment to give back has a reason.
+    oneOf('payments_excess_reason_valid', table.excessReason, EXCESS_REASONS),
+    // COD money is collected by Nova Poshta; card money by a card provider (docs/architecture.md).
+    check(
+      'payments_method_provider',
+      sql`(${table.method} = 'cod') = (${table.provider} = 'nova_poshta')`,
+    ),
+    // Only a succeeded payment can be one to give back.
+    check(
+      'payments_excess_only_succeeded',
+      sql`${table.excessReason} IS NULL OR ${table.status} = 'succeeded'`,
+    ),
+    check('payments_currency_uah', sql`${table.currency} = 'UAH'`),
+    check('payments_amount_positive', sql`${table.amount} > 0`),
+    // The reconciliation job (3l): card attempts still open.
+    index('payments_open_idx')
+      .on(table.createdAt)
+      .where(sql`${table.status} IN ('created', 'processing')`),
+  ],
+);

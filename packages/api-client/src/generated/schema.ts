@@ -292,6 +292,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/orders/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start paying a card order
+         * @description Creates an invoice with the chosen provider and answers with how to reach its payment page. The order’s customer (session) or a guest with `X-Order-Token` may call it. Send a new `Idempotency-Key` per attempt; a repeat returns the same attempt. Starting a new attempt retires an earlier unpaid one. The payment itself is confirmed only by the provider, never by the customer’s return.
+         */
+        post: operations["createPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/checkout": {
         parameters: {
             query?: never;
@@ -637,6 +657,11 @@ export interface components {
         UpdateCartItemRequest: {
             quantity: number;
         };
+        CreatePaymentRequest: {
+            provider: components["schemas"]["CardPaymentProvider"];
+        };
+        /** @enum {string} */
+        CardPaymentProvider: "monobank" | "liqpay";
         CheckoutRequest: {
             paymentMethod: components["schemas"]["PaymentMethod"];
             customer: {
@@ -955,6 +980,32 @@ export interface components {
         };
         /** @enum {string} */
         CartLineStatus: "ok" | "insufficient_stock" | "unavailable";
+        PaymentAttempt: {
+            /** Format: uuid */
+            paymentId: string;
+            provider: components["schemas"]["CardPaymentProvider"];
+            status: components["schemas"]["PaymentStatus"];
+            amount: components["schemas"]["Money"];
+            /** Format: date-time */
+            expiresAt: string;
+            action: components["schemas"]["PaymentAction"];
+        };
+        /** @enum {string} */
+        PaymentStatus: "created" | "processing" | "succeeded" | "failed" | "expired";
+        PaymentAction: {
+            /** @constant */
+            kind: "redirect";
+            /** Format: uri */
+            url: string;
+        } | {
+            /** @constant */
+            kind: "form";
+            /** Format: uri */
+            action: string;
+            fields: {
+                [key: string]: string;
+            };
+        };
         PlacedOrder: {
             /** Format: uuid */
             orderId: string;
@@ -2202,6 +2253,86 @@ export interface operations {
                 };
             };
             /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new random value (e.g. a UUID) per checkout attempt; send the same one again to retry safely. 8–128 characters: letters, digits, `-` and `_`. */
+                "idempotency-key": string;
+                /** @description Guests only: the token returned with the order. */
+                "x-order-token"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description The attempt, and how to reach the payment page. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAttempt"];
+                };
+            };
+            /** @description Invalid request (`validation_error`), or a missing or malformed `Idempotency-Key` (`idempotency_key_required`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such order, or not the caller’s (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), or a payment is already being processed (`payment_in_progress`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again, or choose another provider. The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

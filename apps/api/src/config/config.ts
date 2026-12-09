@@ -1,3 +1,5 @@
+import { CARD_PAYMENT_PROVIDERS } from '@shop/contracts';
+import type { CardPaymentProvider } from '@shop/contracts';
 import { z } from 'zod';
 
 const proxyAddressSchema = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
@@ -43,6 +45,41 @@ export const configSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   // Where customers load images from: CloudFront in AWS. An image's URL is this plus its key.
   ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
+  // Card payments (ADR 0019, #169). The providers customers may choose, comma-separated, e.g.
+  // `monobank`; unset or empty: card payments are off. Each enabled provider needs its
+  // credentials, and card payments need both URLs (checked below).
+  CARD_PAYMENT_PROVIDERS: z
+    .string()
+    .default('')
+    .transform((value, context): CardPaymentProvider[] => {
+      const names = value
+        .split(',')
+        .map((name) => name.trim())
+        .filter((name) => name !== '');
+      const parsed = z.array(z.enum(CARD_PAYMENT_PROVIDERS)).safeParse(names);
+      if (!parsed.success) {
+        context.addIssue({ code: 'custom', message: 'Unknown payment provider' });
+        return z.NEVER;
+      }
+      return [...new Set(parsed.data)];
+    }),
+  // monobank acquiring: a merchant (or test) token from api.monobank.ua. Never logged.
+  MONOBANK_TOKEN: z.string().min(1).optional(),
+  // Tests point this at a fake server; production keeps the default.
+  MONOBANK_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default('https://api.monobank.ua')
+    .transform((url) => url.replace(/\/+$/, '')),
+  // Where providers send webhooks: this API's public address, e.g. https://api.example.ua.
+  PUBLIC_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .transform((url) => url.replace(/\/+$/, ''))
+    .optional(),
+  // Where a customer returns after paying: the storefront's public address.
+  STOREFRONT_URL: z
+    .url({ protocol: /^https?$/ })
+    .transform((url) => url.replace(/\/+$/, ''))
+    .optional(),
 });
 
 /** The validated environment, with defaults that depend on other variables resolved. */
@@ -52,6 +89,24 @@ export const appConfigSchema = configSchema
       (config.S3_ACCESS_KEY_ID === undefined) === (config.S3_SECRET_ACCESS_KEY === undefined),
     { path: ['S3_SECRET_ACCESS_KEY'], message: 'Set both S3 keys or neither' },
   )
+  .refine(
+    (config) => config.CARD_PAYMENT_PROVIDERS.length === 0 || config.PUBLIC_API_URL !== undefined,
+    { path: ['PUBLIC_API_URL'], message: 'Card payments need PUBLIC_API_URL for webhooks' },
+  )
+  .refine(
+    (config) => config.CARD_PAYMENT_PROVIDERS.length === 0 || config.STOREFRONT_URL !== undefined,
+    { path: ['STOREFRONT_URL'], message: 'Card payments need STOREFRONT_URL to return to' },
+  )
+  .refine(
+    (config) =>
+      !config.CARD_PAYMENT_PROVIDERS.includes('monobank') || config.MONOBANK_TOKEN !== undefined,
+    { path: ['MONOBANK_TOKEN'], message: 'monobank is enabled but has no token' },
+  )
+  .refine((config) => !config.CARD_PAYMENT_PROVIDERS.includes('liqpay'), {
+    // The LiqPay adapter comes in 3m (#149).
+    path: ['CARD_PAYMENT_PROVIDERS'],
+    message: 'liqpay is not available yet',
+  })
   .transform((config) => ({
     ...config,
     API_DOCS_ENABLED: config.API_DOCS_ENABLED ?? config.NODE_ENV === 'development',

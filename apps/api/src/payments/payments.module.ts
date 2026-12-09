@@ -1,0 +1,52 @@
+import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
+import type { CardPaymentProvider } from '@shop/contracts';
+
+import type { AppConfig } from '../config/config.js';
+import { OrdersModule } from '../orders/orders.module.js';
+import { MonobankProvider } from './monobank/monobank.provider.js';
+import { OrderPaymentsController } from './order-payments.controller.js';
+import { PAYMENT_PROVIDERS } from './payment-provider.js';
+import type { PaymentProvider, PaymentProviders } from './payment-provider.js';
+import { PAYMENT_URLS, PaymentsService } from './payments.service.js';
+import type { PaymentUrls } from './payments.service.js';
+
+/** The enabled card providers, built from config; config validation made sure each can be. */
+export function paymentProviders(config: AppConfig): PaymentProviders {
+  const providers = new Map<CardPaymentProvider, PaymentProvider>();
+  for (const name of config.CARD_PAYMENT_PROVIDERS) {
+    if (name === 'monobank' && config.MONOBANK_TOKEN !== undefined) {
+      providers.set(
+        name,
+        new MonobankProvider({ baseUrl: config.MONOBANK_API_URL, token: config.MONOBANK_TOKEN }),
+      );
+    }
+  }
+  return providers;
+}
+
+/**
+ * Payments (ADR 0019, #169). Global, like the platform module, so checkout can create a COD
+ * order's payment record in its own transaction without importing this module's internals.
+ */
+@Module({})
+export class PaymentsModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    const urls: PaymentUrls | undefined =
+      config.PUBLIC_API_URL === undefined || config.STOREFRONT_URL === undefined
+        ? undefined
+        : { publicApiUrl: config.PUBLIC_API_URL, storefrontUrl: config.STOREFRONT_URL };
+    return {
+      module: PaymentsModule,
+      global: true,
+      imports: [OrdersModule],
+      controllers: [OrderPaymentsController],
+      providers: [
+        PaymentsService,
+        { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
+        { provide: PAYMENT_URLS, useValue: urls },
+      ],
+      exports: [PaymentsService],
+    };
+  }
+}
