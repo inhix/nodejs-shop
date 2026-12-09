@@ -243,6 +243,7 @@ erDiagram
         uuid id PK
         bigint number UK "from a sequence, shown to customers"
         uuid user_id FK "users; nullable for guests"
+        text access_token_hash UK "guest orders only: opens the order page"
         text status "ADR 0011 states"
         text payment_method "card | cod"
         text customer_email
@@ -407,6 +408,8 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
 - **Order totals:** `CHECK (total_amount = subtotal_amount - discount_amount +
   shipping_amount)` and `CHECK (line_total_amount = unit_price_amount * quantity)`.
   `payment_due_at` is set only for card orders, and always while one waits for payment.
+- **Guest orders:** a `CHECK` gives every guest order (no `user_id`) the hash of its own
+  access token and a customer's order none; the token opens `/store/orders/{id}` (#165).
 - **Statuses:** a `CHECK` on every status column. For orders the database also keeps the state
   machine (#113), even for writes that skip the code:
   - a trigger accepts a new order only at its first status (`pending_payment` for card,

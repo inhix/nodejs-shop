@@ -188,6 +188,8 @@ describe('route markers', () => {
     );
     expect(actual).toEqual({
       'AccountCartController.merge': 'authenticated',
+      'AccountOrdersController.get': 'authenticated',
+      'AccountOrdersController.list': 'authenticated',
       'AccountController.changePassword': 'authenticated',
       'AccountController.listSessions': 'authenticated',
       'AccountController.revokeSession': 'authenticated',
@@ -216,6 +218,7 @@ describe('route markers', () => {
       'AuthController.logout': 'authenticated',
       'AuthController.me': 'authenticated',
       'AuthController.register': 'public',
+      'GuestOrdersController.get': 'public',
       'HealthController.live': 'public',
       'HealthController.ready': 'public',
       // Guests have carts; each call reaches only the caller's own cart (#159).

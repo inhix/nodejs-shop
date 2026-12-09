@@ -64,6 +64,14 @@ import {
   cartTokenHeaderSchema,
   updateCartItemRequestSchema,
 } from './cart/cart.js';
+import {
+  orderListQuerySchema,
+  orderListSchema,
+  orderLocaleQuerySchema,
+  orderParamsSchema,
+  orderSchema,
+  orderTokenHeaderSchema,
+} from './orders/orders.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -206,6 +214,41 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Invalid body, wrong current password (`incorrect_password`) or a breached new password (`password_breached`).',
         ),
         '401': unauthenticated,
+      },
+    },
+  },
+  '/me/orders': {
+    get: {
+      operationId: 'listMyOrders',
+      tags: ['orders'],
+      summary: 'The signed-in customer’s orders, newest first',
+      security: SESSION_SECURITY,
+      requestParams: { query: orderListQuerySchema },
+      responses: {
+        '200': {
+          description: 'One page of orders; follow `nextCursor` for more.',
+          content: { 'application/json': { schema: orderListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+      },
+    },
+  },
+  '/me/orders/{id}': {
+    get: {
+      operationId: 'getMyOrder',
+      tags: ['orders'],
+      summary: 'One of the signed-in customer’s orders',
+      security: SESSION_SECURITY,
+      requestParams: { path: orderParamsSchema, query: orderLocaleQuerySchema },
+      responses: {
+        '200': {
+          description: 'The order, its items as bought, and its timeline.',
+          content: { 'application/json': { schema: orderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '404': problem('No such order among the customer’s own (`not_found`).'),
       },
     },
   },
@@ -371,6 +414,28 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': cartResponse('The customer’s cart after the merge.'),
         '400': invalidRequest,
         '401': unauthenticated,
+      },
+    },
+  },
+  '/store/orders/{id}': {
+    get: {
+      operationId: 'getGuestOrder',
+      tags: ['orders'],
+      summary: 'A guest’s order, opened with its token',
+      description:
+        'For orders placed without an account. The token was returned once when the order was placed; signed-in customers use `/me/orders/{id}` instead.',
+      requestParams: {
+        path: orderParamsSchema,
+        query: orderLocaleQuerySchema,
+        header: orderTokenHeaderSchema,
+      },
+      responses: {
+        '200': {
+          description: 'The order, its items as bought, and its timeline.',
+          content: { 'application/json': { schema: orderSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such order, or the token does not open it (`not_found`).'),
       },
     },
   },

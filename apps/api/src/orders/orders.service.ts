@@ -1,0 +1,342 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import type {
+  Locale,
+  LocalizedText,
+  Order,
+  OrderList,
+  OrderListQuery,
+  OrderStatus,
+  PaymentMethod,
+  VariantAttributes,
+} from '@shop/contracts';
+import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
+
+import { DRIZZLE } from '../database/database.module.js';
+import type { Database, Transaction } from '../database/drizzle.js';
+import { decodeCursor, encodeCursor } from '../http/cursor.js';
+import { ProblemException } from '../http/problem-details.filter.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
+import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
+import { initialStatus, transition } from './order-state-machine.js';
+import type { OrderEvent, TransitionError, TransitionResult } from './order-state-machine.js';
+import { ORDER_STATUS_EVENTS, orderPlaced } from './orders.events.js';
+import type { OrderOutboxEvent } from './orders.events.js';
+import { ORDER_PLACED_EVENT, orderItems, orders, orderStatusHistory } from './orders.schema.js';
+
+/** All prices are hryvnias (#112). */
+const CURRENCY = 'UAH';
+
+/** One line of a new order: the variant as it is being bought, priced by checkout. */
+export interface NewOrderLine {
+  readonly variantId: string;
+  /** Both languages, so the order reads right whatever the customer's language later. */
+  readonly productName: LocalizedText;
+  readonly sku: string;
+  readonly attributes: VariantAttributes;
+  /** Kopiykas, the catalog's price at purchase. */
+  readonly unitPriceAmount: number;
+  readonly quantity: number;
+}
+
+export interface NewOrder {
+  /** The customer's account, or null for a guest. */
+  readonly userId: string | null;
+  readonly paymentMethod: PaymentMethod;
+  readonly customer: { readonly email: string; readonly phone: string; readonly name: string };
+  readonly locale: Locale;
+  readonly lines: readonly NewOrderLine[];
+  readonly discountAmount: number;
+  readonly shippingAmount: number;
+  /** Card orders only: when the unpaid order is cancelled and its stock released. */
+  readonly paymentDueAt: Date | null;
+}
+
+export interface PlacedOrder {
+  readonly id: string;
+  readonly number: number;
+  readonly status: OrderStatus;
+  readonly totalAmount: number;
+  /** Guest orders only, returned once: it opens `/store/orders/{id}` (#165). */
+  readonly accessToken?: string;
+}
+
+/** `applyEvent`'s outcome: the state machine's result, or no such order. */
+export type ApplyEventResult =
+  TransitionResult | { readonly ok: false; readonly error: { readonly kind: 'not_found' } };
+
+export type ApplyEventError = TransitionError | { readonly kind: 'not_found' };
+
+/** Orders are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
+const cursorSchema = z.strictObject({ id: z.uuid() });
+
+const notFound = () =>
+  new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail: 'No such order.' });
+
+function resolveText(text: LocalizedText, locale: Locale): string {
+  return text[locale] ?? text.uk;
+}
+
+const money = (amount: number) => ({ amount, currency: CURRENCY });
+
+/**
+ * Orders (#165), owned by the orders module. Every status change goes through `applyEvent`,
+ * the only writer of `orders.status`: it asks the state machine (ADR 0011), changes the status
+ * compare-and-set, writes the history row and the outbox event, all in the caller's
+ * transaction. Other modules use this service, never the tables (ADR 0001).
+ */
+@Injectable()
+export class OrdersService {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
+  ) {}
+
+  /**
+   * Creates an order at its first status (ADR 0011), with its items as bought, its first
+   * history row and `order.placed`, in the caller's transaction. Totals are computed here from
+   * the lines; the caller reserves stock in the same transaction (InventoryService.reserve).
+   */
+  async placeOrder(order: NewOrder, tx: Transaction): Promise<PlacedOrder> {
+    if (order.lines.length === 0) throw new Error('An order needs at least one line');
+    if (new Set(order.lines.map((line) => line.variantId)).size !== order.lines.length) {
+      throw new Error('Each variant may appear once per order; add up quantities first');
+    }
+    const subtotalAmount = order.lines.reduce(
+      (sum, line) => sum + line.unitPriceAmount * line.quantity,
+      0,
+    );
+    const totalAmount = subtotalAmount - order.discountAmount + order.shippingAmount;
+    const status = initialStatus(order.paymentMethod);
+    const accessToken = order.userId === null ? newSecretToken() : undefined;
+
+    const [row] = await tx
+      .insert(orders)
+      .values({
+        userId: order.userId,
+        accessTokenHash: accessToken === undefined ? null : hashSecretToken(accessToken),
+        status,
+        paymentMethod: order.paymentMethod,
+        customerEmail: order.customer.email,
+        customerPhone: order.customer.phone,
+        customerName: order.customer.name,
+        currency: CURRENCY,
+        subtotalAmount,
+        discountAmount: order.discountAmount,
+        shippingAmount: order.shippingAmount,
+        totalAmount,
+        paymentDueAt: order.paymentDueAt,
+        locale: order.locale,
+      })
+      .returning({ id: orders.id, number: orders.number });
+    if (row === undefined) throw new Error('Order insert returned no row');
+
+    await tx.insert(orderItems).values(
+      order.lines.map((line) => ({
+        orderId: row.id,
+        variantId: line.variantId,
+        productName: line.productName,
+        sku: line.sku,
+        variantAttributes: line.attributes,
+        unitPriceAmount: line.unitPriceAmount,
+        quantity: line.quantity,
+        lineTotalAmount: line.unitPriceAmount * line.quantity,
+      })),
+    );
+    await tx.insert(orderStatusHistory).values({
+      orderId: row.id,
+      fromStatus: null,
+      toStatus: status,
+      event: ORDER_PLACED_EVENT,
+      actorType: 'customer',
+      actorId: order.userId,
+    });
+    await this.writeEvent(orderPlaced, row.id, status, null, order.paymentMethod, tx);
+
+    return {
+      id: row.id,
+      number: row.number,
+      status,
+      totalAmount,
+      ...(accessToken === undefined ? {} : { accessToken }),
+    };
+  }
+
+  /**
+   * Applies `event` to the order: the one way its status changes. Locks the order, asks the
+   * state machine, and on success updates the status compare-and-set, writes the history row
+   * and the event `order.<new status>`. A refusal (a duplicate webhook, a stale admin page) is
+   * returned, not thrown; callers decide what it means (409 at the HTTP edge, ADR 0011).
+   *
+   * `actorId`: the user who acted, or null for the system.
+   */
+  async applyEvent(
+    orderId: string,
+    event: OrderEvent,
+    actorId: string | null,
+    tx: Transaction,
+  ): Promise<ApplyEventResult> {
+    const [order] = await tx
+      .select({
+        status: orders.status,
+        paymentMethod: orders.paymentMethod,
+        totalAmount: orders.totalAmount,
+        currency: orders.currency,
+      })
+      .from(orders)
+      .where(eq(orders.id, orderId))
+      .for('update');
+    if (order === undefined) return { ok: false, error: { kind: 'not_found' } };
+
+    const result = transition(order, event);
+    if (!result.ok) return result;
+
+    // `switched_to_cod` also makes it a COD order with no payment deadline (#113, D3).
+    const paymentMethod = event.type === 'switched_to_cod' ? 'cod' : order.paymentMethod;
+    const updated = await tx
+      .update(orders)
+      .set({
+        status: result.to,
+        ...(event.type === 'switched_to_cod' && { paymentMethod: 'cod', paymentDueAt: null }),
+      })
+      // Compare-and-set: the row is locked, so this is belt and braces against a future caller
+      // that reads without the lock.
+      .where(and(eq(orders.id, orderId), eq(orders.status, result.from)))
+      .returning({ id: orders.id });
+    if (updated.length === 0) throw new Error(`Order ${orderId} changed under its lock`);
+
+    await tx.insert(orderStatusHistory).values({
+      orderId,
+      fromStatus: result.from,
+      toStatus: result.to,
+      event: event.type,
+      actorType: event.actor,
+      actorId,
+    });
+    if (result.to !== 'pending_payment') {
+      await this.writeEvent(
+        ORDER_STATUS_EVENTS[result.to],
+        orderId,
+        result.to,
+        result.from,
+        paymentMethod,
+        tx,
+      );
+    }
+    return result;
+  }
+
+  /** The customer's orders, newest first. */
+  async listForUser(userId: string, query: OrderListQuery): Promise<OrderList> {
+    const after =
+      query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema).id;
+    const rows = await this.db
+      .select({
+        id: orders.id,
+        number: orders.number,
+        status: orders.status,
+        paymentMethod: orders.paymentMethod,
+        placedAt: orders.createdAt,
+        totalAmount: orders.totalAmount,
+        itemCount: sql<number>`(
+          SELECT COALESCE(SUM(oi.quantity), 0)::int FROM order_items oi WHERE oi.order_id = "orders"."id"
+        )`,
+      })
+      .from(orders)
+      .where(and(eq(orders.userId, userId), after === undefined ? undefined : lt(orders.id, after)))
+      .orderBy(desc(orders.id))
+      // One extra row tells whether another page follows.
+      .limit(query.limit + 1);
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((row) => ({
+        id: row.id,
+        number: row.number,
+        status: row.status,
+        paymentMethod: row.paymentMethod,
+        placedAt: row.placedAt.toISOString(),
+        total: money(row.totalAmount),
+        itemCount: row.itemCount,
+      })),
+      nextCursor:
+        rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
+    };
+  }
+
+  /** One of the customer's orders; 404 for anyone else's, as for one that does not exist. */
+  async getForUser(userId: string, orderId: string, locale: Locale): Promise<Order> {
+    const order = await this.view(and(eq(orders.id, orderId), eq(orders.userId, userId)), locale);
+    if (order === undefined) throw notFound();
+    return order;
+  }
+
+  /** A guest's order, opened by its token; 404 when the token does not open this order. */
+  async getForGuest(orderId: string, token: string | undefined, locale: Locale): Promise<Order> {
+    if (token === undefined) throw notFound();
+    const order = await this.view(
+      and(eq(orders.id, orderId), eq(orders.accessTokenHash, hashSecretToken(token))),
+      locale,
+    );
+    if (order === undefined) throw notFound();
+    return order;
+  }
+
+  private async view(where: ReturnType<typeof and>, locale: Locale): Promise<Order | undefined> {
+    const [order] = await this.db.select().from(orders).where(where);
+    if (order === undefined) return undefined;
+    const [items, history] = await Promise.all([
+      this.db
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, order.id))
+        .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+      this.db
+        .select({ status: orderStatusHistory.toStatus, at: orderStatusHistory.createdAt })
+        .from(orderStatusHistory)
+        .where(eq(orderStatusHistory.orderId, order.id))
+        .orderBy(asc(orderStatusHistory.createdAt), asc(orderStatusHistory.id)),
+    ]);
+    return {
+      id: order.id,
+      number: order.number,
+      status: order.status,
+      paymentMethod: order.paymentMethod,
+      placedAt: order.createdAt.toISOString(),
+      paymentDueAt: order.paymentDueAt?.toISOString() ?? null,
+      items: items.map((item) => ({
+        variantId: item.variantId,
+        name: resolveText(item.productName, locale),
+        sku: item.sku,
+        attributes: item.variantAttributes,
+        unitPrice: money(item.unitPriceAmount),
+        quantity: item.quantity,
+        lineTotal: money(item.lineTotalAmount),
+      })),
+      subtotal: money(order.subtotalAmount),
+      discount: money(order.discountAmount),
+      shipping: money(order.shippingAmount),
+      total: money(order.totalAmount),
+      timeline: history.map((step) => ({ status: step.status, at: step.at.toISOString() })),
+    };
+  }
+
+  private async writeEvent(
+    event: OrderOutboxEvent,
+    orderId: string,
+    status: OrderStatus,
+    previousStatus: OrderStatus | null,
+    paymentMethod: PaymentMethod,
+    tx: Transaction,
+  ): Promise<void> {
+    await this.outbox.write(
+      event,
+      {
+        aggregateType: 'order',
+        aggregateId: orderId,
+        payload: { orderId, status, previousStatus, paymentMethod },
+      },
+      tx,
+    );
+  }
+}
