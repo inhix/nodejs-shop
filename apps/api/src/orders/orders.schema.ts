@@ -52,6 +52,12 @@ import {
  * `subtotal_amount`, and every status change writes `order_status_history`.
  */
 
+/**
+ * A cash-on-delivery order is open until its money is collected: placed, being packed, or on its
+ * way. Checkout allows a phone a limited number at once (#167).
+ */
+export const OPEN_COD_STATUSES = ['confirmed', 'fulfilling', 'shipped'] as const;
+
 /** The first history row of an order has no `from_status`; its event is the order being placed. */
 export const ORDER_PLACED_EVENT = 'order_placed';
 
@@ -81,6 +87,11 @@ export const orders = pgTable(
      * returned once, when the order is placed, and never stored.
      */
     accessTokenHash: text(),
+    /**
+     * Checkout's idempotency key (#167): a hash of who checked out and their `Idempotency-Key`,
+     * so a repeated checkout finds this order instead of placing a second one.
+     */
+    checkoutKey: text(),
     status: text({ enum: ORDER_STATUSES }).notNull(),
     /**
      * When `status` last changed: the completion job finds orders delivered 14+ days ago. The
@@ -104,6 +115,7 @@ export const orders = pgTable(
   (table) => [
     unique('orders_number_unique').on(table.number),
     unique('orders_access_token_hash_unique').on(table.accessTokenHash),
+    unique('orders_checkout_key_unique').on(table.checkoutKey),
     // A guest order is opened by its token; a customer's by their session, never a token.
     check(
       'orders_token_for_guests',
@@ -152,6 +164,12 @@ export const orders = pgTable(
     index('orders_payment_due_idx')
       .on(table.paymentDueAt)
       .where(sql`${table.status} = 'pending_payment'`),
+    // Checkout's COD limit (#167): a phone's cash-on-delivery orders still on their way.
+    index('orders_open_cod_phone_idx')
+      .on(table.customerPhone)
+      .where(
+        sql`${table.paymentMethod} = 'cod' AND ${table.status} IN (${sqlList(OPEN_COD_STATUSES)})`,
+      ),
     // Completion job: delivered orders whose return period has ended.
     index('orders_delivered_idx')
       .on(table.statusChangedAt)

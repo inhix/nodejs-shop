@@ -35,8 +35,33 @@ export interface CatalogVariant {
   readonly buyable: boolean;
 }
 
+/** A variant as an order records it: every language of its name, its price now. */
+export interface OrderableVariant {
+  readonly variantId: string;
+  readonly productName: LocalizedText;
+  readonly sku: string;
+  readonly attributes: VariantAttributes;
+  readonly price: Money;
+  readonly buyable: boolean;
+}
+
+/** Active product, and nothing deleted: the product, its category, the variant. */
+function isBuyable(row: {
+  productStatus: string;
+  productDeletedAt: Date | null;
+  variantDeletedAt: Date | null;
+  categoryDeletedAt: Date | null;
+}): boolean {
+  return (
+    row.productStatus === 'active' &&
+    row.productDeletedAt === null &&
+    row.variantDeletedAt === null &&
+    row.categoryDeletedAt === null
+  );
+}
+
 /**
- * What other modules may read from the catalog (ADR 0001): the cart now, checkout in 3i. They
+ * What other modules may read from the catalog (ADR 0001): the cart and checkout. They
  * never read catalog tables themselves.
  */
 @Injectable()
@@ -55,25 +80,7 @@ export class CatalogService {
     locale: Locale,
   ): Promise<ReadonlyMap<string, CatalogVariant>> {
     if (variantIds.length === 0) return new Map();
-    const rows = await this.db
-      .select({
-        variantId: productVariants.id,
-        productId: products.id,
-        productSlug: products.slug,
-        name: products.name,
-        sku: productVariants.sku,
-        attributes: productVariants.attributes,
-        priceAmount: productVariants.priceAmount,
-        currency: productVariants.currency,
-        productStatus: products.status,
-        productDeletedAt: products.deletedAt,
-        variantDeletedAt: productVariants.deletedAt,
-        categoryDeletedAt: categories.deletedAt,
-      })
-      .from(productVariants)
-      .innerJoin(products, eq(products.id, productVariants.productId))
-      .innerJoin(categories, eq(categories.id, products.categoryId))
-      .where(inArray(productVariants.id, [...variantIds]));
+    const rows = await this.variantRows(variantIds);
     const images = await this.imagesFor(rows.map((row) => row.productId));
 
     return new Map(
@@ -98,15 +105,58 @@ export class CatalogService {
                   alt: image.alt === null ? null : resolveText(image.alt, locale),
                   variantId: image.variantId,
                 },
-          buyable:
-            row.productStatus === 'active' &&
-            row.productDeletedAt === null &&
-            row.variantDeletedAt === null &&
-            row.categoryDeletedAt === null,
+          buyable: isBuyable(row),
         };
         return [row.variantId, variant];
       }),
     );
+  }
+
+  /**
+   * The variants with these IDs as an order records them (#167): the product's name in every
+   * language (the order is read later in either), the SKU, attributes and current price, and
+   * whether it can be bought now. An unknown ID is simply absent.
+   */
+  async variantsForOrder(
+    variantIds: readonly string[],
+  ): Promise<ReadonlyMap<string, OrderableVariant>> {
+    if (variantIds.length === 0) return new Map();
+    const rows = await this.variantRows(variantIds);
+    return new Map(
+      rows.map((row) => [
+        row.variantId,
+        {
+          variantId: row.variantId,
+          productName: row.name,
+          sku: row.sku,
+          attributes: row.attributes,
+          price: { amount: row.priceAmount, currency: row.currency },
+          buyable: isBuyable(row),
+        },
+      ]),
+    );
+  }
+
+  private variantRows(variantIds: readonly string[]) {
+    return this.db
+      .select({
+        variantId: productVariants.id,
+        productId: products.id,
+        productSlug: products.slug,
+        name: products.name,
+        sku: productVariants.sku,
+        attributes: productVariants.attributes,
+        priceAmount: productVariants.priceAmount,
+        currency: productVariants.currency,
+        productStatus: products.status,
+        productDeletedAt: products.deletedAt,
+        variantDeletedAt: productVariants.deletedAt,
+        categoryDeletedAt: categories.deletedAt,
+      })
+      .from(productVariants)
+      .innerJoin(products, eq(products.id, productVariants.productId))
+      .innerJoin(categories, eq(categories.id, products.categoryId))
+      .where(inArray(productVariants.id, [...variantIds]));
   }
 
   /** Each product's images in display order. A cart holds at most 50 lines, so this stays small. */

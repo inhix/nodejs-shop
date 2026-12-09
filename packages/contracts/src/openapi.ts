@@ -72,6 +72,11 @@ import {
   orderSchema,
   orderTokenHeaderSchema,
 } from './orders/orders.js';
+import {
+  checkoutRequestSchema,
+  idempotencyKeyHeaderSchema,
+  placedOrderSchema,
+} from './checkout/checkout.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -414,6 +419,32 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': cartResponse('The customer’s cart after the merge.'),
         '400': invalidRequest,
         '401': unauthenticated,
+      },
+    },
+  },
+  '/store/checkout': {
+    post: {
+      operationId: 'checkout',
+      tags: ['store'],
+      summary: 'Place an order from the cart',
+      description:
+        'Turns the caller’s cart (signed-in customer, or the guest in `X-Cart-Token`) into an order: prices from the catalog now, stock reserved, cart cleared, all at once. Card orders then need a payment within 30 minutes. Send a new `Idempotency-Key` per attempt and the same one to retry: a repeat returns the first order.',
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        header: cartTokenHeaderSchema.extend(idempotencyKeyHeaderSchema.shape),
+      },
+      requestBody: { content: { 'application/json': { schema: checkoutRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The order, placed (or the first one, for a repeated key).',
+          content: { 'application/json': { schema: placedOrderSchema } },
+        },
+        '400': badRequest(
+          'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), or a total of zero (`zero_total`).',
+        ),
+        '409': problem(
+          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), or this phone already has 2 cash-on-delivery orders on their way (`cod_limit`).',
+        ),
       },
     },
   },

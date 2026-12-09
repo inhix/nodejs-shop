@@ -8,7 +8,7 @@ import type {
   Locale,
   UpdateCartItemRequest,
 } from '@shop/contracts';
-import { and, asc, count, eq, gt, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, or, sql } from 'drizzle-orm';
 
 import { CatalogService } from '../catalog/catalog.service.js';
 import { DRIZZLE } from '../database/database.module.js';
@@ -138,6 +138,34 @@ export class CartService {
       return cart.id;
     });
     return this.view(cartId, locale);
+  }
+
+  /**
+   * The cart's lines for checkout (#167): which variants and how many, oldest first, with the
+   * cart's ID. Undefined when the owner has no cart. Prices and stock are checkout's to read.
+   */
+  async contents(
+    owner: CartOwner,
+  ): Promise<{ cartId: string; lines: { variantId: string; quantity: number }[] } | undefined> {
+    const cart = await this.find(owner, this.db);
+    if (cart === undefined) return undefined;
+    const lines = await this.db
+      .select({ variantId: cartItems.variantId, quantity: cartItems.quantity })
+      .from(cartItems)
+      .where(eq(cartItems.cartId, cart.id))
+      .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
+    return { cartId: cart.id, lines };
+  }
+
+  /**
+   * Removes the lines of these variants once their order is placed, in checkout's transaction
+   * (#167). Only those: a line added in another tab meanwhile stays in the cart.
+   */
+  async removeLines(cartId: string, variantIds: readonly string[], tx: Transaction): Promise<void> {
+    if (variantIds.length === 0) return;
+    await tx
+      .delete(cartItems)
+      .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.variantId, [...variantIds])));
   }
 
   /**

@@ -1,0 +1,459 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminCategorySchema,
+  adminProductSchema,
+  cartSchema,
+  orderSchema,
+  placedOrderSchema,
+  problemDetailsSchema,
+  sessionSchema,
+  variantStockSchema,
+} from '@shop/contracts';
+import type { AdminProduct, PaymentMethod } from '@shop/contracts';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { parseConfig } from '../../src/config/config.js';
+import { orders } from '../../src/orders/orders.schema.js';
+import { OrdersService } from '../../src/orders/orders.service.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const PASSWORD = 'correct horse battery staple';
+
+type Who = { token: string } | { cart: string } | Record<string, never>;
+
+describe('checkout (real Postgres)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let staff: string;
+  let categoryId: string;
+  let counter = 0;
+  const unique = (prefix: string) => `${prefix}-${String((counter += 1))}`;
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    staff = await signIn('staff');
+    const category = await admin('POST', '/admin/categories', {
+      name: { uk: 'Каса', en: 'Checkout' },
+      slug: 'checkout-tests',
+      parentId: null,
+    });
+    categoryId = adminCategorySchema.parse(category.json()).id;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await database.stop();
+  });
+
+  async function signIn(role: 'customer' | 'staff'): Promise<string> {
+    const email = `${unique(role)}@example.com`;
+    await database.db.insert(users).values({
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      firstName: 'Test',
+      lastName: 'User',
+      role,
+    });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return sessionSchema.parse(login.json()).token;
+  }
+
+  function admin(method: 'POST' | 'PATCH' | 'PUT' | 'GET', url: string, payload?: object) {
+    const headers = { authorization: `Bearer ${staff}` };
+    return payload === undefined
+      ? app.inject({ method, url, headers })
+      : app.inject({ method, url, headers, payload });
+  }
+
+  /** An active product with one variant: `stock` units at `price` kopiykas. */
+  async function product(options: { stock?: number; price?: number } = {}): Promise<AdminProduct> {
+    const response = await admin('POST', '/admin/products', {
+      categoryId,
+      name: { uk: unique('Товар'), en: unique('Product') },
+      status: 'active',
+      variants: [
+        {
+          sku: unique('SKU'),
+          price: { amount: options.price ?? 10_000, currency: 'UAH' },
+          attributes: {},
+        },
+      ],
+    });
+    const created = adminProductSchema.parse(response.json());
+    await setStock(variantOf(created), 0, options.stock ?? 10);
+    return created;
+  }
+
+  async function setStock(variantId: string, expectedOnHand: number, onHand: number) {
+    const response = await admin('PUT', `/admin/variants/${variantId}/stock`, {
+      onHand,
+      expectedOnHand,
+      reason: onHand >= expectedOnHand ? 'received' : 'correction',
+    });
+    expect(response.statusCode).toBe(200);
+  }
+
+  async function stockOf(variantId: string) {
+    return variantStockSchema.parse(
+      (await admin('GET', `/admin/variants/${variantId}/stock`)).json(),
+    );
+  }
+
+  function variantOf(created: AdminProduct): string {
+    const variant = created.variants[0];
+    if (variant === undefined) throw new Error('No variant');
+    return variant.id;
+  }
+
+  function headers(who: Who): Record<string, string> {
+    if ('token' in who) return { authorization: `Bearer ${who.token}` };
+    if ('cart' in who) return { 'x-cart-token': who.cart };
+    return {};
+  }
+
+  /** Adds to the cart; returns the guest's cart token when one was created. */
+  async function add(who: Who, variantId: string, quantity = 1): Promise<string | undefined> {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/store/cart/items',
+      headers: headers(who),
+      payload: { variantId, quantity },
+    });
+    expect(response.statusCode).toBe(200);
+    return cartSchema.parse(response.json()).cartToken;
+  }
+
+  async function guestWith(variantId: string, quantity = 1): Promise<string> {
+    const token = await add({}, variantId, quantity);
+    if (token === undefined) throw new Error('No cart token');
+    return token;
+  }
+
+  function checkout(
+    who: Who,
+    options: {
+      paymentMethod?: PaymentMethod;
+      phone?: string;
+      key?: string | null;
+    } = {},
+  ) {
+    const key = options.key === undefined ? randomUUID() : options.key;
+    return app.inject({
+      method: 'POST',
+      url: '/store/checkout',
+      headers: { ...headers(who), ...(key === null ? {} : { 'idempotency-key': key }) },
+      payload: {
+        paymentMethod: options.paymentMethod ?? 'card',
+        customer: {
+          name: 'Олена Коваль',
+          email: 'Olena@Example.com',
+          phone: options.phone ?? '050 123 45 67',
+        },
+        locale: 'uk',
+      },
+    });
+  }
+
+  const code = (response: { json: () => unknown }) =>
+    problemDetailsSchema.parse(response.json()).code;
+
+  async function cartLines(who: Who) {
+    const response = await app.inject({ method: 'GET', url: '/store/cart', headers: headers(who) });
+    return cartSchema.parse(response.json()).lines;
+  }
+
+  async function ordersCount(): Promise<number> {
+    return (await database.db.select({ id: orders.id }).from(orders)).length;
+  }
+
+  describe('placing an order', () => {
+    it('turns a guest’s cart into a card order: stock reserved, cart emptied, token returned', async () => {
+      const variantId = variantOf(await product({ price: 12_500, stock: 5 }));
+      const guest = await guestWith(variantId, 2);
+
+      const response = await checkout({ cart: guest });
+
+      expect(response.statusCode).toBe(201);
+      const placed = placedOrderSchema.parse(response.json());
+      expect(placed).toMatchObject({
+        status: 'pending_payment',
+        paymentMethod: 'card',
+        total: { amount: 25_000, currency: 'UAH' },
+      });
+      expect(placed.accessToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(await stockOf(variantId)).toMatchObject({ onHand: 5, reserved: 2 });
+      expect(await cartLines({ cart: guest })).toEqual([]);
+      const page = await app.inject({
+        method: 'GET',
+        url: `/store/orders/${placed.orderId}`,
+        headers: { 'x-order-token': placed.accessToken ?? '' },
+      });
+      expect(orderSchema.parse(page.json()).items).toMatchObject([
+        { variantId, quantity: 2, unitPrice: { amount: 12_500 } },
+      ]);
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, placed.orderId));
+      // The phone as Nova Poshta needs it; the email as the account rules store it.
+      expect(row).toMatchObject({
+        customerPhone: '+380501234567',
+        customerEmail: 'olena@example.com',
+      });
+      const paymentWindow = (row?.paymentDueAt?.getTime() ?? 0) - Date.now();
+      expect(paymentWindow).toBeGreaterThan(29 * 60_000);
+      expect(paymentWindow).toBeLessThanOrEqual(30 * 60_000);
+      const events = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, placed.orderId));
+      expect(events.map((event) => event.type)).toEqual(['order.placed']);
+    });
+
+    it('turns a customer’s cart into a COD order on their account, with no token', async () => {
+      const variantId = variantOf(await product());
+      const customer = await signIn('customer');
+      await add({ token: customer }, variantId, 1);
+
+      const response = await checkout(
+        { token: customer },
+        { paymentMethod: 'cod', phone: '+38 (067) 765-43-21' },
+      );
+
+      expect(response.statusCode).toBe(201);
+      const placed = placedOrderSchema.parse(response.json());
+      expect(placed).toMatchObject({ status: 'confirmed', paymentMethod: 'cod' });
+      expect(placed.accessToken).toBeUndefined();
+      const mine = await app.inject({
+        method: 'GET',
+        url: `/me/orders/${placed.orderId}`,
+        headers: { authorization: `Bearer ${customer}` },
+      });
+      expect(mine.statusCode).toBe(200);
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, placed.orderId));
+      expect(row).toMatchObject({ customerPhone: '+380677654321', paymentDueAt: null });
+    });
+
+    it('prices every line at checkout, not when it was added', async () => {
+      const created = await product({ price: 10_000 });
+      const variant = created.variants[0];
+      if (variant === undefined) throw new Error('No variant');
+      const guest = await guestWith(variant.id, 3);
+      await admin('PATCH', `/admin/variants/${variant.id}`, {
+        version: variant.version,
+        price: { amount: 11_000, currency: 'UAH' },
+      });
+
+      const placed = placedOrderSchema.parse((await checkout({ cart: guest })).json());
+
+      expect(placed.total.amount).toBe(33_000);
+    });
+  });
+
+  describe('repeating a checkout', () => {
+    it('returns the first order for the same key, with a new token that replaces the old', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const key = randomUUID();
+      const before = await ordersCount();
+
+      const first = placedOrderSchema.parse((await checkout({ cart: guest }, { key })).json());
+      const again = await checkout({ cart: guest }, { key });
+
+      expect(again.statusCode).toBe(201);
+      const second = placedOrderSchema.parse(again.json());
+      expect(second.orderId).toBe(first.orderId);
+      expect(second.accessToken).not.toBe(first.accessToken);
+      expect(await ordersCount()).toBe(before + 1);
+      expect(await stockOf(variantId)).toMatchObject({ reserved: 1 });
+      const open = (token: string | undefined) =>
+        app.inject({
+          method: 'GET',
+          url: `/store/orders/${first.orderId}`,
+          headers: { 'x-order-token': token ?? '' },
+        });
+      expect((await open(first.accessToken)).statusCode).toBe(404);
+      expect((await open(second.accessToken)).statusCode).toBe(200);
+    });
+
+    it('places one order when the same checkout arrives twice at once', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const key = randomUUID();
+      const before = await ordersCount();
+
+      const responses = await Promise.all([
+        checkout({ cart: guest }, { key }),
+        checkout({ cart: guest }, { key }),
+      ]);
+
+      expect(responses.map((response) => response.statusCode)).toEqual([201, 201]);
+      const ids = responses.map((response) => placedOrderSchema.parse(response.json()).orderId);
+      expect(ids[0]).toBe(ids[1]);
+      expect(await ordersCount()).toBe(before + 1);
+      expect(await stockOf(variantId)).toMatchObject({ reserved: 1 });
+    });
+
+    it('never lets another caller reach an order through the same key', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const alice = await guestWith(variantId, 1);
+      const bob = await guestWith(variantId, 1);
+      const key = randomUUID();
+
+      const first = placedOrderSchema.parse((await checkout({ cart: alice }, { key })).json());
+      const second = placedOrderSchema.parse((await checkout({ cart: bob }, { key })).json());
+
+      expect(second.orderId).not.toBe(first.orderId);
+    });
+
+    it('needs an Idempotency-Key', async () => {
+      const guest = await guestWith(variantOf(await product()), 1);
+      for (const key of [null, 'short', 'has spaces in it']) {
+        const response = await checkout({ cart: guest }, { key });
+        expect(response.statusCode).toBe(400);
+        expect(code(response)).toBe('idempotency_key_required');
+      }
+    });
+  });
+
+  describe('refusing a checkout', () => {
+    it('refuses an empty cart, and a guest without one', async () => {
+      const customer = await signIn('customer');
+      for (const who of [{ token: customer }, {}] as Who[]) {
+        const response = await checkout(who);
+        expect(response.statusCode).toBe(400);
+        expect(code(response)).toBe('cart_empty');
+      }
+    });
+
+    it('refuses a cart with short or off-sale lines, naming them, and changes nothing', async () => {
+      const short = variantOf(await product({ stock: 5 }));
+      const gone = await product({ stock: 5 });
+      const fine = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(short, 3);
+      await add({ cart: guest }, variantOf(gone), 1);
+      await add({ cart: guest }, fine, 1);
+      await setStock(short, 5, 2);
+      await admin('PATCH', `/admin/products/${gone.id}`, {
+        version: gone.version,
+        status: 'archived',
+      });
+      const before = await ordersCount();
+
+      const response = await checkout({ cart: guest });
+
+      expect(response.statusCode).toBe(409);
+      const body = problemDetailsSchema.parse(response.json());
+      expect(body.code).toBe('cart_not_ready');
+      expect(new Set(body.variantIds as string[])).toEqual(new Set([short, variantOf(gone)]));
+      // Customers never see stock counts (#80).
+      expect(body).not.toHaveProperty('available');
+      expect(body.detail).not.toMatch(/\d/);
+      expect(await ordersCount()).toBe(before);
+      expect(await cartLines({ cart: guest })).toHaveLength(3);
+    });
+
+    it('refuses a total of zero', async () => {
+      const guest = await guestWith(variantOf(await product({ price: 0 })), 1);
+      const response = await checkout({ cart: guest });
+      expect(response.statusCode).toBe(400);
+      expect(code(response)).toBe('zero_total');
+    });
+
+    it('refuses a phone that is not Ukrainian, or not a phone', async () => {
+      const guest = await guestWith(variantOf(await product()), 1);
+      for (const phone of ['+44 20 7946 0958', '12345', 'call me']) {
+        const response = await checkout({ cart: guest }, { phone });
+        expect(response.statusCode).toBe(400);
+        expect(JSON.stringify(response.json())).toContain('invalid_phone');
+      }
+    });
+
+    it('lets only one of two customers take the last unit', async () => {
+      const variantId = variantOf(await product({ stock: 1 }));
+      const first = await guestWith(variantId, 1);
+      const second = await guestWith(variantId, 1);
+
+      const responses = await Promise.all([checkout({ cart: first }), checkout({ cart: second })]);
+
+      expect(responses.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+      const loser = responses.find((response) => response.statusCode === 409);
+      if (loser === undefined) throw new Error('No refused checkout');
+      // Refused either before the transaction (the cart already looked short) or by the
+      // reservation itself: both say the stock ran out, never how much is left.
+      expect(['insufficient_stock', 'cart_not_ready']).toContain(code(loser));
+      expect(await stockOf(variantId)).toMatchObject({ onHand: 1, reserved: 1 });
+    });
+  });
+
+  describe('cash on delivery', () => {
+    const phone = () => `+38050${String(1_000_000 + (counter += 1)).slice(-7)}`;
+
+    it('allows two open COD orders per phone, then refuses; cards and finished orders do not count', async () => {
+      const variantId = variantOf(await product({ stock: 50 }));
+      const number = phone();
+      const cod = async () =>
+        checkout({ cart: await guestWith(variantId, 1) }, { paymentMethod: 'cod', phone: number });
+
+      const first = placedOrderSchema.parse((await cod()).json());
+      expect((await cod()).statusCode).toBe(201);
+      const third = await cod();
+      expect(third.statusCode).toBe(409);
+      expect(code(third)).toBe('cod_limit');
+      // A card order for the same phone is fine.
+      expect(
+        (await checkout({ cart: await guestWith(variantId, 1) }, { phone: number })).statusCode,
+      ).toBe(201);
+
+      // Once one COD order is cancelled, the phone may place another.
+      await database.db.transaction((tx) =>
+        app
+          .get(OrdersService)
+          .applyEvent(first.orderId, { type: 'cancel_requested', actor: 'staff' }, null, tx),
+      );
+      expect((await cod()).statusCode).toBe(201);
+    });
+
+    it('holds the limit when two COD checkouts for one phone arrive at once', async () => {
+      const variantId = variantOf(await product({ stock: 50 }));
+      const number = phone();
+      await checkout(
+        { cart: await guestWith(variantId, 1) },
+        { paymentMethod: 'cod', phone: number },
+      );
+      const carts = await Promise.all([guestWith(variantId, 1), guestWith(variantId, 1)]);
+
+      const responses = await Promise.all(
+        carts.map((cart) => checkout({ cart }, { paymentMethod: 'cod', phone: number })),
+      );
+
+      expect(responses.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+      const open = await database.db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(and(eq(orders.customerPhone, number), eq(orders.paymentMethod, 'cod')));
+      expect(open).toHaveLength(2);
+    });
+  });
+});

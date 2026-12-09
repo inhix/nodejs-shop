@@ -9,7 +9,7 @@ import type {
   PaymentMethod,
   VariantAttributes,
 } from '@shop/contracts';
-import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -22,7 +22,13 @@ import { initialStatus, transition } from './order-state-machine.js';
 import type { OrderEvent, TransitionError, TransitionResult } from './order-state-machine.js';
 import { ORDER_STATUS_EVENTS, orderPlaced } from './orders.events.js';
 import type { OrderOutboxEvent } from './orders.events.js';
-import { ORDER_PLACED_EVENT, orderItems, orders, orderStatusHistory } from './orders.schema.js';
+import {
+  OPEN_COD_STATUSES,
+  ORDER_PLACED_EVENT,
+  orderItems,
+  orders,
+  orderStatusHistory,
+} from './orders.schema.js';
 
 /** All prices are hryvnias (#112). */
 const CURRENCY = 'UAH';
@@ -50,12 +56,15 @@ export interface NewOrder {
   readonly shippingAmount: number;
   /** Card orders only: when the unpaid order is cancelled and its stock released. */
   readonly paymentDueAt: Date | null;
+  /** Checkout's scoped idempotency key (#167); see `findByCheckoutKey`. */
+  readonly checkoutKey?: string;
 }
 
 export interface PlacedOrder {
   readonly id: string;
   readonly number: number;
   readonly status: OrderStatus;
+  readonly paymentMethod: PaymentMethod;
   readonly totalAmount: number;
   /** Guest orders only, returned once: it opens `/store/orders/{id}` (#165). */
   readonly accessToken?: string;
@@ -127,6 +136,7 @@ export class OrdersService {
         totalAmount,
         paymentDueAt: order.paymentDueAt,
         locale: order.locale,
+        checkoutKey: order.checkoutKey ?? null,
       })
       .returning({ id: orders.id, number: orders.number });
     if (row === undefined) throw new Error('Order insert returned no row');
@@ -157,6 +167,7 @@ export class OrdersService {
       id: row.id,
       number: row.number,
       status,
+      paymentMethod: order.paymentMethod,
       totalAmount,
       ...(accessToken === undefined ? {} : { accessToken }),
     };
@@ -224,6 +235,56 @@ export class OrdersService {
       );
     }
     return result;
+  }
+
+  /** The order a checkout with this (scoped) key placed, if any (#167). */
+  async findByCheckoutKey(checkoutKey: string): Promise<PlacedOrder | undefined> {
+    const [row] = await this.db
+      .select({
+        id: orders.id,
+        number: orders.number,
+        status: orders.status,
+        paymentMethod: orders.paymentMethod,
+        totalAmount: orders.totalAmount,
+      })
+      .from(orders)
+      .where(eq(orders.checkoutKey, checkoutKey));
+    return row;
+  }
+
+  /**
+   * Gives a guest order a new access token and returns it; the old one stops working. For a
+   * repeated checkout (#167, decision 3): only the token's hash is stored, so the first one
+   * cannot be returned again. Undefined for a customer's order, which has no token.
+   */
+  async rotateAccessToken(orderId: string): Promise<string | undefined> {
+    const token = newSecretToken();
+    const updated = await this.db
+      .update(orders)
+      .set({ accessTokenHash: hashSecretToken(token) })
+      .where(and(eq(orders.id, orderId), isNull(orders.userId)))
+      .returning({ id: orders.id });
+    return updated.length === 0 ? undefined : token;
+  }
+
+  /**
+   * How many cash-on-delivery orders this phone has on their way (#167). Takes a transaction
+   * lock on the phone first, so two checkouts for one phone count one after the other and the
+   * limit holds; the lock ends with the caller's transaction.
+   */
+  async lockAndCountOpenCodOrders(phone: string, tx: Transaction): Promise<number> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`cod:${phone}`}, 0))`);
+    const [row] = await tx
+      .select({ open: count() })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.customerPhone, phone),
+          eq(orders.paymentMethod, 'cod'),
+          inArray(orders.status, [...OPEN_COD_STATUSES]),
+        ),
+      );
+    return row?.open ?? 0;
   }
 
   /** The customer's orders, newest first. */

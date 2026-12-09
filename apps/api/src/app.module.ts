@@ -10,6 +10,7 @@ import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
 import { CartModule } from './cart/cart.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
+import { CheckoutModule } from './checkout/checkout.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { RateLimitModule } from './http/rate-limit/rate-limit.module.js';
 import { PlatformModule } from './platform/platform.module.js';
@@ -43,6 +44,7 @@ export class AppModule {
         CatalogModule,
         CartModule,
         OrdersModule,
+        CheckoutModule,
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_CONFIG, useValue: config }],

@@ -480,6 +480,13 @@ sequenceDiagram
     C->>Cart: clear cart
 ```
 
+`POST /store/checkout` (#167) needs an `Idempotency-Key`. Orders store a hash of the caller
+(session user or guest cart) plus that key in `checkout_key` (unique), so a repeat returns the
+first order and another caller never reaches it. Checkout refuses a cart with short or off-sale
+lines (`cart_not_ready`) rather than changing it, and a phone may have at most 2
+cash-on-delivery orders on their way (a per-phone advisory lock keeps the count exact under
+concurrency).
+
 For a card order, checkout then asks payments to create an invoice directly, because the
 customer is waiting for the payment link. Payment status changes only from verified webhooks
 or the reconciliation job.

@@ -292,6 +292,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Place an order from the cart
+         * @description Turns the caller’s cart (signed-in customer, or the guest in `X-Cart-Token`) into an order: prices from the catalog now, stock reserved, cart cleared, all at once. Card orders then need a payment within 30 minutes. Send a new `Idempotency-Key` per attempt and the same one to retry: a repeat returns the first order.
+         */
+        post: operations["checkout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/orders/{id}": {
         parameters: {
             query?: never;
@@ -617,6 +637,22 @@ export interface components {
         UpdateCartItemRequest: {
             quantity: number;
         };
+        CheckoutRequest: {
+            paymentMethod: components["schemas"]["PaymentMethod"];
+            customer: {
+                name: string;
+                /** Format: email */
+                email: string;
+                phone: string;
+            };
+            /** @default uk */
+            locale?: components["schemas"]["Locale"];
+        };
+        /**
+         * @description `cod`: cash on delivery, paid to the carrier when the parcel is collected.
+         * @enum {string}
+         */
+        PaymentMethod: "card" | "cod";
         CreateCategoryRequest: {
             name: components["schemas"]["LocalizedTextInput"];
             slug?: components["schemas"]["Slug"];
@@ -795,11 +831,6 @@ export interface components {
          * @enum {string}
          */
         OrderStatus: "pending_payment" | "confirmed" | "paid" | "fulfilling" | "shipped" | "delivered" | "completed" | "refund_pending" | "cancelled" | "refunded" | "returned";
-        /**
-         * @description `cod`: cash on delivery, paid to the carrier when the parcel is collected.
-         * @enum {string}
-         */
-        PaymentMethod: "card" | "cod";
         /** @description `amount` is in minor units: 12500 UAH = 125.00 грн. */
         Money: {
             amount: number;
@@ -924,6 +955,15 @@ export interface components {
         };
         /** @enum {string} */
         CartLineStatus: "ok" | "insufficient_stock" | "unavailable";
+        PlacedOrder: {
+            /** Format: uuid */
+            orderId: string;
+            number: number;
+            status: components["schemas"]["OrderStatus"];
+            paymentMethod: components["schemas"]["PaymentMethod"];
+            total: components["schemas"]["Money"];
+            accessToken?: string;
+        };
         AdminCategoryList: {
             items: components["schemas"]["AdminCategory"][];
         };
@@ -2143,6 +2183,75 @@ export interface operations {
             };
             /** @description No valid session (`unauthenticated`). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    checkout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A guest cart token from an earlier `cartToken`. Ignored for signed-in customers. */
+                "x-cart-token"?: string;
+                /** @description A new random value (e.g. a UUID) per checkout attempt; send the same one again to retry safely. 8–128 characters: letters, digits, `-` and `_`. */
+                "idempotency-key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description The order, placed (or the first one, for a repeated key). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacedOrder"];
+                };
+            };
+            /** @description Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), or a total of zero (`zero_total`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), or this phone already has 2 cash-on-delivery orders on their way (`cod_limit`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
