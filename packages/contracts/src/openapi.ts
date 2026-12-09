@@ -358,6 +358,22 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/me/cart/merge': {
+    post: {
+      operationId: 'mergeCart',
+      tags: ['auth'],
+      summary: 'Move the guest cart into the customer’s cart',
+      description:
+        'Call right after sign-in with the guest’s `X-Cart-Token`, then forget the token: the guest cart is deleted. Each guest line is added to the customer’s cart; the same variant adds up to at most 99. Every line is kept, even past 50 lines; until the cart is back under 50, adding a new variant answers `cart_limit`. Stock is not checked here; short lines are flagged. Without a valid guest cart nothing changes, so the call is safe to repeat.',
+      security: SESSION_SECURITY,
+      requestParams: { query: storeLocaleQuerySchema, header: cartTokenHeaderSchema },
+      responses: {
+        '200': cartResponse('The customer’s cart after the merge.'),
+        '400': invalidRequest,
+        '401': unauthenticated,
+      },
+    },
+  },
   '/admin/categories': {
     get: {
       operationId: 'listCategories',

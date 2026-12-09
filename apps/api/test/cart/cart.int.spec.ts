@@ -7,6 +7,7 @@ import {
   cartSchema,
   problemDetailsSchema,
   sessionSchema,
+  userSchema,
 } from '@shop/contracts';
 import type { AdminProduct, Cart } from '@shop/contracts';
 import { eq, sql } from 'drizzle-orm';
@@ -478,6 +479,150 @@ describe('carts (real Postgres)', () => {
         404,
       );
     });
+  });
+
+  describe('merging a guest cart on sign-in', () => {
+    function merge(session: string | undefined, guestToken?: string) {
+      return app.inject({
+        method: 'POST',
+        url: '/me/cart/merge',
+        headers: {
+          ...(session === undefined ? {} : { authorization: `Bearer ${session}` }),
+          ...(guestToken === undefined ? {} : { 'x-cart-token': guestToken }),
+        },
+      });
+    }
+
+    async function merged(session: string, guestToken?: string): Promise<Cart> {
+      const response = await merge(session, guestToken);
+      expect(response.statusCode).toBe(200);
+      return cartSchema.parse(response.json());
+    }
+
+    const quantities = (cart: Cart) =>
+      Object.fromEntries(cart.lines.map((line) => [line.variantId, line.quantity]));
+
+    it('gives a customer without a cart the guest’s lines, and ends the guest cart', async () => {
+      const a = firstVariant(await product());
+      const b = firstVariant(await product());
+      const guest = await newGuest(a, 2);
+      await add({ cart: guest }, b, 3);
+      const frank = await signIn('customer');
+
+      const cart = await merged(frank, guest);
+
+      expect(cart.lines.map((line) => [line.variantId, line.quantity])).toEqual([
+        [a, 2],
+        [b, 3],
+      ]);
+      expect(cart.cartToken).toBeUndefined();
+      expect((await cartOf({ token: frank })).lines).toHaveLength(2);
+      // The guest token now finds nothing.
+      expect((await cartOf({ cart: guest })).lines).toEqual([]);
+      expect(
+        await database.db
+          .select()
+          .from(carts)
+          .where(eq(carts.guestTokenHash, hashCartToken(guest))),
+      ).toEqual([]);
+    });
+
+    it('adds up a variant in both carts, to at most 99, after the customer’s lines', async () => {
+      const shared = firstVariant(await product({ stock: 500 }));
+      const own = firstVariant(await product());
+      const guestOnly = firstVariant(await product());
+      const grace = await signIn('customer');
+      await add({ token: grace }, own, 1);
+      await add({ token: grace }, shared, 50);
+      const guest = await newGuest(shared, 60);
+      await add({ cart: guest }, guestOnly, 4);
+
+      const cart = await merged(grace, guest);
+
+      expect(cart.lines.map((line) => line.variantId)).toEqual([own, shared, guestOnly]);
+      expect(quantities(cart)).toEqual({ [own]: 1, [shared]: 99, [guestOnly]: 4 });
+    });
+
+    it('keeps every line past 50, then refuses new variants until under 50', async () => {
+      const many = await product({ variants: 60, stock: 1 });
+      const ids = many.variants.map((variant) => variant.id);
+      const henry = await signIn('customer');
+      for (const id of ids.slice(0, 30)) await add({ token: henry }, id, 1);
+      const guest = await newGuest(ids[30] ?? '', 1);
+      for (const id of ids.slice(31, 60)) await add({ cart: guest }, id, 1);
+      const another = firstVariant(await product());
+
+      const cart = await merged(henry, guest);
+
+      expect(cart.lines).toHaveLength(60);
+      const refused = await add({ token: henry }, another, 1);
+      expect(refused.statusCode).toBe(400);
+      expect(problemCode(refused)).toBe('cart_limit');
+      // Lines already in the cart can still change, or be removed.
+      const first = ids[0] ?? '';
+      expect(
+        (await call({ token: henry }, 'PATCH', `/store/cart/items/${first}`, { quantity: 1 }))
+          .statusCode,
+      ).toBe(200);
+      for (const id of ids.slice(0, 11)) {
+        expect((await call({ token: henry }, 'DELETE', `/store/cart/items/${id}`)).statusCode).toBe(
+          200,
+        );
+      }
+      expect((await add({ token: henry }, another, 1)).statusCode).toBe(200);
+    });
+
+    it('changes nothing without a valid guest cart, and creates no cart', async () => {
+      const variantId = firstVariant(await product());
+      const ivy = await signIn('customer');
+      const jack = await signIn('customer');
+      await add({ token: ivy }, variantId, 2);
+      const expired = await newGuest(variantId, 5);
+      await database.db
+        .update(carts)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(carts.guestTokenHash, hashCartToken(expired)));
+
+      for (const token of [undefined, randomBytes(32).toString('base64url'), 'nope', expired]) {
+        expect(quantities(await merged(ivy, token))).toEqual({ [variantId]: 2 });
+      }
+      expect((await merged(jack)).lines).toEqual([]);
+      expect(
+        await database.db
+          .select()
+          .from(carts)
+          .where(eq(carts.userId, await userIdOf(jack))),
+      ).toEqual([]);
+    });
+
+    it('needs a session', async () => {
+      const guest = await newGuest(firstVariant(await product()));
+      const response = await merge(undefined, guest);
+      expect(response.statusCode).toBe(401);
+      expect((await cartOf({ cart: guest })).lines).toHaveLength(1);
+    });
+
+    it('merges once when two merges with the same token arrive at once', async () => {
+      const variantId = firstVariant(await product({ stock: 50 }));
+      const kate = await signIn('customer');
+      await add({ token: kate }, variantId, 1);
+      const guest = await newGuest(variantId, 3);
+
+      const responses = await Promise.all([merge(kate, guest), merge(kate, guest)]);
+
+      expect(responses.map((response) => response.statusCode)).toEqual([200, 200]);
+      expect(quantities(await cartOf({ token: kate }))).toEqual({ [variantId]: 4 });
+    });
+
+    /** The user behind a session token, read through `GET /me`. */
+    async function userIdOf(session: string): Promise<string> {
+      const me = await app.inject({
+        method: 'GET',
+        url: '/me',
+        headers: { authorization: `Bearer ${session}` },
+      });
+      return userSchema.parse(me.json()).id;
+    }
   });
 
   describe('cleanup job', () => {

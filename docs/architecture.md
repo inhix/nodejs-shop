@@ -433,6 +433,9 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   its cookie token, never the token itself. A `CHECK` gives every cart exactly one owner, and
   only guest carts have an expiry. A cart stores quantities only: prices come from the catalog
   on every read, and stock is reserved at checkout, not in the cart (#159).
+  After sign-in the storefront moves a guest cart into the customer's with
+  `POST /me/cart/merge` (#161): lines add up to at most 99 each, every line is kept even past
+  50, and the guest cart is deleted.
 - **Catalog:** `sku` and slugs are unique among all rows, deleted ones included, so an old
   order's SKU never points to a different product. An image's variant must belong to the same
   product (a two-column foreign key to `product_variants (id, product_id)`). Translatable JSONB

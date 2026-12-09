@@ -187,6 +187,7 @@ describe('route markers', () => {
       }),
     );
     expect(actual).toEqual({
+      'AccountCartController.merge': 'authenticated',
       'AccountController.changePassword': 'authenticated',
       'AccountController.listSessions': 'authenticated',
       'AccountController.revokeSession': 'authenticated',

@@ -1528,6 +1528,121 @@
         }
       }
     },
+    "/me/cart/merge": {
+      "post": {
+        "operationId": "mergeCart",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Move the guest cart into the customer’s cart",
+        "description": "Call right after sign-in with the guest’s `X-Cart-Token`, then forget the token: the guest cart is deleted. Each guest line is added to the customer’s cart; the same variant adds up to at most 99. Every line is kept, even past 50 lines; until the cart is back under 50, adding a new variant answers `cart_limit`. Stock is not checked here; short lines are flagged. Without a valid guest cart nothing changes, so the call is safe to repeat.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "default": "uk",
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-cart-token",
+            "schema": {
+              "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
+              "type": "string"
+            },
+            "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The customer’s cart after the merge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/categories": {
       "get": {
         "operationId": "listCategories",
