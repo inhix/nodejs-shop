@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
+
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ConfigValidationError, parseConfig } from '../src/config/config.js';
+import { outboxEvents } from '../src/platform/outbox/outbox.schema.js';
 import { JobRunner } from '../src/platform/queue/job-runner.js';
 import { sessions, users } from '../src/users/users.schema.js';
 import { bootstrapWorker, createWorker } from '../src/worker/worker-bootstrap.js';
@@ -58,11 +62,39 @@ describe('worker process (real Postgres and Redis)', () => {
     expect((await fetch(`${base}/health/live`, { method: 'POST' })).status).toBe(405);
   });
 
-  it('schedules the expired-session cleanup every hour', async () => {
+  it('schedules the expired-session cleanup hourly and the outbox retention daily', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('housekeeping').getJobSchedulers();
-    expect(schedulers.map(({ key, every }) => ({ key, every }))).toEqual([
+    const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
+    expect(schedulers.map(({ key, every }) => ({ key, every })).sort(byKey)).toEqual([
+      { key: 'outbox.delete_published', every: 24 * 60 * 60 * 1000 },
       { key: 'sessions.delete_expired', every: 60 * 60 * 1000 },
     ]);
+  });
+
+  it('relays outbox events while it runs', async () => {
+    const thingId = randomUUID();
+    const [row] = await database.db
+      .insert(outboxEvents)
+      .values({
+        eventType: 'thing.placed',
+        aggregateType: 'thing',
+        aggregateId: thingId,
+        payload: { thingId },
+      })
+      .returning({ id: outboxEvents.id });
+
+    await expect
+      .poll(
+        async () => {
+          const [event] = await database.db
+            .select({ publishedAt: outboxEvents.publishedAt })
+            .from(outboxEvents)
+            .where(eq(outboxEvents.id, row?.id ?? ''));
+          return event?.publishedAt instanceof Date;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
   });
 
   it('runs the cleanup job end to end', async () => {

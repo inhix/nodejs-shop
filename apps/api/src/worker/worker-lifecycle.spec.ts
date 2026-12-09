@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+
+import type { OutboxRelay } from '../platform/outbox/outbox-relay.js';
+import type { JobRunner } from '../platform/queue/job-runner.js';
+import { WorkerLifecycle } from './worker-lifecycle.js';
+
+/** Fakes that record the order in which the lifecycle calls them. */
+function parts() {
+  const calls: string[] = [];
+  const runner = {
+    start: () => {
+      calls.push('runner.start');
+      return Promise.resolve();
+    },
+    close: () => {
+      calls.push('runner.close');
+      return Promise.resolve();
+    },
+  } as unknown as JobRunner;
+  const relay = {
+    start: () => {
+      calls.push('relay.start');
+    },
+    stop: () => {
+      calls.push('relay.stop');
+      return Promise.resolve();
+    },
+  } as unknown as OutboxRelay;
+  return { calls, lifecycle: new WorkerLifecycle(runner, relay) };
+}
+
+// The relay adds jobs through the runner's queues: it must never run while they are closed.
+describe('WorkerLifecycle', () => {
+  it('starts the runner before the relay', async () => {
+    const { calls, lifecycle } = parts();
+    await lifecycle.start();
+    expect(calls).toEqual(['runner.start', 'relay.start']);
+  });
+
+  it('stops the relay before closing the runner', async () => {
+    const { calls, lifecycle } = parts();
+    await lifecycle.beforeApplicationShutdown();
+    expect(calls).toEqual(['relay.stop', 'runner.close']);
+  });
+});

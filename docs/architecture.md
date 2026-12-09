@@ -365,9 +365,8 @@ erDiagram
         text event_type "e.g. order.paid"
         text aggregate_type
         uuid aggregate_id
-        jsonb payload
-        timestamptz published_at "nullable"
-        int attempts
+        jsonb payload "IDs and small facts, no personal data"
+        timestamptz published_at "null until the relay publishes it"
     }
     audit_log {
         uuid id PK
@@ -516,6 +515,13 @@ decides, and the loser sees zero updated rows.
 Each state change writes an outbox event in the same transaction. A relay in the worker moves
 them to BullMQ, as one job per consumer in that consumer's module queue. Consumers are
 idempotent and must not rely on events arriving in order ([ADR 0018](adr/0018-background-jobs-and-outbox.md)).
+
+An event is defined in the module that produces it (`defineEvent('order.placed', schema)` in
+`orders/orders.events.ts`) and written with `OutboxService.write(event, entry, tx)`, which
+validates the payload. A consumer is a job handler that declares `consumes: orderPlaced`; the
+relay routes each event to every handler that consumes it. Payloads carry IDs and small facts,
+never personal data: consumers read the current state through the owning module's service
+(#157). Published events are deleted after 7 days; unpublished ones never are.
 
 | Event | Producer | Consumers |
 |---|---|---|
