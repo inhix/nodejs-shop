@@ -8,7 +8,7 @@ import type {
   Locale,
   UpdateCartItemRequest,
 } from '@shop/contracts';
-import { and, asc, count, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, or, sql } from 'drizzle-orm';
 
 import { CatalogService } from '../catalog/catalog.service.js';
 import { DRIZZLE } from '../database/database.module.js';
@@ -83,6 +83,8 @@ export class CartService {
       if (quantity > MAX_CART_LINE_QUANTITY) {
         throw cartLimit(`At most ${String(MAX_CART_LINE_QUANTITY)} of one item per cart.`);
       }
+      // `>=`, not `===`: a merge may leave more than 50 lines (#161), and then no new variant
+      // fits until the customer is back under 50. Lines already in the cart can still change.
       if (line === undefined && (await this.lineCount(cart.id, tx)) >= MAX_CART_LINES) {
         throw cartLimit(`At most ${String(MAX_CART_LINES)} different items per cart.`);
       }
@@ -134,6 +136,62 @@ export class CartService {
         .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, variantId)));
       await this.touch(cart, tx);
       return cart.id;
+    });
+    return this.view(cartId, locale);
+  }
+
+  /**
+   * Moves the guest's cart into the customer's, after sign-in (#161). Each guest line is added
+   * to the customer's cart, the same variant adding up to at most 99; then the guest cart is
+   * deleted. Every line is kept, even past 50 lines (decision 1): the 50-line limit applies to
+   * adding new variants. Stock is not checked; short lines are flagged on read. Without a
+   * (valid, unexpired) guest cart nothing happens, so the call is safe to repeat.
+   */
+  async merge(userId: string, guestToken: string | undefined, locale: Locale): Promise<Cart> {
+    const customer: CartOwner = { userId };
+    const guest: CartOwner = guestToken === undefined ? {} : { guestToken };
+    // Nothing to merge: no cart is created, as for a read.
+    if ((await this.find(guest, this.db)) === undefined) return this.get(customer, locale);
+
+    const cartId = await this.db.transaction(async (tx) => {
+      // The customer's cart exists before both are locked. Copying lines (rather than handing
+      // the guest cart over) stays correct if the customer's first add creates one meanwhile.
+      await tx.insert(carts).values({ userId }).onConflictDoNothing();
+      // Both carts, locked in ID order so two merges, or a merge and an add, cannot deadlock. A
+      // merge that waited on another finds the guest cart deleted and merges nothing.
+      const rows = await tx
+        .select({ id: carts.id, userId: carts.userId })
+        .from(carts)
+        .where(
+          or(
+            eq(carts.userId, userId),
+            and(
+              eq(carts.guestTokenHash, hashCartToken(guestToken ?? '')),
+              gt(carts.expiresAt, sql`now()`),
+            ),
+          ),
+        )
+        .orderBy(asc(carts.id))
+        .for('update');
+      const target = rows.find((row) => row.userId === userId);
+      const source = rows.find((row) => row.userId === null);
+      if (target === undefined) throw new Error('Customer cart missing after insert');
+      if (source === undefined) return target.id;
+
+      // Oldest guest lines first, so they keep their order after the customer's.
+      await tx.execute(sql`
+        INSERT INTO cart_items (cart_id, variant_id, quantity)
+        SELECT ${target.id}::uuid, g.variant_id, g.quantity
+        FROM cart_items g
+        WHERE g.cart_id = ${source.id}::uuid
+        ORDER BY g.created_at, g.id
+        ON CONFLICT (cart_id, variant_id) DO UPDATE
+        SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, ${MAX_CART_LINE_QUANTITY}),
+            updated_at = now()`);
+      // Its lines go with it (ON DELETE CASCADE); the guest token now finds nothing.
+      await tx.delete(carts).where(eq(carts.id, source.id));
+      await this.touch({ id: target.id, guest: false }, tx);
+      return target.id;
     });
     return this.view(cartId, locale);
   }
