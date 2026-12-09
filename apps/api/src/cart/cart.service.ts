@@ -1,0 +1,279 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { MAX_CART_LINE_QUANTITY, MAX_CART_LINES } from '@shop/contracts';
+import type {
+  AddCartItemRequest,
+  Cart,
+  CartLine,
+  CartLineStatus,
+  Locale,
+  UpdateCartItemRequest,
+} from '@shop/contracts';
+import { and, asc, count, eq, gt, sql } from 'drizzle-orm';
+
+import { CatalogService } from '../catalog/catalog.service.js';
+import { DRIZZLE } from '../database/database.module.js';
+import type { Database, Transaction } from '../database/drizzle.js';
+import { ProblemException } from '../http/problem-details.filter.js';
+import { InventoryService } from '../inventory/inventory.service.js';
+import { hashCartToken, newCartToken } from './cart-token.js';
+import { cartItems, carts } from './cart.schema.js';
+
+/** #159, decision 5: a guest cart lives this long after its last change. */
+export const GUEST_CART_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** All prices are hryvnias (#112); the subtotal of an empty cart needs a currency too. */
+const CURRENCY = 'UAH';
+
+/** Who the cart belongs to: the signed-in customer, or else the guest token if any. */
+export interface CartOwner {
+  readonly userId?: string;
+  readonly guestToken?: string;
+}
+
+interface CartRef {
+  readonly id: string;
+  readonly guest: boolean;
+}
+
+const notFound = (detail: string) =>
+  new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail });
+
+const cartLimit = (detail: string) =>
+  new ProblemException(HttpStatus.BAD_REQUEST, { code: 'cart_limit', detail });
+
+/**
+ * Carts (#159). Every change runs in one transaction with the cart row locked, so two tabs
+ * adding at once cannot break the limits. Prices come from the catalog on every read; stock
+ * is checked against what is available now, but nothing is reserved (checkout does that).
+ */
+@Injectable()
+export class CartService {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(CatalogService) private readonly catalog: CatalogService,
+    @Inject(InventoryService) private readonly inventory: InventoryService,
+  ) {}
+
+  /** The owner's cart, or an empty one. Reading never creates a cart. */
+  async get(owner: CartOwner, locale: Locale): Promise<Cart> {
+    const cart = await this.find(owner, this.db);
+    return cart === undefined ? emptyCart() : this.view(cart.id, locale);
+  }
+
+  /** Adds to the variant's line, creating the cart (and a guest token) when there is none. */
+  async addItem(owner: CartOwner, request: AddCartItemRequest, locale: Locale): Promise<Cart> {
+    const variant = (await this.catalog.variantsForCart([request.variantId], locale)).get(
+      request.variantId,
+    );
+    if (!variant?.buyable) {
+      throw notFound('No such variant, or it is not on sale.');
+    }
+
+    const { cartId, token } = await this.db.transaction(async (tx) => {
+      const existing = await this.find(owner, tx, { lock: true });
+      const created = existing === undefined ? await this.create(owner, tx) : undefined;
+      const cart = existing ?? created?.cart;
+      if (cart === undefined) throw new Error('Cart was neither found nor created');
+
+      const [line] = await tx
+        .select({ quantity: cartItems.quantity })
+        .from(cartItems)
+        .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, request.variantId)));
+      const quantity = (line?.quantity ?? 0) + request.quantity;
+      if (quantity > MAX_CART_LINE_QUANTITY) {
+        throw cartLimit(`At most ${String(MAX_CART_LINE_QUANTITY)} of one item per cart.`);
+      }
+      if (line === undefined && (await this.lineCount(cart.id, tx)) >= MAX_CART_LINES) {
+        throw cartLimit(`At most ${String(MAX_CART_LINES)} different items per cart.`);
+      }
+      await this.requireStock(request.variantId, quantity);
+
+      await tx
+        .insert(cartItems)
+        .values({ cartId: cart.id, variantId: request.variantId, quantity })
+        .onConflictDoUpdate({
+          target: [cartItems.cartId, cartItems.variantId],
+          set: { quantity },
+        });
+      await this.touch(cart, tx);
+      return { cartId: cart.id, token: created?.token };
+    });
+
+    const view = await this.view(cartId, locale);
+    return token === undefined ? view : { ...view, cartToken: token };
+  }
+
+  /** Sets a line's quantity; 404 when the variant is not in the cart. */
+  async updateItem(
+    owner: CartOwner,
+    variantId: string,
+    request: UpdateCartItemRequest,
+    locale: Locale,
+  ): Promise<Cart> {
+    const cartId = await this.db.transaction(async (tx) => {
+      const { cart, quantity } = await this.requireLine(owner, variantId, tx);
+      // Lowering a quantity is always allowed, even if the line is still short afterwards (it
+      // stays flagged); only raising it must fit what is in stock.
+      if (request.quantity > quantity) await this.requireStock(variantId, request.quantity);
+      await tx
+        .update(cartItems)
+        .set({ quantity: request.quantity })
+        .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, variantId)));
+      await this.touch(cart, tx);
+      return cart.id;
+    });
+    return this.view(cartId, locale);
+  }
+
+  /** Removes a line; 404 when the variant is not in the cart. */
+  async removeItem(owner: CartOwner, variantId: string, locale: Locale): Promise<Cart> {
+    const cartId = await this.db.transaction(async (tx) => {
+      const { cart } = await this.requireLine(owner, variantId, tx);
+      await tx
+        .delete(cartItems)
+        .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, variantId)));
+      await this.touch(cart, tx);
+      return cart.id;
+    });
+    return this.view(cartId, locale);
+  }
+
+  /**
+   * The signed-in customer's cart, or else the guest's (unexpired) cart. The guest token is
+   * ignored for a signed-in customer: merging is a separate, explicit call (#159, decision 6).
+   */
+  private async find(
+    owner: CartOwner,
+    executor: Database | Transaction,
+    options: { lock?: boolean } = {},
+  ): Promise<CartRef | undefined> {
+    let where;
+    if (owner.userId !== undefined) where = eq(carts.userId, owner.userId);
+    else if (owner.guestToken !== undefined) {
+      where = and(
+        eq(carts.guestTokenHash, hashCartToken(owner.guestToken)),
+        gt(carts.expiresAt, sql`now()`),
+      );
+    } else return undefined;
+    const query = executor.select({ id: carts.id, userId: carts.userId }).from(carts).where(where);
+    const [row] = options.lock === true ? await query.for('update') : await query;
+    return row === undefined ? undefined : { id: row.id, guest: row.userId === null };
+  }
+
+  private async create(
+    owner: CartOwner,
+    tx: Transaction,
+  ): Promise<{ cart: CartRef; token: string | undefined }> {
+    if (owner.userId !== undefined) {
+      // Two first adds at once: one inserts, the other finds that row.
+      await tx.insert(carts).values({ userId: owner.userId }).onConflictDoNothing();
+      const cart = await this.find(owner, tx, { lock: true });
+      if (cart === undefined) throw new Error('Customer cart missing after insert');
+      return { cart, token: undefined };
+    }
+    // A guest without a (valid) cart gets a new cart and a new token, even if it sent an
+    // expired or unknown one.
+    const token = newCartToken();
+    const [row] = await tx
+      .insert(carts)
+      .values({
+        guestTokenHash: hashCartToken(token),
+        expiresAt: new Date(Date.now() + GUEST_CART_LIFETIME_MS),
+      })
+      .returning({ id: carts.id });
+    if (row === undefined) throw new Error('Cart insert returned no row');
+    return { cart: { id: row.id, guest: true }, token };
+  }
+
+  private async requireLine(owner: CartOwner, variantId: string, tx: Transaction) {
+    const cart = await this.find(owner, tx, { lock: true });
+    const notInCart = notFound('That item is not in the cart.');
+    if (cart === undefined) throw notInCart;
+    const [line] = await tx
+      .select({ quantity: cartItems.quantity })
+      .from(cartItems)
+      .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, variantId)));
+    if (line === undefined) throw notInCart;
+    return { cart, quantity: line.quantity };
+  }
+
+  private async lineCount(cartId: string, tx: Transaction): Promise<number> {
+    const [row] = await tx
+      .select({ lines: count() })
+      .from(cartItems)
+      .where(eq(cartItems.cartId, cartId));
+    return row?.lines ?? 0;
+  }
+
+  /** 409 when fewer than `quantity` are available now. Never says how many are (#80). */
+  private async requireStock(variantId: string, quantity: number): Promise<void> {
+    const available = (await this.inventory.stockFor([variantId])).get(variantId)?.available ?? 0;
+    if (quantity > available) {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'insufficient_stock',
+        detail: 'Not enough in stock for that quantity.',
+      });
+    }
+  }
+
+  /** Marks the cart changed; a guest cart's 30 days start again. */
+  private async touch(cart: CartRef, tx: Transaction): Promise<void> {
+    await tx
+      .update(carts)
+      .set(
+        cart.guest
+          ? { expiresAt: new Date(Date.now() + GUEST_CART_LIFETIME_MS), updatedAt: sql`now()` }
+          : { updatedAt: sql`now()` },
+      )
+      .where(eq(carts.id, cart.id));
+  }
+
+  /** The cart with the catalog's current prices and today's stock. */
+  private async view(cartId: string, locale: Locale): Promise<Cart> {
+    const items = await this.db
+      .select({ variantId: cartItems.variantId, quantity: cartItems.quantity })
+      .from(cartItems)
+      .where(eq(cartItems.cartId, cartId))
+      .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
+    const ids = items.map((item) => item.variantId);
+    const [variants, stock] = await Promise.all([
+      this.catalog.variantsForCart(ids, locale),
+      this.inventory.stockFor(ids),
+    ]);
+
+    const lines: CartLine[] = [];
+    for (const item of items) {
+      const variant = variants.get(item.variantId);
+      // A cart line's variant always exists: variants are never hard-deleted (FK RESTRICT).
+      if (variant === undefined) continue;
+      const available = stock.get(item.variantId)?.available ?? 0;
+      let status: CartLineStatus = 'ok';
+      if (!variant.buyable) status = 'unavailable';
+      else if (item.quantity > available) status = 'insufficient_stock';
+      lines.push({
+        variantId: variant.variantId,
+        productId: variant.productId,
+        productSlug: variant.productSlug,
+        name: variant.name,
+        sku: variant.sku,
+        attributes: variant.attributes,
+        image: variant.image,
+        quantity: item.quantity,
+        unitPrice: variant.price,
+        lineTotal: {
+          amount: variant.price.amount * item.quantity,
+          currency: variant.price.currency,
+        },
+        status,
+      });
+    }
+    const subtotal = lines
+      .filter((line) => line.status === 'ok')
+      .reduce((sum, line) => sum + line.lineTotal.amount, 0);
+    return { lines, subtotal: { amount: subtotal, currency: CURRENCY } };
+  }
+}
+
+function emptyCart(): Cart {
+  return { lines: [], subtotal: { amount: 0, currency: CURRENCY } };
+}

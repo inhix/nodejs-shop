@@ -57,9 +57,27 @@ import {
   storeProductListSchema,
   storeProductParamsSchema,
 } from './catalog/store.js';
+import {
+  addCartItemRequestSchema,
+  cartItemParamsSchema,
+  cartSchema,
+  cartTokenHeaderSchema,
+  updateCartItemRequestSchema,
+} from './cart/cart.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
+
+/** A session is used when sent, but not required (guests may call). */
+const OPTIONAL_SESSION: Record<string, string[]>[] = [{ session: [] }, {}];
+
+const cartResponse = (description: string) => ({
+  description,
+  content: { 'application/json': { schema: cartSchema } },
+});
+
+const CART_SECURITY_NOTE =
+  'The cart of the signed-in customer, or of the guest whose token is in `X-Cart-Token`.';
 
 function problem(description: string) {
   return { description, content: { 'application/problem+json': { schema: problemDetailsSchema } } };
@@ -266,6 +284,77 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         },
         '400': invalidRequest,
         '404': problem('No such product, or not on sale (`not_found`).'),
+      },
+    },
+  },
+  '/store/cart': {
+    get: {
+      operationId: 'getCart',
+      tags: ['store'],
+      summary: 'The caller’s cart',
+      description: `${CART_SECURITY_NOTE} Without either, an empty cart; reading never creates one.`,
+      security: OPTIONAL_SESSION,
+      requestParams: { query: storeLocaleQuerySchema, header: cartTokenHeaderSchema },
+      responses: {
+        '200': cartResponse('The cart with current prices; empty if there is none yet.'),
+        '400': invalidRequest,
+      },
+    },
+  },
+  '/store/cart/items': {
+    post: {
+      operationId: 'addCartItem',
+      tags: ['store'],
+      summary: 'Add a variant to the cart',
+      description: `${CART_SECURITY_NOTE} A guest without a cart gets one, and its token once in \`cartToken\`.`,
+      security: OPTIONAL_SESSION,
+      requestParams: { query: storeLocaleQuerySchema, header: cartTokenHeaderSchema },
+      requestBody: { content: { 'application/json': { schema: addCartItemRequestSchema } } },
+      responses: {
+        '200': cartResponse('The whole cart after the change.'),
+        '400': badRequest(
+          'Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines).',
+        ),
+        '404': problem('No such variant, or not on sale (`not_found`).'),
+        '409': problem('Not enough in stock for that quantity (`insufficient_stock`).'),
+      },
+    },
+  },
+  '/store/cart/items/{variantId}': {
+    patch: {
+      operationId: 'updateCartItem',
+      tags: ['store'],
+      summary: 'Change a line’s quantity',
+      description: CART_SECURITY_NOTE,
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        path: cartItemParamsSchema,
+        query: storeLocaleQuerySchema,
+        header: cartTokenHeaderSchema,
+      },
+      requestBody: { content: { 'application/json': { schema: updateCartItemRequestSchema } } },
+      responses: {
+        '200': cartResponse('The whole cart after the change.'),
+        '400': invalidRequest,
+        '404': problem('The variant is not in the cart (`not_found`).'),
+        '409': problem('Not enough in stock for that quantity (`insufficient_stock`).'),
+      },
+    },
+    delete: {
+      operationId: 'removeCartItem',
+      tags: ['store'],
+      summary: 'Remove a line',
+      description: CART_SECURITY_NOTE,
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        path: cartItemParamsSchema,
+        query: storeLocaleQuerySchema,
+        header: cartTokenHeaderSchema,
+      },
+      responses: {
+        '200': cartResponse('The whole cart after the change.'),
+        '400': invalidRequest,
+        '404': problem('The variant is not in the cart (`not_found`).'),
       },
     },
   },

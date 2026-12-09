@@ -1,0 +1,509 @@
+import { randomBytes } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminCategorySchema,
+  adminProductSchema,
+  cartSchema,
+  problemDetailsSchema,
+  sessionSchema,
+} from '@shop/contracts';
+import type { AdminProduct, Cart } from '@shop/contracts';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { CartCleanupJob } from '../../src/cart/cart-cleanup.job.js';
+import { hashCartToken } from '../../src/cart/cart-token.js';
+import { cartItems, carts } from '../../src/cart/cart.schema.js';
+import { parseConfig } from '../../src/config/config.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const PASSWORD = 'correct horse battery staple';
+
+type Who = { token: string } | { cart: string } | Record<string, never>;
+
+describe('carts (real Postgres)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let staff: string;
+  let categoryId: string;
+  let counter = 0;
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    staff = await signIn('staff');
+    const category = await admin('POST', '/admin/categories', {
+      name: { uk: 'Кошик', en: 'Cart' },
+      slug: 'cart-tests',
+      parentId: null,
+    });
+    categoryId = adminCategorySchema.parse(category.json()).id;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await database.stop();
+  });
+
+  function unique(prefix: string): string {
+    counter += 1;
+    return `${prefix}-${String(counter)}`;
+  }
+
+  /** A user with this role, signed in; returns the session token. */
+  async function signIn(role: 'customer' | 'staff'): Promise<string> {
+    const email = `${unique(role)}@example.com`;
+    await database.db.insert(users).values({
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      firstName: 'Test',
+      lastName: 'User',
+      role,
+    });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return sessionSchema.parse(login.json()).token;
+  }
+
+  function admin(method: 'POST' | 'PATCH' | 'PUT', url: string, payload: Record<string, unknown>) {
+    return app.inject({ method, url, headers: { authorization: `Bearer ${staff}` }, payload });
+  }
+
+  /** An active product with `variants` variants, each with `stock` units and `price` kopiykas. */
+  async function product(
+    options: { variants?: number; stock?: number; price?: number } = {},
+  ): Promise<AdminProduct> {
+    const response = await admin('POST', '/admin/products', {
+      categoryId,
+      name: { uk: unique('Товар'), en: unique('Product') },
+      status: 'active',
+      variants: Array.from({ length: options.variants ?? 1 }, (_, index) => ({
+        sku: unique('SKU'),
+        price: { amount: options.price ?? 1_000, currency: 'UAH' },
+        attributes: { option: String(index) },
+      })),
+    });
+    const created = adminProductSchema.parse(response.json());
+    for (const variant of created.variants) {
+      await setStock(variant.id, 0, options.stock ?? 10);
+    }
+    return created;
+  }
+
+  async function setStock(variantId: string, expectedOnHand: number, onHand: number) {
+    const response = await admin('PUT', `/admin/variants/${variantId}/stock`, {
+      onHand,
+      expectedOnHand,
+      reason: onHand >= expectedOnHand ? 'received' : 'correction',
+    });
+    expect(response.statusCode).toBe(200);
+  }
+
+  function firstVariant(created: AdminProduct): string {
+    const variant = created.variants[0];
+    if (variant === undefined) throw new Error('Product without variants');
+    return variant.id;
+  }
+
+  function headers(who: Who): Record<string, string> {
+    if ('token' in who) return { authorization: `Bearer ${who.token}` };
+    if ('cart' in who) return { 'x-cart-token': who.cart };
+    return {};
+  }
+
+  async function call(
+    who: Who,
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    url: string,
+    payload?: Record<string, unknown>,
+  ) {
+    const options = { method, url, headers: headers(who) };
+    return payload === undefined ? app.inject(options) : app.inject({ ...options, payload });
+  }
+
+  async function cartOf(who: Who, locale = 'uk'): Promise<Cart> {
+    const response = await call(who, 'GET', `/store/cart?locale=${locale}`);
+    expect(response.statusCode).toBe(200);
+    return cartSchema.parse(response.json());
+  }
+
+  async function add(who: Who, variantId: string, quantity: number) {
+    return call(who, 'POST', '/store/cart/items', { variantId, quantity });
+  }
+
+  /** Adds as a new guest and returns the guest's token. */
+  async function newGuest(variantId: string, quantity = 1): Promise<string> {
+    const response = await add({}, variantId, quantity);
+    expect(response.statusCode).toBe(200);
+    const token = cartSchema.parse(response.json()).cartToken;
+    if (token === undefined) throw new Error('No cart token for a new guest');
+    return token;
+  }
+
+  function problemCode(response: { json: () => unknown }): string {
+    return problemDetailsSchema.parse(response.json()).code;
+  }
+
+  describe('guests', () => {
+    it('get an empty cart without creating one', async () => {
+      const before = await database.db.select().from(carts);
+      expect(await cartOf({})).toEqual({ lines: [], subtotal: { amount: 0, currency: 'UAH' } });
+      expect(await database.db.select().from(carts)).toEqual(before);
+    });
+
+    it('get a cart and its token, once, on their first add; only the hash is stored', async () => {
+      const variantId = firstVariant(await product({ price: 2_500 }));
+
+      const response = await add({}, variantId, 2);
+
+      expect(response.statusCode).toBe(200);
+      const cart = cartSchema.parse(response.json());
+      expect(cart.cartToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(cart.lines).toMatchObject([
+        {
+          variantId,
+          quantity: 2,
+          unitPrice: { amount: 2_500 },
+          lineTotal: { amount: 5_000 },
+          status: 'ok',
+        },
+      ]);
+      expect(cart.subtotal).toEqual({ amount: 5_000, currency: 'UAH' });
+      const token = cart.cartToken ?? '';
+      const [row] = await database.db
+        .select({ hash: carts.guestTokenHash })
+        .from(carts)
+        .where(eq(carts.guestTokenHash, hashCartToken(token)));
+      expect(row?.hash).toBe(hashCartToken(token));
+      expect(row?.hash).not.toBe(token);
+
+      const again = await cartOf({ cart: token });
+      expect(again.cartToken).toBeUndefined();
+      expect(again.lines).toHaveLength(1);
+    });
+
+    it('add up the quantity when adding a variant again', async () => {
+      const variantId = firstVariant(await product());
+      const token = await newGuest(variantId, 2);
+
+      const response = await add({ cart: token }, variantId, 3);
+
+      expect(response.statusCode).toBe(200);
+      const cart = cartSchema.parse(response.json());
+      expect(cart.cartToken).toBeUndefined();
+      expect(cart.lines.map((line) => line.quantity)).toEqual([5]);
+    });
+
+    it('see only their own cart', async () => {
+      const a = firstVariant(await product());
+      const b = firstVariant(await product());
+      const guestA = await newGuest(a);
+      const guestB = await newGuest(b);
+
+      expect((await cartOf({ cart: guestA })).lines.map((line) => line.variantId)).toEqual([a]);
+      expect((await cartOf({ cart: guestB })).lines.map((line) => line.variantId)).toEqual([b]);
+      // B cannot change or remove A's line: it is not in B's cart.
+      expect(
+        (await call({ cart: guestB }, 'PATCH', `/store/cart/items/${a}`, { quantity: 1 }))
+          .statusCode,
+      ).toBe(404);
+      expect((await call({ cart: guestB }, 'DELETE', `/store/cart/items/${a}`)).statusCode).toBe(
+        404,
+      );
+      expect((await cartOf({ cart: guestA })).lines).toHaveLength(1);
+    });
+
+    it('get an empty cart for a forged, malformed or expired token', async () => {
+      const variantId = firstVariant(await product());
+      const expired = await newGuest(variantId);
+      await database.db
+        .update(carts)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(carts.guestTokenHash, hashCartToken(expired)));
+
+      for (const token of [randomBytes(32).toString('base64url'), 'not-a-token', expired]) {
+        expect((await cartOf({ cart: token })).lines).toEqual([]);
+      }
+    });
+
+    it('get a new cart and token when adding with an expired token', async () => {
+      const variantId = firstVariant(await product());
+      const expired = await newGuest(variantId);
+      await database.db
+        .update(carts)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(carts.guestTokenHash, hashCartToken(expired)));
+
+      const cart = cartSchema.parse((await add({ cart: expired }, variantId, 1)).json());
+
+      expect(cart.cartToken).toBeDefined();
+      expect(cart.cartToken).not.toBe(expired);
+      expect(cart.lines.map((line) => line.quantity)).toEqual([1]);
+    });
+
+    it('keep a guest cart 30 more days after each change', async () => {
+      const variantId = firstVariant(await product());
+      const token = await newGuest(variantId);
+      await database.db
+        .update(carts)
+        .set({ expiresAt: sql`now() + interval '1 day'` })
+        .where(eq(carts.guestTokenHash, hashCartToken(token)));
+
+      await add({ cart: token }, variantId, 1);
+
+      const [row] = await database.db
+        .select({ expiresAt: carts.expiresAt })
+        .from(carts)
+        .where(eq(carts.guestTokenHash, hashCartToken(token)));
+      const days = ((row?.expiresAt?.getTime() ?? 0) - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(29.9);
+      expect(days).toBeLessThanOrEqual(30);
+    });
+  });
+
+  describe('signed-in customers', () => {
+    it('have one cart that follows the session, and never see another customer’s', async () => {
+      const variantId = firstVariant(await product());
+      const alice = await signIn('customer');
+      const bob = await signIn('customer');
+
+      const response = await add({ token: alice }, variantId, 2);
+
+      expect(cartSchema.parse(response.json()).cartToken).toBeUndefined();
+      expect((await cartOf({ token: alice })).lines.map((line) => line.quantity)).toEqual([2]);
+      expect((await cartOf({ token: bob })).lines).toEqual([]);
+      expect(
+        (await call({ token: bob }, 'PATCH', `/store/cart/items/${variantId}`, { quantity: 1 }))
+          .statusCode,
+      ).toBe(404);
+      expect(
+        (await call({ token: bob }, 'DELETE', `/store/cart/items/${variantId}`)).statusCode,
+      ).toBe(404);
+    });
+
+    it('use their own cart even when a guest token is sent too', async () => {
+      const variantId = firstVariant(await product());
+      const guest = await newGuest(variantId, 3);
+      const carol = await signIn('customer');
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/store/cart',
+        headers: { authorization: `Bearer ${carol}`, 'x-cart-token': guest },
+      });
+
+      expect(cartSchema.parse(response.json()).lines).toEqual([]);
+    });
+
+    it('get one cart when their first two adds arrive at once', async () => {
+      const a = firstVariant(await product());
+      const dave = await signIn('customer');
+
+      const responses = await Promise.all([add({ token: dave }, a, 1), add({ token: dave }, a, 1)]);
+
+      expect(responses.map((response) => response.statusCode)).toEqual([200, 200]);
+      expect((await cartOf({ token: dave })).lines.map((line) => line.quantity)).toEqual([2]);
+    });
+  });
+
+  describe('limits and stock', () => {
+    it('refuses more than 99 of one item, even across adds', async () => {
+      const variantId = firstVariant(await product({ stock: 500 }));
+      const token = await newGuest(variantId, 60);
+
+      const over = await add({ cart: token }, variantId, 40);
+
+      expect(over.statusCode).toBe(400);
+      expect(problemCode(over)).toBe('cart_limit');
+      expect((await add({ cart: token }, variantId, 100)).statusCode).toBe(400);
+      expect((await cartOf({ cart: token })).lines.map((line) => line.quantity)).toEqual([60]);
+    });
+
+    it('holds the limit when two adds race', async () => {
+      const variantId = firstVariant(await product({ stock: 500 }));
+      const token = await newGuest(variantId, 1);
+
+      const responses = await Promise.all([
+        add({ cart: token }, variantId, 60),
+        add({ cart: token }, variantId, 60),
+      ]);
+
+      expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 400]);
+      expect((await cartOf({ cart: token })).lines.map((line) => line.quantity)).toEqual([61]);
+    });
+
+    it('refuses a 51st different item', async () => {
+      const many = await product({ variants: 51, stock: 1 });
+      const ids = many.variants.map((variant) => variant.id);
+      const token = await newGuest(ids[0] ?? '', 1);
+      for (const id of ids.slice(1, 50)) {
+        expect((await add({ cart: token }, id, 1)).statusCode).toBe(200);
+      }
+
+      const over = await add({ cart: token }, ids[50] ?? '', 1);
+
+      expect(over.statusCode).toBe(400);
+      expect(problemCode(over)).toBe('cart_limit');
+      expect((await cartOf({ cart: token })).lines).toHaveLength(50);
+    });
+
+    it('refuses more than is in stock, without saying how many are', async () => {
+      const variantId = firstVariant(await product({ stock: 3 }));
+
+      const response = await add({}, variantId, 4);
+
+      expect(response.statusCode).toBe(409);
+      const body = problemDetailsSchema.parse(response.json());
+      expect(body.code).toBe('insufficient_stock');
+      // Customers never see stock counts (#80).
+      expect(JSON.stringify(body)).not.toMatch(/\b3\b|available/);
+    });
+
+    it('refuses raising a quantity past the stock, but allows lowering a short line', async () => {
+      const variantId = firstVariant(await product({ stock: 5 }));
+      const token = await newGuest(variantId, 4);
+
+      const raise = await call({ cart: token }, 'PATCH', `/store/cart/items/${variantId}`, {
+        quantity: 6,
+      });
+      expect(raise.statusCode).toBe(409);
+
+      await setStock(variantId, 5, 1);
+      const lower = await call({ cart: token }, 'PATCH', `/store/cart/items/${variantId}`, {
+        quantity: 2,
+      });
+      expect(lower.statusCode).toBe(200);
+      expect(cartSchema.parse(lower.json()).lines).toMatchObject([
+        { quantity: 2, status: 'insufficient_stock' },
+      ]);
+    });
+
+    it('refuses an unknown variant and one not on sale', async () => {
+      const archived = await product();
+      await admin('PATCH', `/admin/products/${archived.id}`, {
+        version: archived.version,
+        status: 'archived',
+      });
+
+      for (const variantId of [firstVariant(archived), '0193b1c0-0000-7000-8000-000000000000']) {
+        const response = await add({}, variantId, 1);
+        expect(response.statusCode).toBe(404);
+        expect(problemCode(response)).toBe('not_found');
+      }
+    });
+  });
+
+  describe('reading a cart', () => {
+    it('flags lines that ran short or went off sale and leaves them out of the subtotal', async () => {
+      const short = await product({ stock: 5, price: 1_000 });
+      const gone = await product({ stock: 5, price: 2_000 });
+      const fine = await product({ stock: 5, price: 3_000 });
+      const token = await newGuest(firstVariant(short), 3);
+      await add({ cart: token }, firstVariant(gone), 1);
+      await add({ cart: token }, firstVariant(fine), 2);
+
+      await setStock(firstVariant(short), 5, 2);
+      await admin('PATCH', `/admin/products/${gone.id}`, {
+        version: gone.version,
+        status: 'archived',
+      });
+
+      const cart = await cartOf({ cart: token });
+      expect(cart.lines.map((line) => line.status)).toEqual([
+        'insufficient_stock',
+        'unavailable',
+        'ok',
+      ]);
+      expect(cart.subtotal).toEqual({ amount: 6_000, currency: 'UAH' });
+    });
+
+    it('always shows the catalog’s current price', async () => {
+      const created = await product({ price: 1_000 });
+      const variant = created.variants[0];
+      if (variant === undefined) throw new Error('No variant');
+      const token = await newGuest(variant.id, 2);
+
+      await admin('PATCH', `/admin/variants/${variant.id}`, {
+        version: variant.version,
+        price: { amount: 1_500, currency: 'UAH' },
+      });
+
+      const cart = await cartOf({ cart: token });
+      expect(cart.lines).toMatchObject([
+        { unitPrice: { amount: 1_500 }, lineTotal: { amount: 3_000 } },
+      ]);
+      expect(cart.subtotal.amount).toBe(3_000);
+    });
+
+    it('names products in the requested language', async () => {
+      const created = await product();
+      const token = await newGuest(firstVariant(created));
+
+      const [uk] = (await cartOf({ cart: token }, 'uk')).lines;
+      const [en] = (await cartOf({ cart: token }, 'en')).lines;
+      expect(uk?.name).toMatch(/^Товар-/);
+      expect(en?.name).toMatch(/^Product-/);
+    });
+
+    it('removes a line, and answers 404 for one not in the cart', async () => {
+      const a = firstVariant(await product());
+      const b = firstVariant(await product());
+      const token = await newGuest(a);
+      await add({ cart: token }, b, 1);
+
+      const removed = await call({ cart: token }, 'DELETE', `/store/cart/items/${a}`);
+
+      expect(removed.statusCode).toBe(200);
+      expect(cartSchema.parse(removed.json()).lines.map((line) => line.variantId)).toEqual([b]);
+      expect((await call({ cart: token }, 'DELETE', `/store/cart/items/${a}`)).statusCode).toBe(
+        404,
+      );
+    });
+  });
+
+  describe('cleanup job', () => {
+    it('deletes expired guest carts with their lines, and nothing else', async () => {
+      const variantId = firstVariant(await product());
+      const expired = await newGuest(variantId);
+      const active = await newGuest(variantId);
+      const erin = await signIn('customer');
+      await add({ token: erin }, variantId, 1);
+      await database.db
+        .update(carts)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(carts.guestTokenHash, hashCartToken(expired)));
+
+      await new CartCleanupJob(database.db).handle();
+
+      const hashes = (await database.db.select({ hash: carts.guestTokenHash }).from(carts)).map(
+        (row) => row.hash,
+      );
+      expect(hashes).not.toContain(hashCartToken(expired));
+      expect(hashes).toContain(hashCartToken(active));
+      expect((await cartOf({ token: erin })).lines).toHaveLength(1);
+      const orphanLines = await database.db.execute(
+        sql`SELECT 1 FROM ${cartItems} WHERE ${cartItems.cartId} NOT IN (SELECT ${carts.id} FROM ${carts})`,
+      );
+      expect(orphanLines.rows).toEqual([]);
+    });
+  });
+});

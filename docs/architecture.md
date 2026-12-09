@@ -200,9 +200,9 @@ erDiagram
     }
     carts {
         uuid id PK
-        uuid user_id FK "nullable, unique when set"
-        text guest_token_hash UK "nullable"
-        timestamptz expires_at
+        uuid user_id FK "customer carts; unique when set"
+        text guest_token_hash UK "guest carts; SHA-256 of the cookie token"
+        timestamptz expires_at "guests only: 30 days after the last change"
     }
     cart_items {
         uuid id PK
@@ -430,7 +430,9 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
 - **Fiscal receipts:** a `CHECK` that a sale receipt has `payment_id` and no `refund_id`, and
   a return receipt the opposite; the unique keys give one receipt per payment and per refund.
 - **Carts:** one cart per user (`UNIQUE (user_id)`), and a guest cart is found by the hash of
-  its cookie token, never the token itself.
+  its cookie token, never the token itself. A `CHECK` gives every cart exactly one owner, and
+  only guest carts have an expiry. A cart stores quantities only: prices come from the catalog
+  on every read, and stock is reserved at checkout, not in the cart (#159).
 - **Catalog:** `sku` and slugs are unique among all rows, deleted ones included, so an old
   order's SKU never points to a different product. An image's variant must belong to the same
   product (a two-column foreign key to `product_variants (id, product_id)`). Translatable JSONB

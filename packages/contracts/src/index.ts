@@ -12,6 +12,7 @@ export * from './catalog/admin-categories.js';
 export * from './catalog/admin-products.js';
 export * from './catalog/admin-images.js';
 export * from './catalog/store.js';
+export * from './cart/cart.js';
 export * from './inventory/stock.js';
 export * from './users/users.js';
 export * from './users/admin-users.js';

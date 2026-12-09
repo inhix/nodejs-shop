@@ -34,6 +34,7 @@ export const MODULES = [
  * @type {Readonly<Record<string, readonly string[]>>}
  */
 export const MODULE_TABLES = {
+  cart: ['cart_items', 'carts'],
   catalog: ['categories', 'product_images', 'product_variants', 'products'],
   inventory: ['inventory_reservations', 'stock_levels'],
   orders: ['order_items', 'order_status_history', 'orders'],

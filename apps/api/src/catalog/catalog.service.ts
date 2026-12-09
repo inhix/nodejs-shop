@@ -1,0 +1,136 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  Locale,
+  LocalizedText,
+  Money,
+  ProductImage,
+  VariantAttributes,
+} from '@shop/contracts';
+import { asc, eq, inArray } from 'drizzle-orm';
+
+import { DRIZZLE } from '../database/database.module.js';
+import type { Database } from '../database/drizzle.js';
+import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
+import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { categories, productImages, products, productVariants } from './catalog.schema.js';
+import { resolveText } from './store-catalog.service.js';
+
+/** A variant as other modules see it: enough to show it in a cart and to price it. */
+export interface CatalogVariant {
+  readonly variantId: string;
+  readonly productId: string;
+  readonly productSlug: string;
+  /** The product's name, in the requested language. */
+  readonly name: string;
+  readonly sku: string;
+  readonly attributes: VariantAttributes;
+  /** The current price. */
+  readonly price: Money;
+  /** The variant's own picture if it has one, otherwise the product's first. */
+  readonly image: ProductImage | null;
+  /**
+   * Whether it can be bought now: the product is active, and neither it, its category nor the
+   * variant is deleted. Stock is separate (InventoryService).
+   */
+  readonly buyable: boolean;
+}
+
+/**
+ * What other modules may read from the catalog (ADR 0001): the cart now, checkout in 3i. They
+ * never read catalog tables themselves.
+ */
+@Injectable()
+export class CatalogService {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+  ) {}
+
+  /**
+   * The variants with these IDs, by ID, deleted or not on sale included (with `buyable` false),
+   * so a cart can still show what is no longer on sale. An unknown ID is simply absent.
+   */
+  async variantsForCart(
+    variantIds: readonly string[],
+    locale: Locale,
+  ): Promise<ReadonlyMap<string, CatalogVariant>> {
+    if (variantIds.length === 0) return new Map();
+    const rows = await this.db
+      .select({
+        variantId: productVariants.id,
+        productId: products.id,
+        productSlug: products.slug,
+        name: products.name,
+        sku: productVariants.sku,
+        attributes: productVariants.attributes,
+        priceAmount: productVariants.priceAmount,
+        currency: productVariants.currency,
+        productStatus: products.status,
+        productDeletedAt: products.deletedAt,
+        variantDeletedAt: productVariants.deletedAt,
+        categoryDeletedAt: categories.deletedAt,
+      })
+      .from(productVariants)
+      .innerJoin(products, eq(products.id, productVariants.productId))
+      .innerJoin(categories, eq(categories.id, products.categoryId))
+      .where(inArray(productVariants.id, [...variantIds]));
+    const images = await this.imagesFor(rows.map((row) => row.productId));
+
+    return new Map(
+      rows.map((row) => {
+        const productImagesList = images.get(row.productId) ?? [];
+        const image =
+          productImagesList.find((candidate) => candidate.variantId === row.variantId) ??
+          productImagesList[0];
+        const variant: CatalogVariant = {
+          variantId: row.variantId,
+          productId: row.productId,
+          productSlug: row.productSlug,
+          name: resolveText(row.name, locale),
+          sku: row.sku,
+          attributes: row.attributes,
+          price: { amount: row.priceAmount, currency: row.currency },
+          image:
+            image === undefined
+              ? null
+              : {
+                  url: this.storage.publicUrl(image.s3Key),
+                  alt: image.alt === null ? null : resolveText(image.alt, locale),
+                  variantId: image.variantId,
+                },
+          buyable:
+            row.productStatus === 'active' &&
+            row.productDeletedAt === null &&
+            row.variantDeletedAt === null &&
+            row.categoryDeletedAt === null,
+        };
+        return [row.variantId, variant];
+      }),
+    );
+  }
+
+  /** Each product's images in display order. A cart holds at most 50 lines, so this stays small. */
+  private async imagesFor(productIds: readonly string[]) {
+    const byProduct = new Map<
+      string,
+      { s3Key: string; alt: LocalizedText | null; variantId: string | null }[]
+    >();
+    if (productIds.length === 0) return byProduct;
+    const rows = await this.db
+      .select({
+        productId: productImages.productId,
+        s3Key: productImages.s3Key,
+        alt: productImages.alt,
+        variantId: productImages.variantId,
+      })
+      .from(productImages)
+      .where(inArray(productImages.productId, [...new Set(productIds)]))
+      .orderBy(asc(productImages.productId), asc(productImages.sortOrder), asc(productImages.id));
+    for (const row of rows) {
+      const list = byProduct.get(row.productId) ?? [];
+      list.push(row);
+      byProduct.set(row.productId, list);
+    }
+    return byProduct;
+  }
+}
