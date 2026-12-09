@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { SetStockRequest, Stock, StockChangeReason, VariantStock } from '@shop/contracts';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -8,7 +8,7 @@ import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
-import { stockLevels } from './inventory.schema.js';
+import { inventoryReservations, stockLevels } from './inventory.schema.js';
 
 /** The audit action per reason, so the history reads "stock.received" rather than numbers. */
 const AUDIT_ACTIONS: Readonly<Record<StockChangeReason, string>> = {
@@ -19,6 +19,24 @@ const AUDIT_ACTIONS: Readonly<Record<StockChangeReason, string>> = {
 };
 
 const NO_STOCK: Stock = { onHand: 0, reserved: 0, available: 0 };
+
+/** One variant and how many of it an order needs. */
+export interface ReservationLine {
+  readonly variantId: string;
+  readonly quantity: number;
+}
+
+/**
+ * Thrown by `reserve` when any variant has fewer available than requested; nothing was
+ * reserved. Names the short variants only, never how many are left (#80). Checkout answers
+ * 409 `insufficient_stock` with it.
+ */
+export class InsufficientStockError extends Error {
+  constructor(readonly variantIds: readonly string[]) {
+    super('Not enough stock for some of the variants');
+    this.name = 'InsufficientStockError';
+  }
+}
 
 function toStock(row: { onHand: number; reserved: number }): Stock {
   return { onHand: row.onHand, reserved: row.reserved, available: row.onHand - row.reserved };
@@ -67,6 +85,141 @@ export class InventoryService {
       .where(inArray(stockLevels.variantId, [...variantIds]));
     const stock = new Map(rows.map((row) => [row.variantId, toStock(row)]));
     return new Map(variantIds.map((id) => [id, stock.get(id) ?? NO_STOCK]));
+  }
+
+  /**
+   * Reserves stock for an order, all or nothing (#163). Locks the variants' stock rows
+   * `FOR UPDATE` in variant-ID order, so two checkouts sharing variants wait for each other
+   * instead of deadlocking, then checks every line against what is available now. Lines for
+   * the same variant are added up. Call once per order, in the transaction that creates it.
+   *
+   * @throws InsufficientStockError when any variant is short; nothing is reserved.
+   */
+  async reserve(
+    orderId: string,
+    lines: readonly ReservationLine[],
+    tx: Transaction,
+  ): Promise<void> {
+    const wanted = new Map<string, number>();
+    for (const line of lines) {
+      if (!Number.isInteger(line.quantity) || line.quantity <= 0) {
+        throw new Error(
+          `Reservation quantity must be a positive integer: ${String(line.quantity)}`,
+        );
+      }
+      wanted.set(line.variantId, (wanted.get(line.variantId) ?? 0) + line.quantity);
+    }
+    if (wanted.size === 0) throw new Error('Nothing to reserve');
+    const existing = await tx
+      .select({ id: inventoryReservations.id })
+      .from(inventoryReservations)
+      .where(eq(inventoryReservations.orderId, orderId))
+      .limit(1);
+    if (existing.length > 0) throw new Error(`Order ${orderId} already has reservations`);
+
+    const variantIds = [...wanted.keys()].sort();
+    const stock = await this.lockStock(variantIds, tx);
+    const short = variantIds.filter((variantId) => {
+      const row = stock.get(variantId);
+      return row === undefined || row.onHand - row.reserved < (wanted.get(variantId) ?? 0);
+    });
+    if (short.length > 0) throw new InsufficientStockError(short);
+
+    await tx.insert(inventoryReservations).values(
+      variantIds.map((variantId) => ({
+        orderId,
+        variantId,
+        quantity: wanted.get(variantId) ?? 0,
+      })),
+    );
+    for (const variantId of variantIds) {
+      await tx
+        .update(stockLevels)
+        .set({ reserved: sql`${stockLevels.reserved} + ${wanted.get(variantId) ?? 0}` })
+        .where(eq(stockLevels.variantId, variantId));
+    }
+  }
+
+  /**
+   * Gives an order's stock back (#163): its active reservations become `released` and
+   * `reserved` goes down. For a cancelled or expired order. Idempotent: an order with nothing
+   * active is left alone. Returns how many reservations it released.
+   */
+  async release(orderId: string, tx: Transaction): Promise<number> {
+    return this.settle(orderId, 'released', tx);
+  }
+
+  /**
+   * Takes an order's goods out of stock when the parcel leaves (#163, Phase 4): active
+   * reservations become `consumed`, and both `on_hand` and `reserved` go down. Idempotent.
+   * Returns how many reservations it consumed.
+   */
+  async consume(orderId: string, tx: Transaction): Promise<number> {
+    return this.settle(orderId, 'consumed', tx);
+  }
+
+  private async settle(
+    orderId: string,
+    outcome: 'released' | 'consumed',
+    tx: Transaction,
+  ): Promise<number> {
+    // Locked so two releases of one order (a cancel racing the expiry job) settle it once.
+    const active = await tx
+      .select({
+        id: inventoryReservations.id,
+        variantId: inventoryReservations.variantId,
+        quantity: inventoryReservations.quantity,
+      })
+      .from(inventoryReservations)
+      .where(
+        and(eq(inventoryReservations.orderId, orderId), eq(inventoryReservations.status, 'active')),
+      )
+      .orderBy(asc(inventoryReservations.variantId))
+      .for('update');
+    if (active.length === 0) return 0;
+
+    await this.lockStock(
+      active.map((reservation) => reservation.variantId),
+      tx,
+    );
+    await tx
+      .update(inventoryReservations)
+      .set({ status: outcome })
+      .where(
+        inArray(
+          inventoryReservations.id,
+          active.map((reservation) => reservation.id),
+        ),
+      );
+    for (const { variantId, quantity } of active) {
+      await tx
+        .update(stockLevels)
+        .set(
+          outcome === 'consumed'
+            ? {
+                onHand: sql`${stockLevels.onHand} - ${quantity}`,
+                reserved: sql`${stockLevels.reserved} - ${quantity}`,
+              }
+            : { reserved: sql`${stockLevels.reserved} - ${quantity}` },
+        )
+        .where(eq(stockLevels.variantId, variantId));
+    }
+    return active.length;
+  }
+
+  /** Locks the stock rows in variant-ID order (the one order every caller uses: no deadlocks). */
+  private async lockStock(variantIds: readonly string[], tx: Transaction) {
+    const rows = await tx
+      .select({
+        variantId: stockLevels.variantId,
+        onHand: stockLevels.onHand,
+        reserved: stockLevels.reserved,
+      })
+      .from(stockLevels)
+      .where(inArray(stockLevels.variantId, [...variantIds]))
+      .orderBy(asc(stockLevels.variantId))
+      .for('update');
+    return new Map(rows.map((row) => [row.variantId, row]));
   }
 
   /**

@@ -130,7 +130,8 @@ describe('worker process (real Postgres and Redis)', () => {
 });
 
 describe('worker shutdown', () => {
-  it('stops serving health checks once closed', async () => {
+  // Starts its own Postgres and Redis, so it needs a setup-sized budget, not 30 s.
+  it('stops serving health checks once closed', { timeout: 120_000 }, async () => {
     const [database, redis] = await Promise.all([
       startMigratedDatabase(),
       new RedisContainer(composeImage('redis')).start(),

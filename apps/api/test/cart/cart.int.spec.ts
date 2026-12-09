@@ -352,7 +352,8 @@ describe('carts (real Postgres)', () => {
       expect((await cartOf({ cart: token })).lines.map((line) => line.quantity)).toEqual([61]);
     });
 
-    it('refuses a 51st different item', async () => {
+    // About 100 HTTP calls to build the cart: slow under a full parallel run.
+    it('refuses a 51st different item', { timeout: 90_000 }, async () => {
       const many = await product({ variants: 51, stock: 1 });
       const ids = many.variants.map((variant) => variant.id);
       const token = await newGuest(ids[0] ?? '', 1);
@@ -543,34 +544,39 @@ describe('carts (real Postgres)', () => {
       expect(quantities(cart)).toEqual({ [own]: 1, [shared]: 99, [guestOnly]: 4 });
     });
 
-    it('keeps every line past 50, then refuses new variants until under 50', async () => {
-      const many = await product({ variants: 60, stock: 1 });
-      const ids = many.variants.map((variant) => variant.id);
-      const henry = await signIn('customer');
-      for (const id of ids.slice(0, 30)) await add({ token: henry }, id, 1);
-      const guest = await newGuest(ids[30] ?? '', 1);
-      for (const id of ids.slice(31, 60)) await add({ cart: guest }, id, 1);
-      const another = firstVariant(await product());
+    // About 150 HTTP calls to build both carts: slow under a full parallel run.
+    it(
+      'keeps every line past 50, then refuses new variants until under 50',
+      { timeout: 90_000 },
+      async () => {
+        const many = await product({ variants: 60, stock: 1 });
+        const ids = many.variants.map((variant) => variant.id);
+        const henry = await signIn('customer');
+        for (const id of ids.slice(0, 30)) await add({ token: henry }, id, 1);
+        const guest = await newGuest(ids[30] ?? '', 1);
+        for (const id of ids.slice(31, 60)) await add({ cart: guest }, id, 1);
+        const another = firstVariant(await product());
 
-      const cart = await merged(henry, guest);
+        const cart = await merged(henry, guest);
 
-      expect(cart.lines).toHaveLength(60);
-      const refused = await add({ token: henry }, another, 1);
-      expect(refused.statusCode).toBe(400);
-      expect(problemCode(refused)).toBe('cart_limit');
-      // Lines already in the cart can still change, or be removed.
-      const first = ids[0] ?? '';
-      expect(
-        (await call({ token: henry }, 'PATCH', `/store/cart/items/${first}`, { quantity: 1 }))
-          .statusCode,
-      ).toBe(200);
-      for (const id of ids.slice(0, 11)) {
-        expect((await call({ token: henry }, 'DELETE', `/store/cart/items/${id}`)).statusCode).toBe(
-          200,
-        );
-      }
-      expect((await add({ token: henry }, another, 1)).statusCode).toBe(200);
-    });
+        expect(cart.lines).toHaveLength(60);
+        const refused = await add({ token: henry }, another, 1);
+        expect(refused.statusCode).toBe(400);
+        expect(problemCode(refused)).toBe('cart_limit');
+        // Lines already in the cart can still change, or be removed.
+        const first = ids[0] ?? '';
+        expect(
+          (await call({ token: henry }, 'PATCH', `/store/cart/items/${first}`, { quantity: 1 }))
+            .statusCode,
+        ).toBe(200);
+        for (const id of ids.slice(0, 11)) {
+          expect(
+            (await call({ token: henry }, 'DELETE', `/store/cart/items/${id}`)).statusCode,
+          ).toBe(200);
+        }
+        expect((await add({ token: henry }, another, 1)).statusCode).toBe(200);
+      },
+    );
 
     it('changes nothing without a valid guest cart, and creates no cart', async () => {
       const variantId = firstVariant(await product());
