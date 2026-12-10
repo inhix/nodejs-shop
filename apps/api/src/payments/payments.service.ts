@@ -17,6 +17,15 @@ import { paymentEvents, payments } from './payments.schema.js';
 /** ADR 0019: a new attempt needs this much of the order's payment window left. */
 export const MIN_PAYMENT_WINDOW_MS = 5 * 60 * 1000;
 
+/** Why open attempts were retired; stored as their `failure_reason`. */
+export type RetireReason = 'replaced' | 'order_cancelled' | 'switched_to_cod';
+
+/** An invoice to remove at its provider once the retiring transaction has committed. */
+export interface RetiredInvoice {
+  readonly provider: CardPaymentProvider;
+  readonly ref: string;
+}
+
 /** Reconciliation asks about attempts open this long; webhooks usually arrive well before. */
 export const RECONCILE_AFTER_MS = 2 * 60 * 1000;
 
@@ -313,7 +322,7 @@ export class PaymentsService {
     }
     const expiresAt = new Date(dueAt.getTime() - MIN_PAYMENT_WINDOW_MS);
 
-    let created: { payment: PaymentRow; retired: { provider: string; ref: string }[] };
+    let created: { payment: PaymentRow; retired: RetiredInvoice[] };
     try {
       created = await this.db.transaction((tx) =>
         this.insertAttempt(order.id, order.totalAmount, provider, key, expiresAt, tx),
@@ -327,15 +336,7 @@ export class PaymentsService {
       throw error;
     }
 
-    // ADR 0019: retire the earlier unpaid invoice; if that fails it still expires on its own.
-    for (const { provider: name, ref } of created.retired) {
-      await this.providers
-        .get(name as CardPaymentProvider)
-        ?.cancelUnpaid(ref)
-        .catch((error: unknown) => {
-          this.logger.warn({ err: error, provider: name }, 'Could not retire an earlier invoice');
-        });
-    }
+    await this.cancelInvoices(created.retired);
 
     const { payment } = created;
     try {
@@ -372,6 +373,68 @@ export class PaymentsService {
    */
   async lockOrderPayments(orderId: string, tx: Transaction): Promise<void> {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pay:${orderId}`}, 0))`);
+  }
+
+  /**
+   * Retires an order's open attempts, the caller holding `lockOrderPayments`: a new attempt
+   * replaces them, or the customer cancels or switches to COD (#174). Unpaid ones become
+   * `failed` with `reason`; an attempt in `processing` refuses with 409 `payment_in_progress`,
+   * because the customer may be on its 3-D Secure page right now (ADR 0019). Returns the
+   * invoices to remove with `cancelInvoices` once the transaction has committed.
+   */
+  async retireOpenAttempts(
+    orderId: string,
+    reason: RetireReason,
+    tx: Transaction,
+  ): Promise<RetiredInvoice[]> {
+    const open = await tx
+      .select({
+        id: payments.id,
+        status: payments.status,
+        provider: payments.provider,
+        ref: payments.providerRef,
+      })
+      .from(payments)
+      .where(
+        and(eq(payments.orderId, orderId), inArray(payments.status, ['created', 'processing'])),
+      );
+    if (open.some((row) => row.status === 'processing')) {
+      throw conflict(
+        'payment_in_progress',
+        'A payment for this order is being processed. Wait a moment and check the order.',
+      );
+    }
+    if (open.length > 0) {
+      await tx
+        .update(payments)
+        .set({ status: 'failed', failureReason: reason })
+        .where(
+          inArray(
+            payments.id,
+            open.map((row) => row.id),
+          ),
+        );
+    }
+    return open.flatMap((row) =>
+      row.ref === null || row.provider === 'nova_poshta'
+        ? []
+        : [{ provider: row.provider, ref: row.ref }],
+    );
+  }
+
+  /**
+   * Removes retired invoices at their provider, after commit (ADR 0019). Best effort: one that
+   * cannot be removed still expires on its own, and a payment there becomes `excess`.
+   */
+  async cancelInvoices(retired: readonly RetiredInvoice[]): Promise<void> {
+    for (const { provider, ref } of retired) {
+      await this.providers
+        .get(provider)
+        ?.cancelUnpaid(ref)
+        .catch((error: unknown) => {
+          this.logger.warn({ err: error, provider }, 'Could not remove a retired invoice');
+        });
+    }
   }
 
   /** Whether the customer is in the middle of paying (e.g. on the bank's 3-D Secure page). */
@@ -466,35 +529,7 @@ export class PaymentsService {
     tx: Transaction,
   ) {
     await this.lockOrderPayments(orderId, tx);
-    const open = await tx
-      .select({
-        id: payments.id,
-        status: payments.status,
-        provider: payments.provider,
-        ref: payments.providerRef,
-      })
-      .from(payments)
-      .where(
-        and(eq(payments.orderId, orderId), inArray(payments.status, ['created', 'processing'])),
-      );
-    if (open.some((row) => row.status === 'processing')) {
-      // The customer may be on that attempt's 3-D Secure page right now (ADR 0019).
-      throw conflict(
-        'payment_in_progress',
-        'A payment for this order is being processed. Wait a moment and check the order.',
-      );
-    }
-    if (open.length > 0) {
-      await tx
-        .update(payments)
-        .set({ status: 'failed', failureReason: 'replaced' })
-        .where(
-          inArray(
-            payments.id,
-            open.map((row) => row.id),
-          ),
-        );
-    }
+    const retired = await this.retireOpenAttempts(orderId, 'replaced', tx);
     const [payment] = await tx
       .insert(payments)
       .values({
@@ -508,9 +543,6 @@ export class PaymentsService {
       })
       .returning();
     if (payment === undefined) throw new Error('Payment insert returned no row');
-    const retired = open.flatMap((row) =>
-      row.ref === null ? [] : [{ provider: row.provider, ref: row.ref }],
-    );
     return { payment, retired };
   }
 

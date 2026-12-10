@@ -1,0 +1,413 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { orderSchema, problemDetailsSchema, sessionSchema } from '@shop/contracts';
+import type { PaymentMethod } from '@shop/contracts';
+import { and, eq } from 'drizzle-orm';
+import { http, HttpResponse } from 'msw/http';
+import { setupServer } from 'msw/node';
+import type { SetupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import { parseConfig } from '../../src/config/config.js';
+import { stockLevels } from '../../src/inventory/inventory.schema.js';
+import { InventoryService } from '../../src/inventory/inventory.service.js';
+import { orders } from '../../src/orders/orders.schema.js';
+import { OrdersService } from '../../src/orders/orders.service.js';
+import type { PlacedOrder } from '../../src/orders/orders.service.js';
+import { payments } from '../../src/payments/payments.schema.js';
+import { PaymentsService } from '../../src/payments/payments.service.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const MONOBANK = 'https://monobank.test';
+const PASSWORD = 'correct horse battery staple';
+const TOTAL = 90_000;
+const MINUTE_MS = 60_000;
+
+describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let monobank: SetupServer;
+  const removed: string[] = [];
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    monobank = setupServer(
+      http.post(`${MONOBANK}/api/merchant/invoice/remove`, async ({ request }) => {
+        removed.push(((await request.json()) as { invoiceId: string }).invoiceId);
+        return new HttpResponse(null);
+      }),
+      http.get(`${MONOBANK}/api/merchant/pubkey`, () => HttpResponse.json({ key: 'eA==' })),
+    );
+    monobank.listen({ onUnhandledFrame: 'error' });
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+        CARD_PAYMENT_PROVIDERS: 'monobank',
+        MONOBANK_TOKEN: 'test-merchant-token',
+        MONOBANK_API_URL: MONOBANK,
+        PUBLIC_API_URL: 'https://api.shop.test',
+        STOREFRONT_URL: 'https://shop.test',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterEach(() => {
+    removed.length = 0;
+  });
+
+  afterAll(async () => {
+    monobank.close();
+    await app.close();
+    await database.stop();
+  });
+
+  async function variant(onHand = 5): Promise<string> {
+    const [category] = await database.db
+      .insert(categories)
+      .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
+      .returning();
+    const [product] = await database.db
+      .insert(products)
+      .values({ categoryId: category?.id ?? '', slug: `p-${randomUUID()}`, name: { uk: 'Кеди' } })
+      .returning();
+    const [row] = await database.db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: TOTAL })
+      .returning();
+    const variantId = row?.id ?? '';
+    await database.db
+      .insert(stockLevels)
+      .values({ variantId, onHand })
+      .onConflictDoUpdate({ target: stockLevels.variantId, set: { onHand } });
+    return variantId;
+  }
+
+  async function customer(): Promise<{ id: string; session: string }> {
+    const email = `buyer-${randomUUID()}@example.com`;
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        email,
+        passwordHash: await hashPassword(PASSWORD),
+        firstName: 'Buyer',
+        lastName: 'Test',
+        role: 'customer',
+      })
+      .returning({ id: users.id });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+  }
+
+  /** A reserved order for one item, placed the way checkout does (COD gets its payment row). */
+  async function place(
+    paymentMethod: PaymentMethod,
+    options: { userId?: string; phone?: string; variantId?: string } = {},
+  ): Promise<PlacedOrder & { variantId: string }> {
+    const variantId = options.variantId ?? (await variant());
+    const placed = await database.db.transaction(async (tx) => {
+      const order = await app.get(OrdersService).placeOrder(
+        {
+          userId: options.userId ?? null,
+          paymentMethod,
+          customer: {
+            email: 'olena@example.com',
+            phone: options.phone ?? '+380501234567',
+            name: 'Олена',
+          },
+          locale: 'uk',
+          lines: [
+            {
+              variantId,
+              productName: { uk: 'Кеди' },
+              sku: 'SNK',
+              attributes: {},
+              unitPriceAmount: TOTAL,
+              quantity: 1,
+            },
+          ],
+          discountAmount: 0,
+          shippingAmount: 0,
+          paymentDueAt: paymentMethod === 'card' ? new Date(Date.now() + 30 * MINUTE_MS) : null,
+        },
+        tx,
+      );
+      await app.get(InventoryService).reserve(order.id, [{ variantId, quantity: 1 }], tx);
+      if (paymentMethod === 'cod') {
+        await app.get(PaymentsService).createCodPayment(order.id, TOTAL, tx);
+      }
+      return order;
+    });
+    return { ...placed, variantId };
+  }
+
+  /** A monobank attempt for the order, in `status`. */
+  async function attempt(orderId: string, status: 'created' | 'processing' = 'created') {
+    const [row] = await database.db
+      .insert(payments)
+      .values({
+        orderId,
+        method: 'card',
+        provider: 'monobank',
+        providerRef: `inv-${randomUUID()}`,
+        status,
+        amount: TOTAL,
+        currency: 'UAH',
+        idempotencyKey: randomUUID(),
+        expiresAt: new Date(Date.now() + 20 * MINUTE_MS),
+      })
+      .returning();
+    if (row === undefined) throw new Error('attempt not inserted');
+    return row;
+  }
+
+  function act(
+    action: 'cancel' | 'switch-to-cod',
+    orderId: string,
+    caller: { orderToken?: string; session?: string },
+  ) {
+    return app.inject({
+      method: 'POST',
+      url: `/store/orders/${orderId}/${action}?locale=uk`,
+      headers: {
+        ...(caller.orderToken === undefined ? {} : { 'x-order-token': caller.orderToken }),
+        ...(caller.session === undefined ? {} : { authorization: `Bearer ${caller.session}` }),
+      },
+    });
+  }
+
+  const code = (response: { json: () => unknown }) =>
+    problemDetailsSchema.parse(response.json()).code;
+
+  async function stock(variantId: string) {
+    const [row] = await database.db
+      .select({ reserved: stockLevels.reserved })
+      .from(stockLevels)
+      .where(eq(stockLevels.variantId, variantId));
+    return row?.reserved;
+  }
+
+  async function paymentsOf(orderId: string) {
+    return database.db
+      .select({
+        method: payments.method,
+        status: payments.status,
+        failureReason: payments.failureReason,
+      })
+      .from(payments)
+      .where(eq(payments.orderId, orderId));
+  }
+
+  describe('cancel', () => {
+    it('a guest cancels an unpaid card order: stock released, the payment page closed', async () => {
+      const order = await place('card');
+      const open = await attempt(order.id);
+
+      const response = await act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+
+      expect(response.statusCode).toBe(200);
+      expect(orderSchema.parse(response.json()).status).toBe('cancelled');
+      expect(await stock(order.variantId)).toBe(0);
+      expect(await paymentsOf(order.id)).toEqual([
+        { method: 'card', status: 'failed', failureReason: 'order_cancelled' },
+      ]);
+      expect(removed).toEqual([open.providerRef]);
+    });
+
+    it('a customer cancels their confirmed COD order', async () => {
+      const buyer = await customer();
+      const order = await place('cod', { userId: buyer.id });
+
+      const response = await act('cancel', order.id, { session: buyer.session });
+
+      expect(response.statusCode).toBe(200);
+      expect(orderSchema.parse(response.json()).status).toBe('cancelled');
+      expect(await stock(order.variantId)).toBe(0);
+      expect(await paymentsOf(order.id)).toEqual([
+        { method: 'cod', status: 'failed', failureReason: 'order_cancelled' },
+      ]);
+      expect(removed).toEqual([]);
+    });
+
+    it('cancelling again answers the cancelled order and changes nothing', async () => {
+      const order = await place('card');
+      await act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+
+      const again = await act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+
+      expect(again.statusCode).toBe(200);
+      expect(orderSchema.parse(again.json()).status).toBe('cancelled');
+      expect(await stock(order.variantId)).toBe(0);
+    });
+
+    it('refuses while a payment is being processed', async () => {
+      const order = await place('card');
+      await attempt(order.id, 'processing');
+
+      const response = await act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('payment_in_progress');
+      expect(await stock(order.variantId)).toBe(1);
+    });
+
+    it('refuses a paid order: that goes through staff and a refund', async () => {
+      const order = await place('card');
+      await database.db
+        .update(orders)
+        .set({ status: 'paid', paymentDueAt: null })
+        .where(eq(orders.id, order.id));
+
+      const response = await act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('order_not_cancellable');
+    });
+
+    it('a payment that lands first wins; the cancel is refused and the stock stays', async () => {
+      const order = await place('card');
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked: () => void = () => undefined;
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      // Stands in for the webhook's transaction: it holds the order row, then marks it paid.
+      const paying = database.db.transaction(async (tx) => {
+        await tx.select().from(orders).where(eq(orders.id, order.id)).for('update');
+        locked();
+        await held;
+        await tx
+          .update(orders)
+          .set({ status: 'paid', paymentDueAt: null })
+          .where(eq(orders.id, order.id));
+      });
+      await isLocked;
+      const cancelling = act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      release();
+      const [, response] = await Promise.all([paying, cancelling]);
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('order_not_cancellable');
+      expect(await stock(order.variantId)).toBe(1);
+    });
+  });
+
+  describe('switch to COD', () => {
+    it('turns an unpaid card order into a confirmed COD order, keeping its stock', async () => {
+      const order = await place('card', { phone: '+380671111111' });
+      const open = await attempt(order.id);
+
+      const response = await act('switch-to-cod', order.id, {
+        orderToken: order.accessToken ?? '',
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = orderSchema.parse(response.json());
+      expect(body).toMatchObject({ status: 'confirmed', paymentMethod: 'cod', paymentDueAt: null });
+      expect(await stock(order.variantId)).toBe(1);
+      const rows = await paymentsOf(order.id);
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          { method: 'card', status: 'failed', failureReason: 'switched_to_cod' },
+          { method: 'cod', status: 'created', failureReason: null },
+        ]),
+      );
+      expect(removed).toEqual([open.providerRef]);
+    });
+
+    it('switching again answers the order and adds no second COD payment', async () => {
+      const order = await place('card', { phone: '+380672222222' });
+      await act('switch-to-cod', order.id, { orderToken: order.accessToken ?? '' });
+
+      const again = await act('switch-to-cod', order.id, { orderToken: order.accessToken ?? '' });
+
+      expect(again.statusCode).toBe(200);
+      const cod = await database.db
+        .select()
+        .from(payments)
+        .where(and(eq(payments.orderId, order.id), eq(payments.method, 'cod')));
+      expect(cod).toHaveLength(1);
+    });
+
+    it('refuses a cancelled order, and while a payment is being processed', async () => {
+      const cancelled = await place('card', { phone: '+380673333333' });
+      await act('cancel', cancelled.id, { orderToken: cancelled.accessToken ?? '' });
+      const paying = await place('card', { phone: '+380673333334' });
+      await attempt(paying.id, 'processing');
+
+      const late = await act('switch-to-cod', cancelled.id, {
+        orderToken: cancelled.accessToken ?? '',
+      });
+      const busy = await act('switch-to-cod', paying.id, { orderToken: paying.accessToken ?? '' });
+
+      expect([late.statusCode, code(late)]).toEqual([409, 'order_not_switchable']);
+      expect([busy.statusCode, code(busy)]).toEqual([409, 'payment_in_progress']);
+    });
+
+    it('keeps to the COD limit per phone, as checkout does', async () => {
+      const phone = '+380674444444';
+      await place('cod', { phone });
+      await place('cod', { phone });
+      const order = await place('card', { phone });
+
+      const response = await act('switch-to-cod', order.id, {
+        orderToken: order.accessToken ?? '',
+      });
+
+      expect([response.statusCode, code(response)]).toEqual([409, 'cod_limit']);
+      const [row] = await database.db
+        .select({ status: orders.status })
+        .from(orders)
+        .where(eq(orders.id, order.id));
+      expect(row?.status).toBe('pending_payment');
+    });
+  });
+
+  describe('who may act', () => {
+    it.each(['cancel', 'switch-to-cod'] as const)(
+      '%s: only the order’s customer or its token holder; anyone else gets 404',
+      async (action) => {
+        const owner = await customer();
+        const stranger = await customer();
+        const mine = await place('card', { userId: owner.id, phone: '+380675555555' });
+        const guest = await place('card', { phone: '+380675555556' });
+        const other = await place('card', { phone: '+380675555557' });
+
+        for (const caller of [
+          {},
+          { session: stranger.session },
+          { orderToken: other.accessToken ?? '' },
+          { orderToken: 'not-a-token' },
+        ]) {
+          expect((await act(action, mine.id, caller)).statusCode).toBe(404);
+          expect((await act(action, guest.id, caller)).statusCode).toBe(404);
+        }
+        expect((await act(action, mine.id, { session: owner.session })).statusCode).toBe(200);
+        expect(
+          (await act(action, guest.id, { orderToken: guest.accessToken ?? '' })).statusCode,
+        ).toBe(200);
+      },
+    );
+  });
+});
