@@ -80,6 +80,7 @@ import {
 } from './checkout/checkout.js';
 import { createPaymentRequestSchema, paymentAttemptSchema } from './payments/payments.js';
 import {
+  liqpayCallbackSchema,
   MONOBANK_SIGNATURE_HEADER,
   monobankWebhookSchema,
   webhookAckSchema,
@@ -516,6 +517,26 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '503': problem(
           'The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again, or choose another provider.',
         ),
+      },
+    },
+  },
+  '/webhooks/liqpay': {
+    post: {
+      operationId: 'liqpayWebhook',
+      tags: ['webhooks'],
+      summary: 'LiqPay payment updates (LiqPay only)',
+      description:
+        'Called by LiqPay (`server_url`) with a form of `data` and `signature` (SHA3-256). A bad signature, or `data` for another shop’s `public_key`, answers 401 and nothing is stored. A repeat or stale update answers 200 and changes nothing. A successful payment marks the order paid in the same transaction (ADR 0019).',
+      requestBody: {
+        content: { 'application/x-www-form-urlencoded': { schema: liqpayCallbackSchema } },
+      },
+      responses: {
+        '200': {
+          description: 'Recorded (or recognised as a repeat or a stale update).',
+          content: { 'application/json': { schema: webhookAckSchema } },
+        },
+        '400': invalidRequest,
+        '401': problem('The signature does not check out (`invalid_signature`).'),
       },
     },
   },

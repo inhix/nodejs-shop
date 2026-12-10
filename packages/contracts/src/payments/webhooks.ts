@@ -30,6 +30,20 @@ export const monobankWebhookSchema = z
 
 export type MonobankWebhook = z.infer<typeof monobankWebhookSchema>;
 
+/**
+ * LiqPay's callback (docs/vendor/liqpay/checkout.md): a form with `data`, base64 of the payment
+ * as JSON, and `signature`, base64 SHA3-256 over `private_key + data + private_key`. `data` is
+ * decoded only after the signature checks out.
+ */
+export const liqpayCallbackSchema = z
+  .strictObject({
+    data: z.string().min(1).max(32_768),
+    signature: z.string().min(1).max(128),
+  })
+  .meta({ id: 'LiqpayCallback' });
+
+export type LiqpayCallback = z.infer<typeof liqpayCallbackSchema>;
+
 /** What a webhook answers once the update is recorded (or recognised as a repeat). */
 export const webhookAckSchema = z.object({ received: z.literal(true) }).meta({ id: 'WebhookAck' });
 

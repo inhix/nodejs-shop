@@ -1,0 +1,170 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
+import { Logger } from '@nestjs/common';
+import { z } from 'zod';
+
+import type {
+  CreatedPayment,
+  NewPayment,
+  PaymentProvider,
+  ProviderUpdate,
+  StatusQuery,
+} from '../payment-provider.js';
+import { PaymentProviderError } from '../payment-provider.js';
+import {
+  decodeLiqpayData,
+  LIQPAY_WARNING_STATUSES,
+  liqpayDeadline,
+  liqpayPaymentSchema,
+  liqpayUpdate,
+  toHryvnias,
+} from './liqpay-update.js';
+
+/**
+ * Our own LiqPay client (CLAUDE.md: no third-party payment SDKs), written from
+ * docs/vendor/liqpay/checkout.md (#177). Every message is `data` (base64 of JSON) and
+ * `signature`, base64 SHA3-256 over `private_key + data + private_key`. The sandbox refuses
+ * SHA-1 on version 7 (checked 2026-12-10), so SHA3-256 is the only scheme accepted.
+ */
+
+/** A status check runs in the worker; past this it counts as failed until the next run. */
+const TIMEOUT_MS = 10_000;
+
+const API_VERSION = 7;
+
+/** A request the API refused, or a payment it does not know. */
+const errorSchema = z.object({ result: z.literal('error'), err_code: z.string().optional() });
+
+export interface LiqpayOptions {
+  readonly baseUrl: string;
+  readonly publicKey: string;
+  /** Signs every message. Never logged, never sent anywhere. */
+  readonly privateKey: string;
+}
+
+export class LiqpayProvider implements PaymentProvider {
+  readonly name = 'liqpay' as const;
+
+  private readonly logger = new Logger(LiqpayProvider.name);
+
+  constructor(private readonly options: LiqpayOptions) {}
+
+  /**
+   * No network call: the customer's browser posts the signed form to LiqPay's checkout page
+   * (ADR 0019). `order_id` is our payment ID, also kept as `provider_ref` (#177, decision 1).
+   */
+  createPayment(payment: NewPayment): Promise<CreatedPayment> {
+    const fields = this.sign({
+      action: 'pay',
+      amount: toHryvnias(payment.amount),
+      currency: 'UAH',
+      description: `Замовлення №${String(payment.orderNumber)}`,
+      order_id: payment.paymentId,
+      expired_date: liqpayDeadline(payment.expiresAt),
+      language: payment.locale,
+      result_url: payment.returnUrl,
+      server_url: payment.webhookUrl,
+    });
+    return Promise.resolve({
+      providerRef: payment.paymentId,
+      action: { kind: 'form', action: `${this.options.baseUrl}/api/3/checkout`, fields },
+    });
+  }
+
+  /** LiqPay has no call to cancel an unpaid checkout; its `expired_date` closes it. */
+  cancelUnpaid(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /** The signature over `data`, compared in constant time, and `data` for our shop only. */
+  verifyWebhook(signed: Buffer, signature: string | undefined): Promise<boolean> {
+    if (signature === undefined) return Promise.resolve(false);
+    const expected = this.digest(signed.toString('utf8'));
+    const received = Buffer.from(signature, 'base64');
+    const authentic = received.length === expected.length && timingSafeEqual(received, expected);
+    if (!authentic) return Promise.resolve(false);
+    const data = decodeLiqpayData(signed.toString('utf8'));
+    const publicKey = z.object({ public_key: z.string() }).safeParse(data).data?.public_key;
+    return Promise.resolve(publicKey === this.options.publicKey);
+  }
+
+  /**
+   * `action: status` by our `order_id`. LiqPay knows no payment until the customer opens the
+   * page (`payment_not_found`, checked in the sandbox): that is nothing to report until the
+   * attempt's own deadline passes, and then it expired unpaid (ADR 0019; #177, decision 3).
+   */
+  async fetchStatus(attempt: StatusQuery): Promise<ProviderUpdate | null> {
+    const body = await this.request({ action: 'status', order_id: attempt.providerRef });
+    const refused = errorSchema.safeParse(body);
+    if (refused.success && refused.data.err_code === 'payment_not_found') {
+      if (attempt.expiresAt === null || attempt.expiresAt > new Date()) return null;
+      return {
+        provider: 'liqpay',
+        providerRef: attempt.providerRef,
+        status: 'expired',
+        modifiedAt: attempt.expiresAt,
+        amount: 0,
+        currency: 'UAH',
+        failureReason: null,
+        dedupKey: `${attempt.providerRef}:expired`,
+        payload: {
+          order_id: attempt.providerRef,
+          status: 'expired',
+          err_code: 'payment_not_found',
+        },
+      };
+    }
+    const payment = liqpayPaymentSchema.safeParse(body);
+    const update = payment.success ? liqpayUpdate(payment.data) : undefined;
+    if (refused.success || update?.providerRef !== attempt.providerRef) {
+      throw new PaymentProviderError(
+        'liqpay',
+        `LiqPay refused or garbled a status check: ${refused.data?.err_code ?? 'unreadable answer'}`,
+      );
+    }
+    if (payment.success && LIQPAY_WARNING_STATUSES.has(payment.data.status)) {
+      this.logger.warn({ status: payment.data.status }, 'LiqPay holds a payment for review');
+    }
+    return update;
+  }
+
+  private sign(params: Record<string, string>): { data: string; signature: string } {
+    const json = JSON.stringify({
+      version: API_VERSION,
+      public_key: this.options.publicKey,
+      ...params,
+    });
+    const data = Buffer.from(json).toString('base64');
+    return { data, signature: this.digest(data).toString('base64') };
+  }
+
+  private digest(data: string): Buffer {
+    const key = this.options.privateKey;
+    return createHash('sha3-256')
+      .update(key + data + key)
+      .digest();
+  }
+
+  /** A signed server-to-server call; the parsed answer, or `PaymentProviderError`. */
+  private async request(params: Record<string, string>): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.options.baseUrl}/api/request`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(this.sign(params)).toString(),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new PaymentProviderError('liqpay', 'LiqPay did not answer', { cause: error });
+    }
+    if (!response.ok) {
+      throw new PaymentProviderError('liqpay', `LiqPay answered HTTP ${String(response.status)}`);
+    }
+    try {
+      return await response.json();
+    } catch (error) {
+      throw new PaymentProviderError('liqpay', 'LiqPay answered with no JSON', { cause: error });
+    }
+  }
+}

@@ -100,10 +100,11 @@ function routes(app: NestFastifyApplication): Route[] {
 
 type Operation = NonNullable<(typeof API_PATHS)[string]['get']>;
 
+/** The body schema: JSON, or a form for provider callbacks that post one (LiqPay, #177). */
 function jsonSchema(holder: unknown): unknown {
-  return (holder as { content?: Record<string, { schema?: unknown }> } | undefined)?.content?.[
-    'application/json'
-  ]?.schema;
+  const content = (holder as { content?: Record<string, { schema?: unknown }> } | undefined)
+    ?.content;
+  return (content?.['application/json'] ?? content?.['application/x-www-form-urlencoded'])?.schema;
 }
 
 /** The ways one route differs from its documented operation. */

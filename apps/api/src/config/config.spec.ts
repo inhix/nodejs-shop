@@ -53,13 +53,29 @@ describe('card payment config (#169)', () => {
     expect(validationErrorFor(env).issues).toContain(issue);
   });
 
-  it('refuses an unknown provider, and LiqPay until its adapter exists', () => {
+  it('refuses an unknown provider', () => {
     expect(validationErrorFor({ ...PAYMENTS, CARD_PAYMENT_PROVIDERS: 'paypal' }).issues).toContain(
       'CARD_PAYMENT_PROVIDERS: custom',
     );
-    expect(validationErrorFor({ ...PAYMENTS, CARD_PAYMENT_PROVIDERS: 'liqpay' }).issues).toContain(
-      'CARD_PAYMENT_PROVIDERS: custom',
-    );
+  });
+
+  it('enables LiqPay with both keys, and refuses it with either missing (#177)', () => {
+    const liqpay = {
+      ...PAYMENTS,
+      CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
+      LIQPAY_PUBLIC_KEY: 'sandbox_public',
+      LIQPAY_PRIVATE_KEY: 'sandbox_private_secret',
+    };
+    expect(parseConfig(liqpay)).toMatchObject({
+      CARD_PAYMENT_PROVIDERS: ['monobank', 'liqpay'],
+      LIQPAY_API_URL: 'https://www.liqpay.ua',
+    });
+    for (const name of ['LIQPAY_PUBLIC_KEY', 'LIQPAY_PRIVATE_KEY']) {
+      const env = Object.fromEntries(Object.entries(liqpay).filter(([key]) => key !== name));
+      const error = validationErrorFor(env);
+      expect(error.issues).toContain('LIQPAY_PRIVATE_KEY: custom');
+      expect(error.message).not.toContain('sandbox_private_secret');
+    }
   });
 
   it('never puts the token in an error', () => {
@@ -78,6 +94,7 @@ describe('parseConfig', () => {
       API_DOCS_ENABLED: true,
       CARD_PAYMENT_PROVIDERS: [],
       MONOBANK_API_URL: 'https://api.monobank.ua',
+      LIQPAY_API_URL: 'https://www.liqpay.ua',
       ...REQUIRED,
     });
   });

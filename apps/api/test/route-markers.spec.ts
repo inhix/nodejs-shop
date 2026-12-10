@@ -248,6 +248,7 @@ describe('route markers', () => {
       'StoreCheckoutController.checkout': 'public',
       // The provider has no session; its signature proves it (#171).
       'WebhooksController.monobank': 'public',
+      'WebhooksController.liqpay': 'public',
       // The order's customer or a guest with its token (#174).
       'StoreOrderActionsController.cancel': 'public',
       'StoreOrderActionsController.switchToCod': 'public',

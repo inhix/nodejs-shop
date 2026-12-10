@@ -36,16 +36,26 @@ export interface PaymentProvider {
   cancelUnpaid(providerRef: string): Promise<void>;
   /**
    * Whether a webhook really comes from the provider: its signature checked over the exact
-   * bytes received (CLAUDE.md, ADR 0019). Never throws for a bad signature: answers false.
+   * signed bytes received (CLAUDE.md, ADR 0019): monobank's raw body, LiqPay's `data` field.
+   * Never throws for a bad signature: answers false.
    */
-  verifyWebhook(rawBody: Buffer, signature: string | undefined): Promise<boolean>;
+  verifyWebhook(signed: Buffer, signature: string | undefined): Promise<boolean>;
   /**
    * The payment's current status at the provider, as a webhook would report it: used by the
-   * reconciliation job (ADR 0019). Throws `PaymentProviderError` when the provider fails.
+   * reconciliation job (ADR 0019). Null when there is nothing to report yet (LiqPay knows no
+   * payment until the customer opens its page). Throws `PaymentProviderError` when the
+   * provider fails.
    */
-  fetchStatus(providerRef: string): Promise<ProviderUpdate>;
+  fetchStatus(attempt: StatusQuery): Promise<ProviderUpdate | null>;
   /** Loads what verifying needs (e.g. a public key) when the API starts; failures only log. */
   warmUp?(): Promise<void>;
+}
+
+/** What `fetchStatus` needs to know about the attempt. */
+export interface StatusQuery {
+  readonly providerRef: string;
+  /** When the attempt's payment page closes; LiqPay reports no expiry of its own (ADR 0019). */
+  readonly expiresAt: Date | null;
 }
 
 /**

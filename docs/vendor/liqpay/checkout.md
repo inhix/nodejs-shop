@@ -57,7 +57,7 @@ The `private_key` must never reach the browser or the logs. Only `data` and `sig
 client converts at its boundary:
 - outgoing: integer kopiykas → a decimal string, e.g. `734` → `"7.34"`;
 - incoming: parse the decimal text to kopiykas exactly. Never compute `amount * 100` in
-  floating point: `7.34 * 100` is `733.9999…`.
+  floating point: `4.35 * 100` is `434.99999999999994` (`7.34 * 100` happens to be exact).
 
 Currency is a string code: `UAH`, `USD` or `EUR`.
 
@@ -113,7 +113,7 @@ constant-time (CLAUDE.md). The callback examples on this page also show SHA-1; s
 | Field | Type | Notes |
 |---|---|---|
 | `order_id` | string | Our payment ID |
-| `payment_id` | number | LiqPay's payment ID. Stored as `payments.provider_ref` |
+| `payment_id` | number | LiqPay's payment ID. Kept in `payment_events`; `payments.provider_ref` holds our `order_id` instead (#177, decision 1) |
 | `liqpay_order_id` | string | LiqPay's own order ID |
 | `status` | string | See Statuses |
 | `action` | string | `pay`, `hold`, `subscribe`, `regular` |
@@ -226,9 +226,21 @@ Test cards (CVV: any 3 digits; expiry: any future `mm/yy`):
 | `4000000000000002` | Failure, error code `limit` |
 | `4000000000009995` | Failure, error code `9859` |
 
+## Checked against the sandbox (2026-12-10, #177)
+
+- **Status of an `order_id` LiqPay does not know** (a checkout never opened): HTTP 200,
+  `{"result":"error","status":"error","err_code":"payment_not_found"}`. Reconciliation reads
+  this as "nothing to report yet", or as expired once our `expires_at` has passed.
+- **SHA-1 is refused on version 7:** a status request signed with SHA-1 answers
+  `invalid_signature`; the same request signed with SHA3-256 is accepted.
+- **The checkout form is accepted:** posting our signed `data` (amount `"7.34"`, `expired_date`
+  as `YYYY-MM-DD HH:mm:ss` UTC, `language`, `result_url`, `server_url`) to `/api/3/checkout`
+  answers 302 to a checkout session page.
+
 ## Unclear in the docs
 
-To be checked against the sandbox in PR 3m:
+Still to be checked with a completed sandbox payment and a real callback (before LiqPay is
+enabled in production):
 
 - **SHA-1 or SHA3-256 on callbacks.** The text says SHA3-256, but the callback code samples use
   SHA-1. Check which one sandbox callbacks carry. Accept only the one they use, never both.
