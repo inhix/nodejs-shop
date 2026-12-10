@@ -312,6 +312,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/webhooks/monobank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * monobank invoice updates (monobank only)
+         * @description Called by monobank on every invoice status change, signed with `X-Sign` (ECDSA over the raw body). A bad or missing signature answers 401 and nothing is stored. A repeat or stale update answers 200 and changes nothing. A successful payment marks the order paid in the same transaction (ADR 0019).
+         */
+        post: operations["monobankWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/checkout": {
         parameters: {
             query?: never;
@@ -662,6 +682,18 @@ export interface components {
         };
         /** @enum {string} */
         CardPaymentProvider: "monobank" | "liqpay";
+        MonobankWebhook: {
+            invoiceId: string;
+            status: string;
+            amount: number;
+            ccy: number;
+            /** Format: date-time */
+            modifiedDate: string;
+            failureReason?: string;
+            errCode?: string;
+        } & {
+            [key: string]: unknown;
+        };
         CheckoutRequest: {
             paymentMethod: components["schemas"]["PaymentMethod"];
             customer: {
@@ -1005,6 +1037,10 @@ export interface components {
             fields: {
                 [key: string]: string;
             };
+        };
+        WebhookAck: {
+            /** @constant */
+            received: true;
         };
         PlacedOrder: {
             /** Format: uuid */
@@ -2333,6 +2369,73 @@ export interface operations {
                 };
             };
             /** @description The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again, or choose another provider. The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    monobankWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Base64 ECDSA signature of the raw body. */
+                "x-sign": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonobankWebhook"];
+            };
+        };
+        responses: {
+            /** @description Recorded (or recognised as a repeat or a stale update). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookAck"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The signature does not check out (`invalid_signature`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

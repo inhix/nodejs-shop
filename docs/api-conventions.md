@@ -19,6 +19,9 @@ get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ...
   schema's output type; Nest cannot check that it matches.
 - Request schemas use `z.strictObject`, so unknown fields are rejected, not ignored. This
   catches client typos and stops mass assignment (e.g. a `role` or `price` field).
+  The one exception is provider webhooks (#171): the provider adds fields without notice,
+  and refusing its signed update would lose a payment. Their schemas require only what the
+  handler uses, which picks fields by name; `route-markers.spec.ts` lists each such route.
 - Query strings arrive as text: query schemas convert them (`queryInteger` for whole
   numbers, see Errors).
 - IDs in requests use `uuidInputSchema` (path parameters through `idParamsSchema`), which

@@ -1,0 +1,36 @@
+import { z } from 'zod';
+
+/**
+ * Provider webhooks (ADR 0019, #171). Only the provider calls them; each is trusted only once
+ * its signature checks out over the exact bytes received.
+ */
+
+/** monobank's signature header: base64 ECDSA over the raw body (docs/vendor/monobank). */
+export const MONOBANK_SIGNATURE_HEADER = 'x-sign';
+
+/**
+ * monobank's invoice update, as `invoice/status` returns it (docs/vendor/monobank). Lenient on
+ * purpose: only what we act on is required, and other fields (or a status we do not know yet)
+ * pass through, so a genuine update is recorded rather than bounced.
+ */
+export const monobankWebhookSchema = z
+  .looseObject({
+    invoiceId: z.string().min(1).max(100),
+    status: z.string().min(1).max(40),
+    /** Kopiykas. */
+    amount: z.int().min(0),
+    /** ISO 4217 numeric; 980 is hryvnia. */
+    ccy: z.int(),
+    /** The update with the larger `modifiedDate` is the current one. */
+    modifiedDate: z.iso.datetime({ offset: true }),
+    failureReason: z.string().optional(),
+    errCode: z.string().optional(),
+  })
+  .meta({ id: 'MonobankWebhook' });
+
+export type MonobankWebhook = z.infer<typeof monobankWebhookSchema>;
+
+/** What a webhook answers once the update is recorded (or recognised as a repeat). */
+export const webhookAckSchema = z.object({ received: z.literal(true) }).meta({ id: 'WebhookAck' });
+
+export type WebhookAck = z.infer<typeof webhookAckSchema>;

@@ -495,8 +495,13 @@ or the reconciliation job.
 
 The webhook handler verifies the signature, records the payment status and applies
 `payment_succeeded` through the orders service, all in one transaction, then writes outbox
-events and responds. It calls no external service. Doing the order transition in the same
+events and responds. It calls no other external service; the one exception is the provider's
+own public key, fetched when the API starts and again, at most once a minute, when a
+signature fails to verify (monobank rotates it). The signature is checked over the raw bytes
+received, so the app keeps each request's raw body. Doing the order transition in the same
 transaction, not through an event, keeps the window for a late payment as small as possible.
+A succeeded payment never changes back from a later update; a `reversed` we did not ask for
+(a refund made in the merchant cabinet) is recorded and logged for staff until refunds land.
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
@@ -549,6 +554,7 @@ never personal data: consumers read the current state through the owning module'
 | `order.refund_pending` | orders | payments (creates the refund); inventory (releases the reservation, or returns stock if the goods came back) |
 | `order.refunded` | orders | notifications |
 | `payment.succeeded`, `payment.failed` | payments | notifications |
+| `payment.excess` | payments | staff alerts; the automatic refund (Phase 4) |
 | `refund.succeeded` | payments | orders (applies `refund_completed`), fiscalization (return receipt) |
 | `shipment.accepted`, `shipment.delivered`, `shipment.returned` | shipping | orders (applies the parcel events), inventory (consumes reservations on accepted); payments (marks the COD payment succeeded on delivered) |
 

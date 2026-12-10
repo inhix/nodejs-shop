@@ -77,3 +77,33 @@ export const payments = pgTable(
       .where(sql`${table.status} IN ('created', 'processing')`),
   ],
 );
+
+export const PAYMENT_EVENT_OUTCOMES = ['applied', 'stale', 'ignored'] as const;
+
+/**
+ * Every update a provider sent us (ADR 0019, #171), whether it changed anything or not: the
+ * record of what we were told about money, kept forever. `(provider, dedup_key)` is unique, so
+ * a repeated webhook fails to insert and is skipped. The payload is the verified body with card
+ * and wallet details removed.
+ */
+export const paymentEvents = pgTable(
+  'payment_events',
+  {
+    id: id(),
+    provider: text({ enum: PAYMENT_PROVIDERS }).notNull(),
+    /** monobank: `invoiceId:status:modifiedDate` (it sends no event ID). */
+    dedupKey: text().notNull(),
+    /** Null when the update is for an invoice we do not know. */
+    paymentId: uuid().references(() => payments.id, { onDelete: 'restrict' }),
+    outcome: text({ enum: PAYMENT_EVENT_OUTCOMES }).notNull(),
+    payload: jsonb().$type<Readonly<Record<string, unknown>>>().notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    unique('payment_events_provider_dedup_key_unique').on(table.provider, table.dedupKey),
+    index('payment_events_payment_id_idx').on(table.paymentId),
+    oneOf('payment_events_provider_valid', table.provider, PAYMENT_PROVIDERS),
+    oneOf('payment_events_outcome_valid', table.outcome, PAYMENT_EVENT_OUTCOMES),
+    check('payment_events_payload_object', sql`jsonb_typeof(${table.payload}) = 'object'`),
+  ],
+);

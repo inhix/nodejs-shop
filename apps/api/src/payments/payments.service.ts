@@ -1,16 +1,18 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { CardPaymentProvider, PaymentAttempt } from '@shop/contracts';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { OrdersService } from '../orders/orders.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken } from '../platform/secret-token.js';
 import { PAYMENT_PROVIDERS } from './payment-provider.js';
-import type { PaymentProviders } from './payment-provider.js';
-import { payments } from './payments.schema.js';
+import type { PaymentProviders, ProviderUpdate } from './payment-provider.js';
+import { paymentExcess, paymentFailed, paymentSucceeded } from './payments.events.js';
+import { paymentEvents, payments } from './payments.schema.js';
 
 /** ADR 0019: a new attempt needs this much of the order's payment window left. */
 export const MIN_PAYMENT_WINDOW_MS = 5 * 60 * 1000;
@@ -61,7 +63,190 @@ export class PaymentsService {
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(PAYMENT_PROVIDERS) private readonly providers: PaymentProviders,
     @Inject(PAYMENT_URLS) private readonly urls: PaymentUrls | undefined,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
+
+  /**
+   * A provider's webhook (ADR 0019, #171): verified over the raw bytes, then applied. A bad
+   * signature stores nothing and answers 401; everything else answers 200, a repeat included,
+   * so the provider stops retrying. No call to any other service happens here.
+   */
+  async handleWebhook(
+    provider: CardPaymentProvider,
+    rawBody: Buffer | undefined,
+    signature: string | undefined,
+    toUpdate: () => ProviderUpdate,
+  ): Promise<void> {
+    const client = this.providers.get(provider);
+    const verified =
+      client !== undefined &&
+      rawBody !== undefined &&
+      (await client.verifyWebhook(rawBody, signature));
+    if (!verified) {
+      this.logger.warn({ provider }, 'Webhook with a bad or missing signature refused');
+      throw new ProblemException(HttpStatus.UNAUTHORIZED, {
+        code: 'invalid_signature',
+        detail: 'The signature does not check out.',
+      });
+    }
+    await this.applyUpdate(toUpdate());
+  }
+
+  /**
+   * Applies one provider update in one transaction (ADR 0019, "Webhooks" steps 3-7): records it,
+   * drops a repeat or a stale update, changes the payment, and for a success marks the order
+   * paid, or flags money it cannot use. Webhooks and the reconciliation job (3l) both use it.
+   */
+  async applyUpdate(
+    update: ProviderUpdate,
+  ): Promise<'applied' | 'stale' | 'ignored' | 'duplicate'> {
+    return this.db.transaction(async (tx) => {
+      const [event] = await tx
+        .insert(paymentEvents)
+        .values({
+          provider: update.provider,
+          dedupKey: update.dedupKey,
+          payload: update.payload,
+          outcome: 'ignored',
+        })
+        .onConflictDoNothing()
+        .returning({ id: paymentEvents.id });
+      // The same update again (a retry, or two deliveries at once): already handled.
+      if (event === undefined) return 'duplicate';
+
+      const [payment] = await tx
+        .select()
+        .from(payments)
+        .where(
+          and(eq(payments.provider, update.provider), eq(payments.providerRef, update.providerRef)),
+        )
+        .for('update');
+      const finish = async (outcome: 'applied' | 'stale' | 'ignored') => {
+        await tx
+          .update(paymentEvents)
+          .set({ outcome, paymentId: payment?.id ?? null })
+          .where(eq(paymentEvents.id, event.id));
+        return outcome;
+      };
+      if (payment === undefined) {
+        this.logger.warn({ provider: update.provider }, 'Update for a payment we do not know');
+        return finish('ignored');
+      }
+      if (update.status === 'reversed') {
+        // Money returned outside our refunds (e.g. by hand in the merchant cabinet): staff must
+        // look. Refund states come with Phase 4 (#171, decision 3).
+        this.logger.error(
+          { paymentId: payment.id, provider: update.provider },
+          'Payment reversed outside the shop',
+        );
+        return finish('ignored');
+      }
+      if (update.status === 'ignored') return finish('ignored');
+      // The newer update wins: monobank may deliver them out of order (its docs).
+      if (payment.providerModifiedAt !== null && update.modifiedAt <= payment.providerModifiedAt) {
+        return finish('stale');
+      }
+      if (payment.status === 'succeeded' && update.status !== 'succeeded') {
+        // Taken money never "un-succeeds" here; returns come as refunds (Phase 4).
+        this.logger.error(
+          { paymentId: payment.id, to: update.status },
+          'Succeeded payment reported otherwise',
+        );
+        return finish('ignored');
+      }
+
+      await tx
+        .update(payments)
+        .set({
+          status: update.status,
+          providerModifiedAt: update.modifiedAt,
+          ...(update.status === 'failed' && { failureReason: update.failureReason }),
+        })
+        .where(eq(payments.id, payment.id));
+
+      if (update.status === 'succeeded' && payment.status !== 'succeeded') {
+        const excessReason = await this.settle(payment, update, tx);
+        await this.outbox.write(
+          excessReason === null ? paymentSucceeded : paymentExcess,
+          {
+            aggregateType: 'payment',
+            aggregateId: payment.id,
+            payload: {
+              paymentId: payment.id,
+              orderId: payment.orderId,
+              provider: payment.provider,
+              excessReason,
+            },
+          },
+          tx,
+        );
+      } else if (update.status === 'failed' && payment.status !== 'failed') {
+        await this.outbox.write(
+          paymentFailed,
+          {
+            aggregateType: 'payment',
+            aggregateId: payment.id,
+            payload: {
+              paymentId: payment.id,
+              orderId: payment.orderId,
+              provider: payment.provider,
+              excessReason: null,
+            },
+          },
+          tx,
+        );
+      }
+      return finish('applied');
+    });
+  }
+
+  /**
+   * A succeeded payment pays its order, in the same transaction (docs/architecture.md, "Payment
+   * confirmation"); or, when the order cannot take it, the payment is flagged so its money goes
+   * back (ADR 0019). Returns the excess reason, or null when the order is now paid.
+   */
+  private async settle(payment: PaymentRow, update: ProviderUpdate, tx: Transaction) {
+    let reason: 'duplicate' | 'order_not_payable' | null = 'order_not_payable';
+    if (update.amount === payment.amount && update.currency === payment.currency) {
+      const result = await this.orders.applyEvent(
+        payment.orderId,
+        {
+          type: 'payment_succeeded',
+          actor: 'system',
+          amount: update.amount,
+          currency: update.currency,
+        },
+        null,
+        tx,
+      );
+      if (result.ok) {
+        reason = null;
+      } else {
+        // Paid already by another payment (both providers), or cancelled meanwhile.
+        const [other] = await tx
+          .select({ id: payments.id })
+          .from(payments)
+          .where(
+            and(
+              eq(payments.orderId, payment.orderId),
+              ne(payments.id, payment.id),
+              eq(payments.status, 'succeeded'),
+              isNull(payments.excessReason),
+            ),
+          )
+          .limit(1);
+        reason = other === undefined ? 'order_not_payable' : 'duplicate';
+      }
+    }
+    if (reason !== null) {
+      this.logger.error(
+        { paymentId: payment.id, reason },
+        'Payment taken that the order cannot use; it must be refunded',
+      );
+      await tx.update(payments).set({ excessReason: reason }).where(eq(payments.id, payment.id));
+    }
+    return reason;
+  }
 
   /** A COD order's payment record, in checkout's transaction: Nova Poshta collects (#169). */
   async createCodPayment(orderId: string, amount: number, tx: Transaction): Promise<void> {

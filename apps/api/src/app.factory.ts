@@ -76,9 +76,10 @@ export async function createApp(
   const app = await NestFactory.create<NestFastifyApplication>(
     rootModule,
     adapter,
+    // rawBody: webhooks verify signatures over the exact bytes received (ADR 0019, #171).
     // Nest types these options as a class, so a plain object literal trips this rule.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- plain options object
-    { bufferLogs: true },
+    { bufferLogs: true, rawBody: true },
   );
   app.useLogger(app.get(Logger));
 
