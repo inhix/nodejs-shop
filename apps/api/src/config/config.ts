@@ -70,6 +70,15 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default('https://api.monobank.ua')
     .transform((url) => url.replace(/\/+$/, '')),
+  // LiqPay: the shop's key pair from its LiqPay company (test keys start with sandbox_). The
+  // private key signs every payment and callback: never logged, never sent to a browser.
+  LIQPAY_PUBLIC_KEY: z.string().min(1).optional(),
+  LIQPAY_PRIVATE_KEY: z.string().min(1).optional(),
+  // Tests point this at a fake server; production keeps the default.
+  LIQPAY_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default('https://www.liqpay.ua')
+    .transform((url) => url.replace(/\/+$/, '')),
   // Where providers send webhooks: this API's public address, e.g. https://api.example.ua.
   PUBLIC_API_URL: z
     .url({ protocol: /^https?$/ })
@@ -102,11 +111,12 @@ export const appConfigSchema = configSchema
       !config.CARD_PAYMENT_PROVIDERS.includes('monobank') || config.MONOBANK_TOKEN !== undefined,
     { path: ['MONOBANK_TOKEN'], message: 'monobank is enabled but has no token' },
   )
-  .refine((config) => !config.CARD_PAYMENT_PROVIDERS.includes('liqpay'), {
-    // The LiqPay adapter comes in 3m (#149).
-    path: ['CARD_PAYMENT_PROVIDERS'],
-    message: 'liqpay is not available yet',
-  })
+  .refine(
+    (config) =>
+      !config.CARD_PAYMENT_PROVIDERS.includes('liqpay') ||
+      (config.LIQPAY_PUBLIC_KEY !== undefined && config.LIQPAY_PRIVATE_KEY !== undefined),
+    { path: ['LIQPAY_PRIVATE_KEY'], message: 'liqpay is enabled but lacks its key pair' },
+  )
   .transform((config) => ({
     ...config,
     API_DOCS_ENABLED: config.API_DOCS_ENABLED ?? config.NODE_ENV === 'development',

@@ -9,6 +9,7 @@ import type {
   NewPayment,
   PaymentProvider,
   ProviderUpdate,
+  StatusQuery,
 } from '../payment-provider.js';
 import { PaymentProviderError } from '../payment-provider.js';
 import { MONOBANK_UAH, monobankUpdate } from './monobank-update.js';
@@ -123,7 +124,7 @@ export class MonobankProvider implements PaymentProvider {
    * `GET invoice/status` (docs/vendor/monobank/acquiring.md): the same shape as the webhook, so
    * the reconciliation job feeds it into the webhook's path with the same dedup key (ADR 0019).
    */
-  async fetchStatus(invoiceId: string): Promise<ProviderUpdate> {
+  async fetchStatus({ providerRef: invoiceId }: StatusQuery): Promise<ProviderUpdate> {
     const path = `/api/merchant/invoice/status?invoiceId=${encodeURIComponent(invoiceId)}`;
     const body = monobankWebhookSchema.safeParse(await this.request('GET', path));
     if (!body.success || body.data.invoiceId !== invoiceId) {

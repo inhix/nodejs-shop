@@ -490,7 +490,11 @@ export class PaymentsService {
         continue;
       }
       try {
-        await this.applyUpdate(await client.fetchStatus(attempt.providerRef));
+        const update = await client.fetchStatus({
+          providerRef: attempt.providerRef,
+          expiresAt: attempt.expiresAt,
+        });
+        if (update !== null) await this.applyUpdate(update);
         summary.checked += 1;
       } catch (error) {
         summary.failedChecks += 1;

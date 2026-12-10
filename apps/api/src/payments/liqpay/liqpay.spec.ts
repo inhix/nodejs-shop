@@ -1,0 +1,216 @@
+import { createHash } from 'node:crypto';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  liqpayCallbackUpdate,
+  liqpayDate,
+  liqpayDeadline,
+  toHryvnias,
+  toKopiykas,
+} from './liqpay-update.js';
+import { LiqpayProvider } from './liqpay.provider.js';
+
+// LiqPay's published example (docs/vendor/liqpay/checkout.md, "Signature"), checked 2026-12-08.
+const VENDOR_PRIVATE_KEY = 'a4825234f4bae72a0be04eafe9e8e2bada209255';
+const VENDOR_DATA =
+  'eyJwdWJsaWNfa2V5IjoiaTAwMDAwMDAwIiwidmVyc2lvbiI6NywiYWN0aW9uIjoicGF5IiwiYW1vdW50IjoiMyIsImN1cnJlbmN5IjoiVUFIIiwiZGVzY3JpcHRpb24iOiJ0ZXN0Iiwib3JkZXJfaWQiOiIwMDAwMDEifQ==';
+const VENDOR_SIGNATURE = '0adgJ8F2Ds5HCVkcz4AlmdLMRoIJf7IxsL3QmeFRz/s=';
+
+const provider = (publicKey = 'i00000000', privateKey = VENDOR_PRIVATE_KEY) =>
+  new LiqpayProvider({ baseUrl: 'https://liqpay.test', publicKey, privateKey });
+
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64');
+const sign = (data: string, key = 'sandbox_private') =>
+  createHash('sha3-256')
+    .update(key + data + key)
+    .digest('base64');
+
+describe('LiqPay money', () => {
+  it.each([
+    [734, '7.34'],
+    [300, '3.00'],
+    [5, '0.05'],
+    [125_000, '1250.00'],
+  ])('sends %i kopiykas as %s', (kopiykas, hryvnias) => {
+    expect(toHryvnias(kopiykas)).toBe(hryvnias);
+  });
+
+  it.each([
+    [7.34, 734],
+    ['7.34', 734],
+    [3, 300],
+    ['1250.5', 125_050],
+    [0.1, 10],
+    // Each of these is off by a fraction when multiplied by 100 in floating point.
+    [4.35, 435],
+    [0.57, 57],
+    ['19.99', 1999],
+  ])('reads %s as %i kopiykas exactly', (amount, kopiykas) => {
+    expect(toKopiykas(amount)).toBe(kopiykas);
+  });
+
+  it.each(['7.345', '-1', '1e3', 'abc', ''])('refuses %s', (amount) => {
+    expect(toKopiykas(amount)).toBeUndefined();
+  });
+});
+
+describe('LiqPay dates', () => {
+  it('reads milliseconds and the UTC text format; writes expired_date in UTC', () => {
+    const ms = Date.parse('2026-12-10T03:28:25.871Z');
+    expect(liqpayDate(ms)?.toISOString()).toBe('2026-12-10T03:28:25.871Z');
+    expect(liqpayDate(String(ms))?.getTime()).toBe(ms);
+    expect(liqpayDate('2026-12-10 03:28:25')?.toISOString()).toBe('2026-12-10T03:28:25.000Z');
+    expect(liqpayDate('yesterday')).toBeUndefined();
+    expect(liqpayDeadline(new Date('2026-12-10T03:28:25.871Z'))).toBe('2026-12-10 03:28:25');
+  });
+});
+
+describe('LiqPay signatures', () => {
+  it('signs exactly like LiqPay’s published example', async () => {
+    const { action } = await provider('i00000000').createPayment({
+      paymentId: '000001',
+      orderNumber: 1,
+      amount: 300,
+      expiresAt: new Date('2026-12-10T10:00:00Z'),
+      returnUrl: 'https://shop.test/orders/1',
+      webhookUrl: 'https://api.shop.test/webhooks/liqpay',
+      locale: 'uk',
+    });
+    if (action.kind !== 'form') throw new Error('LiqPay opens its page with a form');
+    const data = action.fields.data ?? '';
+    expect(action.fields.signature).toBe(sign(data, VENDOR_PRIVATE_KEY));
+    // The vendor's own data and signature verify with the same digest.
+    expect(sign(VENDOR_DATA, VENDOR_PRIVATE_KEY)).toBe(VENDOR_SIGNATURE);
+  });
+
+  it('accepts a callback signed by our shop’s key, for our shop only', async () => {
+    const client = provider('sandbox_public', 'sandbox_private');
+    const ours = encode({ public_key: 'sandbox_public', order_id: 'x' });
+    const theirs = encode({ public_key: 'sandbox_other', order_id: 'x' });
+
+    expect(await client.verifyWebhook(Buffer.from(ours), sign(ours))).toBe(true);
+    expect(await client.verifyWebhook(Buffer.from(theirs), sign(theirs))).toBe(false);
+    expect(await client.verifyWebhook(Buffer.from(ours), sign(ours, 'sandbox_wrong'))).toBe(false);
+    expect(await client.verifyWebhook(Buffer.from(`${ours} `), sign(ours))).toBe(false);
+    expect(await client.verifyWebhook(Buffer.from(ours), 'short')).toBe(false);
+    // The first bytes of the real signature are not the signature.
+    const truncated = Buffer.from(sign(ours), 'base64').subarray(0, 8).toString('base64');
+    expect(await client.verifyWebhook(Buffer.from(ours), truncated)).toBe(false);
+    expect(await client.verifyWebhook(Buffer.from(ours), undefined)).toBe(false);
+    // SHA-1, as LiqPay's older samples show: the sandbox refuses it on version 7, so do we.
+    const sha1 = createHash('sha1')
+      .update(`sandbox_private${ours}sandbox_private`)
+      .digest('base64');
+    expect(await client.verifyWebhook(Buffer.from(ours), sha1)).toBe(false);
+  });
+});
+
+describe('LiqPay updates', () => {
+  const base = {
+    order_id: 'pay-1',
+    payment_id: 2_496_001,
+    amount: 7.34,
+    currency: 'UAH',
+    end_date: 1_796_870_905_871,
+    public_key: 'sandbox_public',
+  };
+
+  it.each([
+    ['success', 'succeeded'],
+    ['wait_compensation', 'succeeded'],
+    ['failure', 'failed'],
+    ['error', 'failed'],
+    ['reversed', 'reversed'],
+    ['processing', 'processing'],
+    ['3ds_verify', 'processing'],
+    ['otp_verify', 'processing'],
+    ['wait_accept', 'processing'],
+    ['wait_secure', 'processing'],
+    ['hold_wait', 'ignored'],
+    ['subscribed', 'ignored'],
+    ['something_new', 'ignored'],
+  ])('maps %s to %s', (status, expected) => {
+    expect(liqpayCallbackUpdate(encode({ ...base, status })).status).toBe(expected);
+  });
+
+  it('keys the update, reads the amount exactly, and keeps no personal or card data', () => {
+    const update = liqpayCallbackUpdate(
+      encode({
+        ...base,
+        status: 'failure',
+        err_code: 'limit',
+        ip: '203.0.113.7',
+        sender_first_name: 'Олена',
+        sender_phone: '380501234567',
+        sender_card_mask2: '424242*42',
+        sender_iban: 'UA213223130000026007233566001',
+        card_token: 'secret-token',
+      }),
+    );
+    expect(update).toMatchObject({
+      provider: 'liqpay',
+      providerRef: 'pay-1',
+      amount: 734,
+      currency: 'UAH',
+      failureReason: 'limit',
+      dedupKey: '2496001:failure:1796870905871',
+    });
+    expect(JSON.stringify(update.payload)).not.toMatch(
+      /203\.0\.113|Олена|380501234567|424242|UA2132|secret-token|sandbox_public/,
+    );
+  });
+
+  it('records data that does not parse as ignored, keyed by its content', () => {
+    const garbage = liqpayCallbackUpdate('bm90IGpzb24=');
+    expect(garbage).toMatchObject({
+      status: 'ignored',
+      providerRef: '',
+      payload: { unreadable: true },
+    });
+    expect(liqpayCallbackUpdate('bm90IGpzb24=').dedupKey).toBe(garbage.dedupKey);
+  });
+});
+
+describe('LiqPay status checks', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function answer(body: unknown) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(Response.json(body)));
+  }
+
+  const notFound = { result: 'error', status: 'error', err_code: 'payment_not_found' };
+
+  it('reports nothing for a page not opened yet, and expiry once its deadline passed', async () => {
+    answer(notFound);
+    const client = provider('sandbox_public', 'sandbox_private');
+    expect(
+      await client.fetchStatus({ providerRef: 'pay-1', expiresAt: new Date(Date.now() + 60_000) }),
+    ).toBeNull();
+    const closed = new Date(Date.now() - 60_000);
+    expect(await client.fetchStatus({ providerRef: 'pay-1', expiresAt: closed })).toMatchObject({
+      status: 'expired',
+      modifiedAt: closed,
+      dedupKey: 'pay-1:expired',
+    });
+  });
+
+  it('throws for a refusal or an answer about another payment', async () => {
+    const client = provider('sandbox_public', 'sandbox_private');
+    answer({ result: 'error', status: 'error', err_code: 'invalid_signature' });
+    await expect(client.fetchStatus({ providerRef: 'pay-1', expiresAt: null })).rejects.toThrow(
+      /invalid_signature/,
+    );
+    answer({
+      result: 'ok',
+      order_id: 'pay-2',
+      status: 'success',
+      amount: 1,
+      currency: 'UAH',
+      end_date: 1,
+    });
+    await expect(client.fetchStatus({ providerRef: 'pay-1', expiresAt: null })).rejects.toThrow();
+  });
+});

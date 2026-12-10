@@ -4,6 +4,7 @@ import type { CardPaymentProvider } from '@shop/contracts';
 
 import type { AppConfig } from '../config/config.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
+import { LiqpayProvider } from './liqpay/liqpay.provider.js';
 import { MonobankProvider } from './monobank/monobank.provider.js';
 import { OrderPaymentsController } from './order-payments.controller.js';
 import { PaymentKeysWarmer } from './payment-keys-warmer.js';
@@ -22,6 +23,20 @@ export function paymentProviders(config: AppConfig): PaymentProviders {
       providers.set(
         name,
         new MonobankProvider({ baseUrl: config.MONOBANK_API_URL, token: config.MONOBANK_TOKEN }),
+      );
+    }
+    if (
+      name === 'liqpay' &&
+      config.LIQPAY_PUBLIC_KEY !== undefined &&
+      config.LIQPAY_PRIVATE_KEY !== undefined
+    ) {
+      providers.set(
+        name,
+        new LiqpayProvider({
+          baseUrl: config.LIQPAY_API_URL,
+          publicKey: config.LIQPAY_PUBLIC_KEY,
+          privateKey: config.LIQPAY_PRIVATE_KEY,
+        }),
       );
     }
   }
