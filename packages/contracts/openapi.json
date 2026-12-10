@@ -1884,6 +1884,278 @@
         }
       }
     },
+    "/store/orders/{id}/cancel": {
+      "post": {
+        "operationId": "cancelOrder",
+        "tags": [
+          "orders"
+        ],
+        "summary": "Cancel an order before it ships",
+        "description": "For an order waiting for its card payment, or a confirmed cash-on-delivery order. The order’s customer (session) or a guest with `X-Order-Token` may call it. Its stock is released and any unpaid payment page is closed. Cancelling an order that is already cancelled answers it as it is.",
+        "security": [
+          {
+            "session": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "default": "uk",
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-order-token",
+            "schema": {
+              "description": "Guests only: the token returned with the order.",
+              "type": "string"
+            },
+            "description": "Guests only: the token returned with the order."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order, now cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order, or not the caller’s (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The order has moved on and cannot be cancelled here (`order_not_cancellable`), or a payment is being processed (`payment_in_progress`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/store/orders/{id}/switch-to-cod": {
+      "post": {
+        "operationId": "switchOrderToCod",
+        "tags": [
+          "orders"
+        ],
+        "summary": "Pay on delivery instead of by card",
+        "description": "For a card order still waiting for its payment. The order’s customer (session) or a guest with `X-Order-Token` may call it. The order becomes a confirmed cash-on-delivery order, keeps its reserved stock, and any unpaid payment page is closed. Switching an order that already pays on delivery answers it as it is.",
+        "security": [
+          {
+            "session": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "default": "uk",
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-order-token",
+            "schema": {
+              "description": "Guests only: the token returned with the order.",
+              "type": "string"
+            },
+            "description": "Guests only: the token returned with the order."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order, now paid on delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order, or not the caller’s (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), or the phone already has the most cash-on-delivery orders on their way (`cod_limit`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/store/orders/{id}/payments": {
       "post": {
         "operationId": "createPayment",

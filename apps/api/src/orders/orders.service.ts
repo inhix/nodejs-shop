@@ -10,6 +10,7 @@ import type {
   VariantAttributes,
 } from '@shop/contracts';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -80,6 +81,28 @@ export interface PayableOrder {
   readonly totalAmount: number;
   readonly paymentDueAt: Date | null;
   readonly locale: Locale;
+  /** E.164; checkout's COD limit counts orders per phone (#174). */
+  readonly customerPhone: string;
+}
+
+/** Who acts on an order: its customer by session, or whoever holds a guest order's token. */
+export interface OrderCaller {
+  readonly userId?: string;
+  readonly orderToken?: string;
+}
+
+/**
+ * Which orders `caller` may act on; undefined when they bring no credentials at all. Either
+ * proves the right: a guest who signed in meanwhile still holds the token.
+ */
+function callerAccess(caller: OrderCaller): SQL | undefined {
+  const conditions = [
+    ...(caller.userId === undefined ? [] : [eq(orders.userId, caller.userId)]),
+    ...(caller.orderToken === undefined
+      ? []
+      : [eq(orders.accessTokenHash, hashSecretToken(caller.orderToken))]),
+  ];
+  return conditions.length === 0 ? undefined : or(...conditions);
 }
 
 /** `applyEvent`'s outcome: the state machine's result, or no such order. */
@@ -254,19 +277,7 @@ export class OrdersService {
    * or, for a guest order, whoever holds its token. Undefined otherwise, as for no order: the
    * caller answers 404 either way.
    */
-  async orderForPayment(
-    orderId: string,
-    caller: { readonly userId?: string; readonly orderToken?: string },
-  ): Promise<PayableOrder | undefined> {
-    // Either proves the right to pay: a guest who signed in meanwhile still holds the token.
-    const conditions = [
-      ...(caller.userId === undefined ? [] : [eq(orders.userId, caller.userId)]),
-      ...(caller.orderToken === undefined
-        ? []
-        : [eq(orders.accessTokenHash, hashSecretToken(caller.orderToken))]),
-    ];
-    if (conditions.length === 0) return undefined;
-    const access = or(...conditions);
+  async orderForPayment(orderId: string, caller: OrderCaller): Promise<PayableOrder | undefined> {
     const [row] = await this.db
       .select({
         id: orders.id,
@@ -276,10 +287,25 @@ export class OrdersService {
         totalAmount: orders.totalAmount,
         paymentDueAt: orders.paymentDueAt,
         locale: orders.locale,
+        customerPhone: orders.customerPhone,
       })
       .from(orders)
-      .where(and(eq(orders.id, orderId), access));
+      .where(and(eq(orders.id, orderId), callerAccess(caller) ?? sql`false`));
     return row;
+  }
+
+  /**
+   * The order as its customer sees it, for whoever may act on it (#174): the same access as
+   * `orderForPayment`. 404 for anyone else, as for an order that does not exist.
+   */
+  async getForCaller(orderId: string, caller: OrderCaller, locale: Locale): Promise<Order> {
+    const access = callerAccess(caller);
+    const order =
+      access === undefined
+        ? undefined
+        : await this.view(and(eq(orders.id, orderId), access), locale);
+    if (order === undefined) throw notFound();
+    return order;
   }
 
   /** The order a checkout with this (scoped) key placed, if any (#167). */

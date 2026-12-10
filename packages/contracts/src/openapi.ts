@@ -89,6 +89,13 @@ import {
 const SESSION_SECURITY = [{ session: [] }];
 
 /** A session is used when sent, but not required (guests may call). */
+/** Guests prove the order is theirs with its token; signed-in customers need not send one. */
+const optionalOrderTokenHeader = z.object({
+  [ORDER_TOKEN_HEADER]: z.string().optional().meta({
+    description: 'Guests only: the token returned with the order.',
+  }),
+});
+
 const OPTIONAL_SESSION: Record<string, string[]>[] = [{ session: [] }, {}];
 
 const cartResponse = (description: string) => ({
@@ -429,6 +436,58 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/store/orders/{id}/cancel': {
+    post: {
+      operationId: 'cancelOrder',
+      tags: ['orders'],
+      summary: 'Cancel an order before it ships',
+      description:
+        'For an order waiting for its card payment, or a confirmed cash-on-delivery order. The order’s customer (session) or a guest with `X-Order-Token` may call it. Its stock is released and any unpaid payment page is closed. Cancelling an order that is already cancelled answers it as it is.',
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        path: orderParamsSchema,
+        query: orderLocaleQuerySchema,
+        header: optionalOrderTokenHeader,
+      },
+      responses: {
+        '200': {
+          description: 'The order, now cancelled.',
+          content: { 'application/json': { schema: orderSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such order, or not the caller’s (`not_found`).'),
+        '409': problem(
+          'The order has moved on and cannot be cancelled here (`order_not_cancellable`), or a payment is being processed (`payment_in_progress`).',
+        ),
+      },
+    },
+  },
+  '/store/orders/{id}/switch-to-cod': {
+    post: {
+      operationId: 'switchOrderToCod',
+      tags: ['orders'],
+      summary: 'Pay on delivery instead of by card',
+      description:
+        'For a card order still waiting for its payment. The order’s customer (session) or a guest with `X-Order-Token` may call it. The order becomes a confirmed cash-on-delivery order, keeps its reserved stock, and any unpaid payment page is closed. Switching an order that already pays on delivery answers it as it is.',
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        path: orderParamsSchema,
+        query: orderLocaleQuerySchema,
+        header: optionalOrderTokenHeader,
+      },
+      responses: {
+        '200': {
+          description: 'The order, now paid on delivery.',
+          content: { 'application/json': { schema: orderSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such order, or not the caller’s (`not_found`).'),
+        '409': problem(
+          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), or the phone already has the most cash-on-delivery orders on their way (`cod_limit`).',
+        ),
+      },
+    },
+  },
   '/store/orders/{id}/payments': {
     post: {
       operationId: 'createPayment',
@@ -439,11 +498,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       security: OPTIONAL_SESSION,
       requestParams: {
         path: orderParamsSchema,
-        header: idempotencyKeyHeaderSchema.extend({
-          [ORDER_TOKEN_HEADER]: z.string().optional().meta({
-            description: 'Guests only: the token returned with the order.',
-          }),
-        }),
+        header: idempotencyKeyHeaderSchema.extend(optionalOrderTokenHeader.shape),
       },
       requestBody: { content: { 'application/json': { schema: createPaymentRequestSchema } } },
       responses: {

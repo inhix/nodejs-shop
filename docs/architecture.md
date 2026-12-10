@@ -536,6 +536,23 @@ orders, because it also asks payments whether the customer is still paying: an o
 attempt in `processing` (e.g. on the bank's 3-D Secure page) waits up to 15 more minutes
 (#173). It takes the same per-order lock as starting a payment attempt.
 
+### Customer cancel and switch to COD
+
+Before an order ships, its customer (by session) or a guest with the order's token may cancel
+it (`pending_payment` or `confirmed`) or, for an unpaid card order, switch it to cash on
+delivery (#174). Checkout runs both, because each needs orders, inventory and payments in one
+transaction:
+- **Lock:** they take the per-order payment lock, like a new payment attempt and the expiry
+  job.
+- **A payment in progress:** an attempt in `processing` refuses the action with 409.
+- **Unpaid attempts** are marked `failed`, and their invoices are removed after commit.
+- **Cancel** releases the stock. Switching keeps the reservation, creates the COD payment row,
+  and is held to checkout's COD limit.
+
+The order machine decides under the order's row lock. If a payment lands first, the cancel is
+refused rather than becoming a refund request, and the switch is refused too. Repeating an
+action that already happened answers the order as it is.
+
 ### Domain events
 
 Each state change writes an outbox event in the same transaction. A relay in the worker moves
