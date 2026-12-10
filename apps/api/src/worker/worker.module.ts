@@ -6,11 +6,15 @@ import type { Pool } from 'pg';
 
 import { CartCleanupJob } from '../cart/cart-cleanup.job.js';
 import { CartJobsModule } from '../cart/cart.module.js';
+import { CatalogJobsModule } from '../catalog/catalog.module.js';
+import { ImageSweepJob } from '../catalog/image-sweep.job.js';
 import { CheckoutJobsModule } from '../checkout/checkout.module.js';
 import { OrderExpiryJob } from '../checkout/order-expiry.job.js';
 import type { AppConfig } from '../config/config.js';
 import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
+import { InventoryJobsModule } from '../inventory/inventory.module.js';
+import { ReservedCheckJob } from '../inventory/reserved-check.job.js';
 import { pinoOptions } from '../logging/pino-options.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PaymentsJobsModule } from '../payments/payments.module.js';
@@ -18,6 +22,7 @@ import { OutboxRelay } from '../platform/outbox/outbox-relay.js';
 import type { OutboxRelayOptions } from '../platform/outbox/outbox-relay.js';
 import { OutboxRetentionJob } from '../platform/outbox/outbox-retention.job.js';
 import { PlatformModule } from '../platform/platform.module.js';
+import { StorageModule } from '../platform/storage/storage.module.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
@@ -62,6 +67,9 @@ export class WorkerModule {
         CartJobsModule,
         PaymentsJobsModule.forRoot(config),
         CheckoutJobsModule,
+        StorageModule.forRoot(config),
+        CatalogJobsModule,
+        InventoryJobsModule,
       ],
       providers: [
         OutboxRetentionJob,
@@ -75,6 +83,8 @@ export class WorkerModule {
             CartCleanupJob,
             OrderExpiryJob,
             PaymentReconciliationJob,
+            ImageSweepJob,
+            ReservedCheckJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },

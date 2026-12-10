@@ -67,6 +67,7 @@ describe('worker process (real Postgres and Redis)', () => {
     const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
     expect(schedulers.map(({ key, every }) => ({ key, every })).sort(byKey)).toEqual([
       { key: 'carts.delete_expired', every: 24 * 60 * 60 * 1000 },
+      { key: 'catalog.sweep_images', every: 24 * 60 * 60 * 1000 },
       { key: 'outbox.delete_published', every: 24 * 60 * 60 * 1000 },
       { key: 'sessions.delete_expired', every: 60 * 60 * 1000 },
     ]);
@@ -74,10 +75,13 @@ describe('worker process (real Postgres and Redis)', () => {
 
   it('schedules order expiry every minute and payment reconciliation every 5 minutes', async () => {
     const runner = worker.app.get(JobRunner);
-    const every = async (queue: 'orders' | 'payments') =>
+    const every = async (queue: 'orders' | 'payments' | 'inventory') =>
       (await runner.queue(queue).getJobSchedulers()).map(({ key, every }) => ({ key, every }));
     expect(await every('orders')).toEqual([{ key: 'orders.expire_unpaid', every: 60 * 1000 }]);
     expect(await every('payments')).toEqual([{ key: 'payments.reconcile', every: 5 * 60 * 1000 }]);
+    expect(await every('inventory')).toEqual([
+      { key: 'inventory.check_reserved', every: 24 * 60 * 60 * 1000 },
+    ]);
   });
 
   it('relays outbox events while it runs', async () => {

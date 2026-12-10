@@ -15,7 +15,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "nest build && node --env-file-if-exists=../../.env dist/database/migrate.js",
     "db:check": "drizzle-kit check && vitest run test/database/migrations-in-sync.spec.ts",
-    "create-admin": "nest build && node --env-file-if-exists=../../.env dist/users/create-admin.js"
+    "create-admin": "nest build && node --env-file-if-exists=../../.env dist/users/create-admin.js",
+    "fake:payments": "nest build && node --env-file-if-exists=../../.env dist/dev/fake-payment-providers.main.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1178.0",
