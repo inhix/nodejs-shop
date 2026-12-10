@@ -10,6 +10,7 @@ import { AdminProductsService } from './admin-products.service.js';
 import { CatalogService } from './catalog.service.js';
 import { StoreCatalogController } from './store-catalog.controller.js';
 import { StoreCatalogService } from './store-catalog.service.js';
+import { ImageSweepJob } from './image-sweep.job.js';
 
 /**
  * The catalog: staff management of categories (#72), products and variants (#73), images (#84);
@@ -35,3 +36,13 @@ import { StoreCatalogService } from './store-catalog.service.js';
   exports: [CatalogService],
 })
 export class CatalogModule {}
+
+/**
+ * The catalog's nightly image sweep, for the worker process (#179). `OBJECT_STORAGE` comes from
+ * the global `StorageModule`.
+ */
+@Module({
+  providers: [ImageSweepJob],
+  exports: [ImageSweepJob],
+})
+export class CatalogJobsModule {}

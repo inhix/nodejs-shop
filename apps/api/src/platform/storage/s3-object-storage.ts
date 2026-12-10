@@ -2,6 +2,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   S3Client,
   S3ServiceException,
 } from '@aws-sdk/client-s3';
@@ -9,6 +10,7 @@ import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 
 import type { AppConfig } from '../../config/config.js';
 import type {
+  ListedObject,
   ObjectStorage,
   PresignedUpload,
   StoredObject,
@@ -92,6 +94,21 @@ export class S3ObjectStorage implements ObjectStorage {
     );
     if (object.Body === undefined) return new Uint8Array();
     return object.Body.transformToByteArray();
+  }
+
+  async *list(prefix: string): AsyncIterable<readonly ListedObject[]> {
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      yield (page.Contents ?? []).flatMap((object) =>
+        object.Key === undefined || object.LastModified === undefined
+          ? []
+          : [{ key: object.Key, lastModified: object.LastModified }],
+      );
+      token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
+    } while (token !== undefined);
   }
 
   async delete(key: string): Promise<void> {

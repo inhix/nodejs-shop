@@ -19,6 +19,12 @@ export interface StoredObject {
   readonly contentType: string | undefined;
 }
 
+/** One object in a listing. */
+export interface ListedObject {
+  readonly key: string;
+  readonly lastModified: Date;
+}
+
 /**
  * Files the app keeps outside the database (product images). Business code depends on this
  * interface, never on S3, so tests and other providers can stand in (ADR 0015).
@@ -30,6 +36,11 @@ export interface ObjectStorage {
   head(key: string): Promise<StoredObject | undefined>;
   /** Up to the first `length` bytes of the object. */
   readStart(key: string, length: number): Promise<Uint8Array>;
+  /**
+   * Every object whose key starts with `prefix`, a page at a time (#179): the image sweep reads
+   * the bucket this way without holding it all in memory.
+   */
+  list(prefix: string): AsyncIterable<readonly ListedObject[]>;
   /** Deletes the object; deleting a missing object succeeds. */
   delete(key: string): Promise<void>;
   /** Where customers load the object from (CloudFront in AWS). */
