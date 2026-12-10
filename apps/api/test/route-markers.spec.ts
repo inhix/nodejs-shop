@@ -32,6 +32,13 @@ const CLIENT_INPUT: ReadonlyMap<number, string> = new Map([
   [RouteParamtypes.PARAM, 'path'],
 ]);
 
+/**
+ * Provider webhooks may accept unknown keys (docs/api-conventions.md, #171): the provider adds
+ * fields without notice, and refusing its signed update would lose a payment. Nothing is mass
+ * assigned from them: the handler picks fields by name. Still validated with a contract schema.
+ */
+const LOOSE_BY_DESIGN: ReadonlySet<string> = new Set(['WebhooksController.monobank']);
+
 /** True when the schema refuses a key it does not know (`z.strictObject`). */
 function refusesUnknownKeys(schema: z.ZodType): boolean {
   const result = schema.safeParse({ notInTheContract: 'x' });
@@ -150,6 +157,7 @@ describe('route markers', () => {
   // would let unknown fields through (mass assignment) without any other test noticing (#102).
   it('every body, query and path argument is validated with a strict schema', () => {
     const problems: string[] = [];
+    const exempted = new Set<string>();
     for (const { route, name, controller } of handlers) {
       const args = (Reflect.getMetadata(ROUTE_ARGS_METADATA, controller, name) ?? {}) as Record<
         string,
@@ -164,6 +172,11 @@ describe('route markers', () => {
           continue;
         }
         const { schema } = pipe as unknown as { schema: z.ZodType };
+        if (LOOSE_BY_DESIGN.has(route) && source === 'body') {
+          exempted.add(route);
+          if (refusesUnknownKeys(schema)) problems.push(`${route}: strict now, drop the exemption`);
+          continue;
+        }
         if (!refusesUnknownKeys(schema)) {
           problems.push(`${route}: the ${source} schema accepts unknown keys`);
         }
@@ -173,6 +186,8 @@ describe('route markers', () => {
       }
     }
     expect(problems).toEqual([]);
+    // Every exemption names a real webhook body, so the list cannot outlive its routes.
+    expect([...exempted].sort()).toEqual([...LOOSE_BY_DESIGN].sort());
   });
 
   // The permission each route needs, pinned: a write route marked `catalog:read`, or a
@@ -231,6 +246,8 @@ describe('route markers', () => {
       'StoreCatalogController.categories': 'public',
       // Guests check out too; it reaches only the caller's own cart (#167).
       'StoreCheckoutController.checkout': 'public',
+      // The provider has no session; its signature proves it (#171).
+      'WebhooksController.monobank': 'public',
       'StoreCatalogController.product': 'public',
       'StoreCatalogController.products': 'public',
     });

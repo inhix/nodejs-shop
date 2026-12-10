@@ -1,3 +1,6 @@
+import { createVerify } from 'node:crypto';
+
+import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 
 import type { CreatedPayment, NewPayment, PaymentProvider } from '../payment-provider.js';
@@ -17,6 +20,15 @@ const TIMEOUT_MS = 10_000;
 
 const createdInvoiceSchema = z.object({ invoiceId: z.string().min(1), pageUrl: z.url() });
 
+/** `GET /api/merchant/pubkey`: base64 of a PEM `PUBLIC KEY` (X.509 SubjectPublicKeyInfo). */
+const publicKeySchema = z.object({ key: z.string().min(1) });
+
+/** A key fetch inside a webhook must be quick: the provider is waiting (ADR 0019). */
+const KEY_TIMEOUT_MS = 2_000;
+
+/** After a failed check the key is fetched again at most this often (monobank's docs). */
+const KEY_REFRESH_INTERVAL_MS = 60_000;
+
 /** monobank's error body; `errText` is informational only, per its docs. */
 const errorSchema = z.object({ errCode: z.string(), errText: z.string().optional() });
 
@@ -29,7 +41,49 @@ export interface MonobankOptions {
 export class MonobankProvider implements PaymentProvider {
   readonly name = 'monobank' as const;
 
+  private readonly logger = new Logger(MonobankProvider.name);
+  /** The webhook public key, PEM; undefined until first fetched. */
+  private publicKey: string | undefined;
+  /** When a failed check last fetched the key again (the once-a-minute limit). */
+  private lastRetryFetch = Number.NEGATIVE_INFINITY;
+
   constructor(private readonly options: MonobankOptions) {}
+
+  /** Fetches the webhook key at startup, so the first webhook needs no call out. */
+  async warmUp(): Promise<void> {
+    await this.refreshKey();
+  }
+
+  /**
+   * docs/vendor/monobank/acquiring.md, "Signature": SHA-256 over the raw body, ECDSA (ASN.1)
+   * signature in base64, checked against the cached key. On a failed check the key is fetched
+   * again (at most once a minute) and the check repeated once: monobank may have rotated it.
+   */
+  async verifyWebhook(rawBody: Buffer, signature: string | undefined): Promise<boolean> {
+    if (signature === undefined || signature === '') return false;
+    if (this.publicKey !== undefined && verify(rawBody, signature, this.publicKey)) return true;
+    // No key yet, or monobank rotated it. Only these fetches are limited, not the startup one:
+    // a rotation right after a deploy must still get through.
+    if (Date.now() - this.lastRetryFetch < KEY_REFRESH_INTERVAL_MS) return false;
+    this.lastRetryFetch = Date.now();
+    await this.refreshKey().catch(() => undefined);
+    return this.publicKey !== undefined && verify(rawBody, signature, this.publicKey);
+  }
+
+  private async refreshKey(): Promise<void> {
+    try {
+      const response = await fetch(`${this.options.baseUrl}/api/merchant/pubkey`, {
+        headers: { 'x-token': this.options.token },
+        signal: AbortSignal.timeout(KEY_TIMEOUT_MS),
+      });
+      const body = publicKeySchema.safeParse(response.ok ? await response.json() : undefined);
+      if (!body.success) throw new Error(`HTTP ${String(response.status)}`);
+      this.publicKey = Buffer.from(body.data.key, 'base64').toString('utf8');
+    } catch (error) {
+      this.logger.warn({ err: error }, "Could not fetch monobank's webhook public key");
+      throw error;
+    }
+  }
 
   async createPayment(payment: NewPayment): Promise<CreatedPayment> {
     const validity = Math.floor((payment.expiresAt.getTime() - Date.now()) / 1_000);
@@ -95,5 +149,17 @@ function safeJson(text: string): unknown {
     return JSON.parse(text) as unknown;
   } catch {
     return undefined;
+  }
+}
+
+/** ECDSA check of `signature` (base64) over `body`; false for anything malformed. */
+function verify(body: Buffer, signature: string, publicKeyPem: string): boolean {
+  try {
+    const verifier = createVerify('SHA256');
+    verifier.update(body);
+    verifier.end();
+    return verifier.verify(publicKeyPem, Buffer.from(signature, 'base64'));
+  } catch {
+    return false;
   }
 }

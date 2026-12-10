@@ -79,6 +79,11 @@ import {
   placedOrderSchema,
 } from './checkout/checkout.js';
 import { createPaymentRequestSchema, paymentAttemptSchema } from './payments/payments.js';
+import {
+  MONOBANK_SIGNATURE_HEADER,
+  monobankWebhookSchema,
+  webhookAckSchema,
+} from './payments/webhooks.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -456,6 +461,31 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '503': problem(
           'The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again, or choose another provider.',
         ),
+      },
+    },
+  },
+  '/webhooks/monobank': {
+    post: {
+      operationId: 'monobankWebhook',
+      tags: ['webhooks'],
+      summary: 'monobank invoice updates (monobank only)',
+      description:
+        'Called by monobank on every invoice status change, signed with `X-Sign` (ECDSA over the raw body). A bad or missing signature answers 401 and nothing is stored. A repeat or stale update answers 200 and changes nothing. A successful payment marks the order paid in the same transaction (ADR 0019).',
+      requestParams: {
+        header: z.object({
+          [MONOBANK_SIGNATURE_HEADER]: z
+            .string()
+            .meta({ description: 'Base64 ECDSA signature of the raw body.' }),
+        }),
+      },
+      requestBody: { content: { 'application/json': { schema: monobankWebhookSchema } } },
+      responses: {
+        '200': {
+          description: 'Recorded (or recognised as a repeat or a stale update).',
+          content: { 'application/json': { schema: webhookAckSchema } },
+        },
+        '400': invalidRequest,
+        '401': problem('The signature does not check out (`invalid_signature`).'),
       },
     },
   },

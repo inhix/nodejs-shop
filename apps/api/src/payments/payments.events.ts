@@ -1,0 +1,29 @@
+import { EXCESS_REASONS, PAYMENT_PROVIDERS } from '@shop/contracts';
+import { z } from 'zod';
+
+import { defineEvent } from '../platform/outbox/outbox-event.js';
+
+/**
+ * The payments module's domain events (#171). IDs and facts only (#157); consumers come with
+ * Phase 4: emails on success or failure, staff alerts and the automatic refund on excess.
+ */
+const payloadSchema = z
+  .object({
+    paymentId: z.uuid(),
+    orderId: z.uuid(),
+    provider: z.enum(PAYMENT_PROVIDERS),
+    /** `payment.excess` only: why the money has to go back (ADR 0019). */
+    excessReason: z.enum(EXCESS_REASONS).nullable(),
+  })
+  .strict();
+
+export type PaymentEventPayload = z.infer<typeof payloadSchema>;
+
+/** The provider took the money and the order is paid. */
+export const paymentSucceeded = defineEvent('payment.succeeded', payloadSchema);
+
+/** The attempt failed; the order still waits for payment (ADR 0011: no transition). */
+export const paymentFailed = defineEvent('payment.failed', payloadSchema);
+
+/** The provider took money the order could not use: it has to go back (ADR 0019). */
+export const paymentExcess = defineEvent('payment.excess', payloadSchema);

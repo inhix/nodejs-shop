@@ -162,6 +162,13 @@
       "when": 1796858591103,
       "tag": "0022_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796860381313,
+      "tag": "0023_payment_events",
+      "breakpoints": true
     }
   ]
 }

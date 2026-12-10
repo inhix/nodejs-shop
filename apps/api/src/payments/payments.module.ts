@@ -6,9 +6,11 @@ import type { AppConfig } from '../config/config.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { MonobankProvider } from './monobank/monobank.provider.js';
 import { OrderPaymentsController } from './order-payments.controller.js';
+import { PaymentKeysWarmer } from './payment-keys-warmer.js';
 import { PAYMENT_PROVIDERS } from './payment-provider.js';
 import type { PaymentProvider, PaymentProviders } from './payment-provider.js';
 import { PAYMENT_URLS, PaymentsService } from './payments.service.js';
+import { WebhooksController } from './webhooks.controller.js';
 import type { PaymentUrls } from './payments.service.js';
 
 /** The enabled card providers, built from config; config validation made sure each can be. */
@@ -40,9 +42,10 @@ export class PaymentsModule {
       module: PaymentsModule,
       global: true,
       imports: [OrdersModule],
-      controllers: [OrderPaymentsController],
+      controllers: [OrderPaymentsController, WebhooksController],
       providers: [
         PaymentsService,
+        PaymentKeysWarmer,
         { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
         { provide: PAYMENT_URLS, useValue: urls },
       ],

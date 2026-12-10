@@ -1,4 +1,4 @@
-import type { CardPaymentProvider, Locale, PaymentAction } from '@shop/contracts';
+import type { CardPaymentProvider, Locale, PaymentAction, PaymentStatus } from '@shop/contracts';
 
 /** What a provider needs to open a payment page for one attempt. */
 export interface NewPayment {
@@ -25,7 +25,7 @@ export interface CreatedPayment {
 
 /**
  * A card payment provider (ADR 0019). Business code depends on this, never on a client. It
- * grows with the PRs that use it (#169, decision 2): webhooks in 3k, status checks in 3l,
+ * grows with the PRs that use it (#169, decision 2): webhooks since 3k, status checks in 3l,
  * refunds in Phase 4.
  */
 export interface PaymentProvider {
@@ -34,6 +34,40 @@ export interface PaymentProvider {
   createPayment(payment: NewPayment): Promise<CreatedPayment>;
   /** Stops an unpaid payment from being paid; best effort, the page also expires on its own. */
   cancelUnpaid(providerRef: string): Promise<void>;
+  /**
+   * Whether a webhook really comes from the provider: its signature checked over the exact
+   * bytes received (CLAUDE.md, ADR 0019). Never throws for a bad signature: answers false.
+   */
+  verifyWebhook(rawBody: Buffer, signature: string | undefined): Promise<boolean>;
+  /** Loads what verifying needs (e.g. a public key) when the API starts; failures only log. */
+  warmUp?(): Promise<void>;
+}
+
+/**
+ * One status update from a provider, provider-neutral (ADR 0019): what a webhook, or later the
+ * reconciliation job, reports about a payment. Applied by `PaymentsService.applyUpdate`.
+ */
+export interface ProviderUpdate {
+  readonly provider: CardPaymentProvider;
+  /** The provider's ID for the payment (monobank `invoiceId`). */
+  readonly providerRef: string;
+  /**
+   * Our status, or what to do instead: `ignored` for a status we do not act on (`created`,
+   * `hold`), `reversed` for money returned outside our refunds (logged for staff).
+   */
+  readonly status: PaymentStatus | 'ignored' | 'reversed';
+  /** The provider's modification time: the newer update wins (stale check). */
+  readonly modifiedAt: Date;
+  /** Kopiykas. */
+  readonly amount: number;
+  /** ISO 4217 letters, mapped from the provider's own code. */
+  readonly currency: string;
+  /** The provider's error code for a failure, if any. */
+  readonly failureReason: string | null;
+  /** Unique per provider for this exact update (monobank sends no event ID). */
+  readonly dedupKey: string;
+  /** The verified body without card or wallet details, to keep in `payment_events`. */
+  readonly payload: Readonly<Record<string, unknown>>;
 }
 
 /** The provider failed or did not answer; nothing was charged. */
