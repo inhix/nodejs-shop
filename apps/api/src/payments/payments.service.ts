@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { CardPaymentProvider, PaymentAttempt } from '@shop/contracts';
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -16,6 +16,22 @@ import { paymentEvents, payments } from './payments.schema.js';
 
 /** ADR 0019: a new attempt needs this much of the order's payment window left. */
 export const MIN_PAYMENT_WINDOW_MS = 5 * 60 * 1000;
+
+/** Reconciliation asks about attempts open this long; webhooks usually arrive well before. */
+export const RECONCILE_AFTER_MS = 2 * 60 * 1000;
+
+/** Attempts checked per reconciliation pass, so one pass stays short. */
+export const RECONCILE_BATCH = 100;
+
+/** What one reconciliation pass did, for its log line. */
+export interface ReconcileSummary {
+  /** Attempts whose status the provider reported (applied, repeated or ignored). */
+  readonly checked: number;
+  /** Attempts the provider could not tell us about this time. */
+  readonly failedChecks: number;
+  /** Attempts without a provider reference, marked failed once their invoice closed. */
+  readonly unconfirmed: number;
+}
 
 /** Injection token: the public URLs providers send customers and webhooks to. */
 export const PAYMENT_URLS = Symbol('PAYMENT_URLS');
@@ -350,6 +366,94 @@ export class PaymentsService {
   }
 
   /**
+   * Makes everyone who starts, retires or judges an order's payment attempts take turns, until
+   * `tx` ends: a new attempt, the expiry job, and (3l-2) cancel and switch to COD. An advisory
+   * lock, because the order row belongs to the orders module.
+   */
+  async lockOrderPayments(orderId: string, tx: Transaction): Promise<void> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pay:${orderId}`}, 0))`);
+  }
+
+  /** Whether the customer is in the middle of paying (e.g. on the bank's 3-D Secure page). */
+  async hasAttemptInProgress(orderId: string, tx: Transaction): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: payments.id })
+      .from(payments)
+      .where(and(eq(payments.orderId, orderId), eq(payments.status, 'processing')))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /**
+   * One reconciliation pass (ADR 0019, "Reconciliation"): asks the provider about every card
+   * attempt still open `RECONCILE_AFTER_MS` after it started, oldest first, and applies the
+   * answer through the webhook's path, so a later webhook is a harmless duplicate. A provider
+   * failure only skips that attempt until the next pass; nothing is ever paid again.
+   */
+  async reconcileOpenAttempts(now: Date): Promise<ReconcileSummary> {
+    const summary = { checked: 0, failedChecks: 0, unconfirmed: 0 };
+    const open = await this.db
+      .select({
+        id: payments.id,
+        provider: payments.provider,
+        providerRef: payments.providerRef,
+        expiresAt: payments.expiresAt,
+      })
+      .from(payments)
+      .where(
+        and(
+          inArray(payments.status, ['created', 'processing']),
+          eq(payments.method, 'card'),
+          lt(payments.createdAt, new Date(now.getTime() - RECONCILE_AFTER_MS)),
+        ),
+      )
+      .orderBy(asc(payments.createdAt))
+      .limit(RECONCILE_BATCH);
+
+    for (const attempt of open) {
+      if (attempt.providerRef === null) {
+        // The provider's answer never reached us (a crash between the call and the update).
+        // The customer never got its link, and once `expires_at` passes the invoice is closed
+        // too, so nothing can still be paid there (#173, decision 3).
+        if (attempt.expiresAt !== null && attempt.expiresAt <= now) {
+          summary.unconfirmed += await this.failUnconfirmed(attempt.id);
+        }
+        continue;
+      }
+      const client =
+        attempt.provider === 'nova_poshta' ? undefined : this.providers.get(attempt.provider);
+      if (client === undefined) {
+        this.logger.warn({ paymentId: attempt.id }, 'Open attempt with a provider not enabled');
+        continue;
+      }
+      try {
+        await this.applyUpdate(await client.fetchStatus(attempt.providerRef));
+        summary.checked += 1;
+      } catch (error) {
+        summary.failedChecks += 1;
+        this.logger.warn({ err: error, paymentId: attempt.id }, 'Payment status check failed');
+      }
+    }
+    return summary;
+  }
+
+  /** Compare-and-set: an attempt that got its `provider_ref` meanwhile is left alone. */
+  private async failUnconfirmed(paymentId: string): Promise<number> {
+    const failed = await this.db
+      .update(payments)
+      .set({ status: 'failed', failureReason: 'no_invoice' })
+      .where(
+        and(
+          eq(payments.id, paymentId),
+          inArray(payments.status, ['created', 'processing']),
+          isNull(payments.providerRef),
+        ),
+      )
+      .returning({ id: payments.id });
+    return failed.length;
+  }
+
+  /**
    * In one transaction, under a lock on the order's attempts: refuses while one is being
    * processed, retires unpaid ones, and inserts the new attempt.
    */
@@ -361,8 +465,7 @@ export class PaymentsService {
     expiresAt: Date,
     tx: Transaction,
   ) {
-    // Two attempts for one order at once: they take turns (the order row belongs to orders).
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pay:${orderId}`}, 0))`);
+    await this.lockOrderPayments(orderId, tx);
     const open = await tx
       .select({
         id: payments.id,

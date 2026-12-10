@@ -6,10 +6,14 @@ import type { Pool } from 'pg';
 
 import { CartCleanupJob } from '../cart/cart-cleanup.job.js';
 import { CartJobsModule } from '../cart/cart.module.js';
+import { CheckoutJobsModule } from '../checkout/checkout.module.js';
+import { OrderExpiryJob } from '../checkout/order-expiry.job.js';
 import type { AppConfig } from '../config/config.js';
 import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { pinoOptions } from '../logging/pino-options.js';
+import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
+import { PaymentsJobsModule } from '../payments/payments.module.js';
 import { OutboxRelay } from '../platform/outbox/outbox-relay.js';
 import type { OutboxRelayOptions } from '../platform/outbox/outbox-relay.js';
 import { OutboxRetentionJob } from '../platform/outbox/outbox-retention.job.js';
@@ -56,6 +60,8 @@ export class WorkerModule {
         PlatformModule,
         UsersJobsModule,
         CartJobsModule,
+        PaymentsJobsModule.forRoot(config),
+        CheckoutJobsModule,
       ],
       providers: [
         OutboxRetentionJob,
@@ -63,7 +69,13 @@ export class WorkerModule {
         // routes outbox events to the handlers in this list that declare `consumes`.
         {
           provide: JOB_HANDLERS,
-          inject: [SessionCleanupJob, OutboxRetentionJob, CartCleanupJob],
+          inject: [
+            SessionCleanupJob,
+            OutboxRetentionJob,
+            CartCleanupJob,
+            OrderExpiryJob,
+            PaymentReconciliationJob,
+          ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
         {

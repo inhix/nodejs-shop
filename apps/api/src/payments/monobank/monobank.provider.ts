@@ -1,19 +1,23 @@
 import { createVerify } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
+import { monobankWebhookSchema } from '@shop/contracts';
 import { z } from 'zod';
 
-import type { CreatedPayment, NewPayment, PaymentProvider } from '../payment-provider.js';
+import type {
+  CreatedPayment,
+  NewPayment,
+  PaymentProvider,
+  ProviderUpdate,
+} from '../payment-provider.js';
 import { PaymentProviderError } from '../payment-provider.js';
+import { MONOBANK_UAH, monobankUpdate } from './monobank-update.js';
 
 /**
  * Our own monobank acquiring client (CLAUDE.md: no third-party payment SDKs), written from
  * docs/vendor/monobank/acquiring.md. Amounts are kopiykas, as monobank takes them; the
  * currency is ISO 4217 numeric (`980` for hryvnia).
  */
-
-/** ISO 4217 numeric code for UAH (#113). */
-export const MONOBANK_UAH = 980;
 
 /** A provider call the customer waits for; past this it counts as failed (ADR 0019). */
 const TIMEOUT_MS = 10_000;
@@ -115,20 +119,44 @@ export class MonobankProvider implements PaymentProvider {
     await this.post('/api/merchant/invoice/remove', { invoiceId });
   }
 
-  /** POSTs JSON; returns the parsed body, or throws `PaymentProviderError` on any failure. */
-  private async post(path: string, payload: unknown): Promise<unknown> {
+  /**
+   * `GET invoice/status` (docs/vendor/monobank/acquiring.md): the same shape as the webhook, so
+   * the reconciliation job feeds it into the webhook's path with the same dedup key (ADR 0019).
+   */
+  async fetchStatus(invoiceId: string): Promise<ProviderUpdate> {
+    const path = `/api/merchant/invoice/status?invoiceId=${encodeURIComponent(invoiceId)}`;
+    const body = monobankWebhookSchema.safeParse(await this.request('GET', path));
+    if (!body.success || body.data.invoiceId !== invoiceId) {
+      throw new PaymentProviderError('monobank', 'monobank answered invoice/status with nonsense');
+    }
+    return monobankUpdate(body.data);
+  }
+
+  private post(path: string, payload: unknown): Promise<unknown> {
+    return this.request('POST', path, payload);
+  }
+
+  /** Returns the parsed body, or throws `PaymentProviderError` on any failure. */
+  private async request(method: 'GET' | 'POST', path: string, payload?: unknown): Promise<unknown> {
     let response: Response;
     try {
       response = await fetch(`${this.options.baseUrl}${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-token': this.options.token },
-        body: JSON.stringify(payload),
+        method,
+        headers: {
+          'x-token': this.options.token,
+          ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      throw new PaymentProviderError('monobank', `monobank did not answer ${path}`, {
-        cause: error,
-      });
+      throw new PaymentProviderError(
+        'monobank',
+        `monobank did not answer ${path.split('?')[0] ?? path}`,
+        {
+          cause: error,
+        },
+      );
     }
     const text = await response.text();
     if (!response.ok) {
@@ -136,7 +164,7 @@ export class MonobankProvider implements PaymentProvider {
       const code = errorSchema.safeParse(safeJson(text)).data?.errCode ?? 'unknown';
       throw new PaymentProviderError(
         'monobank',
-        `monobank refused ${path}: HTTP ${String(response.status)}, ${code}`,
+        `monobank refused ${path.split('?')[0] ?? path}: HTTP ${String(response.status)}, ${code}`,
       );
     }
     // `invoice/remove` answers with an empty body.

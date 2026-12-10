@@ -1,7 +1,9 @@
 import type { MonobankWebhook } from '@shop/contracts';
 
 import type { ProviderUpdate } from '../payment-provider.js';
-import { MONOBANK_UAH } from './monobank.provider.js';
+
+/** ISO 4217 numeric code for UAH (#113). */
+export const MONOBANK_UAH = 980;
 
 /** monobank's invoice statuses (docs/vendor/monobank/acquiring.md) → ours (ADR 0019). */
 const STATUS: Readonly<Record<string, ProviderUpdate['status']>> = {
@@ -18,7 +20,7 @@ const STATUS: Readonly<Record<string, ProviderUpdate['status']>> = {
 /** Fields with card or wallet details: never stored (CLAUDE.md, ADR 0019). */
 const PRIVATE_FIELDS = new Set(['paymentInfo', 'walletData', 'tipsInfo']);
 
-/** A verified monobank webhook (or status answer) as a provider-neutral update. */
+/** A verified monobank webhook, or an `invoice/status` answer, as a provider-neutral update. */
 export function monobankUpdate(body: MonobankWebhook): ProviderUpdate {
   return {
     provider: 'monobank',
