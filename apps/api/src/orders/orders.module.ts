@@ -13,3 +13,13 @@ import { OrdersService } from './orders.service.js';
   exports: [OrdersService],
 })
 export class OrdersModule {}
+
+/**
+ * `OrdersService` for the worker process: no HTTP controllers (like `UsersJobsModule`). Jobs in
+ * other modules change orders through it (#173).
+ */
+@Module({
+  providers: [OrdersService],
+  exports: [OrdersService],
+})
+export class OrdersJobsModule {}

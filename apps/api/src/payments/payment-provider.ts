@@ -39,6 +39,11 @@ export interface PaymentProvider {
    * bytes received (CLAUDE.md, ADR 0019). Never throws for a bad signature: answers false.
    */
   verifyWebhook(rawBody: Buffer, signature: string | undefined): Promise<boolean>;
+  /**
+   * The payment's current status at the provider, as a webhook would report it: used by the
+   * reconciliation job (ADR 0019). Throws `PaymentProviderError` when the provider fails.
+   */
+  fetchStatus(providerRef: string): Promise<ProviderUpdate>;
   /** Loads what verifying needs (e.g. a public key) when the API starts; failures only log. */
   warmUp?(): Promise<void>;
 }

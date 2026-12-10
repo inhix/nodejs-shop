@@ -313,6 +313,34 @@ export class OrdersService {
   }
 
   /**
+   * Card orders still waiting for payment after their deadline, earliest deadline first (#173),
+   * for the expiry job. Pages by `(payment_due_at, id)` after `after`, so orders the job leaves
+   * waiting (a payment in progress) do not come back in the same run.
+   */
+  async unpaidPastDue(
+    now: Date,
+    limit: number,
+    after?: { readonly dueAt: Date; readonly id: string },
+  ): Promise<{ readonly id: string; readonly dueAt: Date }[]> {
+    const rows = await this.db
+      .select({ id: orders.id, dueAt: orders.paymentDueAt })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.status, 'pending_payment'),
+          lt(orders.paymentDueAt, now),
+          after === undefined
+            ? undefined
+            : sql`(${orders.paymentDueAt}, ${orders.id}) > (${after.dueAt}, ${after.id})`,
+        ),
+      )
+      .orderBy(asc(orders.paymentDueAt), asc(orders.id))
+      .limit(limit);
+    // `pending_payment` always has a deadline (orders_payment_due_while_pending).
+    return rows.flatMap((row) => (row.dueAt === null ? [] : [{ id: row.id, dueAt: row.dueAt }]));
+  }
+
+  /**
    * How many cash-on-delivery orders this phone has on their way (#167). Takes a transaction
    * lock on the phone first, so two checkouts for one phone count one after the other and the
    * limit holds; the lock ends with the caller's transaction.

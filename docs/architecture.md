@@ -505,8 +505,10 @@ A succeeded payment never changes back from a later update; a `reversed` we did 
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
-reconciliation job asks the provider about attempts still open after 2 minutes, through the
-same code path, so a lost webhook only delays the result. Steps, status mapping and
+reconciliation job (`payments.reconcile`, every 5 minutes, at most 100 attempts a run,
+oldest first) asks the provider about attempts still open after 2 minutes, through the
+same code path, so a lost webhook only delays the result. An attempt whose provider reference
+never reached us is marked `failed` (`no_invoice`) once its `expires_at` has passed. Steps, status mapping and
 duplicate checks are in [ADR 0019](adr/0019-payments.md).
 
 ### Cash on delivery
@@ -525,11 +527,14 @@ it never waits for a card acquirer's payout.
 
 ### Reservation expiry
 
-The expiry job in the orders module finds card orders in `pending_payment` whose
-`payment_due_at` has passed. For each it applies `reservation_expired` with compare-and-set
-(ADR 0011) and, in the same transaction, calls inventory to release the reservations. A
-payment webhook and the job therefore cannot both win: whichever changes the status first
-decides, and the loser sees zero updated rows.
+The expiry job (`orders.expire_unpaid`, every minute) finds card orders in `pending_payment`
+whose `payment_due_at` has passed. For each it applies `reservation_expired` with
+compare-and-set (ADR 0011) and, in the same transaction, calls inventory to release the
+reservations. A payment webhook and the job therefore cannot both win: whichever changes the
+status first decides, and the loser sees zero updated rows. The job lives in checkout, not
+orders, because it also asks payments whether the customer is still paying: an order with an
+attempt in `processing` (e.g. on the bank's 3-D Secure page) waits up to 15 more minutes
+(#173). It takes the same per-order lock as starting a payment attempt.
 
 ### Domain events
 

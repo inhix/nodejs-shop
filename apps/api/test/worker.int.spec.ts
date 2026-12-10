@@ -72,6 +72,14 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
   });
 
+  it('schedules order expiry every minute and payment reconciliation every 5 minutes', async () => {
+    const runner = worker.app.get(JobRunner);
+    const every = async (queue: 'orders' | 'payments') =>
+      (await runner.queue(queue).getJobSchedulers()).map(({ key, every }) => ({ key, every }));
+    expect(await every('orders')).toEqual([{ key: 'orders.expire_unpaid', every: 60 * 1000 }]);
+    expect(await every('payments')).toEqual([{ key: 'payments.reconcile', every: 5 * 60 * 1000 }]);
+  });
+
   it('relays outbox events while it runs', async () => {
     const thingId = randomUUID();
     const [row] = await database.db
