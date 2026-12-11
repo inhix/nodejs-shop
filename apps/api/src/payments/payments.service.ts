@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type { CardPaymentProvider, PaymentAttempt } from '@shop/contracts';
-import { and, asc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import type { CardPaymentProvider, PaymentAttempt, PaymentStatus } from '@shop/contracts';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -9,16 +9,20 @@ import { ProblemException } from '../http/problem-details.filter.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken } from '../platform/secret-token.js';
-import { PAYMENT_PROVIDERS } from './payment-provider.js';
-import type { CreatedPayment, PaymentProviders, ProviderUpdate } from './payment-provider.js';
+import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS } from './payment-provider.js';
+import type {
+  CreatedPayment,
+  OfferedProviders,
+  PaymentProviders,
+  ProviderUpdate,
+} from './payment-provider.js';
 import { paymentExcess, paymentFailed, paymentSucceeded } from './payments.events.js';
-import { paymentEvents, payments } from './payments.schema.js';
+import { paymentEvents, payments, RETIRE_REASONS } from './payments.schema.js';
 
 /** ADR 0019: a new attempt needs this much of the order's payment window left. */
 export const MIN_PAYMENT_WINDOW_MS = 5 * 60 * 1000;
 
 /** Why open attempts were retired; stored as their `failure_reason`. */
-export const RETIRE_REASONS = ['replaced', 'order_cancelled', 'switched_to_cod'] as const;
 export type RetireReason = (typeof RETIRE_REASONS)[number];
 
 const isRetireReason = (reason: string | null): boolean =>
@@ -33,8 +37,23 @@ export interface RetiredInvoice {
 /** Reconciliation asks about attempts open this long; webhooks usually arrive well before. */
 export const RECONCILE_AFTER_MS = 2 * 60 * 1000;
 
-/** Attempts checked per reconciliation pass, so one pass stays short. */
+/** Attempts read per query; a pass pages through all of them (#181, G5). */
 export const RECONCILE_BATCH = 100;
+
+/**
+ * How long after its page closed a retired attempt is still asked about (#181 Q1): a payment
+ * made just before `expires_at` may reach the provider's final status a little later.
+ */
+export const RETIRED_RECONCILE_MS = 10 * 60 * 1000;
+
+/** Lifecycle order of statuses, for two updates with the same provider time (#181, G3). */
+const STATUS_RANK: Readonly<Record<PaymentStatus, number>> = {
+  created: 0,
+  processing: 1,
+  succeeded: 2,
+  failed: 2,
+  expired: 2,
+};
 
 /** What one reconciliation pass did, for its log line. */
 export interface ReconcileSummary {
@@ -44,6 +63,11 @@ export interface ReconcileSummary {
   readonly failedChecks: number;
   /** Attempts without a provider reference, marked failed once their invoice closed. */
   readonly unconfirmed: number;
+  /**
+   * Attempts whose provider has no client in this process (no credentials): never checked until
+   * someone fixes the configuration (#185, J3). Logged as an error each pass.
+   */
+  readonly unreachable: number;
 }
 
 /** Injection token: the public URLs providers send customers and webhooks to. */
@@ -63,6 +87,16 @@ export interface PaymentCaller {
 }
 
 type PaymentRow = typeof payments.$inferSelect;
+
+/** What reconciliation reads about an attempt. */
+const ATTEMPT_TO_CHECK = {
+  id: payments.id,
+  provider: payments.provider,
+  providerRef: payments.providerRef,
+  expiresAt: payments.expiresAt,
+};
+
+type AttemptToCheck = Pick<PaymentRow, keyof typeof ATTEMPT_TO_CHECK>;
 
 const CURRENCY = 'UAH';
 
@@ -108,6 +142,7 @@ export class PaymentsService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(PAYMENT_PROVIDERS) private readonly providers: PaymentProviders,
+    @Inject(OFFERED_PROVIDERS) private readonly offered: OfferedProviders,
     @Inject(PAYMENT_URLS) private readonly urls: PaymentUrls | undefined,
     @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
@@ -188,8 +223,10 @@ export class PaymentsService {
         return finish('ignored');
       }
       if (update.status === 'ignored') return finish('ignored');
-      // The newer update wins: monobank may deliver them out of order (its docs).
-      if (payment.providerModifiedAt !== null && update.modifiedAt <= payment.providerModifiedAt) {
+      // The newer update wins: monobank may deliver them out of order (its docs). Two with the
+      // same time (monobank's are to the second) apply in lifecycle order, so `processing` and
+      // `success` in one second still end as succeeded (#181, G3).
+      if (isStale(update, payment)) {
         return finish('stale');
       }
       if (payment.status === 'succeeded' && update.status !== 'succeeded') {
@@ -200,6 +237,14 @@ export class PaymentsService {
         );
         return finish('ignored');
       }
+      if (
+        (payment.status === 'failed' || payment.status === 'expired') &&
+        update.status !== 'succeeded'
+      ) {
+        // A finished attempt only comes back if money was taken after all (#185, J4): a retired
+        // attempt's invoice reporting `processing` must not block the order again.
+        return finish('ignored');
+      }
 
       await tx
         .update(payments)
@@ -208,9 +253,8 @@ export class PaymentsService {
           providerModifiedAt: update.modifiedAt,
           // A retired attempt paid after all is no longer failed for any reason (#181, G10).
           ...(update.status === 'succeeded' && { failureReason: null }),
-          // Why we retired it matters more to refund triage than the provider's later code.
-          ...(update.status === 'failed' &&
-            !isRetireReason(payment.failureReason) && { failureReason: update.failureReason }),
+          // Only an open attempt gets here as failed (J4), so no retirement reason is lost.
+          ...(update.status === 'failed' && { failureReason: update.failureReason }),
         })
         .where(eq(payments.id, payment.id));
 
@@ -334,7 +378,7 @@ export class PaymentsService {
     if (order.status !== 'pending_payment') {
       throw conflict('order_not_payable', 'This order is not waiting for a card payment.');
     }
-    const client = this.providers.get(provider);
+    const client = this.offered.has(provider) ? this.providers.get(provider) : undefined;
     if (client === undefined || this.urls === undefined) {
       throw conflict('provider_not_enabled', 'This payment provider is not offered.');
     }
@@ -494,59 +538,105 @@ export class PaymentsService {
 
   /**
    * One reconciliation pass (ADR 0019, "Reconciliation"): asks the provider about every card
-   * attempt still open `RECONCILE_AFTER_MS` after it started, oldest first, and applies the
-   * answer through the webhook's path, so a later webhook is a harmless duplicate. A provider
-   * failure only skips that attempt until the next pass; nothing is ever paid again.
+   * attempt still open `RECONCILE_AFTER_MS` after it started, and every retired attempt whose page
+   * could still take money, and applies each answer through the webhook's path, so a later
+   * webhook is a harmless duplicate. Pages through all of them, so attempts that are always
+   * skipped cannot hide newer ones (#181, G5). A provider failure only skips that attempt until
+   * the next pass; nothing is ever paid again.
    */
   async reconcileOpenAttempts(now: Date): Promise<ReconcileSummary> {
-    const summary = { checked: 0, failedChecks: 0, unconfirmed: 0 };
-    const open = await this.db
-      .select({
-        id: payments.id,
-        provider: payments.provider,
-        providerRef: payments.providerRef,
-        expiresAt: payments.expiresAt,
-      })
-      .from(payments)
-      .where(
-        and(
-          inArray(payments.status, ['created', 'processing']),
-          eq(payments.method, 'card'),
-          lt(payments.createdAt, new Date(now.getTime() - RECONCILE_AFTER_MS)),
-        ),
-      )
-      .orderBy(asc(payments.createdAt))
-      .limit(RECONCILE_BATCH);
+    const summary = { checked: 0, failedChecks: 0, unconfirmed: 0, unreachable: 0 };
+    const startedBefore = new Date(now.getTime() - RECONCILE_AFTER_MS);
+    // By ID: UUIDv7 follows creation order, and unlike `created_at` (microseconds) it pages
+    // exactly from a value read back into JavaScript.
+    let afterId: string | undefined;
+    for (;;) {
+      const page = await this.db
+        .select(ATTEMPT_TO_CHECK)
+        .from(payments)
+        .where(
+          and(
+            eq(payments.method, 'card'),
+            inArray(payments.status, ['created', 'processing']),
+            lt(payments.createdAt, startedBefore),
+            afterId === undefined ? undefined : gt(payments.id, afterId),
+          ),
+        )
+        .orderBy(asc(payments.id))
+        .limit(RECONCILE_BATCH);
+      for (const attempt of page) await this.reconcileOne(attempt, now, summary);
+      afterId = page.at(-1)?.id;
+      if (afterId === undefined || page.length < RECONCILE_BATCH) break;
+    }
 
-    for (const attempt of open) {
-      if (attempt.providerRef === null) {
-        // The provider's answer never reached us (a crash between the call and the update).
-        // The customer never got its link, and once `expires_at` passes the invoice is closed
-        // too, so nothing can still be paid there (#173, decision 3).
-        if (attempt.expiresAt !== null && attempt.expiresAt <= now) {
-          summary.unconfirmed += await this.failUnconfirmed(attempt.id);
-        }
-        continue;
-      }
-      const client =
-        attempt.provider === 'nova_poshta' ? undefined : this.providers.get(attempt.provider);
-      if (client === undefined) {
-        this.logger.warn({ paymentId: attempt.id }, 'Open attempt with a provider not enabled');
-        continue;
-      }
-      try {
-        const update = await client.fetchStatus({
-          providerRef: attempt.providerRef,
-          expiresAt: attempt.expiresAt,
-        });
-        if (update !== null) await this.applyUpdate(update);
-        summary.checked += 1;
-      } catch (error) {
-        summary.failedChecks += 1;
-        this.logger.warn({ err: error, paymentId: attempt.id }, 'Payment status check failed');
-      }
+    // Retired attempts (replaced, cancelled, switched to COD) whose provider page may still have
+    // been paid: removing an invoice is best effort, and LiqPay cannot remove one (#181, G2).
+    let after: { readonly expiresAt: Date; readonly id: string } | undefined;
+    for (;;) {
+      const page = await this.db
+        .select(ATTEMPT_TO_CHECK)
+        .from(payments)
+        .where(
+          and(
+            eq(payments.method, 'card'),
+            eq(payments.status, 'failed'),
+            inArray(payments.failureReason, RETIRE_REASONS),
+            isNotNull(payments.providerRef),
+            gt(payments.expiresAt, new Date(now.getTime() - RETIRED_RECONCILE_MS)),
+            after === undefined
+              ? undefined
+              : sql`(${payments.expiresAt}, ${payments.id}) > (${after.expiresAt}, ${after.id})`,
+          ),
+        )
+        .orderBy(asc(payments.expiresAt), asc(payments.id))
+        .limit(RECONCILE_BATCH);
+      for (const attempt of page) await this.reconcileOne(attempt, now, summary);
+      const last = page.at(-1);
+      // A retired card attempt always has `expires_at` (the query's `gt` keeps no null).
+      if (last?.expiresAt == null || page.length < RECONCILE_BATCH) break;
+      after = { expiresAt: last.expiresAt, id: last.id };
     }
     return summary;
+  }
+
+  /** Asks the provider about one attempt and applies the answer; counts what happened. */
+  private async reconcileOne(
+    attempt: AttemptToCheck,
+    now: Date,
+    summary: { checked: number; failedChecks: number; unconfirmed: number; unreachable: number },
+  ): Promise<void> {
+    if (attempt.providerRef === null) {
+      // The provider's answer never reached us (a crash between the call and the update).
+      // The customer never got its link, and once `expires_at` passes the invoice is closed
+      // too, so nothing can still be paid there (#173, decision 3).
+      if (attempt.expiresAt !== null && attempt.expiresAt <= now) {
+        summary.unconfirmed += await this.failUnconfirmed(attempt.id);
+      }
+      return;
+    }
+    const client =
+      attempt.provider === 'nova_poshta' ? undefined : this.providers.get(attempt.provider);
+    if (client === undefined) {
+      // A lost payment could hide here: the API and the worker must share payment settings
+      // (#185, J3). An error, so it is seen and alerted on, not a warning.
+      summary.unreachable += 1;
+      this.logger.error(
+        { paymentId: attempt.id, provider: attempt.provider },
+        'Payment attempt cannot be checked: no credentials for its provider in this process',
+      );
+      return;
+    }
+    try {
+      const update = await client.fetchStatus({
+        providerRef: attempt.providerRef,
+        expiresAt: attempt.expiresAt,
+      });
+      if (update !== null) await this.applyUpdate(update);
+      summary.checked += 1;
+    } catch (error) {
+      summary.failedChecks += 1;
+      this.logger.warn({ err: error, paymentId: attempt.id }, 'Payment status check failed');
+    }
   }
 
   /** Compare-and-set: an attempt that got its `provider_ref` meanwhile is left alone. */
@@ -633,4 +723,14 @@ function toAttempt(row: PaymentRow): PaymentAttempt {
     expiresAt: row.expiresAt.toISOString(),
     action: row.paymentAction,
   };
+}
+
+/** Older than what we have, or as old and not later in the lifecycle (#181, G3). */
+function isStale(update: ProviderUpdate, payment: PaymentRow): boolean {
+  const known = payment.providerModifiedAt;
+  if (known === null || update.modifiedAt > known) return false;
+  if (update.modifiedAt < known || update.status === 'ignored' || update.status === 'reversed') {
+    return true;
+  }
+  return STATUS_RANK[update.status] <= STATUS_RANK[payment.status];
 }

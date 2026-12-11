@@ -169,6 +169,13 @@
       "when": 1796860381313,
       "tag": "0023_payment_events",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796996344413,
+      "tag": "0024_reconciliation_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,7 @@ import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
@@ -20,7 +20,7 @@ import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { PaymentReconciliationJob } from '../../src/payments/payment-reconciliation.job.js';
 import { paymentEvents, payments } from '../../src/payments/payments.schema.js';
-import { PaymentsService } from '../../src/payments/payments.service.js';
+import { PaymentsService, RECONCILE_BATCH } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
@@ -159,7 +159,14 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
   /** A monobank attempt for `orderId`, started `ageMs` ago. */
   async function attempt(
     orderId: string,
-    options: { status?: PaymentStatus; ref?: string | null; ageMs?: number; expiresAt?: Date } = {},
+    options: {
+      status?: PaymentStatus;
+      ref?: string | null;
+      ageMs?: number;
+      expiresAt?: Date;
+      failureReason?: string;
+      providerModifiedAt?: Date;
+    } = {},
   ) {
     const createdAt = new Date(Date.now() - (options.ageMs ?? 3 * MINUTE_MS));
     const [row] = await database.db
@@ -174,6 +181,8 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
         currency: 'UAH',
         idempotencyKey: randomUUID(),
         expiresAt: options.expiresAt ?? new Date(Date.now() + 20 * MINUTE_MS),
+        failureReason: options.failureReason ?? null,
+        providerModifiedAt: options.providerModifiedAt ?? null,
         createdAt,
         updatedAt: createdAt,
       })
@@ -457,6 +466,125 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       expect(outbox).toEqual([{ type: 'payment.succeeded' }]);
     });
 
+    it('finds a payment made on a retired attempt’s page while that page was open (G2)', async () => {
+      const variantId = await variant(1);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      const retired = await attempt(order, { status: 'failed', failureReason: 'replaced' });
+      monobankSays(retired.providerRef ?? '', 'success', '2026-12-10T10:05:00Z');
+
+      await reconciliation.handle();
+
+      expect(await payment(retired.id)).toMatchObject({
+        status: 'succeeded',
+        failureReason: null,
+        excessReason: null,
+      });
+      expect(await orderStatus(order)).toBe('paid');
+    });
+
+    it('asks about a retired attempt until 10 minutes after its page closed, then stops (G2)', async () => {
+      const variantId = await variant(1);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      const recent = await attempt(order, {
+        status: 'failed',
+        failureReason: 'order_cancelled',
+        expiresAt: ago(9 * MINUTE_MS),
+      });
+      const old = await attempt(order, {
+        status: 'failed',
+        failureReason: 'switched_to_cod',
+        expiresAt: ago(11 * MINUTE_MS),
+      });
+      const providerFailed = await attempt(order, {
+        status: 'failed',
+        failureReason: 'card_declined',
+      });
+
+      await reconciliation.handle();
+
+      expect(statusCalls).toContain(recent.providerRef);
+      expect(statusCalls).not.toContain(old.providerRef);
+      expect(statusCalls).not.toContain(providerFailed.providerRef);
+    });
+
+    it.each(['processing', 'expired'])(
+      'a retired attempt reported %s stays failed, so it blocks nothing (J4)',
+      async (status) => {
+        const variantId = await variant(1);
+        const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+        const retired = await attempt(order, { status: 'failed', failureReason: 'replaced' });
+        monobankSays(retired.providerRef ?? '', status, '2026-12-10T10:05:00Z');
+
+        await reconciliation.handle();
+
+        expect(await payment(retired.id)).toMatchObject({
+          status: 'failed',
+          failureReason: 'replaced',
+        });
+        const events = await database.db
+          .select({ outcome: paymentEvents.outcome })
+          .from(paymentEvents)
+          .where(eq(paymentEvents.paymentId, retired.id));
+        expect(events).toEqual([{ outcome: 'ignored' }]);
+      },
+    );
+
+    it.each([
+      ['success', 'applied', 'succeeded'],
+      ['processing', 'stale', 'processing'],
+    ] as const)(
+      'an update in the same second as the last one: %s is %s (G3)',
+      async (status, outcome, after) => {
+        // monobank's times are to the second: `processing` and `success` can share one.
+        const variantId = await variant(1);
+        const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+        const open = await attempt(order, {
+          status: 'processing',
+          providerModifiedAt: new Date('2026-12-10T10:05:00Z'),
+        });
+        monobankSays(open.providerRef ?? '', status, '2026-12-10T10:05:00Z');
+
+        await reconciliation.handle();
+
+        expect((await payment(open.id))?.status).toBe(after);
+        const events = await database.db
+          .select({ outcome: paymentEvents.outcome })
+          .from(paymentEvents)
+          .where(eq(paymentEvents.paymentId, open.id));
+        expect(events).toEqual([{ outcome }]);
+      },
+    );
+
+    it('checks every open attempt, however many older ones fail their check (G5)', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const variantId = await variant(1);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      // Older than any other test's attempts, and monobank answers 404 for each of them.
+      const stuck = [];
+      for (let i = 0; i < RECONCILE_BATCH + 5; i += 1) {
+        stuck.push(await attempt(order, { ageMs: 60 * MINUTE_MS }));
+      }
+      const newer = await attempt(order, { status: 'processing' });
+      monobankSays(newer.providerRef ?? '', 'success', '2026-12-10T10:05:00Z');
+
+      try {
+        await reconciliation.handle();
+
+        expect((await payment(newer.id))?.status).toBe('succeeded');
+      } finally {
+        // Keep later tests' passes short.
+        await database.db
+          .update(payments)
+          .set({ status: 'expired' })
+          .where(
+            inArray(
+              payments.id,
+              stuck.map((row) => row.id),
+            ),
+          );
+      }
+    });
+
     it('fails an attempt monobank never confirmed, once its invoice would have closed', async () => {
       const variantId = await variant(2);
       const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
@@ -475,6 +603,102 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       expect((await payment(stillOpen.id))?.status).toBe('created');
       // Nothing to ask monobank about without an invoice ID.
       expect(statusCalls.filter((call) => call === '' || call === 'null')).toEqual([]);
+    });
+  });
+
+  describe('a provider no longer offered, or with no credentials here (#181 G4, #185 J3)', () => {
+    /** Another API process on the same database, with its own payment settings. */
+    async function processWith(settings: Record<string, string>): Promise<NestFastifyApplication> {
+      const other = await createApp(
+        parseConfig({
+          ...UNUSED_STORAGE,
+          NODE_ENV: 'test',
+          LOG_LEVEL: 'silent',
+          DATABASE_URL: database.url,
+          REDIS_URL: 'redis://127.0.0.1:1',
+          MONOBANK_API_URL: MONOBANK,
+          PUBLIC_API_URL: 'https://api.shop.test',
+          STOREFRONT_URL: 'https://shop.test',
+          ...settings,
+        }),
+      );
+      await other.init();
+      await other.getHttpAdapter().getInstance().ready();
+      return other;
+    }
+
+    it('still takes its webhooks and reconciles its attempts, but starts no new ones', async () => {
+      const other = await processWith({
+        CARD_PAYMENT_PROVIDERS: '',
+        MONOBANK_TOKEN: 'test-merchant-token',
+      });
+      try {
+        const variantId = await variant(3);
+        const first = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+        const second = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+        const byWebhook = await attempt(first, { status: 'processing' });
+        const byCheck = await attempt(second, { status: 'processing' });
+        const body = monobankSays(byWebhook.providerRef ?? '', 'success', '2026-12-10T10:05:00Z');
+        monobankSays(byCheck.providerRef ?? '', 'success', '2026-12-10T10:05:00Z');
+
+        const webhook = await other.inject({
+          method: 'POST',
+          url: '/webhooks/monobank',
+          headers: {
+            'content-type': 'application/json',
+            'x-sign': createSign('SHA256').update(body).sign(privateKey).toString('base64'),
+          },
+          payload: body,
+        });
+        await other.get(PaymentsService).reconcileOpenAttempts(new Date());
+
+        expect(webhook.statusCode).toBe(200);
+        expect((await payment(byWebhook.id))?.status).toBe('succeeded');
+        expect((await payment(byCheck.id))?.status).toBe('succeeded');
+        const third = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+        const token = await app.get(OrdersService).rotateAccessToken(third);
+        const fresh = await other.inject({
+          method: 'POST',
+          url: `/store/orders/${third}/payments`,
+          headers: { 'idempotency-key': randomUUID(), 'x-order-token': token ?? '' },
+          payload: { provider: 'monobank' },
+        });
+        expect(fresh.statusCode).toBe(409);
+        expect(fresh.json()).toMatchObject({ code: 'provider_not_enabled' });
+        expect(
+          await database.db.select().from(payments).where(eq(payments.orderId, third)),
+        ).toEqual([]);
+      } finally {
+        await other.close();
+      }
+    });
+
+    it('counts and logs as an error an attempt it has no credentials to check (J3)', async () => {
+      const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const other = await processWith({ CARD_PAYMENT_PROVIDERS: '' });
+      const variantId = await variant(1);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      try {
+        const open = await attempt(order, { status: 'processing' });
+        monobankSays(open.providerRef ?? '', 'success', '2026-12-10T10:05:00Z');
+
+        const summary = await other.get(PaymentsService).reconcileOpenAttempts(new Date());
+
+        expect(summary.unreachable).toBeGreaterThanOrEqual(1);
+        expect(statusCalls).not.toContain(open.providerRef);
+        expect(error).toHaveBeenCalledWith(
+          { paymentId: open.id, provider: 'monobank' },
+          expect.stringContaining('no credentials') as string,
+        );
+        expect((await payment(open.id))?.status).toBe('processing');
+      } finally {
+        await other.close();
+        // Settled by hand, so the other tests' passes do not pick it up.
+        await database.db
+          .update(payments)
+          .set({ status: 'expired' })
+          .where(eq(payments.orderId, order));
+      }
     });
   });
 });

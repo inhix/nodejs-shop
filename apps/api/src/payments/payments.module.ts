@@ -9,38 +9,41 @@ import { MonobankProvider } from './monobank/monobank.provider.js';
 import { OrderPaymentsController } from './order-payments.controller.js';
 import { PaymentKeysWarmer } from './payment-keys-warmer.js';
 import { PaymentReconciliationJob } from './payment-reconciliation.job.js';
-import { PAYMENT_PROVIDERS } from './payment-provider.js';
-import type { PaymentProvider, PaymentProviders } from './payment-provider.js';
+import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS } from './payment-provider.js';
+import type { OfferedProviders, PaymentProvider, PaymentProviders } from './payment-provider.js';
 import { PAYMENT_URLS, PaymentsService } from './payments.service.js';
 import { WebhooksController } from './webhooks.controller.js';
 import type { PaymentUrls } from './payments.service.js';
 
-/** The enabled card providers, built from config; config validation made sure each can be. */
+/**
+ * A client for every card provider with credentials, offered or not (#181 G4): a provider taken
+ * off `CARD_PAYMENT_PROVIDERS` still verifies its webhooks and is still reconciled. Config
+ * validation made sure every offered provider has credentials.
+ */
 export function paymentProviders(config: AppConfig): PaymentProviders {
   const providers = new Map<CardPaymentProvider, PaymentProvider>();
-  for (const name of config.CARD_PAYMENT_PROVIDERS) {
-    if (name === 'monobank' && config.MONOBANK_TOKEN !== undefined) {
-      providers.set(
-        name,
-        new MonobankProvider({ baseUrl: config.MONOBANK_API_URL, token: config.MONOBANK_TOKEN }),
-      );
-    }
-    if (
-      name === 'liqpay' &&
-      config.LIQPAY_PUBLIC_KEY !== undefined &&
-      config.LIQPAY_PRIVATE_KEY !== undefined
-    ) {
-      providers.set(
-        name,
-        new LiqpayProvider({
-          baseUrl: config.LIQPAY_API_URL,
-          publicKey: config.LIQPAY_PUBLIC_KEY,
-          privateKey: config.LIQPAY_PRIVATE_KEY,
-        }),
-      );
-    }
+  if (config.MONOBANK_TOKEN !== undefined) {
+    providers.set(
+      'monobank',
+      new MonobankProvider({ baseUrl: config.MONOBANK_API_URL, token: config.MONOBANK_TOKEN }),
+    );
+  }
+  if (config.LIQPAY_PUBLIC_KEY !== undefined && config.LIQPAY_PRIVATE_KEY !== undefined) {
+    providers.set(
+      'liqpay',
+      new LiqpayProvider({
+        baseUrl: config.LIQPAY_API_URL,
+        publicKey: config.LIQPAY_PUBLIC_KEY,
+        privateKey: config.LIQPAY_PRIVATE_KEY,
+      }),
+    );
   }
   return providers;
+}
+
+/** The providers a customer may choose for a new attempt. */
+function offeredProviders(config: AppConfig): OfferedProviders {
+  return new Set(config.CARD_PAYMENT_PROVIDERS);
 }
 
 /**
@@ -61,6 +64,7 @@ export class PaymentsModule {
         PaymentKeysWarmer,
         { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
         { provide: PAYMENT_URLS, useValue: urls },
+        { provide: OFFERED_PROVIDERS, useValue: offeredProviders(config) },
       ],
       exports: [PaymentsService],
     };
@@ -90,6 +94,7 @@ export class PaymentsJobsModule {
         PaymentReconciliationJob,
         { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
         { provide: PAYMENT_URLS, useValue: paymentUrls(config) },
+        { provide: OFFERED_PROVIDERS, useValue: offeredProviders(config) },
       ],
       exports: [PaymentsService, PaymentReconciliationJob],
     };

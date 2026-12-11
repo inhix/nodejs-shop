@@ -97,7 +97,16 @@ export class PaymentProviderError extends Error {
   }
 }
 
-/** Injection token: the enabled providers, by name. */
+/**
+ * Injection token: a client for every provider with credentials, by name. Webhooks and
+ * reconciliation use any of them, so attempts under way finish after a provider is no longer
+ * offered (ADR 0019, "Configuration"; #181 G4).
+ */
 export const PAYMENT_PROVIDERS = Symbol('PAYMENT_PROVIDERS');
 
 export type PaymentProviders = ReadonlyMap<CardPaymentProvider, PaymentProvider>;
+
+/** Injection token: the providers offered for new attempts (`CARD_PAYMENT_PROVIDERS`). */
+export const OFFERED_PROVIDERS = Symbol('OFFERED_PROVIDERS');
+
+export type OfferedProviders = ReadonlySet<CardPaymentProvider>;
