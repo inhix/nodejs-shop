@@ -84,6 +84,78 @@ describe('card payment config (#169)', () => {
   });
 });
 
+describe('production guards (#185 J2)', () => {
+  const PRODUCTION = {
+    ...REQUIRED,
+    NODE_ENV: 'production',
+    CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
+    MONOBANK_TOKEN: 'live-token',
+    LIQPAY_PUBLIC_KEY: 'i00000000000',
+    LIQPAY_PRIVATE_KEY: 'live-private-secret',
+    PUBLIC_API_URL: 'https://api.example.ua',
+    STOREFRONT_URL: 'https://shop.example.ua',
+  };
+
+  it('starts with the official provider hosts, live keys and public https addresses', () => {
+    expect(parseConfig(PRODUCTION)).toMatchObject({
+      MONOBANK_API_URL: 'https://api.monobank.ua',
+      LIQPAY_API_URL: 'https://www.liqpay.ua',
+    });
+    // The official hosts may also be spelled out, with a trailing slash.
+    expect(() =>
+      parseConfig({
+        ...PRODUCTION,
+        MONOBANK_API_URL: 'https://api.monobank.ua/',
+        LIQPAY_API_URL: 'https://www.liqpay.ua',
+      }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['MONOBANK_API_URL', 'http://127.0.0.1:3009/monobank'],
+    ['MONOBANK_API_URL', 'http://api.monobank.ua'],
+    ['MONOBANK_API_URL', 'https://api.monobank.ua.example.com'],
+    ['LIQPAY_API_URL', 'http://127.0.0.1:3009/liqpay'],
+    ['LIQPAY_API_URL', 'https://liqpay.example.com'],
+    ['LIQPAY_PUBLIC_KEY', 'sandbox_i00000000000'],
+    ['LIQPAY_PRIVATE_KEY', 'sandbox_private_secret'],
+    ['PUBLIC_API_URL', 'http://api.example.ua'],
+    ['PUBLIC_API_URL', 'https://127.0.0.1:3000'],
+    ['PUBLIC_API_URL', 'https://localhost'],
+    ['STOREFRONT_URL', 'http://127.0.0.1:3001'],
+    ['STOREFRONT_URL', 'https://[::1]:3001'],
+    ['STOREFRONT_URL', 'https://shop.localhost'],
+  ])('refuses to start in production with %s=%s', (name, value) => {
+    const error = validationErrorFor({ ...PRODUCTION, [name]: value });
+    const path = name === 'LIQPAY_PRIVATE_KEY' ? 'LIQPAY_PUBLIC_KEY' : name;
+    expect(error.issues).toEqual([`${path}: custom`]);
+    expect(error.message).not.toContain('secret');
+  });
+
+  it('allows all of that outside production, for tests and local runs', () => {
+    for (const env of ['development', 'test']) {
+      expect(() =>
+        parseConfig({
+          ...PRODUCTION,
+          NODE_ENV: env,
+          MONOBANK_API_URL: 'http://127.0.0.1:3009/monobank',
+          LIQPAY_API_URL: 'http://127.0.0.1:3009/liqpay',
+          LIQPAY_PUBLIC_KEY: 'sandbox_i00000000000',
+          LIQPAY_PRIVATE_KEY: 'sandbox_private_secret',
+          PUBLIC_API_URL: 'http://127.0.0.1:3000',
+          STOREFRONT_URL: 'http://127.0.0.1:3001',
+        }),
+      ).not.toThrow();
+    }
+  });
+
+  it('needs no public addresses in production while card payments are off', () => {
+    expect(() =>
+      parseConfig({ ...REQUIRED, NODE_ENV: 'production', CARD_PAYMENT_PROVIDERS: '' }),
+    ).not.toThrow();
+  });
+});
+
 describe('parseConfig', () => {
   it('applies defaults when only the required variables are set', () => {
     expect(parseConfig(REQUIRED)).toEqual({

@@ -24,6 +24,30 @@ export const trustProxySchema = z
     return entries;
   });
 
+/** The providers' official API hosts: the only ones production may talk to (#185 J2). */
+export const OFFICIAL_PROVIDER_URLS = {
+  MONOBANK_API_URL: 'https://api.monobank.ua',
+  LIQPAY_API_URL: 'https://www.liqpay.ua',
+} as const;
+
+/** LiqPay test keys start with this; they never move real money (docs/vendor/liqpay). */
+const LIQPAY_SANDBOX_PREFIX = 'sandbox_';
+
+/**
+ * Whether a URL is one the outside world can reach safely: `https`, and not this machine. Used
+ * for the addresses providers send webhooks and customers to (#185 J2).
+ */
+export function isPublicHttpsUrl(url: string): boolean {
+  const { protocol, hostname } = new URL(url);
+  const loopback =
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '0.0.0.0' ||
+    hostname === '[::1]' ||
+    /^127\.\d+\.\d+\.\d+$/.test(hostname);
+  return protocol === 'https:' && !loopback;
+}
+
 export const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),
@@ -65,19 +89,19 @@ export const configSchema = z.object({
     }),
   // monobank acquiring: a merchant (or test) token from api.monobank.ua. Never logged.
   MONOBANK_TOKEN: z.string().min(1).optional(),
-  // Tests point this at a fake server; production keeps the default.
+  // Tests and local runs point this at a fake server; production must keep the default (below).
   MONOBANK_API_URL: z
     .url({ protocol: /^https?$/ })
-    .default('https://api.monobank.ua')
+    .default(OFFICIAL_PROVIDER_URLS.MONOBANK_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
   // LiqPay: the shop's key pair from its LiqPay company (test keys start with sandbox_). The
   // private key signs every payment and callback: never logged, never sent to a browser.
   LIQPAY_PUBLIC_KEY: z.string().min(1).optional(),
   LIQPAY_PRIVATE_KEY: z.string().min(1).optional(),
-  // Tests point this at a fake server; production keeps the default.
+  // Tests and local runs point this at a fake server; production must keep the default (below).
   LIQPAY_API_URL: z
     .url({ protocol: /^https?$/ })
-    .default('https://www.liqpay.ua')
+    .default(OFFICIAL_PROVIDER_URLS.LIQPAY_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
   // Where providers send webhooks: this API's public address, e.g. https://api.example.ua.
   PUBLIC_API_URL: z
@@ -116,6 +140,43 @@ export const appConfigSchema = configSchema
       !config.CARD_PAYMENT_PROVIDERS.includes('liqpay') ||
       (config.LIQPAY_PUBLIC_KEY !== undefined && config.LIQPAY_PRIVATE_KEY !== undefined),
     { path: ['LIQPAY_PRIVATE_KEY'], message: 'liqpay is enabled but lacks its key pair' },
+  )
+  // Production guards (#185 J2): an operator mistake here costs money, so refuse to boot.
+  // monobank's webhook signing key comes from MONOBANK_API_URL, and LiqPay's card form posts to
+  // LIQPAY_API_URL: any other host could mark orders paid or see card entry.
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.MONOBANK_API_URL === OFFICIAL_PROVIDER_URLS.MONOBANK_API_URL,
+    { path: ['MONOBANK_API_URL'], message: 'Production must use monobank’s official API' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.LIQPAY_API_URL === OFFICIAL_PROVIDER_URLS.LIQPAY_API_URL,
+    { path: ['LIQPAY_API_URL'], message: 'Production must use LiqPay’s official API' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      ![config.LIQPAY_PUBLIC_KEY, config.LIQPAY_PRIVATE_KEY].some((key) =>
+        key?.startsWith(LIQPAY_SANDBOX_PREFIX),
+      ),
+    { path: ['LIQPAY_PUBLIC_KEY'], message: 'Production cannot use LiqPay sandbox keys' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.PUBLIC_API_URL === undefined ||
+      isPublicHttpsUrl(config.PUBLIC_API_URL),
+    { path: ['PUBLIC_API_URL'], message: 'Production needs a public https address' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.STOREFRONT_URL === undefined ||
+      isPublicHttpsUrl(config.STOREFRONT_URL),
+    { path: ['STOREFRONT_URL'], message: 'Production needs a public https address' },
   )
   .transform((config) => ({
     ...config,

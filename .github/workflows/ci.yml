@@ -127,6 +127,18 @@ jobs:
           docker logs app
           exit 1
 
+      # Local-only code (the fake payment providers) must not ship in the image (#185 J14).
+      - name: No dev code in the image
+        if: ${{ matrix.app == 'api' }}
+        run: |
+          if docker run --rm --entrypoint node "shop-$APP:ci" -e \
+            "process.exit(require('node:fs').existsSync('dist/dev') ? 1 : 0)"; then
+            echo 'dist/dev is not in the image'
+          else
+            echo '::error::dist/dev (local-only code) is in the API image'
+            exit 1
+          fi
+
       # The deploy step runs migrations from this image, so prove the image contains them and
       # its runner works: apply them to a real Postgres twice (the second run applies nothing).
       - name: Migrate a real database with the image

@@ -4,7 +4,7 @@
 // second compiler writing the same dist/ would race it, so this only waits for dist/worker.js and
 // runs it with Node's --watch, which restarts the worker whenever the compiled files change.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -14,8 +14,21 @@ const POLL_MS = 500;
 /** The worker's health port when started on its own; `pnpm dev` passes the slot's port. */
 const DEFAULT_PORT = '3003';
 
-const deadline = Date.now() + WAIT_MS;
-while (!existsSync(ENTRY)) {
+/**
+ * Under `pnpm dev` (which sets WORKER_PORT) the API's compiler starts alongside and clears dist/
+ * first, so a dist/worker.js from an earlier build is stale: wait for one written after this
+ * script started (#185 J14). Run on its own, an existing build is what the user asked for.
+ */
+const startedByPnpmDev = process.env.WORKER_PORT !== undefined;
+const startedAt = Date.now();
+
+function ready() {
+  const stats = statSync(ENTRY, { throwIfNoEntry: false });
+  return stats !== undefined && (!startedByPnpmDev || stats.mtimeMs >= startedAt);
+}
+
+const deadline = startedAt + WAIT_MS;
+while (!ready()) {
   if (Date.now() > deadline) {
     console.error(
       '[dev:worker] dist/worker.js did not appear. Run it with `pnpm dev`, or build first with ' +

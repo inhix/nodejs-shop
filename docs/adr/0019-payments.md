@@ -66,7 +66,10 @@ credentials configured, so attempts already under way finish after a provider is
 Config validation refuses to boot if an enabled provider lacks credentials. The API and the
 worker must take their payment settings from one shared source: a worker without a provider's
 credentials cannot reconcile its attempts, and logs each such attempt as an error every pass
-(counted as `unreachable` in the pass summary, #185 J3).
+(counted as `unreachable` in the pass summary, #185 J3). In production the app also refuses to boot
+with a provider API host other than the official one (monobank's webhook signing key and
+LiqPay's card form come from there), with LiqPay `sandbox_` keys, or with a `PUBLIC_API_URL` or
+`STOREFRONT_URL` that is not a public `https` address (#185 J2).
 
 ### Statuses
 
