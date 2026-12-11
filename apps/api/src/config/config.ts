@@ -30,6 +30,12 @@ export const OFFICIAL_PROVIDER_URLS = {
   LIQPAY_API_URL: 'https://www.liqpay.ua',
 } as const;
 
+/**
+ * The order-token key for development and tests: public, in this file, so production refuses it
+ * (#182 H3). It spells "dev-only-order-token-key-32bytes".
+ */
+export const DEV_ORDER_TOKEN_KEY = 'ZGV2LW9ubHktb3JkZXItdG9rZW4ta2V5LTMyYnl0ZXM=';
+
 /** LiqPay test keys start with this; they never move real money (docs/vendor/liqpay). */
 const LIQPAY_SANDBOX_PREFIX = 'sandbox_';
 
@@ -103,6 +109,12 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.LIQPAY_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // Encrypts guest order tokens kept for repeated checkouts (#182 H3): 32 random bytes, base64
+  // (`openssl rand -base64 32`). Never logged. Production must set its own (below).
+  ORDER_TOKEN_KEY: z
+    .base64()
+    .refine((value) => Buffer.from(value, 'base64').length === 32, 'Expected 32 bytes')
+    .default(DEV_ORDER_TOKEN_KEY),
   // Where providers send webhooks: this API's public address, e.g. https://api.example.ua.
   PUBLIC_API_URL: z
     .url({ protocol: /^https?$/ })
@@ -163,6 +175,10 @@ export const appConfigSchema = configSchema
         key?.startsWith(LIQPAY_SANDBOX_PREFIX),
       ),
     { path: ['LIQPAY_PUBLIC_KEY'], message: 'Production cannot use LiqPay sandbox keys' },
+  )
+  .refine(
+    (config) => config.NODE_ENV !== 'production' || config.ORDER_TOKEN_KEY !== DEV_ORDER_TOKEN_KEY,
+    { path: ['ORDER_TOKEN_KEY'], message: 'Production needs its own ORDER_TOKEN_KEY' },
   )
   .refine(
     (config) =>

@@ -14,7 +14,7 @@ import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database, Transaction } from '../database/drizzle.js';
+import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
@@ -59,6 +59,13 @@ export interface NewOrder {
   readonly paymentDueAt: Date | null;
   /** Checkout's scoped idempotency key (#167); see `findByCheckoutKey`. */
   readonly checkoutKey?: string;
+  /** A hash of the checkout request, compared on a repeat (#182 H8). */
+  readonly checkoutFingerprint?: string;
+  /**
+   * Guest orders: the token to give the order, and that token sealed for a repeated checkout
+   * (#182 H3). Without them a new token is made and nothing is sealed.
+   */
+  readonly accessToken?: { readonly token: string; readonly sealed: string };
 }
 
 export interface PlacedOrder {
@@ -67,8 +74,15 @@ export interface PlacedOrder {
   readonly status: OrderStatus;
   readonly paymentMethod: PaymentMethod;
   readonly totalAmount: number;
-  /** Guest orders only, returned once: it opens `/store/orders/{id}` (#165). */
+  /** Guest orders only: it opens `/store/orders/{id}` (#165). */
   readonly accessToken?: string;
+}
+
+/** An order found by its checkout key, with what a repeat needs (#182 H3, H8). */
+export interface CheckoutOrder extends PlacedOrder {
+  readonly guest: boolean;
+  readonly accessTokenSealed: string | null;
+  readonly checkoutFingerprint: string | null;
 }
 
 /** What payments needs to know about an order it is asked to take money for (#169). */
@@ -152,13 +166,15 @@ export class OrdersService {
     );
     const totalAmount = subtotalAmount - order.discountAmount + order.shippingAmount;
     const status = initialStatus(order.paymentMethod);
-    const accessToken = order.userId === null ? newSecretToken() : undefined;
+    const accessToken =
+      order.userId === null ? (order.accessToken?.token ?? newSecretToken()) : undefined;
 
     const [row] = await tx
       .insert(orders)
       .values({
         userId: order.userId,
         accessTokenHash: accessToken === undefined ? null : hashSecretToken(accessToken),
+        accessTokenSealed: order.userId === null ? (order.accessToken?.sealed ?? null) : null,
         status,
         paymentMethod: order.paymentMethod,
         customerEmail: order.customer.email,
@@ -172,6 +188,7 @@ export class OrdersService {
         paymentDueAt: order.paymentDueAt,
         locale: order.locale,
         checkoutKey: order.checkoutKey ?? null,
+        checkoutFingerprint: order.checkoutFingerprint ?? null,
       })
       .returning({ id: orders.id, number: orders.number });
     if (row === undefined) throw new Error('Order insert returned no row');
@@ -320,25 +337,36 @@ export class OrdersService {
     return order;
   }
 
-  /** The order a checkout with this (scoped) key placed, if any (#167). */
-  async findByCheckoutKey(checkoutKey: string): Promise<PlacedOrder | undefined> {
-    const [row] = await this.db
+  /**
+   * The order a checkout key placed, if any (#167), with what a repeat needs. `executor`: a
+   * transaction holding checkout's lock on the key, so a repeat sees an order just committed.
+   */
+  async findByCheckoutKey(
+    checkoutKey: string,
+    executor: DbExecutor = this.db,
+  ): Promise<CheckoutOrder | undefined> {
+    const [row] = await executor
       .select({
         id: orders.id,
         number: orders.number,
         status: orders.status,
         paymentMethod: orders.paymentMethod,
         totalAmount: orders.totalAmount,
+        userId: orders.userId,
+        accessTokenSealed: orders.accessTokenSealed,
+        checkoutFingerprint: orders.checkoutFingerprint,
       })
       .from(orders)
       .where(eq(orders.checkoutKey, checkoutKey));
-    return row;
+    if (row === undefined) return undefined;
+    const { userId, ...order } = row;
+    return { ...order, guest: userId === null };
   }
 
   /**
-   * Gives a guest order a new access token and returns it; the old one stops working. For a
-   * repeated checkout (#167, decision 3): only the token's hash is stored, so the first one
-   * cannot be returned again. Undefined for a customer's order, which has no token.
+   * Gives a guest order a new access token and returns it; the old one stops working. Only for a
+   * repeated checkout of a guest order placed before tokens were sealed (#167 decision 3, #182
+   * H3). Undefined for a customer's order, which has no token.
    */
   async rotateAccessToken(orderId: string): Promise<string | undefined> {
     const token = newSecretToken();

@@ -17,13 +17,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
+import { carts, cartItems } from '../../src/cart/cart.schema.js';
+import { products } from '../../src/catalog/catalog.schema.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { payments } from '../../src/payments/payments.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
+import { hashSecretToken } from '../../src/platform/secret-token.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { gate, waitForLockWaiters } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -282,8 +286,113 @@ describe('checkout (real Postgres)', () => {
     });
   });
 
+  describe('checkouts that overlap (#182 H1-H3, #185 J13)', () => {
+    type Tx = Parameters<Parameters<MigratedDatabase['db']['transaction']>[0]>[0];
+
+    /** Holds the guest cart's row lock, as a cart edit in another tab does, until released. */
+    async function holdCart(cartToken: string, also?: (tx: Tx) => Promise<unknown>) {
+      const held = gate();
+      const ready = gate();
+      const done = database.db.transaction(async (tx) => {
+        await tx
+          .select({ id: carts.id })
+          .from(carts)
+          .where(eq(carts.guestTokenHash, hashSecretToken(cartToken)))
+          .for('update');
+        await also?.(tx);
+        ready.open();
+        await held.opened;
+      });
+      await Promise.race([ready.opened, done]);
+      return { release: held.open, done };
+    }
+
+    it('two tabs with two keys place one order; the other finds the cart emptied (H1)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const before = await ordersCount();
+      const cart = await holdCart(guest);
+
+      const both = [checkout({ cart: guest }), checkout({ cart: guest })];
+      await waitForLockWaiters(database.db, 2);
+      cart.release();
+      await cart.done;
+      const responses = await Promise.all(both);
+
+      expect(responses.map((response) => response.statusCode).sort()).toEqual([201, 400]);
+      expect(responses.map((response) => response.statusCode === 400 && code(response))).toContain(
+        'cart_empty',
+      );
+      expect(await ordersCount()).toBe(before + 1);
+      expect(await stockOf(variantId)).toMatchObject({ reserved: 1 });
+    });
+
+    it('a quantity raised while checkout waited is ordered as raised (H1)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const cart = await holdCart(guest, (tx) =>
+        tx.update(cartItems).set({ quantity: 3 }).where(eq(cartItems.variantId, variantId)),
+      );
+
+      const placing = checkout({ cart: guest });
+      await waitForLockWaiters(database.db);
+      cart.release();
+      await cart.done;
+      const response = await placing;
+
+      expect(response.statusCode).toBe(201);
+      expect(await stockOf(variantId)).toMatchObject({ reserved: 3 });
+      expect(await cartLines({ cart: guest })).toEqual([]);
+    });
+
+    it('the same checkout repeated while the first is still placing gets its order and token (H2, H3)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const key = randomUUID();
+      const before = await ordersCount();
+      const cart = await holdCart(guest);
+
+      // The first takes the key's lock and waits for the cart; the repeat waits for the key.
+      const first = checkout({ cart: guest }, { key });
+      await waitForLockWaiters(database.db, 1);
+      const repeat = checkout({ cart: guest }, { key });
+      await waitForLockWaiters(database.db, 2);
+      cart.release();
+      await cart.done;
+      const responses = await Promise.all([first, repeat]);
+
+      expect(responses.map((response) => response.statusCode)).toEqual([201, 201]);
+      const [a, b] = responses.map((response) => placedOrderSchema.parse(response.json()));
+      expect(b?.orderId).toBe(a?.orderId);
+      expect(b?.accessToken).toBe(a?.accessToken);
+      expect(await ordersCount()).toBe(before + 1);
+    });
+
+    it('a product taken off sale while checkout waited is not ordered (J13)', async () => {
+      const created = await product({ stock: 5 });
+      const variantId = variantOf(created);
+      const guest = await guestWith(variantId, 1);
+      const before = await ordersCount();
+      const cart = await holdCart(guest);
+
+      const placing = checkout({ cart: guest });
+      await waitForLockWaiters(database.db);
+      await database.db
+        .update(products)
+        .set({ deletedAt: new Date() })
+        .where(eq(products.id, created.id));
+      cart.release();
+      await cart.done;
+      const response = await placing;
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('cart_not_ready');
+      expect(await ordersCount()).toBe(before);
+    });
+  });
+
   describe('repeating a checkout', () => {
-    it('returns the first order for the same key, with a new token that replaces the old', async () => {
+    it('returns the first order and the same token for the same key (#182 H3)', async () => {
       const variantId = variantOf(await product({ stock: 5 }));
       const guest = await guestWith(variantId, 1);
       const key = randomUUID();
@@ -295,7 +404,7 @@ describe('checkout (real Postgres)', () => {
       expect(again.statusCode).toBe(201);
       const second = placedOrderSchema.parse(again.json());
       expect(second.orderId).toBe(first.orderId);
-      expect(second.accessToken).not.toBe(first.accessToken);
+      expect(second.accessToken).toBe(first.accessToken);
       expect(await ordersCount()).toBe(before + 1);
       expect(await stockOf(variantId)).toMatchObject({ reserved: 1 });
       const open = (token: string | undefined) =>
@@ -304,8 +413,7 @@ describe('checkout (real Postgres)', () => {
           url: `/store/orders/${first.orderId}`,
           headers: { 'x-order-token': token ?? '' },
         });
-      expect((await open(first.accessToken)).statusCode).toBe(404);
-      expect((await open(second.accessToken)).statusCode).toBe(200);
+      expect((await open(first.accessToken)).statusCode).toBe(200);
     });
 
     it('places one order when the same checkout arrives twice at once', async () => {
@@ -324,6 +432,21 @@ describe('checkout (real Postgres)', () => {
       expect(ids[0]).toBe(ids[1]);
       expect(await ordersCount()).toBe(before + 1);
       expect(await stockOf(variantId)).toMatchObject({ reserved: 1 });
+    });
+
+    it('refuses the same key with a different request, but not a differently written phone (#182 H8)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const key = randomUUID();
+      const first = placedOrderSchema.parse((await checkout({ cart: guest }, { key })).json());
+
+      const switched = await checkout({ cart: guest }, { key, paymentMethod: 'cod' });
+      const samePhone = await checkout({ cart: guest }, { key, phone: '+380501234567' });
+
+      expect(switched.statusCode).toBe(422);
+      expect(code(switched)).toBe('idempotency_key_reused');
+      expect(samePhone.statusCode).toBe(201);
+      expect(placedOrderSchema.parse(samePhone.json()).orderId).toBe(first.orderId);
     });
 
     it('never lets another caller reach an order through the same key', async () => {

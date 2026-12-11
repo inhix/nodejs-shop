@@ -403,7 +403,7 @@ export interface paths {
         put?: never;
         /**
          * Place an order from the cart
-         * @description Turns the caller’s cart (signed-in customer, or the guest in `X-Cart-Token`) into an order: prices from the catalog now, stock reserved, cart cleared, all at once. Card orders then need a payment within 30 minutes. Send a new `Idempotency-Key` per attempt and the same one to retry: a repeat returns the first order.
+         * @description Turns the caller’s cart (signed-in customer, or the guest in `X-Cart-Token`) into an order: prices from the catalog now, stock reserved, cart cleared, all at once. Card orders then need a payment within 30 minutes. Send a new `Idempotency-Key` per attempt and the same one to retry: a repeat, even one sent while the first is still running, returns the first order and its token. The same key with a different request is refused.
          */
         post: operations["checkout"];
         delete?: never;
@@ -2766,6 +2766,15 @@ export interface operations {
             };
             /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), or this phone already has 2 cash-on-delivery orders on their way (`cod_limit`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description This `Idempotency-Key` was already used for a checkout with a different payment method, customer or locale (`idempotency_key_reused`). Send a new key. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

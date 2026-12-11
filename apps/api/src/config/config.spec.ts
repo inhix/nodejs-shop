@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { ConfigValidationError, parseConfig, parseMigrationConfig } from './config.js';
+import {
+  ConfigValidationError,
+  DEV_ORDER_TOKEN_KEY,
+  parseConfig,
+  parseMigrationConfig,
+} from './config.js';
+
+/** A production-shaped order-token key: 32 bytes, not the public development one. */
+const LIVE_ORDER_TOKEN_KEY = Buffer.alloc(32, 7).toString('base64');
 
 const REQUIRED = {
   DATABASE_URL: 'postgres://shop:secret-password@127.0.0.1:5432/shop',
@@ -88,6 +96,7 @@ describe('production guards (#185 J2)', () => {
   const PRODUCTION = {
     ...REQUIRED,
     NODE_ENV: 'production',
+    ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
     CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
     MONOBANK_TOKEN: 'live-token',
     LIQPAY_PUBLIC_KEY: 'i00000000000',
@@ -132,6 +141,26 @@ describe('production guards (#185 J2)', () => {
     expect(error.message).not.toContain('secret');
   });
 
+  it('refuses the public development order-token key in production, set or by default (#182 H3)', () => {
+    expect(
+      validationErrorFor({ ...PRODUCTION, ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY }).issues,
+    ).toEqual(['ORDER_TOKEN_KEY: custom']);
+    const withoutKey = Object.fromEntries(
+      Object.entries(PRODUCTION).filter(([name]) => name !== 'ORDER_TOKEN_KEY'),
+    );
+    expect(validationErrorFor(withoutKey).issues).toEqual(['ORDER_TOKEN_KEY: custom']);
+  });
+
+  it.each(['not base64!', Buffer.alloc(16).toString('base64')])(
+    'refuses an order-token key that is not 32 bytes of base64: %s',
+    (value) => {
+      const { issues } = validationErrorFor({ ...REQUIRED, ORDER_TOKEN_KEY: value });
+      expect(new Set(issues.map((issue) => issue.split(':')[0]))).toEqual(
+        new Set(['ORDER_TOKEN_KEY']),
+      );
+    },
+  );
+
   it('allows all of that outside production, for tests and local runs', () => {
     for (const env of ['development', 'test']) {
       expect(() =>
@@ -151,7 +180,12 @@ describe('production guards (#185 J2)', () => {
 
   it('needs no public addresses in production while card payments are off', () => {
     expect(() =>
-      parseConfig({ ...REQUIRED, NODE_ENV: 'production', CARD_PAYMENT_PROVIDERS: '' }),
+      parseConfig({
+        ...REQUIRED,
+        NODE_ENV: 'production',
+        ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+        CARD_PAYMENT_PROVIDERS: '',
+      }),
     ).not.toThrow();
   });
 });
@@ -167,6 +201,7 @@ describe('parseConfig', () => {
       CARD_PAYMENT_PROVIDERS: [],
       MONOBANK_API_URL: 'https://api.monobank.ua',
       LIQPAY_API_URL: 'https://www.liqpay.ua',
+      ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY,
       ...REQUIRED,
     });
   });
@@ -193,11 +228,18 @@ describe('parseConfig', () => {
   it('serves API docs by default in development only', () => {
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'development' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).API_DOCS_ENABLED).toBe(false);
-    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'production' }).API_DOCS_ENABLED).toBe(false);
+    expect(
+      parseConfig({ ...REQUIRED, NODE_ENV: 'production', ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY })
+        .API_DOCS_ENABLED,
+    ).toBe(false);
   });
 
   it('lets API_DOCS_ENABLED override the default either way', () => {
-    const production = { ...REQUIRED, NODE_ENV: 'production' };
+    const production = {
+      ...REQUIRED,
+      NODE_ENV: 'production',
+      ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+    };
     expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...REQUIRED, API_DOCS_ENABLED: 'false' }).API_DOCS_ENABLED).toBe(false);
