@@ -10,7 +10,7 @@ import { OrdersService } from '../orders/orders.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken } from '../platform/secret-token.js';
 import { PAYMENT_PROVIDERS } from './payment-provider.js';
-import type { PaymentProviders, ProviderUpdate } from './payment-provider.js';
+import type { CreatedPayment, PaymentProviders, ProviderUpdate } from './payment-provider.js';
 import { paymentExcess, paymentFailed, paymentSucceeded } from './payments.events.js';
 import { paymentEvents, payments } from './payments.schema.js';
 
@@ -18,7 +18,11 @@ import { paymentEvents, payments } from './payments.schema.js';
 export const MIN_PAYMENT_WINDOW_MS = 5 * 60 * 1000;
 
 /** Why open attempts were retired; stored as their `failure_reason`. */
-export type RetireReason = 'replaced' | 'order_cancelled' | 'switched_to_cod';
+export const RETIRE_REASONS = ['replaced', 'order_cancelled', 'switched_to_cod'] as const;
+export type RetireReason = (typeof RETIRE_REASONS)[number];
+
+const isRetireReason = (reason: string | null): boolean =>
+  (RETIRE_REASONS as readonly (string | null)[]).includes(reason);
 
 /** An invoice to remove at its provider once the retiring transaction has committed. */
 export interface RetiredInvoice {
@@ -65,12 +69,29 @@ const CURRENCY = 'UAH';
 const conflict = (code: string, detail: string) =>
   new ProblemException(HttpStatus.CONFLICT, { code, detail });
 
+/** Seconds to suggest before a new attempt after a provider failure (#185, J7). */
+const PROVIDER_RETRY_AFTER_S = 30;
+
 const providerUnavailable = () =>
   new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
     code: 'provider_unavailable',
     detail:
-      'The payment provider did not answer; nothing was charged. Try again, or choose another.',
+      'The payment provider did not answer; nothing was charged. Try again with a new Idempotency-Key, or choose another provider.',
+    headers: { 'Retry-After': String(PROVIDER_RETRY_AFTER_S) },
   });
+
+const paymentInProgress = () =>
+  conflict(
+    'payment_in_progress',
+    'A payment for this order is being processed. Wait a moment and check the order.',
+  );
+
+/** The attempt was retired: a newer one replaced it, or the order was cancelled or switched. */
+const attemptRetired = () =>
+  conflict(
+    'attempt_retired',
+    'This payment attempt was replaced by a newer one, or the order was cancelled or switched to cash on delivery. Check the order.',
+  );
 
 /**
  * Payments (ADR 0019, #169). A card payment attempt is written and committed before the
@@ -185,7 +206,11 @@ export class PaymentsService {
         .set({
           status: update.status,
           providerModifiedAt: update.modifiedAt,
-          ...(update.status === 'failed' && { failureReason: update.failureReason }),
+          // A retired attempt paid after all is no longer failed for any reason (#181, G10).
+          ...(update.status === 'succeeded' && { failureReason: null }),
+          // Why we retired it matters more to refund triage than the provider's later code.
+          ...(update.status === 'failed' &&
+            !isRetireReason(payment.failureReason) && { failureReason: update.failureReason }),
         })
         .where(eq(payments.id, payment.id));
 
@@ -339,8 +364,9 @@ export class PaymentsService {
     await this.cancelInvoices(created.retired);
 
     const { payment } = created;
+    let result: CreatedPayment;
     try {
-      const result = await client.createPayment({
+      result = await client.createPayment({
         paymentId: payment.id,
         orderNumber: order.number,
         amount: payment.amount,
@@ -349,21 +375,33 @@ export class PaymentsService {
         webhookUrl: `${this.urls.publicApiUrl}/webhooks/${provider}`,
         locale: order.locale,
       });
-      const [updated] = await this.db
-        .update(payments)
-        .set({ providerRef: result.providerRef, paymentAction: result.action })
-        .where(eq(payments.id, payment.id))
-        .returning();
-      if (updated === undefined) throw new Error('Payment row vanished');
-      return toAttempt(updated);
     } catch (error) {
       this.logger.warn({ err: error, provider, paymentId: payment.id }, 'Payment provider failed');
+      // Compare-and-set: an attempt retired meanwhile keeps its retirement reason (G10).
       await this.db
         .update(payments)
         .set({ status: 'failed', failureReason: 'provider_unavailable' })
-        .where(eq(payments.id, payment.id));
+        .where(and(eq(payments.id, payment.id), eq(payments.status, 'created')));
       throw providerUnavailable();
     }
+
+    // The reference is stored whatever happened meanwhile, so the invoice stays findable.
+    const [stored] = await this.db
+      .update(payments)
+      .set({ providerRef: result.providerRef, paymentAction: result.action })
+      .where(eq(payments.id, payment.id))
+      .returning();
+    if (stored === undefined) throw new Error('Payment row vanished');
+    if (stored.status !== 'created') {
+      // Retired while the provider answered (a newer attempt, a cancel, a switch to COD): this
+      // page must not be handed out, and its invoice goes (#181, G7). The retiring request saw
+      // no reference, so it could not remove the invoice itself.
+      if (result.providerRef !== null) {
+        await this.cancelInvoices([{ provider, ref: result.providerRef }]);
+      }
+      throw attemptRetired();
+    }
+    return toAttempt(stored);
   }
 
   /**
@@ -381,6 +419,10 @@ export class PaymentsService {
    * `failed` with `reason`; an attempt in `processing` refuses with 409 `payment_in_progress`,
    * because the customer may be on its 3-D Secure page right now (ADR 0019). Returns the
    * invoices to remove with `cancelInvoices` once the transaction has committed.
+   *
+   * Card attempts only: a COD order's payment row is Nova Poshta's to settle (#182, H6). The rows
+   * are locked, so a webhook still committing is waited for and its status seen: a payment that
+   * just succeeded is never overwritten (#181, G1), and one that just became `processing` refuses.
    */
   async retireOpenAttempts(
     orderId: string,
@@ -396,22 +438,25 @@ export class PaymentsService {
       })
       .from(payments)
       .where(
-        and(eq(payments.orderId, orderId), inArray(payments.status, ['created', 'processing'])),
-      );
-    if (open.some((row) => row.status === 'processing')) {
-      throw conflict(
-        'payment_in_progress',
-        'A payment for this order is being processed. Wait a moment and check the order.',
-      );
-    }
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.method, 'card'),
+          inArray(payments.status, ['created', 'processing']),
+        ),
+      )
+      .for('update');
+    if (open.some((row) => row.status === 'processing')) throw paymentInProgress();
     if (open.length > 0) {
       await tx
         .update(payments)
         .set({ status: 'failed', failureReason: reason })
         .where(
-          inArray(
-            payments.id,
-            open.map((row) => row.id),
+          and(
+            inArray(
+              payments.id,
+              open.map((row) => row.id),
+            ),
+            eq(payments.status, 'created'),
           ),
         );
     }
@@ -522,7 +567,8 @@ export class PaymentsService {
 
   /**
    * In one transaction, under a lock on the order's attempts: refuses while one is being
-   * processed, retires unpaid ones, and inserts the new attempt.
+   * processed, retires unpaid ones, checks the order is still payable, and inserts the new
+   * attempt.
    */
   private async insertAttempt(
     orderId: string,
@@ -534,6 +580,12 @@ export class PaymentsService {
   ) {
     await this.lockOrderPayments(orderId, tx);
     const retired = await this.retireOpenAttempts(orderId, 'replaced', tx);
+    // Again under the lock, and after retiring waited for any webhook on the old attempts: a
+    // cancel, a switch to COD, the expiry job or a payment may have committed since the first
+    // check (#181, G6). Throwing rolls the retirement back too.
+    if ((await this.orders.currentStatus(orderId, tx)) !== 'pending_payment') {
+      throw conflict('order_not_payable', 'This order is not waiting for a card payment.');
+    }
     const [payment] = await tx
       .insert(payments)
       .values({
@@ -555,9 +607,16 @@ export class PaymentsService {
     return row;
   }
 
-  /** The earlier attempt for a repeated key; one that failed at the provider fails the same way. */
+  /**
+   * The earlier attempt for a repeated key (#181, G9): a retired one is refused, so its page is
+   * not handed out again; one whose provider call is still running is in progress; one that
+   * failed at the provider fails the same way, and a new try needs a new key (#185, J7).
+   */
   private replay(row: PaymentRow): PaymentAttempt {
-    if (row.paymentAction === null) throw providerUnavailable();
+    if (row.status === 'failed' && isRetireReason(row.failureReason)) throw attemptRetired();
+    if (row.paymentAction === null) {
+      throw row.status === 'created' ? paymentInProgress() : providerUnavailable();
+    }
     return toAttempt(row);
   }
 }

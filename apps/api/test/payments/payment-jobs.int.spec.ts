@@ -23,6 +23,7 @@ import { paymentEvents, payments } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { gate, waitForLockWaiters } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -285,6 +286,29 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       const statuses = await Promise.all(due.map(orderStatus));
       expect(new Set(statuses)).toEqual(new Set(['cancelled']));
       expect((await stock(variantId))?.reserved).toBe(0);
+    });
+
+    it('takes turns with a payment attempt being started for the order (T5)', async () => {
+      // A new attempt holds the per-order lock while it checks the order and inserts the
+      // attempt; expiry must not cancel the order in between.
+      const variantId = await variant(1);
+      const order = await cardOrder(variantId, ago(EXPIRY_GRACE_MS + MINUTE_MS));
+      const held = gate();
+      const locked = gate();
+      const attempt = database.db.transaction(async (tx) => {
+        await app.get(PaymentsService).lockOrderPayments(order, tx);
+        locked.open();
+        await held.opened;
+      });
+      await locked.opened;
+
+      const expiring = expiry.handle();
+      await waitForLockWaiters(database.db);
+      expect(await orderStatus(order)).toBe('pending_payment');
+      held.open();
+      await Promise.all([attempt, expiring]);
+
+      expect(await orderStatus(order)).toBe('cancelled');
     });
 
     it('a payment and the expiry racing: exactly one wins', async () => {

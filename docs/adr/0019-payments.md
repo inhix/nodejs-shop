@@ -94,22 +94,33 @@ waiting, so the provider is called directly:
 2. **Retire the previous attempt.** If an attempt is still `created`, call its provider's
    `cancelUnpaid`. A failure there is only logged: that invoice expires on its own. An attempt in
    `processing` blocks a new one (409 `payment_in_progress`), because the customer may be on its
-   3DS page right now.
+   3DS page right now. The open card attempts are locked (`FOR UPDATE`), so a webhook still
+   committing is waited for: a payment that just succeeded is never overwritten, and one that
+   just became `processing` refuses. A COD order's payment row is never retired.
+   Steps 2 and 3 run under the per-order payment lock, and the order must still be
+   `pending_payment` once retiring is done: a cancel, a switch to COD, the expiry job or a payment
+   may have committed since step 1 (#181).
 3. **Insert** the `payments` row (`created`, no provider reference yet, the idempotency key,
    `expires_at = payment_due_at − 5 min`) and commit.
 4. **Call the provider** with our payment ID as monobank `reference` / LiqPay `order_id`, the
    validity up to `expires_at`, and webhook and return URLs. Timeout 10 s.
-5. **Store** the provider reference and the payment action, then return the action.
+5. **Store** the provider reference and the payment action, then return the action. If the
+   attempt was retired while the provider answered (a newer attempt, a cancel, a switch to COD),
+   its invoice is removed and the customer gets 409 `attempt_retired` instead of its page.
 
-If the provider call fails, the attempt is marked `failed` (`provider_unavailable`) and the
-customer gets 503 Problem Details. They can try again or choose the other provider. Nothing
+If the provider call fails, the attempt is marked `failed` (`provider_unavailable`), unless it was
+retired meanwhile and keeps that reason, and the customer gets 503 Problem Details with
+`Retry-After`. They can try again or choose the other provider. Nothing
 retries on their behalf.
 
 If we crash between steps 4 and 5, an invoice exists that nobody was shown. It cannot be paid and
 simply expires. The opposite order (provider first, row second) could leave a paid invoice with
 no row.
 
-The same `Idempotency-Key` returns the stored action instead of a second invoice.
+The same `Idempotency-Key` returns the stored action instead of a second invoice. A repeat
+while the first request still waits for the provider answers 409 `payment_in_progress`; a repeat
+of a retired attempt answers 409 `attempt_retired`; a repeat of an attempt the provider failed
+answers 503 again. A new try after a failure needs a new key (#181, #185).
 
 ### Webhooks
 

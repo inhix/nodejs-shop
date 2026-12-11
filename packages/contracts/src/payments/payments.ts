@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { moneySchema } from '../catalog/catalog.js';
+import { IDEMPOTENCY_KEY_HEADER } from '../checkout/checkout.js';
 import { httpUrlSchema } from '../common/text.js';
 
 /**
@@ -45,6 +46,17 @@ export const createPaymentRequestSchema = z
   .meta({ id: 'CreatePaymentRequest' });
 
 export type CreatePaymentRequest = z.infer<typeof createPaymentRequestSchema>;
+
+/**
+ * The payment route's own `Idempotency-Key` (#185, J7): unlike checkout, a repeat after a failure
+ * does not try again; it answers that failure. A new try needs a new key.
+ */
+export const paymentIdempotencyKeyHeaderSchema = z.object({
+  [IDEMPOTENCY_KEY_HEADER]: z.string().meta({
+    description:
+      'A new random value (e.g. a UUID) per payment attempt. Sending it again returns that attempt as it is now, including its failure; to try again after a failure, send a new value. 8–128 characters: letters, digits, `-` and `_`.',
+  }),
+});
 
 /**
  * How the storefront takes the customer to the provider's payment page: a redirect (monobank)

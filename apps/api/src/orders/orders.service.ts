@@ -295,6 +295,18 @@ export class OrdersService {
   }
 
   /**
+   * The order's status as `tx` sees it now, for payments to check again under its per-order lock
+   * (#181, G6): a cancel or a switch to COD may have committed since `orderForPayment` read it.
+   */
+  async currentStatus(orderId: string, tx: Transaction): Promise<OrderStatus | undefined> {
+    const [row] = await tx
+      .select({ status: orders.status })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    return row?.status;
+  }
+
+  /**
    * The order as its customer sees it, for whoever may act on it (#174): the same access as
    * `orderForPayment`. 404 for anyone else, as for an order that does not exist.
    */

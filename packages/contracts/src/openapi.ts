@@ -78,7 +78,11 @@ import {
   idempotencyKeyHeaderSchema,
   placedOrderSchema,
 } from './checkout/checkout.js';
-import { createPaymentRequestSchema, paymentAttemptSchema } from './payments/payments.js';
+import {
+  createPaymentRequestSchema,
+  paymentAttemptSchema,
+  paymentIdempotencyKeyHeaderSchema,
+} from './payments/payments.js';
 import {
   liqpayCallbackSchema,
   MONOBANK_SIGNATURE_HEADER,
@@ -495,11 +499,11 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['orders'],
       summary: 'Start paying a card order',
       description:
-        'Creates an invoice with the chosen provider and answers with how to reach its payment page. The order’s customer (session) or a guest with `X-Order-Token` may call it. Send a new `Idempotency-Key` per attempt; a repeat returns the same attempt. Starting a new attempt retires an earlier unpaid one. The payment itself is confirmed only by the provider, never by the customer’s return.',
+        'Creates an invoice with the chosen provider and answers with how to reach its payment page. The order’s customer (session) or a guest with `X-Order-Token` may call it. Send a new `Idempotency-Key` per attempt; a repeat returns the same attempt, and after a failure a new try needs a new key. Starting a new attempt retires an earlier unpaid one, and a retired attempt is never handed out again. The payment itself is confirmed only by the provider, never by the customer’s return.',
       security: OPTIONAL_SESSION,
       requestParams: {
         path: orderParamsSchema,
-        header: idempotencyKeyHeaderSchema.extend(optionalOrderTokenHeader.shape),
+        header: paymentIdempotencyKeyHeaderSchema.extend(optionalOrderTokenHeader.shape),
       },
       requestBody: { content: { 'application/json': { schema: createPaymentRequestSchema } } },
       responses: {
@@ -512,10 +516,10 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         ),
         '404': problem('No such order, or not the caller’s (`not_found`).'),
         '409': problem(
-          'The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), or a payment is already being processed (`payment_in_progress`).',
+          'The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`).',
         ),
         '503': problem(
-          'The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again, or choose another provider.',
+          'The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again with a new `Idempotency-Key` after `Retry-After` seconds, or choose another provider.',
         ),
       },
     },

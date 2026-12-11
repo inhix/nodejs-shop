@@ -15,10 +15,13 @@ import { parseConfig } from '../../src/config/config.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { NewOrder, PlacedOrder } from '../../src/orders/orders.service.js';
+import type { ProviderUpdate } from '../../src/payments/payment-provider.js';
 import { payments } from '../../src/payments/payments.schema.js';
+import { PaymentsService } from '../../src/payments/payments.service.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { gate, waitForLockWaiters } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -40,7 +43,7 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
   let counter = 0;
   const calls: MonobankCall[] = [];
   /** What the fake monobank does next; tests change it. */
-  let createReply: () => Response = () =>
+  let createReply: () => Response | Promise<Response> = () =>
     HttpResponse.json({
       invoiceId: `inv-${String((counter += 1))}`,
       pageUrl: `https://pay.mbnk.biz/inv-${String(counter)}`,
@@ -330,6 +333,8 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
 
         expect(response.statusCode).toBe(503);
         expect(code(response)).toBe('provider_unavailable');
+        // Documented on every 503 (#185, J7); the new try needs a new key.
+        expect(response.headers['retry-after']).toBe('30');
         expect(calls.filter((call) => call.path === 'create')).toHaveLength(1);
         expect(await paymentsOf(order.id)).toMatchObject([
           { status: 'failed', failureReason: 'provider_unavailable' },
@@ -389,6 +394,272 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       const response = await pay(order.id, { orderToken: order.accessToken }, { key: null });
       expect(response.statusCode).toBe(400);
       expect(code(response)).toBe('idempotency_key_required');
+    });
+  });
+
+  describe('racing other changes to the same order (#181)', () => {
+    type Tx = Parameters<Parameters<MigratedDatabase['db']['transaction']>[0]>[0];
+
+    /** Runs `work` in a transaction kept open, with its locks held, until `release`. */
+    async function holdTransaction(work: (tx: Tx) => Promise<unknown>) {
+      const held = gate();
+      const ready = gate();
+      const done = database.db.transaction(async (tx) => {
+        await work(tx);
+        ready.open();
+        await held.opened;
+      });
+      await Promise.race([ready.opened, done]);
+      return { release: held.open, done };
+    }
+
+    /** monobank's next `invoice/create` answers only when the test opens the gate. */
+    function holdNextCreate(reply?: () => Response) {
+      const held = gate();
+      const answer = createReply;
+      let first = true;
+      createReply = async () => {
+        if (!first) return answer();
+        first = false;
+        await held.opened;
+        return (reply ?? answer)();
+      };
+      return held;
+    }
+
+    async function untilCreateCalled(count = 1) {
+      while (calls.filter((call) => call.path === 'create').length < count) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+
+    const creates = () => calls.filter((call) => call.path === 'create');
+
+    const providerUpdate = (
+      providerRef: string,
+      status: ProviderUpdate['status'],
+    ): ProviderUpdate => ({
+      provider: 'monobank',
+      providerRef,
+      status,
+      modifiedAt: new Date(),
+      amount: 250_000,
+      currency: 'UAH',
+      failureReason: status === 'failed' ? 'card_declined' : null,
+      dedupKey: randomUUID(),
+      payload: {},
+    });
+
+    it('a webhook making the old attempt processing meanwhile: refuses and leaves it (G1)', async () => {
+      const order = await place('card');
+      const first = paymentAttemptSchema.parse(
+        (await pay(order.id, { orderToken: order.accessToken })).json(),
+      );
+      const webhook = await holdTransaction(async (tx) => {
+        await tx.select().from(payments).where(eq(payments.id, first.paymentId)).for('update');
+        await tx
+          .update(payments)
+          .set({ status: 'processing' })
+          .where(eq(payments.id, first.paymentId));
+      });
+
+      const second = pay(order.id, { orderToken: order.accessToken });
+      await waitForLockWaiters(database.db);
+      webhook.release();
+      await webhook.done;
+      const response = await second;
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('payment_in_progress');
+      expect(await paymentsOf(order.id)).toMatchObject([
+        { id: first.paymentId, status: 'processing', failureReason: null },
+      ]);
+      expect(creates()).toHaveLength(1);
+    });
+
+    it('a webhook committing a success meanwhile: refuses, and the success stands (G1, G6)', async () => {
+      const order = await place('card');
+      const first = paymentAttemptSchema.parse(
+        (await pay(order.id, { orderToken: order.accessToken })).json(),
+      );
+      const webhook = await holdTransaction(async (tx) => {
+        await tx.select().from(payments).where(eq(payments.id, first.paymentId)).for('update');
+        await tx
+          .update(payments)
+          .set({ status: 'succeeded' })
+          .where(eq(payments.id, first.paymentId));
+        await app
+          .get(OrdersService)
+          .applyEvent(
+            order.id,
+            { type: 'payment_succeeded', actor: 'system', amount: 250_000, currency: 'UAH' },
+            null,
+            tx,
+          );
+      });
+
+      const second = pay(order.id, { orderToken: order.accessToken });
+      await waitForLockWaiters(database.db);
+      webhook.release();
+      await webhook.done;
+      const response = await second;
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('order_not_payable');
+      expect(await paymentsOf(order.id)).toMatchObject([
+        { id: first.paymentId, status: 'succeeded', failureReason: null },
+      ]);
+      expect(calls.map((call) => call.path)).toEqual(['create']);
+    });
+
+    it.each([
+      ['cancelled', { type: 'cancel_requested', actor: 'customer' }],
+      ['switched to COD', { type: 'switched_to_cod', actor: 'customer' }],
+    ] as const)(
+      'an order %s while the attempt waited for the lock: refuses, invoices nothing (G6)',
+      async (_case, event) => {
+        const order = await place('card');
+        const other = await holdTransaction(async (tx) => {
+          await app.get(PaymentsService).lockOrderPayments(order.id, tx);
+          await app.get(OrdersService).applyEvent(order.id, event, null, tx);
+        });
+
+        const attempt = pay(order.id, { orderToken: order.accessToken });
+        await waitForLockWaiters(database.db);
+        other.release();
+        await other.done;
+        const response = await attempt;
+
+        expect(response.statusCode).toBe(409);
+        expect(code(response)).toBe('order_not_payable');
+        expect(calls).toEqual([]);
+        expect(await paymentsOf(order.id)).toEqual([]);
+      },
+    );
+
+    it('an attempt retired while monobank answered is not handed out, and its invoice goes (G7, G9)', async () => {
+      const order = await place('card');
+      const held = holdNextCreate();
+      const firstKey = randomUUID();
+      const first = pay(order.id, { orderToken: order.accessToken }, { key: firstKey });
+      await untilCreateCalled();
+
+      const second = await pay(order.id, { orderToken: order.accessToken });
+      expect(second.statusCode).toBe(201);
+      held.open();
+      const late = await first;
+
+      expect(late.statusCode).toBe(409);
+      expect(code(late)).toBe('attempt_retired');
+      const rows = await paymentsOf(order.id);
+      expect(rows.map((row) => [row.status, row.failureReason])).toEqual([
+        ['failed', 'replaced'],
+        ['created', null],
+      ]);
+      // Its reference is kept, so a payment there could still be found; the invoice is removed.
+      expect(rows[0]?.providerRef).toMatch(/^inv-/);
+      expect(calls.filter((call) => call.path === 'remove').map((call) => call.body)).toEqual([
+        { invoiceId: rows[0]?.providerRef },
+      ]);
+      // Its key never hands the page out again.
+      const replay = await pay(order.id, { orderToken: order.accessToken }, { key: firstKey });
+      expect(replay.statusCode).toBe(409);
+      expect(code(replay)).toBe('attempt_retired');
+      expect(creates()).toHaveLength(2);
+    });
+
+    it('a repeated key of an attempt retired earlier is refused, not its page (G9)', async () => {
+      const order = await place('card');
+      const key = randomUUID();
+      await pay(order.id, { orderToken: order.accessToken }, { key });
+      await pay(order.id, { orderToken: order.accessToken });
+
+      const replay = await pay(order.id, { orderToken: order.accessToken }, { key });
+
+      expect(replay.statusCode).toBe(409);
+      expect(code(replay)).toBe('attempt_retired');
+    });
+
+    it('a provider failure after the attempt was retired keeps the retirement reason (G10)', async () => {
+      const order = await place('card');
+      const held = holdNextCreate(() => HttpResponse.error());
+      const first = pay(order.id, { orderToken: order.accessToken });
+      await untilCreateCalled();
+      expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(201);
+      held.open();
+
+      expect((await first).statusCode).toBe(503);
+      expect((await paymentsOf(order.id)).map((row) => [row.status, row.failureReason])).toEqual([
+        ['failed', 'replaced'],
+        ['created', null],
+      ]);
+    });
+
+    it.each([
+      ['succeeded', null],
+      ['failed', 'replaced'],
+    ] as const)(
+      'a retired attempt the provider later reports %s has failure reason %s (G10)',
+      async (status, reason) => {
+        const order = await place('card');
+        await pay(order.id, { orderToken: order.accessToken });
+        await pay(order.id, { orderToken: order.accessToken });
+        const [retired] = await paymentsOf(order.id);
+
+        await app
+          .get(PaymentsService)
+          .applyUpdate(providerUpdate(retired?.providerRef ?? '', status));
+
+        const [after] = await paymentsOf(order.id);
+        expect(after).toMatchObject({ status, failureReason: reason });
+      },
+    );
+
+    it('the same key twice at once: one invoice; the repeat is told it is in progress (T3, G9)', async () => {
+      const order = await place('card');
+      const key = randomUUID();
+      const held = holdNextCreate();
+      const lock = await holdTransaction((tx) =>
+        app.get(PaymentsService).lockOrderPayments(order.id, tx),
+      );
+      // Both get past the key lookup before either has inserted, then queue for the lock.
+      const both = [
+        pay(order.id, { orderToken: order.accessToken }, { key }),
+        pay(order.id, { orderToken: order.accessToken }, { key }),
+      ];
+      await waitForLockWaiters(database.db, 2);
+      lock.release();
+      await lock.done;
+
+      // The loser's insert hits the unique key and answers while the winner waits on monobank.
+      const loser = await Promise.race(both);
+      expect(loser.statusCode).toBe(409);
+      expect(code(loser)).toBe('payment_in_progress');
+      held.open();
+      const answers = await Promise.all(both);
+      expect(answers.map((answer) => answer.statusCode).sort()).toEqual([201, 409]);
+      const winner = answers.find((answer) => answer.statusCode === 201);
+
+      expect(await paymentsOf(order.id)).toHaveLength(1);
+      expect(creates()).toHaveLength(1);
+      const again = await pay(order.id, { orderToken: order.accessToken }, { key });
+      expect(again.statusCode).toBe(201);
+      expect(again.json()).toEqual(winner?.json());
+    });
+
+    it('the same key on two orders starts two attempts (T2)', async () => {
+      const key = randomUUID();
+      const one = await place('card');
+      const two = await place('card');
+
+      const first = await pay(one.id, { orderToken: one.accessToken }, { key });
+      const second = await pay(two.id, { orderToken: two.accessToken }, { key });
+
+      expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+      expect(paymentAttemptSchema.parse(first.json()).paymentId).not.toBe(
+        paymentAttemptSchema.parse(second.json()).paymentId,
+      );
+      expect(creates()).toHaveLength(2);
     });
   });
 
