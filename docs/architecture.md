@@ -244,6 +244,8 @@ erDiagram
         bigint number UK "from a sequence, shown to customers"
         uuid user_id FK "users; nullable for guests"
         text access_token_hash UK "guest orders only: opens the order page"
+        text access_token_sealed "guest checkout orders: the token, encrypted, for a repeat"
+        text checkout_fingerprint "hash of the checkout request, compared on a repeat"
         text status "ADR 0011 states"
         text payment_method "card | cod"
         text customer_email
@@ -469,22 +471,33 @@ sequenceDiagram
     participant Inv as Inventory
     participant Ord as Orders
     participant Out as Outbox
-    C->>Cart: read items
-    C->>Cat: current prices and snapshots
-    Note over C: compute totals server-side
+    C->>Ord: find order by checkout key (a repeat answers it)
     C->>C: BEGIN
+    C->>C: lock the checkout key, look it up again
+    C->>Cart: lock the cart, read items
+    C->>Cat: current prices, snapshots, availability
+    Note over C: compute totals server-side
     C->>Ord: create order (pending_payment or confirmed)
     C->>Inv: reserve stock (rows locked FOR UPDATE)
     C->>Out: write order.placed
+    C->>Cart: remove the ordered lines
     C->>C: COMMIT
-    C->>Cart: clear cart
 ```
 
 `POST /store/checkout` (#167) needs an `Idempotency-Key`. Orders store a hash of the caller
 (session user or guest cart) plus that key in `checkout_key` (unique), so a repeat returns the
-first order and another caller never reaches it. Checkout refuses a cart with short or off-sale
-lines (`cart_not_ready`) rather than changing it, and a phone may have at most 2
-cash-on-delivery orders on their way (a per-phone advisory lock keeps the count exact under
+first order and another caller never reaches it. A repeat gets the same guest token as the first
+answer: the token is kept encrypted (AES-256-GCM, `ORDER_TOKEN_KEY`, bound to the checkout key)
+next to its hash. The same key with a different request (payment method, customer, locale)
+answers 422 `idempotency_key_reused`, as Stripe does (#182 H3, H8).
+
+Everything after the first key lookup runs in one transaction that locks the checkout key (an
+advisory lock), looks the key up again, then locks the cart row and reads its lines, prices,
+availability and stock. So a repeat sent while the first is still running waits and gets its
+order, a second checkout from another tab waits and finds the cart emptied, and a cart edit or
+a product taken off sale meanwhile is seen (#182 H1, H2; #185 J13). Checkout refuses a cart with
+short or off-sale lines (`cart_not_ready`) rather than changing it, and a phone may have at most
+2 cash-on-delivery orders on their way (a per-phone advisory lock keeps the count exact under
 concurrency).
 
 For a card order, checkout then asks payments to create an invoice directly, because the

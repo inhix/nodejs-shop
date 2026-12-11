@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
 
 import { CartModule } from '../cart/cart.module.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
+import type { AppConfig } from '../config/config.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
-import { CheckoutService } from './checkout.service.js';
+import { TokenSealer } from '../platform/sealed-token.js';
+import { CheckoutService, ORDER_TOKEN_SEALER } from './checkout.service.js';
 import { OrderActionsService } from './order-actions.service.js';
 import { OrderExpiryJob } from './order-expiry.job.js';
 import { StoreOrderActionsController } from './store-order-actions.controller.js';
@@ -15,12 +18,22 @@ import { StoreCheckoutController } from './store-checkout.controller.js';
  * services, at checkout and for what the customer may do to an order afterwards (#174).
  * It owns no tables yet; discount codes come in Phase 4 (docs/architecture.md).
  */
-@Module({
-  imports: [CartModule, CatalogModule, InventoryModule, OrdersModule],
-  controllers: [StoreCheckoutController, StoreOrderActionsController],
-  providers: [CheckoutService, OrderActionsService],
-})
-export class CheckoutModule {}
+@Module({})
+export class CheckoutModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: CheckoutModule,
+      imports: [CartModule, CatalogModule, InventoryModule, OrdersModule],
+      controllers: [StoreCheckoutController, StoreOrderActionsController],
+      providers: [
+        CheckoutService,
+        OrderActionsService,
+        // Guest order tokens kept for repeated checkouts (#182 H3).
+        { provide: ORDER_TOKEN_SEALER, useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY) },
+      ],
+    };
+  }
+}
 
 /**
  * Checkout's jobs for the worker process (#173): the expiry job needs orders, inventory and

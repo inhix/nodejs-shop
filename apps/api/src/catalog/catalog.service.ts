@@ -9,7 +9,7 @@ import type {
 import { asc, eq, inArray } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database } from '../database/drizzle.js';
+import type { Database, DbExecutor } from '../database/drizzle.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
@@ -119,9 +119,10 @@ export class CatalogService {
    */
   async variantsForOrder(
     variantIds: readonly string[],
+    executor: DbExecutor = this.db,
   ): Promise<ReadonlyMap<string, OrderableVariant>> {
     if (variantIds.length === 0) return new Map();
-    const rows = await this.variantRows(variantIds);
+    const rows = await this.variantRows(variantIds, executor);
     return new Map(
       rows.map((row) => [
         row.variantId,
@@ -137,8 +138,8 @@ export class CatalogService {
     );
   }
 
-  private variantRows(variantIds: readonly string[]) {
-    return this.db
+  private variantRows(variantIds: readonly string[], executor: DbExecutor = this.db) {
+    return executor
       .select({
         variantId: productVariants.id,
         productId: products.id,

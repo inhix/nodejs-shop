@@ -143,13 +143,17 @@ export class CartService {
   /**
    * The cart's lines for checkout (#167): which variants and how many, oldest first, with the
    * cart's ID. Undefined when the owner has no cart. Prices and stock are checkout's to read.
+   *
+   * Locks the cart row until `tx` ends, as every other cart write does, so a second checkout
+   * from another tab or an edit waits and then sees what this one left (#182 H1).
    */
-  async contents(
+  async lockForCheckout(
     owner: CartOwner,
+    tx: Transaction,
   ): Promise<{ cartId: string; lines: { variantId: string; quantity: number }[] } | undefined> {
-    const cart = await this.find(owner, this.db);
+    const cart = await this.find(owner, tx, { lock: true });
     if (cart === undefined) return undefined;
-    const lines = await this.db
+    const lines = await tx
       .select({ variantId: cartItems.variantId, quantity: cartItems.quantity })
       .from(cartItems)
       .where(eq(cartItems.cartId, cart.id))

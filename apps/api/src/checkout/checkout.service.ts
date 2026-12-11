@@ -1,19 +1,20 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { CheckoutRequest, PlacedOrderResponse } from '@shop/contracts';
+import { sql } from 'drizzle-orm';
 
 import { CartService } from '../cart/cart.service.js';
 import type { CartOwner } from '../cart/cart.service.js';
 import { CatalogService } from '../catalog/catalog.service.js';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
-import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { InsufficientStockError, InventoryService } from '../inventory/inventory.service.js';
 import { OrdersService } from '../orders/orders.service.js';
-import type { PlacedOrder } from '../orders/orders.service.js';
+import type { CheckoutOrder, PlacedOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
-import { hashSecretToken } from '../platform/secret-token.js';
+import { TokenSealer } from '../platform/sealed-token.js';
+import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
 import { ukrainianPhone } from './phone.js';
 
 /** #149, decision 6: a card order waits this long for its payment, then the stock is released. */
@@ -24,10 +25,24 @@ export const MAX_OPEN_COD_ORDERS_PER_PHONE = 2;
 
 const CURRENCY = 'UAH';
 
+/** Injection token: seals guest order tokens for repeated checkouts (#182 H3). */
+export const ORDER_TOKEN_SEALER = Symbol('ORDER_TOKEN_SEALER');
+
+const cartEmpty = () =>
+  new ProblemException(HttpStatus.BAD_REQUEST, {
+    code: 'cart_empty',
+    detail: 'The cart is empty.',
+  });
+
 /**
  * Checkout (#167): the caller's cart becomes an order. It orchestrates other modules through
  * their services (docs/architecture.md, "Placing an order"): the cart's lines, the catalog's
- * prices now, the order, and the stock reservation, the last three in one transaction.
+ * prices now, the order, and the stock reservation.
+ *
+ * Everything after the key lookup runs in one transaction that first locks the checkout key,
+ * then the cart (#182 H1-H3): a repeat of the same checkout waits and gets the same order and
+ * token; a second checkout from another tab waits and finds the cart already emptied; an edit
+ * waits, or is seen. Catalog availability is read under the same lock (#185 J13).
  */
 @Injectable()
 export class CheckoutService {
@@ -38,6 +53,7 @@ export class CheckoutService {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(PaymentsService) private readonly payments: PaymentsService,
+    @Inject(ORDER_TOKEN_SEALER) private readonly sealer: TokenSealer,
   ) {}
 
   async checkout(
@@ -49,10 +65,11 @@ export class CheckoutService {
     // key never reaches this order, it just places its own. A guest without a cart token has
     // no cart, so cannot have placed an order either.
     const checkoutKey = scopedKey(owner, idempotencyKey);
-    if (checkoutKey !== undefined) {
-      const earlier = await this.orders.findByCheckoutKey(checkoutKey);
-      if (earlier !== undefined) return this.replay(earlier);
-    }
+    if (checkoutKey === undefined) throw cartEmpty();
+    const fingerprint = requestFingerprint(request);
+    // The common repeat (a retry after a lost response) answers without a transaction.
+    const earlier = await this.orders.findByCheckoutKey(checkoutKey);
+    if (earlier !== undefined) return this.replay(earlier, checkoutKey, fingerprint);
 
     const phone = ukrainianPhone(request.customer.phone);
     if (phone === undefined) {
@@ -66,60 +83,64 @@ export class CheckoutService {
       ]);
     }
 
-    const contents = await this.cart.contents(owner);
-    if (contents === undefined || contents.lines.length === 0 || checkoutKey === undefined) {
-      throw new ProblemException(HttpStatus.BAD_REQUEST, {
-        code: 'cart_empty',
-        detail: 'The cart is empty.',
-      });
-    }
-    const variantIds = contents.lines.map((line) => line.variantId);
-    const [variants, stock] = await Promise.all([
-      this.catalog.variantsForOrder(variantIds),
-      this.inventory.stockFor(variantIds),
-    ]);
-
-    // Decision 2: never drop or shrink a line behind the customer's back.
-    const notReady = contents.lines
-      .filter((line) => {
-        const variant = variants.get(line.variantId);
-        const available = stock.get(line.variantId)?.available ?? 0;
-        return variant?.buyable !== true || line.quantity > available;
-      })
-      .map((line) => line.variantId);
-    if (notReady.length > 0) {
-      throw new ProblemException(HttpStatus.CONFLICT, {
-        code: 'cart_not_ready',
-        detail: 'Some items are no longer available in that quantity. Update the cart first.',
-        extensions: { variantIds: notReady },
-      });
-    }
-
-    const lines = contents.lines.map((line) => {
-      const variant = variants.get(line.variantId);
-      // Checked above: every line's variant exists and is buyable.
-      if (variant === undefined) throw new Error('Variant vanished between checks');
-      if (variant.price.currency !== CURRENCY) throw new Error('Only hryvnia prices are sold');
-      return {
-        variantId: variant.variantId,
-        productName: variant.productName,
-        sku: variant.sku,
-        attributes: variant.attributes,
-        unitPriceAmount: variant.price.amount,
-        quantity: line.quantity,
-      };
-    });
-    const subtotal = lines.reduce((sum, line) => sum + line.unitPriceAmount * line.quantity, 0);
-    // #149, decision 14: no provider takes a zero payment, and free orders are not a feature.
-    if (subtotal === 0) {
-      throw new ProblemException(HttpStatus.BAD_REQUEST, {
-        code: 'zero_total',
-        detail: 'An order needs a total above zero.',
-      });
-    }
-
     try {
-      const placed = await this.db.transaction(async (tx) => {
+      const outcome = await this.db.transaction(async (tx) => {
+        // The same checkout already running (a double submit) holds this lock: wait for it,
+        // then answer its order (#182 H2).
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout:${checkoutKey}`}, 0))`,
+        );
+        const placedMeanwhile = await this.orders.findByCheckoutKey(checkoutKey, tx);
+        if (placedMeanwhile !== undefined)
+          return { kind: 'replay', order: placedMeanwhile } as const;
+
+        const contents = await this.cart.lockForCheckout(owner, tx);
+        if (contents === undefined || contents.lines.length === 0) throw cartEmpty();
+        const variantIds = contents.lines.map((line) => line.variantId);
+        const [variants, stock] = await Promise.all([
+          this.catalog.variantsForOrder(variantIds, tx),
+          this.inventory.stockFor(variantIds, tx),
+        ]);
+
+        // Decision 2: never drop or shrink a line behind the customer's back.
+        const notReady = contents.lines
+          .filter((line) => {
+            const variant = variants.get(line.variantId);
+            const available = stock.get(line.variantId)?.available ?? 0;
+            return variant?.buyable !== true || line.quantity > available;
+          })
+          .map((line) => line.variantId);
+        if (notReady.length > 0) {
+          throw new ProblemException(HttpStatus.CONFLICT, {
+            code: 'cart_not_ready',
+            detail: 'Some items are no longer available in that quantity. Update the cart first.',
+            extensions: { variantIds: notReady },
+          });
+        }
+
+        const lines = contents.lines.map((line) => {
+          const variant = variants.get(line.variantId);
+          // Checked above: every line's variant exists and is buyable.
+          if (variant === undefined) throw new Error('Variant vanished between checks');
+          if (variant.price.currency !== CURRENCY) throw new Error('Only hryvnia prices are sold');
+          return {
+            variantId: variant.variantId,
+            productName: variant.productName,
+            sku: variant.sku,
+            attributes: variant.attributes,
+            unitPriceAmount: variant.price.amount,
+            quantity: line.quantity,
+          };
+        });
+        const subtotal = lines.reduce((sum, line) => sum + line.unitPriceAmount * line.quantity, 0);
+        // #149, decision 14: no provider takes a zero payment, and free orders are not a feature.
+        if (subtotal === 0) {
+          throw new ProblemException(HttpStatus.BAD_REQUEST, {
+            code: 'zero_total',
+            detail: 'An order needs a total above zero.',
+          });
+        }
+
         if (request.paymentMethod === 'cod') {
           const open = await this.orders.lockAndCountOpenCodOrders(phone, tx);
           if (open >= MAX_OPEN_COD_ORDERS_PER_PHONE) {
@@ -129,6 +150,7 @@ export class CheckoutService {
             });
           }
         }
+        const guestToken = owner.userId === undefined ? newSecretToken() : undefined;
         const order = await this.orders.placeOrder(
           {
             userId: owner.userId ?? null,
@@ -144,6 +166,10 @@ export class CheckoutService {
                 ? new Date(Date.now() + CARD_PAYMENT_WINDOW_MS)
                 : null,
             checkoutKey,
+            checkoutFingerprint: fingerprint,
+            ...(guestToken !== undefined && {
+              accessToken: { token: guestToken, sealed: this.sealer.seal(guestToken, checkoutKey) },
+            }),
           },
           tx,
         );
@@ -154,9 +180,11 @@ export class CheckoutService {
           await this.payments.createCodPayment(order.id, order.totalAmount, tx);
         }
         await this.cart.removeLines(contents.cartId, variantIds, tx);
-        return order;
+        return { kind: 'placed', order } as const;
       });
-      return toResponse(placed);
+      return outcome.kind === 'replay'
+        ? await this.replay(outcome.order, checkoutKey, fingerprint)
+        : toResponse(outcome.order);
     } catch (error) {
       if (error instanceof InsufficientStockError) {
         throw new ProblemException(HttpStatus.CONFLICT, {
@@ -165,20 +193,49 @@ export class CheckoutService {
           extensions: { variantIds: error.variantIds },
         });
       }
-      // The same checkout sent twice at once: the other request placed the order first.
-      if (isUniqueViolation(error, 'orders_checkout_key_unique')) {
-        const earlier = await this.orders.findByCheckoutKey(checkoutKey);
-        if (earlier !== undefined) return this.replay(earlier);
-      }
       throw error;
     }
   }
 
-  /** The earlier order, with a fresh token for a guest (decision 3). */
-  private async replay(earlier: PlacedOrder): Promise<PlacedOrderResponse> {
-    const accessToken = await this.orders.rotateAccessToken(earlier.id);
+  /**
+   * The earlier order for a repeated key, as it is now, with the token already sent (#182 H3).
+   * A different request under the same key is refused (#182 H8), as Stripe does.
+   */
+  private async replay(
+    earlier: CheckoutOrder,
+    checkoutKey: string,
+    fingerprint: string,
+  ): Promise<PlacedOrderResponse> {
+    if (earlier.checkoutFingerprint !== null && earlier.checkoutFingerprint !== fingerprint) {
+      throw new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+        code: 'idempotency_key_reused',
+        detail:
+          'This Idempotency-Key was already used for a different checkout. Send a new key for a new checkout.',
+      });
+    }
+    if (!earlier.guest) return toResponse(earlier);
+    const sealed =
+      earlier.accessTokenSealed === null
+        ? undefined
+        : this.sealer.open(earlier.accessTokenSealed, checkoutKey);
+    // Orders placed before tokens were sealed get a new one, as before (#167, decision 3).
+    const accessToken = sealed ?? (await this.orders.rotateAccessToken(earlier.id));
     return toResponse({ ...earlier, ...(accessToken === undefined ? {} : { accessToken }) });
   }
+}
+
+/** What a checkout asked for, so a repeat with another request is told apart (#182 H8). */
+function requestFingerprint(request: CheckoutRequest): string {
+  const phone = ukrainianPhone(request.customer.phone) ?? request.customer.phone;
+  return hashSecretToken(
+    JSON.stringify([
+      request.paymentMethod,
+      request.customer.name,
+      request.customer.email,
+      phone,
+      request.locale,
+    ]),
+  );
 }
 
 function scopedKey(owner: CartOwner, idempotencyKey: string): string | undefined {

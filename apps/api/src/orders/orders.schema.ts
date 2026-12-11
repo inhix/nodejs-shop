@@ -83,15 +83,25 @@ export const orders = pgTable(
     /** The customer's account; null for a guest order. */
     userId: uuid().references(() => users.id, { onDelete: 'restrict' }),
     /**
-     * Guest orders only: SHA-256 of the token that opens the order page (#165). The token is
-     * returned once, when the order is placed, and never stored.
+     * Guest orders only: SHA-256 of the token that opens the order page (#165), for lookups.
      */
     accessTokenHash: text(),
+    /**
+     * Guest checkout orders only: the same token, encrypted with `ORDER_TOKEN_KEY` and bound to
+     * `checkout_key`, so a repeated checkout returns the token already sent (#182 H3). Null for
+     * guest orders placed before that, which get a new token on a repeat instead.
+     */
+    accessTokenSealed: text(),
     /**
      * Checkout's idempotency key (#167): a hash of who checked out and their `Idempotency-Key`,
      * so a repeated checkout finds this order instead of placing a second one.
      */
     checkoutKey: text(),
+    /**
+     * A hash of what that checkout asked for (payment method, customer, locale): a repeat with
+     * the same key but a different request is refused, not answered with this order (#182 H8).
+     */
+    checkoutFingerprint: text(),
     status: text({ enum: ORDER_STATUSES }).notNull(),
     /**
      * When `status` last changed: the completion job finds orders delivered 14+ days ago. The
@@ -120,6 +130,11 @@ export const orders = pgTable(
     check(
       'orders_token_for_guests',
       sql`(${table.userId} IS NULL) = (${table.accessTokenHash} IS NOT NULL)`,
+    ),
+    // Only a guest order has a token to keep.
+    check(
+      'orders_sealed_token_for_guests',
+      sql`${table.accessTokenSealed} IS NULL OR ${table.userId} IS NULL`,
     ),
     // A customer's order list.
     index('orders_user_id_idx').on(table.userId),

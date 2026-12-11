@@ -51,7 +51,7 @@ export const placedOrderSchema = z
     total: moneySchema,
     /**
      * Guest orders only: opens `/store/orders/{id}` (send it as `X-Order-Token`). A repeated
-     * checkout returns a new token, and the earlier one stops working.
+     * checkout returns the same token (#182 H3).
      */
     accessToken: z.string().optional(),
   })
