@@ -25,6 +25,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store \
 COPY --from=pruner /repo/out/full/ ./
 RUN pnpm turbo run build --filter=@shop/api
 RUN pnpm --filter @shop/api deploy --prod /prod/api
+# The fake payment providers (src/dev, `pnpm fake:payments`) are for local runs only (#185 J14).
+RUN rm -rf /prod/api/dist/dev
 
 # 3. Runtime: production dependencies and compiled code only, running as non-root.
 FROM ${NODE_IMAGE} AS runtime
