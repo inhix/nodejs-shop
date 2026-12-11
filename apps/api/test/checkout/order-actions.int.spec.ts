@@ -230,7 +230,7 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
       expect(removed).toEqual([open.providerRef]);
     });
 
-    it('a customer cancels their confirmed COD order', async () => {
+    it('a customer cancels their confirmed COD order; its COD payment row is left alone', async () => {
       const buyer = await customer();
       const order = await place('cod', { userId: buyer.id });
 
@@ -239,8 +239,9 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
       expect(response.statusCode).toBe(200);
       expect(orderSchema.parse(response.json()).status).toBe('cancelled');
       expect(await stock(order.variantId)).toBe(0);
+      // Not a failed collection: Nova Poshta never had the parcel (#182, H6).
       expect(await paymentsOf(order.id)).toEqual([
-        { method: 'cod', status: 'failed', failureReason: 'order_cancelled' },
+        { method: 'cod', status: 'created', failureReason: null },
       ]);
       expect(removed).toEqual([]);
     });
