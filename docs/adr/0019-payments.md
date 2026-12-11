@@ -63,7 +63,10 @@ sees a key.
 **Configuration.** `CARD_PAYMENT_PROVIDERS` (e.g. `monobank,liqpay`) lists the providers a
 customer can choose for new attempts. Webhooks and reconciliation work for every provider with
 credentials configured, so attempts already under way finish after a provider is disabled.
-Config validation refuses to boot if an enabled provider lacks credentials.
+Config validation refuses to boot if an enabled provider lacks credentials. The API and the
+worker must take their payment settings from one shared source: a worker without a provider's
+credentials cannot reconcile its attempts, and logs each such attempt as an error every pass
+(counted as `unreachable` in the pass summary, #185 J3).
 
 ### Statuses
 
@@ -138,8 +141,13 @@ the raw body. In one transaction they:
      in 3m)
 4. **Match** the payment by provider reference (monobank) or our payment ID (LiqPay `order_id`).
    Unknown: `ignored`, 200.
-5. **Ignore stale updates.** If the provider's modification time is not newer than
-   `payments.provider_modified_at`, the event is `stale`: 200, no change.
+5. **Ignore stale updates.** If the provider's modification time is older than
+   `payments.provider_modified_at`, the event is `stale`: 200, no change. With the same time
+   (monobank's are to the second) it applies only when its status is later in the lifecycle
+   (`created` < `processing` < `succeeded`/`failed`/`expired`), so `processing` and `success`
+   in one second still end as succeeded (#181 G3). A `failed` or `expired` payment changes only
+   to `succeeded` (money taken is always recorded); any other update for it is `ignored`
+   (#185 J4).
 6. **Apply.** Update the payment's status and `provider_modified_at`. For `succeeded`:
    - check the amount and currency against the payment;
    - apply `payment_succeeded` to the order through the orders service, compare-and-set, in the
@@ -157,8 +165,12 @@ what monobank's docs recommend.
 
 ### Reconciliation
 
-A job in the `payments` queue runs every 5 minutes. It checks every attempt that has been
-`created` or `processing` for more than 2 minutes, through `fetchStatus`. It feeds the result
+A job in the `payments` queue runs every 5 minutes. It checks every card attempt that has been
+`created` or `processing` for more than 2 minutes, through `fetchStatus`, paging through all of
+them, so attempts whose check always fails cannot hide newer ones (#181 G5). It also checks
+retired attempts (`failed` with reason `replaced`, `order_cancelled` or `switched_to_cod`) that
+have a provider reference, until 10 minutes after their `expires_at`: removing an invoice is best
+effort, and LiqPay cannot remove one, so the customer may still pay an old page (#181 G2). It feeds the result
 into the **same code path as a webhook** (steps 2 to 7, with the same dedup key formula), so a
 later webhook for the same change is a harmless duplicate.
 
