@@ -32,9 +32,11 @@ export const OFFICIAL_PROVIDER_URLS = {
 
 /**
  * The order-token key for development and tests: public, in this file, so production refuses it
- * (#182 H3). It spells "dev-only-order-token-key-32bytes".
+ * (#182 H3). Built from readable text, so it is plainly not a secret.
  */
-export const DEV_ORDER_TOKEN_KEY = 'ZGV2LW9ubHktb3JkZXItdG9rZW4ta2V5LTMyYnl0ZXM=';
+export const DEV_ORDER_TOKEN_KEY = Buffer.from('dev-only-order-token-key-32bytes').toString(
+  'base64',
+);
 
 /** LiqPay test keys start with this; they never move real money (docs/vendor/liqpay). */
 const LIQPAY_SANDBOX_PREFIX = 'sandbox_';
