@@ -100,8 +100,10 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
 - **Default:** 8 attempts with exponential backoff from 10 seconds (10 s, 20 s, ... 640 s), so
   about 21 minutes in total (#183 I14). A job type can override this. For example, fiscal receipts may retry for longer,
   because a receipt must eventually be issued.
-- **Failed jobs are kept for 30 days** (`removeOnFail: { age }`). Each failure is logged as an
-  error with the job ID, queue, attempt and reason, without payload PII. The reason BullMQ keeps
+- **Failed jobs are kept for 30 days** (`removeOnFail: { age }`). Each failed attempt is logged
+  with the job ID, queue, attempt and reason, without payload PII: as a warning while retries
+  remain, and as an error once the job has failed for good (out of attempts, unrecoverable, or
+  failed by BullMQ itself, #183 I8). The reason BullMQ keeps
   in Redis is cleaned like the logs, so query values never land there (#183 I4). An outbox row
   whose job Redis refuses for good is logged and skipped; newer events go on (#183 I10). Completed jobs are kept
   for 1 day for debugging.

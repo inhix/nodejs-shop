@@ -30,11 +30,18 @@ get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ...
 ## Namespaces
 
 - `/admin/...`: staff, every language, drafts and stock counts, permission-checked.
-- `/store/...`: the storefront's read API (#80), public and rate-limited per IP. Only active
-  products in categories that exist; text in one language (`?locale=uk|en`, falling back to
-  Ukrainian); stock only as `inStock`, never counts; search with `q` on `GET /store/products`
-  (#82). Customer-facing page URLs are the
-  storefront's (Phase 5); they never show these paths.
+- `/store/...`: the storefront's API, public and rate-limited per IP. Catalog reads (#80):
+  only active products in categories that exist; text in one language (`?locale=uk|en`,
+  falling back to Ukrainian); stock only as `inStock`, never counts; search with `q` on
+  `GET /store/products` (#82). One deliberate exception (#182 H9): adding to the cart is
+  refused with `insufficient_stock` above what is available, so a few requests can find the
+  exact count up to 99. Accepted, because shops commonly show "only N left" anyway. Also the guest cart, checkout, guest orders and starting a
+  payment (Phase 3), where a guest proves access with a token (below). Customer-facing page
+  URLs are the storefront's (Phase 5); they never show these paths.
+- `/webhooks/...`: payment providers only (`/webhooks/monobank`, `/webhooks/liqpay`). No
+  session; each request is trusted only once its signature over the raw body verifies, and
+  refused with 401 otherwise (ADR 0019).
+- `/health/...`: probes, no session.
 - `/auth/...`, `/me/...`: accounts and the signed-in user (ADR 0012).
 
 ## Access
@@ -60,6 +67,23 @@ default):
 - A route without a marker answers 500, and `test/route-markers.spec.ts` fails on it.
 - Ownership ("a customer reads only their own orders") is checked in the service with the
   current user's ID, not by a marker.
+
+## Guest tokens and idempotency keys
+
+- **`X-Cart-Token`:** a guest cart's token, answered once as `cartToken` when the cart is
+  created. Sent on every guest cart call and on checkout. Signed-in customers use `/me/cart`
+  and need none.
+- **`X-Order-Token`:** a guest order's token, answered as `accessToken` by checkout (a repeat
+  of the same checkout answers it again for a day). `GET /store/orders/{id}` takes only the
+  token; signed-in customers read their orders at `/me/orders/{id}`. Cancel, switch to COD
+  and starting a payment take the token or the customer's session.
+- Both tokens are 43 characters of base64url (`secretTokenSchema`). The API stores only their
+  hash. A malformed token counts as none, never as an error: the same answer as without it.
+- **`Idempotency-Key`:** required on `POST /store/checkout` and
+  `POST /store/orders/{id}/payments` (8 to 128 letters, digits, `-` and `_`; otherwise 400).
+  The key is scoped to its caller (checkout) or its order (payments). A repeat answers the
+  first result instead of acting again. The same key with a different request answers 422
+  `idempotency_key_reused`, as Stripe does. A new attempt after a failure needs a new key.
 
 ## Responses
 

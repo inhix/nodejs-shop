@@ -58,10 +58,16 @@ docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
   returned. Refunds go through refund_pending. Terminal states: completed (the normal
   outcome), cancelled, refunded, returned. Full table in ADR 0011.
 - Stock reservation runs inside a transaction with row locking (Drizzle `.for('update')`).
-  Reservations expire via a scheduled job.
-- Payment status changes only from verified webhooks, never from client redirects.
-  A scheduled reconciliation job checks orders stuck in pending_payment with the provider,
-  in case a webhook was lost.
+  A card order's reservation expires via a scheduled job once it is unpaid past its deadline.
+  A COD order's reservation lasts until the order is fulfilled or cancelled; a time limit for
+  COD holds is open in #150.
+- A payment's outcome comes only from the provider: a verified webhook, or the provider's
+  answer to reconciliation. Never from client redirects. The API itself only closes an attempt
+  that can no longer take money (retired as `replaced`, `order_cancelled`, `switched_to_cod` or
+  `order_paid`; `provider_unavailable` when the invoice could not be created; `no_invoice` when
+  it never got one), see ADR 0019. A scheduled reconciliation job asks the provider about card
+  attempts still open two minutes after they started, and about retired attempts whose page
+  could still take money, in case a webhook was lost.
 - Webhooks: verify signatures on the raw body with constant-time comparison, store processed
   event IDs for idempotency, and ignore stale updates (compare provider modification time).
 - Webhook handlers stay fast: verify, record the state change, write outbox events, respond.
@@ -72,6 +78,8 @@ docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
   transactional outbox and queued jobs. A failing external service must never block or lose
   an order.
 - Every card payment produces a Checkbox fiscal receipt; every refund produces a return receipt.
+  A payment recorded as excess (paid twice, or after the order was cancelled) has no
+  `order.paid`; whether it needs receipts is an open question for the accountant (#150).
 - Products are soft-deleted. IDs are UUIDv7. Every table has created_at and updated_at.
 - Phone numbers are stored in E.164 (`+380...`). Default locale is `uk`, second is `en`.
 

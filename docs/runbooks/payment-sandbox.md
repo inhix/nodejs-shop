@@ -41,8 +41,10 @@ Neither moves real money. Never put live keys in a local `.env`.
    - **success** or **failure**: the fake sends a correctly signed webhook to
      `PUBLIC_API_URL`, and the browser returns to the shop;
    - **processing**: as when the customer is on the bank's 3-D Secure page;
-   - **expired**: as with the real providers, no webhook is sent. Run the worker
-     (`pnpm --filter @shop/api dev:worker`): reconciliation finds it within 5 minutes.
+   - **expired**: as with the real providers, no webhook is sent. Reconciliation, in the
+     worker `pnpm dev` already runs, finds it: for monobank at its next pass once the attempt
+     is 2 minutes old (passes run every 5 minutes, so up to about 7); for LiqPay only after the
+     attempt's `expires_at`, because LiqPay reports an unpaid page as unknown, not expired.
 
    Scripts can skip the page: `curl -X POST '<page URL>?outcome=success'`.
 
@@ -73,7 +75,7 @@ You need:
   can reach your local API while the tunnel runs: stop it (Ctrl-C) when you are done. The
   address changes every time.
 
-Then in the root `.env`, and restart `pnpm dev` and the worker:
+Then in the root `.env`, and restart `pnpm dev` (it runs the worker too):
 
 ```sh
 CARD_PAYMENT_PROVIDERS=monobank,liqpay

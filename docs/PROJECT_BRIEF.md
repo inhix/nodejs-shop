@@ -200,8 +200,9 @@ refund is confirmed. States, transitions and triggers are defined in
   checks make processing idempotent and order-safe.
 - **Lost side effects:** the transactional outbox guarantees emails, receipts, and stock
   updates happen even if the process crashes mid-flow.
-- **Lost webhooks:** a scheduled reconciliation job checks orders stuck in `pending_payment`
-  directly with the provider.
+- **Lost webhooks:** a scheduled reconciliation job asks the provider about every card payment
+  attempt still open a couple of minutes after it started (and about retired attempts whose
+  payment page could still take money), and applies the answer as if the webhook had come.
 - **Failed payments:** never retried automatically. The customer decides whether to try again,
   use another card, or switch to cash on delivery.
 - **External outages:** Checkbox, Nova Poshta, or SES failures are retried by queued jobs and
