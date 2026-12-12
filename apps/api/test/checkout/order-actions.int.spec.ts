@@ -22,6 +22,7 @@ import { PaymentsService } from '../../src/payments/payments.service.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { gate, waitForLockWaiters } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -281,35 +282,43 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
       expect(code(response)).toBe('order_not_cancellable');
     });
 
-    it('a payment that lands first wins; the cancel is refused and the stock stays', async () => {
+    it('a payment that lands first wins; the cancel is refused and the stock stays (#198 TL1)', async () => {
+      // The real webhook path against the real cancel: the test holds the order row until both
+      // are queued, the webhook first (on the order row), the cancel behind it (on the attempt).
       const order = await place('card');
-      let release: () => void = () => undefined;
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let locked: () => void = () => undefined;
-      const isLocked = new Promise<void>((resolve) => {
-        locked = resolve;
-      });
-      // Stands in for the webhook's transaction: it holds the order row, then marks it paid.
-      const paying = database.db.transaction(async (tx) => {
+      const paying = await attempt(order.id, 'processing');
+      const held = gate();
+      const locked = gate();
+      const holder = database.db.transaction(async (tx) => {
         await tx.select().from(orders).where(eq(orders.id, order.id)).for('update');
-        locked();
-        await held;
-        await tx
-          .update(orders)
-          .set({ status: 'paid', paymentDueAt: null })
-          .where(eq(orders.id, order.id));
+        locked.open();
+        await held.opened;
       });
-      await isLocked;
-      const cancelling = act('cancel', order.id, { orderToken: order.accessToken ?? '' });
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      release();
-      const [, response] = await Promise.all([paying, cancelling]);
+      await locked.opened;
 
+      const webhook = app.get(PaymentsService).applyUpdate({
+        provider: 'monobank',
+        providerRef: paying.providerRef ?? '',
+        status: 'succeeded',
+        modifiedAt: new Date(),
+        amount: TOTAL,
+        currency: 'UAH',
+        failureReason: null,
+        dedupKey: randomUUID(),
+        payload: {},
+      });
+      await waitForLockWaiters(database.db, 1);
+      const cancelling = act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+      await waitForLockWaiters(database.db, 2);
+      held.open();
+      const [, outcome, response] = await Promise.all([holder, webhook, cancelling]);
+
+      expect(outcome).toBe('applied');
       expect(response.statusCode).toBe(409);
       expect(code(response)).toBe('order_not_cancellable');
       expect(await stock(order.variantId)).toBe(1);
+      const [row] = await database.db.select().from(payments).where(eq(payments.id, paying.id));
+      expect(row).toMatchObject({ status: 'succeeded', excessReason: null });
     });
   });
 

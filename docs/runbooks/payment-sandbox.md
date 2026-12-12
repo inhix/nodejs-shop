@@ -97,6 +97,11 @@ The docs leave these open; one real LiqPay payment answers them. Note the answer
 - **The callback's content type** (expected `application/x-www-form-urlencoded`), and whether
   LiqPay retries when we do not answer 200 (stop the API briefly during a payment).
 - **Callbacks for intermediate statuses** (`processing`, `*_verify`), or only final ones.
+- **A monobank invoice after a declined card** (#198 Q3, L4): does its page still take another
+  card? Pay once with a card that fails, then with one that works, on the same page. If it does
+  not, reconciling declined attempts (ADR 0019) only costs a few status calls; nothing to change.
+- **LiqPay date fields** (#198 L22): we read numbers and 10+ digit strings as milliseconds. Check
+  that `create_date`/`end_date` are milliseconds, not seconds.
 - **How several `paytypes` are written** (#181 Q4, L3). The docs list the values but no
   example with more than one. Try `card,apay,gpay` in the form's `data`: if the page offers
   exactly card, Apple Pay and Google Pay, add `paytypes` to `LiqpayProvider.createPayment`, so

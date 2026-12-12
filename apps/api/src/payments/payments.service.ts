@@ -271,7 +271,40 @@ export class PaymentsService {
         .where(eq(payments.id, payment.id));
 
       if (update.status === 'succeeded' && payment.status !== 'succeeded') {
+        // The order's other open pages, locked before the order row (as cancel and switch-to-COD
+        // lock them), so they can be closed if this payment pays the order (#198 L2).
+        const leftovers = await tx
+          .select({ id: payments.id })
+          .from(payments)
+          .where(
+            and(
+              eq(payments.orderId, payment.orderId),
+              eq(payments.method, 'card'),
+              eq(payments.status, 'created'),
+              ne(payments.id, payment.id),
+            ),
+          )
+          .orderBy(asc(payments.id))
+          .for('update');
         const excessReason = await this.settle(payment, update, tx);
+        if (excessReason === null && leftovers.length > 0) {
+          // Paid: nothing else may take money for this order. Their invoices are removed after
+          // commit by `payments.remove_leftover_invoices`, which consumes `payment.succeeded`:
+          // no outside call from here (CLAUDE.md). One in `processing` is left alone: the
+          // customer may be on its 3-D Secure page, and a second success becomes `excess`.
+          await tx
+            .update(payments)
+            .set({ status: 'failed', failureReason: 'order_paid' })
+            .where(
+              and(
+                inArray(
+                  payments.id,
+                  leftovers.map((row) => row.id),
+                ),
+                eq(payments.status, 'created'),
+              ),
+            );
+        }
         await this.outbox.write(
           excessReason === null ? paymentSucceeded : paymentExcess,
           {
@@ -386,7 +419,7 @@ export class PaymentsService {
     // Scoped to the order: the same key on another order is another attempt.
     const key = hashSecretToken(`order:${order.id}:${idempotencyKey}`);
     const earlier = await this.byKey(key);
-    if (earlier !== undefined) return this.replay(earlier);
+    if (earlier !== undefined) return this.replay(earlier, provider);
 
     if (order.status !== 'pending_payment') {
       throw conflict('order_not_payable', 'This order is not waiting for a card payment.');
@@ -413,7 +446,7 @@ export class PaymentsService {
       // The same attempt sent twice at once: the other request inserted it first.
       if (isUniqueViolation(error, 'payments_idempotency_key_unique')) {
         const row = await this.byKey(key);
-        if (row !== undefined) return this.replay(row);
+        if (row !== undefined) return this.replay(row, provider);
       }
       throw error;
     }
@@ -539,6 +572,32 @@ export class PaymentsService {
     }
   }
 
+  /**
+   * Removes the invoices of an order's attempts closed because another one paid it (#198 L2).
+   * Run by the job consuming `payment.succeeded`, after the webhook committed. Idempotent: an
+   * invoice already removed, or one that cannot be (LiqPay), is only logged.
+   */
+  async removeLeftoverInvoices(orderId: string): Promise<void> {
+    const rows = await this.db
+      .select({ provider: payments.provider, ref: payments.providerRef })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.status, 'failed'),
+          eq(payments.failureReason, 'order_paid'),
+          isNotNull(payments.providerRef),
+        ),
+      );
+    await this.cancelInvoices(
+      rows.flatMap((row) =>
+        row.ref === null || row.provider === 'nova_poshta'
+          ? []
+          : [{ provider: row.provider, ref: row.ref }],
+      ),
+    );
+  }
+
   /** Whether the customer is in the middle of paying (e.g. on the bank's 3-D Secure page). */
   async hasAttemptInProgress(orderId: string, tx: Transaction): Promise<boolean> {
     const [row] = await tx
@@ -582,8 +641,9 @@ export class PaymentsService {
       if (afterId === undefined || page.length < RECONCILE_BATCH) break;
     }
 
-    // Retired attempts (replaced, cancelled, switched to COD) whose provider page may still have
-    // been paid: removing an invoice is best effort, and LiqPay cannot remove one (#181, G2).
+    // Failed attempts whose provider page may still have been paid until it closed: retired ones
+    // (removing an invoice is best effort, and LiqPay cannot remove one, #181 G2), and declined
+    // ones, where the customer may have tried another card on the same page (#198 L4).
     let after: { readonly expiresAt: Date; readonly id: string } | undefined;
     for (;;) {
       const page = await this.db
@@ -593,7 +653,6 @@ export class PaymentsService {
           and(
             eq(payments.method, 'card'),
             eq(payments.status, 'failed'),
-            inArray(payments.failureReason, RETIRE_REASONS),
             isNotNull(payments.providerRef),
             gt(payments.expiresAt, new Date(now.getTime() - RETIRED_RECONCILE_MS)),
             after === undefined
@@ -682,22 +741,30 @@ export class PaymentsService {
     tx: Transaction,
   ) {
     await this.lockOrderPayments(orderId, tx);
-    const [attempts] = await tx
-      .select({ count: count() })
-      .from(payments)
-      .where(and(eq(payments.orderId, orderId), eq(payments.method, 'card')));
-    if ((attempts?.count ?? 0) >= MAX_ATTEMPTS_PER_ORDER) {
-      throw conflict(
-        'too_many_attempts',
-        `This order has had ${String(MAX_ATTEMPTS_PER_ORDER)} payment attempts. Choose cash on delivery, or place the order again.`,
-      );
-    }
     const retired = await this.retireOpenAttempts(orderId, 'replaced', tx);
     // Again under the lock, and after retiring waited for any webhook on the old attempts: a
     // cancel, a switch to COD, the expiry job or a payment may have committed since the first
     // check (#181, G6). Throwing rolls the retirement back too.
     if ((await this.orders.currentStatus(orderId, tx)) !== 'pending_payment') {
       throw conflict('order_not_payable', 'This order is not waiting for a card payment.');
+    }
+    // After the checks above, so an attempt in progress answers `payment_in_progress`. Only
+    // attempts that gave the customer a page count: a provider outage spends none (#198 L10).
+    const [attempts] = await tx
+      .select({ count: count() })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.method, 'card'),
+          isNotNull(payments.paymentAction),
+        ),
+      );
+    if ((attempts?.count ?? 0) >= MAX_ATTEMPTS_PER_ORDER) {
+      throw conflict(
+        'too_many_attempts',
+        `This order has had ${String(MAX_ATTEMPTS_PER_ORDER)} payment attempts. Choose cash on delivery, or place the order again.`,
+      );
     }
     const [payment] = await tx
       .insert(payments)
@@ -725,7 +792,14 @@ export class PaymentsService {
    * not handed out again; one whose provider call is still running is in progress; one that
    * failed at the provider fails the same way, and a new try needs a new key (#185, J7).
    */
-  private replay(row: PaymentRow): PaymentAttempt {
+  private replay(row: PaymentRow, provider: CardPaymentProvider): PaymentAttempt {
+    // The same key for another provider is another request, refused as for checkout (#198 L10).
+    if (row.provider !== provider) {
+      throw new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
+        code: 'idempotency_key_reused',
+        detail: 'This Idempotency-Key was already used with another provider. Send a new key.',
+      });
+    }
     if (row.status === 'failed' && isRetireReason(row.failureReason)) throw attemptRetired();
     if (row.paymentAction === null) {
       throw row.status === 'created' ? paymentInProgress() : providerUnavailable();

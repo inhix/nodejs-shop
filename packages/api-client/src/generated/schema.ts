@@ -747,9 +747,7 @@ export interface components {
             signature: string;
         };
         /** @description monobank’s invoice update (docs/vendor/monobank), read only after `X-Sign` verifies. */
-        MonobankWebhookBody: {
-            [key: string]: unknown;
-        };
+        MonobankWebhookBody: unknown;
         CheckoutRequest: {
             paymentMethod: components["schemas"]["PaymentMethod"];
             customer: {
@@ -2556,8 +2554,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`), or the order already had 10 attempts (`too_many_attempts`). */
+            /** @description The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`), or the order already had 10 attempts that reached a payment page (`too_many_attempts`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description This `Idempotency-Key` was already used with another provider (`idempotency_key_reused`). Send a new key. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -16,6 +16,7 @@ import type { Database } from '../database/drizzle.js';
 import { InventoryJobsModule } from '../inventory/inventory.module.js';
 import { ReservedCheckJob } from '../inventory/reserved-check.job.js';
 import { pinoOptions } from '../logging/pino-options.js';
+import { PaymentLeftoverInvoicesJob } from '../payments/payment-leftover-invoices.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PaymentsJobsModule } from '../payments/payments.module.js';
 import { OutboxRelay } from '../platform/outbox/outbox-relay.js';
@@ -83,6 +84,7 @@ export class WorkerModule {
             CartCleanupJob,
             OrderExpiryJob,
             PaymentReconciliationJob,
+            PaymentLeftoverInvoicesJob,
             ImageSweepJob,
             ReservedCheckJob,
           ],

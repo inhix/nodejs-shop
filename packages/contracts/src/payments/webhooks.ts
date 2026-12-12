@@ -21,8 +21,12 @@ export const monobankWebhookSchema = z
     amount: z.int().min(0),
     /** ISO 4217 numeric; 980 is hryvnia. */
     ccy: z.int(),
-    /** The update with the larger `modifiedDate` is the current one. */
-    modifiedDate: z.iso.datetime({ offset: true }),
+    /**
+     * The update with the larger `modifiedDate` is the current one. Not marked required in
+     * monobank's docs (#198 L5): without it we fall back to `createdDate`, then the time received.
+     */
+    modifiedDate: z.iso.datetime({ offset: true }).optional(),
+    createdDate: z.iso.datetime({ offset: true }).optional(),
     failureReason: z.string().optional(),
     errCode: z.string().optional(),
   })
@@ -31,11 +35,11 @@ export const monobankWebhookSchema = z
 export type MonobankWebhook = z.infer<typeof monobankWebhookSchema>;
 
 /**
- * What the monobank webhook route accepts before the signature is checked: any JSON object
- * (#181 G8). Its shape (`MonobankWebhook`) is checked only once `X-Sign` verifies, so an
+ * What the monobank webhook route accepts before the signature is checked: any JSON value
+ * (#181 G8, #198 L17). Its shape (`MonobankWebhook`) is checked only once `X-Sign` verifies, so an
  * unsigned body is refused as unsigned, and a signed one we cannot read is still recorded.
  */
-export const monobankWebhookBodySchema = z.looseObject({}).meta({
+export const monobankWebhookBodySchema = z.unknown().meta({
   id: 'MonobankWebhookBody',
   description:
     'monobank’s invoice update (docs/vendor/monobank), read only after `X-Sign` verifies.',

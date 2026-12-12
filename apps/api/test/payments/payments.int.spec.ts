@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { paymentAttemptSchema, problemDetailsSchema, sessionSchema } from '@shop/contracts';
 import type { PaymentMethod } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
@@ -17,6 +17,7 @@ import { OrdersService } from '../../src/orders/orders.service.js';
 import type { NewOrder, PlacedOrder } from '../../src/orders/orders.service.js';
 import type { ProviderUpdate } from '../../src/payments/payment-provider.js';
 import { payments } from '../../src/payments/payments.schema.js';
+import { PaymentLeftoverInvoicesJob } from '../../src/payments/payment-leftover-invoices.job.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -666,6 +667,116 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       const again = await pay(order.id, { orderToken: order.accessToken }, { key });
       expect(again.statusCode).toBe(201);
       expect(again.json()).toEqual(winner?.json());
+    });
+
+    it('a payment on an older page closes the newer one, whose invoice then goes (#198 L2)', async () => {
+      const order = await place('card');
+      const first = paymentAttemptSchema.parse(
+        (await pay(order.id, { orderToken: order.accessToken })).json(),
+      );
+      const second = paymentAttemptSchema.parse(
+        (await pay(order.id, { orderToken: order.accessToken })).json(),
+      );
+      const [old, newer] = await paymentsOf(order.id);
+      calls.length = 0;
+
+      // The customer pays on the first, retired page after all.
+      await app
+        .get(PaymentsService)
+        .applyUpdate(providerUpdate(old?.providerRef ?? '', 'succeeded'));
+
+      const rows = await paymentsOf(order.id);
+      expect(rows.map((row) => [row.id, row.status, row.failureReason])).toEqual([
+        [first.paymentId, 'succeeded', null],
+        [second.paymentId, 'failed', 'order_paid'],
+      ]);
+      // No call from the webhook's transaction; the job consuming `payment.succeeded` removes it.
+      expect(calls).toEqual([]);
+      // A worker job: built around the API's PaymentsService, as the worker builds it.
+      await new PaymentLeftoverInvoicesJob(app.get(PaymentsService)).handle({
+        eventId: randomUUID(),
+        type: 'payment.succeeded',
+        aggregateType: 'payment',
+        aggregateId: first.paymentId,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          paymentId: first.paymentId,
+          orderId: order.id,
+          provider: 'monobank',
+          excessReason: null,
+        },
+      });
+      expect(calls.filter((call) => call.path === 'remove').map((call) => call.body)).toEqual([
+        { invoiceId: newer?.providerRef },
+      ]);
+      // Its key no longer hands the page out.
+      expect(code(await pay(order.id, { orderToken: order.accessToken }))).toBe(
+        'order_not_payable',
+      );
+    });
+
+    it('leaves a newer page in processing alone when an older one pays the order (#198 L2)', async () => {
+      const order = await place('card');
+      await pay(order.id, { orderToken: order.accessToken });
+      await pay(order.id, { orderToken: order.accessToken });
+      const [old, newer] = await paymentsOf(order.id);
+      await database.db
+        .update(payments)
+        .set({ status: 'processing' })
+        .where(eq(payments.id, newer?.id ?? ''));
+
+      await app
+        .get(PaymentsService)
+        .applyUpdate(providerUpdate(old?.providerRef ?? '', 'succeeded'));
+
+      expect((await paymentsOf(order.id)).map((row) => row.status)).toEqual([
+        'succeeded',
+        'processing',
+      ]);
+    });
+
+    it('counts only attempts that reached a page, after checking for one in progress (#198 L10)', async () => {
+      const order = await place('card');
+      // Ten provider outages: no page was shown, so none counts against the limit.
+      await database.db.insert(payments).values(
+        Array.from({ length: 10 }, () => ({
+          orderId: order.id,
+          method: 'card' as const,
+          provider: 'monobank' as const,
+          status: 'failed' as const,
+          failureReason: 'provider_unavailable',
+          amount: 250_000,
+          currency: 'UAH',
+          idempotencyKey: randomUUID(),
+          expiresAt: new Date(Date.now() + 20 * 60_000),
+        })),
+      );
+      expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(201);
+
+      // At the limit, an attempt in progress still answers as one.
+      for (let i = 0; i < 9; i += 1) await pay(order.id, { orderToken: order.accessToken });
+      await database.db
+        .update(payments)
+        .set({ status: 'processing' })
+        .where(and(eq(payments.orderId, order.id), eq(payments.status, 'created')));
+      const busy = await pay(order.id, { orderToken: order.accessToken });
+      expect(busy.statusCode).toBe(409);
+      expect(code(busy)).toBe('payment_in_progress');
+    });
+
+    it('refuses the same key with another provider (#198 L10)', async () => {
+      const order = await place('card');
+      const key = randomUUID();
+      await pay(order.id, { orderToken: order.accessToken }, { key });
+
+      const other = await pay(
+        order.id,
+        { orderToken: order.accessToken },
+        { key, provider: 'liqpay' },
+      );
+
+      expect(other.statusCode).toBe(422);
+      expect(code(other)).toBe('idempotency_key_reused');
     });
 
     it('the same key on two orders starts two attempts (T2)', async () => {

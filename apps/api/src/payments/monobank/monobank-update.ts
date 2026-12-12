@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import { monobankWebhookSchema } from '@shop/contracts';
 import type { MonobankWebhook } from '@shop/contracts';
 
@@ -20,25 +21,48 @@ const STATUS: Readonly<Record<string, ProviderUpdate['status']>> = {
   hold: 'ignored',
 };
 
-/** Fields with card or wallet details: never stored (CLAUDE.md, ADR 0019). */
-const PRIVATE_FIELDS = new Set(['paymentInfo', 'walletData', 'tipsInfo']);
+/**
+ * The fields kept in `payment_events` (docs/vendor/monobank/acquiring.md, "invoice/status"). A
+ * list of what to keep, as for LiqPay: `paymentInfo`, `walletData`, `tipsInfo` and anything
+ * monobank adds later stay out (CLAUDE.md, ADR 0019, #198 L11).
+ */
+const STORED_FIELDS = new Set([
+  'invoiceId',
+  'status',
+  'failureReason',
+  'errCode',
+  'amount',
+  'ccy',
+  'finalAmount',
+  'createdDate',
+  'modifiedDate',
+  'reference',
+  'destination',
+]);
+
+const logger = new Logger('MonobankUpdate');
 
 /** A verified monobank webhook, or an `invoice/status` answer, as a provider-neutral update. */
 export function monobankUpdate(body: MonobankWebhook): ProviderUpdate {
+  // Not required by monobank's docs: fall back rather than lose a signed update (#198 L5).
+  const changedAt = body.modifiedDate ?? body.createdDate;
+  if (body.modifiedDate === undefined) {
+    logger.warn({ status: body.status }, 'monobank update without modifiedDate; using a fallback');
+  }
   return {
     provider: 'monobank',
     providerRef: body.invoiceId,
     // A status monobank adds later is recorded, never acted on.
     status: STATUS[body.status] ?? 'ignored',
-    modifiedAt: new Date(body.modifiedDate),
+    modifiedAt: changedAt === undefined ? new Date() : new Date(changedAt),
     amount: body.amount,
     // #113: monobank sends ISO 4217 numeric codes; anything but hryvnia will not match.
     currency: body.ccy === MONOBANK_UAH ? 'UAH' : `ISO${String(body.ccy)}`,
     failureReason:
       body.status === 'failure' ? (body.errCode ?? body.failureReason ?? 'failure') : null,
     // monobank sends no event ID; this triple identifies one update (ADR 0019).
-    dedupKey: `${body.invoiceId}:${body.status}:${body.modifiedDate}`,
-    payload: Object.fromEntries(Object.entries(body).filter(([key]) => !PRIVATE_FIELDS.has(key))),
+    dedupKey: `${body.invoiceId}:${body.status}:${changedAt ?? 'undated'}`,
+    payload: Object.fromEntries(Object.entries(body).filter(([key]) => STORED_FIELDS.has(key))),
   };
 }
 

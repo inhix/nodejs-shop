@@ -516,7 +516,10 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         ),
         '404': problem('No such order, or not the caller’s (`not_found`).'),
         '409': problem(
-          'The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`), or the order already had 10 attempts (`too_many_attempts`).',
+          'The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`), or the order already had 10 attempts that reached a payment page (`too_many_attempts`).',
+        ),
+        '422': problem(
+          'This `Idempotency-Key` was already used with another provider (`idempotency_key_reused`). Send a new key.',
         ),
         '503': problem(
           'The provider did not answer (`provider_unavailable`); the attempt failed and nothing was charged. Try again with a new `Idempotency-Key` after `Retry-After` seconds, or choose another provider.',

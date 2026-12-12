@@ -343,37 +343,76 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       );
     });
 
-    it('a payment and the expiry racing: exactly one wins', async () => {
-      // The webhook's transaction holds the order row; expiry has to wait for it, then finds
-      // the order paid and leaves the stock reserved for shipping. Past the grace period, so
-      // expiry really competes for the order.
-      const variantId = await variant(1);
-      const order = await cardOrder(variantId, ago(EXPIRY_GRACE_MS + MINUTE_MS));
-      let release: () => void = () => undefined;
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let locked: () => void = () => undefined;
-      const isLocked = new Promise<void>((resolve) => {
-        locked = resolve;
-      });
-      const webhook = database.db.transaction(async (tx) => {
-        await tx.select().from(orders).where(eq(orders.id, order)).for('update');
-        locked();
-        await held;
-        await tx
-          .update(orders)
-          .set({ status: 'paid', paymentDueAt: null })
-          .where(eq(orders.id, order));
-      });
-      await isLocked;
-      const expiring = expiry.handle();
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      release();
-      await Promise.all([webhook, expiring]);
+    it.each(['webhook', 'expiry'] as const)(
+      'a payment and the expiry racing, %s first: exactly one wins (#198 TL1)',
+      async (first) => {
+        // The real webhook path (`applyUpdate`, `settle`) against the real expiry job. The test
+        // holds the order row until both are queued on it, in a known order.
+        const variantId = await variant(1);
+        const order = await cardOrder(variantId, ago(EXPIRY_GRACE_MS + MINUTE_MS));
+        const paying = await attempt(order, { status: 'processing' });
+        const held = gate();
+        const locked = gate();
+        const holder = database.db.transaction(async (tx) => {
+          await tx.select().from(orders).where(eq(orders.id, order)).for('update');
+          locked.open();
+          await held.opened;
+        });
+        await locked.opened;
+        const webhook = () =>
+          app.get(PaymentsService).applyUpdate({
+            provider: 'monobank',
+            providerRef: paying.providerRef ?? '',
+            status: 'succeeded',
+            modifiedAt: new Date(),
+            amount: TOTAL,
+            currency: 'UAH',
+            failureReason: null,
+            dedupKey: randomUUID(),
+            payload: {},
+          });
 
+        const racers: Promise<unknown>[] = [];
+        racers.push(first === 'webhook' ? webhook() : expiry.handle());
+        await waitForLockWaiters(database.db, 1);
+        racers.push(first === 'webhook' ? expiry.handle() : webhook());
+        await waitForLockWaiters(database.db, 2);
+        held.open();
+        await Promise.all([holder, ...racers]);
+
+        if (first === 'webhook') {
+          expect(await orderStatus(order)).toBe('paid');
+          expect(await stock(variantId)).toEqual({ onHand: 1, reserved: 1 });
+          expect(await payment(paying.id)).toMatchObject({
+            status: 'succeeded',
+            excessReason: null,
+          });
+        } else {
+          // Expiry cancelled the order first: the money it could not use goes back (ADR 0019).
+          expect(await orderStatus(order)).toBe('cancelled');
+          expect(await stock(variantId)).toEqual({ onHand: 1, reserved: 0 });
+          expect(await payment(paying.id)).toMatchObject({
+            status: 'succeeded',
+            excessReason: 'order_not_payable',
+          });
+        }
+      },
+    );
+
+    it('a declined attempt paid on its still-open page is found and pays the order (#198 L4)', async () => {
+      const variantId = await variant(1);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      const declined = await attempt(order, { status: 'failed', failureReason: '59' });
+      monobankSays(declined.providerRef ?? '', 'success', '2026-12-10T10:07:00Z');
+
+      await reconciliation.handle();
+
+      expect(await payment(declined.id)).toMatchObject({
+        status: 'succeeded',
+        failureReason: null,
+        excessReason: null,
+      });
       expect(await orderStatus(order)).toBe('paid');
-      expect(await stock(variantId)).toEqual({ onHand: 1, reserved: 1 });
     });
   });
 
@@ -423,12 +462,14 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       const variantId = await variant(2);
       const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
       const fresh = await attempt(order, { ageMs: MINUTE_MS });
-      const done = await attempt(order, { status: 'failed' });
+      const paid = await attempt(order, { status: 'succeeded' });
+      const expired = await attempt(order, { status: 'expired' });
 
       await reconciliation.handle();
 
       expect(statusCalls).not.toContain(fresh.providerRef);
-      expect(statusCalls).not.toContain(done.providerRef);
+      expect(statusCalls).not.toContain(paid.providerRef);
+      expect(statusCalls).not.toContain(expired.providerRef);
     });
 
     it('survives a monobank outage and finds the payment on the next run', async () => {
@@ -530,7 +571,7 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       expect(await orderStatus(order)).toBe('paid');
     });
 
-    it('asks about a retired attempt until 10 minutes after its page closed, then stops (G2)', async () => {
+    it('asks about a retired or declined attempt until 10 minutes after its page closed, then stops (G2, #198 L4)', async () => {
       const variantId = await variant(1);
       const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
       const recent = await attempt(order, {
@@ -543,16 +584,20 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
         failureReason: 'switched_to_cod',
         expiresAt: ago(11 * MINUTE_MS),
       });
-      const providerFailed = await attempt(order, {
+      // Declined while its page was still open: asked about too (#198 L4); long closed: not.
+      const declined = await attempt(order, { status: 'failed', failureReason: 'card_declined' });
+      const declinedLongAgo = await attempt(order, {
         status: 'failed',
         failureReason: 'card_declined',
+        expiresAt: ago(11 * MINUTE_MS),
       });
 
       await reconciliation.handle();
 
       expect(statusCalls).toContain(recent.providerRef);
       expect(statusCalls).not.toContain(old.providerRef);
-      expect(statusCalls).not.toContain(providerFailed.providerRef);
+      expect(statusCalls).toContain(declined.providerRef);
+      expect(statusCalls).not.toContain(declinedLongAgo.providerRef);
     });
 
     it.each(['processing', 'expired'])(

@@ -97,8 +97,9 @@ waiting, so the provider is called directly:
 
 1. **Check.** The caller may read the order (ADR 0013). The order is `pending_payment`, the
    provider is enabled, and `payment_due_at` is at least 5 minutes away; otherwise 409. An order
-   has at most 10 card attempts (409 `too_many_attempts`, #181 G11): each costs calls on the
-   shop's provider credentials.
+   has at most 10 card attempts that reached a payment page (409 `too_many_attempts`, #181 G11,
+   #198 L10): each costs calls on the shop's provider credentials; a provider failure does not
+   count. The same `Idempotency-Key` with another provider answers 422 `idempotency_key_reused`.
 2. **Retire the previous attempt.** If an attempt is still `created`, call its provider's
    `cancelUnpaid`. A failure there is only logged: that invoice expires on its own. An attempt in
    `processing` blocks a new one (409 `payment_in_progress`), because the customer may be on its
@@ -156,26 +157,37 @@ the raw body. In one transaction they:
 6. **Apply.** Update the payment's status and `provider_modified_at`. For `succeeded`:
    - check the amount and currency against the payment;
    - apply `payment_succeeded` to the order through the orders service, compare-and-set, in the
-     same transaction.
+     same transaction;
+   - when that pays the order, close the order's other `created` attempts (`failed`, reason
+     `order_paid`), locked before the order row. Their invoices are removed after commit by the
+     job `payments.remove_leftover_invoices`, which consumes `payment.succeeded` (#198 L2). One in
+     `processing` is left alone: the customer may be on its 3-D Secure page.
 7. **Write outbox events** (`payment.succeeded`, `payment.failed`, `payment.excess`) and answer
    200.
 
-No external call happens anywhere in this path. Stored payloads have card and personal fields
-removed (monobank `paymentInfo.maskedPan`; LiqPay `sender_*`, `ip`, `card_token`). Signatures,
+No external call happens anywhere in this path. Stored payloads keep only listed fields, for both
+providers (#198 L11), so card and personal fields (monobank `paymentInfo`, `walletData`; LiqPay
+`sender_*`, `ip`, `card_token`) and anything a provider adds later stay out. A monobank update
+without `modifiedDate` (not required by its docs) uses `createdDate`, then the time received
+(#198 L5). Signatures,
 tokens and keys are never logged.
 
 **monobank public key.** Fetched on first use and cached in memory. When verification fails, the
 key is fetched again (at most once a minute per process) and verification retried once. This is
-what monobank's docs recommend.
+what monobank's docs recommend. Accepted limit (#198 Q7): a forged `X-Sign` also uses that
+allowance, so during a real key rotation genuine webhooks can be refused for up to a minute;
+monobank retries them, and reconciliation finds the payment either way.
 
 ### Reconciliation
 
 A job in the `payments` queue runs every 5 minutes. It checks every card attempt that has been
 `created` or `processing` for more than 2 minutes, through `fetchStatus`, paging through all of
 them, so attempts whose check always fails cannot hide newer ones (#181 G5). It also checks
-retired attempts (`failed` with reason `replaced`, `order_cancelled` or `switched_to_cod`) that
-have a provider reference, until 10 minutes after their `expires_at`: removing an invoice is best
-effort, and LiqPay cannot remove one, so the customer may still pay an old page (#181 G2). It feeds the result
+every `failed` attempt that has a provider reference, until 10 minutes after its `expires_at`:
+retired ones (`replaced`, `order_cancelled`, `switched_to_cod`, `order_paid`), because removing
+an invoice is best effort and LiqPay cannot remove one, so the customer may still pay an old page
+(#181 G2); and declined ones, because the customer may try another card on the same page
+(#198 L4; whether monobank allows that is a sandbox question). It feeds the result
 into the **same code path as a webhook** (steps 2 to 7, with the same dedup key formula), so a
 later webhook for the same change is a harmless duplicate.
 
