@@ -137,6 +137,7 @@ From the callback page (the status API returns the same list):
 | Final | `success` | Paid |
 | Final | `failure` | Payment failed |
 | Final | `error` | Failed: data filled in incorrectly |
+| Not in the docs' list | `try_again` | Seen in the sandbox (2026-12-12, #149) for a declined test card (`err_code: limit`, `err_description: "Limit is exceeded"`): the payment failed and the customer may try again on the same page. No callback was sent for it; only a status request showed it |
 | Final | `reversed` | Payment returned |
 | Final | `subscribed`, `unsubscribed` | Subscriptions (not used) |
 | Needs the customer | `3ds_verify`, `captcha_verify`, `cvv_verify`, `ivr_verify`, `otp_verify`, `password_verify`, `phone_verify`, `pin_verify`, `senderapp_verify`, `wait_qr`, `wait_sender` | Payment waits for a confirmation step |
@@ -237,20 +238,36 @@ Test cards (CVV: any 3 digits; expiry: any future `mm/yy`):
   as `YYYY-MM-DD HH:mm:ss` UTC, `language`, `result_url`, `server_url`) to `/api/3/checkout`
   answers 302 to a checkout session page.
 
+## Checked against the sandbox (2026-12-12, #149)
+
+A full run through a public tunnel: one paid order, one declined, one page left unpaid.
+
+- **Callbacks** came as `POST` with `content-type: application/x-www-form-urlencoded`, exactly
+  `data` and `signature`, signed with **SHA3-256** (our verifier accepts nothing else).
+- **Dates** are milliseconds since the epoch, as numbers (`create_date: 1797081263001`,
+  `end_date: 1797081263740`); `end_date` is later than `create_date`.
+- **A success** sent one callback (`status: success`, `paytype: card`, `amount: 1250` as a
+  number).
+- **A decline** (`4000000000000002`) sent **no callback**. A status request answered a normal
+  payment (not `result: "error"`) with `status: try_again`, `err_code: limit`.
+- **A page opened and left unpaid** answered `payment_not_found` until its `expired_date`.
+- **Without `paytypes`** the page offered card, Apple Pay, Google Pay and Privat24 (the shop's
+  cabinet settings). We now send `paytypes: card,apay,gpay`; check the page offers only those in
+  the next run.
+
 ## Unclear in the docs
 
 Still to be checked with a completed sandbox payment and a real callback (before LiqPay is
 enabled in production):
 
-- **SHA-1 or SHA3-256 on callbacks.** The text says SHA3-256, but the callback code samples use
-  SHA-1. Check which one sandbox callbacks carry. Accept only the one they use, never both.
-- Whether callbacks are sent for intermediate statuses (`processing`, `*_verify`) or only for
-  final ones, as the text says.
+- ~~SHA-1 or SHA3-256 on callbacks~~: SHA3-256 (sandbox, 2026-12-12).
+- Whether callbacks are sent for intermediate statuses (`processing`, `*_verify`). Not for
+  `try_again` (sandbox, 2026-12-12).
 - **No event ID in the callback.** ADR 0019 defines the `dedup_key` (for example `payment_id` +
   `status` + `end_date`).
-- The format of `create_date` and `end_date` ("String" only; possibly milliseconds since the
-  epoch), and whether `end_date` grows with each change, which the stale-update check needs.
-- The callback's content type (the pages say only "POST запит з двома параметрами").
+- ~~The format of `create_date` and `end_date`~~: milliseconds since the epoch (sandbox,
+  2026-12-12). Whether `end_date` grows with each change of one payment is still unseen.
+- ~~The callback's content type~~: `application/x-www-form-urlencoded` (sandbox, 2026-12-12).
 - How the callback is retried if we do not answer `200`.
 - How to cancel an unpaid checkout. None of the pages read show one; `expired_date` limits how
   long it can be paid.

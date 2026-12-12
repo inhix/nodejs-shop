@@ -217,6 +217,8 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
       language: 'en',
       result_url: `https://shop.test/orders/${order.id}`,
       server_url: 'https://api.shop.test/webhooks/liqpay',
+      // Only cards and card wallets (#181 Q4): the sandbox page offered Privat24 without it.
+      paytypes: 'card,apay,gpay',
     });
     expect(JSON.stringify(attempt)).not.toContain(PRIVATE_KEY);
     expect((await paymentRow(attempt.paymentId))?.providerRef).toBe(attempt.paymentId);
@@ -413,6 +415,34 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
       expect(requests).toContainEqual(
         expect.objectContaining({ action: 'status', order_id: attempt.paymentId }),
       );
+      expect(await orderStatus(order.id)).toBe('paid');
+    });
+
+    it('fails a decline it finds (`try_again`, no callback), and still records a later success on the same page (#149)', async () => {
+      const { order, attempt } = await liqpayAttempt();
+      await aged(attempt.paymentId);
+      // As the sandbox answered for a declined test card (2026-12-12).
+      statuses.set(attempt.paymentId, {
+        result: 'ok',
+        ...payment(attempt.paymentId, 'try_again', {
+          err_code: 'limit',
+          err_description: 'Limit is exceeded',
+        }),
+      });
+
+      await reconciliation.handle();
+
+      expect(await paymentRow(attempt.paymentId)).toMatchObject({
+        status: 'failed',
+        failureReason: 'limit',
+      });
+      expect(await orderStatus(order.id)).toBe('pending_payment');
+
+      // The customer tries again on the same page, and this time it goes through.
+      statuses.set(attempt.paymentId, { result: 'ok', ...payment(attempt.paymentId, 'success') });
+      await reconciliation.handle();
+
+      expect((await paymentRow(attempt.paymentId))?.status).toBe('succeeded');
       expect(await orderStatus(order.id)).toBe('paid');
     });
 

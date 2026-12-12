@@ -45,7 +45,7 @@ Business code in the payments module depends on `PaymentProvider`. `MonobankProv
 
 | Method | monobank | LiqPay |
 |---|---|---|
-| `createPayment(attempt)` returns a payment action | `invoice/create`, gives `{ kind: 'redirect', url: pageUrl }` | Signs `data` locally (no network call), gives `{ kind: 'form', action: '…/api/3/checkout', fields: { data, signature } }` |
+| `createPayment(attempt)` returns a payment action | `invoice/create`, gives `{ kind: 'redirect', url: pageUrl }` | Signs `data` locally (no network call), gives `{ kind: 'form', action: '…/api/3/checkout', fields: { data, signature } }`. Sends `paytypes: card,apay,gpay`, so the page offers only cards and card wallets, never methods whose statuses we do not model (#181 Q4) |
 | `fetchStatus(payment)` | `invoice/status` | `action: status` |
 | `cancelUnpaid(payment)` | `invoice/remove` | No-op; the checkout expires through `expired_date` |
 | `refund(payment, refundId)` | `invoice/cancel` with `extRef` = refund ID | `action: refund` (Phase 4) |
@@ -79,7 +79,7 @@ LiqPay's card form come from there), with LiqPay `sandbox_` keys, or with a `PUB
 |---|---|---|
 | `processing` | `processing` | `processing`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff when reconciliation finds them; a webhook with them is recorded like any other) |
 | `succeeded` | `success` | `success`; also `wait_compensation` (the customer has paid; the payout to the shop is a settlement matter, like any card payout) |
-| `failed` | `failure` | `failure`, `error` |
+| `failed` | `failure` | `failure`, `error`, `try_again` (declined, the page still open for another try; found by reconciliation, as LiqPay sends no callback for it. A later success on the same page still lands, #149) |
 | `expired` | `expired` (reconciliation only) | Not reported; treated as `expired` once our `expires_at` has passed and the status call shows no payment |
 | none | `hold`, `created` | `prepared` (the page was opened, nothing paid yet: like monobank `created`, so it blocks no retry or COD, #181 Q5), `hold_wait`, `cash_wait`, `wait_card`, `wait_lc`, `wait_reserve`, subscriptions: recorded as `ignored` |
 
