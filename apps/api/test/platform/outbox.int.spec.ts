@@ -3,20 +3,24 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
-import { eq, sql } from 'drizzle-orm';
+import { eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { defineEvent, envelopeSchema } from '../../src/platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
-import { OutboxRelay } from '../../src/platform/outbox/outbox-relay.js';
-import { OutboxRetentionJob } from '../../src/platform/outbox/outbox-retention.job.js';
+import { OUTBOX_RELAY_DEFAULTS, OutboxRelay } from '../../src/platform/outbox/outbox-relay.js';
+import {
+  OUTBOX_RETENTION_BATCH,
+  OutboxRetentionJob,
+} from '../../src/platform/outbox/outbox-retention.job.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import type { JobHandler } from '../../src/platform/queue/job-handler.js';
 import { JobRunner } from '../../src/platform/queue/job-runner.js';
 import { users } from '../../src/users/users.schema.js';
 import { composeImage } from '../support/images.js';
+import { whileRowsLocked } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { cuttableProxy } from '../support/tcp-proxy.js';
@@ -122,6 +126,19 @@ describe('transactional outbox (real Postgres and Redis)', () => {
 
   const idsOf = (runs: readonly ThingEnvelope[]) => runs.map((run) => run.eventId);
 
+  /** Until no job waits, runs or waits for a retry (#183 TI6: instead of a fixed sleep). */
+  async function queuesIdle(): Promise<void> {
+    const pending = async () => {
+      let total = 0;
+      for (const name of ['notifications', 'fiscalization'] as const) {
+        const counts = await runner.queue(name).getJobCounts('waiting', 'active', 'delayed');
+        total += Object.values(counts).reduce((sum, count) => sum + count, 0);
+      }
+      return total;
+    };
+    await expect.poll(pending, { timeout: 10_000 }).toBe(0);
+  }
+
   it('delivers a committed event to every consumer, with its envelope', async () => {
     const thingId = randomUUID();
     const eventId = await placeThing(thingId);
@@ -143,6 +160,11 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     // When the producer wrote it: a real ISO time from the last minute.
     expect(Date.now() - Date.parse(occurredAt)).toBeLessThan(60_000);
     expect(await publishedAt(eventId)).toBeInstanceOf(Date);
+    // One job per consumer, its ID `<event>.<consumer>`, so a re-add of the same event is
+    // ignored by BullMQ (ADR 0018).
+    expect(await runner.queue('notifications').getJob(`${eventId}.test.email`)).toBeDefined();
+    expect(await runner.queue('notifications').getJob(`${eventId}.test.sms`)).toBeDefined();
+    expect(await runner.queue('fiscalization').getJob(`${eventId}.test.receipt`)).toBeDefined();
   });
 
   it('publishes nothing for a transaction that rolled back', async () => {
@@ -235,8 +257,8 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     await expect
       .poll(() => [email.runs.length, receipt.runs.length], { timeout: 10_000 })
       .toEqual([1, 1]);
-    // Give a duplicate job time to show up, if one had been added.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // A duplicate would have been added with the pass: once nothing is left to run, none ran.
+    await queuesIdle();
     expect(idsOf(email.runs)).toEqual([eventId]);
     expect(idsOf(receipt.runs)).toEqual([eventId]);
   });
@@ -263,7 +285,7 @@ describe('transactional outbox (real Postgres and Redis)', () => {
 
     expect(first + second).toBe(30);
     await expect.poll(() => email.runs.length, { timeout: 10_000 }).toBe(30);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await queuesIdle();
     expect(new Set(idsOf(email.runs))).toEqual(new Set(eventIds));
     expect(email.runs.length).toBe(30);
   });
@@ -317,6 +339,107 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  describe('batches and limits (#183 TI6)', () => {
+    /** Unpublished events nobody consumes: the relay marks them published and adds no job. */
+    async function waiting(count: number): Promise<void> {
+      for (let i = 0; i < count; i += 1) {
+        await database.db.transaction((tx) =>
+          outbox.write(
+            thingIgnored,
+            {
+              aggregateType: 'thing',
+              aggregateId: randomUUID(),
+              payload: { thingId: randomUUID() },
+            },
+            tx,
+          ),
+        );
+      }
+    }
+    const unpublished = () => database.db.$count(outboxEvents, isNull(outboxEvents.publishedAt));
+
+    it('keeps the ADR 0018 defaults', () => {
+      expect(OUTBOX_RELAY_DEFAULTS).toEqual({
+        pollMs: 1_000,
+        batchSize: 100,
+        addTimeoutMs: 5_000,
+        stuckAfterMs: 5 * 60_000,
+      });
+    });
+
+    it('publishes at most a batch per pass', async () => {
+      await waiting(OUTBOX_RELAY_DEFAULTS.batchSize + 3);
+      const relayed = new OutboxRelay(database.db, runner, [], {});
+
+      expect(await relayed.publishBatch()).toBe(OUTBOX_RELAY_DEFAULTS.batchSize);
+      expect(await unpublished()).toBe(3);
+    });
+
+    it(
+      'goes again at once after a full batch, without waiting for the poll',
+      { timeout: 30_000 },
+      async () => {
+        await waiting(12);
+        // Everything published well inside one poll: only the full-batch rule explains that.
+        // (stop() then waits out the last pause, so the poll is not longer than it must be.)
+        const relayed = new OutboxRelay(database.db, runner, [], { batchSize: 5, pollMs: 8_000 });
+        relayed.start();
+        try {
+          await expect.poll(unpublished, { timeout: 4_000 }).toBe(0);
+        } finally {
+          await relayed.stop();
+        }
+      },
+    );
+
+    it('skips an event another relay holds, instead of waiting for it', async () => {
+      await waiting(2);
+      const [held] = await database.db
+        .select({ id: outboxEvents.id })
+        .from(outboxEvents)
+        .orderBy(outboxEvents.createdAt)
+        .limit(1);
+      const relayed = new OutboxRelay(database.db, runner, [], {});
+
+      const published = await whileRowsLocked(
+        database.db,
+        (tx) =>
+          tx
+            .select()
+            .from(outboxEvents)
+            .where(eq(outboxEvents.id, held?.id ?? ''))
+            .for('update'),
+        () => relayed.publishBatch(),
+      );
+
+      expect(published).toBe(1);
+      expect(await publishedAt(held?.id ?? '')).toBeNull();
+    });
+
+    it('stays quiet about a 4-minute backlog and raises the alarm at 6 minutes', async () => {
+      const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const relayed = new OutboxRelay(database.db, runner, [], {});
+      const event = (minutes: number) => {
+        const thingId = randomUUID();
+        return database.db.insert(outboxEvents).values({
+          eventType: 'thing.placed',
+          aggregateType: 'thing',
+          aggregateId: thingId,
+          payload: { thingId },
+          createdAt: sql`now() - make_interval(mins => ${minutes})`,
+        });
+      };
+
+      await event(4);
+      await relayed.checkBacklog();
+      expect(error).not.toHaveBeenCalled();
+
+      await event(6);
+      await relayed.checkBacklog();
+      expect(error).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('a row Redis refuses for good does not hold back the newer ones (#183 I10)', async () => {
     const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const bad = await placeThing();
@@ -352,10 +475,13 @@ describe('transactional outbox (real Postgres and Redis)', () => {
       proxy.refuse();
       await expect.poll(() => runner.queuesReady(), { timeout: 5_000 }).toBe(false);
 
+      const passes = vi.spyOn(runner, 'queuesReady');
+
       fresh.start();
       try {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        // Without the check, every pass (about 25 here) would buffer another add.
+        // Each skipped pass asks whether the queues are ready: wait for ten, not a fixed time.
+        await expect.poll(() => passes.mock.calls.length, { timeout: 5_000 }).toBeGreaterThan(10);
+        // Without the check, each of those passes would have buffered another add.
         expect(addBulk).not.toHaveBeenCalled();
         expect(await publishedAt(eventId)).toBeNull();
 
@@ -460,6 +586,56 @@ describe('transactional outbox (real Postgres and Redis)', () => {
 
     const left = await database.db.select({ payload: outboxEvents.payload }).from(outboxEvents);
     expect(left.map((r) => r.payload.label).sort()).toEqual(['never published', 'recent']);
+  });
+
+  /** Events published `daysAgo`, straight into the table. */
+  async function publishedEvents(count: number, daysAgo: number): Promise<string[]> {
+    const at = new Date(Date.now() - daysAgo * DAY_MS);
+    const rows = await database.db
+      .insert(outboxEvents)
+      .values(
+        Array.from({ length: count }, () => {
+          const thingId = randomUUID();
+          return {
+            eventType: 'thing.placed',
+            aggregateType: 'thing',
+            aggregateId: thingId,
+            payload: { thingId },
+            createdAt: at,
+            publishedAt: at,
+          };
+        }),
+      )
+      .returning({ id: outboxEvents.id });
+    return rows.map((row) => row.id);
+  }
+
+  it('deletes more old events than one batch holds (#183 TI6)', async () => {
+    await publishedEvents(OUTBOX_RETENTION_BATCH + 5, 8);
+
+    await new OutboxRetentionJob(outbox).handle();
+
+    expect(await database.db.$count(outboxEvents)).toBe(0);
+  });
+
+  it('skips old events another run holds, instead of waiting for them (#183 TI6)', async () => {
+    const [held] = await publishedEvents(2, 8);
+
+    const deleted = await whileRowsLocked(
+      database.db,
+      (tx) =>
+        tx
+          .select()
+          .from(outboxEvents)
+          .where(eq(outboxEvents.id, held ?? ''))
+          .for('update'),
+      () => outbox.deletePublishedBefore(new Date(Date.now() - 7 * DAY_MS), 10),
+    );
+
+    expect(deleted).toBe(1);
+    expect(await database.db.select({ id: outboxEvents.id }).from(outboxEvents)).toEqual([
+      { id: held },
+    ]);
   });
 });
 

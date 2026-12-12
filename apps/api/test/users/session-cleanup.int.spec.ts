@@ -1,10 +1,11 @@
 import { Logger } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SESSION_CLEANUP_BATCH, SessionCleanupJob } from '../../src/users/session-cleanup.job.js';
 import { PostgresSessionStore } from '../../src/users/session.store.js';
 import { sessions, users } from '../../src/users/users.schema.js';
+import { whileRowsLocked } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -120,6 +121,21 @@ describe('expired session cleanup (real Postgres)', () => {
 
     expect(batches).toEqual([SESSION_CLEANUP_BATCH, SESSION_CLEANUP_BATCH, 500]);
     expect(await remaining()).toEqual(['customer-active']);
+  });
+
+  it('skips a session another run holds, instead of waiting for it (#183 TI6)', async () => {
+    const past = new Date(Date.now() - HOUR_MS);
+    await session('held', customerId, past);
+    await session('free', customerId, past);
+
+    const deleted = await whileRowsLocked(
+      database.db,
+      (tx) => tx.select().from(sessions).where(eq(sessions.tokenHash, 'held')).for('update'),
+      () => store.deleteExpired(new Date(), 10),
+    );
+
+    expect(deleted).toBe(1);
+    expect(await remaining()).toEqual(['held']);
   });
 
   it('does nothing on a second run', async () => {

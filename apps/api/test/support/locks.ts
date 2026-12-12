@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm';
 
+import type { Transaction } from '../../src/database/drizzle.js';
+
 import type { MigratedDatabase } from './postgres.js';
 
 /**
@@ -30,4 +32,40 @@ export function gate(): { readonly opened: Promise<void>; readonly open: () => v
     open = resolve;
   });
   return { opened, open };
+}
+
+/**
+ * Runs `action` while another transaction holds the rows `lock` locks (#183 TI6): for work that
+ * must skip locked rows (`SKIP LOCKED`) rather than wait. Fails after `timeoutMs` if `action`
+ * waits instead, and always releases the lock, so such a failure is reported, not a hang.
+ */
+export async function whileRowsLocked<T>(
+  db: MigratedDatabase['db'],
+  lock: (tx: Transaction) => Promise<unknown>,
+  action: () => Promise<T>,
+  timeoutMs = 5_000,
+): Promise<T> {
+  const release = gate();
+  const locked = gate();
+  const holder = db.transaction(async (tx) => {
+    await lock(tx);
+    locked.open();
+    await release.opened;
+  });
+  await locked.opened;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      action(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Waited over ${String(timeoutMs)} ms for a locked row`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    release.open();
+    await holder;
+  }
 }

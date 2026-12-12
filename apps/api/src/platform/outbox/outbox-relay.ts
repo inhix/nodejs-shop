@@ -20,7 +20,8 @@ export interface OutboxRelayOptions {
   readonly stuckAfterMs?: number;
 }
 
-const DEFAULTS = {
+/** Exported so a test pins them (#183 TI6). */
+export const OUTBOX_RELAY_DEFAULTS = {
   pollMs: 1_000,
   batchSize: 100,
   addTimeoutMs: 5_000,
@@ -66,7 +67,7 @@ export class OutboxRelay {
     handlers: readonly JobHandler[],
     options: OutboxRelayOptions = {},
   ) {
-    this.options = { ...DEFAULTS, ...options };
+    this.options = { ...OUTBOX_RELAY_DEFAULTS, ...options };
     const routes = new Map<string, Route[]>();
     for (const handler of handlers) {
       if (handler.consumes === undefined) continue;
