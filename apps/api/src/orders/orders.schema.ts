@@ -193,9 +193,9 @@ export const orders = pgTable(
     check('orders_customer_phone_e164', sql`${table.customerPhone} ~ '^\\+[1-9][0-9]{7,14}$'`),
     emailCheck('orders_customer_email_format', table.customerEmail),
     check('orders_customer_name_present', sql`btrim(${table.customerName}) <> ''`),
-    // Reservation expiry job: unpaid card orders past their due time.
+    // Reservation expiry job: unpaid card orders past their due time, paged by (due, id) (#185 J16).
     index('orders_payment_due_idx')
-      .on(table.paymentDueAt)
+      .on(table.paymentDueAt, table.id)
       .where(sql`${table.status} = 'pending_payment'`),
     // Checkout's COD limit (#167): a phone's cash-on-delivery orders still on their way.
     index('orders_open_cod_phone_idx')

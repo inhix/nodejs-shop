@@ -451,11 +451,17 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
   it('a second success leaves the payment paid once, with nothing to give back (#181 T1)', async () => {
     const { placed, invoiceId } = await orderWithInvoice();
 
-    await deliver(update(invoiceId, 'success'));
+    const firstSuccess = update(invoiceId, 'success');
+    await deliver(firstSuccess);
     await deliver(update(invoiceId, 'success'));
 
     const row = await paymentOf(invoiceId);
-    expect(row).toMatchObject({ status: 'succeeded', excessReason: null });
+    // Settled when the first success says, not the repeat (#185 J5).
+    expect(row).toMatchObject({
+      status: 'succeeded',
+      excessReason: null,
+      settledAt: new Date((JSON.parse(firstSuccess) as { modifiedDate: string }).modifiedDate),
+    });
     expect(await orderStatus(placed.id)).toBe('paid');
     expect((await outboxOf(row.id)).map((event) => event.type)).toEqual(['payment.succeeded']);
   });
