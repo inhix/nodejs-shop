@@ -9,7 +9,7 @@ import type {
   PaymentMethod,
   VariantAttributes,
 } from '@shop/contracts';
-import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -364,18 +364,23 @@ export class OrdersService {
   }
 
   /**
-   * Gives a guest order a new access token and returns it; the old one stops working. Only for a
-   * repeated checkout of a guest order placed before tokens were sealed (#167 decision 3, #182
-   * H3). Undefined for a customer's order, which has no token.
+   * Clears the sealed copy of guest order tokens placed before `placedBefore` (#198 L12): a
+   * repeated checkout comes within seconds, so a day later the copy is only a risk. At most
+   * `limit` orders per call; returns how many were cleared.
    */
-  async rotateAccessToken(orderId: string): Promise<string | undefined> {
-    const token = newSecretToken();
-    const updated = await this.db
-      .update(orders)
-      .set({ accessTokenHash: hashSecretToken(token) })
-      .where(and(eq(orders.id, orderId), isNull(orders.userId)))
-      .returning({ id: orders.id });
-    return updated.length === 0 ? undefined : token;
+  async clearSealedTokens(placedBefore: Date, limit: number): Promise<number> {
+    const cleared = await this.db.execute<{ id: string }>(sql`
+      UPDATE orders SET access_token_sealed = NULL
+      WHERE id IN (
+        SELECT id FROM orders
+        WHERE access_token_sealed IS NOT NULL AND created_at < ${placedBefore}
+        ORDER BY created_at
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING id
+    `);
+    return cleared.rows.length;
   }
 
   /**

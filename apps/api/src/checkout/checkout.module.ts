@@ -29,7 +29,10 @@ export class CheckoutModule {
         CheckoutService,
         OrderActionsService,
         // Guest order tokens kept for repeated checkouts (#182 H3).
-        { provide: ORDER_TOKEN_SEALER, useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY) },
+        {
+          provide: ORDER_TOKEN_SEALER,
+          useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
+        },
       ],
     };
   }

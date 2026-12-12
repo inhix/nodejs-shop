@@ -16,6 +16,8 @@ import type { Database } from '../database/drizzle.js';
 import { InventoryJobsModule } from '../inventory/inventory.module.js';
 import { ReservedCheckJob } from '../inventory/reserved-check.job.js';
 import { pinoOptions } from '../logging/pino-options.js';
+import { OrdersJobsModule } from '../orders/orders.module.js';
+import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
 import { PaymentLeftoverInvoicesJob } from '../payments/payment-leftover-invoices.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PaymentsJobsModule } from '../payments/payments.module.js';
@@ -68,6 +70,8 @@ export class WorkerModule {
         CartJobsModule,
         PaymentsJobsModule.forRoot(config),
         CheckoutJobsModule,
+        // For its own jobs (sealed-token clean-up); other modules import it for OrdersService.
+        OrdersJobsModule,
         StorageModule.forRoot(config),
         CatalogJobsModule,
         InventoryJobsModule,
@@ -85,6 +89,7 @@ export class WorkerModule {
             OrderExpiryJob,
             PaymentReconciliationJob,
             PaymentLeftoverInvoicesJob,
+            SealedTokenCleanupJob,
             ImageSweepJob,
             ReservedCheckJob,
           ],

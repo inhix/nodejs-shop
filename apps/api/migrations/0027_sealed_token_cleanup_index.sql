@@ -1,0 +1,1 @@
+CREATE INDEX "orders_sealed_token_idx" ON "orders" USING btree ("created_at") WHERE "orders"."access_token_sealed" IS NOT NULL;

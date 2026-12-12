@@ -136,6 +136,10 @@ export const orders = pgTable(
       'orders_sealed_token_for_guests',
       sql`${table.accessTokenSealed} IS NULL OR ${table.userId} IS NULL`,
     ),
+    // The hourly clean-up of sealed guest tokens reads only orders that still have one.
+    index('orders_sealed_token_idx')
+      .on(table.createdAt)
+      .where(sql`${table.accessTokenSealed} IS NOT NULL`),
     // A customer's order list.
     index('orders_user_id_idx').on(table.userId),
     oneOf('orders_status_valid', table.status, ORDER_STATUSES),

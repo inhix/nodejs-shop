@@ -22,6 +22,7 @@ import { PaymentReconciliationJob } from '../../src/payments/payment-reconciliat
 import { paymentEvents, payments } from '../../src/payments/payments.schema.js';
 import { PaymentsService, RECONCILE_BATCH } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { hashSecretToken, newSecretToken } from '../../src/platform/secret-token.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
@@ -749,11 +750,16 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
         expect((await payment(byWebhook.id))?.status).toBe('succeeded');
         expect((await payment(byCheck.id))?.status).toBe('succeeded');
         const third = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
-        const token = await app.get(OrdersService).rotateAccessToken(third);
+        // A guest's token for that order, set directly: the API returned it at checkout.
+        const token = newSecretToken();
+        await database.db
+          .update(orders)
+          .set({ accessTokenHash: hashSecretToken(token) })
+          .where(eq(orders.id, third));
         const fresh = await other.inject({
           method: 'POST',
           url: `/store/orders/${third}/payments`,
-          headers: { 'idempotency-key': randomUUID(), 'x-order-token': token ?? '' },
+          headers: { 'idempotency-key': randomUUID(), 'x-order-token': token },
           payload: { provider: 'monobank' },
         });
         expect(fresh.statusCode).toBe(409);
