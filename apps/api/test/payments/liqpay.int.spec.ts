@@ -341,6 +341,59 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
     expect(recorded).toContainEqual({ outcome: 'ignored', payload: { unreadable: true } });
   });
 
+  it('a checkout form posted back to the callback verifies, but is recorded as ignored (#181 G12)', async () => {
+    // The form we hand out is signed with the same key and scheme as a callback. It carries no
+    // `status`, so it never parses as a payment: recorded, changes nothing.
+    const { order, attempt } = await liqpayAttempt();
+    if (attempt.action.kind !== 'form') throw new Error('Expected a LiqPay form');
+    const { data, signature } = attempt.action.fields;
+
+    const response = await callback(data ?? '', signature);
+
+    expect(response.statusCode).toBe(200);
+    expect((await paymentRow(attempt.paymentId))?.status).toBe('created');
+    expect(await orderStatus(order.id)).toBe('pending_payment');
+  });
+
+  it('a page only opened (`prepared`) changes nothing, so the customer can start again (#181 Q5)', async () => {
+    const { order, attempt } = await liqpayAttempt();
+
+    const response = await callback(encode(payment(attempt.paymentId, 'prepared')));
+
+    expect(response.statusCode).toBe(200);
+    expect((await paymentRow(attempt.paymentId))?.status).toBe('created');
+    const events = await database.db
+      .select({ outcome: paymentEvents.outcome })
+      .from(paymentEvents)
+      .where(eq(paymentEvents.paymentId, attempt.paymentId));
+    expect(events).toEqual([{ outcome: 'ignored' }]);
+    const again = await app.inject({
+      method: 'POST',
+      url: `/store/orders/${order.id}/payments`,
+      headers: { 'idempotency-key': randomUUID(), 'x-order-token': order.accessToken ?? '' },
+      payload: { provider: 'liqpay' },
+    });
+    expect(again.statusCode).toBe(201);
+  });
+
+  it('`wait_compensation` then `success` pay the order once and flag nothing (#181 T1)', async () => {
+    const { order, attempt } = await liqpayAttempt();
+
+    await callback(encode(payment(attempt.paymentId, 'wait_compensation')));
+    await callback(encode(payment(attempt.paymentId, 'success')));
+
+    expect(await orderStatus(order.id)).toBe('paid');
+    expect(await paymentRow(attempt.paymentId)).toMatchObject({
+      status: 'succeeded',
+      excessReason: null,
+    });
+    const outbox = await database.db
+      .select({ type: outboxEvents.eventType })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, attempt.paymentId));
+    expect(outbox).toEqual([{ type: 'payment.succeeded' }]);
+  });
+
   describe('reconciliation', () => {
     async function aged(paymentId: string, expiresAt?: Date) {
       const past = new Date(Date.now() - 3 * MINUTE_MS);

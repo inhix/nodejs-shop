@@ -296,6 +296,27 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       removeReply = () => HttpResponse.json({ errCode: 'BAD_REQUEST' }, { status: 400 });
 
       expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(201);
+      // The old invoice was asked to go, and the new attempt is the open one (#181 T6).
+      expect(calls.map((call) => call.path)).toEqual(['create', 'remove', 'create']);
+      expect((await paymentsOf(order.id)).map((row) => [row.status, row.failureReason])).toEqual([
+        ['failed', 'replaced'],
+        ['created', null],
+      ]);
+    });
+
+    it('allows 10 attempts per order, then refuses without calling monobank (#181 G11)', async () => {
+      const order = await place('card');
+      for (let i = 0; i < 10; i += 1) {
+        expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(201);
+      }
+      const creates = calls.filter((call) => call.path === 'create').length;
+
+      const eleventh = await pay(order.id, { orderToken: order.accessToken });
+
+      expect(eleventh.statusCode).toBe(409);
+      expect(code(eleventh)).toBe('too_many_attempts');
+      expect(calls.filter((call) => call.path === 'create')).toHaveLength(creates);
+      expect(await paymentsOf(order.id)).toHaveLength(10);
     });
 
     it('refuses while an attempt is being processed', async () => {

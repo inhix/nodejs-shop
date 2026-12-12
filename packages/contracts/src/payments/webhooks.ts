@@ -31,6 +31,17 @@ export const monobankWebhookSchema = z
 export type MonobankWebhook = z.infer<typeof monobankWebhookSchema>;
 
 /**
+ * What the monobank webhook route accepts before the signature is checked: any JSON object
+ * (#181 G8). Its shape (`MonobankWebhook`) is checked only once `X-Sign` verifies, so an
+ * unsigned body is refused as unsigned, and a signed one we cannot read is still recorded.
+ */
+export const monobankWebhookBodySchema = z.looseObject({}).meta({
+  id: 'MonobankWebhookBody',
+  description:
+    'monobank’s invoice update (docs/vendor/monobank), read only after `X-Sign` verifies.',
+});
+
+/**
  * LiqPay's callback (docs/vendor/liqpay/checkout.md): a form with `data`, base64 of the payment
  * as JSON, and `signature`, base64 SHA3-256 over `private_key + data + private_key`. `data` is
  * decoded only after the signature checks out.

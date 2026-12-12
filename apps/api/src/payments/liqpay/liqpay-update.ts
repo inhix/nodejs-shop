@@ -74,7 +74,9 @@ const STATUS: Readonly<Record<string, ProviderUpdate['status']>> = {
   error: 'failed',
   reversed: 'reversed',
   processing: 'processing',
-  prepared: 'processing',
+  // "Created, waiting for the customer": like monobank `created`, nothing to act on. As
+  // `processing` it would block a retry and COD for a customer who only opened the page (#181 Q5).
+  prepared: 'ignored',
   invoice_wait: 'processing',
   wait_qr: 'processing',
   wait_sender: 'processing',

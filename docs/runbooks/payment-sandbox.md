@@ -97,3 +97,8 @@ The docs leave these open; one real LiqPay payment answers them. Note the answer
 - **The callback's content type** (expected `application/x-www-form-urlencoded`), and whether
   LiqPay retries when we do not answer 200 (stop the API briefly during a payment).
 - **Callbacks for intermediate statuses** (`processing`, `*_verify`), or only final ones.
+- **How several `paytypes` are written** (#181 Q4, L3). The docs list the values but no
+  example with more than one. Try `card,apay,gpay` in the form's `data`: if the page offers
+  exactly card, Apple Pay and Google Pay, add `paytypes` to `LiqpayProvider.createPayment`, so
+  cash, invoice and instalment payments (statuses we do not model) cannot be chosen. Until
+  then the shop's Checkout tab in the LiqPay cabinet decides: enable only those three there.

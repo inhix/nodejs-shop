@@ -101,6 +101,28 @@ describe('monobank webhook signatures', () => {
     expect(await client.verifyWebhook(Buffer.from(body), old.sign('other'))).toBe(false);
     expect(server.calls()).toBe(2);
   });
+
+  it('may fetch the key again once the minute has passed (#181 T4)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const first = ownKey();
+      const second = ownKey();
+      const third = ownKey();
+      const server = keyServer(first.keyBase64, second.keyBase64, third.keyBase64);
+      const client = provider();
+      await client.warmUp();
+      const body = '{"invoiceId":"x"}';
+      expect(await client.verifyWebhook(Buffer.from(body), second.sign(body))).toBe(true);
+      expect(server.calls()).toBe(2);
+
+      vi.setSystemTime(Date.now() + 61_000);
+
+      expect(await client.verifyWebhook(Buffer.from(body), third.sign(body))).toBe(true);
+      expect(server.calls()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('monobankUpdate', () => {

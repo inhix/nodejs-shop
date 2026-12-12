@@ -466,6 +466,31 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       expect(outbox).toEqual([{ type: 'payment.succeeded' }]);
     });
 
+    it('does not trust a status answer about another invoice (#181 T6)', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const variantId = await variant(1);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      const open = await attempt(order, { status: 'processing' });
+      statusReplies.set(open.providerRef ?? '', () =>
+        HttpResponse.json({
+          invoiceId: 'someone-elses-invoice',
+          status: 'success',
+          amount: TOTAL,
+          ccy: 980,
+          modifiedDate: '2026-12-10T10:05:00Z',
+        }),
+      );
+
+      await reconciliation.handle();
+
+      expect((await payment(open.id))?.status).toBe('processing');
+      expect(await orderStatus(order)).toBe('pending_payment');
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentId: open.id }),
+        'Payment status check failed',
+      );
+    });
+
     it('finds a payment made on a retired attempt’s page while that page was open (G2)', async () => {
       const variantId = await variant(1);
       const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));

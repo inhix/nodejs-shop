@@ -383,7 +383,7 @@ export interface paths {
         put?: never;
         /**
          * monobank invoice updates (monobank only)
-         * @description Called by monobank on every invoice status change, signed with `X-Sign` (ECDSA over the raw body). A bad or missing signature answers 401 and nothing is stored. A repeat or stale update answers 200 and changes nothing. A successful payment marks the order paid in the same transaction (ADR 0019).
+         * @description Called by monobank on every invoice status change, signed with `X-Sign` (ECDSA over the raw body). The signature is checked first: a bad or missing one answers 401 and nothing is stored. A signed body without the fields we act on (`invoiceId`, `status`, `amount`, `ccy`, `modifiedDate`) is stored as ignored and answers 200, since a retry would not fix it. A repeat or stale update answers 200 and changes nothing. A successful payment marks the order paid in the same transaction (ADR 0019).
          */
         post: operations["monobankWebhook"];
         delete?: never;
@@ -746,16 +746,8 @@ export interface components {
             data: string;
             signature: string;
         };
-        MonobankWebhook: {
-            invoiceId: string;
-            status: string;
-            amount: number;
-            ccy: number;
-            /** Format: date-time */
-            modifiedDate: string;
-            failureReason?: string;
-            errCode?: string;
-        } & {
+        /** @description monobank’s invoice update (docs/vendor/monobank), read only after `X-Sign` verifies. */
+        MonobankWebhookBody: {
             [key: string]: unknown;
         };
         CheckoutRequest: {
@@ -2564,7 +2556,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`). */
+            /** @description The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`), or the order already had 10 attempts (`too_many_attempts`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2673,7 +2665,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MonobankWebhook"];
+                "application/json": components["schemas"]["MonobankWebhookBody"];
             };
         };
         responses: {
