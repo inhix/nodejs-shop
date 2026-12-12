@@ -498,10 +498,14 @@ Everything after the first key lookup runs in one transaction that locks the che
 advisory lock), looks the key up again, then locks the cart row and reads its lines, prices,
 availability and stock. So a repeat sent while the first is still running waits and gets its
 order, a second checkout from another tab waits and finds the cart emptied, and a cart edit or
-a product taken off sale meanwhile is seen (#182 H1, H2; #185 J13). Checkout refuses a cart with
-short or off-sale lines (`cart_not_ready`) rather than changing it, and a phone may have at most
-2 cash-on-delivery orders on their way (a per-phone advisory lock keeps the count exact under
-concurrency).
+a product taken off sale meanwhile is seen (#182 H1, H2; #185 J13). The catalog rows it reads are
+locked `FOR SHARE` until it commits, so a staff edit of them waits for the order (#198 L15).
+Checkout refuses a cart with short or off-sale lines (`cart_not_ready`) rather than changing it,
+a phone may have at most 2 cash-on-delivery orders on their way (a per-phone advisory lock keeps
+the count exact under concurrency), and a customer or guest cart at most 3 card orders waiting
+for payment (`too_many_unpaid_orders`, counted under the cart lock; guest orders keep a hash of
+their cart token for it, #182 H4). A total larger than a money column holds is refused with
+`order_too_large` (#182 H7).
 
 For a card order, checkout then asks payments to create an invoice directly, because the
 customer is waiting for the payment link. Payment status changes only from verified webhooks

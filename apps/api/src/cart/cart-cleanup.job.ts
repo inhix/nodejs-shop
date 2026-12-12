@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { inArray, lte } from 'drizzle-orm';
+import { inArray, lte, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -29,7 +30,8 @@ export class CartCleanupJob implements JobHandler<Record<string, never>> {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
   async handle(): Promise<void> {
-    const now = new Date();
+    // The database's clock, as expiry was written and lookups compare (#182 H11).
+    const now = sql`now()`;
     let total = 0;
     for (;;) {
       const deleted = await this.deleteExpired(now, CART_CLEANUP_BATCH);
@@ -40,7 +42,7 @@ export class CartCleanupJob implements JobHandler<Record<string, never>> {
   }
 
   /** Deletes up to `limit` guest carts expired at `now`; their lines go with them (CASCADE). */
-  async deleteExpired(now: Date, limit: number): Promise<number> {
+  async deleteExpired(now: SQL, limit: number): Promise<number> {
     const batch = this.db
       .select({ id: carts.id })
       .from(carts)

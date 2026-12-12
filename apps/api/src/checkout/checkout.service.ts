@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { CartService } from '../cart/cart.service.js';
 import type { CartOwner } from '../cart/cart.service.js';
 import { CatalogService } from '../catalog/catalog.service.js';
+import { MAX_MONEY_AMOUNT } from '../database/columns.js';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
@@ -22,6 +23,9 @@ export const CARD_PAYMENT_WINDOW_MS = 30 * 60 * 1000;
 
 /** #167, decision 4: cash-on-delivery orders a phone may have on their way at once. */
 export const MAX_OPEN_COD_ORDERS_PER_PHONE = 2;
+
+/** #182 Q3: card orders one caller (customer, or guest cart) may have waiting for payment. */
+export const MAX_UNPAID_CARD_ORDERS = 3;
 
 const CURRENCY = 'UAH';
 
@@ -100,7 +104,7 @@ export class CheckoutService {
         if (contents === undefined || contents.lines.length === 0) throw cartEmpty();
         const variantIds = contents.lines.map((line) => line.variantId);
         const [variants, stock] = await Promise.all([
-          this.catalog.variantsForOrder(variantIds, tx),
+          this.catalog.variantsForOrder(variantIds, tx, { lockForShare: true }),
           this.inventory.stockFor(variantIds, tx),
         ]);
 
@@ -142,6 +146,30 @@ export class CheckoutService {
             detail: 'An order needs a total above zero.',
           });
         }
+        // #182 H7: more than a money column holds would fail the insert with a 500.
+        if (subtotal > MAX_MONEY_AMOUNT) {
+          throw new ProblemException(HttpStatus.BAD_REQUEST, {
+            code: 'order_too_large',
+            detail: 'This order is too large to place at once. Split it into smaller orders.',
+          });
+        }
+        if (request.paymentMethod === 'card') {
+          // #182 H4: an unpaid card order holds its stock for 30 minutes; a few at a time is
+          // plenty for a person, and stops a script holding everything. Counted under the cart
+          // lock taken above, so two checkouts of one caller count one after the other.
+          const unpaid = await this.orders.countUnpaidCardOrders(
+            owner.userId !== undefined
+              ? { userId: owner.userId }
+              : { guestCartTokenHash: hashSecretToken(owner.guestToken ?? '') },
+            tx,
+          );
+          if (unpaid >= MAX_UNPAID_CARD_ORDERS) {
+            throw new ProblemException(HttpStatus.CONFLICT, {
+              code: 'too_many_unpaid_orders',
+              detail: `At most ${String(MAX_UNPAID_CARD_ORDERS)} card orders can wait for payment at once. Pay or cancel one first.`,
+            });
+          }
+        }
 
         if (request.paymentMethod === 'cod') {
           const open = await this.orders.lockAndCountOpenCodOrders(phone, tx);
@@ -169,6 +197,10 @@ export class CheckoutService {
                 : null,
             checkoutKey,
             checkoutFingerprint: fingerprint,
+            ...(owner.guestToken !== undefined &&
+              owner.userId === undefined && {
+                guestCartTokenHash: hashSecretToken(owner.guestToken),
+              }),
             ...(guestToken !== undefined && {
               accessToken: { token: guestToken, sealed: this.sealer.seal(guestToken, checkoutKey) },
             }),

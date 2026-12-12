@@ -2248,7 +2248,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The variant is not in the cart (`not_found`). */
+            /** @description The variant is not in the cart, or a raised quantity is for one no longer on sale (`not_found`). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2754,7 +2754,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlacedOrder"];
                 };
             };
-            /** @description Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), or a total of zero (`zero_total`). */
+            /** @description Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), or a total too large for one order (`order_too_large`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2763,7 +2763,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), or this phone already has 2 cash-on-delivery orders on their way (`cod_limit`). */
+            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -1,4 +1,4 @@
-import { Controller, Headers, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import { Controller, Headers, HttpCode, HttpStatus, Inject, Post, Req } from '@nestjs/common';
 import {
   checkoutRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
@@ -7,11 +7,16 @@ import {
 } from '@shop/contracts';
 import type { CheckoutRequest, PlacedOrderResponse } from '@shop/contracts';
 
+import type { FastifyRequest } from 'fastify';
+
 import { CurrentCartOwner } from '../cart/cart-owner.js';
 import type { CartOwner } from '../cart/cart.service.js';
 import { Public } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { clientKey } from '../http/rate-limit/client-key.js';
+import { RATE_LIMITS } from '../http/rate-limit/policies.js';
+import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidBody } from '../http/validation.js';
 import { CheckoutService } from './checkout.service.js';
 
@@ -22,12 +27,16 @@ import { CheckoutService } from './checkout.service.js';
 @Controller('store/checkout')
 @Public()
 export class StoreCheckoutController {
-  constructor(@Inject(CheckoutService) private readonly service: CheckoutService) {}
+  constructor(
+    @Inject(CheckoutService) private readonly service: CheckoutService,
+    @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ResponseSchema(placedOrderSchema)
-  checkout(
+  async checkout(
+    @Req() request: FastifyRequest,
     @CurrentCartOwner() owner: CartOwner,
     @Headers(IDEMPOTENCY_KEY_HEADER) idempotencyKey: string | undefined,
     @ValidBody(checkoutRequestSchema) body: CheckoutRequest,
@@ -40,6 +49,8 @@ export class StoreCheckoutController {
           'Send a new random Idempotency-Key per checkout attempt (8–128 letters, digits, - or _).',
       });
     }
+    // Each checkout can hold stock for 30 minutes (#182 H4).
+    await this.rateLimiter.consume(RATE_LIMITS.checkoutsPerIp, clientKey(request.ip));
     return this.service.checkout(owner, idempotencyKey, body);
   }
 }

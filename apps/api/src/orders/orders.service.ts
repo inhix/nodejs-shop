@@ -61,6 +61,8 @@ export interface NewOrder {
   readonly checkoutKey?: string;
   /** A hash of the checkout request, compared on a repeat (#182 H8). */
   readonly checkoutFingerprint?: string;
+  /** Guest orders: SHA-256 of the cart token checked out from (#182 H4). */
+  readonly guestCartTokenHash?: string;
   /**
    * Guest orders: the token to give the order, and that token sealed for a repeated checkout
    * (#182 H3). Without them a new token is made and nothing is sealed.
@@ -189,6 +191,7 @@ export class OrdersService {
         locale: order.locale,
         checkoutKey: order.checkoutKey ?? null,
         checkoutFingerprint: order.checkoutFingerprint ?? null,
+        guestCartTokenHash: order.userId === null ? (order.guestCartTokenHash ?? null) : null,
       })
       .returning({ id: orders.id, number: orders.number });
     if (row === undefined) throw new Error('Order insert returned no row');
@@ -260,7 +263,10 @@ export class OrdersService {
       .update(orders)
       .set({
         status: result.to,
-        ...(event.type === 'switched_to_cod' && { paymentMethod: 'cod', paymentDueAt: null }),
+        // A deadline belongs to an order waiting for its card payment only: paid, cancelled or
+        // switched to COD, it has none (#185 J10, docs/architecture.md).
+        ...(result.to !== 'pending_payment' && { paymentDueAt: null }),
+        ...(event.type === 'switched_to_cod' && { paymentMethod: 'cod' }),
       })
       // Compare-and-set: the row is locked, so this is belt and braces against a future caller
       // that reads without the lock.
@@ -361,6 +367,30 @@ export class OrdersService {
     if (row === undefined) return undefined;
     const { userId, ...order } = row;
     return { ...order, guest: userId === null };
+  }
+
+  /**
+   * Card orders still waiting for payment, for one customer or one guest cart (#182 H4).
+   * `tx`: checkout's transaction, which holds the caller's cart lock, so two checkouts of one
+   * caller count one after the other.
+   */
+  async countUnpaidCardOrders(
+    caller: { readonly userId: string } | { readonly guestCartTokenHash: string },
+    tx: Transaction,
+  ): Promise<number> {
+    const [row] = await tx
+      .select({ unpaid: count() })
+      .from(orders)
+      .where(
+        and(
+          'userId' in caller
+            ? eq(orders.userId, caller.userId)
+            : eq(orders.guestCartTokenHash, caller.guestCartTokenHash),
+          eq(orders.status, 'pending_payment'),
+          eq(orders.paymentMethod, 'card'),
+        ),
+      );
+    return row?.unpaid ?? 0;
   }
 
   /**

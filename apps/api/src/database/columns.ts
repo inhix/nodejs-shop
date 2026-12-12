@@ -50,6 +50,9 @@ export function softDelete() {
   return { deletedAt: timestamp({ withTimezone: true }) };
 }
 
+/** The largest amount a money column holds: Postgres `integer` (#182 H7). */
+export const MAX_MONEY_AMOUNT = 2_147_483_647;
+
 /** An amount of money in minor units (kopiykas). Pair it with `nonNegative()`. */
 export function moneyAmount() {
   return integer().notNull();

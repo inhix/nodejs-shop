@@ -1,4 +1,14 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Patch,
+  Post,
+  Req,
+} from '@nestjs/common';
 import {
   addCartItemRequestSchema,
   cartItemParamsSchema,
@@ -13,6 +23,7 @@ import type {
   StoreLocaleQuery,
   UpdateCartItemRequest,
 } from '@shop/contracts';
+import type { FastifyRequest } from 'fastify';
 
 import { Public } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
@@ -43,11 +54,12 @@ export class StoreCartController {
   @HttpCode(HttpStatus.OK)
   @ResponseSchema(cartSchema)
   addItem(
+    @Req() request: FastifyRequest,
     @CurrentCartOwner() owner: CartOwner,
     @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
     @ValidBody(addCartItemRequestSchema) body: AddCartItemRequest,
   ): Promise<Cart> {
-    return this.service.addItem(owner, body, query.locale);
+    return this.service.addItem(owner, body, query.locale, request.ip);
   }
 
   @Patch('items/:variantId')

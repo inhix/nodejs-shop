@@ -120,9 +120,13 @@ export class CatalogService {
   async variantsForOrder(
     variantIds: readonly string[],
     executor: DbExecutor = this.db,
+    options: { readonly lockForShare?: boolean } = {},
   ): Promise<ReadonlyMap<string, OrderableVariant>> {
     if (variantIds.length === 0) return new Map();
-    const rows = await this.variantRows(variantIds, executor);
+    // Checkout keeps what it read until it commits (#198 L15): a staff edit of these variants,
+    // their products or categories (taking one off sale, say) waits for the order, not after.
+    const query = this.variantRows(variantIds, executor);
+    const rows = options.lockForShare === true ? await query.for('share') : await query;
     return new Map(
       rows.map((row) => [
         row.variantId,

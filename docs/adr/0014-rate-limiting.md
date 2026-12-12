@@ -40,6 +40,8 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Failed logins | client IP | 100 per 15 minutes |
 | Failed logins | email + client IP (hashed) | 10 per 15 minutes |
 | Sign-ups | client IP | 10 per hour |
+| Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
+| New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
 
 - Login and password limits count failures only: the API checks the window before the

@@ -102,6 +102,11 @@ export const orders = pgTable(
      * the same key but a different request is refused, not answered with this order (#182 H8).
      */
     checkoutFingerprint: text(),
+    /**
+     * Guest orders: SHA-256 of the cart token they were checked out from, so unpaid card orders
+     * can be counted per guest as they are per customer (#182 H4). The token itself is not kept.
+     */
+    guestCartTokenHash: text(),
     status: text({ enum: ORDER_STATUSES }).notNull(),
     /**
      * When `status` last changed: the completion job finds orders delivered 14+ days ago. The
@@ -131,6 +136,15 @@ export const orders = pgTable(
       'orders_token_for_guests',
       sql`(${table.userId} IS NULL) = (${table.accessTokenHash} IS NOT NULL)`,
     ),
+    // Only a guest order comes from a guest cart.
+    check(
+      'orders_guest_cart_for_guests',
+      sql`${table.guestCartTokenHash} IS NULL OR ${table.userId} IS NULL`,
+    ),
+    // Checkout counts a guest's unpaid card orders (#182 H4); a customer's use orders_user_id_idx.
+    index('orders_guest_cart_unpaid_idx')
+      .on(table.guestCartTokenHash)
+      .where(sql`${table.status} = 'pending_payment'`),
     // Only a guest order has a token to keep.
     check(
       'orders_sealed_token_for_guests',

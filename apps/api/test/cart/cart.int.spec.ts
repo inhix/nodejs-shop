@@ -327,6 +327,28 @@ describe('carts (real Postgres)', () => {
   });
 
   describe('limits and stock', () => {
+    it('refuses raising a line of an item taken off sale, but lets it be lowered (#182 H10)', async () => {
+      const created = await product({ stock: 10 });
+      const variantId = firstVariant(created);
+      const guest = await newGuest(variantId, 2);
+      const offSale = await admin('PATCH', `/admin/products/${created.id}`, {
+        version: created.version,
+        status: 'archived',
+      });
+      expect(offSale.statusCode).toBe(200);
+
+      const raised = await call({ cart: guest }, 'PATCH', `/store/cart/items/${variantId}`, {
+        quantity: 3,
+      });
+      const lowered = await call({ cart: guest }, 'PATCH', `/store/cart/items/${variantId}`, {
+        quantity: 1,
+      });
+
+      expect(raised.statusCode).toBe(404);
+      expect(problemCode(raised)).toBe('not_found');
+      expect(lowered.statusCode).toBe(200);
+    });
+
     it('refuses more than 99 of one item, even across adds', async () => {
       const variantId = firstVariant(await product({ stock: 500 }));
       const token = await newGuest(variantId, 60);

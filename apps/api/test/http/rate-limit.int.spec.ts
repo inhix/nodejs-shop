@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { problemDetailsSchema, sessionSchema } from '@shop/contracts';
 import { RedisContainer } from '@testcontainers/redis';
@@ -7,8 +9,10 @@ import { createClient } from 'redis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
+import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
+import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { loginAccountKey, RateLimiter } from '../../src/http/rate-limit/rate-limiter.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
@@ -126,6 +130,66 @@ describe('rate limits (real Redis and Postgres)', () => {
     expectRateLimited(refused);
     expect(Number(refused.headers['retry-after'])).toBeLessThanOrEqual(3600);
     expect((await register(nextIp())).statusCode).toBe(201);
+  });
+
+  it('refuses the 11th checkout from one IP within a minute (#182 H4)', async () => {
+    const ip = nextIp();
+    const checkout = () =>
+      app.inject({
+        method: 'POST',
+        url: '/store/checkout',
+        remoteAddress: ip,
+        headers: { 'idempotency-key': randomUUID() },
+        payload: {
+          paymentMethod: 'card',
+          customer: { name: 'Олена', email: 'olena@example.com', phone: '050 123 45 67' },
+          locale: 'uk',
+        },
+      });
+    // No cart: each is refused as `cart_empty`, after the limit counted it.
+    for (let attempt = 0; attempt < RATE_LIMITS.checkoutsPerIp.limit; attempt += 1) {
+      expect((await checkout()).statusCode).toBe(400);
+    }
+    expectRateLimited(await checkout());
+  });
+
+  it('refuses the 31st new guest cart from one IP, but not adding to a cart it has (#198 L14)', async () => {
+    const [category] = await database.db
+      .insert(categories)
+      .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
+      .returning();
+    const [product] = await database.db
+      .insert(products)
+      .values({
+        categoryId: category?.id ?? '',
+        slug: `p-${randomUUID()}`,
+        name: { uk: 'Кеди' },
+        status: 'active',
+      })
+      .returning();
+    const [variant] = await database.db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: 100 })
+      .returning();
+    await database.db.insert(stockLevels).values({ variantId: variant?.id ?? '', onHand: 50 });
+    const ip = nextIp();
+    const add = (cartToken?: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/store/cart/items',
+        remoteAddress: ip,
+        headers: cartToken === undefined ? {} : { 'x-cart-token': cartToken },
+        payload: { variantId: variant?.id, quantity: 1 },
+      });
+
+    let token: string | undefined;
+    for (let attempt = 0; attempt < RATE_LIMITS.guestCartsPerIp.limit; attempt += 1) {
+      const created = await add();
+      expect(created.statusCode).toBe(200);
+      token = created.json<{ cartToken?: string }>().cartToken;
+    }
+    expectRateLimited(await add());
+    expect((await add(token)).statusCode).toBe(200);
   });
 
   it('stores every counter with a TTL', async () => {
