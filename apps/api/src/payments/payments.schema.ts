@@ -6,7 +6,17 @@ import {
 } from '@shop/contracts';
 import type { PaymentAction } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
-import { check, index, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 
 import { currency, id, moneyAmount, oneOf, timestamps } from '../database/columns.js';
 import { orders } from '../orders/orders.schema.js';
@@ -80,6 +90,30 @@ export const payments = pgTable(
     ),
     check('payments_currency_uah', sql`${table.currency} = 'UAH'`),
     check('payments_amount_positive', sql`${table.amount} > 0`),
+    // The shapes the code relies on, so a future bug is a clear constraint error, not a 500
+    // further on (#185 J16): a card attempt has its key and deadline, a COD row neither.
+    check(
+      'payments_card_shape',
+      sql`(${table.method} = 'card' AND ${table.idempotencyKey} IS NOT NULL AND ${table.expiresAt} IS NOT NULL) OR (${table.method} = 'cod' AND ${table.idempotencyKey} IS NULL AND ${table.expiresAt} IS NULL)`,
+    ),
+    // A payment page was handed out only for an invoice the provider created.
+    check(
+      'payments_action_has_ref',
+      sql`${table.paymentAction} IS NULL OR ${table.providerRef} IS NOT NULL`,
+    ),
+    check(
+      'payments_action_object',
+      sql`${table.paymentAction} IS NULL OR jsonb_typeof(${table.paymentAction}) = 'object'`,
+    ),
+    // When the money reached us: a succeeded payment's only (#185 J5).
+    check(
+      'payments_settled_only_succeeded',
+      sql`${table.settledAt} IS NULL OR ${table.status} = 'succeeded'`,
+    ),
+    // One cash-on-delivery payment per order (checkout and switch-to-COD create it).
+    uniqueIndex('payments_one_cod_per_order')
+      .on(table.orderId)
+      .where(sql`${table.method} = 'cod'`),
     // Reconciliation pages through open card attempts by ID (#181 G5). Card only: COD rows stay
     // `created` for their whole life in Phase 3 and would fill it (#185, J6).
     index('payments_open_idx')
@@ -122,5 +156,10 @@ export const paymentEvents = pgTable(
     oneOf('payment_events_provider_valid', table.provider, PAYMENT_PROVIDERS),
     oneOf('payment_events_outcome_valid', table.outcome, PAYMENT_EVENT_OUTCOMES),
     check('payment_events_payload_object', sql`jsonb_typeof(${table.payload}) = 'object'`),
+    // An update that changed a payment, or lost to a newer one, names that payment (#185 J16).
+    check(
+      'payment_events_outcome_has_payment',
+      sql`${table.outcome} = 'ignored' OR ${table.paymentId} IS NOT NULL`,
+    ),
   ],
 );

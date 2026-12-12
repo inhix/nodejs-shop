@@ -276,6 +276,10 @@ export class PaymentsService {
           providerModifiedAt: update.modifiedAt,
           // A retired attempt paid after all is no longer failed for any reason (#181, G10).
           ...(update.status === 'succeeded' && { failureReason: null }),
+          // The provider's time of the first success: when the money reached us (#185 J5). A later
+          // success report (LiqPay `wait_compensation` then `success`) keeps it.
+          ...(update.status === 'succeeded' &&
+            payment.status !== 'succeeded' && { settledAt: update.modifiedAt }),
           // Only an open attempt gets here as failed (J4), so no retirement reason is lost.
           ...(update.status === 'failed' && { failureReason: update.failureReason }),
         })

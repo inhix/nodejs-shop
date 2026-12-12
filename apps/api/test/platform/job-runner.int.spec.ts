@@ -326,32 +326,37 @@ describe('JobRunner (real Redis)', () => {
     }
   });
 
-  it('retries a failed restore after scheduleRetryMs, not a whole check interval (#198 L6)', async () => {
-    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const { handler } = recordingHandler('test.scheduled');
-    const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
-    const runner = await startRunner([scheduled], url, {
-      scheduleCheckMs: 2_000,
-      scheduleRetryMs: 50,
-    });
-    const queue = runner.queue('housekeeping');
-    const upsert = queue.upsertJobScheduler.bind(queue);
-    const attempts: number[] = [];
-    vi.spyOn(queue, 'upsertJobScheduler').mockImplementation(async (...args) => {
-      attempts.push(Date.now());
-      if (attempts.length === 1) throw new Error('Redis hiccup');
-      return upsert(...args);
-    });
-    const client = createQueueRedisClient(url);
-    await client.connect();
-    await client.flushAll();
-    await client.close();
+  it(
+    'retries a failed restore after scheduleRetryMs, not a whole check interval (#198 L6)',
+    { timeout: 30_000 },
+    async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const { handler } = recordingHandler('test.scheduled');
+      const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
+      // A wide gap between the two delays, so a loaded machine cannot blur them.
+      const runner = await startRunner([scheduled], url, {
+        scheduleCheckMs: 6_000,
+        scheduleRetryMs: 50,
+      });
+      const queue = runner.queue('housekeeping');
+      const upsert = queue.upsertJobScheduler.bind(queue);
+      const attempts: number[] = [];
+      vi.spyOn(queue, 'upsertJobScheduler').mockImplementation(async (...args) => {
+        attempts.push(Date.now());
+        if (attempts.length === 1) throw new Error('Redis hiccup');
+        return upsert(...args);
+      });
+      const client = createQueueRedisClient(url);
+      await client.connect();
+      await client.flushAll();
+      await client.close();
 
-    await expect.poll(() => runner.missingSchedules(), { timeout: 10_000 }).toEqual([]);
-    expect(attempts).toHaveLength(2);
-    // Well under the 2 s check interval.
-    expect((attempts[1] ?? 0) - (attempts[0] ?? 0)).toBeLessThan(1_000);
-  });
+      await expect.poll(() => runner.missingSchedules(), { timeout: 20_000 }).toEqual([]);
+      expect(attempts).toHaveLength(2);
+      // Far under the 6 s check interval, even on a loaded machine.
+      expect((attempts[1] ?? 0) - (attempts[0] ?? 0)).toBeLessThan(4_000);
+    },
+  );
 
   it('lets a running job finish before close() resolves', async () => {
     let release = (): void => undefined;

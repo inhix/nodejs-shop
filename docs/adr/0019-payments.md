@@ -158,6 +158,10 @@ the raw body. In one transaction they:
    - check the amount and currency against the payment;
    - apply `payment_succeeded` to the order through the orders service, compare-and-set, in the
      same transaction;
+   - on the first success, set `settled_at` to the provider's time of it (#185 J5). The database
+     holds the payment shapes the code relies on as CHECKs (a card attempt has its key and
+     deadline, a COD row neither; a payment page implies an invoice; only a succeeded payment is
+     settled; one COD payment per order), so a bug surfaces as a constraint error (#185 J16);
    - when that pays the order, close the order's other `created` attempts (`failed`, reason
      `order_paid`), locked before the order row. Their invoices are removed after commit by the
      job `payments.remove_leftover_invoices`, which consumes `payment.succeeded` (#198 L2). One in
