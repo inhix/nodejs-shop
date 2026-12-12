@@ -320,6 +320,29 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       expect(await orderStatus(order)).toBe('cancelled');
     });
 
+    it('one order that cannot be expired does not hold the others (#198 L9)', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const variantId = await variant(3);
+      // Oldest first: the failing one is the first the run reaches.
+      const stuck = await cardOrder(variantId, ago(3 * EXPIRY_GRACE_MS));
+      const second = await cardOrder(variantId, ago(2 * EXPIRY_GRACE_MS));
+      const third = await cardOrder(variantId, ago(EXPIRY_GRACE_MS + MINUTE_MS));
+      const release = app.get(InventoryService).release.bind(app.get(InventoryService));
+      vi.spyOn(app.get(InventoryService), 'release').mockImplementation((orderId, tx) =>
+        orderId === stuck ? Promise.reject(new Error('lock timeout')) : release(orderId, tx),
+      );
+
+      await expiry.handle();
+
+      expect(await orderStatus(stuck)).toBe('pending_payment');
+      expect(await orderStatus(second)).toBe('cancelled');
+      expect(await orderStatus(third)).toBe('cancelled');
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: stuck }),
+        'Could not expire an order',
+      );
+    });
+
     it('a payment and the expiry racing: exactly one wins', async () => {
       // The webhook's transaction holds the order row; expiry has to wait for it, then finds
       // the order paid and leaves the stock reserved for shipping. Past the grace period, so
