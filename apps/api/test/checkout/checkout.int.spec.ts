@@ -696,6 +696,20 @@ describe('checkout (real Postgres)', () => {
       expect(second.orderId).not.toBe(first.orderId);
     });
 
+    it('logs a placed order after commit, with IDs only, and nothing for one rolled back (#198 L20)', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const variantId = variantOf(await product({ stock: 1 }));
+      const placed = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId, 1) })).json(),
+      );
+      expect(log).toHaveBeenCalledWith(
+        { orderId: placed.orderId, number: placed.number, paymentMethod: 'card' },
+        'Order placed',
+      );
+      const logged = JSON.stringify(log.mock.calls);
+      expect(logged).not.toMatch(/olena|050|Олена/i);
+    });
+
     it('needs an Idempotency-Key', async () => {
       const guest = await guestWith(variantOf(await product()), 1);
       for (const key of [null, 'short', 'has spaces in it']) {

@@ -118,18 +118,51 @@ export class OutboxRelay {
         .limit(this.options.batchSize)
         .for('update', { skipLocked: true });
       if (rows.length === 0) return 0;
-      await this.addJobs(rows);
+      const added = await this.addJobsIsolated(rows);
       await tx
         .update(outboxEvents)
         .set({ publishedAt: sql`now()` })
         .where(
           inArray(
             outboxEvents.id,
-            rows.map((row) => row.id),
+            added.map((row) => row.id),
           ),
         );
-      return rows.length;
+      return added.length;
     });
+  }
+
+  /**
+   * Adds the batch's jobs; if Redis refuses the batch itself (not a timeout, not a lost
+   * connection), adds row by row, so one row that can never be added does not block every newer
+   * event (#183 I10). That row stays unpublished, and the backlog alarm reports it. Returns the
+   * rows whose jobs were added. Throws when none could be.
+   */
+  private async addJobsIsolated(rows: readonly OutboxRow[]): Promise<readonly OutboxRow[]> {
+    try {
+      await this.addJobs(rows);
+      return rows;
+    } catch (error) {
+      // Redis slow or gone: trying each row would only queue more. Let the pass fail.
+      if (rows.length === 1 || this.redisStruggling()) {
+        throw error;
+      }
+      const added: OutboxRow[] = [];
+      for (const row of rows) {
+        try {
+          await this.addJobs([row]);
+          added.push(row);
+        } catch (rowError) {
+          this.logger.error(
+            { err: rowError, eventId: row.id, eventType: row.eventType },
+            'Outbox event could not be queued; newer events go on without it',
+          );
+          if (this.redisStruggling()) break;
+        }
+      }
+      if (added.length === 0) throw error;
+      return added;
+    }
   }
 
   /**
@@ -230,6 +263,11 @@ export class OutboxRelay {
         await sleep(this.options.pollMs);
       }
     }
+  }
+
+  /** An add still pending, or the queue connection down: Redis, not a row, is the problem. */
+  private redisStruggling(): boolean {
+    return this.pendingAdd !== undefined || !this.runner.queuesReady();
   }
 
   /** `stop()` sets the flag while a pass is awaited; a method keeps TS from assuming it unchanged. */

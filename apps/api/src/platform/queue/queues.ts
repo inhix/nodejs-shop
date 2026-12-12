@@ -29,8 +29,7 @@ export const MAX_ATTEMPTS = 8;
  * ADR 0018 defaults for every job; a job type may override them.
  *
  * Retries: BullMQ's exponential backoff waits `delay * 2^(retry - 1)`, so the 7 retries after
- * the first attempt wait 10 s, 20 s, ..., 640 s: about 21 minutes in all. (ADR 0018 says "about
- * 40 minutes"; the attempts and the 10 s start it names are what is configured here.)
+ * the first attempt wait 10 s, 20 s, ..., 640 s: about 21 minutes in all (ADR 0018).
  *
  * Kept for inspection: completed jobs for a day, failed jobs for 30 days, so failures stay
  * visible until someone looks (CLAUDE.md).

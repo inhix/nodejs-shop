@@ -216,9 +216,17 @@ export class CheckoutService {
         await this.cart.removeLines(contents.cartId, variantIds, tx);
         return { kind: 'placed', order } as const;
       });
-      return outcome.kind === 'replay'
-        ? this.replay(outcome.order, checkoutKey, fingerprint)
-        : toResponse(outcome.order);
+      if (outcome.kind === 'replay') return this.replay(outcome.order, checkoutKey, fingerprint);
+      // After commit, IDs only (#198 L20): the trail an incident starts from.
+      this.logger.log(
+        {
+          orderId: outcome.order.id,
+          number: outcome.order.number,
+          paymentMethod: outcome.order.paymentMethod,
+        },
+        'Order placed',
+      );
+      return toResponse(outcome.order);
     } catch (error) {
       if (error instanceof InsufficientStockError) {
         throw new ProblemException(HttpStatus.CONFLICT, {

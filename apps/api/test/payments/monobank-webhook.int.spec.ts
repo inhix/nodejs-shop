@@ -239,6 +239,7 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
           orderId: placed.id,
           provider: 'monobank',
           excessReason: null,
+          failureReason: null,
         },
       },
     ]);
@@ -330,7 +331,11 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     expect(await paymentOf(second)).toMatchObject({ status: 'succeeded', excessReason: null });
     const extra = await paymentOf(first);
     expect(extra).toMatchObject({ status: 'succeeded', excessReason: 'duplicate' });
-    expect((await outboxOf(extra.id)).map((row) => row.type)).toEqual(['payment.excess']);
+    // First retired by the second attempt (#185 J12), then paid anyway: money to give back.
+    expect((await outboxOf(extra.id)).map((row) => row.type)).toEqual([
+      'payment.failed',
+      'payment.excess',
+    ]);
   });
 
   it('a different amount or currency does not pay the order', async () => {

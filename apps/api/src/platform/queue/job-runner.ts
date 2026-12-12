@@ -5,6 +5,7 @@ import { Queue, UnrecoverableError, Worker } from 'bullmq';
 import type { DefaultJobOptions, IRedisClient, Job } from 'bullmq';
 
 import type { JobHandler } from './job-handler.js';
+import { withoutQueryValues } from '../../logging/error-serializer.js';
 import { createQueueRedisClient, queueConnection } from './queue-redis.js';
 import type { QueueRedisClient } from './queue-redis.js';
 import { DEFAULT_JOB_OPTIONS, QUEUE_NAMES, QUEUE_PREFIX } from './queues.js';
@@ -12,6 +13,14 @@ import type { QueueName } from './queues.js';
 
 /** Queue and worker errors repeat while Redis is down; log them at most this often. */
 const ERROR_LOG_INTERVAL_MS = 60_000;
+
+/**
+ * Names of scheduled jobs that were renamed or removed. Every worker removes their schedules,
+ * at start and on its periodic check, so one an older worker restored during a rolling deploy
+ * does not outlive it (#200). Add the old name here in the same PR that renames or removes a
+ * scheduled job; it can go once no worker of that version can run any more.
+ */
+export const RETIRED_SCHEDULES: ReadonlySet<string> = new Set<string>([]);
 
 /** How long `start()` waits for the first schedule sync before leaving it to the keeper. */
 const DEFAULT_FIRST_SYNC_TIMEOUT_MS = 5_000;
@@ -31,6 +40,8 @@ export interface JobRunnerOptions {
   readonly scheduleRetryMs?: number;
   /** How long `start()` waits for the first sync (#183 I6). Default 5 s; tests shorten it. */
   readonly firstSyncTimeoutMs?: number;
+  /** Scheduled job names to remove wherever found; tests pass their own. */
+  readonly retiredSchedules?: ReadonlySet<string>;
 }
 
 /**
@@ -45,7 +56,7 @@ export class JobRunner {
   private readonly queueClients: QueueRedisClient[] = [];
   private readonly queues = new Map<QueueName, Queue>();
   private readonly workers: Worker[] = [];
-  private lastWorkerError = Number.NEGATIVE_INFINITY;
+  private readonly lastWorkerError = new Map<string, number>();
   private lastScheduleWarning = Number.NEGATIVE_INFINITY;
   /** Set once a sync has put every schedule in place; later checks only restore missing ones. */
   private scheduled = false;
@@ -228,10 +239,14 @@ export class JobRunner {
     );
   }
 
+  /** Once a minute per queue and kind of error, so one never silences another (#183 I8). */
   private warnRateLimited(error: Error, queue: QueueName, message: string): void {
     const now = Date.now();
-    if (now - this.lastWorkerError < ERROR_LOG_INTERVAL_MS) return;
-    this.lastWorkerError = now;
+    const key = `${queue}:${message}`;
+    if (now - (this.lastWorkerError.get(key) ?? Number.NEGATIVE_INFINITY) < ERROR_LOG_INTERVAL_MS) {
+      return;
+    }
+    this.lastWorkerError.set(key, now);
     this.logger.warn({ err: error, queue }, `${message} (repeats logged once a minute)`);
   }
 
@@ -257,22 +272,35 @@ export class JobRunner {
   /** Finds the handler, validates the data like any external input, and runs it. */
   private async process(job: Job): Promise<void> {
     const handler = this.byName.get(job.name);
-    // Neither can succeed on a retry, so fail at once instead of retrying for 20 minutes.
-    if (handler === undefined) throw new UnrecoverableError(`No handler for job ${job.name}`);
+    // During a rolling deploy an older worker can take a job a newer version added: a normal
+    // error, so the retries (about 21 minutes) reach a worker that has the handler (#183 I2,
+    // ADR 0018). A name no version knows still ends as failed, after the retries.
+    if (handler === undefined) throw new Error(`No handler for job ${job.name}`);
     const parsed = handler.schema.safeParse(job.data);
     if (!parsed.success) {
       // Paths and codes only: messages can echo the data, which may hold PII.
       const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.code}`);
       throw new UnrecoverableError(`Invalid data for job ${job.name}: ${issues.join('; ')}`);
     }
-    await handler.handle(parsed.data, { jobId: job.id ?? '', attempt: job.attemptsMade + 1 });
+    try {
+      await handler.handle(parsed.data, { jobId: job.id ?? '', attempt: job.attemptsMade + 1 });
+    } catch (error) {
+      // BullMQ keeps a failed job's message and stack for 30 days in Redis: the same cleaning as
+      // the logs, so query values (personal data in Phase 4) never land there (#183 I4). The
+      // copy keeps its class, so an UnrecoverableError stays one.
+      throw withoutQueryValues(error);
+    }
+  }
+
+  private retired(): ReadonlySet<string> {
+    return this.options.retiredSchedules ?? RETIRED_SCHEDULES;
   }
 
   /** A failed attempt that will be retried is a warning; the last one is an error. */
   private logFailure(queue: QueueName, job: Job | undefined, error: Error): void {
     const attempts = job?.opts.attempts ?? 1;
     const attempt = job?.attemptsMade ?? 0;
-    const final = error instanceof UnrecoverableError || attempt >= attempts;
+    const final = isFinalFailure(job, error);
     // No job data: it may hold PII (CLAUDE.md).
     const context = { err: error, queue, job: job?.name, jobId: job?.id, attempt, attempts };
     if (final) this.logger.error(context, 'Job failed; kept as failed for 30 days');
@@ -290,8 +318,12 @@ export class JobRunner {
     for (const [name, queue] of this.queues) {
       const wanted = this.scheduledHandlers(name);
       const existing = await queue.getJobSchedulers();
-      for (const scheduler of mode === 'all' ? existing : []) {
-        if (!wanted.some((handler) => handler.name === scheduler.key)) {
+      for (const scheduler of existing) {
+        const unknown = !wanted.some((handler) => handler.name === scheduler.key);
+        // At start, everything this version does not declare goes. The periodic check removes
+        // only names listed as retired: any other unknown one belongs to another version during a
+        // rolling deploy (#198 L1), but a retired one an older worker put back must go (#200).
+        if (unknown && (mode === 'all' || this.retired().has(scheduler.key))) {
           await queue.removeJobScheduler(scheduler.key);
           this.logger.log({ queue: name, scheduler: scheduler.key }, 'Removed a stale schedule');
         }
@@ -307,9 +339,28 @@ export class JobRunner {
         await queue.upsertJobScheduler(
           handler.name,
           { every: handler.schedule.everyMs },
-          { name: handler.name, data: {}, opts: DEFAULT_JOB_OPTIONS },
+          // The runner's job options, like any job it adds (#183 I12).
+          {
+            name: handler.name,
+            data: {},
+            opts: this.options.defaultJobOptions ?? DEFAULT_JOB_OPTIONS,
+          },
         );
       }
     }
   }
+}
+
+/**
+ * Whether a failed job is done for good: unrecoverable, out of attempts, or finished. BullMQ
+ * sets `finishedOn` only when the job will not run again, which also covers one that stalled
+ * too often, whatever its attempts say (#183 I8).
+ */
+export function isFinalFailure(
+  job: Pick<Job, 'opts' | 'attemptsMade' | 'finishedOn'> | undefined,
+  error: Error,
+): boolean {
+  if (error instanceof UnrecoverableError) return true;
+  if (job === undefined) return true;
+  return job.attemptsMade >= (job.opts.attempts ?? 1) || job.finishedOn !== undefined;
 }

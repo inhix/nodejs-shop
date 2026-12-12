@@ -14,6 +14,11 @@ const payloadSchema = z
     provider: z.enum(PAYMENT_PROVIDERS),
     /** `payment.excess` only: why the money has to go back (ADR 0019). */
     excessReason: z.enum(EXCESS_REASONS).nullable(),
+    /**
+     * `payment.failed` only: why, as stored in `failure_reason`, so consumers can tell a declined
+     * card from a retired attempt or a provider outage (#185 J12). Null otherwise.
+     */
+    failureReason: z.string().max(200).nullable(),
   })
   .strict();
 
@@ -24,6 +29,9 @@ export const paymentSucceeded = defineEvent('payment.succeeded', payloadSchema);
 
 /** The attempt failed; the order still waits for payment (ADR 0011: no transition). */
 export const paymentFailed = defineEvent('payment.failed', payloadSchema);
+
+/** The attempt's page closed unpaid (monobank tells us only through reconciliation). */
+export const paymentExpired = defineEvent('payment.expired', payloadSchema);
 
 /** The provider took money the order could not use: it has to go back (ADR 0019). */
 export const paymentExcess = defineEvent('payment.excess', payloadSchema);

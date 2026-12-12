@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Locale, Order } from '@shop/contracts';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -26,6 +26,8 @@ const CANCELLABLE = new Set(['pending_payment', 'confirmed']);
  */
 @Injectable()
 export class OrderActionsService {
+  private readonly logger = new Logger(OrderActionsService.name);
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(OrdersService) private readonly orders: OrdersService,
@@ -60,6 +62,7 @@ export class OrderActionsService {
         return invoices;
       });
       await this.payments.cancelInvoices(retired);
+      this.logger.log({ orderId: order.id }, 'Order cancelled by the customer');
     }
     return this.orders.getForCaller(order.id, caller, locale);
   }
@@ -85,6 +88,7 @@ export class OrderActionsService {
         return invoices;
       });
       await this.payments.cancelInvoices(retired);
+      this.logger.log({ orderId: order.id }, 'Order switched to cash on delivery');
     }
     return this.orders.getForCaller(order.id, caller, locale);
   }

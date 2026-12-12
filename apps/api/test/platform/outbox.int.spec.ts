@@ -317,6 +317,30 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it('a row Redis refuses for good does not hold back the newer ones (#183 I10)', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const bad = await placeThing();
+    const good = [await placeThing(), await placeThing()];
+    for (const queue of ['notifications', 'fiscalization'] as const) {
+      const real = runner.queue(queue);
+      const addBulk = real.addBulk.bind(real);
+      vi.spyOn(real, 'addBulk').mockImplementation((jobs) =>
+        jobs.some((job) => (job.data as { eventId: string }).eventId === bad)
+          ? Promise.reject(new Error('Job data rejected'))
+          : addBulk(jobs),
+      );
+    }
+
+    expect(await relay.publishBatch()).toBe(2);
+
+    expect(await publishedAt(bad)).toBeNull();
+    for (const id of good) expect(await publishedAt(id)).not.toBeNull();
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: bad }),
+      'Outbox event could not be queued; newer events go on without it',
+    );
+  });
+
   describe('when Redis is down or slow (#183 I3)', () => {
     it('adds nothing while the queue connection is down, then catches up', async () => {
       const eventId = await placeThing();

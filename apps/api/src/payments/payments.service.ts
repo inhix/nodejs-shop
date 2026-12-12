@@ -16,7 +16,12 @@ import type {
   PaymentProviders,
   ProviderUpdate,
 } from './payment-provider.js';
-import { paymentExcess, paymentFailed, paymentSucceeded } from './payments.events.js';
+import {
+  paymentExcess,
+  paymentExpired,
+  paymentFailed,
+  paymentSucceeded,
+} from './payments.events.js';
 import { paymentEvents, payments, RETIRE_REASONS } from './payments.schema.js';
 
 /** ADR 0019: a new attempt needs this much of the order's payment window left. */
@@ -94,6 +99,10 @@ export interface PaymentCaller {
 }
 
 type PaymentRow = typeof payments.$inferSelect;
+
+/** What an outbox event about a failed attempt needs. */
+const FAILED_ROW = { id: payments.id, orderId: payments.orderId, provider: payments.provider };
+type FailedRow = Pick<PaymentRow, keyof typeof FAILED_ROW>;
 
 /** What reconciliation reads about an attempt. */
 const ATTEMPT_TO_CHECK = {
@@ -193,7 +202,9 @@ export class PaymentsService {
   async applyUpdate(
     update: ProviderUpdate,
   ): Promise<'applied' | 'stale' | 'ignored' | 'duplicate'> {
-    return this.db.transaction(async (tx) => {
+    let applied: { paymentId: string; orderId: string; excessReason: string | null } | undefined;
+    let paidExcess: string | null = null;
+    const outcome = await this.db.transaction(async (tx) => {
       const [event] = await tx
         .insert(paymentEvents)
         .values({
@@ -287,12 +298,13 @@ export class PaymentsService {
           .orderBy(asc(payments.id))
           .for('update');
         const excessReason = await this.settle(payment, update, tx);
+        paidExcess = excessReason;
         if (excessReason === null && leftovers.length > 0) {
           // Paid: nothing else may take money for this order. Their invoices are removed after
           // commit by `payments.remove_leftover_invoices`, which consumes `payment.succeeded`:
           // no outside call from here (CLAUDE.md). One in `processing` is left alone: the
           // customer may be on its 3-D Secure page, and a second success becomes `excess`.
-          await tx
+          const closed = await tx
             .update(payments)
             .set({ status: 'failed', failureReason: 'order_paid' })
             .where(
@@ -303,7 +315,9 @@ export class PaymentsService {
                 ),
                 eq(payments.status, 'created'),
               ),
-            );
+            )
+            .returning(FAILED_ROW);
+          await this.tellFailed(closed, 'order_paid', tx);
         }
         await this.outbox.write(
           excessReason === null ? paymentSucceeded : paymentExcess,
@@ -315,29 +329,28 @@ export class PaymentsService {
               orderId: payment.orderId,
               provider: payment.provider,
               excessReason,
+              failureReason: null,
             },
           },
           tx,
         );
       } else if (update.status === 'failed') {
         // A payment already failed never gets here (J4 ignores it above), so this is told once.
-        await this.outbox.write(
-          paymentFailed,
-          {
-            aggregateType: 'payment',
-            aggregateId: payment.id,
-            payload: {
-              paymentId: payment.id,
-              orderId: payment.orderId,
-              provider: payment.provider,
-              excessReason: null,
-            },
-          },
-          tx,
-        );
+        await this.tellFailed([payment], update.failureReason, tx);
+      } else if (update.status === 'expired') {
+        await this.tellFailed([payment], null, tx, paymentExpired);
       }
+      applied = { paymentId: payment.id, orderId: payment.orderId, excessReason: paidExcess };
       return finish('applied');
     });
+    if (applied !== undefined) {
+      // After commit, IDs only (#198 L20).
+      this.logger.log(
+        { ...applied, provider: update.provider, status: update.status },
+        'Payment update applied',
+      );
+    }
+    return outcome;
   }
 
   /**
@@ -468,10 +481,14 @@ export class PaymentsService {
     } catch (error) {
       this.logger.warn({ err: error, provider, paymentId: payment.id }, 'Payment provider failed');
       // Compare-and-set: an attempt retired meanwhile keeps its retirement reason (G10).
-      await this.db
-        .update(payments)
-        .set({ status: 'failed', failureReason: 'provider_unavailable' })
-        .where(and(eq(payments.id, payment.id), eq(payments.status, 'created')));
+      await this.db.transaction(async (tx) => {
+        const failed = await tx
+          .update(payments)
+          .set({ status: 'failed', failureReason: 'provider_unavailable' })
+          .where(and(eq(payments.id, payment.id), eq(payments.status, 'created')))
+          .returning(FAILED_ROW);
+        await this.tellFailed(failed, 'provider_unavailable', tx);
+      });
       throw providerUnavailable();
     }
 
@@ -537,7 +554,7 @@ export class PaymentsService {
       .for('update');
     if (open.some((row) => row.status === 'processing')) throw paymentInProgress();
     if (open.length > 0) {
-      await tx
+      const retired = await tx
         .update(payments)
         .set({ status: 'failed', failureReason: reason })
         .where(
@@ -548,7 +565,9 @@ export class PaymentsService {
             ),
             eq(payments.status, 'created'),
           ),
-        );
+        )
+        .returning(FAILED_ROW);
+      await this.tellFailed(retired, reason, tx);
     }
     return open.flatMap((row) =>
       row.ref === null || row.provider === 'nova_poshta'
@@ -713,18 +732,50 @@ export class PaymentsService {
 
   /** Compare-and-set: an attempt that got its `provider_ref` meanwhile is left alone. */
   private async failUnconfirmed(paymentId: string): Promise<number> {
-    const failed = await this.db
-      .update(payments)
-      .set({ status: 'failed', failureReason: 'no_invoice' })
-      .where(
-        and(
-          eq(payments.id, paymentId),
-          inArray(payments.status, ['created', 'processing']),
-          isNull(payments.providerRef),
-        ),
-      )
-      .returning({ id: payments.id });
-    return failed.length;
+    return this.db.transaction(async (tx) => {
+      const failed = await tx
+        .update(payments)
+        .set({ status: 'failed', failureReason: 'no_invoice' })
+        .where(
+          and(
+            eq(payments.id, paymentId),
+            inArray(payments.status, ['created', 'processing']),
+            isNull(payments.providerRef),
+          ),
+        )
+        .returning(FAILED_ROW);
+      await this.tellFailed(failed, 'no_invoice', tx);
+      return failed.length;
+    });
+  }
+
+  /**
+   * Tells the outbox that these attempts failed (or expired), in the transaction that changed
+   * them: every way into `failed` has its event, with its reason (#185 J12).
+   */
+  private async tellFailed(
+    rows: readonly FailedRow[],
+    failureReason: string | null,
+    tx: Transaction,
+    event: typeof paymentFailed = paymentFailed,
+  ): Promise<void> {
+    for (const row of rows) {
+      await this.outbox.write(
+        event,
+        {
+          aggregateType: 'payment',
+          aggregateId: row.id,
+          payload: {
+            paymentId: row.id,
+            orderId: row.orderId,
+            provider: row.provider,
+            excessReason: null,
+            failureReason,
+          },
+        },
+        tx,
+      );
+    }
   }
 
   /**
