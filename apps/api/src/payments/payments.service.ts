@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { CardPaymentProvider, PaymentAttempt, PaymentStatus } from '@shop/contracts';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -21,6 +21,13 @@ import { paymentEvents, payments, RETIRE_REASONS } from './payments.schema.js';
 
 /** ADR 0019: a new attempt needs this much of the order's payment window left. */
 export const MIN_PAYMENT_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * Card attempts one order may have (#181 G11, Q6): each costs provider calls on the shop's
+ * credentials, so a script with fresh keys cannot drive them without limit. Counted in
+ * `payments`, under the per-order lock.
+ */
+export const MAX_ATTEMPTS_PER_ORDER = 10;
 
 /** Why open attempts were retired; stored as their `failure_reason`. */
 export type RetireReason = (typeof RETIRE_REASONS)[number];
@@ -170,7 +177,12 @@ export class PaymentsService {
         detail: 'The signature does not check out.',
       });
     }
-    await this.applyUpdate(toUpdate());
+    const update = toUpdate();
+    if (update.payload.unreadable === true) {
+      // Signed by the provider, yet not what its docs describe: stored as ignored (ADR 0019).
+      this.logger.error({ provider }, 'Verified webhook we cannot read; stored as ignored');
+    }
+    await this.applyUpdate(update);
   }
 
   /**
@@ -274,7 +286,8 @@ export class PaymentsService {
           },
           tx,
         );
-      } else if (update.status === 'failed' && payment.status !== 'failed') {
+      } else if (update.status === 'failed') {
+        // A payment already failed never gets here (J4 ignores it above), so this is told once.
         await this.outbox.write(
           paymentFailed,
           {
@@ -669,6 +682,16 @@ export class PaymentsService {
     tx: Transaction,
   ) {
     await this.lockOrderPayments(orderId, tx);
+    const [attempts] = await tx
+      .select({ count: count() })
+      .from(payments)
+      .where(and(eq(payments.orderId, orderId), eq(payments.method, 'card')));
+    if ((attempts?.count ?? 0) >= MAX_ATTEMPTS_PER_ORDER) {
+      throw conflict(
+        'too_many_attempts',
+        `This order has had ${String(MAX_ATTEMPTS_PER_ORDER)} payment attempts. Choose cash on delivery, or place the order again.`,
+      );
+    }
     const retired = await this.retireOpenAttempts(orderId, 'replaced', tx);
     // Again under the lock, and after retiring waited for any webhook on the old attempts: a
     // cancel, a switch to COD, the expiry job or a payment may have committed since the first

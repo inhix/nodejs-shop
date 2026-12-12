@@ -77,11 +77,11 @@ LiqPay's card form come from there), with LiqPay `sandbox_` keys, or with a `PUB
 
 | Ours | monobank | LiqPay |
 |---|---|---|
-| `processing` | `processing` | `processing`, `prepared`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff) |
+| `processing` | `processing` | `processing`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff) |
 | `succeeded` | `success` | `success`; also `wait_compensation` (the customer has paid; the payout to the shop is a settlement matter, like any card payout) |
 | `failed` | `failure` | `failure`, `error` |
 | `expired` | `expired` (reconciliation only) | Not reported; treated as `expired` once our `expires_at` has passed and the status call shows no payment |
-| none | `hold`, `created` | `hold_wait`, `cash_wait`, `wait_card`, `wait_lc`, `wait_reserve`, subscriptions: recorded as `ignored` |
+| none | `hold`, `created` | `prepared` (the page was opened, nothing paid yet: like monobank `created`, so it blocks no retry or COD, #181 Q5), `hold_wait`, `cash_wait`, `wait_card`, `wait_lc`, `wait_reserve`, subscriptions: recorded as `ignored` |
 
 **`reversed` from either provider when we did not request a refund** (e.g. a refund made by hand
 in the provider's merchant account): recorded, logged as an error for staff, order unchanged.
@@ -96,7 +96,9 @@ the customer can retry with either provider or switch to COD.
 waiting, so the provider is called directly:
 
 1. **Check.** The caller may read the order (ADR 0013). The order is `pending_payment`, the
-   provider is enabled, and `payment_due_at` is at least 5 minutes away; otherwise 409.
+   provider is enabled, and `payment_due_at` is at least 5 minutes away; otherwise 409. An order
+   has at most 10 card attempts (409 `too_many_attempts`, #181 G11): each costs calls on the
+   shop's provider credentials.
 2. **Retire the previous attempt.** If an attempt is still `created`, call its provider's
    `cancelUnpaid`. A failure there is only logged: that invoice expires on its own. An attempt in
    `processing` blocks a new one (409 `payment_in_progress`), because the customer may be on its

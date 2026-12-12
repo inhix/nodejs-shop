@@ -1,12 +1,13 @@
 import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { paymentAttemptSchema, problemDetailsSchema } from '@shop/contracts';
 import { eq } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -76,6 +77,10 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     variantId = await variant();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -386,6 +391,61 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     const [event] = await eventsOf(invoiceId);
     expect(event?.payload).toMatchObject({ invoiceId, status: 'success', amount: TOTAL });
     expect(JSON.stringify(event?.payload)).not.toMatch(/maskedPan|444403|cardToken|walletId/);
+  });
+
+  it('a second success leaves the payment paid once, with nothing to give back (#181 T1)', async () => {
+    const { placed, invoiceId } = await orderWithInvoice();
+
+    await deliver(update(invoiceId, 'success'));
+    await deliver(update(invoiceId, 'success'));
+
+    const row = await paymentOf(invoiceId);
+    expect(row).toMatchObject({ status: 'succeeded', excessReason: null });
+    expect(await orderStatus(placed.id)).toBe('paid');
+    expect((await outboxOf(row.id)).map((event) => event.type)).toEqual(['payment.succeeded']);
+  });
+
+  it('a second failure tells the outbox once (#181 T6)', async () => {
+    const { invoiceId } = await orderWithInvoice();
+
+    await deliver(update(invoiceId, 'failure', { errCode: '59' }));
+    await deliver(update(invoiceId, 'failure', { errCode: '60' }));
+
+    const row = await paymentOf(invoiceId);
+    expect(row).toMatchObject({ status: 'failed', failureReason: '59' });
+    expect((await outboxOf(row.id)).map((event) => event.type)).toEqual(['payment.failed']);
+  });
+
+  describe('checking the signature before the body (#181 G8)', () => {
+    it('refuses an unsigned body that is not an update with 401, not 400', async () => {
+      const response = await deliver(JSON.stringify({ hello: 'world' }), null);
+
+      expect(response.statusCode).toBe(401);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('invalid_signature');
+    });
+
+    it('records a signed body it cannot read as ignored, answers 200, and logs an error', async () => {
+      const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const body = JSON.stringify({ invoiceId: 'inv-unreadable', status: 'success' });
+      const unreadable = async () =>
+        (
+          await database.db
+            .select({ outcome: paymentEvents.outcome, payload: paymentEvents.payload })
+            .from(paymentEvents)
+            .where(eq(paymentEvents.provider, 'monobank'))
+        ).filter((event) => (event.payload as { unreadable?: boolean }).unreadable === true);
+      const before = (await unreadable()).length;
+
+      const first = await deliver(body);
+      const repeat = await deliver(body);
+
+      expect([first.statusCode, repeat.statusCode]).toEqual([200, 200]);
+      expect((await unreadable()).length).toBe(before + 1);
+      expect(error).toHaveBeenCalledWith(
+        { provider: 'monobank' },
+        'Verified webhook we cannot read; stored as ignored',
+      );
+    });
   });
 
   describe('signatures', () => {

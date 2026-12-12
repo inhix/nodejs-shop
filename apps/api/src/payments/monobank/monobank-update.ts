@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+
+import { monobankWebhookSchema } from '@shop/contracts';
 import type { MonobankWebhook } from '@shop/contracts';
 
 import type { ProviderUpdate } from '../payment-provider.js';
@@ -36,5 +39,27 @@ export function monobankUpdate(body: MonobankWebhook): ProviderUpdate {
     // monobank sends no event ID; this triple identifies one update (ADR 0019).
     dedupKey: `${body.invoiceId}:${body.status}:${body.modifiedDate}`,
     payload: Object.fromEntries(Object.entries(body).filter(([key]) => !PRIVATE_FIELDS.has(key))),
+  };
+}
+
+/**
+ * A verified webhook body as an update (#181 G8). One that is not a `MonobankWebhook` is still
+ * recorded, as `ignored` with no payment, and answered 200: monobank retrying would not fix it
+ * (ADR 0019, "Webhooks" step 2). Read only after the signature over `rawBody` checked out.
+ */
+export function monobankWebhookUpdate(body: unknown, rawBody: Buffer): ProviderUpdate {
+  const parsed = monobankWebhookSchema.safeParse(body);
+  if (parsed.success) return monobankUpdate(parsed.data);
+  return {
+    provider: 'monobank',
+    providerRef: '',
+    status: 'ignored',
+    modifiedAt: new Date(),
+    amount: 0,
+    currency: 'UAH',
+    failureReason: null,
+    // One record per distinct unreadable body, so a retry of it is still a repeat.
+    dedupKey: `unreadable:${createHash('sha256').update(rawBody).digest('hex')}`,
+    payload: { unreadable: true },
   };
 }
