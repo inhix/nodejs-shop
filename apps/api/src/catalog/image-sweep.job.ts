@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, inArray, isNotNull, lt } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -99,6 +99,9 @@ export class ImageSweepJob implements JobHandler<Record<string, never>> {
         .where(inArray(productImages.s3Key, old));
       const usedKeys = new Set(used.map((row) => row.key));
       for (const key of old.filter((candidate) => !usedKeys.has(candidate))) {
+        // Checked again just before the delete: staff may have attached it since the query
+        // above (#183 I7). \`add()\` refuses uploads over an hour old, so this is a backstop.
+        if (await this.isUsed(key)) continue;
         try {
           await this.storage.delete(key);
           deleted += 1;
@@ -109,5 +112,14 @@ export class ImageSweepJob implements JobHandler<Record<string, never>> {
       }
     }
     return { deleted, failed };
+  }
+
+  private async isUsed(key: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: productImages.id })
+      .from(productImages)
+      .where(eq(productImages.s3Key, key))
+      .limit(1);
+    return row !== undefined;
   }
 }

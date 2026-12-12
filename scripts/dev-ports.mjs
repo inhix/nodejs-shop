@@ -332,17 +332,29 @@ export async function isAppUp(baseUrl) {
 /**
  * The variables `pnpm dev` gives the apps, so each runs on its slot's port. turbo.json's
  * `dev.passThroughEnv` must list every one: turbo drops the rest (a test checks it, #120).
+ *
+ * On a moved slot the API's own links move too (#185 J14): with .env's 3000 and 3001, payment
+ * webhooks and returns would reach another checkout's API and storefront. A value set in the
+ * shell still wins (a tunnel URL, say); on the first slot, .env's values stay as they are.
  * @param {SlotPorts} ports
+ * @param {{ moved?: boolean, shell?: Record<string, string | undefined> }} [options]
  * @returns {Record<string, string>}
  */
-export function devAppEnv(ports) {
-  return {
+export function devAppEnv(ports, { moved = false, shell = {} } = {}) {
+  const urls = appUrls(ports);
+  /** @type {Record<string, string>} */
+  const env = {
     PORT: String(ports.api),
-    API_URL: appUrls(ports).api,
+    API_URL: urls.api,
     STOREFRONT_PORT: String(ports.storefront),
     ADMIN_PORT: String(ports.admin),
     WORKER_PORT: String(ports.worker),
   };
+  if (moved) {
+    if (shell.PUBLIC_API_URL === undefined) env.PUBLIC_API_URL = urls.api;
+    if (shell.STOREFRONT_URL === undefined) env.STOREFRONT_URL = urls.storefront;
+  }
+  return env;
 }
 
 /**

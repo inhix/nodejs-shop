@@ -19,13 +19,21 @@
     },
     "dev": {
       "dependsOn": ["^build"],
-      "passThroughEnv": ["PORT", "API_URL", "STOREFRONT_PORT", "ADMIN_PORT", "WORKER_PORT"],
+      "passThroughEnv": [
+        "PORT",
+        "API_URL",
+        "STOREFRONT_PORT",
+        "ADMIN_PORT",
+        "WORKER_PORT",
+        "PUBLIC_API_URL",
+        "STOREFRONT_URL"
+      ],
       "cache": false,
       "persistent": true
     },
     "dev:worker": {
       "dependsOn": ["^build"],
-      "passThroughEnv": ["WORKER_PORT"],
+      "passThroughEnv": ["WORKER_PORT", "PUBLIC_API_URL", "STOREFRONT_URL"],
       "cache": false,
       "persistent": true
     },

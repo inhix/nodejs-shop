@@ -127,7 +127,7 @@ async function main() {
       env: {
         ...process.env,
         // Real environment variables win over the root .env in both apps (see their dev scripts).
-        ...devAppEnv(ports),
+        ...devAppEnv(ports, { moved: slot > 0, shell: process.env }),
       },
     },
   );

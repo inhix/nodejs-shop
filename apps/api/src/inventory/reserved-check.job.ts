@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
+import { OrdersService } from '../orders/orders.service.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { inventoryReservations, stockLevels } from './inventory.schema.js';
 
@@ -19,10 +20,14 @@ export interface ReservedMismatch {
   readonly activeReservations: number;
 }
 
+/** Orders asked about per call to the orders module. */
+const ORDER_BATCH = 1_000;
+
 /**
  * Checks every night that each variant's `stock_levels.reserved` equals the sum of its active
- * reservations (inventory.schema.ts; #179). No CHECK can compare rows, so this is the safety
- * net for a bug in reserve, release or consume. A mismatch is logged as an error for staff and
+ * reservations (inventory.schema.ts; #179), and that no order that has ended still holds an
+ * active reservation (#198 L18): the first check cannot see that one, as both sides agree.
+ * No CHECK can compare rows, so this is the safety net for a bug in reserve, release or consume. A mismatch is logged as an error for staff and
  * changed nowhere (#179, decision 3): correcting it would hide the bug, and the right number
  * depends on what went wrong. Read-only, so a repeat run is harmless.
  */
@@ -35,7 +40,10 @@ export class ReservedCheckJob implements JobHandler<Record<string, never>> {
 
   private readonly logger = new Logger(ReservedCheckJob.name);
 
-  constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    private readonly orders: OrdersService,
+  ) {}
 
   async handle(): Promise<void> {
     const mismatches = await this.mismatches();
@@ -45,6 +53,28 @@ export class ReservedCheckJob implements JobHandler<Record<string, never>> {
         'Reserved stock disagrees with active reservations',
       );
     }
+    const ended = await this.endedOrdersHoldingStock();
+    if (ended.length > 0) {
+      this.logger.error(
+        { count: ended.length, orders: ended.slice(0, REPORTED_MISMATCHES) },
+        'Ended orders still hold active reservations',
+      );
+    }
+  }
+
+  /** Orders that have ended (completed, cancelled, refunded, returned) yet hold stock. */
+  async endedOrdersHoldingStock(): Promise<string[]> {
+    const holding = await this.db
+      .selectDistinct({ orderId: inventoryReservations.orderId })
+      .from(inventoryReservations)
+      .where(eq(inventoryReservations.status, 'active'))
+      .orderBy(inventoryReservations.orderId);
+    const ended: string[] = [];
+    for (let start = 0; start < holding.length; start += ORDER_BATCH) {
+      const batch = holding.slice(start, start + ORDER_BATCH).map((row) => row.orderId);
+      ended.push(...(await this.orders.endedOrderIds(batch)));
+    }
+    return ended;
   }
 
   /** One read-only query: every stock row with its active reservations summed. */

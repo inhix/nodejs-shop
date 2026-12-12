@@ -17,6 +17,8 @@ export interface PresignedUpload {
 export interface StoredObject {
   readonly size: number;
   readonly contentType: string | undefined;
+  /** When the object was written (uploaded). */
+  readonly lastModified: Date;
 }
 
 /** One object in a listing. */

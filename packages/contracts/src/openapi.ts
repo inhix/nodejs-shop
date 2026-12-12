@@ -882,7 +882,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: adminProductImageSchema } },
         },
         '400': badRequest(
-          'Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`).',
+          'Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), an upload over an hour old (`upload_expired`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`).',
         ),
         '401': unauthenticated,
         '403': forbidden,

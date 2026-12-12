@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ConfigValidationError,
   DEV_ORDER_TOKEN_KEY,
+  isPublicHttpsUrl,
   parseConfig,
   parseMigrationConfig,
 } from './config.js';
@@ -134,6 +135,14 @@ describe('production guards (#185 J2)', () => {
     ['STOREFRONT_URL', 'http://127.0.0.1:3001'],
     ['STOREFRONT_URL', 'https://[::1]:3001'],
     ['STOREFRONT_URL', 'https://shop.localhost'],
+    // #198 L16: other spellings of this machine.
+    ['PUBLIC_API_URL', 'https://localhost.'],
+    ['PUBLIC_API_URL', 'https://127.1'],
+    ['PUBLIC_API_URL', 'https://[::]'],
+    ['PUBLIC_API_URL', 'https://[::ffff:127.0.0.1]'],
+    ['PUBLIC_API_URL', 'https://[::ffff:7f00:1]'],
+    ['STOREFRONT_URL', 'https://shop.localhost.'],
+    ['STOREFRONT_URL', 'https://[::ffff:0.0.0.0]'],
   ])('refuses to start in production with %s=%s', (name, value) => {
     const error = validationErrorFor({ ...PRODUCTION, [name]: value });
     const path = name === 'LIQPAY_PRIVATE_KEY' ? 'LIQPAY_PUBLIC_KEY' : name;
@@ -384,5 +393,17 @@ describe('parseMigrationConfig', () => {
     expect(error).toBeInstanceOf(ConfigValidationError);
     expect((error as ConfigValidationError).issues).toEqual(['DATABASE_URL: invalid_format']);
     expect((error as ConfigValidationError).message).not.toContain('secret-password');
+  });
+});
+
+describe('isPublicHttpsUrl (#198 L16)', () => {
+  it.each([
+    'https://api.example.ua',
+    'https://api.example.ua.',
+    'https://127.example.ua',
+    'https://[2001:db8::1]',
+    'https://[::ffff:8.8.8.8]',
+  ])('accepts %s', (url) => {
+    expect(isPublicHttpsUrl(url)).toBe(true);
   });
 });
