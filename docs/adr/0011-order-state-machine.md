@@ -126,6 +126,13 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
 - **A card order is cancelled only by reservation expiry or an explicit cancel.** The payment
   invoice lifetime is shorter than the reservation lifetime, so a payment rarely completes
   after its order is cancelled.
+- **Amendment (Phase 3, #185 Q6): a paid order cannot be cancelled yet.** The machine allows
+  `paid → refund_pending` on `cancel_requested`, but no endpoint applies it in Phase 3: the
+  customer's cancel accepts only `pending_payment` and `confirmed`, and staff have no cancel.
+  A refund needs the refund job and its return receipt, which come with staff refunds in
+  Phase 4 (#150). Until then a paid order stays `paid`; a refund made by hand in a provider's
+  merchant cabinet is only recorded on the payment (`reversed`) and logged for staff, and does
+  not change the order (ADR 0019).
 - **A late `payment_succeeded` on a `cancelled` order is rejected** by the order machine. The
   payments module records the payment and returns the money; the mechanism (cancelling a hold
   or a refund, and the fiscal receipts involved) is decided in the payments ADR in Phase 3.

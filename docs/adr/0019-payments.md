@@ -77,7 +77,7 @@ LiqPay's card form come from there), with LiqPay `sandbox_` keys, or with a `PUB
 
 | Ours | monobank | LiqPay |
 |---|---|---|
-| `processing` | `processing` | `processing`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff) |
+| `processing` | `processing` | `processing`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff when reconciliation finds them; a webhook with them is recorded like any other) |
 | `succeeded` | `success` | `success`; also `wait_compensation` (the customer has paid; the payout to the shop is a settlement matter, like any card payout) |
 | `failed` | `failure` | `failure`, `error` |
 | `expired` | `expired` (reconciliation only) | Not reported; treated as `expired` once our `expires_at` has passed and the status call shows no payment |
@@ -93,24 +93,28 @@ the customer can retry with either provider or switch to COD.
 ### Payment attempt
 
 `POST /store/orders/{id}/payments` with `{ provider }` and an `Idempotency-Key`. The customer is
-waiting, so the provider is called directly:
+waiting, so the provider is called directly. A repeat of an `Idempotency-Key` already used for
+this order is answered first, before any check below, so a customer retrying a request whose
+answer was lost gets the same page even if the order changed since (#185 J19):
 
 1. **Check.** The caller may read the order (ADR 0013). The order is `pending_payment`, the
    provider is enabled, and `payment_due_at` is at least 5 minutes away; otherwise 409. An order
    has at most 10 card attempts that reached a payment page (409 `too_many_attempts`, #181 G11,
    #198 L10): each costs calls on the shop's provider credentials; a provider failure does not
    count. The same `Idempotency-Key` with another provider answers 422 `idempotency_key_reused`.
-2. **Retire the previous attempt.** If an attempt is still `created`, call its provider's
-   `cancelUnpaid`. A failure there is only logged: that invoice expires on its own. An attempt in
-   `processing` blocks a new one (409 `payment_in_progress`), because the customer may be on its
-   3DS page right now. The open card attempts are locked (`FOR UPDATE`), so a webhook still
-   committing is waited for: a payment that just succeeded is never overwritten, and one that
-   just became `processing` refuses. A COD order's payment row is never retired.
-   Steps 2 and 3 run under the per-order payment lock, and the order must still be
-   `pending_payment` once retiring is done: a cancel, a switch to COD, the expiry job or a payment
-   may have committed since step 1 (#181).
-3. **Insert** the `payments` row (`created`, no provider reference yet, the idempotency key,
-   `expires_at = payment_due_at − 5 min`) and commit.
+2. **Retire the previous attempt and insert the new one**, in one transaction under the
+   per-order payment lock. An attempt still `created` is marked `failed` (`replaced`). An
+   attempt in `processing` blocks a new one (409 `payment_in_progress`), because the customer
+   may be on its 3DS page right now. The open card attempts are locked (`FOR UPDATE`), so a
+   webhook still committing is waited for: a payment that just succeeded is never overwritten,
+   and one that just became `processing` refuses. A COD order's payment row is never retired.
+   The order must still be `pending_payment` once retiring is done: a cancel, a switch to COD,
+   the expiry job or a payment may have committed since step 1 (#181). Then the `payments` row
+   is inserted (`created`, no provider reference yet, the idempotency key,
+   `expires_at = payment_due_at − 5 min`) and the transaction commits.
+3. **Remove the retired invoice** with its provider's `cancelUnpaid`, after that commit, so no
+   outside call happens under the lock. A failure there is only logged: the invoice expires on
+   its own, and reconciliation still asks about it (see below).
 4. **Call the provider** with our payment ID as monobank `reference` / LiqPay `order_id`, the
    validity up to `expires_at`, and webhook and return URLs. Timeout 10 s.
 5. **Store** the provider reference and the payment action, then return the action. If the
@@ -143,8 +147,11 @@ the raw body. In one transaction they:
 3. **Deduplicate.** Insert into `payment_events` with the dedup key, `UNIQUE (provider,
    dedup_key)`. On conflict: 200, nothing else.
    - monobank: `invoiceId:status:modifiedDate`
-   - LiqPay: `payment_id:status:end_date` (the format of `end_date` is confirmed in the sandbox
-     in 3m)
+   - LiqPay: `payment_id:status:end_date`, falling back to `order_id` when `payment_id` is
+     missing and to `create_date` when `end_date` is (the format of `end_date` is confirmed in
+     the sandbox, #149). An expiry found by reconciliation uses `<order_id>:expired`.
+   - A verified body that does not parse: `unreadable:<sha256 of the body>`, so a retry of the
+     same body is still a repeat.
 4. **Match** the payment by provider reference (monobank) or our payment ID (LiqPay `order_id`).
    Unknown: `ignored`, 200.
 5. **Ignore stale updates.** If the provider's modification time is older than
@@ -170,13 +177,15 @@ the raw body. In one transaction they:
    200.
 
 No external call happens anywhere in this path. Stored payloads keep only listed fields, for both
-providers (#198 L11), so card and personal fields (monobank `paymentInfo`, `walletData`; LiqPay
+providers (#198 L11); a body that does not parse is stored as `{ "unreadable": true }`, never
+its content, so card and personal fields (monobank `paymentInfo`, `walletData`; LiqPay
 `sender_*`, `ip`, `card_token`) and anything a provider adds later stay out. A monobank update
 without `modifiedDate` (not required by its docs) uses `createdDate`, then the time received
 (#198 L5). Signatures,
 tokens and keys are never logged.
 
-**monobank public key.** Fetched on first use and cached in memory. When verification fails, the
+**monobank public key.** Fetched when the API starts (without holding up startup; a failure
+only logs) and otherwise on first use, then cached in memory. When verification fails, the
 key is fetched again (at most once a minute per process) and verification retried once. This is
 what monobank's docs recommend. Accepted limit (#198 Q7): a forged `X-Sign` also uses that
 allowance, so during a real key rotation genuine webhooks can be refused for up to a minute;

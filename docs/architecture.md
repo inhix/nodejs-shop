@@ -507,9 +507,11 @@ for payment (`too_many_unpaid_orders`, counted under the cart lock; guest orders
 their cart token for it, #182 H4). A total larger than a money column holds is refused with
 `order_too_large` (#182 H7).
 
-For a card order, checkout then asks payments to create an invoice directly, because the
-customer is waiting for the payment link. Payment status changes only from verified webhooks
-or the reconciliation job.
+The ordered lines leave the cart inside that transaction, so the cart and the order never
+disagree. Checkout creates no invoice: for a card order the customer (or the storefront for
+them) then calls `POST /store/orders/{id}/payments`, which creates the invoice directly with
+the chosen provider, because the customer is waiting for the payment link. A payment's outcome
+comes only from the provider: a verified webhook or the reconciliation job's answer.
 
 ### Payment confirmation
 
@@ -540,18 +542,19 @@ reports the parcel delivered, payments marks the COD payment `succeeded`. `settl
 set when Nova Poshta's transfer of the collected cash reaches us; how we learn that is
 defined from the Nova Poshta docs in Phase 4.
 
-A scheduled reconciliation job in payments flags COD payments that are `succeeded` but not
-settled after a configured number of days, for staff to follow up with the carrier. This is
-a money question, not an order one: the order's status never waits for settlement, just as
-it never waits for a card acquirer's payout.
+Planned for Phase 4: a scheduled job in payments will flag COD payments that are `succeeded`
+but not settled after a configured number of days, for staff to follow up with the carrier.
+This is a money question, not an order one: the order's status never waits for settlement,
+just as it never waits for a card acquirer's payout.
 
 ### Reservation expiry
 
 The expiry job (`orders.expire_unpaid`, every minute) finds card orders in `pending_payment`
 whose `payment_due_at` has passed. For each it applies `reservation_expired` with
 compare-and-set (ADR 0011) and, in the same transaction, calls inventory to release the
-reservations. A payment webhook and the job therefore cannot both win: whichever changes the
-status first decides, and the loser sees zero updated rows. The job lives in checkout, not
+reservations. A payment webhook and the job therefore cannot both win: each locks the order
+row before the machine decides, so whichever comes first changes the status, and the other
+then finds a status its event is not allowed from (`not_allowed`) and changes nothing. The job lives in checkout, not
 orders, because it also asks payments whether the customer is still paying: an order with an
 attempt in `processing` (e.g. on the bank's 3-D Secure page) waits up to 15 more minutes
 (#173). It takes the same per-order lock as starting a payment attempt.
@@ -566,7 +569,10 @@ transaction:
   job.
 - **A payment in progress:** an attempt in `processing` refuses the action with 409.
 - **Unpaid attempts** are marked `failed`, and their invoices are removed after commit.
-- **Cancel** releases the stock. Switching keeps the reservation, creates the COD payment row,
+- **Cancel** releases the stock. Only card attempts are retired: a cancelled COD order's
+  payment row stays `created`, as it is Nova Poshta's to settle and nothing is collected for
+  a cancelled parcel (#182 H6).
+- **Switch** keeps the reservation, creates the COD payment row, writes `order.confirmed`,
   and is held to checkout's COD limit.
 
 The order machine decides under the order's row lock. If a payment lands first, the cancel is
@@ -589,13 +595,15 @@ never personal data: consumers read the current state through the owning module'
 | Event | Producer | Consumers |
 |---|---|---|
 | `order.placed` | orders | notifications (confirmation email) |
+| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none yet |
 | `order.paid` | orders | fiscalization (sale receipt), notifications |
+| `order.fulfilling` | orders | none yet |
 | `order.cancelled` | orders | notifications |
 | `order.shipped`, `order.delivered`, `order.returned` | orders | notifications; inventory (stock back on `returned`) |
 | `order.completed` | orders | none yet (reports and review requests later) |
 | `order.refund_pending` | orders | payments (creates the refund); inventory (releases the reservation, or returns stock if the goods came back) |
 | `order.refunded` | orders | notifications |
-| `payment.succeeded`, `payment.failed` | payments | notifications |
+| `payment.succeeded`, `payment.failed`, `payment.expired` | payments | notifications; `payment.succeeded` also removes the order's other open invoices (`payments.remove_leftover_invoices`) |
 | `payment.excess` | payments | staff alerts; the automatic refund (Phase 4) |
 | `refund.succeeded` | payments | orders (applies `refund_completed`), fiscalization (return receipt) |
 | `shipment.accepted`, `shipment.delivered`, `shipment.returned` | shipping | orders (applies the parcel events), inventory (consumes reservations on accepted); payments (marks the COD payment succeeded on delivered) |
