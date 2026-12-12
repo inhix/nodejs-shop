@@ -49,6 +49,11 @@ Neither moves real money. Never put live keys in a local `.env`.
 The fake keeps everything in memory: restarting it forgets its invoices, and their webhooks
 can no longer be sent.
 
+Like the real monobank (#198 L21), the fake gives times in whole seconds, keeps a decline's
+`errCode` in `invoice/status`, and reports an unpaid invoice as `expired` once its `validity`
+has passed. If the fake was started with `MONOBANK_TOKEN` set, it refuses any other `X-Token`
+with 403, so a wrong token shows up here before the sandbox.
+
 ## The real sandboxes
 
 You need:

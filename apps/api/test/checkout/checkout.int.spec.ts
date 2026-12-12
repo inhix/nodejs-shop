@@ -19,9 +19,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { carts, cartItems } from '../../src/cart/cart.schema.js';
-import { products } from '../../src/catalog/catalog.schema.js';
+import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
-import { orders } from '../../src/orders/orders.schema.js';
+import { orderItems, orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { SealedTokenCleanupJob } from '../../src/orders/sealed-token-cleanup.job.js';
 import { TokenSealer } from '../../src/platform/sealed-token.js';
@@ -291,6 +291,152 @@ describe('checkout (real Postgres)', () => {
       const placed = placedOrderSchema.parse((await checkout({ cart: guest })).json());
 
       expect(placed.total.amount).toBe(33_000);
+    });
+  });
+
+  describe('rules the review found untested (#182 TH1-TH4, TH7)', () => {
+    it('one key from two customers gives each their own order (TH1)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const [alice, bob] = [await signIn('customer'), await signIn('customer')];
+      const key = randomUUID();
+      await add({ token: alice }, variantId, 1);
+      await add({ token: bob }, variantId, 1);
+
+      const first = placedOrderSchema.parse((await checkout({ token: alice }, { key })).json());
+      const second = await checkout({ token: bob }, { key });
+
+      expect(second.statusCode).toBe(201);
+      expect(placedOrderSchema.parse(second.json()).orderId).not.toBe(first.orderId);
+    });
+
+    it.each(['variant', 'product', 'category'] as const)(
+      'refuses a %s deleted after it went into the cart (TH2)',
+      async (what) => {
+        const created = await product({ stock: 5 });
+        const variantId = variantOf(created);
+        const guest = await guestWith(variantId, 1);
+        const now = new Date();
+        if (what === 'variant') {
+          await database.db
+            .update(productVariants)
+            .set({ deletedAt: now })
+            .where(eq(productVariants.id, variantId));
+        } else if (what === 'product') {
+          await database.db
+            .update(products)
+            .set({ deletedAt: now })
+            .where(eq(products.id, created.id));
+        } else {
+          await database.db
+            .update(categories)
+            .set({ deletedAt: now })
+            .where(eq(categories.id, created.categoryId));
+        }
+
+        try {
+          const response = await checkout({ cart: guest });
+
+          expect(response.statusCode).toBe(409);
+          expect(code(response)).toBe('cart_not_ready');
+        } finally {
+          // The category is shared by every product in this file: bring it back.
+          await database.db
+            .update(categories)
+            .set({ deletedAt: null })
+            .where(eq(categories.id, created.categoryId));
+        }
+      },
+    );
+
+    it('counts a phone’s COD orders as on their way while confirmed, fulfilling or shipped (TH3)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const phone = '+380671234570';
+      const placed = placedOrderSchema.parse(
+        (
+          await checkout({ cart: await guestWith(variantId, 1) }, { paymentMethod: 'cod', phone })
+        ).json(),
+      );
+      const orders = app.get(OrdersService);
+      const open = () =>
+        database.db.transaction((tx) => orders.lockAndCountOpenCodOrders(phone, tx));
+      const move = (type: 'fulfilment_started' | 'parcel_accepted' | 'parcel_delivered') =>
+        database.db.transaction((tx) =>
+          orders.applyEvent(
+            placed.orderId,
+            { type, actor: type === 'fulfilment_started' ? 'staff' : 'system' },
+            null,
+            tx,
+          ),
+        );
+
+      expect(await open()).toBe(1); // confirmed
+      await move('fulfilment_started');
+      expect(await open()).toBe(1); // fulfilling
+      await move('parcel_accepted');
+      expect(await open()).toBe(1); // shipped
+      await move('parcel_delivered');
+      expect(await open()).toBe(0); // delivered: no longer on its way
+    });
+
+    it('refuses with insufficient_stock, and no counts, when stock runs out during checkout (TH4)', async () => {
+      // Checkout reads 1 available, then waits for the stock row the test holds; meanwhile the
+      // last unit goes. Its reservation then finds none: the error raised inside the transaction.
+      const variantId = variantOf(await product({ stock: 1 }));
+      const guest = await guestWith(variantId, 1);
+      const held = gate();
+      const locked = gate();
+      const holder = database.db.transaction(async (tx) => {
+        await tx
+          .select()
+          .from(stockLevels)
+          .where(eq(stockLevels.variantId, variantId))
+          .for('update');
+        await tx.update(stockLevels).set({ onHand: 0 }).where(eq(stockLevels.variantId, variantId));
+        locked.open();
+        await held.opened;
+      });
+      await locked.opened;
+
+      const placing = checkout({ cart: guest });
+      await waitForLockWaiters(database.db, 1);
+      held.open();
+      await holder;
+      const response = await placing;
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('insufficient_stock');
+      const body = response.json<Record<string, unknown>>();
+      expect(body.variantIds).toEqual([variantId]);
+      // Customers never see stock counts (#80).
+      expect(JSON.stringify(body)).not.toMatch(/onHand|available|reserved|"quantity"/);
+    });
+
+    it('keeps the SKU, name and price as they were at checkout (TH7)', async () => {
+      const created = await product({ stock: 5, price: 12_345 });
+      const variantId = variantOf(created);
+      const placed = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId, 2) })).json(),
+      );
+      await database.db
+        .update(productVariants)
+        .set({ sku: 'RENAMED-SKU', priceAmount: 99 })
+        .where(eq(productVariants.id, variantId));
+      await database.db
+        .update(products)
+        .set({ name: { uk: 'Інша назва' } })
+        .where(eq(products.id, created.id));
+
+      const [item] = await database.db
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, placed.orderId));
+      expect(item).toMatchObject({
+        sku: created.variants[0]?.sku,
+        unitPriceAmount: 12_345,
+        quantity: 2,
+        lineTotalAmount: 24_690,
+      });
+      expect(item?.productName).toEqual(created.name);
     });
   });
 

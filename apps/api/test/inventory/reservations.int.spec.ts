@@ -9,7 +9,8 @@ import type { ReservationLine } from '../../src/inventory/inventory.service.js';
 import { inventoryReservations, stockLevels } from '../../src/inventory/inventory.schema.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { AuditService } from '../../src/platform/audit/audit.service.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { gate, waitForLockWaiters } from '../support/locks.js';
+import { LOCK_NOT_AVAILABLE, rejection, startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 describe('stock reservations (real Postgres)', () => {
@@ -177,6 +178,67 @@ describe('stock reservations (real Postgres)', () => {
 
     expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
     expect(await stockOf(a)).toEqual({ onHand: 1_000, reserved: 40 });
+  });
+
+  it('locks stock rows in variant order, whatever order the lines come in (#198 TL2)', async () => {
+    // The test holds the higher variant's row; a reservation listing it first must still lock the
+    // lower one before waiting, as every reservation does. That shared order is what rules out a
+    // deadlock between two orders listing the same variants differently.
+    const [low, high] = [await stocked(5), await stocked(5)].sort();
+    const held = gate();
+    const locked = gate();
+    const holder = database.db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(stockLevels)
+        .where(eq(stockLevels.variantId, high ?? ''))
+        .for('update');
+      locked.open();
+      await held.opened;
+    });
+    await locked.opened;
+
+    const reserving = reserve(await order(), [
+      { variantId: high ?? '', quantity: 1 },
+      { variantId: low ?? '', quantity: 1 },
+    ]);
+    let probe: Promise<{ code?: string }>;
+    try {
+      await waitForLockWaiters(database.db, 1);
+      probe = rejection(
+        database.db.transaction((tx) =>
+          tx
+            .select()
+            .from(stockLevels)
+            .where(eq(stockLevels.variantId, low ?? ''))
+            .for('update', { noWait: true }),
+        ),
+      );
+      await probe.catch(() => undefined);
+    } finally {
+      // Released whatever happened, so a failure here is reported, not a hang.
+      held.open();
+      await holder;
+      await reserving;
+    }
+
+    expect((await probe).code).toBe(LOCK_NOT_AVAILABLE);
+  });
+
+  it.each([
+    ['a zero quantity', [{ quantity: 0 }], 'positive integer'],
+    ['a negative quantity', [{ quantity: -1 }], 'positive integer'],
+    ['a fractional quantity', [{ quantity: 1.5 }], 'positive integer'],
+    ['no lines at all', [], 'Nothing to reserve'],
+  ])('refuses to reserve %s (#182 TH7)', async (_name, lines, message) => {
+    const variantId = await stocked(5);
+    await expect(
+      reserve(
+        await order(),
+        lines.map((line) => ({ variantId, quantity: line.quantity })),
+      ),
+    ).rejects.toThrow(message);
+    expect(await stockOf(variantId)).toEqual({ onHand: 5, reserved: 0 });
   });
 
   it('releases an order’s stock once, however often it is called', async () => {

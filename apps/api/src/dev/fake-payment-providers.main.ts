@@ -13,6 +13,9 @@ const port = Number(process.env.FAKE_PAYMENTS_PORT ?? '3009');
 const baseUrl = `http://127.0.0.1:${String(port)}`;
 
 const handler = createFakePaymentProviders({
+  ...(process.env.MONOBANK_TOKEN === undefined
+    ? {}
+    : { monobankToken: process.env.MONOBANK_TOKEN }),
   baseUrl,
   ...(process.env.LIQPAY_PUBLIC_KEY === undefined
     ? {}

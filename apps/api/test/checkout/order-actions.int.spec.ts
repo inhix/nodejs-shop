@@ -322,6 +322,72 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
     });
   });
 
+  describe('racing other changes (#182 TH5, TH7)', () => {
+    it('a switch to COD that loses to a payment is refused and adds no COD payment (TH5)', async () => {
+      const order = await place('card');
+      const paying = await attempt(order.id, 'processing');
+      const held = gate();
+      const locked = gate();
+      const holder = database.db.transaction(async (tx) => {
+        await tx.select().from(orders).where(eq(orders.id, order.id)).for('update');
+        locked.open();
+        await held.opened;
+      });
+      await locked.opened;
+
+      // The webhook queues on the order row; the switch queues behind it on the attempt.
+      const webhook = app.get(PaymentsService).applyUpdate({
+        provider: 'monobank',
+        providerRef: paying.providerRef ?? '',
+        status: 'succeeded',
+        modifiedAt: new Date(),
+        amount: TOTAL,
+        currency: 'UAH',
+        failureReason: null,
+        dedupKey: randomUUID(),
+        payload: {},
+      });
+      await waitForLockWaiters(database.db, 1);
+      const switching = act('switch-to-cod', order.id, { orderToken: order.accessToken ?? '' });
+      await waitForLockWaiters(database.db, 2);
+      held.open();
+      const [, , response] = await Promise.all([holder, webhook, switching]);
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('order_not_switchable');
+      expect(await paymentsOf(order.id)).toEqual([
+        { method: 'card', status: 'succeeded', failureReason: null },
+      ]);
+    });
+
+    it('a cancel that finds the order cancelled meanwhile answers 200, releasing stock once (TH7)', async () => {
+      const order = await place('card');
+      const held = gate();
+      const locked = gate();
+      // The expiry job, holding the order's payment lock, cancels it first.
+      const expiring = database.db.transaction(async (tx) => {
+        await app.get(PaymentsService).lockOrderPayments(order.id, tx);
+        await app
+          .get(OrdersService)
+          .applyEvent(order.id, { type: 'reservation_expired', actor: 'system' }, null, tx);
+        await app.get(InventoryService).release(order.id, tx);
+        locked.open();
+        await held.opened;
+      });
+      await locked.opened;
+
+      const cancelling = act('cancel', order.id, { orderToken: order.accessToken ?? '' });
+      await waitForLockWaiters(database.db, 1);
+      held.open();
+      await expiring;
+      const response = await cancelling;
+
+      expect(response.statusCode).toBe(200);
+      expect(orderSchema.parse(response.json()).status).toBe('cancelled');
+      expect(await stock(order.variantId)).toBe(0);
+    });
+  });
+
   describe('switch to COD', () => {
     it('turns an unpaid card order into a confirmed COD order, keeping its stock', async () => {
       const order = await place('card', { phone: '+380671111111' });

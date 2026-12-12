@@ -54,6 +54,8 @@ describe('fake payment providers with the real API (real Postgres)', () => {
       baseUrl: fakeUrl,
       liqpayPublicKey: PUBLIC_KEY,
       liqpayPrivateKey: PRIVATE_KEY,
+      // The API's token: every monobank call in these tests must carry it (#198 L21).
+      monobankToken: 'fake-token',
     });
     fake.on('request', (request, response) => {
       void handler(request, response);
@@ -198,6 +200,56 @@ describe('fake payment providers with the real API (real Postgres)', () => {
 
     expect(checkout.status).toBe(400);
     expect(await checkout.text()).toContain('invalid_signature');
+  });
+
+  describe('the fake monobank behaves as the real one is documented (#198 L21)', () => {
+    const api = (path: string, init: RequestInit = {}, token = 'fake-token') =>
+      fetch(`${fakeUrl}/monobank/api/merchant${path}`, {
+        ...init,
+        headers: { 'content-type': 'application/json', 'x-token': token },
+      });
+    const status = async (invoiceId: string) =>
+      (await (await api(`/invoice/status?invoiceId=${invoiceId}`)).json()) as Record<
+        string,
+        unknown
+      >;
+
+    it('refuses a wrong X-Token with 403', async () => {
+      const response = await api('/invoice/status?invoiceId=x', {}, 'not-the-token');
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ errCode: 'FORBIDDEN' });
+    });
+
+    it('keeps a decline’s errCode in the status answer, with whole-second times', async () => {
+      const { attempt } = await pay('monobank');
+      if (attempt.action.kind !== 'redirect') throw new Error('monobank redirects');
+      await choose(attempt.action.url, 'failure');
+      const invoiceId = attempt.action.url.split('/').at(-1) ?? '';
+
+      const answer = await status(invoiceId);
+
+      expect(answer).toMatchObject({ status: 'failure', errCode: '59' });
+      expect(String(answer.modifiedDate)).toMatch(/T\d{2}:\d{2}:\d{2}Z$/);
+    });
+
+    it('reports an unpaid invoice as expired once its validity has passed', async () => {
+      const created = (await (
+        await api('/invoice/create', {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: 100,
+            ccy: 980,
+            merchantPaymInfo: { reference: randomUUID() },
+            validity: 1,
+          }),
+        })
+      ).json()) as { invoiceId: string };
+      expect((await status(created.invoiceId)).status).toBe('created');
+
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+
+      expect((await status(created.invoiceId)).status).toBe('expired');
+    });
   });
 
   it('an expired monobank invoice is found by reconciliation, as with the real one', async () => {

@@ -22,6 +22,11 @@ export interface FakeProvidersOptions {
   /** LiqPay's key pair as the API has it; LiqPay is off without both. */
   readonly liqpayPublicKey?: string;
   readonly liqpayPrivateKey?: string;
+  /**
+   * monobank's merchant token as the API sends it (`X-Token`); a request with another one is
+   * refused 403, as monobank does (#198 L21). Unset: any token is taken.
+   */
+  readonly monobankToken?: string;
   /** Where messages go; the CLI prints them. */
   readonly log?: (line: string) => void;
 }
@@ -39,9 +44,21 @@ interface MonobankInvoice {
   readonly webHookUrl: string | undefined;
   readonly redirectUrl: string | undefined;
   readonly createdDate: string;
+  /** When the page stops taking payment (`validity`); after it, the invoice is `expired`. */
+  readonly expiresAt: number | undefined;
   status: string;
   modifiedDate: string;
+  failureReason?: string;
+  errCode?: string;
   removed: boolean;
+}
+
+/**
+ * monobank's times have whole seconds (`2019-08-24T14:15:22Z` in its docs), so two updates can
+ * share one, as the API must handle (#181 G3, #198 L21).
+ */
+function monobankTime(date: Date): string {
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 interface LiqpayPayment {
@@ -79,7 +96,7 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
 
   // ---- monobank ------------------------------------------------------------------------------
 
-  function monobankBody(invoice: MonobankInvoice, outcome?: Outcome): Record<string, unknown> {
+  function monobankBody(invoice: MonobankInvoice): Record<string, unknown> {
     return {
       invoiceId: invoice.invoiceId,
       status: invoice.status,
@@ -90,20 +107,34 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
       modifiedDate: invoice.modifiedDate,
       reference: invoice.reference,
       destination: invoice.destination,
-      ...(outcome === 'failure' && { failureReason: 'Simulated decline', errCode: '59' }),
+      // Kept on the invoice, so `invoice/status` answers them too, as monobank's does.
+      ...(invoice.failureReason !== undefined && { failureReason: invoice.failureReason }),
+      ...(invoice.errCode !== undefined && { errCode: invoice.errCode }),
     };
+  }
+
+  /** An unpaid invoice past its validity is expired, as monobank reports it. */
+  function current(invoice: MonobankInvoice): MonobankInvoice {
+    const open = invoice.status === 'created' || invoice.status === 'processing';
+    if (open && invoice.expiresAt !== undefined && Date.now() > invoice.expiresAt) {
+      invoice.status = 'expired';
+      invoice.modifiedDate = monobankTime(new Date(invoice.expiresAt));
+    }
+    return invoice;
   }
 
   async function monobankOutcome(invoice: MonobankInvoice, outcome: Outcome): Promise<string> {
     invoice.status = outcome;
-    // Strictly later than the last update, so the API never sees it as stale.
-    invoice.modifiedDate = new Date(
-      Math.max(Date.now(), Date.parse(invoice.modifiedDate) + 1),
-    ).toISOString();
+    if (outcome === 'failure') {
+      invoice.failureReason = 'Simulated decline';
+      invoice.errCode = '59';
+    }
+    // Whole seconds, so two updates in one second share a time, as with the real monobank.
+    invoice.modifiedDate = monobankTime(new Date());
     if (invoice.webHookUrl === undefined) return 'no webHookUrl: nothing sent';
     // monobank sends no webhook for expiry (its docs); reconciliation finds it.
     if (outcome === 'expired') return 'expired: monobank sends no webhook, reconciliation finds it';
-    const body = JSON.stringify(monobankBody(invoice, outcome));
+    const body = JSON.stringify(monobankBody(invoice));
     const signature = createSign('SHA256').update(body).sign(privateKey).toString('base64');
     return deliver(invoice.webHookUrl, {
       headers: { 'content-type': 'application/json', 'x-sign': signature },
@@ -117,6 +148,15 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
     response: ServerResponse,
   ): Promise<Answered> {
     const url = new URL(path, 'http://fake');
+    const token = request.headers['x-token'];
+    if (
+      url.pathname.startsWith('/api/') &&
+      options.monobankToken !== undefined &&
+      token !== options.monobankToken
+    ) {
+      // As monobank answers a wrong or missing `X-Token` (docs/vendor/monobank, #198 L21).
+      return json(response, 403, { errCode: 'FORBIDDEN', errText: 'forbidden' });
+    }
     if (request.method === 'GET' && url.pathname === '/api/merchant/pubkey') {
       return json(response, 200, { key: monobankKey });
     }
@@ -127,7 +167,8 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
         return json(response, 400, { errCode: 'BAD_REQUEST', errText: 'amount and reference' });
       }
       const invoiceId = `fake-${randomUUID()}`;
-      const now = new Date().toISOString();
+      const now = monobankTime(new Date());
+      const validity = typeof body.validity === 'number' ? body.validity : undefined;
       invoices.set(invoiceId, {
         invoiceId,
         amount: body.amount,
@@ -138,6 +179,7 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
         redirectUrl: typeof body.redirectUrl === 'string' ? body.redirectUrl : undefined,
         createdDate: now,
         modifiedDate: now,
+        expiresAt: validity === undefined ? undefined : Date.now() + validity * 1_000,
         status: 'created',
         removed: false,
       });
@@ -157,7 +199,7 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
     if (request.method === 'GET' && url.pathname === '/api/merchant/invoice/status') {
       const invoice = invoices.get(url.searchParams.get('invoiceId') ?? '');
       if (invoice === undefined) return json(response, 404, { errCode: 'NOT_FOUND' });
-      return json(response, 200, monobankBody(invoice));
+      return json(response, 200, monobankBody(current(invoice)));
     }
     const pay = /^\/pay\/([^/]+)$/.exec(url.pathname);
     const invoice = pay === null ? undefined : invoices.get(decodeURIComponent(pay[1] ?? ''));
