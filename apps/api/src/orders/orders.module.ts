@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountOrdersController, GuestOrdersController } from './orders.controllers.js';
 import { OrdersService } from './orders.service.js';
+import { SealedTokenCleanupJob } from './sealed-token-cleanup.job.js';
 
 /**
  * Orders (#165). Other modules place orders and change their status through `OrdersService`
@@ -19,7 +20,7 @@ export class OrdersModule {}
  * other modules change orders through it (#173).
  */
 @Module({
-  providers: [OrdersService],
-  exports: [OrdersService],
+  providers: [OrdersService, SealedTokenCleanupJob],
+  exports: [OrdersService, SealedTokenCleanupJob],
 })
 export class OrdersJobsModule {}

@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { CheckoutRequest, PlacedOrderResponse } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 
@@ -46,6 +46,8 @@ const cartEmpty = () =>
  */
 @Injectable()
 export class CheckoutService {
+  private readonly logger = new Logger(CheckoutService.name);
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(CartService) private readonly cart: CartService,
@@ -183,7 +185,7 @@ export class CheckoutService {
         return { kind: 'placed', order } as const;
       });
       return outcome.kind === 'replay'
-        ? await this.replay(outcome.order, checkoutKey, fingerprint)
+        ? this.replay(outcome.order, checkoutKey, fingerprint)
         : toResponse(outcome.order);
     } catch (error) {
       if (error instanceof InsufficientStockError) {
@@ -201,11 +203,11 @@ export class CheckoutService {
    * The earlier order for a repeated key, as it is now, with the token already sent (#182 H3).
    * A different request under the same key is refused (#182 H8), as Stripe does.
    */
-  private async replay(
+  private replay(
     earlier: CheckoutOrder,
     checkoutKey: string,
     fingerprint: string,
-  ): Promise<PlacedOrderResponse> {
+  ): PlacedOrderResponse {
     if (earlier.checkoutFingerprint !== null && earlier.checkoutFingerprint !== fingerprint) {
       throw new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, {
         code: 'idempotency_key_reused',
@@ -214,13 +216,20 @@ export class CheckoutService {
       });
     }
     if (!earlier.guest) return toResponse(earlier);
-    const sealed =
-      earlier.accessTokenSealed === null
-        ? undefined
-        : this.sealer.open(earlier.accessTokenSealed, checkoutKey);
-    // Orders placed before tokens were sealed get a new one, as before (#167, decision 3).
-    const accessToken = sealed ?? (await this.orders.rotateAccessToken(earlier.id));
-    return toResponse({ ...earlier, ...(accessToken === undefined ? {} : { accessToken }) });
+    if (earlier.accessTokenSealed === null) {
+      // Cleared a day after the order (#198 L12): a repeat that late answers without a token.
+      // Never a new token: it would stop the one the guest holds from working (#182 H3).
+      return toResponse(earlier);
+    }
+    const accessToken = this.sealer.open(earlier.accessTokenSealed, checkoutKey);
+    if (accessToken === undefined) {
+      // Sealed with a key no longer configured, or damaged: answer without a token rather than
+      // replace the guest's (#198 L3). Staff should look: the key was changed without
+      // ORDER_TOKEN_KEY_PREVIOUS.
+      this.logger.error({ orderId: earlier.id }, 'Sealed order token could not be opened');
+      return toResponse(earlier);
+    }
+    return toResponse({ ...earlier, accessToken });
   }
 }
 

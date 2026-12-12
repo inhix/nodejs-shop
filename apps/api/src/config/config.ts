@@ -56,6 +56,11 @@ export function isPublicHttpsUrl(url: string): boolean {
   return protocol === 'https:' && !loopback;
 }
 
+/** 32 bytes, base64: an AES-256 key. */
+const orderTokenKeySchema = z
+  .base64()
+  .refine((value) => Buffer.from(value, 'base64').length === 32, 'Expected 32 bytes');
+
 export const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().min(1).default('127.0.0.1'),
@@ -112,11 +117,11 @@ export const configSchema = z.object({
     .default(OFFICIAL_PROVIDER_URLS.LIQPAY_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
   // Encrypts guest order tokens kept for repeated checkouts (#182 H3): 32 random bytes, base64
-  // (`openssl rand -base64 32`). Never logged. Production must set its own (below).
-  ORDER_TOKEN_KEY: z
-    .base64()
-    .refine((value) => Buffer.from(value, 'base64').length === 32, 'Expected 32 bytes')
-    .default(DEV_ORDER_TOKEN_KEY),
+  // (`openssl rand -base64 32`). Never logged. The API in production must set its own
+  // (`parseConfig`); the worker never uses it.
+  ORDER_TOKEN_KEY: orderTokenKeySchema.default(DEV_ORDER_TOKEN_KEY),
+  // The key before the last rotation, so tokens it sealed still open (#198 L3). Unset otherwise.
+  ORDER_TOKEN_KEY_PREVIOUS: orderTokenKeySchema.optional(),
   // Where providers send webhooks: this API's public address, e.g. https://api.example.ua.
   PUBLIC_API_URL: z
     .url({ protocol: /^https?$/ })
@@ -179,10 +184,6 @@ export const appConfigSchema = configSchema
     { path: ['LIQPAY_PUBLIC_KEY'], message: 'Production cannot use LiqPay sandbox keys' },
   )
   .refine(
-    (config) => config.NODE_ENV !== 'production' || config.ORDER_TOKEN_KEY !== DEV_ORDER_TOKEN_KEY,
-    { path: ['ORDER_TOKEN_KEY'], message: 'Production needs its own ORDER_TOKEN_KEY' },
-  )
-  .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
       config.PUBLIC_API_URL === undefined ||
@@ -218,8 +219,23 @@ export class ConfigValidationError extends Error {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export function parseConfig(env: Env): AppConfig {
-  return parseEnv(appConfigSchema, env);
+/** Which process reads the config: only the API seals guest order tokens. */
+export interface ParseConfigOptions {
+  readonly process?: 'api' | 'worker';
+}
+
+export function parseConfig(env: Env, options: ParseConfigOptions = {}): AppConfig {
+  const config = parseEnv(appConfigSchema, env);
+  // The API in production needs its own order-token key (#182 H3); the worker never seals or
+  // opens a token, so it does not need one (#198 L3).
+  if (
+    (options.process ?? 'api') === 'api' &&
+    config.NODE_ENV === 'production' &&
+    config.ORDER_TOKEN_KEY === DEV_ORDER_TOKEN_KEY
+  ) {
+    throw new ConfigValidationError(['ORDER_TOKEN_KEY: custom']);
+  }
+  return config;
 }
 
 export function parseMigrationConfig(env: Env): MigrationConfig {

@@ -64,12 +64,13 @@ describe('worker process (real Postgres and Redis)', () => {
     expect((await fetch(`${base}/health/live`, { method: 'POST' })).status).toBe(405);
   });
 
-  it('schedules session cleanup hourly, and outbox retention and cart cleanup daily', async () => {
+  it('schedules session and sealed-token cleanup hourly, outbox retention and cart cleanup daily', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('housekeeping').getJobSchedulers();
     const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
     expect(schedulers.map(({ key, every }) => ({ key, every })).sort(byKey)).toEqual([
       { key: 'carts.delete_expired', every: 24 * 60 * 60 * 1000 },
       { key: 'catalog.sweep_images', every: 24 * 60 * 60 * 1000 },
+      { key: 'orders.clear_sealed_tokens', every: 60 * 60 * 1000 },
       { key: 'outbox.delete_published', every: 24 * 60 * 60 * 1000 },
       { key: 'sessions.delete_expired', every: 60 * 60 * 1000 },
     ]);

@@ -194,7 +194,6 @@ jobs:
             --env S3_BUCKET=ci-media \
             --env S3_REGION=eu-central-1 \
             --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media \
-            --env ORDER_TOKEN_KEY \
             shop-api:ci node dist/worker.js
           healthy=false
           for _ in $(seq 1 30); do

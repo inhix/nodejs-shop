@@ -55,5 +55,5 @@ export async function createWorker(
 export async function bootstrapWorker(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<StartedWorker> {
-  return createWorker(parseConfig(env));
+  return createWorker(parseConfig(env, { process: 'worker' }));
 }

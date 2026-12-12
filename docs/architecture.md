@@ -487,8 +487,11 @@ sequenceDiagram
 `POST /store/checkout` (#167) needs an `Idempotency-Key`. Orders store a hash of the caller
 (session user or guest cart) plus that key in `checkout_key` (unique), so a repeat returns the
 first order and another caller never reaches it. A repeat gets the same guest token as the first
-answer: the token is kept encrypted (AES-256-GCM, `ORDER_TOKEN_KEY`, bound to the checkout key)
-next to its hash. The same key with a different request (payment method, customer, locale)
+answer: the token is kept encrypted (AES-256-GCM, `ORDER_TOKEN_KEY`, bound to the checkout key,
+naming its key) next to its hash, for a day; the hourly job `orders.clear_sealed_tokens` then
+clears the copy, and a later repeat answers without a token. A token is never replaced, so the
+one the guest holds keeps working (#198 L3, L12). To rotate the key, move the old value to
+`ORDER_TOKEN_KEY_PREVIOUS` and remove it a day later. The same key with a different request (payment method, customer, locale)
 answers 422 `idempotency_key_reused`, as Stripe does (#182 H3, H8).
 
 Everything after the first key lookup runs in one transaction that locks the checkout key (an

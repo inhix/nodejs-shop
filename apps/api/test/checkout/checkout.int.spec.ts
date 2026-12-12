@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminCategorySchema,
@@ -13,7 +14,7 @@ import {
 } from '@shop/contracts';
 import type { AdminProduct, PaymentMethod } from '@shop/contracts';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
@@ -21,6 +22,8 @@ import { carts, cartItems } from '../../src/cart/cart.schema.js';
 import { products } from '../../src/catalog/catalog.schema.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
+import { SealedTokenCleanupJob } from '../../src/orders/sealed-token-cleanup.job.js';
+import { TokenSealer } from '../../src/platform/sealed-token.js';
 import { payments } from '../../src/payments/payments.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
@@ -63,6 +66,10 @@ describe('checkout (real Postgres)', () => {
       parentId: null,
     });
     categoryId = adminCategorySchema.parse(category.json()).id;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -414,6 +421,87 @@ describe('checkout (real Postgres)', () => {
           headers: { 'x-order-token': token ?? '' },
         });
       expect((await open(first.accessToken)).statusCode).toBe(200);
+    });
+
+    it('a repeat after the copy was cleared answers without a token; the first keeps working (#198 L12)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const key = randomUUID();
+      const first = placedOrderSchema.parse((await checkout({ cart: guest }, { key })).json());
+      await database.db
+        .update(orders)
+        .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+        .where(eq(orders.id, first.orderId));
+      vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+      await new SealedTokenCleanupJob(app.get(OrdersService)).handle();
+      const again = await checkout({ cart: guest }, { key });
+
+      expect(again.statusCode).toBe(201);
+      const second = placedOrderSchema.parse(again.json());
+      expect(second.orderId).toBe(first.orderId);
+      expect(second.accessToken).toBeUndefined();
+      const open = await app.inject({
+        method: 'GET',
+        url: `/store/orders/${first.orderId}`,
+        headers: { 'x-order-token': first.accessToken ?? '' },
+      });
+      expect(open.statusCode).toBe(200);
+    });
+
+    it('a copy that cannot be opened answers without a token, logs it, never replaces the token (#198 L3)', async () => {
+      const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const key = randomUUID();
+      const first = placedOrderSchema.parse((await checkout({ cart: guest }, { key })).json());
+      // As if ORDER_TOKEN_KEY was changed without keeping the old one as previous.
+      await database.db
+        .update(orders)
+        .set({ accessTokenSealed: new TokenSealer(Buffer.alloc(32, 5)).seal('x', 'y') })
+        .where(eq(orders.id, first.orderId));
+
+      const again = await checkout({ cart: guest }, { key });
+
+      expect(again.statusCode).toBe(201);
+      expect(placedOrderSchema.parse(again.json()).accessToken).toBeUndefined();
+      expect(error).toHaveBeenCalledWith(
+        { orderId: first.orderId },
+        'Sealed order token could not be opened',
+      );
+      const open = await app.inject({
+        method: 'GET',
+        url: `/store/orders/${first.orderId}`,
+        headers: { 'x-order-token': first.accessToken ?? '' },
+      });
+      expect(open.statusCode).toBe(200);
+    });
+
+    it('clears only the copies of orders more than a day old (#198 L12)', async () => {
+      vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const variantId = variantOf(await product({ stock: 5 }));
+      const old = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId, 1) })).json(),
+      );
+      const recent = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId, 1) })).json(),
+      );
+      await database.db
+        .update(orders)
+        .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+        .where(eq(orders.id, old.orderId));
+
+      await new SealedTokenCleanupJob(app.get(OrdersService)).handle();
+
+      const sealedOf = async (id: string) =>
+        (
+          await database.db
+            .select({ sealed: orders.accessTokenSealed })
+            .from(orders)
+            .where(eq(orders.id, id))
+        )[0]?.sealed;
+      expect(await sealedOf(old.orderId)).toBeNull();
+      expect(await sealedOf(recent.orderId)).not.toBeNull();
     });
 
     it('places one order when the same checkout arrives twice at once', async () => {

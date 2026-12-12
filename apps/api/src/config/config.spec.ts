@@ -151,6 +151,30 @@ describe('production guards (#185 J2)', () => {
     expect(validationErrorFor(withoutKey).issues).toEqual(['ORDER_TOKEN_KEY: custom']);
   });
 
+  it('lets the worker start in production without an order-token key: it never uses one (#198 L3)', () => {
+    const withoutKey = Object.fromEntries(
+      Object.entries(PRODUCTION).filter(([name]) => name !== 'ORDER_TOKEN_KEY'),
+    );
+    expect(() => parseConfig(withoutKey, { process: 'worker' })).not.toThrow();
+    expect(validationErrorFor(withoutKey).issues).toEqual(['ORDER_TOKEN_KEY: custom']);
+  });
+
+  it('takes a previous order-token key for rotation, checked like the current one (#198 L3)', () => {
+    expect(
+      parseConfig({
+        ...PRODUCTION,
+        ORDER_TOKEN_KEY_PREVIOUS: Buffer.alloc(32, 3).toString('base64'),
+      }).ORDER_TOKEN_KEY_PREVIOUS,
+    ).toBe(Buffer.alloc(32, 3).toString('base64'));
+    const { issues } = validationErrorFor({
+      ...PRODUCTION,
+      ORDER_TOKEN_KEY_PREVIOUS: Buffer.alloc(16).toString('base64'),
+    });
+    expect(new Set(issues.map((issue) => issue.split(':')[0]))).toEqual(
+      new Set(['ORDER_TOKEN_KEY_PREVIOUS']),
+    );
+  });
+
   it.each(['not base64!', Buffer.alloc(16).toString('base64')])(
     'refuses an order-token key that is not 32 bytes of base64: %s',
     (value) => {
