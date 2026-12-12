@@ -403,7 +403,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': cartResponse('The whole cart after the change.'),
         '400': invalidRequest,
-        '404': problem('The variant is not in the cart (`not_found`).'),
+        '404': problem(
+          'The variant is not in the cart, or a raised quantity is for one no longer on sale (`not_found`).',
+        ),
         '409': problem('Not enough in stock for that quantity (`insufficient_stock`).'),
       },
     },
@@ -590,10 +592,10 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: placedOrderSchema } },
         },
         '400': badRequest(
-          'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), or a total of zero (`zero_total`).',
+          'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), or a total too large for one order (`order_too_large`).',
         ),
         '409': problem(
-          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), or this phone already has 2 cash-on-delivery orders on their way (`cod_limit`).',
+          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).',
         ),
         '422': problem(
           'This `Idempotency-Key` was already used for a checkout with a different payment method, customer or locale (`idempotency_key_reused`). Send a new key.',

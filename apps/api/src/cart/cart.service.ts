@@ -15,11 +15,22 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { clientKey } from '../http/rate-limit/client-key.js';
+import { RATE_LIMITS } from '../http/rate-limit/policies.js';
+import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { hashCartToken, newCartToken } from './cart-token.js';
 import { cartItems, carts } from './cart.schema.js';
 
 /** #159, decision 5: a guest cart lives this long after its last change. */
 export const GUEST_CART_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * A guest cart's expiry, by the database's clock: lookups and the clean-up job compare with
+ * `now()` too, so no two clocks disagree (#182 H11).
+ */
+function guestCartExpiry() {
+  return sql`now() + ${GUEST_CART_LIFETIME_MS} * interval '1 millisecond'`;
+}
 
 /** All prices are hryvnias (#112); the subtotal of an empty cart needs a currency too. */
 const CURRENCY = 'UAH';
@@ -52,6 +63,7 @@ export class CartService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(CatalogService) private readonly catalog: CatalogService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
   ) {}
 
   /** The owner's cart, or an empty one. Reading never creates a cart. */
@@ -61,7 +73,16 @@ export class CartService {
   }
 
   /** Adds to the variant's line, creating the cart (and a guest token) when there is none. */
-  async addItem(owner: CartOwner, request: AddCartItemRequest, locale: Locale): Promise<Cart> {
+  /**
+   * `clientIp`: a guest's address, for the limit on new guest carts (#198 L14). Customers'
+   * carts are not limited: one per account.
+   */
+  async addItem(
+    owner: CartOwner,
+    request: AddCartItemRequest,
+    locale: Locale,
+    clientIp?: string,
+  ): Promise<Cart> {
     const variant = (await this.catalog.variantsForCart([request.variantId], locale)).get(
       request.variantId,
     );
@@ -71,7 +92,7 @@ export class CartService {
 
     const { cartId, token } = await this.db.transaction(async (tx) => {
       const existing = await this.find(owner, tx, { lock: true });
-      const created = existing === undefined ? await this.create(owner, tx) : undefined;
+      const created = existing === undefined ? await this.create(owner, tx, clientIp) : undefined;
       const cart = existing ?? created?.cart;
       if (cart === undefined) throw new Error('Cart was neither found nor created');
 
@@ -115,8 +136,13 @@ export class CartService {
     const cartId = await this.db.transaction(async (tx) => {
       const { cart, quantity } = await this.requireLine(owner, variantId, tx);
       // Lowering a quantity is always allowed, even if the line is still short afterwards (it
-      // stays flagged); only raising it must fit what is in stock.
-      if (request.quantity > quantity) await this.requireStock(variantId, request.quantity);
+      // stays flagged); only raising it must be for an item still on sale (#182 H10), as adding
+      // one is, and fit what is in stock.
+      if (request.quantity > quantity) {
+        const variant = (await this.catalog.variantsForCart([variantId], locale)).get(variantId);
+        if (!variant?.buyable) throw notFound('No such variant, or it is not on sale.');
+        await this.requireStock(variantId, request.quantity);
+      }
       await tx
         .update(cartItems)
         .set({ quantity: request.quantity })
@@ -253,6 +279,7 @@ export class CartService {
   private async create(
     owner: CartOwner,
     tx: Transaction,
+    clientIp?: string,
   ): Promise<{ cart: CartRef; token: string | undefined }> {
     if (owner.userId !== undefined) {
       // Two first adds at once: one inserts, the other finds that row.
@@ -262,13 +289,16 @@ export class CartService {
       return { cart, token: undefined };
     }
     // A guest without a (valid) cart gets a new cart and a new token, even if it sent an
-    // expired or unknown one.
+    // expired or unknown one. Each is a row kept for 30 days, so new ones are limited per IP.
+    if (clientIp !== undefined) {
+      await this.rateLimiter.consume(RATE_LIMITS.guestCartsPerIp, clientKey(clientIp));
+    }
     const token = newCartToken();
     const [row] = await tx
       .insert(carts)
       .values({
         guestTokenHash: hashCartToken(token),
-        expiresAt: new Date(Date.now() + GUEST_CART_LIFETIME_MS),
+        expiresAt: guestCartExpiry(),
       })
       .returning({ id: carts.id });
     if (row === undefined) throw new Error('Cart insert returned no row');
@@ -312,7 +342,7 @@ export class CartService {
       .update(carts)
       .set(
         cart.guest
-          ? { expiresAt: new Date(Date.now() + GUEST_CART_LIFETIME_MS), updatedAt: sql`now()` }
+          ? { expiresAt: guestCartExpiry(), updatedAt: sql`now()` }
           : { updatedAt: sql`now()` },
       )
       .where(eq(carts.id, cart.id));

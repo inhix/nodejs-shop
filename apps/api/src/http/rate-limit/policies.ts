@@ -41,6 +41,20 @@ export const RATE_LIMITS = {
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
+  /** Checkouts from one IP (#182 H4): each can reserve stock for 30 minutes. */
+  checkoutsPerIp: {
+    scope: 'checkout-ip',
+    limit: 10,
+    windowMs: MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
+  /** New guest carts from one IP (#198 L14): each is a row kept for 30 days. */
+  guestCartsPerIp: {
+    scope: 'guest-cart-ip',
+    limit: 30,
+    windowMs: MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
   /**
    * Wrong current passwords on `POST /me/password`, per user (a stolen session guessing).
    * Counted in memory while Redis is down, like failed logins (ADR 0016).

@@ -20,6 +20,7 @@ import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { carts, cartItems } from '../../src/cart/cart.schema.js';
 import { products } from '../../src/catalog/catalog.schema.js';
+import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { SealedTokenCleanupJob } from '../../src/orders/sealed-token-cleanup.job.js';
@@ -293,10 +294,121 @@ describe('checkout (real Postgres)', () => {
     });
   });
 
+  describe('limits (#182 H4, H7)', () => {
+    async function cancel(placed: { orderId: string; accessToken?: string | undefined }) {
+      return app.inject({
+        method: 'POST',
+        url: `/store/orders/${placed.orderId}/cancel`,
+        headers: { 'x-order-token': placed.accessToken ?? '' },
+      });
+    }
+
+    it('a guest cart may have 3 card orders waiting for payment, not 4; COD does not count', async () => {
+      const variantId = variantOf(await product({ stock: 10 }));
+      const guest = await guestWith(variantId, 1);
+      const placed = [];
+      for (let i = 0; i < 3; i += 1) {
+        if (i > 0) await add({ cart: guest }, variantId, 1);
+        const response = await checkout({ cart: guest });
+        expect(response.statusCode).toBe(201);
+        placed.push(placedOrderSchema.parse(response.json()));
+      }
+      await add({ cart: guest }, variantId, 1);
+
+      const fourth = await checkout({ cart: guest });
+      expect(fourth.statusCode).toBe(409);
+      expect(code(fourth)).toBe('too_many_unpaid_orders');
+      // Cash on delivery holds no card payment window: not limited by this.
+      expect(
+        (await checkout({ cart: guest }, { paymentMethod: 'cod', phone: '067 111 22 33' }))
+          .statusCode,
+      ).toBe(201);
+
+      // Cancelling one frees a place.
+      await add({ cart: guest }, variantId, 1);
+      expect((await cancel(placed[0] ?? { orderId: '' })).statusCode).toBe(200);
+      expect((await checkout({ cart: guest })).statusCode).toBe(201);
+    });
+
+    it('a customer may have 3 card orders waiting for payment, whatever cart they used', async () => {
+      const variantId = variantOf(await product({ stock: 10 }));
+      const session = await signIn('customer');
+      for (let i = 0; i < 3; i += 1) {
+        await add({ token: session }, variantId, 1);
+        expect((await checkout({ token: session })).statusCode).toBe(201);
+      }
+      await add({ token: session }, variantId, 1);
+
+      const fourth = await checkout({ token: session });
+      expect(fourth.statusCode).toBe(409);
+      expect(code(fourth)).toBe('too_many_unpaid_orders');
+    });
+
+    it('refuses a total larger than an order can hold with 400, placing nothing', async () => {
+      const variantId = variantOf(await product({ stock: 5, price: 2_147_483_647 }));
+      const guest = await guestWith(variantId, 2);
+      const before = await ordersCount();
+
+      const response = await checkout({ cart: guest });
+
+      expect(response.statusCode).toBe(400);
+      expect(code(response)).toBe('order_too_large');
+      expect(await ordersCount()).toBe(before);
+    });
+
+    it('clears the payment deadline once an order is cancelled or paid (#185 J10)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const cancelled = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId, 1) })).json(),
+      );
+      const paid = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId, 1) })).json(),
+      );
+
+      await cancel(cancelled);
+      await database.db.transaction((tx) =>
+        app.get(OrdersService).applyEvent(
+          paid.orderId,
+          {
+            type: 'payment_succeeded',
+            actor: 'system',
+            amount: paid.total.amount,
+            currency: 'UAH',
+          },
+          null,
+          tx,
+        ),
+      );
+
+      const dueOf = async (id: string) =>
+        (
+          await database.db
+            .select({ due: orders.paymentDueAt })
+            .from(orders)
+            .where(eq(orders.id, id))
+        )[0]?.due;
+      expect(await dueOf(cancelled.orderId)).toBeNull();
+      expect(await dueOf(paid.orderId)).toBeNull();
+    });
+  });
+
   describe('checkouts that overlap (#182 H1-H3, #185 J13)', () => {
     type Tx = Parameters<Parameters<MigratedDatabase['db']['transaction']>[0]>[0];
 
     /** Holds the guest cart's row lock, as a cart edit in another tab does, until released. */
+    /** Runs `work` in a transaction kept open, with its locks held, until `release`. */
+    async function holdTransaction(work: (tx: Tx) => Promise<unknown>) {
+      const held = gate();
+      const ready = gate();
+      const done = database.db.transaction(async (tx) => {
+        await work(tx);
+        ready.open();
+        await held.opened;
+      });
+      await Promise.race([ready.opened, done]);
+      return { release: held.open, done };
+    }
+
     async function holdCart(cartToken: string, also?: (tx: Tx) => Promise<unknown>) {
       const held = gate();
       const ready = gate();
@@ -395,6 +507,41 @@ describe('checkout (real Postgres)', () => {
       expect(response.statusCode).toBe(409);
       expect(code(response)).toBe('cart_not_ready');
       expect(await ordersCount()).toBe(before);
+    });
+
+    it('a staff edit of an ordered product waits until the order commits (#198 L15, TL3)', async () => {
+      // Checkout is paused after reading the catalog: the test holds the stock row it reserves
+      // next. A soft delete of the product must then wait for the order, not slip in before it.
+      const created = await product({ stock: 5 });
+      const variantId = variantOf(created);
+      const guest = await guestWith(variantId, 1);
+      const stock = await holdTransaction(async (tx) => {
+        await tx
+          .select()
+          .from(stockLevels)
+          .where(eq(stockLevels.variantId, variantId))
+          .for('update');
+      });
+
+      const placing = checkout({ cart: guest });
+      await waitForLockWaiters(database.db, 1);
+      let deleted = false;
+      const deleting = database.db
+        .update(products)
+        .set({ deletedAt: new Date() })
+        .where(eq(products.id, created.id))
+        .then(() => {
+          deleted = true;
+        });
+      await waitForLockWaiters(database.db, 2);
+      expect(deleted).toBe(false);
+      stock.release();
+      await stock.done;
+      const response = await placing;
+      await deleting;
+
+      expect(response.statusCode).toBe(201);
+      expect(deleted).toBe(true);
     });
   });
 
