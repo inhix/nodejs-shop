@@ -1,0 +1,2 @@
+DROP INDEX "payments_retired_idx";--> statement-breakpoint
+CREATE INDEX "payments_closed_idx" ON "payments" USING btree ("expires_at","id") WHERE "payments"."method" = 'card' AND "payments"."status" = 'failed' AND "payments"."provider_ref" IS NOT NULL;

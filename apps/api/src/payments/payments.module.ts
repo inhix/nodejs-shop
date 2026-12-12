@@ -8,6 +8,7 @@ import { LiqpayProvider } from './liqpay/liqpay.provider.js';
 import { MonobankProvider } from './monobank/monobank.provider.js';
 import { OrderPaymentsController } from './order-payments.controller.js';
 import { PaymentKeysWarmer } from './payment-keys-warmer.js';
+import { PaymentLeftoverInvoicesJob } from './payment-leftover-invoices.job.js';
 import { PaymentReconciliationJob } from './payment-reconciliation.job.js';
 import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS } from './payment-provider.js';
 import type { OfferedProviders, PaymentProvider, PaymentProviders } from './payment-provider.js';
@@ -92,11 +93,12 @@ export class PaymentsJobsModule {
       providers: [
         PaymentsService,
         PaymentReconciliationJob,
+        PaymentLeftoverInvoicesJob,
         { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
         { provide: PAYMENT_URLS, useValue: paymentUrls(config) },
         { provide: OFFERED_PROVIDERS, useValue: offeredProviders(config) },
       ],
-      exports: [PaymentsService, PaymentReconciliationJob],
+      exports: [PaymentsService, PaymentReconciliationJob, PaymentLeftoverInvoicesJob],
     };
   }
 }

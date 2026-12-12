@@ -8,11 +8,17 @@ import type { PaymentAction } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import { check, index, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
-import { currency, id, moneyAmount, oneOf, sqlList, timestamps } from '../database/columns.js';
+import { currency, id, moneyAmount, oneOf, timestamps } from '../database/columns.js';
 import { orders } from '../orders/orders.schema.js';
 
 /** Why open attempts were retired; stored as their `failure_reason` (#174, #181). */
-export const RETIRE_REASONS = ['replaced', 'order_cancelled', 'switched_to_cod'] as const;
+export const RETIRE_REASONS = [
+  'replaced',
+  'order_cancelled',
+  'switched_to_cod',
+  // The order was paid through another attempt (#198 L2).
+  'order_paid',
+] as const;
 
 /**
  * Payments (ADR 0019, #169), owned by the payments module. One row per attempt: a card order
@@ -79,12 +85,12 @@ export const payments = pgTable(
     index('payments_open_idx')
       .on(table.id)
       .where(sql`${table.method} = 'card' AND ${table.status} IN ('created', 'processing')`),
-    // Reconciliation also asks about retired attempts until shortly after their page closed
-    // (#181 G2): a range on `expires_at`, so old retired rows cost nothing.
-    index('payments_retired_idx')
+    // Reconciliation also asks about failed attempts, retired or declined, until shortly after
+    // their page closed (#181 G2, #198 L4): a range on `expires_at`, so old rows cost nothing.
+    index('payments_closed_idx')
       .on(table.expiresAt, table.id)
       .where(
-        sql`${table.method} = 'card' AND ${table.status} = 'failed' AND ${table.failureReason} IN (${sqlList(RETIRE_REASONS)}) AND ${table.providerRef} IS NOT NULL`,
+        sql`${table.method} = 'card' AND ${table.status} = 'failed' AND ${table.providerRef} IS NOT NULL`,
       ),
   ],
 );

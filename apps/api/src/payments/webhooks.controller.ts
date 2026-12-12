@@ -35,7 +35,7 @@ export class WebhooksController {
   async monobank(
     @Req() request: RawBodyRequest<FastifyRequest>,
     @Headers(MONOBANK_SIGNATURE_HEADER) signature: string | undefined,
-    @ValidBody(monobankWebhookBodySchema) body: Record<string, unknown>,
+    @ValidBody(monobankWebhookBodySchema) body: unknown,
   ): Promise<WebhookAck> {
     const raw = request.rawBody;
     await this.service.handleWebhook('monobank', raw, signature, () =>

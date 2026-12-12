@@ -393,6 +393,56 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     expect(JSON.stringify(event?.payload)).not.toMatch(/maskedPan|444403|cardToken|walletId/);
   });
 
+  it('stores only the fields it knows, whatever monobank adds (#198 L11)', async () => {
+    const { invoiceId } = await orderWithInvoice();
+
+    await deliver(
+      update(invoiceId, 'success', { customerEmail: 'olena@example.com', maskedPan: '444403' }),
+    );
+
+    const [event] = await eventsOf(invoiceId);
+    expect(Object.keys(event?.payload ?? {}).sort()).toEqual(
+      [
+        'amount',
+        'ccy',
+        'createdDate',
+        'finalAmount',
+        'invoiceId',
+        'modifiedDate',
+        'reference',
+        'status',
+      ].sort(),
+    );
+  });
+
+  it('applies a signed update without modifiedDate, using createdDate (#198 L5)', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { placed, invoiceId } = await orderWithInvoice();
+    const body = JSON.stringify({
+      invoiceId,
+      status: 'success',
+      amount: TOTAL,
+      ccy: 980,
+      createdDate: '2026-12-10T09:59:00Z',
+    });
+
+    expect((await deliver(body)).statusCode).toBe(200);
+
+    expect(await paymentOf(invoiceId)).toMatchObject({
+      status: 'succeeded',
+      providerModifiedAt: new Date('2026-12-10T09:59:00Z'),
+    });
+    expect(await orderStatus(placed.id)).toBe('paid');
+  });
+
+  it('checks the signature on any JSON body, not only an object (#198 L17)', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const body = JSON.stringify(['not', 'an', 'update']);
+
+    expect((await deliver(body, null)).statusCode).toBe(401);
+    expect((await deliver(body)).statusCode).toBe(200);
+  });
+
   it('a second success leaves the payment paid once, with nothing to give back (#181 T1)', async () => {
     const { placed, invoiceId } = await orderWithInvoice();
 
