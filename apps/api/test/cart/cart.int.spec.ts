@@ -17,6 +17,7 @@ import { createApp } from '../../src/app.factory.js';
 import { CartCleanupJob } from '../../src/cart/cart-cleanup.job.js';
 import { hashCartToken } from '../../src/cart/cart-token.js';
 import { cartItems, carts } from '../../src/cart/cart.schema.js';
+import { productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -433,6 +434,40 @@ describe('carts (real Postgres)', () => {
         expect(response.statusCode).toBe(404);
         expect(problemCode(response)).toBe('not_found');
       }
+    });
+
+    it('refuses a deleted variant of a product still on sale (#182 TH2)', async () => {
+      const created = await product({ variants: 2 });
+      const [gone, kept] = created.variants;
+      await database.db
+        .update(productVariants)
+        .set({ deletedAt: new Date() })
+        .where(eq(productVariants.id, gone?.id ?? ''));
+
+      const refused = await add({}, gone?.id ?? '', 1);
+      expect(refused.statusCode).toBe(404);
+      expect((await add({}, kept?.id ?? '', 1)).statusCode).toBe(200);
+    });
+
+    it('checks stock against what the line will hold, not just this add (#182 TH6)', async () => {
+      const variantId = firstVariant(await product({ stock: 5 }));
+      const guest = await newGuest(variantId, 3);
+
+      const more = await add({ cart: guest }, variantId, 3);
+
+      expect(more.statusCode).toBe(409);
+      expect(problemCode(more)).toBe('insufficient_stock');
+      expect((await add({ cart: guest }, variantId, 2)).statusCode).toBe(200);
+    });
+
+    it('allows exactly 99 of one item in a cart, not 100 (#182 TH7)', async () => {
+      const variantId = firstVariant(await product({ stock: 200 }));
+      const guest = await newGuest(variantId, 98);
+
+      expect((await add({ cart: guest }, variantId, 1)).statusCode).toBe(200);
+      const over = await add({ cart: guest }, variantId, 1);
+      expect(over.statusCode).toBe(400);
+      expect(problemCode(over)).toBe('cart_limit');
     });
   });
 

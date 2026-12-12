@@ -52,11 +52,13 @@ const LOCK_NOT_AVAILABLE = '55P03';
 const CHECK_VIOLATION = '23514';
 
 describe('runMigrations (real Postgres)', () => {
-  let container: StartedPostgreSqlContainer;
+  // Unset when the container failed to start: the cause is then reported, not a crash here.
+  let container: StartedPostgreSqlContainer | undefined;
   let databaseCount = 0;
 
   /** A fresh, empty database in the shared container, so tests cannot affect each other. */
   async function freshDatabase(): Promise<string> {
+    if (container === undefined) throw new Error('The Postgres container did not start');
     databaseCount += 1;
     const name = `test_${String(databaseCount)}`;
     const admin = new Client({ connectionString: container.getConnectionUri() });
@@ -93,7 +95,7 @@ describe('runMigrations (real Postgres)', () => {
   });
 
   afterAll(async () => {
-    await container.stop();
+    await container?.stop();
   });
 
   it('applies the committed migrations once; a second run changes nothing', async () => {

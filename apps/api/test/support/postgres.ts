@@ -17,6 +17,8 @@ export const UNIQUE_VIOLATION = '23505';
 export const FOREIGN_KEY_VIOLATION = '23503';
 /** `ON DELETE RESTRICT` reports its own SQLSTATE, not the generic foreign key one. */
 export const RESTRICT_VIOLATION = '23001';
+/** `FOR UPDATE NOWAIT` on a row another transaction holds. */
+export const LOCK_NOT_AVAILABLE = '55P03';
 
 export interface MigratedDatabase {
   readonly db: NodePgDatabase<typeof schema>;
