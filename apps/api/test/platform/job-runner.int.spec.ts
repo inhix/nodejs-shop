@@ -209,11 +209,65 @@ describe('JobRunner (real Redis)', () => {
     const { handler } = recordingHandler('test.scheduled');
     const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
     const runner = await startRunner([scheduled], url, { scheduleCheckMs: 100 });
-    const upsert = vi.spyOn(runner.queue('housekeeping'), 'upsertJobScheduler');
+    const queue = runner.queue('housekeeping');
+    const read = vi.spyOn(queue, 'getJobSchedulers');
+    const upsert = vi.spyOn(queue, 'upsertJobScheduler');
 
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
+    // The check really ran (it reads the schedules) and changed nothing (#198 TL4).
+    await expect.poll(() => read.mock.calls.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
     expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('never removes a schedule another version declares, during a rolling deploy (#198 L1)', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const old = recordingHandler('test.old_version').handler;
+    const added = recordingHandler('test.new_version').handler;
+    const every = { schedule: { everyMs: 3_600_000 } };
+    const oldWorker = await startRunner([{ ...old, ...every }], url, { scheduleCheckMs: 50 });
+    await startRunner(
+      [
+        { ...old, ...every },
+        { ...added, ...every },
+      ],
+      url,
+      { scheduleCheckMs: 50 },
+    );
+
+    const keys = async () =>
+      (await oldWorker.queue('housekeeping').getJobSchedulers()).map((s) => s.key).sort();
+    // Several of the old worker's checks run meanwhile; the new schedule must survive them all.
+    for (let i = 0; i < 10; i += 1) {
+      expect(await keys()).toEqual(['test.new_version', 'test.old_version']);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+
+  it('retries a failed restore after scheduleRetryMs, not a whole check interval (#198 L6)', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { handler } = recordingHandler('test.scheduled');
+    const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
+    const runner = await startRunner([scheduled], url, {
+      scheduleCheckMs: 2_000,
+      scheduleRetryMs: 50,
+    });
+    const queue = runner.queue('housekeeping');
+    const upsert = queue.upsertJobScheduler.bind(queue);
+    const attempts: number[] = [];
+    vi.spyOn(queue, 'upsertJobScheduler').mockImplementation(async (...args) => {
+      attempts.push(Date.now());
+      if (attempts.length === 1) throw new Error('Redis hiccup');
+      return upsert(...args);
+    });
+    const client = createQueueRedisClient(url);
+    await client.connect();
+    await client.flushAll();
+    await client.close();
+
+    await expect.poll(() => runner.missingSchedules(), { timeout: 10_000 }).toEqual([]);
+    expect(attempts).toHaveLength(2);
+    // Well under the 2 s check interval.
+    expect((attempts[1] ?? 0) - (attempts[0] ?? 0)).toBeLessThan(1_000);
   });
 
   it('lets a running job finish before close() resolves', async () => {
@@ -255,6 +309,22 @@ describe('JobRunner (real Redis)', () => {
 
     afterAll(async () => {
       await proxy.close();
+    });
+
+    it('answers at once, sending nothing, when asked for missing schedules while Redis is down (#198 L7)', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const { handler } = recordingHandler('test.scheduled');
+      const runner = await startRunner([{ ...handler, schedule: { everyMs: 3_600_000 } }], proxied);
+      proxy.refuse();
+      try {
+        await expect.poll(() => runner.queuesReady(), { timeout: 5_000 }).toBe(false);
+        const read = vi.spyOn(runner.queue('housekeeping'), 'getJobSchedulers');
+
+        await expect(runner.missingSchedules()).rejects.toThrow('not connected');
+        expect(read).not.toHaveBeenCalled();
+      } finally {
+        proxy.accept();
+      }
     });
 
     it('starts while Redis is down, says so, and sets up its schedules once Redis is back (#183 I6)', async () => {

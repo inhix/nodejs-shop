@@ -37,6 +37,39 @@ describe('WorkerLifecycle', () => {
     expect(calls).toEqual(['runner.start', 'relay.start']);
   });
 
+  it('does not start the relay when shutdown began while the runner was starting (#198 L8)', async () => {
+    const calls: string[] = [];
+    let runnerStarted: () => void = () => undefined;
+    const runner = {
+      start: () =>
+        new Promise<void>((resolve) => {
+          calls.push('runner.start');
+          runnerStarted = resolve;
+        }),
+      close: () => {
+        calls.push('runner.close');
+        return Promise.resolve();
+      },
+    } as unknown as JobRunner;
+    const relay = {
+      start: () => {
+        calls.push('relay.start');
+      },
+      stop: () => {
+        calls.push('relay.stop');
+        return Promise.resolve();
+      },
+    } as unknown as OutboxRelay;
+    const lifecycle = new WorkerLifecycle(runner, relay);
+
+    const starting = lifecycle.start();
+    await lifecycle.beforeApplicationShutdown();
+    runnerStarted();
+    await starting;
+
+    expect(calls).toEqual(['runner.start', 'relay.stop', 'runner.close']);
+  });
+
   it('stops the relay before closing the runner', async () => {
     const { calls, lifecycle } = parts();
     await lifecycle.beforeApplicationShutdown();

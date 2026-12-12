@@ -15,12 +15,18 @@ export class WorkerLifecycle implements BeforeApplicationShutdown {
     private readonly relay: OutboxRelay,
   ) {}
 
+  /** Set when shutdown begins, so a start still waiting for Redis does not start the relay. */
+  private stopping = false;
+
   async start(): Promise<void> {
     await this.runner.start();
+    // SIGTERM may have come while the runner waited for its first schedule sync (#198 L8).
+    if (this.stopping) return;
     this.relay.start();
   }
 
   async beforeApplicationShutdown(): Promise<void> {
+    this.stopping = true;
     await this.relay.stop();
     await this.runner.close();
   }

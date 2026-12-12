@@ -348,15 +348,18 @@ describe('transactional outbox (real Postgres and Redis)', () => {
         pollMs: 20,
         addTimeoutMs: 50,
       });
-      // Redis connected but not answering this add: it never settles.
-      const addBulk = vi
-        .spyOn(runner.queue('notifications'), 'addBulk')
-        .mockImplementation(() => new Promise(() => undefined));
+      // Redis connected but not answering these adds: they never settle. The event goes to both
+      // queues, so one pass is exactly one add on each (#198 TL4).
+      const adds = (['notifications', 'fiscalization'] as const).map((queue) =>
+        vi
+          .spyOn(runner.queue(queue), 'addBulk')
+          .mockImplementation(() => new Promise(() => undefined)),
+      );
 
       fresh.start();
       try {
         await new Promise((resolve) => setTimeout(resolve, 500));
-        expect(addBulk.mock.calls.length).toBeLessThanOrEqual(2);
+        expect(adds.map((add) => add.mock.calls.length)).toEqual([1, 1]);
       } finally {
         await fresh.stop();
       }

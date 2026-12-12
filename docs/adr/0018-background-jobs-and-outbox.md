@@ -40,7 +40,9 @@ Nothing queues jobs yet: there is no worker process and no scheduler.
   worker starts. Running several workers is safe: a scheduler fires once per interval, not once
   per worker. The running worker checks every 5 minutes that each scheduler still exists and
   puts back any Redis lost (a restart without persistence, a failover, a flush), because BullMQ
-  only schedules the next run when it fetches the current one (#183 I1).
+  only schedules the next run when it fetches the current one (#183 I1). That check never removes a
+  scheduler the running code does not declare: during a rolling deploy it belongs to the other
+  version. Only the sync at start removes stale ones (#198 L1).
 - **Worker health.** The health endpoints start before anything else, so a worker that cannot
   reach Redis still answers `/health/live`, logs why, and keeps trying (#183 I6).
   `/health/ready` answers 503 unless Postgres and Redis answer, every queue worker runs, every

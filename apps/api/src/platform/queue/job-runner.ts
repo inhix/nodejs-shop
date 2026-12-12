@@ -49,6 +49,8 @@ export class JobRunner {
   private lastScheduleWarning = Number.NEGATIVE_INFINITY;
   /** Set once a sync has put every schedule in place; later checks only restore missing ones. */
   private scheduled = false;
+  /** The last sync failed: try again after `scheduleRetryMs`, not `scheduleCheckMs` (#198 L6). */
+  private lastSyncFailed = false;
   private syncing: Promise<void> | undefined;
   private keeper: NodeJS.Timeout | undefined;
   private closed = false;
@@ -111,6 +113,9 @@ export class JobRunner {
    * Rejects when Redis does not answer.
    */
   async missingSchedules(): Promise<string[]> {
+    // While Redis is down a command would wait in the client's offline queue, and every
+    // readiness probe would add one (#198 L7): fail at once instead.
+    if (!this.queuesReady()) throw new Error('Queue Redis is not connected');
     const missing: string[] = [];
     for (const [name, queue] of this.queues) {
       const present = new Set((await queue.getJobSchedulers()).map((scheduler) => scheduler.key));
@@ -165,8 +170,10 @@ export class JobRunner {
     const sync = this.syncSchedules(this.scheduled ? 'missing' : 'all')
       .then(() => {
         this.scheduled = true;
+        this.lastSyncFailed = false;
       })
       .catch((error: unknown) => {
+        this.lastSyncFailed = true;
         this.warnSchedules('Could not set up the schedules; trying again', error);
       })
       .finally(() => {
@@ -200,9 +207,10 @@ export class JobRunner {
   }
 
   private schedule(next: () => Promise<void>): void {
-    const delay = this.scheduled
-      ? (this.options.scheduleCheckMs ?? DEFAULT_SCHEDULE_CHECK_MS)
-      : (this.options.scheduleRetryMs ?? DEFAULT_SCHEDULE_RETRY_MS);
+    const delay =
+      this.scheduled && !this.lastSyncFailed
+        ? (this.options.scheduleCheckMs ?? DEFAULT_SCHEDULE_CHECK_MS)
+        : (this.options.scheduleRetryMs ?? DEFAULT_SCHEDULE_RETRY_MS);
     this.keeper = setTimeout(() => void next(), delay);
     this.keeper.unref();
   }
@@ -275,13 +283,14 @@ export class JobRunner {
    * Adds or updates a scheduler for every handler with a schedule, and removes schedulers no
    * handler declares any more (a renamed or deleted job), so stale schedules stop firing.
    * Safe with several workers: a scheduler with a given ID exists once. `missing`: the periodic
-   * check, which leaves schedules already in place untouched.
+   * check, which only puts back what is missing. It never removes a schedule it does not know:
+   * during a rolling deploy that schedule belongs to the other version (#198 L1).
    */
   private async syncSchedules(mode: 'all' | 'missing'): Promise<void> {
     for (const [name, queue] of this.queues) {
       const wanted = this.scheduledHandlers(name);
       const existing = await queue.getJobSchedulers();
-      for (const scheduler of existing) {
+      for (const scheduler of mode === 'all' ? existing : []) {
         if (!wanted.some((handler) => handler.name === scheduler.key)) {
           await queue.removeJobScheduler(scheduler.key);
           this.logger.log({ queue: name, scheduler: scheduler.key }, 'Removed a stale schedule');

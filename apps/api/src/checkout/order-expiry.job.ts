@@ -47,19 +47,27 @@ export class OrderExpiryJob implements JobHandler<Record<string, never>> {
     const now = new Date();
     let expired = 0;
     let waiting = 0;
+    let failed = 0;
     let after: { dueAt: Date; id: string } | undefined;
     for (;;) {
       const due = await this.orders.unpaidPastDue(now, EXPIRY_BATCH, after);
       for (const order of due) {
-        if (await this.expire(order.id, order.dueAt, now)) expired += 1;
-        else waiting += 1;
+        try {
+          if (await this.expire(order.id, order.dueAt, now)) expired += 1;
+          else waiting += 1;
+        } catch (error) {
+          // One order that cannot be expired now (a lock timeout, say) must not hold every
+          // later one until a retry (#198 L9). The next run, a minute later, tries it again.
+          failed += 1;
+          this.logger.warn({ err: error, orderId: order.id }, 'Could not expire an order');
+        }
       }
       const last = due.at(-1);
       if (last === undefined || due.length < EXPIRY_BATCH) break;
       after = last;
     }
-    if (expired + waiting > 0) {
-      this.logger.log({ expired, waiting }, 'Expired unpaid card orders');
+    if (expired + waiting + failed > 0) {
+      this.logger.log({ expired, waiting, failed }, 'Expired unpaid card orders');
     }
   }
 
