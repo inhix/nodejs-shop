@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { orderListSchema, orderSchema, sessionSchema } from '@shop/contracts';
 import type { PaymentMethod } from '@shop/contracts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -12,10 +12,15 @@ import { parseConfig } from '../../src/config/config.js';
 import { orderItems, orders, orderStatusHistory } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { NewOrder, PlacedOrder } from '../../src/orders/orders.service.js';
+import {
+  SEALED_TOKEN_CLEANUP_BATCH,
+  SealedTokenCleanupJob,
+} from '../../src/orders/sealed-token-cleanup.job.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { whileRowsLocked } from '../support/locks.js';
 import { pgError, startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -229,6 +234,63 @@ describe('orders service and order pages (real Postgres)', () => {
       expect(await insert({ userId: buyer.id, accessTokenHash: 'x' })).toBe(
         'orders_token_for_guests',
       );
+    });
+  });
+
+  describe('clearing sealed guest tokens (#198 L12, #183 TI6)', () => {
+    /** Guest orders placed two days ago that still keep a sealed token copy. */
+    async function sealed(count: number): Promise<string[]> {
+      const rows = await database.db
+        .insert(orders)
+        .values(
+          Array.from({ length: count }, () => ({
+            status: 'confirmed' as const,
+            paymentMethod: 'cod' as const,
+            customerEmail: 'olena@example.com',
+            customerPhone: '+380501234567',
+            customerName: 'Олена',
+            subtotalAmount: 1,
+            totalAmount: 1,
+            accessTokenHash: randomBytes(32).toString('base64url'),
+            accessTokenSealed: 'sealed',
+            createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+          })),
+        )
+        .returning({ id: orders.id });
+      return rows.map((row) => row.id);
+    }
+    const stillSealed = async (ids: readonly string[]) =>
+      database.db.$count(
+        orders,
+        and(inArray(orders.id, [...ids]), isNotNull(orders.accessTokenSealed)),
+      );
+
+    it('clears more than one batch', async () => {
+      const ids = await sealed(SEALED_TOKEN_CLEANUP_BATCH + 5);
+
+      await new SealedTokenCleanupJob(service).handle();
+
+      expect(await stillSealed(ids)).toBe(0);
+    });
+
+    it('skips an order another run holds, instead of waiting for it', async () => {
+      const [held, free] = await sealed(2);
+
+      const cleared = await whileRowsLocked(
+        database.db,
+        (tx) =>
+          tx
+            .select()
+            .from(orders)
+            .where(eq(orders.id, held ?? ''))
+            .for('update'),
+        () => service.clearSealedTokens(new Date(), 10),
+      );
+
+      expect(cleared).toBe(1);
+      expect(await stillSealed([held ?? ''])).toBe(1);
+      expect(await stillSealed([free ?? ''])).toBe(0);
+      await service.clearSealedTokens(new Date(), 10);
     });
   });
 

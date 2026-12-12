@@ -10,10 +10,21 @@ import type { JobHandler } from '../../src/platform/queue/job-handler.js';
 import { JobRunner } from '../../src/platform/queue/job-runner.js';
 import type { JobRunnerOptions } from '../../src/platform/queue/job-runner.js';
 import { createQueueRedisClient, queueConnection } from '../../src/platform/queue/queue-redis.js';
-import { DEFAULT_JOB_OPTIONS, QUEUE_PREFIX } from '../../src/platform/queue/queues.js';
+import type * as QueueRedis from '../../src/platform/queue/queue-redis.js';
+import { QUEUE_NAMES, QUEUE_PREFIX } from '../../src/platform/queue/queues.js';
 import { composeImage } from '../support/images.js';
 import { cuttableProxy } from '../support/tcp-proxy.js';
 import type { CuttableProxy } from '../support/tcp-proxy.js';
+
+// Spies that call through, so a test can count the runner's connections (#183 TI6).
+vi.mock('../../src/platform/queue/queue-redis.js', async (importOriginal) => {
+  const real = await importOriginal<typeof QueueRedis>();
+  return {
+    ...real,
+    createQueueRedisClient: vi.fn(real.createQueueRedisClient),
+    queueConnection: vi.fn(real.queueConnection),
+  };
+});
 
 /** Fast retries for tests that need several attempts; the defaults would take 20 minutes. */
 const QUICK_RETRIES = { attempts: 3, backoff: { type: 'fixed', delay: 20 } } as const;
@@ -93,8 +104,24 @@ describe('JobRunner (real Redis)', () => {
     expect(job.opts).toMatchObject({
       attempts: 8,
       backoff: { type: 'exponential', delay: 10_000 },
-      removeOnFail: DEFAULT_JOB_OPTIONS.removeOnFail,
+      // Completed jobs kept a day, failed ones 30 days, so failures stay visible (#183 TI6).
+      removeOnComplete: { age: 24 * 60 * 60 },
+      removeOnFail: { age: 30 * 24 * 60 * 60 },
     });
+  });
+
+  it('wraps every Redis client it makes, for queues and workers alike (#183 TI6)', async () => {
+    const made = vi.mocked(createQueueRedisClient).mock.results;
+    const wrapped = vi.mocked(queueConnection).mock.calls;
+    const [madeBefore, wrappedBefore] = [made.length, wrapped.length];
+
+    await startRunner([recordingHandler('test.connections').handler]);
+
+    const clients = made.slice(madeBefore).map((result): unknown => result.value);
+    // One per queue, plus the worker's. An unwrapped one would crash the process on an error
+    // BullMQ no longer listens for (queue-redis.spec.ts).
+    expect(clients.length).toBeGreaterThan(QUEUE_NAMES.length);
+    expect(wrapped.slice(wrappedBefore).map(([client]): unknown => client)).toEqual(clients);
   });
 
   it('retries a failing job, then keeps it as failed and logs an error', async () => {

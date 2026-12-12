@@ -10,11 +10,11 @@ import {
   userSchema,
 } from '@shop/contracts';
 import type { AdminProduct, Cart } from '@shop/contracts';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
-import { CartCleanupJob } from '../../src/cart/cart-cleanup.job.js';
+import { CART_CLEANUP_BATCH, CartCleanupJob } from '../../src/cart/cart-cleanup.job.js';
 import { hashCartToken } from '../../src/cart/cart-token.js';
 import { cartItems, carts } from '../../src/cart/cart.schema.js';
 import { productVariants } from '../../src/catalog/catalog.schema.js';
@@ -22,6 +22,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { whileRowsLocked } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -712,6 +713,66 @@ describe('carts (real Postgres)', () => {
         sql`SELECT 1 FROM ${cartItems} WHERE ${cartItems.cartId} NOT IN (SELECT ${carts.id} FROM ${carts})`,
       );
       expect(orphanLines.rows).toEqual([]);
+    });
+
+    /** Guest carts straight into the table, each with its own token, expiring at `expiresAt`. */
+    async function guestCarts(count: number, expiresAt: Date): Promise<string[]> {
+      const rows = await database.db
+        .insert(carts)
+        .values(
+          Array.from({ length: count }, () => ({
+            guestTokenHash: hashCartToken(randomBytes(32).toString('base64url')),
+            expiresAt,
+          })),
+        )
+        .returning({ id: carts.id });
+      return rows.map((row) => row.id);
+    }
+
+    const remaining = async (ids: readonly string[]) =>
+      (
+        await database.db
+          .select({ id: carts.id })
+          .from(carts)
+          .where(inArray(carts.id, [...ids]))
+      ).length;
+
+    it('deletes more expired carts than one batch holds (#183 TI6)', async () => {
+      const ids = await guestCarts(CART_CLEANUP_BATCH + 5, new Date(Date.now() - 60_000));
+
+      await new CartCleanupJob(database.db).handle();
+
+      expect(await remaining(ids)).toBe(0);
+    });
+
+    it('counts a cart expiring at that very moment as expired (#183 TI6)', async () => {
+      const at = new Date(Date.now() + 60_000);
+      const ids = await guestCarts(1, at);
+      const job = new CartCleanupJob(database.db);
+
+      expect(await job.deleteExpired(sql`${at.toISOString()}::timestamptz`, 10)).toBe(1);
+      expect(await remaining(ids)).toBe(0);
+    });
+
+    it('skips a cart another run holds, instead of waiting for it (#183 TI6)', async () => {
+      const [held, free] = await guestCarts(2, new Date(Date.now() - 60_000));
+      const job = new CartCleanupJob(database.db);
+
+      const deleted = await whileRowsLocked(
+        database.db,
+        (tx) =>
+          tx
+            .select()
+            .from(carts)
+            .where(eq(carts.id, held ?? ''))
+            .for('update'),
+        () => job.deleteExpired(sql`now()`, 10),
+      );
+
+      expect(deleted).toBe(1);
+      expect(await remaining([held ?? ''])).toBe(1);
+      expect(await remaining([free ?? ''])).toBe(0);
+      await job.handle();
     });
   });
 });
