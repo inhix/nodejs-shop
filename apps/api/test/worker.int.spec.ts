@@ -8,11 +8,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConfigValidationError, parseConfig } from '../src/config/config.js';
 import { outboxEvents } from '../src/platform/outbox/outbox.schema.js';
 import { JobRunner } from '../src/platform/queue/job-runner.js';
+import { createQueueRedisClient } from '../src/platform/queue/queue-redis.js';
 import { sessions, users } from '../src/users/users.schema.js';
 import { bootstrapWorker, createWorker } from '../src/worker/worker-bootstrap.js';
 import type { StartedWorker } from '../src/worker/worker-bootstrap.js';
 import { UNUSED_STORAGE } from './support/config.js';
 import { composeImage } from './support/images.js';
+import { cuttableProxy } from './support/tcp-proxy.js';
 import { startMigratedDatabase } from './support/postgres.js';
 import type { MigratedDatabase } from './support/postgres.js';
 
@@ -53,7 +55,7 @@ describe('worker process (real Postgres and Redis)', () => {
       .toBe(200);
     expect(await (await fetch(`${base}/health/ready`)).json()).toEqual({
       status: 'ok',
-      checks: { postgres: 'up', redis: 'up', workers: 'up' },
+      checks: { postgres: 'up', redis: 'up', workers: 'up', schedules: 'up', relay: 'up' },
     });
   });
 
@@ -166,4 +168,64 @@ describe('worker shutdown', () => {
     expect(app.get(JobRunner).isRunning()).toBe(false);
     await Promise.all([database.stop(), redis.stop()]);
   });
+});
+
+describe('worker starting while Redis is down (#183 I6)', () => {
+  it(
+    'answers liveness at once, is not ready until Redis is back, then is',
+    { timeout: 120_000 },
+    async () => {
+      const [database, redis] = await Promise.all([
+        startMigratedDatabase(),
+        new RedisContainer(composeImage('redis')).start(),
+      ]);
+      const proxy = cuttableProxy({ host: redis.getHost(), port: redis.getFirstMappedPort() });
+      const config = parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: `redis://127.0.0.1:${String(await proxy.listen())}`,
+      });
+      proxy.refuse();
+      try {
+        const { app, healthPort } = await createWorker(config, {
+          healthPort: 0,
+          drainDelaySeconds: 1,
+        });
+        try {
+          const base = `http://127.0.0.1:${String(healthPort)}`;
+          expect((await fetch(`${base}/health/live`)).status).toBe(200);
+          const notReady = await fetch(`${base}/health/ready`);
+          expect(notReady.status).toBe(503);
+          expect(await notReady.json()).toMatchObject({ checks: { redis: 'down' } });
+
+          proxy.accept();
+          await expect
+            .poll(async () => (await fetch(`${base}/health/ready`)).status, { timeout: 30_000 })
+            .toBe(200);
+
+          // A second worker on the same health port fails to start and leaves no Redis connection
+          // open: the port is taken before anything connects.
+          const clients = createQueueRedisClient(
+            `redis://${redis.getHost()}:${String(redis.getFirstMappedPort())}`,
+          );
+          await clients.connect();
+          const connected = async () => (await clients.clientList()).length;
+          const before = await connected();
+          await expect(createWorker(config, { healthPort, drainDelaySeconds: 1 })).rejects.toThrow(
+            /EADDRINUSE/,
+          );
+          await expect.poll(connected, { timeout: 5_000 }).toBe(before);
+          await clients.close();
+        } finally {
+          await app.close();
+        }
+      } finally {
+        proxy.accept();
+        await proxy.close();
+        await Promise.all([database.stop(), redis.stop()]);
+      }
+    },
+  );
 });

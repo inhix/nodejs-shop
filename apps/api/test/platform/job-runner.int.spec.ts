@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import type { JobHandler } from '../../src/platform/queue/job-handler.js';
 import { JobRunner } from '../../src/platform/queue/job-runner.js';
+import type { JobRunnerOptions } from '../../src/platform/queue/job-runner.js';
 import { createQueueRedisClient, queueConnection } from '../../src/platform/queue/queue-redis.js';
 import { DEFAULT_JOB_OPTIONS, QUEUE_PREFIX } from '../../src/platform/queue/queues.js';
 import { composeImage } from '../support/images.js';
@@ -40,8 +41,12 @@ describe('JobRunner (real Redis)', () => {
   const runners: JobRunner[] = [];
 
   /** A runner that the test's afterEach closes, so a failing test leaves no worker behind. */
-  async function startRunner(handlers: JobHandler[], redisUrl = url): Promise<JobRunner> {
-    const runner = new JobRunner(handlers, { redisUrl, drainDelaySeconds: 1 });
+  async function startRunner(
+    handlers: JobHandler[],
+    redisUrl = url,
+    options: Partial<JobRunnerOptions> = {},
+  ): Promise<JobRunner> {
+    const runner = new JobRunner(handlers, { redisUrl, drainDelaySeconds: 1, ...options });
     runners.push(runner);
     await runner.start();
     return runner;
@@ -166,6 +171,51 @@ describe('JobRunner (real Redis)', () => {
     ]);
   });
 
+  it('puts back schedules Redis lost while running, and reports them missing until then (#183 I1)', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { handler } = recordingHandler('test.scheduled');
+    const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
+    const runner = await startRunner([scheduled], url, { scheduleCheckMs: 100 });
+    expect(await runner.missingSchedules()).toEqual([]);
+    // Hold the keeper's restore until the test has seen the schedule missing, whatever the load.
+    let restore: () => void = () => undefined;
+    const restoring = new Promise<void>((resolve) => {
+      restore = resolve;
+    });
+    const queue = runner.queue('housekeeping');
+    const upsert = queue.upsertJobScheduler.bind(queue);
+    vi.spyOn(queue, 'upsertJobScheduler').mockImplementation(async (...args) => {
+      await restoring;
+      return upsert(...args);
+    });
+
+    // A Redis restart without persistence, a failover to an empty node, or a flush.
+    const client = createQueueRedisClient(url);
+    await client.connect();
+    await client.flushAll();
+    await client.close();
+    expect(await runner.missingSchedules()).toEqual(['test.scheduled']);
+
+    restore();
+    await expect.poll(() => runner.missingSchedules(), { timeout: 5_000 }).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      { queue: 'housekeeping', scheduler: 'test.scheduled' },
+      'Restored a lost schedule',
+    );
+  });
+
+  it('leaves schedules already in place alone on its periodic check', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { handler } = recordingHandler('test.scheduled');
+    const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
+    const runner = await startRunner([scheduled], url, { scheduleCheckMs: 100 });
+    const upsert = vi.spyOn(runner.queue('housekeeping'), 'upsertJobScheduler');
+
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
   it('lets a running job finish before close() resolves', async () => {
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -205,6 +255,30 @@ describe('JobRunner (real Redis)', () => {
 
     afterAll(async () => {
       await proxy.close();
+    });
+
+    it('starts while Redis is down, says so, and sets up its schedules once Redis is back (#183 I6)', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const { handler } = recordingHandler('test.scheduled');
+      const scheduled = { ...handler, schedule: { everyMs: 3_600_000 } };
+      proxy.refuse();
+      try {
+        // Returns instead of waiting for Redis forever.
+        const runner = await startRunner([scheduled], proxied, {
+          firstSyncTimeoutMs: 200,
+          scheduleRetryMs: 100,
+        });
+        expect(warn.mock.calls.map((call) => String(call[1]))).toContainEqual(
+          expect.stringContaining('the schedules are set up once it does'),
+        );
+
+        proxy.accept();
+        await expect
+          .poll(() => runner.missingSchedules().catch(() => ['unknown']), { timeout: 15_000 })
+          .toEqual([]);
+      } finally {
+        proxy.accept();
+      }
     });
 
     it('reconnects and keeps running jobs', async () => {

@@ -110,9 +110,9 @@ export class WorkerModule {
         },
         {
           provide: WorkerHealthServer,
-          inject: [PG_PROBE_POOL, REDIS_CLIENT, JobRunner],
-          useFactory: (pool: Pool, redis: RedisClient, runner: JobRunner) =>
-            new WorkerHealthServer(pool, redis, runner),
+          inject: [PG_PROBE_POOL, REDIS_CLIENT, JobRunner, OutboxRelay],
+          useFactory: (pool: Pool, redis: RedisClient, runner: JobRunner, relay: OutboxRelay) =>
+            new WorkerHealthServer(pool, redis, runner, relay),
         },
       ],
     };

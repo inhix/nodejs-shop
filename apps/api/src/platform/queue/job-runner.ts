@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { Logger } from '@nestjs/common';
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
 import type { DefaultJobOptions, IRedisClient, Job } from 'bullmq';
@@ -11,12 +13,24 @@ import type { QueueName } from './queues.js';
 /** Queue and worker errors repeat while Redis is down; log them at most this often. */
 const ERROR_LOG_INTERVAL_MS = 60_000;
 
+/** How long `start()` waits for the first schedule sync before leaving it to the keeper. */
+const DEFAULT_FIRST_SYNC_TIMEOUT_MS = 5_000;
+
+const DEFAULT_SCHEDULE_CHECK_MS = 5 * 60_000;
+const DEFAULT_SCHEDULE_RETRY_MS = 5_000;
+
 export interface JobRunnerOptions {
   readonly redisUrl: string;
   /** Tests shorten it; production keeps BullMQ's default (5 s). */
   readonly drainDelaySeconds?: number;
   /** Tests shorten retries; production uses DEFAULT_JOB_OPTIONS (ADR 0018). */
   readonly defaultJobOptions?: DefaultJobOptions;
+  /** How often the running worker puts back schedules Redis lost (#183 I1). Default 5 min. */
+  readonly scheduleCheckMs?: number;
+  /** How soon to try again while Redis cannot take the schedules (#183 I6). Default 5 s. */
+  readonly scheduleRetryMs?: number;
+  /** How long `start()` waits for the first sync (#183 I6). Default 5 s; tests shorten it. */
+  readonly firstSyncTimeoutMs?: number;
 }
 
 /**
@@ -27,9 +41,17 @@ export class JobRunner {
   private readonly logger = new Logger(JobRunner.name);
   private readonly byName: ReadonlyMap<string, JobHandler>;
   private readonly clients: QueueRedisClient[] = [];
+  /** The queues' own clients (not the workers'): adding jobs needs these connected. */
+  private readonly queueClients: QueueRedisClient[] = [];
   private readonly queues = new Map<QueueName, Queue>();
   private readonly workers: Worker[] = [];
   private lastWorkerError = Number.NEGATIVE_INFINITY;
+  private lastScheduleWarning = Number.NEGATIVE_INFINITY;
+  /** Set once a sync has put every schedule in place; later checks only restore missing ones. */
+  private scheduled = false;
+  private syncing: Promise<void> | undefined;
+  private keeper: NodeJS.Timeout | undefined;
+  private closed = false;
 
   constructor(
     handlers: readonly JobHandler[],
@@ -46,11 +68,20 @@ export class JobRunner {
     this.byName = byName;
   }
 
-  /** Starts a worker per queue with handlers, then makes Redis's schedules match the code. */
+  /**
+   * Starts a worker per queue with handlers, then makes Redis's schedules match the code. Waits
+   * for that at most `firstSyncTimeoutMs`: with Redis down it logs why and returns, and a
+   * keeper keeps trying (#183 I6). The keeper then checks every `scheduleCheckMs` and puts back
+   * schedules Redis lost, e.g. after a restart without persistence (#183 I1).
+   */
   async start(): Promise<void> {
+    this.closed = false;
     for (const name of QUEUE_NAMES) {
+      const client = createQueueRedisClient(this.options.redisUrl);
+      this.clients.push(client);
+      this.queueClients.push(client);
       const queue = new Queue(name, {
-        connection: this.connection(),
+        connection: queueConnection(client),
         prefix: QUEUE_PREFIX,
         defaultJobOptions: this.options.defaultJobOptions ?? DEFAULT_JOB_OPTIONS,
       });
@@ -61,7 +92,33 @@ export class JobRunner {
     }
     const queuesWithHandlers = new Set([...this.byName.values()].map((handler) => handler.queue));
     for (const name of queuesWithHandlers) this.workers.push(this.startWorker(name));
-    await this.syncSchedules();
+    const first = this.trySync();
+    const gaveUp = await Promise.race([
+      first.then(() => false),
+      sleep(this.options.firstSyncTimeoutMs ?? DEFAULT_FIRST_SYNC_TIMEOUT_MS, true, { ref: false }),
+    ]);
+    if (gaveUp) this.warnSchedules('Redis did not answer; the schedules are set up once it does');
+    this.keepSchedules(first);
+  }
+
+  /** True while the queues' Redis connections are up, so an add would be sent at once. */
+  queuesReady(): boolean {
+    return this.queueClients.length > 0 && this.queueClients.every((client) => client.isReady);
+  }
+
+  /**
+   * The schedules the code declares that Redis does not hold (the readiness check, #183 I1).
+   * Rejects when Redis does not answer.
+   */
+  async missingSchedules(): Promise<string[]> {
+    const missing: string[] = [];
+    for (const [name, queue] of this.queues) {
+      const present = new Set((await queue.getJobSchedulers()).map((scheduler) => scheduler.key));
+      for (const handler of this.scheduledHandlers(name)) {
+        if (!present.has(handler.name)) missing.push(handler.name);
+      }
+    }
+    return missing;
   }
 
   /** True while every worker is running; the worker's readiness check uses it. */
@@ -81,6 +138,8 @@ export class JobRunner {
    * taking new jobs first, so a SIGTERM never cuts a job off halfway.
    */
   async close(): Promise<void> {
+    this.closed = true;
+    clearTimeout(this.keeper);
     await Promise.all(this.workers.map((worker) => worker.close()));
     await Promise.all([...this.queues.values()].map((queue) => queue.close()));
     // BullMQ has quit what it could. destroy(), not close(): close() waits for queued commands,
@@ -95,6 +154,70 @@ export class JobRunner {
     const client = createQueueRedisClient(this.options.redisUrl);
     this.clients.push(client);
     return queueConnection(client);
+  }
+
+  /**
+   * One sync, unless one is still running (a first sync left waiting for Redis). Resolves either
+   * way; a failure is logged, and the keeper tries again.
+   */
+  private trySync(): Promise<void> {
+    if (this.syncing !== undefined) return this.syncing;
+    const sync = this.syncSchedules(this.scheduled ? 'missing' : 'all')
+      .then(() => {
+        this.scheduled = true;
+      })
+      .catch((error: unknown) => {
+        this.warnSchedules('Could not set up the schedules; trying again', error);
+      })
+      .finally(() => {
+        this.syncing = undefined;
+      });
+    this.syncing = sync;
+    return sync;
+  }
+
+  /**
+   * Checks again after `scheduleCheckMs` once the schedules are in place, or after
+   * `scheduleRetryMs` while they are not. While Redis is down it waits without sending
+   * commands, so nothing piles up in the client's offline queue.
+   */
+  private keepSchedules(previous: Promise<void>): void {
+    const next = async (): Promise<void> => {
+      if (this.isClosed()) return;
+      if (this.syncing === undefined && this.queuesReady()) await this.trySync();
+      else if (!this.queuesReady()) this.warnSchedules('Waiting for Redis to check the schedules');
+      // `close()` may have run while the sync was awaited.
+      if (!this.isClosed()) this.schedule(next);
+    };
+    void previous.then(() => {
+      if (!this.closed) this.schedule(next);
+    });
+  }
+
+  /** A method, so TypeScript does not assume `closed` unchanged across an await. */
+  private isClosed(): boolean {
+    return this.closed;
+  }
+
+  private schedule(next: () => Promise<void>): void {
+    const delay = this.scheduled
+      ? (this.options.scheduleCheckMs ?? DEFAULT_SCHEDULE_CHECK_MS)
+      : (this.options.scheduleRetryMs ?? DEFAULT_SCHEDULE_RETRY_MS);
+    this.keeper = setTimeout(() => void next(), delay);
+    this.keeper.unref();
+  }
+
+  private warnSchedules(message: string, error?: unknown): void {
+    const now = Date.now();
+    if (now - this.lastScheduleWarning < ERROR_LOG_INTERVAL_MS) return;
+    this.lastScheduleWarning = now;
+    this.logger.warn({ err: error }, `${message} (repeats logged once a minute)`);
+  }
+
+  private scheduledHandlers(queue: QueueName): JobHandler[] {
+    return [...this.byName.values()].filter(
+      (handler) => handler.queue === queue && handler.schedule !== undefined,
+    );
   }
 
   private warnRateLimited(error: Error, queue: QueueName, message: string): void {
@@ -151,13 +274,12 @@ export class JobRunner {
   /**
    * Adds or updates a scheduler for every handler with a schedule, and removes schedulers no
    * handler declares any more (a renamed or deleted job), so stale schedules stop firing.
-   * Safe with several workers: a scheduler with a given ID exists once.
+   * Safe with several workers: a scheduler with a given ID exists once. `missing`: the periodic
+   * check, which leaves schedules already in place untouched.
    */
-  private async syncSchedules(): Promise<void> {
+  private async syncSchedules(mode: 'all' | 'missing'): Promise<void> {
     for (const [name, queue] of this.queues) {
-      const wanted = [...this.byName.values()].filter(
-        (handler) => handler.queue === name && handler.schedule !== undefined,
-      );
+      const wanted = this.scheduledHandlers(name);
       const existing = await queue.getJobSchedulers();
       for (const scheduler of existing) {
         if (!wanted.some((handler) => handler.name === scheduler.key)) {
@@ -165,9 +287,14 @@ export class JobRunner {
           this.logger.log({ queue: name, scheduler: scheduler.key }, 'Removed a stale schedule');
         }
       }
+      const present = new Set(existing.map((scheduler) => scheduler.key));
       for (const handler of wanted) {
         // Checked by the filter above; TypeScript cannot carry that through.
         if (handler.schedule === undefined) continue;
+        if (mode === 'missing' && present.has(handler.name)) continue;
+        if (mode === 'missing') {
+          this.logger.warn({ queue: name, scheduler: handler.name }, 'Restored a lost schedule');
+        }
         await queue.upsertJobScheduler(
           handler.name,
           { every: handler.schedule.everyMs },

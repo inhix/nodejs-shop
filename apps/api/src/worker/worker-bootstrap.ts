@@ -20,7 +20,11 @@ export interface CreateWorkerOptions extends WorkerModuleOptions {
   readonly healthPort?: number;
 }
 
-/** Builds the worker, starts its queue workers and schedules, then its health endpoints. */
+/**
+ * Builds the worker, opens its health endpoints, then starts its queue workers, schedules and
+ * relay. Health comes first (#183 I6): with Redis down the worker still answers `/health/live`,
+ * reports why it is not ready, and keeps trying, instead of hanging silently in a restart loop.
+ */
 export async function createWorker(
   config: AppConfig,
   options: CreateWorkerOptions = {},
@@ -34,11 +38,17 @@ export async function createWorker(
   app.useLogger(app.get(Logger));
   // On SIGTERM (ECS stopping the task), running jobs finish before the process exits.
   app.enableShutdownHooks();
-  await app.get(WorkerLifecycle).start();
-  const healthPort = await app
-    .get(WorkerHealthServer)
-    .listen(config.HOST, options.healthPort ?? config.PORT);
-  return { app, healthPort };
+  try {
+    const healthPort = await app
+      .get(WorkerHealthServer)
+      .listen(config.HOST, options.healthPort ?? config.PORT);
+    await app.get(WorkerLifecycle).start();
+    return { app, healthPort };
+  } catch (error) {
+    // E.g. the port is taken: close what started, so no job is cut off and no client leaks.
+    await app.close();
+    throw error;
+  }
 }
 
 /** Validates config before anything else starts. Throws `ConfigValidationError` on bad config. */

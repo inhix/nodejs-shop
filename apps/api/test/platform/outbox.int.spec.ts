@@ -317,6 +317,101 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  describe('when Redis is down or slow (#183 I3)', () => {
+    it('adds nothing while the queue connection is down, then catches up', async () => {
+      const eventId = await placeThing();
+      const fresh = new OutboxRelay(database.db, runner, allHandlers, {
+        pollMs: 20,
+        addTimeoutMs: 50,
+      });
+      const addBulk = vi.spyOn(runner.queue('notifications'), 'addBulk');
+      proxy.refuse();
+      await expect.poll(() => runner.queuesReady(), { timeout: 5_000 }).toBe(false);
+
+      fresh.start();
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        // Without the check, every pass (about 25 here) would buffer another add.
+        expect(addBulk).not.toHaveBeenCalled();
+        expect(await publishedAt(eventId)).toBeNull();
+
+        proxy.accept();
+        await expect.poll(() => publishedAt(eventId), { timeout: 15_000 }).not.toBeNull();
+      } finally {
+        await fresh.stop();
+      }
+    });
+
+    it('starts no new add while one that outlived its pass is still pending', async () => {
+      await placeThing();
+      const fresh = new OutboxRelay(database.db, runner, allHandlers, {
+        pollMs: 20,
+        addTimeoutMs: 50,
+      });
+      // Redis connected but not answering this add: it never settles.
+      const addBulk = vi
+        .spyOn(runner.queue('notifications'), 'addBulk')
+        .mockImplementation(() => new Promise(() => undefined));
+
+      fresh.start();
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(addBulk.mock.calls.length).toBeLessThanOrEqual(2);
+      } finally {
+        await fresh.stop();
+      }
+    });
+  });
+
+  describe('noticing a stuck relay (#183 I5)', () => {
+    it('raises the backlog alarm even while a pass hangs', async () => {
+      const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const thingId = randomUUID();
+      await database.db.insert(outboxEvents).values({
+        eventType: 'thing.placed',
+        aggregateType: 'thing',
+        aggregateId: thingId,
+        payload: { thingId },
+        createdAt: sql`now() - interval '10 minutes'`,
+      });
+      const fresh = new OutboxRelay(database.db, runner, allHandlers, { pollMs: 20 });
+      // A pass stuck on a dead database connection.
+      let release: () => void = () => undefined;
+      vi.spyOn(fresh, 'publishBatch').mockImplementation(
+        () =>
+          new Promise<number>((resolve) => {
+            release = () => {
+              resolve(0);
+            };
+          }),
+      );
+
+      fresh.start();
+      try {
+        await expect
+          .poll(() =>
+            error.mock.calls.some((call) => String(call[1]).includes('not being published')),
+          )
+          .toBe(true);
+        expect(fresh.sinceLastSuccessMs()).toBeUndefined();
+      } finally {
+        release();
+        await fresh.stop();
+      }
+    });
+
+    it('records when a pass last succeeded, for the readiness check', async () => {
+      const fresh = new OutboxRelay(database.db, runner, allHandlers, { pollMs: 20 });
+      expect(fresh.sinceLastSuccessMs()).toBeUndefined();
+      fresh.start();
+      try {
+        await expect.poll(() => fresh.sinceLastSuccessMs()).toBeLessThan(5_000);
+      } finally {
+        await fresh.stop();
+      }
+    });
+  });
+
   it('deletes only events published more than 7 days ago', async () => {
     const row = (label: string, publishedDaysAgo: number | null, createdDaysAgo = 30) => {
       const thingId = randomUUID();
