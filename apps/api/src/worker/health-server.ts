@@ -7,10 +7,14 @@ import type { OnApplicationShutdown } from '@nestjs/common';
 import type { Pool } from 'pg';
 
 import { probe } from '../health/probe.js';
+import type { OutboxRelay } from '../platform/outbox/outbox-relay.js';
 import type { JobRunner } from '../platform/queue/job-runner.js';
 import type { RedisClient } from '../redis/redis.module.js';
 
 const CHECK_TIMEOUT_MS = 1_000;
+
+/** The relay passes about every second; this long without a good one means it is stuck. */
+export const RELAY_STALE_AFTER_MS = 2 * 60_000;
 
 type CheckStatus = 'up' | 'down';
 
@@ -20,6 +24,10 @@ export interface WorkerReadiness {
     readonly postgres: CheckStatus;
     readonly redis: CheckStatus;
     readonly workers: CheckStatus;
+    /** Every schedule the code declares is in Redis (#183 I1). */
+    readonly schedules: CheckStatus;
+    /** The outbox relay finished a pass in the last `RELAY_STALE_AFTER_MS` (#183 I5). */
+    readonly relay: CheckStatus;
   };
 }
 
@@ -29,8 +37,9 @@ export interface WorkerReadiness {
  * HEALTHCHECK (`/health/live` on `PORT`) works for both processes.
  *
  * - `GET /health/live`: the process is up. No dependencies.
- * - `GET /health/ready`: 200 when Postgres and Redis answer and every queue worker runs; 503
- *   otherwise. Unlike the API, the worker needs Redis: without it no job runs.
+ * - `GET /health/ready`: 200 when Postgres and Redis answer, every queue worker runs, every
+ *   schedule is in Redis and the outbox relay made progress lately; 503 otherwise. Unlike the
+ *   API, the worker needs Redis: without it no job runs.
  */
 export class WorkerHealthServer implements OnApplicationShutdown {
   private readonly logger = new Logger(WorkerHealthServer.name);
@@ -40,15 +49,23 @@ export class WorkerHealthServer implements OnApplicationShutdown {
     private readonly probePool: Pool,
     private readonly redis: RedisClient,
     private readonly runner: JobRunner,
+    private readonly relay: OutboxRelay,
   ) {}
 
   async readiness(): Promise<WorkerReadiness> {
-    const [postgres, redis] = await Promise.all([
+    const [postgres, redis, schedules] = await Promise.all([
       probe(() => this.probePool.query('SELECT 1'), CHECK_TIMEOUT_MS),
       probe(() => this.redis.ping(), CHECK_TIMEOUT_MS),
+      probe(async () => {
+        const missing = await this.runner.missingSchedules();
+        if (missing.length > 0) throw new Error(`Missing schedules: ${missing.join(', ')}`);
+      }, CHECK_TIMEOUT_MS),
     ]);
     const workers: CheckStatus = this.runner.isRunning() ? 'up' : 'down';
-    const checks = { postgres, redis, workers };
+    const sinceRelay = this.relay.sinceLastSuccessMs();
+    const relay: CheckStatus =
+      sinceRelay !== undefined && sinceRelay < RELAY_STALE_AFTER_MS ? 'up' : 'down';
+    const checks = { postgres, redis, workers, schedules, relay };
     const allUp = Object.values(checks).every((status) => status === 'up');
     return { status: allUp ? 'ok' : 'unavailable', checks };
   }

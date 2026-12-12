@@ -52,8 +52,13 @@ export class OutboxRelay {
   private running: Promise<void> | undefined;
   private stopping = false;
   private lastFailureLog = Number.NEGATIVE_INFINITY;
-  private lastBacklogCheck = Number.NEGATIVE_INFINITY;
   private lastStuckLog = Number.NEGATIVE_INFINITY;
+  private lastSkipLog = Number.NEGATIVE_INFINITY;
+  /** An add that outlived its pass's timeout: no new pass adds more until it settles (#183 I3). */
+  private pendingAdd: Promise<unknown> | undefined;
+  private lastSuccessAt: number | undefined;
+  private backlogTimer: NodeJS.Timeout | undefined;
+  private checkingBacklog = false;
 
   constructor(
     private readonly db: Database,
@@ -72,16 +77,31 @@ export class OutboxRelay {
     this.routes = routes;
   }
 
-  /** Starts polling. Call after the job runner has started (it owns the queues). */
+  /**
+   * Starts polling. Call after the job runner has started (it owns the queues). The backlog
+   * check runs on its own timer, so it still fires when a pass hangs (#183 I5).
+   */
   start(): void {
     this.stopping = false;
     this.running = this.loop();
+    this.backlogTimer = setInterval(() => void this.checkBacklogSafely(), LOG_INTERVAL_MS);
+    this.backlogTimer.unref();
+    void this.checkBacklogSafely();
   }
 
   /** Stops polling and waits for a pass in progress; call before the job runner closes. */
   async stop(): Promise<void> {
     this.stopping = true;
+    clearInterval(this.backlogTimer);
     await this.running;
+  }
+
+  /**
+   * How long ago a pass last finished without an error, or undefined before the first one. The
+   * worker's readiness check fails when this grows too old (#183 I5).
+   */
+  sinceLastSuccessMs(): number | undefined {
+    return this.lastSuccessAt === undefined ? undefined : Date.now() - this.lastSuccessAt;
   }
 
   /**
@@ -168,7 +188,12 @@ export class OutboxRelay {
     );
     // The rows stay locked while we wait, so never wait long (#157, decision 4). If the add
     // completes after the timeout, the next pass re-adds the same job IDs, which BullMQ ignores.
-    adding.catch(() => undefined);
+    // Until it settles, no pass adds more: the commands wait in the client's offline queue, and
+    // more of them would only grow the worker's memory (#183 I3).
+    this.pendingAdd = adding.catch(() => undefined);
+    void this.pendingAdd.finally(() => {
+      this.pendingAdd = undefined;
+    });
     const timer = new AbortController();
     const timeout = sleep(this.options.addTimeoutMs, undefined, { signal: timer.signal }).then(
       () => {
@@ -189,12 +214,17 @@ export class OutboxRelay {
   private async loop(): Promise<void> {
     while (!this.isStopping()) {
       let published = 0;
-      try {
-        published = await this.publishBatch();
-      } catch (error) {
-        this.logFailure(error);
+      if (this.pendingAdd !== undefined || !this.runner.queuesReady()) {
+        // Redis is down or slow: wait for it rather than lock rows and queue more commands.
+        this.logSkip();
+      } else {
+        try {
+          published = await this.publishBatch();
+          this.lastSuccessAt = Date.now();
+        } catch (error) {
+          this.logFailure(error);
+        }
       }
-      await this.maybeCheckBacklog();
       // A full batch means more may be waiting: go again at once.
       if (published < this.options.batchSize && !this.isStopping()) {
         await sleep(this.options.pollMs);
@@ -207,15 +237,24 @@ export class OutboxRelay {
     return this.stopping;
   }
 
-  private async maybeCheckBacklog(): Promise<void> {
-    const now = Date.now();
-    if (now - this.lastBacklogCheck < LOG_INTERVAL_MS) return;
-    this.lastBacklogCheck = now;
+  /** One backlog check at a time; a hung one (a lost database connection) is not stacked. */
+  private async checkBacklogSafely(): Promise<void> {
+    if (this.checkingBacklog) return;
+    this.checkingBacklog = true;
     try {
       await this.checkBacklog();
     } catch (error) {
       this.logFailure(error);
+    } finally {
+      this.checkingBacklog = false;
     }
+  }
+
+  private logSkip(): void {
+    const now = Date.now();
+    if (now - this.lastSkipLog < LOG_INTERVAL_MS) return;
+    this.lastSkipLog = now;
+    this.logger.warn('Outbox relay waits for Redis (repeats logged once a minute)');
   }
 
   private logFailure(error: unknown): void {

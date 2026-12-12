@@ -32,6 +32,12 @@ export function createPool(connectionString: string, options: PoolOptions = {}):
     max: options.max ?? 10,
     // Fail fast instead of queueing requests behind an unreachable database.
     connectionTimeoutMillis: 5_000,
+    // A connection that went silent (a failover, a dropped network path) fails its query here
+    // instead of hanging until the kernel gives up, 15 minutes or more (#183 I5). Above
+    // statement_timeout, so the server's own limit normally ends a slow query first.
+    query_timeout: 15_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
     idleTimeoutMillis: 30_000,
     // No query runs longer, and nothing waits for a lock longer, than this: a stuck holder or
     // a runaway query fails its request (503, see isDatabaseBusy) instead of holding a

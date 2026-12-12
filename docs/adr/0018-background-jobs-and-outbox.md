@@ -38,7 +38,14 @@ Nothing queues jobs yet: there is no worker process and no scheduler.
   and the outbox relay. The API process only writes outbox rows; it never processes jobs.
 - **Scheduled jobs** are BullMQ job schedulers (`upsertJobScheduler`), registered when the
   worker starts. Running several workers is safe: a scheduler fires once per interval, not once
-  per worker.
+  per worker. The running worker checks every 5 minutes that each scheduler still exists and
+  puts back any Redis lost (a restart without persistence, a failover, a flush), because BullMQ
+  only schedules the next run when it fetches the current one (#183 I1).
+- **Worker health.** The health endpoints start before anything else, so a worker that cannot
+  reach Redis still answers `/health/live`, logs why, and keeps trying (#183 I6).
+  `/health/ready` answers 503 unless Postgres and Redis answer, every queue worker runs, every
+  scheduler is in Redis, and the outbox relay finished a pass in the last 2 minutes (#183 I1,
+  I5).
 - **Job data is validated with Zod** when a job is processed, like any external input. A job
   that fails validation goes straight to failed, without retries.
 
@@ -69,7 +76,9 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
   IDs with a single `:`, hence the dot.)
 - **Retention.** A daily housekeeping job deletes published rows older than 7 days. Unpublished
   rows are never deleted. Any older than 5 minutes are logged as an error, because the relay
-  should have moved them.
+  should have moved them. That check runs on its own timer, so it still fires while a relay pass
+  hangs; every database connection also has a 15-second client-side query timeout and TCP
+  keep-alive, so a pass on a dead connection fails instead of hanging (#183 I5).
 
 ### Retries and failures
 
@@ -97,6 +106,8 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
 
 - Requests keep working: they only write outbox rows to Postgres. Checkout is unaffected.
 - The relay cannot add jobs, so rows wait in the outbox and are published once Redis is back.
+  It starts no pass while its queue connection is down or an earlier add is still pending, so
+  commands do not pile up in the client's offline queue (#183 I3).
 - Scheduled jobs do not fire during the outage. Each one is written as a catch-up: the expiry
   job handles every overdue reservation, not only the last minute's. A missed run is just
   delayed.
