@@ -11,6 +11,8 @@ import { ReservedCheckJob } from '../../src/inventory/reserved-check.job.js';
 import { AuditService } from '../../src/platform/audit/audit.service.js';
 import { hashSecretToken, newSecretToken } from '../../src/platform/secret-token.js';
 import { orders } from '../../src/orders/orders.schema.js';
+import { OrdersService } from '../../src/orders/orders.service.js';
+import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -23,7 +25,10 @@ describe('nightly reserved-stock check (real Postgres)', () => {
   beforeAll(async () => {
     database = await startMigratedDatabase();
     inventory = new InventoryService(database.db, new AuditService(database.db));
-    job = new ReservedCheckJob(database.db);
+    job = new ReservedCheckJob(
+      database.db,
+      new OrdersService(database.db, new OutboxService(database.db)),
+    );
     const [category] = await database.db
       .insert(categories)
       .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
@@ -128,5 +133,31 @@ describe('nightly reserved-stock check (real Postgres)', () => {
       .from(stockLevels)
       .where(eq(stockLevels.variantId, drifted));
     expect(row?.reserved).toBe(5);
+  });
+
+  it('logs orders that ended but still hold stock, which the counts cannot show (#198 L18)', async () => {
+    const variantId = await variant(10);
+    const stuck = await reserved(variantId, 2);
+    const released = await reserved(variantId, 1);
+    await reserved(variantId, 1); // an order still open: holding stock is right
+    await database.db.transaction((tx) => inventory.release(released, tx));
+    // Stand-in for a bug in a Phase 4 path: the order ends and its stock is never released.
+    for (const [orderId, status] of [
+      [stuck, 'cancelled'],
+      [released, 'cancelled'],
+    ] as const) {
+      await database.db.update(orders).set({ status }).where(eq(orders.id, orderId));
+    }
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    await job.handle();
+
+    // Both sides agree (2 + 1 reserved, 2 + 1 active), so only the new check sees it.
+    expect(await job.mismatches()).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(
+      { count: 1, orders: [stuck] },
+      'Ended orders still hold active reservations',
+    );
   });
 });

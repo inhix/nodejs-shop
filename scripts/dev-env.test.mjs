@@ -15,7 +15,7 @@ await test('turbo passes every variable pnpm dev sets to the apps', async () => 
   assert.ok(Array.isArray(list), 'turbo.json has no tasks.dev.passThroughEnv list');
   const passed = new Set(list);
   for (let slot = 0; slot < MAX_SLOTS; slot += 1) {
-    for (const name of Object.keys(devAppEnv(slotPorts(slot)))) {
+    for (const name of Object.keys(devAppEnv(slotPorts(slot), { moved: slot > 0 }))) {
       assert.ok(passed.has(name), `${name} is missing from tasks.dev.passThroughEnv`);
     }
   }
@@ -29,4 +29,22 @@ await test('gives each app its slot port', () => {
     ADMIN_PORT: String(slotPorts(1).admin),
     WORKER_PORT: String(slotPorts(1).worker),
   });
+});
+
+// #185 J14: on a moved slot, webhooks and payment returns must reach this checkout's apps.
+await test('points the API’s own links at a moved slot, unless the shell sets them', () => {
+  const ports = slotPorts(1);
+  assert.deepEqual(devAppEnv(ports, { moved: true }), {
+    ...devAppEnv(ports),
+    PUBLIC_API_URL: `http://127.0.0.1:${String(ports.api)}`,
+    STOREFRONT_URL: `http://127.0.0.1:${String(ports.storefront)}`,
+  });
+  const tunnel = devAppEnv(ports, {
+    moved: true,
+    shell: { PUBLIC_API_URL: 'https://example.trycloudflare.com' },
+  });
+  assert.equal(tunnel.PUBLIC_API_URL, undefined);
+  assert.equal(tunnel.STOREFRONT_URL, `http://127.0.0.1:${String(ports.storefront)}`);
+  // On the first slot .env's values (a tunnel, say) are left alone.
+  assert.equal(devAppEnv(slotPorts(0)).PUBLIC_API_URL, undefined);
 });

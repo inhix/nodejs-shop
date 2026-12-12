@@ -1,4 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { TERMINAL_ORDER_STATUSES } from '@shop/contracts';
 import type {
   Locale,
   LocalizedText,
@@ -459,6 +460,25 @@ export class OrdersService {
         ),
       );
     return row?.open ?? 0;
+  }
+
+  /**
+   * Which of these orders have ended (`TERMINAL_ORDER_STATUSES`). For inventory's nightly check: an
+   * ended order must hold no active reservation (#198 L18).
+   */
+  async endedOrderIds(orderIds: readonly string[]): Promise<string[]> {
+    if (orderIds.length === 0) return [];
+    const rows = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(
+        and(
+          inArray(orders.id, [...orderIds]),
+          inArray(orders.status, [...TERMINAL_ORDER_STATUSES]),
+        ),
+      )
+      .orderBy(orders.id);
+    return rows.map((row) => row.id);
   }
 
   /** The customer's orders, newest first. */

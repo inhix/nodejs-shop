@@ -77,7 +77,12 @@ export class S3ObjectStorage implements ObjectStorage {
       const object = await this.client.send(
         new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
       );
-      return { size: object.ContentLength ?? 0, contentType: object.ContentType };
+      return {
+        size: object.ContentLength ?? 0,
+        contentType: object.ContentType,
+        // S3 always sends it on a HEAD; were it missing, the upload counts as just written.
+        lastModified: object.LastModified ?? new Date(),
+      };
     } catch (error) {
       if (isNotFound(error)) return undefined;
       throw error;

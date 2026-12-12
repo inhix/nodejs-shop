@@ -41,7 +41,11 @@ describe('S3ObjectStorage (real SeaweedFS)', () => {
     const form = await storage.presignUpload(target, POLICY);
     expect(await postUpload(form, bytes(500))).toEqual({ status: 204, code: undefined });
 
-    expect(await storage.head(target)).toEqual({ size: 500, contentType: 'image/png' });
+    const head = await storage.head(target);
+    expect(head).toMatchObject({ size: 500, contentType: 'image/png' });
+    expect(head?.lastModified).toBeInstanceOf(Date);
+    // Just written: what `add()` checks against the hour (#183 I7).
+    expect(Math.abs(Date.now() - (head?.lastModified.getTime() ?? 0))).toBeLessThan(5 * 60_000);
     expect(await storage.readStart(target, 12)).toEqual(bytes(12));
     // Asking for more than the file has returns the whole file.
     expect(await storage.readStart(target, 4_000)).toEqual(bytes(500));

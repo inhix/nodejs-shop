@@ -1,0 +1,1 @@
+CREATE INDEX "products_deleted_at_idx" ON "products" USING btree ("deleted_at") WHERE "products"."deleted_at" IS NOT NULL;

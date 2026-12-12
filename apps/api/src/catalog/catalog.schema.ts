@@ -105,6 +105,10 @@ export const products = pgTable(
       // NULLS FIRST is what `ORDER BY id DESC` means; with NULLS LAST Postgres sorts anyway.
       .on(table.categoryId, table.id.desc().nullsFirst())
       .where(sql`${table.status} = 'active' AND ${table.deletedAt} IS NULL`),
+    // The image sweep's "deleted over 30 days ago" (#183 I11). Partial: few products are deleted.
+    index('products_deleted_at_idx')
+      .on(table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL`),
     check('products_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
     oneOf('products_status_valid', table.status, PRODUCT_STATUSES),
     positive('products_version_positive', table.version),

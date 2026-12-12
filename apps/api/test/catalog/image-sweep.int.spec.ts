@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { categories, productImages, products } from '../../src/catalog/catalog.schema.js';
 import { ImageSweepJob } from '../../src/catalog/image-sweep.job.js';
+import type { ObjectStorage } from '../../src/platform/storage/object-storage.js';
 import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -140,7 +141,9 @@ describe('image sweep (real Postgres, real S3 emulator)', () => {
     expect(kept?.deletedAt).not.toBeNull();
   });
 
-  it('pages through more files than one listing holds', async () => {
+  // Over 2,000 S3 calls: on a loaded machine they outlast the 30 s default, and the sweep then
+  // runs on into the next test (#185 PR 11).
+  it('pages through more files than one listing holds', { timeout: 180_000 }, async () => {
     const live = await product();
     // S3 lists at most 1,000 keys per page.
     const keys = await Promise.all(
@@ -151,6 +154,78 @@ describe('image sweep (real Postgres, real S3 emulator)', () => {
 
     const left = await Promise.all(keys.slice(0, 20).concat(keys.slice(-20)).map(exists));
     expect(left.every((present) => !present)).toBe(true);
+  });
+
+  // A literal day, not ORPHAN_AGE_MS: the test pins the value (upload forms last 10 minutes).
+  it('keeps an unused file just under a day old, and removes it just over (#183 TI4)', async () => {
+    const live = await product();
+    const unused = await file(`products/${live}/${randomUUID()}.jpg`);
+
+    await job.sweep(new Date(Date.now() + DAY_MS - 60 * 60_000));
+    expect(await exists(unused)).toBe(true);
+
+    await job.sweep(new Date(Date.now() + DAY_MS + 60 * 60_000));
+    expect(await exists(unused)).toBe(false);
+  });
+
+  it('keeps images of a product deleted 29 days ago, and removes them after 30 (#183 TI4)', async () => {
+    const gone = await product(29);
+    const key = await image(gone);
+
+    await job.sweep(new Date());
+    expect(await rowsOf(gone)).toEqual([{ key }]);
+
+    await job.sweep(inTwoDays());
+    expect(await rowsOf(gone)).toEqual([]);
+    expect(await exists(key)).toBe(false);
+  });
+
+  it('keeps a file attached while the sweep was deciding (#183 I7)', async () => {
+    const live = await product();
+    // Listed in key order: the first is deleted, and meanwhile staff attach the second.
+    const [first, second] = [
+      await file(`products/${live}/a-${randomUUID()}.jpg`),
+      await file(`products/${live}/b-${randomUUID()}.jpg`),
+    ];
+    const racing = new ImageSweepJob(database.db, {
+      ...bound(objects),
+      delete: async (key: string) => {
+        if (key === first) {
+          await database.db.insert(productImages).values({ productId: live, s3Key: second });
+        }
+        await objects.delete(key);
+      },
+    });
+
+    await racing.sweep(inTwoDays());
+
+    expect(await exists(first)).toBe(false);
+    expect(await exists(second)).toBe(true);
+  });
+
+  it('goes on after a file it cannot delete, and finds it again next time (#183 TI6)', async () => {
+    const live = await product();
+    const [stuck, next] = [
+      await file(`products/${live}/a-${randomUUID()}.jpg`),
+      await file(`products/${live}/b-${randomUUID()}.jpg`),
+    ];
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const failing = new ImageSweepJob(database.db, {
+      ...bound(objects),
+      delete: (key: string) =>
+        key === stuck ? Promise.reject(new Error('storage down')) : objects.delete(key),
+    });
+
+    await failing.sweep(inTwoDays());
+
+    expect(await exists(stuck)).toBe(true);
+    expect(await exists(next)).toBe(false);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ key: stuck }),
+      'Could not delete an unused image file',
+    );
+    await job.sweep(inTwoDays());
+    expect(await exists(stuck)).toBe(false);
   });
 
   it('a second run finds nothing more to do', async () => {
@@ -165,3 +240,15 @@ describe('image sweep (real Postgres, real S3 emulator)', () => {
     expect(await exists(used)).toBe(true);
   });
 });
+
+/** The storage's methods, bound, so a test can replace one and keep the rest. */
+function bound(storage: ObjectStorage): ObjectStorage {
+  return {
+    presignUpload: storage.presignUpload.bind(storage),
+    head: storage.head.bind(storage),
+    readStart: storage.readStart.bind(storage),
+    list: storage.list.bind(storage),
+    delete: storage.delete.bind(storage),
+    publicUrl: storage.publicUrl.bind(storage),
+  };
+}

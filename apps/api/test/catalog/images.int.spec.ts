@@ -14,12 +14,14 @@ import {
 } from '@shop/contracts';
 import type { AdminProduct, AdminProductImage, ImageUpload, Role } from '@shop/contracts';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
+import { MAX_UPLOAD_AGE_MS } from '../../src/catalog/admin-images.service.js';
 import { productImages } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -291,6 +293,34 @@ describe('product images (real Postgres and SeaweedFS)', () => {
       expect(response.statusCode).toBe(400);
     }
     expect((await uploadForm(product.id, 'image/webp')).key).toMatch(/\.webp$/);
+  });
+
+  it('refuses an upload over an hour old, which the orphan sweep may be removing (#183 I7)', async () => {
+    const product = await newProduct();
+    const upload = await uploadForm(product.id, 'image/jpeg');
+    await postUpload(upload, JPEG);
+    // The file as storage would report it a minute past the limit. (Moving the clock instead
+    // would skew the S3 client's request signing for the tests after this one.)
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called below with the instance as `this`
+    const head = S3ObjectStorage.prototype.head;
+    const later = vi.spyOn(S3ObjectStorage.prototype, 'head').mockImplementation(async function (
+      this: S3ObjectStorage,
+      key: string,
+    ) {
+      const object = await head.call(this, key);
+      const aged = new Date((object?.lastModified.getTime() ?? 0) - MAX_UPLOAD_AGE_MS - 60_000);
+      return object && { ...object, lastModified: aged };
+    });
+    try {
+      const response = await call('POST', `/admin/products/${product.id}/images`, {
+        key: upload.key,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(fieldCodes(response)).toEqual(['upload_expired']);
+    } finally {
+      later.mockRestore();
+    }
+    expect(MAX_UPLOAD_AGE_MS).toBe(60 * 60 * 1000);
   });
 
   it('adds only files that were uploaded for this product and are what they claim', async () => {

@@ -34,6 +34,9 @@ import type { ImageRow } from './images.js';
 /** How long an upload form works. Long enough for a slow connection, short enough to leak little. */
 const UPLOAD_EXPIRES_SECONDS = 10 * 60;
 
+/** An upload is added within this time of being written, or not at all (#183 I7). */
+export const MAX_UPLOAD_AGE_MS = 60 * 60 * 1000;
+
 function invalidUpload(code: string, detail: string): ValidationProblemException {
   return new ValidationProblemException([{ in: 'body', pointer: '/key', code, detail }]);
 }
@@ -217,6 +220,14 @@ export class AdminImagesService {
       throw invalidUpload(
         'upload_missing',
         'No file was uploaded to this key, or its upload form expired first.',
+      );
+    }
+    // Forms last 10 minutes; an hour leaves room for a slow form. An older file may already be
+    // on its way out through the orphan sweep, so it is not attached (#183 I7, Q6).
+    if (Date.now() - object.lastModified.getTime() > MAX_UPLOAD_AGE_MS) {
+      throw invalidUpload(
+        'upload_expired',
+        'This upload is too old to add. Upload the file again.',
       );
     }
     const fits =

@@ -27,6 +27,8 @@ pnpm dev           # API :3000, storefront :3001, admin :3002, worker :3003 (or 
 
 `pnpm dev` picks free ports: if any of 3000-3003 is taken by another checkout or program, it uses
 3100-3103, then 3200-3203, and prints the links in the console. `pnpm dev:urls` shows them again.
+On a moved slot, `PUBLIC_API_URL` and `STOREFRONT_URL` move with it, so payment webhooks and
+returns reach this checkout; set them in the shell (a tunnel URL, say) to override that.
 If this checkout already runs `pnpm dev` (or a frontend's `next dev`), a second `pnpm dev` starts
 nothing: it prints the running links and how to stop that run, because Next.js allows only one
 dev server per app folder.

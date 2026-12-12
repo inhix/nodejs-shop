@@ -46,13 +46,19 @@ const LIQPAY_SANDBOX_PREFIX = 'sandbox_';
  * for the addresses providers send webhooks and customers to (#185 J2).
  */
 export function isPublicHttpsUrl(url: string): boolean {
-  const { protocol, hostname } = new URL(url);
+  const { protocol } = new URL(url);
+  // `new URL` writes IPv4 in any form (`127.1`, `2130706433`) as a dotted quad and IPv6
+  // compressed (`[::ffff:127.0.0.1]` → `[::ffff:7f00:1]`), but keeps a trailing dot (#198 L16).
+  const hostname = new URL(url).hostname.replace(/\.$/, '');
   const loopback =
     hostname === 'localhost' ||
     hostname.endsWith('.localhost') ||
     hostname === '0.0.0.0' ||
+    /^127\.\d+\.\d+\.\d+$/.test(hostname) ||
     hostname === '[::1]' ||
-    /^127\.\d+\.\d+\.\d+$/.test(hostname);
+    hostname === '[::]' ||
+    // IPv4-mapped: 127.0.0.0/8 and 0.0.0.0.
+    /^\[::ffff:(7f[\da-f]{2}:[\da-f]{1,4}|0:0)\]$/.test(hostname);
   return protocol === 'https:' && !loopback;
 }
 

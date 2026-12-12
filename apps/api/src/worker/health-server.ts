@@ -13,6 +13,17 @@ import type { RedisClient } from '../redis/redis.module.js';
 
 const CHECK_TIMEOUT_MS = 1_000;
 
+/**
+ * Limits for a server only probes should call (#183 I9): a few connections, and requests that
+ * must arrive and finish quickly. Keeping the port inside the task is Phase 8's (#183 Q7).
+ */
+export const HEALTH_SERVER_LIMITS = {
+  maxConnections: 16,
+  headersTimeoutMs: 5_000,
+  requestTimeoutMs: 10_000,
+  keepAliveTimeoutMs: 1_000,
+} as const;
+
 /** The relay passes about every second; this long without a good one means it is stuck. */
 export const RELAY_STALE_AFTER_MS = 2 * 60_000;
 
@@ -44,6 +55,8 @@ export interface WorkerReadiness {
 export class WorkerHealthServer implements OnApplicationShutdown {
   private readonly logger = new Logger(WorkerHealthServer.name);
   private server: Server | undefined;
+  /** The check under way: concurrent probes share it, so they never queue on the pool. */
+  private pending: Promise<WorkerReadiness> | undefined;
 
   constructor(
     private readonly probePool: Pool,
@@ -52,7 +65,14 @@ export class WorkerHealthServer implements OnApplicationShutdown {
     private readonly relay: OutboxRelay,
   ) {}
 
-  async readiness(): Promise<WorkerReadiness> {
+  readiness(): Promise<WorkerReadiness> {
+    this.pending ??= this.check().finally(() => {
+      this.pending = undefined;
+    });
+    return this.pending;
+  }
+
+  private async check(): Promise<WorkerReadiness> {
     const [postgres, redis, schedules] = await Promise.all([
       probe(() => this.probePool.query('SELECT 1'), CHECK_TIMEOUT_MS),
       probe(() => this.redis.ping(), CHECK_TIMEOUT_MS),
@@ -95,6 +115,10 @@ export class WorkerHealthServer implements OnApplicationShutdown {
         send(404, { status: 'not_found' });
       }
     });
+    server.maxConnections = HEALTH_SERVER_LIMITS.maxConnections;
+    server.headersTimeout = HEALTH_SERVER_LIMITS.headersTimeoutMs;
+    server.requestTimeout = HEALTH_SERVER_LIMITS.requestTimeoutMs;
+    server.keepAliveTimeout = HEALTH_SERVER_LIMITS.keepAliveTimeoutMs;
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(port, host, () => {

@@ -4109,7 +4109,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdminProductImage"];
                 };
             };
-            /** @description Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`). */
+            /** @description Invalid body, a key of another product (`foreign_key`), nothing uploaded (`upload_missing`), an upload over an hour old (`upload_expired`), a file that is not the promised image (`not_an_image`, deleted), or a variant of another product (`unknown_variant`). */
             400: {
                 headers: {
                     [name: string]: unknown;

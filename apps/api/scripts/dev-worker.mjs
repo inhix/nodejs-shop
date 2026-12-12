@@ -41,6 +41,10 @@ while (!ready()) {
 
 const child = spawn(process.execPath, ['--watch', '--env-file-if-exists=../../.env', ENTRY], {
   stdio: 'inherit',
+  // Its own process group: Ctrl-C (or `pnpm dev` stopping its group) then reaches the worker
+  // once, through the forwarding below, instead of also directly. A second SIGINT during Nest's
+  // shutdown kills the worker mid-way, so the graceful path could not be seen (#183 I13).
+  detached: true,
   // PORT is the worker's health port. The root .env's PORT belongs to the API; a variable set
   // here wins over the file (Node's --env-file never overrides the real environment).
   env: { ...process.env, PORT: process.env.WORKER_PORT ?? DEFAULT_PORT },
