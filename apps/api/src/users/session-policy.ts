@@ -1,3 +1,4 @@
+import { secretTokenSchema } from '@shop/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 
 import type { Role } from '@shop/contracts';
@@ -61,11 +62,9 @@ export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-
 /** The token from `Authorization: Bearer <token>`, or undefined when absent or malformed. */
 export function bearerToken(header: string | undefined): string | undefined {
   const match = /^Bearer ([^\s]+)$/i.exec(header ?? '');
   const token = match?.[1];
-  return token !== undefined && TOKEN_PATTERN.test(token) ? token : undefined;
+  return secretTokenSchema.safeParse(token).success ? token : undefined;
 }

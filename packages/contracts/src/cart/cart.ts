@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { moneySchema, productImageSchema, variantAttributesSchema } from '../catalog/catalog.js';
 import { uuidInputSchema } from '../common/ids.js';
 import { slugSchema } from '../common/localized-text.js';
+import { secretTokenSchema } from '../common/tokens.js';
 
 /**
  * The caller's cart (#159), under `/store/cart`. A signed-in customer's cart follows their
@@ -38,9 +39,9 @@ export const cartItemParamsSchema = z.strictObject({ variantId: uuidInputSchema 
 
 export type CartItemParams = z.infer<typeof cartItemParamsSchema>;
 
-/** Documents the guest token header; the API reads it itself and ignores a malformed one. */
+/** The guest token header; the API treats a malformed one as absent (a new cart is made). */
 export const cartTokenHeaderSchema = z.object({
-  [CART_TOKEN_HEADER]: z.string().optional().meta({
+  [CART_TOKEN_HEADER]: secretTokenSchema.optional().meta({
     description: 'A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.',
   }),
 });
@@ -88,7 +89,10 @@ export const cartSchema = z
      * Set only in the response that created a guest cart, and never again: the Next.js server
      * keeps it in an httpOnly cookie and sends it back as `X-Cart-Token`.
      */
-    cartToken: z.string().optional(),
+    cartToken: z.string().optional().meta({
+      description:
+        'Only when this request created a guest cart: send it as `X-Cart-Token` from now on. Keep it: it is not shown again.',
+    }),
   })
   .meta({ id: 'Cart' });
 

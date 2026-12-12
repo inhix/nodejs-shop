@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { moneySchema } from '../catalog/catalog.js';
 import { IDEMPOTENCY_KEY_HEADER } from '../checkout/checkout.js';
 import { httpUrlSchema } from '../common/text.js';
+import { idempotencyKeySchema } from '../common/tokens.js';
 
 /**
  * Payments (ADR 0019, #169). A card order is paid through an attempt: the customer picks a
@@ -52,7 +53,7 @@ export type CreatePaymentRequest = z.infer<typeof createPaymentRequestSchema>;
  * does not try again; it answers that failure. A new try needs a new key.
  */
 export const paymentIdempotencyKeyHeaderSchema = z.object({
-  [IDEMPOTENCY_KEY_HEADER]: z.string().meta({
+  [IDEMPOTENCY_KEY_HEADER]: idempotencyKeySchema.meta({
     description:
       'A new random value (e.g. a UUID) per payment attempt. Sending it again returns that attempt as it is now, including its failure; to try again after a failure, send a new value. 8–128 characters: letters, digits, `-` and `_`.',
   }),
@@ -82,7 +83,10 @@ export const paymentAttemptSchema = z
     status: paymentStatusSchema,
     amount: moneySchema,
     /** The payment page stops accepting payment at this time. */
-    expiresAt: z.iso.datetime({ offset: true }),
+    expiresAt: z.iso.datetime({ offset: true }).meta({
+      description:
+        'When the payment page stops taking payment: 5 minutes before the order’s own deadline.',
+    }),
     action: paymentActionSchema,
   })
   .meta({ id: 'PaymentAttempt' });

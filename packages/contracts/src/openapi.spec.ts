@@ -37,6 +37,15 @@ describe('openapi.json', () => {
     });
 
     it.each(operations.filter(({ operation }) => operation.requestBody !== undefined))(
+      '$name documents 413 and 415, which Fastify answers before the route (#185 J15)',
+      ({ operation }) => {
+        expect(Object.keys(operation.responses ?? {})).toEqual(
+          expect.arrayContaining(['413', '415']),
+        );
+      },
+    );
+
+    it.each(operations.filter(({ operation }) => operation.requestBody !== undefined))(
       '$name requires its body',
       ({ operation }) => {
         expect(operation.requestBody).toMatchObject({ required: true });

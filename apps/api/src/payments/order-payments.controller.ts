@@ -2,7 +2,7 @@ import { Controller, Headers, HttpCode, HttpStatus, Inject, Post, Req } from '@n
 import {
   createPaymentRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
-  IDEMPOTENCY_KEY_PATTERN,
+  idempotencyKeySchema,
   ORDER_TOKEN_HEADER,
   orderParamsSchema,
   paymentAttemptSchema,
@@ -36,7 +36,8 @@ export class OrderPaymentsController {
     @Headers(IDEMPOTENCY_KEY_HEADER) idempotencyKey: string | undefined,
     @Headers(ORDER_TOKEN_HEADER) orderToken: string | undefined,
   ): Promise<PaymentAttempt> {
-    if (idempotencyKey === undefined || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+    const key = idempotencyKeySchema.safeParse(idempotencyKey);
+    if (!key.success) {
       throw new ProblemException(HttpStatus.BAD_REQUEST, {
         code: 'idempotency_key_required',
         detail:
@@ -51,7 +52,7 @@ export class OrderPaymentsController {
         ...(token === undefined ? {} : { orderToken: token }),
       },
       body.provider,
-      idempotencyKey,
+      key.data,
     );
   }
 }

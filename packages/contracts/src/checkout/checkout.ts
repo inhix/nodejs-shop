@@ -5,6 +5,7 @@ import { localeSchema } from '../common/localized-text.js';
 import { lineTextSchema } from '../common/text.js';
 import { orderStatusSchema, paymentMethodSchema } from '../orders/order-status.js';
 import { emailSchema } from '../users/users.js';
+import { idempotencyKeySchema } from '../common/tokens.js';
 
 /**
  * Checkout (#167): `POST /store/checkout` turns the caller's cart into an order. Prices,
@@ -16,14 +17,11 @@ import { emailSchema } from '../users/users.js';
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 
 export const idempotencyKeyHeaderSchema = z.object({
-  [IDEMPOTENCY_KEY_HEADER]: z.string().meta({
+  [IDEMPOTENCY_KEY_HEADER]: idempotencyKeySchema.meta({
     description:
       'A new random value (e.g. a UUID) per checkout attempt; send the same one again to retry safely. 8–128 characters: letters, digits, `-` and `_`.',
   }),
 });
-
-/** The header's format, checked by the API. */
-export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
 export const checkoutRequestSchema = z
   .strictObject({
@@ -54,7 +52,10 @@ export const placedOrderSchema = z
      * checkout returns the same token (#182 H3); one more than a day later answers without it,
      * and the token from the first answer keeps working (#198 L3, L12).
      */
-    accessToken: z.string().optional(),
+    accessToken: z.string().optional().meta({
+      description:
+        'Guest orders only: opens the order (send it as `X-Order-Token`). Keep it: it is not shown again, except to a repeat of the same checkout within a day.',
+    }),
   })
   .meta({ id: 'PlacedOrder' });
 

@@ -8,7 +8,14 @@ import {
 import type { LoginRequest, RegisterRequest, Session, User } from '@shop/contracts';
 import { z } from 'zod';
 
-import { Authenticated, Client, CurrentSessionId, CurrentUser, Public } from '../http/access.js';
+import {
+  Authenticated,
+  Client,
+  CurrentSessionId,
+  CurrentUser,
+  Public,
+  IgnoresStaleSession,
+} from '../http/access.js';
 import type { ClientInfo } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
@@ -20,6 +27,7 @@ export class AuthController {
 
   @Post('auth/register')
   @Public()
+  @IgnoresStaleSession()
   @ResponseSchema(sessionSchema)
   register(
     @ValidBody(registerRequestSchema) body: RegisterRequest,
@@ -31,6 +39,7 @@ export class AuthController {
   @Post('auth/login')
   @HttpCode(HttpStatus.OK)
   @Public()
+  @IgnoresStaleSession()
   @ResponseSchema(sessionSchema)
   login(
     @ValidBody(loginRequestSchema) body: LoginRequest,

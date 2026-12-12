@@ -43,6 +43,12 @@ Every route says who may call it, on the method or the controller (ADR 0013, den
 default):
 
 - `@Public()`: anyone. A session, if sent, is still resolved.
+- A bearer token that is sent but no longer valid (expired, revoked, unknown) answers 401
+  `session_expired` with `WWW-Authenticate: Bearer error="invalid_token"` on **every** route,
+  public ones included (RFC 6750, #185 J8): treating it as a guest would show a signed-in
+  customer an empty cart and 404 on their own orders. Clients clear the session and repeat the
+  request without it. No token at all is a guest. Login and register ignore a stale token
+  (`@IgnoresStaleSession()`), so a client still holding one can sign in again.
 - `@Authenticated()`: a valid session (`Authorization: Bearer <token>`, ADR 0012); otherwise
   401 `unauthenticated` with `WWW-Authenticate: Bearer`. Handlers read the user with
   `@CurrentUser()` and the session with `@CurrentSessionId()`.
@@ -91,7 +97,7 @@ filter in `src/http/problem-details.filter.ts`:
   (`not_found`, `conflict`).
 - Every input validation failure is `400` with `code: 'validation_error'` and `errors[]`:
   `in` (`body`, `query`, `params`), `pointer` (RFC 6901 JSON Pointer into that part),
-  `code` (Zod's issue code) and `detail`. A body that is not JSON at all (malformed or
+  `code` (Zod's issue code, or one of the API's own such as `invalid_phone`) and `detail`. A body that is not JSON at all (malformed or
   empty) is refused before validation: 400 `bad_request`, with a `detail` but no `errors[]`.
 - Whole numbers in a query string (`limit`, prices, `version`) are plain digits only
   (`queryInteger` in `packages/contracts`): `0x10`, `1e1`, padded or empty values are
@@ -118,9 +124,16 @@ filter in `src/http/problem-details.filter.ts`:
   check first and count afterwards, which lets parallel attempts through (ADR 0016). Key
   per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017).
 - Errors Fastify answers before routing (a malformed URL) are Problem Details too, with the
-  request ID (400 `bad_request`).
+  request ID (400 `bad_request`). So are its refusals of a body: 413 `payload_too_large` and
+  415 `unsupported_media_type`, documented on every operation with a body (#185 J15).
+- 400 or 409 for a refused request: **400** when what the request asks for cannot be done as
+  asked (`cart_empty`, `zero_total`, `order_too_large`, the cart's line and quantity limits);
+  **409** when the stored state changed or holds it back (`cart_not_ready`,
+  `insufficient_stock`, `cod_limit`, `too_many_unpaid_orders`, `payment_in_progress`,
+  `stale_version`). A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
-  `Retry-After` on every operation but the health probes, types every 400 as a
+  `Retry-After` on every operation but the health probes, 413 and 415 on every operation with
+  a body, types every 400 as a
   `ValidationProblem` or plain Problem Details, and marks every request body required. These
   are added in one place (`withSharedResponses`), so a new route cannot miss them (#128).
 - Extensions cannot set the standard members (`type`, `title`, `status`, `code`,

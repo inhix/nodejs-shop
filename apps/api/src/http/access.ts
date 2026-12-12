@@ -18,6 +18,16 @@ export function Public(): CustomDecorator {
   return SetMetadata(ACCESS, 'public' satisfies Access);
 }
 
+export const IGNORES_STALE_SESSION = 'shop:ignores-stale-session';
+
+/**
+ * A stale bearer token (expired, revoked or unknown) is ignored here instead of answering 401
+ * `session_expired` (#185 J8): signing in or up must work for a client still holding an old one.
+ */
+export function IgnoresStaleSession(): CustomDecorator {
+  return SetMetadata(IGNORES_STALE_SESSION, true);
+}
+
 /** Only a signed-in user; otherwise 401 `unauthenticated`. */
 export function Authenticated(): CustomDecorator {
   return SetMetadata(ACCESS, 'authenticated' satisfies Access);

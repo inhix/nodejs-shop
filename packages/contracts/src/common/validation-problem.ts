@@ -17,7 +17,10 @@ export const fieldErrorSchema = z
     in: requestLocationSchema,
     /** JSON Pointer (RFC 6901) into that part of the request; `""` means the whole part. */
     pointer: z.string(),
-    /** Zod's issue code, e.g. `invalid_type`, `too_small`, `unrecognized_keys`. */
+    /**
+     * Zod's issue code, e.g. `invalid_type`, `too_small`, `unrecognized_keys`, or one of the
+     * API's own for a rule Zod cannot check alone, e.g. `invalid_phone` (#185 J15).
+     */
     code: z.string(),
     detail: z.string(),
   })

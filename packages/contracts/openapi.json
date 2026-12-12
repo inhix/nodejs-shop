@@ -60,6 +60,26 @@
               }
             }
           },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
             "headers": {
@@ -152,6 +172,26 @@
           },
           "401": {
             "description": "Unknown email or wrong password (`invalid_credentials`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -406,6 +446,26 @@
           },
           "401": {
             "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1285,7 +1345,8 @@
             "name": "x-cart-token",
             "schema": {
               "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
           }
@@ -1391,7 +1452,8 @@
             "name": "x-cart-token",
             "schema": {
               "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
           }
@@ -1446,6 +1508,26 @@
           },
           "409": {
             "description": "Not enough in stock for that quantity (`insufficient_stock`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1537,7 +1619,8 @@
             "name": "x-cart-token",
             "schema": {
               "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
           }
@@ -1592,6 +1675,26 @@
           },
           "409": {
             "description": "Not enough in stock for that quantity (`insufficient_stock`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1681,7 +1784,8 @@
             "name": "x-cart-token",
             "schema": {
               "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
           }
@@ -1796,7 +1900,8 @@
             "name": "x-cart-token",
             "schema": {
               "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
           }
@@ -1922,7 +2027,8 @@
             "name": "x-order-token",
             "schema": {
               "description": "Guests only: the token returned with the order.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "Guests only: the token returned with the order."
           }
@@ -2058,7 +2164,8 @@
             "name": "x-order-token",
             "schema": {
               "description": "Guests only: the token returned with the order.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "Guests only: the token returned with the order."
           }
@@ -2186,6 +2293,7 @@
             "name": "idempotency-key",
             "schema": {
               "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,128}$",
               "description": "A new random value (e.g. a UUID) per payment attempt. Sending it again returns that attempt as it is now, including its failure; to try again after a failure, send a new value. 8–128 characters: letters, digits, `-` and `_`."
             },
             "required": true,
@@ -2196,7 +2304,8 @@
             "name": "x-order-token",
             "schema": {
               "description": "Guests only: the token returned with the order.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "Guests only: the token returned with the order."
           }
@@ -2251,6 +2360,26 @@
           },
           "409": {
             "description": "The order is not waiting for a card payment (`order_not_payable`), its payment window is about to close (`payment_window_closing`), the provider is not offered (`provider_not_enabled`), a payment is already being processed or the attempt for this key is still being created (`payment_in_progress`), or the attempt for this key was retired by a newer attempt, a cancel or a switch to cash on delivery (`attempt_retired`), or the order already had 10 attempts that reached a payment page (`too_many_attempts`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2362,6 +2491,36 @@
           },
           "401": {
             "description": "The signature does not check out (`invalid_signature`).",
+            "headers": {
+              "WWW-Authenticate": {
+                "required": true,
+                "description": "The challenge, e.g. `Signature realm=\"monobank\"`.",
+                "schema": {
+                  "type": "string",
+                  "description": "The challenge, e.g. `Signature realm=\"monobank\"`."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2475,6 +2634,36 @@
           },
           "401": {
             "description": "The signature does not check out (`invalid_signature`).",
+            "headers": {
+              "WWW-Authenticate": {
+                "required": true,
+                "description": "The challenge, e.g. `Signature realm=\"monobank\"`.",
+                "schema": {
+                  "type": "string",
+                  "description": "The challenge, e.g. `Signature realm=\"monobank\"`."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2548,7 +2737,8 @@
             "name": "x-cart-token",
             "schema": {
               "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
-              "type": "string"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
             },
             "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
           },
@@ -2557,6 +2747,7 @@
             "name": "idempotency-key",
             "schema": {
               "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,128}$",
               "description": "A new random value (e.g. a UUID) per checkout attempt; send the same one again to retry safely. 8–128 characters: letters, digits, `-` and `_`."
             },
             "required": true,
@@ -2603,6 +2794,26 @@
           },
           "409": {
             "description": "A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2673,7 +2884,7 @@
           "orders"
         ],
         "summary": "A guest’s order, opened with its token",
-        "description": "For orders placed without an account. The token was returned once when the order was placed; signed-in customers use `/me/orders/{id}` instead.",
+        "description": "For orders placed without an account, by `X-Order-Token` only: the token returned when the order was placed. Signed-in customers read their orders at `/me/orders/{id}`. (The order actions, cancel, switch to COD and pay, accept either the token or the customer’s session.)",
         "parameters": [
           {
             "in": "path",
@@ -2698,6 +2909,7 @@
             "name": "x-order-token",
             "schema": {
               "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "description": "The token returned with the order when it was placed."
             },
             "required": true,
@@ -2953,6 +3165,26 @@
               }
             }
           },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
             "headers": {
@@ -3092,6 +3324,26 @@
           },
           "409": {
             "description": "Changed since `version` was read (`stale_version`), slug taken (`slug_taken`), a move into its own subtree (`category_cycle`) or below the deepest level (`category_too_deep`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3510,6 +3762,26 @@
               }
             }
           },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
             "headers": {
@@ -3774,6 +4046,26 @@
           },
           "409": {
             "description": "Changed since `version` was read (`stale_version`), or slug taken (`slug_taken`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4065,6 +4357,26 @@
               }
             }
           },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
             "headers": {
@@ -4195,6 +4507,26 @@
           },
           "404": {
             "description": "No such product (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4351,6 +4683,26 @@
               }
             }
           },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
             "headers": {
@@ -4490,6 +4842,26 @@
           },
           "409": {
             "description": "Changed since `version` was read (`stale_version`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4906,6 +5278,26 @@
               }
             }
           },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
             "headers": {
@@ -5045,6 +5437,26 @@
           },
           "409": {
             "description": "Changed since `version` was read (`stale_version`), SKU taken (`sku_taken`), or same attributes as another variant (`duplicate_variant`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5463,6 +5875,26 @@
           },
           "409": {
             "description": "It would leave the shop without an admin (`last_admin`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6664,7 +7096,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Card orders waiting for payment only: after this the order is cancelled and its stock released. Null otherwise."
           },
           "items": {
             "minItems": 1,
@@ -7076,6 +7509,7 @@
             "$ref": "#/components/schemas/Money"
           },
           "cartToken": {
+            "description": "Only when this request created a guest cart: send it as `X-Cart-Token` from now on. Keep it: it is not shown again.",
             "type": "string"
           }
         },
@@ -7178,7 +7612,8 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "When the payment page stops taking payment: 5 minutes before the order’s own deadline."
           },
           "action": {
             "$ref": "#/components/schemas/PaymentAction"
@@ -7291,6 +7726,7 @@
             "$ref": "#/components/schemas/Money"
           },
           "accessToken": {
+            "description": "Guest orders only: opens the order (send it as `X-Order-Token`). Keep it: it is not shown again, except to a repeat of the same checkout within a day.",
             "type": "string"
           }
         },
@@ -7302,6 +7738,51 @@
           "total"
         ],
         "additionalProperties": false
+      },
+      "CartProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "code": {
+            "$ref": "#/components/schemas/ProblemCode"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "variantIds": {
+            "description": "The cart lines (by variant) that cannot be ordered as they are.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "instance"
+        ],
+        "additionalProperties": {}
       },
       "AdminCategoryList": {
         "type": "object",
