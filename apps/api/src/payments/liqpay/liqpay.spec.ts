@@ -121,6 +121,8 @@ describe('LiqPay updates', () => {
     ['wait_compensation', 'succeeded'],
     ['failure', 'failed'],
     ['error', 'failed'],
+    // Declined, the page still open for another try (sandbox, #149).
+    ['try_again', 'failed'],
     ['reversed', 'reversed'],
     ['processing', 'processing'],
     ['3ds_verify', 'processing'],
@@ -132,6 +134,13 @@ describe('LiqPay updates', () => {
     ['something_new', 'ignored'],
   ])('maps %s to %s', (status, expected) => {
     expect(liqpayCallbackUpdate(encode({ ...base, status })).status).toBe(expected);
+  });
+
+  it('keeps a decline’s error code as the failure reason', () => {
+    const update = liqpayCallbackUpdate(
+      encode({ ...base, status: 'try_again', err_code: 'limit' }),
+    );
+    expect(update).toMatchObject({ status: 'failed', failureReason: 'limit' });
   });
 
   it('keys the update, reads the amount exactly, and keeps no personal or card data', () => {

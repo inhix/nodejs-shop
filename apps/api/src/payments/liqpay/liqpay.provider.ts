@@ -42,6 +42,13 @@ export interface LiqpayOptions {
   readonly privateKey: string;
 }
 
+/**
+ * What the checkout page offers (#181 Q4): cards and the wallets that pay by card. Left to the
+ * shop's cabinet settings, it also offered Privat24 (sandbox, #149), and could offer cash,
+ * invoices or instalments, whose statuses we do not model.
+ */
+export const LIQPAY_PAYTYPES = 'card,apay,gpay';
+
 export class LiqpayProvider implements PaymentProvider {
   readonly name = 'liqpay' as const;
 
@@ -64,6 +71,7 @@ export class LiqpayProvider implements PaymentProvider {
       language: payment.locale,
       result_url: payment.returnUrl,
       server_url: payment.webhookUrl,
+      paytypes: LIQPAY_PAYTYPES,
     });
     return Promise.resolve({
       providerRef: payment.paymentId,
