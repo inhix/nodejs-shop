@@ -679,6 +679,29 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       }
     });
 
+    it('tells the outbox when an invoice expired or was never confirmed (#185 J12)', async () => {
+      const variantId = await variant(2);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      const expiring = await attempt(order);
+      monobankSays(expiring.providerRef ?? '', 'expired', '2026-12-10T10:30:00Z');
+      const unconfirmed = await attempt(order, { ref: null, expiresAt: ago(MINUTE_MS) });
+
+      await reconciliation.handle();
+
+      const eventsOf = async (paymentId: string) =>
+        (
+          await database.db
+            .select({ type: outboxEvents.eventType, payload: outboxEvents.payload })
+            .from(outboxEvents)
+            .where(eq(outboxEvents.aggregateId, paymentId))
+        ).map((event) => [
+          event.type,
+          (event.payload as { failureReason: string | null }).failureReason,
+        ]);
+      expect(await eventsOf(expiring.id)).toEqual([['payment.expired', null]]);
+      expect(await eventsOf(unconfirmed.id)).toEqual([['payment.failed', 'no_invoice']]);
+    });
+
     it('fails an attempt monobank never confirmed, once its invoice would have closed', async () => {
       const variantId = await variant(2);
       const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));

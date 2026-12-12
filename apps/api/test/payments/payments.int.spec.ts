@@ -17,6 +17,7 @@ import { OrdersService } from '../../src/orders/orders.service.js';
 import type { NewOrder, PlacedOrder } from '../../src/orders/orders.service.js';
 import type { ProviderUpdate } from '../../src/payments/payment-provider.js';
 import { payments } from '../../src/payments/payments.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { PaymentLeftoverInvoicesJob } from '../../src/payments/payment-leftover-invoices.job.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { hashPassword } from '../../src/users/password.js';
@@ -289,6 +290,28 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
         [true, 'failed', 'replaced'],
         [false, 'created', null],
       ]);
+    });
+
+    it('tells the outbox about every failure, with its reason (#185 J12)', async () => {
+      const order = await place('card');
+      const first = paymentAttemptSchema.parse(
+        (await pay(order.id, { orderToken: order.accessToken })).json(),
+      );
+      await pay(order.id, { orderToken: order.accessToken });
+      createReply = () => HttpResponse.error();
+      const outage = await pay(order.id, { orderToken: order.accessToken });
+      expect(outage.statusCode).toBe(503);
+      const [, , third] = await paymentsOf(order.id);
+
+      const reasons = async (paymentId: string) =>
+        (
+          await database.db
+            .select({ type: outboxEvents.eventType, payload: outboxEvents.payload })
+            .from(outboxEvents)
+            .where(eq(outboxEvents.aggregateId, paymentId))
+        ).map((event) => [event.type, (event.payload as { failureReason: string }).failureReason]);
+      expect(await reasons(first.paymentId)).toEqual([['payment.failed', 'replaced']]);
+      expect(await reasons(third?.id ?? '')).toEqual([['payment.failed', 'provider_unavailable']]);
     });
 
     it('still starts the new attempt when retiring the old invoice fails', async () => {
@@ -704,6 +727,7 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
           orderId: order.id,
           provider: 'monobank',
           excessReason: null,
+          failureReason: null,
         },
       });
       expect(calls.filter((call) => call.path === 'remove').map((call) => call.body)).toEqual([

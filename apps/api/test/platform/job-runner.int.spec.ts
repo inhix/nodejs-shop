@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { Queue } from 'bullmq';
+import { DrizzleQueryError } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -134,17 +135,99 @@ describe('JobRunner (real Redis)', () => {
     expect(failed?.failedReason).not.toContain('someone@example.com');
   });
 
-  it('fails a job no handler knows at once', async () => {
+  it('retries a job no handler knows, so a newer worker can take it (#183 I2)', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    const { handler } = recordingHandler('test.record');
+    // An older worker, without the new job's handler, takes it first and fails it.
+    const old = await startRunner([recordingHandler('test.record').handler]);
+    const job = await old
+      .queue('housekeeping')
+      .add(
+        'test.added_later',
+        { value: 'x' },
+        { attempts: 5, backoff: { type: 'fixed', delay: 300 } },
+      );
+    await expect
+      .poll(async () => (await old.queue('housekeeping').getJob(job.id ?? ''))?.attemptsMade, {
+        timeout: 10_000,
+      })
+      .toBe(1);
+    await old.close();
+
+    // The deploy finishes: a newer worker, with the handler, runs the retry.
+    const { handler, runs } = recordingHandler('test.added_later');
+    const newer = await startRunner([handler]);
+    await expect.poll(() => stateOf(newer, job.id ?? ''), { timeout: 10_000 }).toBe('completed');
+    expect(runs.map((run) => run.value)).toEqual(['x']);
+  });
+
+  it('keeps no query values in the failed reason it leaves in Redis (#183 I4)', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { handler } = recordingHandler('test.query', () =>
+      Promise.reject(
+        new DrizzleQueryError('select * from users where email = $1', ['olena@example.com']),
+      ),
+    );
     const runner = await startRunner([handler]);
 
-    const job = await runner.queue('housekeeping').add('test.unknown', {}, QUICK_RETRIES);
+    const job = await runner
+      .queue('housekeeping')
+      .add('test.query', { value: 'x' }, { attempts: 1 });
 
     await expect.poll(() => stateOf(runner, job.id ?? ''), { timeout: 10_000 }).toBe('failed');
     const failed = await runner.queue('housekeeping').getJob(job.id ?? '');
-    expect(failed?.attemptsMade).toBe(1);
-    expect(failed?.failedReason).toBe('No handler for job test.unknown');
+    expect(failed?.failedReason).toContain('select * from users where email = $1');
+    expect(JSON.stringify([failed?.failedReason, failed?.stacktrace])).not.toContain(
+      'olena@example.com',
+    );
+  });
+
+  it("fires a schedule with the runner's own job options and empty data (#183 I12, TI1)", async () => {
+    const { handler, runs } = recordingHandler('test.ticking');
+    const ticking = {
+      ...handler,
+      schema: z.object({}).strict(),
+      handle: (_data: unknown, context: { attempt: number }) => {
+        runs.push({ value: 'tick', attempt: context.attempt });
+        return Promise.resolve();
+      },
+      schedule: { everyMs: 200 },
+    };
+    const runner = new JobRunner([ticking], {
+      redisUrl: url,
+      drainDelaySeconds: 1,
+      defaultJobOptions: QUICK_RETRIES,
+    });
+    runners.push(runner);
+    await runner.start();
+
+    await expect.poll(() => runs.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    const [fired] = await runner.queue('housekeeping').getJobs(['completed']);
+    expect(fired?.data).toEqual({});
+    expect(fired?.opts.attempts).toBe(QUICK_RETRIES.attempts);
+  });
+
+  it('removes a retired schedule on its periodic check, even one an older worker put back (#200)', async () => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { handler } = recordingHandler('test.current');
+    const runner = await startRunner([{ ...handler, schedule: { everyMs: 3_600_000 } }], url, {
+      scheduleCheckMs: 50,
+      retiredSchedules: new Set(['test.renamed']),
+    });
+    // An older worker, still running during the deploy, puts its old schedule back.
+    await runner
+      .queue('housekeeping')
+      .upsertJobScheduler('test.renamed', { every: 60_000 }, { name: 'test.renamed' });
+
+    await expect
+      .poll(
+        async () =>
+          (await runner.queue('housekeeping').getJobSchedulers()).map((s) => s.key).sort(),
+        { timeout: 5_000 },
+      )
+      .toEqual(['test.current']);
   });
 
   it('registers a schedule once, however many workers start, and removes stale ones', async () => {

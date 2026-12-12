@@ -49,7 +49,19 @@ Nothing queues jobs yet: there is no worker process and no scheduler.
   scheduler is in Redis, and the outbox relay finished a pass in the last 2 minutes (#183 I1,
   I5).
 - **Job data is validated with Zod** when a job is processed, like any external input. A job
-  that fails validation goes straight to failed, without retries.
+  that fails validation goes straight to failed, without retries. A job no handler knows is
+  retried like any failure: during a rolling deploy an older worker may take a job a newer
+  version added, and the retries (about 21 minutes) reach a worker that has its handler
+  (#183 I2).
+- **Changing an event or a job safely (#183 Q2, #185 Q1):**
+  - an event's consumers ship before its producer runs in production. Until a consumer exists,
+    the relay marks the event published and retention deletes it, so it is lost to a consumer
+    added later. Types without a consumer are listed in `events-without-consumer.ts`, checked by
+    a test, and that list must be empty at launch (#184);
+  - payload changes are additive: new fields optional at first, and consumers deployed before
+    producers send them, because every worker of the old version still validates strictly;
+  - a renamed or removed scheduled job keeps its old name in `RETIRED_SCHEDULES`, so a worker
+    of the old version that restores its schedule during the deploy does not leave it behind.
 
 ### Queues
 
@@ -60,7 +72,8 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
 ### Outbox
 
 - **Table** `outbox_events` (platform module, as drawn in `architecture.md`). Each row stores the
-  event type, the aggregate type and ID, a Zod-validated payload, `published_at`, and `attempts`.
+  event type, the aggregate type and ID, a Zod-validated payload and `published_at`. (Attempts
+  are BullMQ's, per job; the row has no attempt count.)
   It has a partial index on `created_at WHERE published_at IS NULL`.
 - **Writing.** `OutboxService.write(event, tx)` is called inside the transaction that changes
   the state. An event exists only if its state change committed.
@@ -84,11 +97,13 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
 
 ### Retries and failures
 
-- **Default:** 8 attempts with exponential backoff from 10 seconds, so about 40 minutes in
-  total. A job type can override this. For example, fiscal receipts may retry for longer,
+- **Default:** 8 attempts with exponential backoff from 10 seconds (10 s, 20 s, ... 640 s), so
+  about 21 minutes in total (#183 I14). A job type can override this. For example, fiscal receipts may retry for longer,
   because a receipt must eventually be issued.
 - **Failed jobs are kept for 30 days** (`removeOnFail: { age }`). Each failure is logged as an
-  error with the job ID, queue, attempt and reason, without payload PII. Completed jobs are kept
+  error with the job ID, queue, attempt and reason, without payload PII. The reason BullMQ keeps
+  in Redis is cleaned like the logs, so query values never land there (#183 I4). An outbox row
+  whose job Redis refuses for good is logged and skipped; newer events go on (#183 I10). Completed jobs are kept
   for 1 day for debugging.
 - A staff screen for failed jobs comes with the admin app (Phase 6). Until then, logs and Redis
   hold them.
@@ -117,7 +132,7 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
 ## Consequences
 
 - No event is lost: if the state change committed, its event is in Postgres and will be
-  published.
+  published, provided its consumers ship before its producer runs in production (see above).
 - A second Redis use joins rate limiting. BullMQ needs Redis persistence and no key eviction
   (`maxmemory-policy noeviction`). ElastiCache is configured for this in Phase 8, and Compose
   matches it in 3c.
