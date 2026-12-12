@@ -184,6 +184,8 @@ export class PaymentsService {
       throw new ProblemException(HttpStatus.UNAUTHORIZED, {
         code: 'invalid_signature',
         detail: 'The signature does not check out.',
+        // RFC 9110: a 401 names how to authenticate (#185 J15).
+        headers: { 'www-authenticate': `Signature realm="${provider}"` },
       });
     }
     const update = toUpdate();

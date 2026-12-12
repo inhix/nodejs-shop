@@ -3,7 +3,7 @@ import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
 
-import { ACCESS } from '../http/access.js';
+import { ACCESS, IGNORES_STALE_SESSION } from '../http/access.js';
 import type { Access } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { hasPermission } from './permissions.js';
@@ -39,6 +39,21 @@ export class SessionGuard implements CanActivate {
     const token = bearerToken(request.headers.authorization);
     const auth = token === undefined ? undefined : await this.sessions.authenticate(token);
     if (auth !== undefined) request.auth = auth;
+
+    // A token sent but not valid (expired, revoked, unknown) is not a guest (#185 J8, RFC 6750):
+    // a signed-in customer would otherwise see an empty cart and 404 on their own order. The
+    // client clears its session and goes on as a guest. No token at all is a guest.
+    const ignoresStale = this.reflector.getAllAndOverride<boolean | undefined>(
+      IGNORES_STALE_SESSION,
+      [context.getHandler(), context.getClass()],
+    );
+    if (token !== undefined && auth === undefined && ignoresStale !== true) {
+      throw new ProblemException(HttpStatus.UNAUTHORIZED, {
+        code: 'session_expired',
+        detail: 'Your session has ended. Sign in again, or go on without signing in.',
+        headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
+      });
+    }
 
     if (access === 'public') return true;
     if (auth === undefined) {

@@ -206,12 +206,56 @@ describe('accounts and sessions (real Postgres)', () => {
   });
 
   describe('sessions', () => {
-    it('answer 401 with WWW-Authenticate when the token is missing or unknown', async () => {
-      for (const response of [await me(), await me('A'.repeat(43)), await me('not-a-token')]) {
+    it('answer 401 unauthenticated with WWW-Authenticate when no token is sent', async () => {
+      // A malformed header is not a token at all.
+      for (const response of [await me(), await me('not-a-token')]) {
         expect(response.statusCode).toBe(401);
         expect(response.headers['www-authenticate']).toBe('Bearer');
         expect(problemDetailsSchema.parse(response.json()).code).toBe('unauthenticated');
       }
+    });
+
+    it('answer 401 session_expired for a token that is no longer valid, also on guest routes (#185 J8)', async () => {
+      const ended = await registered();
+      await app.inject({
+        method: 'POST',
+        url: '/auth/logout',
+        headers: { authorization: `Bearer ${ended.token}` },
+      });
+      const cart = (token?: string) =>
+        app.inject({
+          method: 'GET',
+          url: '/store/cart',
+          headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+        });
+
+      for (const response of [
+        await me(ended.token),
+        await me('A'.repeat(43)),
+        await cart(ended.token),
+      ]) {
+        expect(response.statusCode).toBe(401);
+        expect(response.headers['www-authenticate']).toBe('Bearer error="invalid_token"');
+        expect(problemDetailsSchema.parse(response.json()).code).toBe('session_expired');
+      }
+      // Without a token, the same guest route answers as for any guest.
+      expect((await cart()).statusCode).toBe(200);
+    });
+
+    it('lets a client holding a stale token sign in or up again (#185 J8)', async () => {
+      const ended = await registered();
+      await app.inject({
+        method: 'POST',
+        url: '/auth/logout',
+        headers: { authorization: `Bearer ${ended.token}` },
+      });
+      const again = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        headers: { authorization: `Bearer ${ended.token}` },
+        payload: { email: ended.user.email, password: PASSWORD },
+      });
+      expect(again.statusCode).toBe(200);
     });
 
     it('show each user only their own account', async () => {

@@ -5,6 +5,7 @@ import { uuidInputSchema } from '../common/ids.js';
 import { localeSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { orderStatusSchema, paymentMethodSchema } from './order-status.js';
+import { secretTokenSchema } from '../common/tokens.js';
 
 /**
  * The customer's view of their orders (#165): `/me/orders` for a signed-in customer, and
@@ -12,11 +13,11 @@ import { orderStatusSchema, paymentMethodSchema } from './order-status.js';
  * catalog changes never show here. No staff details, no actor IDs.
  */
 
-/** Request header carrying a guest order's token, returned once when the order was placed. */
+/** Request header carrying a guest order's token, as returned when the order was placed. */
 export const ORDER_TOKEN_HEADER = 'x-order-token';
 
 export const orderTokenHeaderSchema = z.object({
-  [ORDER_TOKEN_HEADER]: z.string().meta({
+  [ORDER_TOKEN_HEADER]: secretTokenSchema.meta({
     description: 'The token returned with the order when it was placed.',
   }),
 });
@@ -61,7 +62,10 @@ export const orderSchema = z
     paymentMethod: paymentMethodSchema,
     placedAt: z.iso.datetime({ offset: true }),
     /** Card orders waiting for payment: pay before this, or the order is cancelled. */
-    paymentDueAt: z.iso.datetime({ offset: true }).nullable(),
+    paymentDueAt: z.iso.datetime({ offset: true }).nullable().meta({
+      description:
+        'Card orders waiting for payment only: after this the order is cancelled and its stock released. Null otherwise.',
+    }),
     items: z.array(orderItemSchema).min(1),
     subtotal: moneySchema,
     discount: moneySchema,

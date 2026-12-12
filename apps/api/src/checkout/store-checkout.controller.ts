@@ -2,7 +2,7 @@ import { Controller, Headers, HttpCode, HttpStatus, Inject, Post, Req } from '@n
 import {
   checkoutRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
-  IDEMPOTENCY_KEY_PATTERN,
+  idempotencyKeySchema,
   placedOrderSchema,
 } from '@shop/contracts';
 import type { CheckoutRequest, PlacedOrderResponse } from '@shop/contracts';
@@ -41,7 +41,8 @@ export class StoreCheckoutController {
     @Headers(IDEMPOTENCY_KEY_HEADER) idempotencyKey: string | undefined,
     @ValidBody(checkoutRequestSchema) body: CheckoutRequest,
   ): Promise<PlacedOrderResponse> {
-    if (idempotencyKey === undefined || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+    const key = idempotencyKeySchema.safeParse(idempotencyKey);
+    if (!key.success) {
       // A plain problem, not `validation_error`: those point into the body, query or path.
       throw new ProblemException(HttpStatus.BAD_REQUEST, {
         code: 'idempotency_key_required',
@@ -51,6 +52,6 @@ export class StoreCheckoutController {
     }
     // Each checkout can hold stock for 30 minutes (#182 H4).
     await this.rateLimiter.consume(RATE_LIMITS.checkoutsPerIp, clientKey(request.ip));
-    return this.service.checkout(owner, idempotencyKey, body);
+    return this.service.checkout(owner, key.data, body);
   }
 }

@@ -523,6 +523,8 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
 
       expect(response.statusCode).toBe(401);
       expect(problemDetailsSchema.parse(response.json()).code).toBe('invalid_signature');
+      // RFC 9110: a 401 names how to authenticate (#185 J15).
+      expect(response.headers['www-authenticate']).toBe('Signature realm="monobank"');
       expect(await eventsOf(invoiceId)).toEqual([]);
       expect((await paymentOf(invoiceId)).status).toBe('created');
       expect(await orderStatus(placed.id)).toBe('pending_payment');

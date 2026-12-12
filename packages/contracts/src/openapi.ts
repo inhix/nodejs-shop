@@ -89,6 +89,7 @@ import {
   monobankWebhookBodySchema,
   webhookAckSchema,
 } from './payments/webhooks.js';
+import { secretTokenSchema } from './common/tokens.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -96,7 +97,7 @@ const SESSION_SECURITY = [{ session: [] }];
 /** A session is used when sent, but not required (guests may call). */
 /** Guests prove the order is theirs with its token; signed-in customers need not send one. */
 const optionalOrderTokenHeader = z.object({
-  [ORDER_TOKEN_HEADER]: z.string().optional().meta({
+  [ORDER_TOKEN_HEADER]: secretTokenSchema.optional().meta({
     description: 'Guests only: the token returned with the order.',
   }),
 });
@@ -110,6 +111,27 @@ const cartResponse = (description: string) => ({
 
 const CART_SECURITY_NOTE =
   'The cart of the signed-in customer, or of the guest whose token is in `X-Cart-Token`.';
+
+/** RFC 9110: a 401 names how to authenticate. Webhooks: by the provider's signature. */
+const wwwAuthenticate = z.object({
+  'WWW-Authenticate': z
+    .string()
+    .meta({ description: 'The challenge, e.g. `Signature realm="monobank"`.' }),
+});
+
+/** Checkout's 409: `cart_not_ready` and `insufficient_stock` name the lines (#185 J15). */
+const cartProblemSchema = problemDetailsSchema
+  .extend({
+    variantIds: z
+      .array(z.uuid())
+      .optional()
+      .meta({ description: 'The cart lines (by variant) that cannot be ordered as they are.' }),
+  })
+  .meta({ id: 'CartProblem' });
+
+function cartProblem(description: string) {
+  return { description, content: { 'application/problem+json': { schema: cartProblemSchema } } };
+}
 
 function problem(description: string) {
   return { description, content: { 'application/problem+json': { schema: problemDetailsSchema } } };
@@ -545,7 +567,10 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: webhookAckSchema } },
         },
         '400': invalidRequest,
-        '401': problem('The signature does not check out (`invalid_signature`).'),
+        '401': {
+          ...problem('The signature does not check out (`invalid_signature`).'),
+          headers: wwwAuthenticate,
+        },
       },
     },
   },
@@ -570,7 +595,10 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: webhookAckSchema } },
         },
         '400': invalidRequest,
-        '401': problem('The signature does not check out (`invalid_signature`).'),
+        '401': {
+          ...problem('The signature does not check out (`invalid_signature`).'),
+          headers: wwwAuthenticate,
+        },
       },
     },
   },
@@ -594,7 +622,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': badRequest(
           'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), or a total too large for one order (`order_too_large`).',
         ),
-        '409': problem(
+        '409': cartProblem(
           'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).',
         ),
         '422': problem(
@@ -609,7 +637,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['orders'],
       summary: 'A guest’s order, opened with its token',
       description:
-        'For orders placed without an account. The token was returned once when the order was placed; signed-in customers use `/me/orders/{id}` instead.',
+        'For orders placed without an account, by `X-Order-Token` only: the token returned when the order was placed. Signed-in customers read their orders at `/me/orders/{id}`. (The order actions, cancel, switch to COD and pay, accept either the token or the customer’s session.)',
       requestParams: {
         path: orderParamsSchema,
         query: orderLocaleQuerySchema,
@@ -1102,6 +1130,13 @@ function withShared(operation: ZodOpenApiOperationObject): ZodOpenApiOperationOb
   const responses = { ...operation.responses };
   const own = responses['503'] as ZodOpenApiResponseObject | undefined;
   responses['429'] = rateLimited;
+  // Fastify's own refusals of a body, before any route code runs (#185 J15).
+  if (operation.requestBody !== undefined) {
+    responses['413'] = problem('The body is larger than the API accepts (`payload_too_large`).');
+    responses['415'] = problem(
+      'The body is not in a content type this route accepts (`unsupported_media_type`).',
+    );
+  }
   responses['503'] = {
     description: [own?.description, DATABASE_BUSY].filter(Boolean).join(' '),
     headers: retryAfter,
