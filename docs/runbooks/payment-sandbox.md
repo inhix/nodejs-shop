@@ -110,7 +110,7 @@ The docs leave these open; one real LiqPay payment answers them. Note the answer
 - **LiqPay date fields** (#198 L22): we read numbers and 10+ digit strings as milliseconds. Check
   that `create_date`/`end_date` are milliseconds, not seconds.
 - **How several `paytypes` are written** (#181 Q4, L3). The docs list the values but no
-  example with more than one. Try `card,apay,gpay` in the form's `data`: if the page offers
-  exactly card, Apple Pay and Google Pay, add `paytypes` to `LiqpayProvider.createPayment`, so
-  cash, invoice and instalment payments (statuses we do not model) cannot be chosen. Until
-  then the shop's Checkout tab in the LiqPay cabinet decides: enable only those three there.
+  example with more than one. The API sends `card,apay,gpay,privat24` (`LIQPAY_PAYTYPES`):
+  check that the page offers exactly card, Apple Pay, Google Pay and Privat24, and no cash,
+  invoice or instalment payments (statuses we do not model). If it offers anything else, the
+  format is wrong.

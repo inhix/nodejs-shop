@@ -45,7 +45,7 @@ Business code in the payments module depends on `PaymentProvider`. `MonobankProv
 
 | Method | monobank | LiqPay |
 |---|---|---|
-| `createPayment(attempt)` returns a payment action | `invoice/create`, gives `{ kind: 'redirect', url: pageUrl }` | Signs `data` locally (no network call), gives `{ kind: 'form', action: '…/api/3/checkout', fields: { data, signature } }`. Sends `paytypes: card,apay,gpay`, so the page offers only cards and card wallets, never methods whose statuses we do not model (#181 Q4) |
+| `createPayment(attempt)` returns a payment action | `invoice/create`, gives `{ kind: 'redirect', url: pageUrl }` | Signs `data` locally (no network call), gives `{ kind: 'form', action: '…/api/3/checkout', fields: { data, signature } }`. Sends `paytypes: card,apay,gpay,privat24`, so the page offers cards, card wallets and Privat24 (PrivatBank's app), never cash, invoices or instalments, whose statuses we do not model (#181 Q4; Privat24 added 2026-12-13) |
 | `fetchStatus(payment)` | `invoice/status` | `action: status` |
 | `cancelUnpaid(payment)` | `invoice/remove` | No-op; the checkout expires through `expired_date` |
 | `refund(payment, refundId)` | `invoice/cancel` with `extRef` = refund ID | `action: refund` (Phase 4) |

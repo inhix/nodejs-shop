@@ -43,11 +43,12 @@ export interface LiqpayOptions {
 }
 
 /**
- * What the checkout page offers (#181 Q4): cards and the wallets that pay by card. Left to the
- * shop's cabinet settings, it also offered Privat24 (sandbox, #149), and could offer cash,
- * invoices or instalments, whose statuses we do not model.
+ * What the checkout page offers: cards, the wallets that pay by card, and Privat24, PrivatBank's
+ * app, which many Ukrainian customers prefer (owner's decision 2026-12-13, amending #181 Q4).
+ * Never cash, invoices or instalments, whose statuses we do not model. Left to the shop's
+ * cabinet settings, the page would offer whatever is switched on there.
  */
-export const LIQPAY_PAYTYPES = 'card,apay,gpay';
+export const LIQPAY_PAYTYPES = 'card,apay,gpay,privat24';
 
 export class LiqpayProvider implements PaymentProvider {
   readonly name = 'liqpay' as const;
