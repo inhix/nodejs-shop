@@ -98,7 +98,9 @@ this order is answered first, before any check below, so a customer retrying a r
 answer was lost gets the same page even if the order changed since (#185 J19):
 
 1. **Check.** The caller may read the order (ADR 0013). The order is `pending_payment`, the
-   provider is enabled, and `payment_due_at` is at least 5 minutes away; otherwise 409. An order
+   provider is enabled, and `payment_due_at` is at least 15 minutes away, so the page, which
+   closes 5 minutes before it, stays open at least 10 (#226); otherwise 409
+   `payment_window_closing`. An order
    has at most 10 card attempts that reached a payment page (409 `too_many_attempts`, #181 G11,
    #198 L10): each costs calls on the shop's provider credentials; a provider failure does not
    count. The same `Idempotency-Key` with another provider answers 422 `idempotency_key_reused`.
@@ -131,8 +133,10 @@ simply expires. The opposite order (provider first, row second) could leave a pa
 no row.
 
 The same `Idempotency-Key` returns the stored action instead of a second invoice. A repeat
-while the first request still waits for the provider answers 409 `payment_in_progress`; a repeat
-of a retired attempt answers 409 `attempt_retired`; a repeat of an attempt the provider failed
+while the first request may still wait for the provider (30 s from the attempt's start, the
+10 s timeout plus margin) answers 409 `payment_in_progress`; after that the request is gone (a
+crash or a deploy), no page will come, and the repeat answers 503 like a provider failure (#226).
+A repeat of a retired attempt answers 409 `attempt_retired`; a repeat of an attempt the provider failed
 answers 503 again. A new try after a failure needs a new key (#181, #185).
 
 ### Webhooks
@@ -157,8 +161,9 @@ the raw body. In one transaction they:
 5. **Ignore stale updates.** If the provider's modification time is older than
    `payments.provider_modified_at`, the event is `stale`: 200, no change. With the same time
    (monobank's are to the second) it applies only when its status is later in the lifecycle
-   (`created` < `processing` < `succeeded`/`failed`/`expired`), so `processing` and `success`
-   in one second still end as succeeded (#181 G3). A `failed` or `expired` payment changes only
+   (`created` < `processing` < `failed`/`expired` < `succeeded`), so `processing` and `success`
+   in one second still end as succeeded (#181 G3), and so does a decline and a success in one
+   second (#226). A `failed` or `expired` payment changes only
    to `succeeded` (money taken is always recorded); any other update for it is `ignored`
    (#185 J4).
 6. **Apply.** Update the payment's status and `provider_modified_at`. For `succeeded`:

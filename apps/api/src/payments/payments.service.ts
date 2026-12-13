@@ -24,8 +24,24 @@ import {
 } from './payments.events.js';
 import { paymentEvents, payments, RETIRE_REASONS } from './payments.schema.js';
 
-/** ADR 0019: a new attempt needs this much of the order's payment window left. */
-export const MIN_PAYMENT_WINDOW_MS = 5 * 60 * 1000;
+/**
+ * ADR 0019: a payment page closes this long before the order's `payment_due_at`, so a payment
+ * made at the last moment reaches its final status before the expiry job runs.
+ */
+export const PAGE_CLOSE_MARGIN_MS = 5 * 60 * 1000;
+
+/**
+ * ADR 0019: the shortest life a new payment page may have, enough for 3-D Secure (#226, P1).
+ * A new attempt therefore needs `PAGE_CLOSE_MARGIN_MS + MIN_PAGE_LIFE_MS` of the window left.
+ */
+export const MIN_PAGE_LIFE_MS = 10 * 60 * 1000;
+
+/**
+ * How long an attempt may wait for its provider's answer before a repeat of its key stops
+ * saying "in progress" (#226, P2): the provider call times out after 10 s, plus margin for the
+ * commit. Older than this, the request that started it crashed or was cut off by a deploy.
+ */
+export const PROVIDER_CALL_GRACE_MS = 30 * 1000;
 
 /**
  * Card attempts one order may have (#181 G11, Q6): each costs provider calls on the shop's
@@ -58,13 +74,17 @@ export const RECONCILE_BATCH = 100;
  */
 export const RETIRED_RECONCILE_MS = 10 * 60 * 1000;
 
-/** Lifecycle order of statuses, for two updates with the same provider time (#181, G3). */
+/**
+ * Lifecycle order of statuses, for two updates with the same provider time (#181, G3). A
+ * success outranks a decline or an expiry, so money taken in the same second as a recorded
+ * decline is still recorded (#226, P3); the reverse is ignored by `applyUpdate` anyway.
+ */
 const STATUS_RANK: Readonly<Record<PaymentStatus, number>> = {
   created: 0,
   processing: 1,
-  succeeded: 2,
   failed: 2,
   expired: 2,
+  succeeded: 3,
 };
 
 /** What one reconciliation pass did, for its log line. */
@@ -448,13 +468,15 @@ export class PaymentsService {
       throw conflict('provider_not_enabled', 'This payment provider is not offered.');
     }
     const dueAt = order.paymentDueAt;
-    if (dueAt === null || dueAt.getTime() - Date.now() < MIN_PAYMENT_WINDOW_MS) {
+    // The page closes `PAGE_CLOSE_MARGIN_MS` before the deadline and must stay open at least
+    // `MIN_PAGE_LIFE_MS`: a shorter one would close during 3-D Secure (#226, P1).
+    if (dueAt === null || dueAt.getTime() - Date.now() < PAGE_CLOSE_MARGIN_MS + MIN_PAGE_LIFE_MS) {
       throw conflict(
         'payment_window_closing',
         'The time to pay this order is about to run out. Place the order again.',
       );
     }
-    const expiresAt = new Date(dueAt.getTime() - MIN_PAYMENT_WINDOW_MS);
+    const expiresAt = new Date(dueAt.getTime() - PAGE_CLOSE_MARGIN_MS);
 
     let created: { payment: PaymentRow; retired: RetiredInvoice[] };
     try {
@@ -847,7 +869,9 @@ export class PaymentsService {
   /**
    * The earlier attempt for a repeated key (#181, G9): a retired one is refused, so its page is
    * not handed out again; one whose provider call is still running is in progress; one that
-   * failed at the provider fails the same way, and a new try needs a new key (#185, J7).
+   * failed at the provider fails the same way, and a new try needs a new key (#185, J7). One
+   * still without a page after `PROVIDER_CALL_GRACE_MS` lost its request (a crash, a deploy):
+   * it will never get a page, so it answers as a provider failure, never "in progress" (#226, P2).
    */
   private replay(row: PaymentRow, provider: CardPaymentProvider): PaymentAttempt {
     // The same key for another provider is another request, refused as for checkout (#198 L10).
@@ -859,7 +883,9 @@ export class PaymentsService {
     }
     if (row.status === 'failed' && isRetireReason(row.failureReason)) throw attemptRetired();
     if (row.paymentAction === null) {
-      throw row.status === 'created' ? paymentInProgress() : providerUnavailable();
+      const callMayBeRunning =
+        row.status === 'created' && Date.now() - row.createdAt.getTime() < PROVIDER_CALL_GRACE_MS;
+      throw callMayBeRunning ? paymentInProgress() : providerUnavailable();
     }
     return toAttempt(row);
   }

@@ -423,6 +423,32 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       expect(code(response)).toBe('payment_window_closing');
     });
 
+    it('refuses a page that would live under 10 minutes, without calling monobank (#226 P1)', async () => {
+      // Closing 5 min before the deadline, this page would have 9 minutes.
+      const order = await place('card', { paymentDueAt: new Date(Date.now() + 14 * 60_000) });
+
+      const response = await pay(order.id, { orderToken: order.accessToken });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('payment_window_closing');
+      expect(calls).toEqual([]);
+    });
+
+    it('gives a page at least 10 minutes, closing 5 before the deadline (#226 P1)', async () => {
+      const dueAt = new Date(Date.now() + 16 * 60_000);
+      const order = await place('card', { paymentDueAt: dueAt });
+
+      const response = await pay(order.id, { orderToken: order.accessToken });
+
+      expect(response.statusCode).toBe(201);
+      const expiresAt = Date.parse(paymentAttemptSchema.parse(response.json()).expiresAt);
+      expect(expiresAt).toBe(dueAt.getTime() - 5 * 60_000);
+      expect(expiresAt - Date.now()).toBeGreaterThanOrEqual(10 * 60_000);
+      const [call] = calls;
+      expect(call?.body).toMatchObject({ validity: expect.any(Number) as number });
+      expect((call?.body as { validity: number }).validity).toBeGreaterThanOrEqual(10 * 60);
+    });
+
     it('refuses a provider that is not offered', async () => {
       const order = await place('card');
       const response = await pay(
@@ -690,6 +716,37 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       const again = await pay(order.id, { orderToken: order.accessToken }, { key });
       expect(again.statusCode).toBe(201);
       expect(again.json()).toEqual(winner?.json());
+    });
+
+    it('a repeat of an attempt left without a page answers 503 once its call must be over (#226 P2)', async () => {
+      const order = await place('card');
+      const key = randomUUID();
+      // The first request waits on monobank, as one that crashed there would leave its row.
+      const held = holdNextCreate();
+      const first = pay(order.id, { orderToken: order.accessToken }, { key });
+      await untilCreateCalled();
+
+      // Within the provider call's time: still in progress.
+      const early = await pay(order.id, { orderToken: order.accessToken }, { key });
+      expect(early.statusCode).toBe(409);
+      expect(code(early)).toBe('payment_in_progress');
+
+      // 31 s later the call has timed out or its request is gone: no page will come.
+      await database.db
+        .update(payments)
+        .set({ createdAt: new Date(Date.now() - 31_000) })
+        .where(eq(payments.orderId, order.id));
+      const late = await pay(order.id, { orderToken: order.accessToken }, { key });
+      expect(late.statusCode).toBe(503);
+      expect(code(late)).toBe('provider_unavailable');
+      // An answer only: the row is left for the next attempt or reconciliation to settle.
+      expect(await paymentsOf(order.id)).toMatchObject([
+        { status: 'created', paymentAction: null },
+      ]);
+      expect(creates()).toHaveLength(1);
+
+      held.open();
+      expect((await first).statusCode).toBe(201);
     });
 
     it('a payment on an older page closes the newer one, whose invoice then goes (#198 L2)', async () => {
