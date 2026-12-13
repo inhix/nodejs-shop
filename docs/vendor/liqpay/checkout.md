@@ -252,7 +252,7 @@ A full run through a public tunnel: one paid order, one declined, one page left 
   payment (not `result: "error"`) with `status: try_again`, `err_code: limit`.
 - **A page opened and left unpaid** answered `payment_not_found` until its `expired_date`.
 - **Without `paytypes`** the page offered card, Apple Pay, Google Pay and Privat24 (the shop's
-  cabinet settings). We now send `paytypes: card,apay,gpay`; check the page offers only those in
+  cabinet settings). We now send `paytypes: card,apay,gpay,privat24`; check the page offers only those in
   the next run.
 
 ## Unclear in the docs

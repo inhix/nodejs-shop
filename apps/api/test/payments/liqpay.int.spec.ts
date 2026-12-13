@@ -217,8 +217,8 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
       language: 'en',
       result_url: `https://shop.test/orders/${order.id}`,
       server_url: 'https://api.shop.test/webhooks/liqpay',
-      // Only cards and card wallets (#181 Q4): the sandbox page offered Privat24 without it.
-      paytypes: 'card,apay,gpay',
+      // Cards, card wallets and Privat24, never cash, invoices or instalments (#181 Q4, amended).
+      paytypes: 'card,apay,gpay,privat24',
     });
     expect(JSON.stringify(attempt)).not.toContain(PRIVATE_KEY);
     expect((await paymentRow(attempt.paymentId))?.providerRef).toBe(attempt.paymentId);
