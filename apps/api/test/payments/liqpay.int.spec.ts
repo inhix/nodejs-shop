@@ -224,6 +224,25 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
     expect((await paymentRow(attempt.paymentId))?.providerRef).toBe(attempt.paymentId);
   });
 
+  it('a retired LiqPay page needs no call to remove it: its expired_date closes it (#228)', async () => {
+    const { order, attempt } = await liqpayAttempt();
+    const response = await app.inject({
+      method: 'POST',
+      url: `/store/orders/${order.id}/payments`,
+      headers: { 'idempotency-key': randomUUID(), 'x-order-token': order.accessToken ?? '' },
+      payload: { provider: 'liqpay' },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(await paymentRow(attempt.paymentId)).toMatchObject({
+      status: 'failed',
+      failureReason: 'replaced',
+    });
+
+    expect(await app.get(PaymentsService).removeRetiredInvoice(attempt.paymentId)).toBe('removed');
+    // Any request would have reached the mock, which refuses everything unhandled.
+    expect(requests).toEqual([]);
+  });
+
   it('a signed success callback pays the order once', async () => {
     const { order, attempt } = await liqpayAttempt();
     const data = encode(payment(attempt.paymentId, 'success'));

@@ -40,9 +40,10 @@ export class OrderActionsService {
     const order = await this.find(orderId, caller);
     if (order.status !== 'cancelled') {
       if (!CANCELLABLE.has(order.status)) throw notCancellable();
-      const retired = await this.db.transaction(async (tx) => {
+      await this.db.transaction(async (tx) => {
         await this.payments.lockOrderPayments(order.id, tx);
-        const invoices = await this.payments.retireOpenAttempts(order.id, 'order_cancelled', tx);
+        // Their invoices are removed by a queued job after commit, not here (#228, V1).
+        await this.payments.retireOpenAttempts(order.id, 'order_cancelled', tx);
         const result = await this.orders.applyEvent(
           order.id,
           { type: 'cancel_requested', actor: 'customer' },
@@ -59,9 +60,7 @@ export class OrderActionsService {
           // on (paid, say) and is no longer the customer's to cancel here.
           throw notCancellable();
         }
-        return invoices;
       });
-      await this.payments.cancelInvoices(retired);
       this.logger.log({ orderId: order.id }, 'Order cancelled by the customer');
     }
     return this.orders.getForCaller(order.id, caller, locale);
@@ -72,9 +71,10 @@ export class OrderActionsService {
     const order = await this.find(orderId, caller);
     if (order.paymentMethod !== 'cod') {
       if (order.status !== 'pending_payment') throw notSwitchable();
-      const retired = await this.db.transaction(async (tx) => {
+      await this.db.transaction(async (tx) => {
         await this.payments.lockOrderPayments(order.id, tx);
-        const invoices = await this.payments.retireOpenAttempts(order.id, 'switched_to_cod', tx);
+        // Their invoices are removed by a queued job after commit, not here (#228, V1).
+        await this.payments.retireOpenAttempts(order.id, 'switched_to_cod', tx);
         await this.checkCodLimit(order.customerPhone, tx);
         const result = await this.orders.applyEvent(
           order.id,
@@ -85,9 +85,7 @@ export class OrderActionsService {
         // Paid or expired meanwhile: the order machine refused under the order's row lock.
         if (!result.ok) throw notSwitchable();
         await this.payments.createCodPayment(order.id, order.totalAmount, tx);
-        return invoices;
       });
-      await this.payments.cancelInvoices(retired);
       this.logger.log({ orderId: order.id }, 'Order switched to cash on delivery');
     }
     return this.orders.getForCaller(order.id, caller, locale);

@@ -723,6 +723,96 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
     });
   });
 
+  describe('time budgets and stuck attempts (#228)', () => {
+    const service = () => app.get(PaymentsService);
+
+    /**
+     * Earlier tests leave attempts that would take turns with these: close them, so a pass checks
+     * only this test's attempts, and finish one full pass so the next one starts from the top.
+     */
+    async function onlyTheseTakeTurns() {
+      await database.db
+        .update(payments)
+        .set({ status: 'expired' })
+        .where(inArray(payments.status, ['created', 'processing']));
+      await database.db
+        .update(payments)
+        .set({ expiresAt: new Date(0) })
+        .where(eq(payments.status, 'failed'));
+      await service().reconcileOpenAttempts(new Date());
+      statusCalls.length = 0;
+    }
+
+    it('reports an attempt still open an hour after its page closed, and only that one (V2)', async () => {
+      const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const variantId = await variant(2);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      const stuck = await attempt(order, {
+        ageMs: 2 * 60 * MINUTE_MS,
+        expiresAt: ago(61 * MINUTE_MS),
+      });
+      const recent = await attempt(order, {
+        ageMs: 2 * 60 * MINUTE_MS,
+        expiresAt: ago(59 * MINUTE_MS),
+      });
+
+      const summary = await service().reconcileOpenAttempts(new Date());
+
+      const reported = errors.mock.calls
+        .filter(
+          ([, message]) => message === 'Payment attempt still open an hour after its page closed',
+        )
+        .map(([context]) => (context as { paymentId: string }).paymentId);
+      expect(reported).toContain(stuck.id);
+      expect(reported).not.toContain(recent.id);
+      expect(summary.stuck).toBeGreaterThanOrEqual(1);
+      // Reported, never changed: only a person or the provider closes it.
+      expect((await payment(stuck.id))?.status).toBe('created');
+    });
+
+    it('a pass out of time stops, and the next continues after the last one checked (B2)', async () => {
+      await onlyTheseTakeTurns();
+      const variantId = await variant(3);
+      const order = await cardOrder(variantId, new Date(Date.now() + 10 * MINUTE_MS));
+      const first = await attempt(order);
+      const second = await attempt(order);
+      const third = await attempt(order);
+      const refs = [first, second, third].map((row) => row.providerRef ?? '');
+
+      // No time at all: each pass still checks one, so it always makes progress.
+      const checkedPerPass: string[][] = [];
+      for (let pass = 0; pass < 4; pass += 1) {
+        statusCalls.length = 0;
+        const summary = await service().reconcileOpenAttempts(new Date(), 0);
+        checkedPerPass.push([...statusCalls]);
+        expect(summary.stopped).toBe(true);
+      }
+      expect(checkedPerPass).toEqual([[refs[0]], [refs[1]], [refs[2]], [refs[0]]]);
+
+      // With time to spare, one pass checks them all and finishes the round.
+      statusCalls.length = 0;
+      const summary = await service().reconcileOpenAttempts(new Date());
+      expect([...statusCalls].sort()).toEqual([...refs].sort());
+      expect(summary.stopped).toBe(false);
+    });
+
+    it('the expiry job stops once out of time, and the next run continues (B2)', async () => {
+      const variantId = await variant(2);
+      // Long overdue, so these come before anything earlier tests left due.
+      const earlier = await cardOrder(variantId, ago(3 * 24 * 60 * MINUTE_MS));
+      const later = await cardOrder(variantId, ago(2 * 24 * 60 * MINUTE_MS));
+
+      await expiry.run(new Date(), 0);
+      expect([await orderStatus(earlier), await orderStatus(later)]).toEqual([
+        'cancelled',
+        'pending_payment',
+      ]);
+
+      await expiry.run(new Date(), 0);
+      expect(await orderStatus(later)).toBe('cancelled');
+    });
+  });
+
   describe('a provider no longer offered, or with no credentials here (#181 G4, #185 J3)', () => {
     /** Another API process on the same database, with its own payment settings. */
     async function processWith(settings: Record<string, string>): Promise<NestFastifyApplication> {

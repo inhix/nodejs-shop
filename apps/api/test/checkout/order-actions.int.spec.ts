@@ -228,6 +228,9 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
       expect(await paymentsOf(order.id)).toEqual([
         { method: 'card', status: 'failed', failureReason: 'order_cancelled' },
       ]);
+      // The customer's request made no provider call; the queued job removes the invoice (#228).
+      expect(removed).toEqual([]);
+      expect(await app.get(PaymentsService).removeRetiredInvoice(open.id)).toBe('removed');
       expect(removed).toEqual([open.providerRef]);
     });
 
@@ -409,6 +412,9 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
           { method: 'cod', status: 'created', failureReason: null },
         ]),
       );
+      // The customer's request made no provider call; the queued job removes the invoice (#228).
+      expect(removed).toEqual([]);
+      expect(await app.get(PaymentsService).removeRetiredInvoice(open.id)).toBe('removed');
       expect(removed).toEqual([open.providerRef]);
     });
 

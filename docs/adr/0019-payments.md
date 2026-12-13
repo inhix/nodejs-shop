@@ -114,14 +114,19 @@ answer was lost gets the same page even if the order changed since (#185 J19):
    the expiry job or a payment may have committed since step 1 (#181). Then the `payments` row
    is inserted (`created`, no provider reference yet, the idempotency key,
    `expires_at = payment_due_at − 5 min`) and the transaction commits.
-3. **Remove the retired invoice** with its provider's `cancelUnpaid`, after that commit, so no
-   outside call happens under the lock. A failure there is only logged: the invoice expires on
-   its own, and reconciliation still asks about it (see below).
+3. **Remove the retired invoice** with its provider's `cancelUnpaid`, after that commit, in the
+   queued job `payments.remove_retired_invoice`, which consumes the retired attempt's
+   `payment.failed` (#228). No outside call happens under the lock, and the customer never waits
+   for it. The job retries while the provider does not answer (network, 5xx, 429); a refusal is
+   only logged: the invoice expires on its own, and reconciliation still asks about it (see
+   below).
 4. **Call the provider** with our payment ID as monobank `reference` / LiqPay `order_id`, the
    validity up to `expires_at`, and webhook and return URLs. Timeout 10 s.
 5. **Store** the provider reference and the payment action, then return the action. If the
    attempt was retired while the provider answered (a newer attempt, a cancel, a switch to COD),
-   its invoice is removed and the customer gets 409 `attempt_retired` instead of its page.
+   the customer gets 409 `attempt_retired` instead of its page, and the removal job, which
+   retries while such an attempt is under 30 s old and has no reference yet, removes its invoice
+   (#228).
 
 If the provider call fails, the attempt is marked `failed` (`provider_unavailable`), unless it was
 retired meanwhile and keeps that reason, and the customer gets 503 Problem Details with
@@ -176,7 +181,8 @@ the raw body. In one transaction they:
      settled; one COD payment per order), so a bug surfaces as a constraint error (#185 J16);
    - when that pays the order, close the order's other `created` attempts (`failed`, reason
      `order_paid`), locked before the order row. Their invoices are removed after commit by the
-     job `payments.remove_leftover_invoices`, which consumes `payment.succeeded` (#198 L2). One in
+     job `payments.remove_retired_invoice`, which consumes their `payment.failed` (#198 L2,
+     #228). One in
      `processing` is left alone: the customer may be on its 3-D Secure page.
 7. **Write outbox events** (`payment.succeeded`, `payment.failed`, `payment.excess`) and answer
    200.
@@ -214,6 +220,12 @@ later webhook for the same change is a harmless duplicate.
 - It is the **only** way we learn that a monobank invoice expired.
 - A provider outage only delays the next run. The job retries the status query, never the
   payment.
+- A pass stops starting checks after 60 seconds (each can take the provider's 10 s timeout,
+  and a deploy stops the worker after at most 120 s); the next pass continues after the last
+  attempt checked, so a hanging provider cannot starve the newer ones (#228).
+- An attempt still open an hour after its `expires_at` has no final status from its provider:
+  it is logged as an error on every pass, for staff to look at, and never changed automatically
+  (#228).
 
 ### Extra and late payments
 

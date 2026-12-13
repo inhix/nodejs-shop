@@ -527,9 +527,10 @@ A succeeded payment never changes back from a later update; a `reversed` we did 
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
-reconciliation job (`payments.reconcile`, every 5 minutes, at most 100 attempts a run,
-oldest first) asks the provider about attempts still open after 2 minutes, through the
-same code path, so a lost webhook only delays the result. An attempt whose provider reference
+reconciliation job (`payments.reconcile`, every 5 minutes) asks the provider about attempts
+still open after 2 minutes, and about failed ones until 10 minutes after their page closed,
+through the same code path, so a lost webhook only delays the result. A pass stops starting
+checks after 60 seconds and the next continues where it stopped (#228). An attempt whose provider reference
 never reached us is marked `failed` (`no_invoice`) once its `expires_at` has passed. Steps, status mapping and
 duplicate checks are in [ADR 0019](adr/0019-payments.md).
 
@@ -603,7 +604,7 @@ never personal data: consumers read the current state through the owning module'
 | `order.completed` | orders | none yet (reports and review requests later) |
 | `order.refund_pending` | orders | payments (creates the refund); inventory (releases the reservation, or returns stock if the goods came back) |
 | `order.refunded` | orders | notifications |
-| `payment.succeeded`, `payment.failed`, `payment.expired` | payments | notifications; `payment.succeeded` also removes the order's other open invoices (`payments.remove_leftover_invoices`) |
+| `payment.succeeded`, `payment.failed`, `payment.expired` | payments | notifications; `payment.failed` of a retired attempt also removes its invoice (`payments.remove_retired_invoice`, #228) |
 | `payment.excess` | payments | staff alerts; the automatic refund (Phase 4) |
 | `refund.succeeded` | payments | orders (applies `refund_completed`), fiscalization (return receipt) |
 | `shipment.accepted`, `shipment.delivered`, `shipment.returned` | shipping | orders (applies the parcel events), inventory (consumes reservations on accepted); payments (marks the COD payment succeeded on delivered) |
