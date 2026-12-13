@@ -71,7 +71,7 @@ describe('outbox events and their consumers', () => {
 
     expect([...EVENTS_WITHOUT_CONSUMER].filter((type) => !defined.has(type))).toEqual([]);
     expect([...EVENTS_WITHOUT_CONSUMER].filter((type) => consumed.has(type))).toEqual([]);
-    // Today's one consumer (#202), so the discovery itself is shown to work.
-    expect(consumed).toContain('payment.succeeded');
+    // Today's one consumer (#228; #202 before it), so the discovery itself is shown to work.
+    expect(consumed).toContain('payment.failed');
   });
 });

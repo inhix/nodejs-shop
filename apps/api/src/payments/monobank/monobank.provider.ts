@@ -154,18 +154,28 @@ export class MonobankProvider implements PaymentProvider {
       throw new PaymentProviderError(
         'monobank',
         `monobank did not answer ${path.split('?')[0] ?? path}`,
-        {
-          cause: error,
-        },
+        { cause: error, retryable: true },
       );
     }
-    const text = await response.text();
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      // The answer was cut off (the timeout, a dropped connection): as good as none.
+      throw new PaymentProviderError(
+        'monobank',
+        `monobank did not finish answering ${path.split('?')[0] ?? path}`,
+        { cause: error, retryable: true },
+      );
+    }
     if (!response.ok) {
       // Only monobank's error code: the body could echo what we sent.
       const code = errorSchema.safeParse(safeJson(text)).data?.errCode ?? 'unknown';
       throw new PaymentProviderError(
         'monobank',
         `monobank refused ${path.split('?')[0] ?? path}: HTTP ${String(response.status)}, ${code}`,
+        // Overloaded or failing: the same call may work later. A 4xx is a refusal.
+        { retryable: response.status >= 500 || response.status === 429 },
       );
     }
     // `invoice/remove` answers with an empty body.

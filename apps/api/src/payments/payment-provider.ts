@@ -87,13 +87,21 @@ export interface ProviderUpdate {
 
 /** The provider failed or did not answer; nothing was charged. */
 export class PaymentProviderError extends Error {
+  /**
+   * True when the provider did not answer (a network error, a timeout, 5xx, 429), so the same
+   * call may work later; false when it answered and refused (#228, Q3). A queued job retries
+   * only the first kind.
+   */
+  readonly retryable: boolean;
+
   constructor(
     readonly provider: CardPaymentProvider,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; retryable?: boolean },
   ) {
     super(message, options);
     this.name = 'PaymentProviderError';
+    this.retryable = options?.retryable ?? false;
   }
 }
 

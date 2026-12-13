@@ -25,7 +25,8 @@ export class PaymentReconciliationJob implements JobHandler<Record<string, never
 
   async handle(): Promise<void> {
     const summary = await this.payments.reconcileOpenAttempts(new Date());
-    if (summary.checked + summary.failedChecks + summary.unconfirmed > 0) {
+    if (summary.checked + summary.failedChecks + summary.unconfirmed > 0 || summary.stopped) {
+      // `stopped`: the pass ran out of time; the next one continues after it (#228, B2).
       this.logger.log(summary, 'Reconciled open payment attempts');
     }
   }

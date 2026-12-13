@@ -18,7 +18,7 @@ import type { NewOrder, PlacedOrder } from '../../src/orders/orders.service.js';
 import type { ProviderUpdate } from '../../src/payments/payment-provider.js';
 import { payments } from '../../src/payments/payments.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
-import { PaymentLeftoverInvoicesJob } from '../../src/payments/payment-leftover-invoices.job.js';
+import { PaymentRetiredInvoiceJob } from '../../src/payments/payment-retired-invoice.job.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -201,6 +201,32 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
   const code = (response: { json: () => unknown }) =>
     problemDetailsSchema.parse(response.json()).code;
 
+  /**
+   * Runs `payments.remove_retired_invoice` for every `payment.failed` of this order, as the worker
+   * does after the relay (#228). Built around the API's PaymentsService, as the worker builds it.
+   */
+  async function runRemovalJobs(orderId: string) {
+    const job = new PaymentRetiredInvoiceJob(app.get(PaymentsService));
+    const events = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.eventType, 'payment.failed'))
+      .orderBy(outboxEvents.createdAt, outboxEvents.id);
+    for (const event of events) {
+      const envelope = job.schema.parse({
+        eventId: event.id,
+        type: event.eventType,
+        aggregateType: event.aggregateType,
+        aggregateId: event.aggregateId,
+        occurredAt: event.createdAt.toISOString(),
+        payload: event.payload,
+      });
+      if (envelope.payload.orderId === orderId) await job.handle(envelope);
+    }
+  }
+
+  const removals = () => calls.filter((call) => call.path === 'remove').map((call) => call.body);
+
   async function paymentsOf(orderId: string) {
     return database.db
       .select()
@@ -280,9 +306,11 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       const second = await pay(order.id, { orderToken: order.accessToken });
 
       expect(second.statusCode).toBe(201);
-      expect(calls.find((call) => call.path === 'remove')?.body).toEqual({
-        invoiceId: firstRow?.providerRef,
-      });
+      // The customer's request never waits for monobank's removal (#228, V1)...
+      expect(removals()).toEqual([]);
+      // ...the queued job removes the old invoice after commit.
+      await runRemovalJobs(order.id);
+      expect(removals()).toEqual([{ invoiceId: firstRow?.providerRef }]);
       const rows = await paymentsOf(order.id);
       expect(
         rows.map((row) => [row.id === first.paymentId, row.status, row.failureReason]),
@@ -320,8 +348,11 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       removeReply = () => HttpResponse.json({ errCode: 'BAD_REQUEST' }, { status: 400 });
 
       expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(201);
-      // The old invoice was asked to go, and the new attempt is the open one (#181 T6).
-      expect(calls.map((call) => call.path)).toEqual(['create', 'remove', 'create']);
+      // The request made no removal call (#228, V1); the job then asks, and a refusal ends it
+      // without an error (#228, Q3): the new attempt is the open one (#181 T6).
+      expect(calls.map((call) => call.path)).toEqual(['create', 'create']);
+      await runRemovalJobs(order.id);
+      expect(calls.map((call) => call.path)).toEqual(['create', 'create', 'remove']);
       expect((await paymentsOf(order.id)).map((row) => [row.status, row.failureReason])).toEqual([
         ['failed', 'replaced'],
         ['created', null],
@@ -627,16 +658,102 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
         ['failed', 'replaced'],
         ['created', null],
       ]);
-      // Its reference is kept, so a payment there could still be found; the invoice is removed.
+      // Its reference is kept, so a payment there could still be found; the queued job removes
+      // the invoice, and no request did (#228, V1).
       expect(rows[0]?.providerRef).toMatch(/^inv-/);
-      expect(calls.filter((call) => call.path === 'remove').map((call) => call.body)).toEqual([
-        { invoiceId: rows[0]?.providerRef },
-      ]);
+      expect(removals()).toEqual([]);
+      await runRemovalJobs(order.id);
+      expect(removals()).toEqual([{ invoiceId: rows[0]?.providerRef }]);
       // Its key never hands the page out again.
       const replay = await pay(order.id, { orderToken: order.accessToken }, { key: firstKey });
       expect(replay.statusCode).toBe(409);
       expect(code(replay)).toBe('attempt_retired');
       expect(creates()).toHaveLength(2);
+    });
+
+    describe('removing retired invoices (#228)', () => {
+      const service = () => app.get(PaymentsService);
+
+      it('waits for the reference of an attempt retired while monobank answered (Q2)', async () => {
+        const order = await place('card');
+        const held = holdNextCreate();
+        const first = pay(order.id, { orderToken: order.accessToken });
+        await untilCreateCalled();
+        expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(201);
+        const [retired] = await paymentsOf(order.id);
+
+        // Its call is still running: no reference to remove yet, so the job asks to be retried.
+        await expect(service().removeRetiredInvoice(retired?.id ?? '')).rejects.toThrow(
+          'no provider reference yet',
+        );
+        expect(removals()).toEqual([]);
+
+        held.open();
+        expect((await first).statusCode).toBe(409);
+        const [stored] = await paymentsOf(order.id);
+        expect(await service().removeRetiredInvoice(retired?.id ?? '')).toBe('removed');
+        expect(removals()).toEqual([{ invoiceId: stored?.providerRef }]);
+      });
+
+      it('gives up on an attempt that never got a reference, once its call must be over', async () => {
+        const order = await place('card');
+        const held = holdNextCreate();
+        const pending = pay(order.id, { orderToken: order.accessToken });
+        await untilCreateCalled();
+        expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(201);
+        const [retired] = await paymentsOf(order.id);
+        // Its request crashed long ago, say: 31 s since the attempt started.
+        await database.db
+          .update(payments)
+          .set({ createdAt: new Date(Date.now() - 31_000) })
+          .where(eq(payments.id, retired?.id ?? ''));
+
+        expect(await service().removeRetiredInvoice(retired?.id ?? '')).toBe('skipped');
+        expect(removals()).toEqual([]);
+        held.open();
+        expect((await pending).statusCode).toBe(409);
+      });
+
+      it.each([
+        ['does not answer', () => HttpResponse.error()],
+        ['fails (5xx)', () => HttpResponse.json({ errCode: 'INTERNAL' }, { status: 500 })],
+        ['is overloaded (429)', () => HttpResponse.json({ errCode: 'TOO_MANY' }, { status: 429 })],
+      ])('retries while monobank %s (Q3)', async (_case, reply) => {
+        const order = await place('card');
+        await pay(order.id, { orderToken: order.accessToken });
+        await pay(order.id, { orderToken: order.accessToken });
+        const [retired] = await paymentsOf(order.id);
+        removeReply = reply;
+
+        await expect(service().removeRetiredInvoice(retired?.id ?? '')).rejects.toThrow();
+
+        removeReply = () => new HttpResponse(null, { status: 200 });
+        expect(await service().removeRetiredInvoice(retired?.id ?? '')).toBe('removed');
+      });
+
+      it('ends without an error when monobank refuses (4xx, Q3)', async () => {
+        const order = await place('card');
+        await pay(order.id, { orderToken: order.accessToken });
+        await pay(order.id, { orderToken: order.accessToken });
+        const [retired] = await paymentsOf(order.id);
+        removeReply = () => HttpResponse.json({ errCode: 'BAD_REQUEST' }, { status: 400 });
+
+        expect(await service().removeRetiredInvoice(retired?.id ?? '')).toBe('refused');
+        expect(removals()).toEqual([{ invoiceId: retired?.providerRef }]);
+      });
+
+      it('leaves alone a failure that is not a retirement: no invoice call', async () => {
+        const order = await place('card');
+        createReply = () => HttpResponse.error();
+        expect((await pay(order.id, { orderToken: order.accessToken })).statusCode).toBe(503);
+        const [failed] = await paymentsOf(order.id);
+        expect(failed).toMatchObject({ status: 'failed', failureReason: 'provider_unavailable' });
+
+        await runRemovalJobs(order.id);
+
+        expect(await service().removeRetiredInvoice(failed?.id ?? '')).toBe('skipped');
+        expect(removals()).toEqual([]);
+      });
     });
 
     it('a repeated key of an attempt retired earlier is refused, not its page (G9)', async () => {
@@ -770,26 +887,11 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
         [first.paymentId, 'succeeded', null],
         [second.paymentId, 'failed', 'order_paid'],
       ]);
-      // No call from the webhook's transaction; the job consuming `payment.succeeded` removes it.
+      // No call from the webhook's transaction; the job consuming the newer page's
+      // `payment.failed` removes it, and skips the older one, paid after all (#228, V1).
       expect(calls).toEqual([]);
-      // A worker job: built around the API's PaymentsService, as the worker builds it.
-      await new PaymentLeftoverInvoicesJob(app.get(PaymentsService)).handle({
-        eventId: randomUUID(),
-        type: 'payment.succeeded',
-        aggregateType: 'payment',
-        aggregateId: first.paymentId,
-        occurredAt: new Date().toISOString(),
-        payload: {
-          paymentId: first.paymentId,
-          orderId: order.id,
-          provider: 'monobank',
-          excessReason: null,
-          failureReason: null,
-        },
-      });
-      expect(calls.filter((call) => call.path === 'remove').map((call) => call.body)).toEqual([
-        { invoiceId: newer?.providerRef },
-      ]);
+      await runRemovalJobs(order.id);
+      expect(removals()).toEqual([{ invoiceId: newer?.providerRef }]);
       // Its key no longer hands the page out.
       expect(code(await pay(order.id, { orderToken: order.accessToken }))).toBe(
         'order_not_payable',

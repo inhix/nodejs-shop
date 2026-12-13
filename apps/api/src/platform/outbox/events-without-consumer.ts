@@ -20,7 +20,7 @@ export const EVENTS_WITHOUT_CONSUMER: ReadonlySet<string> = new Set([
   'order.returned',
   'order.refund_pending',
   'order.refunded',
-  'payment.failed',
+  'payment.succeeded',
   'payment.expired',
   'payment.excess',
 ]);

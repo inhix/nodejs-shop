@@ -20,6 +20,12 @@ export const EXPIRY_BATCH = 100;
 export const EXPIRY_GRACE_MS = 15 * MINUTE_MS;
 
 /**
+ * How long one run may keep starting expiries (#228, B2): a deploy stops the worker after at
+ * most 120 s (Fargate's limit). The next run, a minute later, continues: the job is a catch-up.
+ */
+export const EXPIRY_BUDGET_MS = MINUTE_MS;
+
+/**
  * Cancels card orders left unpaid past `payment_due_at` and releases their stock (ADR 0011,
  * docs/architecture.md "Reservation expiry"; #173). In checkout, because it needs orders,
  * inventory and payments together. Each order is its own transaction: `reservation_expired`
@@ -43,15 +49,28 @@ export class OrderExpiryJob implements JobHandler<Record<string, never>> {
   ) {}
 
   async handle(): Promise<void> {
+    await this.run(new Date(), EXPIRY_BUDGET_MS);
+  }
+
+  /**
+   * Expires what is due at `now`, until `budgetMs` has passed (after at least one order); the
+   * next run continues with what is left, earliest deadline first.
+   */
+  async run(now: Date, budgetMs: number): Promise<void> {
     // One cut-off for the run: orders due meanwhile wait for the next one.
-    const now = new Date();
+    const deadline = Date.now() + budgetMs;
+    let stopped = false;
     let expired = 0;
     let waiting = 0;
     let failed = 0;
     let after: { dueAt: Date; id: string } | undefined;
-    for (;;) {
+    pages: for (;;) {
       const due = await this.orders.unpaidPastDue(now, EXPIRY_BATCH, after);
       for (const order of due) {
+        if (expired + waiting + failed > 0 && Date.now() >= deadline) {
+          stopped = true;
+          break pages;
+        }
         try {
           if (await this.expire(order.id, order.dueAt, now)) expired += 1;
           else waiting += 1;
@@ -67,7 +86,8 @@ export class OrderExpiryJob implements JobHandler<Record<string, never>> {
       after = last;
     }
     if (expired + waiting + failed > 0) {
-      this.logger.log({ expired, waiting, failed }, 'Expired unpaid card orders');
+      // `stopped`: out of time; the next run continues (#228, B2).
+      this.logger.log({ expired, waiting, failed, stopped }, 'Expired unpaid card orders');
     }
   }
 
