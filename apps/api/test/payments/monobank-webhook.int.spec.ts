@@ -302,6 +302,27 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     expect((await outboxOf(payment.id)).map((row) => row.type)).toEqual(['payment.failed']);
   });
 
+  it('a success in the same second as a recorded decline still pays the order (#226 P3)', async () => {
+    const { placed, invoiceId } = await orderWithInvoice();
+    // monobank's times are to the second: a decline and a success can share one.
+    const second = '2026-12-10T11:00:00Z';
+
+    await deliver(update(invoiceId, 'failure', { errCode: '59', modifiedDate: second }));
+    const success = await deliver(update(invoiceId, 'success', { modifiedDate: second }));
+
+    expect(success.statusCode).toBe(200);
+    const payment = await paymentOf(invoiceId);
+    expect(payment).toMatchObject({ status: 'succeeded', failureReason: null });
+    expect(await orderStatus(placed.id)).toBe('paid');
+    const outcomes = Object.fromEntries(
+      (await eventsOf(invoiceId)).map((row): [string, string] => [
+        row.dedupKey.split(':')[1] ?? '',
+        row.outcome,
+      ]),
+    );
+    expect(outcomes).toEqual({ failure: 'applied', success: 'applied' });
+  });
+
   it('money for an order that expired meanwhile is flagged to go back', async () => {
     const { placed, invoiceId } = await orderWithInvoice();
     await database.db.transaction((tx) =>
