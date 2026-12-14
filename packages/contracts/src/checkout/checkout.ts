@@ -29,7 +29,7 @@ export const checkoutRequestSchema = z
     customer: z.strictObject({
       name: lineTextSchema(100),
       email: emailSchema,
-      /** As the customer typed it; the API normalizes it to +380… and accepts Ukrainian numbers only. */
+      /** As the customer typed it; the API normalizes it to +380… and accepts Ukrainian mobile numbers only (#232). */
       phone: z.string().trim().min(1).max(40),
     }),
     /** The language of the order's emails and pages. */

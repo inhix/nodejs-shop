@@ -73,9 +73,10 @@ const STATUS: Readonly<Record<string, ProviderUpdate['status']>> = {
   failure: 'failed',
   error: 'failed',
   // Declined, and the customer may try again on the same page (sandbox, #149). Not in the
-  // docs' list and sent with no callback: reconciliation finds it. Failed, so the storefront
-  // sees the decline; a later success on that page still lands, as reconciliation keeps asking
-  // about a failed attempt until its page closes, and `failed` may still become `succeeded`.
+  // docs' list and sent with no callback: reconciliation finds it. Failed, so the decline is
+  // recorded (customers see it once the order view shows payment state, #150); a later success
+  // on that page still lands, as reconciliation keeps asking about a failed attempt until its
+  // page closes, and `failed` may still become `succeeded`.
   try_again: 'failed',
   reversed: 'reversed',
   processing: 'processing',
