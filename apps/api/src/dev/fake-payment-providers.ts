@@ -226,7 +226,7 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
 
   // ---- LiqPay --------------------------------------------------------------------------------
 
-  function liqpayData(payment: LiqpayPayment, outcome?: Outcome): Record<string, unknown> {
+  function liqpayData(payment: LiqpayPayment): Record<string, unknown> {
     return {
       public_key: options.liqpayPublicKey,
       version: 7,
@@ -239,7 +239,11 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
       description: payment.description,
       create_date: payment.createDate,
       end_date: payment.endDate,
-      ...(outcome === 'failure' && { err_code: 'limit', err_description: 'Simulated decline' }),
+      // A decline, as the sandbox reports it to a status request (#149).
+      ...(payment.status === 'try_again' && {
+        err_code: 'limit',
+        err_description: 'Limit is exceeded',
+      }),
       // Personal data as LiqPay sends it, so the API's filtering is exercised too.
       sender_first_name: 'Тест',
       sender_card_mask2: '424242*42',
@@ -250,10 +254,16 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
   async function liqpayOutcome(payment: LiqpayPayment, outcome: Outcome): Promise<string> {
     // LiqPay reports no expiry (ADR 0019): the API marks the attempt expired itself.
     if (outcome === 'expired') return 'expired: LiqPay reports none, reconciliation expires it';
-    payment.status = outcome;
     payment.endDate = Math.max(Date.now(), payment.endDate + 1);
+    if (outcome === 'failure') {
+      // As the sandbox does (2026-12-12, #149, #234): a declined card becomes `try_again` with no
+      // callback, and the page stays open for another card. Only a status request shows it.
+      payment.status = 'try_again';
+      return 'declined: try_again, no callback (as LiqPay); reconciliation finds it';
+    }
+    payment.status = outcome;
     if (payment.serverUrl === undefined) return 'no server_url: nothing sent';
-    const data = Buffer.from(JSON.stringify(liqpayData(payment, outcome))).toString('base64');
+    const data = Buffer.from(JSON.stringify(liqpayData(payment))).toString('base64');
     return deliver(payment.serverUrl, {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ data, signature: liqpaySign(data) }).toString(),

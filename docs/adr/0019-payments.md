@@ -46,10 +46,10 @@ Business code in the payments module depends on `PaymentProvider`. `MonobankProv
 | Method | monobank | LiqPay |
 |---|---|---|
 | `createPayment(attempt)` returns a payment action | `invoice/create`, gives `{ kind: 'redirect', url: pageUrl }` | Signs `data` locally (no network call), gives `{ kind: 'form', action: '…/api/3/checkout', fields: { data, signature } }`. Sends `paytypes: card,apay,gpay,privat24`, so the page offers cards, card wallets and Privat24 (PrivatBank's app), never cash, invoices or instalments, whose statuses we do not model (#181 Q4; Privat24 added 2026-12-13) |
-| `fetchStatus(payment)` | `invoice/status` | `action: status` |
-| `cancelUnpaid(payment)` | `invoice/remove` | No-op; the checkout expires through `expired_date` |
-| `refund(payment, refundId)` | `invoice/cancel` with `extRef` = refund ID | `action: refund` (Phase 4) |
-| `verifyWebhook(rawBody, headers)` | ECDSA over SHA-256 of the raw body | SHA3-256 of `private_key + data + private_key`, constant-time comparison |
+| `fetchStatus({ providerRef, expiresAt })` | `invoice/status` | `action: status` |
+| `cancelUnpaid(providerRef)` | `invoice/remove` | No-op; the checkout expires through `expired_date` |
+| `refund(payment, refundId)` (Phase 4, not in the interface yet) | `invoice/cancel` with `extRef` = refund ID | `action: refund` |
+| `verifyWebhook(signed, signature)` | ECDSA over SHA-256 of the raw body, `X-Sign` | SHA3-256 of `private_key + data + private_key` over the `data` field, constant-time comparison |
 
 Every method returns provider-neutral values: amounts in kopiykas, currency `UAH`, our status
 names, the provider's modification time, and a dedup key. Converting money stays inside each
@@ -147,7 +147,7 @@ answers 503 again. A new try after a failure needs a new key (#181, #185).
 ### Webhooks
 
 `POST /webhooks/monobank` and `POST /webhooks/liqpay` are public routes (no session) that read
-the raw body. In one transaction they:
+the raw body. They verify the signature first, then do the rest in one transaction:
 
 1. **Verify** the signature on the raw bytes. If it fails: 401, nothing stored, logged as a
    warning. LiqPay's callback must also carry our `public_key`.
@@ -259,13 +259,16 @@ receipt and a return receipt is a question for the accountant, listed in #150.
 
 - Duplicate, out-of-order and lost webhooks are all harmless. Duplicates stop at the unique key,
   out-of-order ones at the modification time, lost ones are found by reconciliation.
-- A customer who pays twice, or pays after expiry, is never charged without a record. Staff see
-  it at once; the money goes back in Phase 4.
-- A customer may wait up to 5 minutes longer to see "paid" if a webhook is lost.
+- A customer who pays twice, or pays after expiry, is never charged without a record. Until the
+  Phase 4 staff alert (#150), staff see it only as an error log line; the money goes back in
+  Phase 4.
+- A customer may wait up to about 7 minutes longer to see "paid" if a webhook is lost: an
+  attempt is checked once it is 2 minutes old, on a pass every 5 minutes.
 - Adding a third provider means one class implementing `PaymentProvider`, one webhook route and
   its docs in `docs/vendor/`.
-- Two provider-specific unknowns stay open until the sandbox (3k, 3m): the format of LiqPay's
-  `end_date`, and which hash LiqPay callbacks actually carry. Both are listed in the vendor docs.
+- The LiqPay sandbox run (2026-12-12, #149) answered the two unknowns left open here: `end_date`
+  is milliseconds since the epoch, and callbacks are signed with SHA3-256. The monobank run's
+  open questions are in `docs/runbooks/payment-sandbox.md`.
 - Revisit `debit` if the shop ever needs to confirm stock or fraud after the customer pays;
   that is what holds are for.
 

@@ -186,6 +186,43 @@ describe('fake payment providers with the real API (real Postgres)', () => {
     expect(await orderStatus(order.id)).toBe('paid');
   });
 
+  it('LiqPay: a decline sends no callback, as in the sandbox; a later success on the page pays (#234)', async () => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const { order, attempt } = await pay('liqpay');
+    if (attempt.action.kind !== 'form') throw new Error('LiqPay posts a form');
+    const checkout = await fetch(attempt.action.action, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(attempt.action.fields).toString(),
+      redirect: 'manual',
+    });
+    const page = checkout.headers.get('location') ?? '';
+
+    // Declined: no callback, so the attempt looks untouched until reconciliation asks.
+    expect((await choose(page, 'failure')).result).toContain('no callback');
+    const statusOf = async () =>
+      (
+        await database.db
+          .select({ status: payments.status, failureReason: payments.failureReason })
+          .from(payments)
+          .where(eq(payments.id, attempt.paymentId))
+      )[0];
+    expect(await statusOf()).toEqual({ status: 'created', failureReason: null });
+    const past = new Date(Date.now() - 3 * 60_000);
+    await database.db
+      .update(payments)
+      .set({ createdAt: past, updatedAt: past })
+      .where(eq(payments.id, attempt.paymentId));
+    await new PaymentReconciliationJob(app.get(PaymentsService)).handle();
+    expect(await statusOf()).toEqual({ status: 'failed', failureReason: 'limit' });
+    expect(await orderStatus(order.id)).toBe('pending_payment');
+
+    // The page stays open: another card succeeds there, and its callback pays the order.
+    expect(await choose(page, 'success')).toEqual({ status: 303, result: 'webhook answered 200' });
+    expect(await orderStatus(order.id)).toBe('paid');
+    vi.restoreAllMocks();
+  });
+
   it('the fake LiqPay refuses a checkout form that was tampered with', async () => {
     const { attempt } = await pay('liqpay');
     if (attempt.action.kind !== 'form') throw new Error('LiqPay posts a form');

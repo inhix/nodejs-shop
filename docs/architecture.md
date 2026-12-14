@@ -593,20 +593,25 @@ relay routes each event to every handler that consumes it. Payloads carry IDs an
 never personal data: consumers read the current state through the owning module's service
 (#157). Published events are deleted after 7 days; unpublished ones never are.
 
-| Event | Producer | Consumers |
+One consumer runs today, marked below; the others arrive with the phase named. Event types
+without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list
+must be empty before launch (ADR 0018, #184).
+
+| Event | Producer | Consumers (the phase each comes in) |
 |---|---|---|
-| `order.placed` | orders | notifications (confirmation email) |
-| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none yet |
-| `order.paid` | orders | fiscalization (sale receipt), notifications |
-| `order.fulfilling` | orders | none yet |
-| `order.cancelled` | orders | notifications |
-| `order.shipped`, `order.delivered`, `order.returned` | orders | notifications; inventory (stock back on `returned`) |
-| `order.completed` | orders | none yet (reports and review requests later) |
-| `order.refund_pending` | orders | payments (creates the refund); inventory (releases the reservation, or returns stock if the goods came back) |
-| `order.refunded` | orders | notifications |
-| `payment.succeeded`, `payment.failed`, `payment.expired` | payments | notifications; `payment.failed` of a retired attempt also removes its invoice (`payments.remove_retired_invoice`, #228) |
+| `order.placed` | orders | notifications: confirmation email (Phase 4) |
+| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
+| `order.paid` | orders | fiscalization: sale receipt; notifications (Phase 4) |
+| `order.fulfilling` | orders | none planned yet |
+| `order.cancelled` | orders | notifications (Phase 4) |
+| `order.shipped`, `order.delivered`, `order.returned` | orders | notifications; inventory: stock back on `returned` (Phase 4) |
+| `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
+| `order.refund_pending` | orders | payments: creates the refund; inventory: releases the reservation, or returns stock if the goods came back (Phase 4) |
+| `order.refunded` | orders | notifications (Phase 4) |
+| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
+| `payment.succeeded`, `payment.expired` | payments | notifications (Phase 4) |
 | `payment.excess` | payments | staff alerts; the automatic refund (Phase 4) |
-| `refund.succeeded` | payments | orders (applies `refund_completed`), fiscalization (return receipt) |
-| `shipment.accepted`, `shipment.delivered`, `shipment.returned` | shipping | orders (applies the parcel events), inventory (consumes reservations on accepted); payments (marks the COD payment succeeded on delivered) |
+| `refund.succeeded` | payments | orders: applies `refund_completed`; fiscalization: return receipt (Phase 4) |
+| `shipment.accepted`, `shipment.delivered`, `shipment.returned` | shipping | orders: applies the parcel events; inventory: consumes reservations on accepted; payments: marks the COD payment succeeded on delivered (Phase 4) |
 
 The exact list grows with the phases that build each consumer.
