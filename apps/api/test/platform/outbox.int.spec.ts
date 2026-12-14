@@ -124,6 +124,29 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     return row?.publishedAt;
   }
 
+  async function nextAttemptAt(eventId: string): Promise<Date | null | undefined> {
+    const [row] = await database.db
+      .select({ nextAttemptAt: outboxEvents.nextAttemptAt })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.id, eventId));
+    return row?.nextAttemptAt;
+  }
+
+  /** Makes both of `thing.placed`'s queues refuse any add carrying one of these events. */
+  function refuseEvents(bad: ReadonlySet<string>) {
+    return (['notifications', 'fiscalization'] as const).map((queue) => {
+      const real = runner.queue(queue);
+      const addBulk = real.addBulk.bind(real);
+      return vi
+        .spyOn(real, 'addBulk')
+        .mockImplementation((jobs) =>
+          jobs.some((job) => bad.has((job.data as { eventId: string }).eventId))
+            ? Promise.reject(new Error('Job data rejected'))
+            : addBulk(jobs),
+        );
+    });
+  }
+
   const idsOf = (runs: readonly ThingEnvelope[]) => runs.map((run) => run.eventId);
 
   /** Until no job waits, runs or waits for a retry (#183 TI6: instead of a fixed sleep). */
@@ -364,6 +387,7 @@ describe('transactional outbox (real Postgres and Redis)', () => {
         batchSize: 100,
         addTimeoutMs: 5_000,
         stuckAfterMs: 5 * 60_000,
+        refusedRetryMs: 5 * 60_000,
       });
     });
 
@@ -462,6 +486,53 @@ describe('transactional outbox (real Postgres and Redis)', () => {
       expect.objectContaining({ eventId: bad }),
       'Outbox event could not be queued; newer events go on without it',
     );
+    // Set aside for 5 minutes, so it does not come back at the front of every pass (#230).
+    const waitMs = ((await nextAttemptAt(bad))?.getTime() ?? 0) - Date.now();
+    expect(waitMs).toBeGreaterThan(4 * 60_000);
+    expect(waitMs).toBeLessThanOrEqual(5 * 60_000);
+  });
+
+  it('a full batch of refused rows does not stop newer events (#230)', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const bad: string[] = [];
+    for (let i = 0; i < OUTBOX_RELAY_DEFAULTS.batchSize + 1; i += 1) bad.push(await placeThing());
+    const good = await placeThing();
+    refuseEvents(new Set(bad));
+
+    // The first pass holds only refused rows: it sets them aside instead of failing (Q3).
+    expect(await relay.publishBatch()).toBe(0);
+    // The second gets past them to the newer event.
+    expect(await relay.publishBatch()).toBe(1);
+
+    expect(await publishedAt(good)).not.toBeNull();
+    for (const id of bad) {
+      expect(await publishedAt(id)).toBeNull();
+      expect(await nextAttemptAt(id)).not.toBeNull();
+    }
+    // Each refused row is logged once, not once per pass.
+    expect(error).toHaveBeenCalledTimes(bad.length);
+  });
+
+  it('tries a set-aside row again only once its time has come (#230)', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const bad = await placeThing();
+    const adds = refuseEvents(new Set([bad]));
+    expect(await relay.publishBatch()).toBe(0);
+    const callsAfterFirst = adds.map((add) => add.mock.calls.length);
+
+    // Before its time: not selected, so no add and no new log.
+    expect(await relay.publishBatch()).toBe(0);
+    expect(adds.map((add) => add.mock.calls.length)).toEqual(callsAfterFirst);
+    expect(error).toHaveBeenCalledTimes(1);
+
+    // Its time has come and Redis takes it now: published.
+    for (const add of adds) add.mockRestore();
+    await database.db
+      .update(outboxEvents)
+      .set({ nextAttemptAt: new Date(Date.now() - 1_000) })
+      .where(eq(outboxEvents.id, bad));
+    expect(await relay.publishBatch()).toBe(1);
+    expect(await publishedAt(bad)).not.toBeNull();
   });
 
   describe('when Redis is down or slow (#183 I3)', () => {
@@ -484,6 +555,8 @@ describe('transactional outbox (real Postgres and Redis)', () => {
         // Without the check, each of those passes would have buffered another add.
         expect(addBulk).not.toHaveBeenCalled();
         expect(await publishedAt(eventId)).toBeNull();
+        // Redis down is not a refusal: nothing is set aside (#230).
+        expect(await nextAttemptAt(eventId)).toBeNull();
 
         proxy.accept();
         await expect.poll(() => publishedAt(eventId), { timeout: 15_000 }).not.toBeNull();

@@ -218,6 +218,13 @@
       "when": 1797070368958,
       "tag": "0030_products_deleted_at_index",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797154365685,
+      "tag": "0031_outbox_next_attempt_at",
+      "breakpoints": true
     }
   ]
 }

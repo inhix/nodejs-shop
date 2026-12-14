@@ -72,7 +72,8 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
 ### Outbox
 
 - **Table** `outbox_events` (platform module, as drawn in `architecture.md`). Each row stores the
-  event type, the aggregate type and ID, a Zod-validated payload and `published_at`. (Attempts
+  event type, the aggregate type and ID, a Zod-validated payload, `published_at`, and `next_attempt_at`, set only when Redis refused the
+  row on its own (#230). (Attempts
   are BullMQ's, per job; the row has no attempt count.)
   It has a partial index on `created_at WHERE published_at IS NULL`.
 - **Writing.** `OutboxService.write(event, tx)` is called inside the transaction that changes
@@ -105,7 +106,9 @@ Checkbox outage never delays order emails. Concurrency is set per queue.
   remain, and as an error once the job has failed for good (out of attempts, unrecoverable, or
   failed by BullMQ itself, #183 I8). The reason BullMQ keeps
   in Redis is cleaned like the logs, so query values never land there (#183 I4). An outbox row
-  whose job Redis refuses for good is logged and skipped; newer events go on (#183 I10). Completed jobs are kept
+  whose job Redis refuses for good is logged and set aside for 5 minutes (`next_attempt_at`), so
+  newer events go on, however many such rows there are; it is tried again after that, and the
+  backlog alarm keeps reporting it (#183 I10, #230). Completed jobs are kept
   for 1 day for debugging.
 - A staff screen for failed jobs comes with the admin app (Phase 6). Until then, logs and Redis
   hold them.
