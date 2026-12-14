@@ -38,8 +38,12 @@ Neither moves real money. Never put live keys in a local `.env`.
    - LiqPay: post `action.fields` to `action.action`, as the storefront does.
 
 4. On the page, choose an outcome:
-   - **success** or **failure**: the fake sends a correctly signed webhook to
-     `PUBLIC_API_URL`, and the browser returns to the shop;
+   - **success**: the fake sends a correctly signed webhook to `PUBLIC_API_URL`, and the
+     browser returns to the shop;
+   - **failure**: monobank sends a signed `failure` webhook. LiqPay, as in its sandbox, sends
+     none: the payment becomes `try_again` (`err_code: limit`), reconciliation finds it (once
+     the attempt is 2 minutes old), and the page stays open, so **success** on it afterwards
+     still pays the order (#234);
    - **processing**: as when the customer is on the bank's 3-D Secure page;
    - **expired**: as with the real providers, no webhook is sent. Reconciliation, in the
      worker `pnpm dev` already runs, finds it: for monobank at its next pass once the attempt
@@ -91,26 +95,39 @@ Pay one order with each provider and check:
 - `payment_events` has the webhook as `applied`, with no personal or card data in `payload`;
 - the API log shows no `401` on `/webhooks/...`.
 
-### Open questions about LiqPay (#177)
+### Open questions for the sandbox runs
 
-The docs leave these open; one real LiqPay payment answers them. Note the answers in
-`docs/vendor/liqpay/checkout.md` and fix the client if one differs:
+Each needs a real sandbox payment to answer. Note the answer in the provider's file in
+`docs/vendor/` and fix the client if it differs.
 
-- **The callback's hash.** We accept SHA3-256 only (the sandbox refuses SHA-1 on requests).
-  A `401 invalid_signature` on `/webhooks/liqpay` for a real callback means LiqPay signs
-  callbacks differently.
-- **`end_date`'s format.** Look at the stored `payload.end_date`: we accept milliseconds and
-  `YYYY-MM-DD HH:mm:ss` UTC. Another format makes the callback `ignored` (`unreadable`).
-- **The callback's content type** (expected `application/x-www-form-urlencoded`), and whether
-  LiqPay retries when we do not answer 200 (stop the API briefly during a payment).
+**monobank** (its run is still to come, #149):
+
+- **The smallest `validity`.** A new page lives at least 10 minutes (ADR 0019, #226): check that
+  `invoice/create` accepts `validity: 600`.
+- **`invoice/remove` on an invoice that is paid or `processing`.** The removal job treats a 4xx as
+  a refusal and stops (#228): check what monobank answers, and that the payment still lands.
+- **Test webhooks:** whether the test environment sends them at all, which key signs them (the
+  one `/api/merchant/pubkey` returns for the test token), and how often a webhook is retried
+  when we do not answer 200 (stop the API briefly during a payment).
+- **A page after a declined card** (#198 Q3, L4): does it take another card? Pay once with a card
+  that fails, then with one that works, on the same page. If it does not, reconciling declined
+  attempts (ADR 0019) only costs a few status calls; nothing to change.
+
+**LiqPay:**
+
 - **Callbacks for intermediate statuses** (`processing`, `*_verify`), or only final ones.
-- **A monobank invoice after a declined card** (#198 Q3, L4): does its page still take another
-  card? Pay once with a card that fails, then with one that works, on the same page. If it does
-  not, reconciling declined attempts (ADR 0019) only costs a few status calls; nothing to change.
-- **LiqPay date fields** (#198 L22): we read numbers and 10+ digit strings as milliseconds. Check
-  that `create_date`/`end_date` are milliseconds, not seconds.
-- **How several `paytypes` are written** (#181 Q4, L3). The docs list the values but no
-  example with more than one. The API sends `card,apay,gpay,privat24` (`LIQPAY_PAYTYPES`):
-  check that the page offers exactly card, Apple Pay, Google Pay and Privat24, and no cash,
-  invoice or instalment payments (statuses we do not model). If it offers anything else, the
-  format is wrong.
+- **Whether LiqPay retries a callback** we do not answer with 200 (stop the API briefly).
+- **A page opened but never paid, after its `expired_date`** (#228 V2): what the status call
+  answers then. If it is anything but `payment_not_found` or a final status, the attempt stays
+  open; reconciliation then logs it as stuck an hour after its page closed.
+- **How several `paytypes` are written** (#181 Q4, L3). The API sends `card,apay,gpay,privat24`
+  (`LIQPAY_PAYTYPES`): check that the page offers exactly card, Apple Pay, Google Pay and
+  Privat24, and no cash, invoice or instalment payments (statuses we do not model).
+
+### Answered by the LiqPay sandbox run (2026-12-12, #149)
+
+- **Callback hash:** SHA3-256, the only one we accept.
+- **Dates** (`create_date`, `end_date`): milliseconds since the epoch, as numbers.
+- **Callback content type:** `application/x-www-form-urlencoded`, exactly `data` and `signature`.
+- **A declined card** (`4000000000000002`): no callback; a status request answers `try_again`
+  with `err_code: limit`, and the page stays open. The fake LiqPay does the same (#234).
