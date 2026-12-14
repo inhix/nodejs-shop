@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Logger } from '@nestjs/common';
-import { asc, inArray, isNull, min, sql } from 'drizzle-orm';
+import { and, asc, inArray, isNull, lte, min, or, sql } from 'drizzle-orm';
 
 import type { Database } from '../../database/drizzle.js';
 import type { JobHandler } from '../queue/job-handler.js';
@@ -18,6 +18,8 @@ export interface OutboxRelayOptions {
   readonly addTimeoutMs?: number;
   /** An unpublished event older than this is logged as an error. */
   readonly stuckAfterMs?: number;
+  /** How long a row Redis refused on its own is set aside before it is tried again (#230). */
+  readonly refusedRetryMs?: number;
 }
 
 /** Exported so a test pins them (#183 TI6). */
@@ -26,6 +28,7 @@ export const OUTBOX_RELAY_DEFAULTS = {
   batchSize: 100,
   addTimeoutMs: 5_000,
   stuckAfterMs: 5 * 60_000,
+  refusedRetryMs: 5 * 60_000,
 } as const;
 
 /** Errors repeat every pass while Redis is down; log them at most this often. */
@@ -106,63 +109,95 @@ export class OutboxRelay {
   }
 
   /**
-   * One pass: publishes up to a batch of events and returns how many it published. Throws if
-   * Redis did not take the jobs; nothing is marked published then.
+   * One pass: publishes up to a batch of events and returns how many it published. Rows Redis
+   * refused on their own are set aside for `refusedRetryMs` in the same commit (#230). Throws if
+   * Redis itself did not take the jobs; nothing is marked then.
    */
   async publishBatch(): Promise<number> {
     return this.db.transaction(async (tx) => {
       const rows = await tx
         .select()
         .from(outboxEvents)
-        .where(isNull(outboxEvents.publishedAt))
+        .where(
+          and(
+            isNull(outboxEvents.publishedAt),
+            // Rows set aside wait their turn, so newer ones fill the batch (#230).
+            or(isNull(outboxEvents.nextAttemptAt), lte(outboxEvents.nextAttemptAt, sql`now()`)),
+          ),
+        )
         .orderBy(asc(outboxEvents.createdAt), asc(outboxEvents.id))
         .limit(this.options.batchSize)
         .for('update', { skipLocked: true });
       if (rows.length === 0) return 0;
-      const added = await this.addJobsIsolated(rows);
-      await tx
-        .update(outboxEvents)
-        .set({ publishedAt: sql`now()` })
-        .where(
-          inArray(
-            outboxEvents.id,
-            added.map((row) => row.id),
-          ),
-        );
+      const { added, refused } = await this.addJobsIsolated(rows);
+      if (added.length > 0) {
+        await tx
+          .update(outboxEvents)
+          .set({ publishedAt: sql`now()` })
+          .where(
+            inArray(
+              outboxEvents.id,
+              added.map((row) => row.id),
+            ),
+          );
+      }
+      if (refused.length > 0) {
+        await tx
+          .update(outboxEvents)
+          .set({
+            nextAttemptAt: sql`now() + ${this.options.refusedRetryMs} * interval '1 millisecond'`,
+          })
+          .where(
+            inArray(
+              outboxEvents.id,
+              refused.map((row) => row.id),
+            ),
+          );
+      }
       return added.length;
     });
   }
 
   /**
    * Adds the batch's jobs; if Redis refuses the batch itself (not a timeout, not a lost
-   * connection), adds row by row, so one row that can never be added does not block every newer
-   * event (#183 I10). That row stays unpublished, and the backlog alarm reports it. Returns the
-   * rows whose jobs were added. Throws when none could be.
+   * connection), adds row by row, so a row that can never be added does not block every newer
+   * event (#183 I10). Such a row is returned as refused, to be set aside: it is tried again only
+   * after `refusedRetryMs`, so even many of them cannot fill every batch (#230). The backlog
+   * alarm keeps reporting it. Throws when Redis itself is the problem.
    */
-  private async addJobsIsolated(rows: readonly OutboxRow[]): Promise<readonly OutboxRow[]> {
+  private async addJobsIsolated(
+    rows: readonly OutboxRow[],
+  ): Promise<{ added: readonly OutboxRow[]; refused: readonly OutboxRow[] }> {
     try {
       await this.addJobs(rows);
-      return rows;
+      return { added: rows, refused: [] };
     } catch (error) {
       // Redis slow or gone: trying each row would only queue more. Let the pass fail.
-      if (rows.length === 1 || this.redisStruggling()) {
-        throw error;
-      }
+      if (this.redisStruggling()) throw error;
       const added: OutboxRow[] = [];
+      const refused: OutboxRow[] = [];
       for (const row of rows) {
         try {
           await this.addJobs([row]);
           added.push(row);
         } catch (rowError) {
+          // Not a refusal of this row: Redis went away meanwhile. Leave the rest for later.
+          if (this.redisStruggling()) break;
+          // Once per set-aside: the row comes back only after `refusedRetryMs` (#230).
           this.logger.error(
-            { err: rowError, eventId: row.id, eventType: row.eventType },
+            {
+              err: rowError,
+              eventId: row.id,
+              eventType: row.eventType,
+              retryInMs: this.options.refusedRetryMs,
+            },
             'Outbox event could not be queued; newer events go on without it',
           );
-          if (this.redisStruggling()) break;
+          refused.push(row);
         }
       }
-      if (added.length === 0) throw error;
-      return added;
+      if (added.length === 0 && refused.length === 0) throw error;
+      return { added, refused };
     }
   }
 
