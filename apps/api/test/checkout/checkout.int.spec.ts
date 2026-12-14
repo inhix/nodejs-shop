@@ -10,6 +10,7 @@ import {
   placedOrderSchema,
   problemDetailsSchema,
   sessionSchema,
+  validationProblemSchema,
   variantStockSchema,
 } from '@shop/contracts';
 import type { AdminProduct, PaymentMethod } from '@shop/contracts';
@@ -917,6 +918,23 @@ describe('checkout (real Postgres)', () => {
         expect(response.statusCode).toBe(400);
         expect(JSON.stringify(response.json())).toContain('invalid_phone');
       }
+    });
+
+    it('refuses a landline or toll-free number: Nova Poshta texts the recipient (#232)', async () => {
+      const guest = await guestWith(variantOf(await product()), 1);
+      const before = await ordersCount();
+      for (const phone of ['044 234 56 78', '0800 500 335']) {
+        const response = await checkout({ cart: guest }, { phone });
+        expect(response.statusCode).toBe(400);
+        expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+          expect.objectContaining({
+            pointer: '/customer/phone',
+            code: 'invalid_phone',
+            detail: 'A Ukrainian mobile number, e.g. 050 123 45 67.',
+          }),
+        ]);
+      }
+      expect(await ordersCount()).toBe(before);
     });
 
     it('lets only one of two customers take the last unit', async () => {

@@ -84,7 +84,7 @@ export class CheckoutService {
           in: 'body',
           pointer: '/customer/phone',
           code: 'invalid_phone',
-          detail: 'A Ukrainian phone number, e.g. 050 123 45 67.',
+          detail: 'A Ukrainian mobile number, e.g. 050 123 45 67.',
         },
       ]);
     }

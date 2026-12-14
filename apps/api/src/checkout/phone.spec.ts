@@ -20,4 +20,21 @@ describe('ukrainianPhone', () => {
       expect(ukrainianPhone(input)).toBeUndefined();
     },
   );
+
+  // Every Ukrainian operator code in use (#232), checked against libphonenumber's metadata.
+  it.each([
+    ...['039', '050', '063', '066', '067', '068', '073', '075', '077', '089'],
+    ...['091', '092', '093', '094', '095', '096', '097', '098', '099'],
+  ])('accepts a mobile number with code %s', (code) => {
+    expect(ukrainianPhone(`${code} 123 45 67`)).toBe(`+380${code.slice(1)}1234567`);
+  });
+
+  // Nova Poshta texts the recipient and the operator calls them: no landlines (#232, C1).
+  it.each([
+    ['a Kyiv landline', '044 234 56 78'],
+    ['a Lviv landline', '032 123 45 67'],
+    ['a toll-free number', '0800 500 335'],
+  ])('refuses %s', (_kind, input) => {
+    expect(ukrainianPhone(input)).toBeUndefined();
+  });
 });

@@ -72,8 +72,8 @@ export class CartService {
     return cart === undefined ? emptyCart() : this.view(cart.id, locale);
   }
 
-  /** Adds to the variant's line, creating the cart (and a guest token) when there is none. */
   /**
+   * Adds to the variant's line, creating the cart (and a guest token) when there is none.
    * `clientIp`: a guest's address, for the limit on new guest carts (#198 L14). Customers'
    * carts are not limited: one per account.
    */
