@@ -1,0 +1,154 @@
+# 0021. Fiscal receipts with Checkbox
+
+- Status: Accepted
+- Date: 2026-12-15
+
+## Context
+
+Ukrainian law requires a fiscal receipt for every card payment and a return receipt for every
+refund (CLAUDE.md, PROJECT_BRIEF §5). We issue them through Checkbox, a software cash register
+(ПРРО) that signs each receipt and delivers it to the tax service (ДПС). We write our own client
+from `docs/vendor/checkbox/api.md`. CLAUDE.md fixes the rules: receipts are a side effect, so they
+go through the outbox and a queued, idempotent job with bounded retries; a failing Checkbox must
+never block or lose an order.
+
+Facts from the vendor doc that shape the design:
+
+- A cashier signs in and gets a **token with no fixed lifetime**; the docs contradict themselves
+  on whether new sign-ins revoke old tokens.
+- Receipts are created inside an **open shift**. Opening and closing a shift are asynchronous
+  (`CREATED` → `OPENED`, `CLOSING` → `CLOSED`); closing creates the Z-report and needs every
+  transaction of the shift `DONE`. Checkbox recommends closing shifts from our side.
+- **The receipt ID is ours**: a repeated create fails with `receipt.already_exists`.
+- Receipts are asynchronous too: `CREATED` → `DONE` (or `ERROR`, `CANCELLED`).
+- A return receipt uses the same endpoint with `is_return: true` per item and can link the sale
+  with `related_receipt_id`.
+- **At most 2 receipts per second** per register; above that, receipts are blocked for 5 s.
+- **The 5-minute rule:** a receipt more than 5 minutes after the bank transaction must be created
+  offline with `fiscal_date` = the transaction time. The wiki states it in the National Cashback
+  section, so whether it applies to us is unclear.
+- Test registers have `is_test` and a limit of 100 receipts a month; test receipts must never
+  reach customers.
+- Webhooks exist (HMAC-signed), but Checkbox deletes them after a day of errors.
+
+Decisions already taken in #236: sale receipt when the payment succeeds, shift opened
+automatically and closed nightly (6); no COD receipts in Phase 4, designed so they can be added;
+the accountant questions stay open (7).
+
+## Decision
+
+### Module and table
+
+The `fiscalization` module owns `fiscal_receipts`:
+
+| Column | Notes |
+|---|---|
+| `id` | UUIDv7, also the Checkbox receipt `id` (our idempotency key) |
+| `order_id` | The order |
+| `kind` | `sale` \| `return` |
+| `payment_id` | Sale receipts; unique |
+| `refund_id` | Return receipts; unique |
+| `status` | `pending` \| `issued` \| `failed` |
+| `amount` | Kopiykas |
+| `fiscal_code`, `tax_url`, `issued_at` | From Checkbox once `DONE` |
+| `related_receipt_id` | On a return: the sale receipt |
+
+A `CHECK` requires exactly one of `payment_id` and `refund_id`, matching `kind`. Shift state is
+not stored: the job asks Checkbox for the current shift.
+
+### When receipts are issued
+
+- **Sale:** a consumer of `payment.succeeded` in the `fiscalization` queue, for card payments
+  (COD payments, marked succeeded on delivery, are skipped). A payment with an `excess_reason`
+  (paid twice, or after the order was cancelled) writes `payment.excess` instead of
+  `payment.succeeded` (ADR 0019), so it gets no receipt until the accountant answers the
+  question in #236.
+- **Return:** a consumer of `refund.succeeded`, linked to the sale receipt of the refunded
+  payment. If the sale receipt was never issued, the return waits for it (job retry) rather than
+  issuing a return for an unissued sale.
+- **COD:** none in Phase 4 (decision 7). The table and job take `kind` and a payment reference, so
+  a COD receipt type can be added without changing the flow.
+
+### The receipt job
+
+1. Insert the `fiscal_receipts` row if missing (`pending`, unique per payment or refund). If it is
+   already `issued`, stop.
+2. Load the order lines through `OrdersService` (name, SKU, unit price, quantity) and the amount
+   through `PaymentsService`. Lines go to Checkbox as `code` = SKU, `price` in kopiykas,
+   `quantity` × 1000; the order's discount as a receipt-level `DISCOUNT` of type `VALUE`. The sum
+   of the receipt must equal the payment amount, or the job fails without calling Checkbox.
+3. Make sure a shift is open (below).
+4. `POST /receipts/sell` with our `id`. `receipt.already_exists` counts as success.
+5. Poll `GET /receipts/{id}` with backoff until `DONE`, then store `fiscal_code`, `tax_url`,
+   `issued_at` and set `issued`. On `ERROR` or `CANCELLED`, the job fails with the reason and the
+   row stays `pending` for a staff decision.
+
+The customer's email address goes in `delivery.email`, so Checkbox emails the receipt; our own
+order emails (ADR 0023) link to `tax_url`.
+
+### Shifts
+
+- **Opened on demand:** when the receipt job finds no open shift, it opens one and waits for
+  `OPENED`. A distributed lock (`lock:checkbox-shift`, with TTL) stops two jobs opening two
+  shifts.
+- **Closed nightly:** `fiscalization.close_shift` at 23:45 Kyiv time waits until no receipt of the
+  shift is unfinished, then closes it with an empty body (Checkbox builds the Z-report) and waits
+  for `CLOSED`.
+- **Token:** signed in once with the cashier's PIN and license key, cached in Redis
+  (`checkbox:token`, TTL 7 days, so it is rotated weekly) and refreshed on
+  `cashier.invalid_token`. The token is a credential: it is never logged. Every worker uses
+  the cached token instead of signing in on start, because of the unclear revocation rule.
+
+### Limits and retries
+
+- The `fiscalization` queue runs with **concurrency 1**, so one register never sees more than
+  2 receipts per second.
+- Receipt jobs retry for longer than the default (ADR 0018 allows it): 12 attempts, about 11 hours
+  in total, because a receipt must eventually be issued. After that the job fails visibly and
+  staff are alerted (ADR 0023).
+- A Checkbox outage only delays receipts; orders, payments and emails go on.
+
+### Open item: the 5-minute rule
+
+Before 4i, Checkbox support and the accountant are asked whether the rule applies to internet
+acquiring. If it does, 4i adds the offline path: request offline codes while online, switch to
+offline for a late receipt, create it with `sell-offline` and `fiscal_date` = the payment's
+provider time, and go back online. Until then 4i issues online receipts only and logs a warning
+for any receipt created more than 5 minutes after its payment.
+
+### Status by polling
+
+The job polls the receipt; Checkbox webhooks are not used. Polling needs no public endpoint and
+no second signature scheme, and a webhook that fails for a day is deleted by Checkbox anyway.
+
+### Test register guard
+
+On start, the worker reads the register (`GET /cash-registers/info`). In production
+(`NODE_ENV=production`), `is_test: true` stops the fiscalization queue from processing and logs an
+error, so test receipts never reach customers. In other environments a test register is required
+instead, so development never reaches the tax service.
+
+## Consequences
+
+- Receipts follow payments by seconds normally, and by hours during a Checkbox outage, without
+  touching orders.
+- One register and concurrency 1 cap throughput at about 2 receipts a second, far above the
+  shop's expected volume. A second register would need routing; revisit if volume grows.
+- Excess payments wait for the accountant; until then their receipts are a manual follow-up.
+- If the 5-minute rule applies, delayed receipts need the offline path, which adds offline codes
+  and the 36-hour offline limit to operations.
+- Staff must not use the same register from Checkbox's apps while the API drives it.
+
+## Alternatives considered
+
+- **monobank's built-in fiscalization:** monobank can issue receipts itself, but only for its own
+  payments; LiqPay would need another path, and refunds would split across two systems.
+- **Receipt on `order.paid`:** the same moment for normal card orders, but a receipt records a
+  payment (its amount and provider), and only the payment event carries it; a later COD or
+  excess receipt would also start from a payment, not from an order status.
+- **A fixed morning job that opens the shift:** predictable, but leaves no shift after a failed
+  open or a restart; opening on demand covers both.
+- **Checkbox webhooks:** less polling, but a public endpoint, a second signature to verify, and
+  silent deletion after a day of errors.
+- **Building the offline path now:** ready for the 5-minute rule, but complex and possibly
+  unnecessary; asking first is cheaper.

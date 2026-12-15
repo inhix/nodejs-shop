@@ -1,0 +1,120 @@
+# 0022. Refunds
+
+- Status: Accepted
+- Date: 2026-12-15
+
+## Context
+
+ADR 0011 routes every return of money through `refund_pending` and leaves it only on
+`refund_completed`, applied by the payments module once the refund is confirmed. It says the
+payments module creates the refund from `order.refund_pending`: a queued job for card payments,
+a bank transfer that staff confirm for COD. It supports full refunds only. ADR 0019 adds two
+cases that need money back without an order change: a payment with an `excess_reason` (paid
+twice, or after the order was cancelled), and a `reversed` update we did not request (a refund
+made by hand in a provider's cabinet), which today is only logged.
+
+CLAUDE.md fixes the rules: refunds initiated by staff are queued; payment status changes only
+from verified webhooks or reconciliation; every refund produces a return receipt; a customer
+payment is never retried automatically (returning money we should not hold is not such a retry,
+ADR 0019).
+
+Facts from the vendor docs:
+
+- **monobank** `POST /api/merchant/invoice/cancel` with `invoiceId` and our `extRef`; answers
+  `processing`, `success` or `failure`; the result shows in the invoice's `cancelList`, and the
+  invoice becomes `reversed` when fully refunded.
+- **LiqPay** `action: refund` with `order_id` (our payment ID) and `amount`; answers `status`
+  (e.g. `reversed`) and `wait_amount`: `true` means the refund is paid out of future incoming
+  payments, so it can take days. LiqPay then sends the status to our callback.
+- Neither provider takes an idempotency key for refunds beyond monobank's `extRef`.
+
+Decisions already taken in #236: full-order refunds only (8); entering `refund_pending` queues the
+card refund automatically, and COD money goes back by hand with staff recording it (9).
+
+## Decision
+
+### Table
+
+The `payments` module owns `refunds`:
+
+| Column | Notes |
+|---|---|
+| `id` | UUIDv7; sent to monobank as `extRef` |
+| `payment_id` | The payment being returned; unique among refunds that are not `failed` |
+| `order_id` | For lookups |
+| `reason` | `order` (from `refund_pending`) \| `excess` (an `excess_reason` payment) \| `manual` (a `reversed` we did not request) |
+| `amount`, `currency` | Kopiykas, always the full payment amount; the payment's currency |
+| `status` | `pending` \| `processing` \| `succeeded` \| `failed` |
+| `method` | `provider` (card) \| `bank_transfer` (COD, recorded by staff) |
+| `provider_modified_at` | For stale updates, as on payments |
+| `recorded_by` | Staff user for `bank_transfer` |
+
+The partial unique index stops two live refunds for one payment.
+
+### Card refunds
+
+- **Trigger:** a consumer of `order.refund_pending` (job ID `{eventId}.refund`) creates a `refunds`
+  row for the order's succeeded payment. A consumer of `payment.excess` does the same for that
+  payment with `reason = excess`; the order is not involved (decision 9 of #149).
+- **Job `payments.refund`:** reads the row; if it is not `pending`, it stops (idempotent). It
+  calls `PaymentProvider.refund(payment, refundId)` and stores the answer:
+  - `success` or `reversed`: `succeeded`;
+  - `processing` (or LiqPay with `wait_amount: true`): `processing`, finished by the webhook or
+    reconciliation;
+  - `failure`: retried with bounded backoff (ADR 0018), then `failed` and staff are alerted.
+- **Confirmation** follows the same path as payments (ADR 0019): a verified webhook or the
+  reconciliation job sees the payment `reversed` and settles the open refund. A stale or
+  duplicate update changes nothing.
+- On `succeeded`, the payments module writes `refund.succeeded` in the same transaction. Orders
+  applies `refund_completed` from it (only for `reason = order`); fiscalization issues the return
+  receipt (ADR 0021).
+
+### COD refunds
+
+A COD payment has no card to return to. When a COD order enters `refund_pending` (goods returned
+after delivery), the refund row is created with `method = bank_transfer` and stays `pending`.
+Staff send the money by bank transfer outside the shop, then record it through a payments
+endpoint (`orders:write` permission, audit-logged). Recording sets `succeeded` and writes
+`refund.succeeded`; orders applies `refund_completed` from it as for cards. ADR 0011 already
+describes this path ("a bank transfer that staff confirm"), so its actors do not change:
+`refund_completed` still comes from the payments module.
+
+### Refunds we did not request
+
+A `reversed` update for a payment with no open refund (a refund made by hand in the provider's
+cabinet) creates a `refunds` row with `reason = manual`, already `succeeded`, so the return
+receipt is still issued and the money is accounted for. Staff are alerted. The order is not
+changed: staff decide whether the order should be cancelled.
+
+### Provider interface
+
+`PaymentProvider` gains `refund(payment, refundId)`, as planned in ADR 0019:
+
+| | monobank | LiqPay |
+|---|---|---|
+| Call | `invoice/cancel`, `invoiceId`, `extRef` = refund ID, no `amount` (full) | `action: refund`, `order_id` = payment ID, `amount` = full amount in decimal hryvnias |
+| Returns | `processing` \| `success` \| `failure`, `modifiedDate` | `status`, `wait_amount` |
+
+## Consequences
+
+- Money goes back without staff pressing a second button: the decision to cancel or accept a
+  return is the decision to refund.
+- A LiqPay refund paid from future income can stay `processing` for days; the order stays
+  `refund_pending` until it is confirmed, as ADR 0011 requires.
+- Excess payments are returned automatically and receipted only after the accountant answers
+  (ADR 0021).
+- COD refunds depend on staff doing a bank transfer; a `pending` bank-transfer refund older than
+  a few days needs a staff reminder (admin, Phase 6).
+- Partial refunds remain out of scope; adding them needs item-level return records.
+
+## Alternatives considered
+
+- **A staff "refund" button after `refund_pending`:** one more step that can be forgotten, while
+  the order already says the money must go back.
+- **Letting staff apply `refund_completed` on the order directly for COD:** the approved plan's
+  first idea, which would amend ADR 0011. Recording the transfer in payments keeps the money
+  facts where they belong and leaves ADR 0011 unchanged.
+- **Calling the provider inside the order transaction:** a refund confirmed before the order
+  change commits could be lost on a crash; the outbox and job avoid that.
+- **Ignoring refunds made in the provider cabinet:** simpler, but they would have no return
+  receipt and no record.

@@ -39,7 +39,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | payments | `payments`, `payment_events`, `refunds` |
 | shipping | `shipments`, `delivery_cities`, `pickup_points` |
 | fiscalization | `fiscal_receipts` |
-| notifications | none yet |
+| notifications | `email_messages` |
 | platform (shared infrastructure) | `outbox_events`, `audit_log` |
 
 - **Sessions** live in Postgres, not Redis, so signing in keeps working during a Redis
@@ -308,14 +308,16 @@ erDiagram
         jsonb payload "card data removed"
     }
     refunds {
-        uuid id PK
+        uuid id PK "also monobank extRef"
         uuid order_id FK
-        uuid payment_id FK
-        text status "requested | processing | succeeded | failed"
-        int amount
+        uuid payment_id FK "UK among refunds not failed"
+        text reason "order | excess | manual"
+        text method "provider | bank_transfer"
+        text status "pending | processing | succeeded | failed"
+        int amount "always the full payment amount"
         char currency
-        text provider_ref
-        uuid requested_by FK "users"
+        timestamptz provider_modified_at
+        uuid recorded_by FK "users; bank transfers recorded by staff"
     }
 ```
 
@@ -341,7 +343,8 @@ erDiagram
         uuid id PK
         text carrier "nova_poshta"
         text provider_ref "UK with carrier"
-        jsonb name "uk, en"
+        text name "Ukrainian; the carrier has no English names (ADR 0020)"
+        text region
         bool is_active
     }
     pickup_points {
@@ -349,9 +352,10 @@ erDiagram
         uuid city_id FK
         text carrier "nova_poshta"
         text provider_ref "UK with carrier"
-        text kind "branch | locker"
-        jsonb address "uk, en"
-        bool is_active
+        text kind "branch | locker; COD orders: branch only"
+        text number "shown to customers"
+        text address "Ukrainian"
+        bool is_active "false when gone from the directory or not offered"
     }
     fiscal_receipts {
         uuid id PK
@@ -361,7 +365,18 @@ erDiagram
         uuid refund_id FK, UK "return receipts"
         text status "pending | issued | failed"
         int amount
-        text provider_ref
+        uuid related_receipt_id FK "return receipts: the sale receipt"
+        text fiscal_code "from Checkbox once issued"
+        text tax_url
+    }
+    email_messages {
+        uuid id PK
+        text dedup_key UK "eventId.template"
+        text template
+        text locale "uk | en"
+        text recipient_hash "SHA-256, no address stored"
+        text status "pending | sent | failed"
+        text provider_message_id "SES MessageId"
     }
     outbox_events {
         uuid id PK
@@ -431,8 +446,9 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   would go unrecorded.
 - **Webhooks:** `UNIQUE (provider, dedup_key)` on `payment_events`, so a duplicate webhook
   fails the insert and is skipped.
-- **Refunds:** full refunds only in v1, so a partial unique index allows one refund per order
-  that is not `failed`.
+- **Refunds:** full refunds only in v1, so a partial unique index allows one refund per
+  payment that is not `failed` (an order paid twice has two payments and may have two refunds,
+  ADR 0022).
 - **Fiscal receipts:** a `CHECK` that a sale receipt has `payment_id` and no `refund_id`, and
   a return receipt the opposite; the unique keys give one receipt per payment and per refund.
 - **Carts:** one cart per user (`UNIQUE (user_id)`), and a guest cart is found by the hash of
@@ -523,7 +539,8 @@ signature fails to verify (monobank rotates it). The signature is checked over t
 received, so the app keeps each request's raw body. Doing the order transition in the same
 transaction, not through an event, keeps the window for a late payment as small as possible.
 A succeeded payment never changes back from a later update; a `reversed` we did not ask for
-(a refund made in the merchant cabinet) is recorded and logged for staff until refunds land.
+(a refund made in the merchant cabinet) is recorded and logged for staff; with refunds
+(Phase 4, ADR 0022) it becomes a `manual` refund with a return receipt and a staff alert.
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
@@ -601,7 +618,7 @@ must be empty before launch (ADR 0018, #184).
 |---|---|---|
 | `order.placed` | orders | notifications: confirmation email (Phase 4) |
 | `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
-| `order.paid` | orders | fiscalization: sale receipt; notifications (Phase 4) |
+| `order.paid` | orders | notifications (Phase 4) |
 | `order.fulfilling` | orders | none planned yet |
 | `order.cancelled` | orders | notifications (Phase 4) |
 | `order.shipped`, `order.delivered`, `order.returned` | orders | notifications; inventory: stock back on `returned` (Phase 4) |
@@ -609,9 +626,11 @@ must be empty before launch (ADR 0018, #184).
 | `order.refund_pending` | orders | payments: creates the refund; inventory: releases the reservation, or returns stock if the goods came back (Phase 4) |
 | `order.refunded` | orders | notifications (Phase 4) |
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
-| `payment.succeeded`, `payment.expired` | payments | notifications (Phase 4) |
-| `payment.excess` | payments | staff alerts; the automatic refund (Phase 4) |
-| `refund.succeeded` | payments | orders: applies `refund_completed`; fiscalization: return receipt (Phase 4) |
+| `payment.succeeded` | payments | fiscalization: sale receipt for card payments (ADR 0021); excess payments write `payment.excess` instead |
+| `payment.expired` | payments | notifications (Phase 4) |
+| `payment.excess` | payments | payments: the automatic refund (ADR 0022); notifications: staff alert (Phase 4) |
+| `refund.succeeded` | payments | orders: applies `refund_completed` for order refunds; fiscalization: return receipt (ADR 0021, 0022) |
+| `user.verification_requested` | users | notifications: verification email (Phase 4, ADR 0023) |
 | `shipment.accepted`, `shipment.delivered`, `shipment.returned` | shipping | orders: applies the parcel events; inventory: consumes reservations on accepted; payments: marks the COD payment succeeded on delivered (Phase 4) |
 
 The exact list grows with the phases that build each consumer.
