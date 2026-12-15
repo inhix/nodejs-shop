@@ -283,6 +283,7 @@ erDiagram
         text event
         text actor_type "customer | staff | system"
         uuid actor_id FK "users, nullable for system"
+        text note "staff's reason, e.g. a cancel (#247)"
     }
     payments {
         uuid id PK

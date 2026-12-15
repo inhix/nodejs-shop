@@ -1,5 +1,10 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type { CardPaymentProvider, PaymentAttempt, PaymentStatus } from '@shop/contracts';
+import type {
+  AdminPayment,
+  CardPaymentProvider,
+  PaymentAttempt,
+  PaymentStatus,
+} from '@shop/contracts';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -676,6 +681,33 @@ export class PaymentsService {
       }
       throw error;
     }
+  }
+
+  /** An order's payments, oldest first, as staff see them (#247). */
+  async paymentsForOrder(orderId: string): Promise<AdminPayment[]> {
+    const rows = await this.db
+      .select({
+        id: payments.id,
+        method: payments.method,
+        provider: payments.provider,
+        status: payments.status,
+        amount: payments.amount,
+        currency: payments.currency,
+        providerRef: payments.providerRef,
+        excessReason: payments.excessReason,
+        failureReason: payments.failureReason,
+        createdAt: payments.createdAt,
+        settledAt: payments.settledAt,
+      })
+      .from(payments)
+      .where(eq(payments.orderId, orderId))
+      .orderBy(asc(payments.createdAt), asc(payments.id));
+    return rows.map(({ amount, currency, createdAt, settledAt, ...row }) => ({
+      ...row,
+      amount: { amount, currency },
+      createdAt: createdAt.toISOString(),
+      settledAt: settledAt?.toISOString() ?? null,
+    }));
   }
 
   /** Whether the customer is in the middle of paying (e.g. on the bank's 3-D Secure page). */

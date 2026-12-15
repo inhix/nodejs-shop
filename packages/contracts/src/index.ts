@@ -6,6 +6,7 @@ export * from './common/validation-problem.js';
 export * from './health.js';
 export * from './orders/order-status.js';
 export * from './orders/orders.js';
+export * from './orders/admin-orders.js';
 export * from './checkout/checkout.js';
 export * from './payments/payments.js';
 export * from './payments/webhooks.js';

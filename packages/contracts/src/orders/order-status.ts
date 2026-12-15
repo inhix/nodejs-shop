@@ -43,3 +43,10 @@ export const paymentMethodSchema = z.enum(PAYMENT_METHODS).meta({
 });
 
 export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
+
+/** Who changes an order's status (ADR 0011). Webhooks, scheduled jobs and other modules are `system`. */
+export const ORDER_ACTORS = ['customer', 'staff', 'system'] as const;
+
+export const orderActorSchema = z.enum(ORDER_ACTORS).meta({ id: 'OrderActor' });
+
+export type OrderActor = z.infer<typeof orderActorSchema>;

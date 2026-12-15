@@ -17,6 +17,10 @@ export const PERMISSIONS = [
   'inventory:read',
   /** Change stock levels (counts, deliveries, write-offs). */
   'inventory:write',
+  /** List and view orders with the customer's contact details and payments (#247). */
+  'orders:read',
+  /** Act on orders: start fulfilment, cancel (#247). */
+  'orders:write',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -24,8 +28,16 @@ export type Permission = (typeof PERMISSIONS)[number];
 /** Which role may do what. `admin` has every permission; guards never check roles. */
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   customer: [],
-  // Running the catalog is staff's daily work; managing users stays with admins (#72).
-  staff: ['catalog:read', 'catalog:write', 'inventory:read', 'inventory:write'],
+  // Running the catalog and the orders is staff's daily work; managing users stays with admins
+  // (#72, #247).
+  staff: [
+    'catalog:read',
+    'catalog:write',
+    'inventory:read',
+    'inventory:write',
+    'orders:read',
+    'orders:write',
+  ],
   admin: PERMISSIONS,
 };
 

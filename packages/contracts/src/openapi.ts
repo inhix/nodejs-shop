@@ -8,6 +8,12 @@ import type {
 
 import { idParamsSchema } from './common/ids.js';
 import {
+  adminOrderListQuerySchema,
+  adminOrderListSchema,
+  adminOrderSchema,
+  cancelOrderRequestSchema,
+} from './orders/admin-orders.js';
+import {
   deliveryCityListSchema,
   pickupPointListSchema,
   storeCitySearchQuerySchema,
@@ -1051,6 +1057,92 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such variant (`not_found`).'),
         '409': problem(
           "Changed since `version` was read (`stale_version`), or it is the product's last variant (`last_variant`).",
+        ),
+      },
+    },
+  },
+  '/admin/orders': {
+    get: {
+      operationId: 'listAdminOrders',
+      tags: ['admin'],
+      summary: 'Orders, newest first (permission `orders:read`)',
+      description:
+        '`q` finds an order by its exact number, by phone (any Ukrainian spelling), or by exact email.',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminOrderListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of orders.',
+          content: { 'application/json': { schema: adminOrderListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/orders/{id}': {
+    get: {
+      operationId: 'getAdminOrder',
+      tags: ['admin'],
+      summary: 'An order with its customer, payments and history (permission `orders:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The order as staff see it.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+      },
+    },
+  },
+  '/admin/orders/{id}/fulfilment': {
+    post: {
+      operationId: 'startOrderFulfilment',
+      tags: ['admin'],
+      summary: 'Start packing an order (permission `orders:write`)',
+      description:
+        'A paid card order or a confirmed COD order moves to `fulfilling`. Repeating it on a `fulfilling` order changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The order, now `fulfilling`.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem('The order is in no state to start fulfilment (`order_not_fulfillable`).'),
+      },
+    },
+  },
+  '/admin/orders/{id}/cancel': {
+    post: {
+      operationId: 'cancelAdminOrder',
+      tags: ['admin'],
+      summary: 'Cancel an order (permission `orders:write`)',
+      description:
+        'An unpaid order, or a COD order being packed: cancelled, stock released, open card payment pages closed. The reason is shown on the order. Repeating it on a cancelled order changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: cancelOrderRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, now `cancelled`.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem(
+          'The order is paid and needs a refund, not available yet (`refund_not_available`); it can no longer be cancelled (`order_not_cancellable`); or the customer is paying right now (`payment_in_progress`).',
         ),
       },
     },

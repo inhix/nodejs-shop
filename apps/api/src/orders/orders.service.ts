@@ -1,6 +1,8 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { TERMINAL_ORDER_STATUSES } from '@shop/contracts';
 import type {
+  AdminOrder,
+  AdminOrderList,
   DeliverySnapshot,
   Locale,
   LocalizedText,
@@ -83,6 +85,24 @@ export interface NewOrder {
   readonly accessToken?: { readonly token: string; readonly sealed: string };
 }
 
+/** Staff's list filters (#247), normalized by the caller. */
+export interface AdminOrderFilter {
+  readonly statuses?: readonly OrderStatus[];
+  readonly paymentMethod?: PaymentMethod;
+  readonly placedFrom?: Date;
+  readonly placedTo?: Date;
+  readonly number?: number;
+  /** E.164. */
+  readonly phone?: string;
+  /** Lower-cased. */
+  readonly email?: string;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
+/** `AdminOrder` without payments, which checkout adds (#247). */
+export type AdminOrderView = Omit<AdminOrder, 'payments'>;
+
 export interface PlacedOrder {
   readonly id: string;
   readonly number: number;
@@ -142,6 +162,9 @@ export type ApplyEventError = TransitionError | { readonly kind: 'not_found' };
 
 /** Orders are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
 const cursorSchema = z.strictObject({ id: z.uuid() });
+
+/** The last order of a page of staff's list: placed at, then id (#247). */
+const adminCursorSchema = z.strictObject({ placedAt: z.iso.datetime(), id: z.uuid() });
 
 const notFound = () =>
   new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail: 'No such order.' });
@@ -258,6 +281,7 @@ export class OrdersService {
     event: OrderEvent,
     actorId: string | null,
     tx: Transaction,
+    options: { readonly note?: string } = {},
   ): Promise<ApplyEventResult> {
     const [order] = await tx
       .select({
@@ -298,6 +322,7 @@ export class OrdersService {
       event: event.type,
       actorType: event.actor,
       actorId,
+      note: options.note ?? null,
     });
     if (result.to !== 'pending_payment') {
       await this.writeEvent(
@@ -532,6 +557,114 @@ export class OrdersService {
       })),
       nextCursor:
         rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
+    };
+  }
+
+  /**
+   * Staff's order list (#247): newest first, keyset by (placed at, id). Filters arrive already
+   * normalized by the caller (the phone as E.164, the email lower-cased).
+   */
+  async adminList(filter: AdminOrderFilter): Promise<AdminOrderList> {
+    const after =
+      filter.cursor === undefined ? undefined : decodeCursor(filter.cursor, adminCursorSchema);
+    const conditions: (SQL | undefined)[] = [
+      filter.statuses === undefined ? undefined : inArray(orders.status, [...filter.statuses]),
+      filter.paymentMethod === undefined
+        ? undefined
+        : eq(orders.paymentMethod, filter.paymentMethod),
+      filter.placedFrom === undefined
+        ? undefined
+        : sql`${orders.createdAt} >= ${filter.placedFrom}`,
+      filter.placedTo === undefined ? undefined : lt(orders.createdAt, filter.placedTo),
+      filter.number === undefined ? undefined : eq(orders.number, filter.number),
+      filter.phone === undefined ? undefined : eq(orders.customerPhone, filter.phone),
+      filter.email === undefined ? undefined : eq(orders.customerEmail, filter.email),
+      after === undefined
+        ? undefined
+        : sql`(${orders.createdAt}, ${orders.id}) < (${after.placedAt}, ${after.id})`,
+    ];
+    const rows = await this.db
+      .select({
+        id: orders.id,
+        number: orders.number,
+        status: orders.status,
+        paymentMethod: orders.paymentMethod,
+        placedAt: orders.createdAt,
+        totalAmount: orders.totalAmount,
+        lastName: orders.customerLastName,
+        firstName: orders.customerFirstName,
+        phone: orders.customerPhone,
+        city: sql<string | null>`${orders.deliverySnapshot} ->> 'city'`,
+        itemCount: sql<number>`(
+          SELECT COALESCE(SUM(oi.quantity), 0)::int FROM order_items oi WHERE oi.order_id = "orders"."id"
+        )`,
+      })
+      .from(orders)
+      .where(and(...conditions))
+      .orderBy(desc(orders.createdAt), desc(orders.id))
+      .limit(filter.limit + 1);
+    const page = rows.slice(0, filter.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((row) => ({
+        id: row.id,
+        number: row.number,
+        status: row.status,
+        paymentMethod: row.paymentMethod,
+        placedAt: row.placedAt.toISOString(),
+        total: money(row.totalAmount),
+        itemCount: row.itemCount,
+        customer: { lastName: row.lastName, firstName: row.firstName, phone: row.phone },
+        city: row.city,
+      })),
+      nextCursor:
+        rows.length > filter.limit && last !== undefined
+          ? encodeCursor({ placedAt: last.placedAt.toISOString(), id: last.id })
+          : null,
+    };
+  }
+
+  /**
+   * An order as staff see it (#247), without its payments (checkout adds them: orders does not
+   * read payments). Undefined when there is no such order.
+   */
+  async adminView(orderId: string): Promise<AdminOrderView | undefined> {
+    const base = await this.view(eq(orders.id, orderId), 'uk');
+    if (base === undefined) return undefined;
+    const [[customer], history] = await Promise.all([
+      this.db
+        .select({
+          lastName: orders.customerLastName,
+          firstName: orders.customerFirstName,
+          paternalName: orders.customerPaternalName,
+          email: orders.customerEmail,
+          phone: orders.customerPhone,
+          userId: orders.userId,
+          locale: orders.locale,
+        })
+        .from(orders)
+        .where(eq(orders.id, orderId)),
+      this.db
+        .select({
+          status: orderStatusHistory.toStatus,
+          at: orderStatusHistory.createdAt,
+          event: orderStatusHistory.event,
+          actorType: orderStatusHistory.actorType,
+          actorId: orderStatusHistory.actorId,
+          note: orderStatusHistory.note,
+        })
+        .from(orderStatusHistory)
+        .where(eq(orderStatusHistory.orderId, orderId))
+        .orderBy(asc(orderStatusHistory.createdAt), asc(orderStatusHistory.id)),
+    ]);
+    if (customer === undefined) return undefined;
+    const { locale, ...contact } = customer;
+    // The customer's timeline is replaced by staff's, with actors and notes.
+    return {
+      ...base,
+      locale,
+      customer: contact,
+      timeline: history.map((step) => ({ ...step, at: step.at.toISOString() })),
     };
   }
 
