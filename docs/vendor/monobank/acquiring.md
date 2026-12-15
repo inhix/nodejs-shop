@@ -2,13 +2,15 @@
 
 Source: https://api.monobank.ua/docs/acquiring.html, read on 2026-12-08. The page is a Redoc
 render of an OpenAPI document titled "Acquiring", version `v2410`. Quotes are verbatim Ukrainian,
-followed by an English translation.
+followed by an English translation. Re-read on 2026-12-15 (#237): still `v2410`; the refund
+section was checked against it, and the statement and merchant details sections were added.
 
-Will be used by the monobank client and webhook (PRs 3j, 3k), the reconciliation job (3l), and
-refunds (Phase 4). Decisions built on this file go in ADR 0019 (#149).
+Will be used by the monobank client and webhook (PRs 3j, 3k), the reconciliation job (3l),
+refunds (4h) and the daily payout check (4m). Decisions built on this file go in ADR 0019 (#149)
+and the refunds ADR (4b).
 
 Only the endpoints the shop uses are described here. The API has more (QR terminals, card
-tokens, statements, sub-merchants, splits), which we do not use.
+tokens, sub-merchants, splits), which we do not use.
 
 ## Basics
 
@@ -262,11 +264,48 @@ Response `200`: `status` (`processing` \| `success` \| `failure`), `createdDate`
 `modifiedDate`. The outcome then shows in `cancelList` on the invoice, and the invoice moves to
 `reversed` when the payment is fully returned.
 
+## Statement (daily payout check)
+
+`GET /api/merchant/statement`: "Виписка за період" (statement for a period).
+
+| Query | Type | Notes |
+|---|---|---|
+| `from` | int64, required | "utc unix timestamp" (seconds) |
+| `to` | int64 | Same format |
+| `code` | string | Sub-merchant terminal; we have none |
+
+Response `200`: `{ "list": [...] }`, "Виписка, впорядкована від більшої дати до меншої" (the
+statement, newest first). Each item:
+
+| Field | Notes |
+|---|---|
+| `invoiceId` | The invoice: our `payments.provider_ref` |
+| `reference` | "Номер чека, замовлення, тощо, який було вказано мерчантом при створенні рахунку" (the reference we gave when creating the invoice): our payment ID |
+| `status` | `hold` \| `processing` \| `success` \| `failure` |
+| `amount` | Kopiykas |
+| `profitAmount` | "Сума, яку отримає мерчант на свій рахунок після взаєморозрахунку з банком" (what the merchant receives after settlement with the bank), i.e. after the fee |
+| `ccy` | `980` |
+| `date` | "Дата і час фін. операції у форматі RFC-3339" (time of the financial operation) |
+| `paymentScheme` | `full` for us (`bnpl_*` are pay-later schemes) |
+| `cancelList` | "Перелік операцій скасування" (refunds of this payment) |
+| `maskedPan`, `approvalCode`, `rrn` | Card data; not stored |
+
+This lists payments, not bank transfers to our account: the check compares `success` items
+(minus `cancelList`) with the orders we marked paid, which catches money that never arrived and
+payments we never recorded.
+
+## Merchant details
+
+`GET /api/merchant/details`: "Дані мерчанта". Response `200`: `merchantId`, `merchantName`,
+`edrpou` ("Код ЄДРПОУ", the company code). Comparing `edrpou` (or `merchantId`) with a value in
+configuration at startup is one way to notice a test token in production (Phase 3 review S1);
+what the test token returns here is not documented (see "Unclear").
+
 ## Not used
 
 - `POST /api/merchant/invoice/finalize`: finalizes a hold. We use `debit`.
-- Card tokens, wallets, QR terminals, statements, sub-merchants, employees, receipts and
-  fiscal checks.
+- Card tokens, wallets, QR terminals, sub-merchants, employees, receipts and fiscal checks
+  (monobank's own fiscalization: we issue receipts through Checkbox, `docs/vendor/checkbox`).
 
 ## Unclear in the docs
 
@@ -278,4 +317,12 @@ To be checked against the test environment in the PR that uses each part (3j, 3k
   counts as a failed attempt.
 - What `remove` answers for an invoice that is `processing` or already paid.
 - The smallest allowed `validity`.
+
+Added 2026-12-15, for 4h and 4m:
+
+- The longest period one `statement` call accepts, its rate limit, and whether it pages.
+- Whether `statement` includes refunded payments with `status: success` and a `cancelList`, or a
+  separate status.
+- What `details` returns for a test token (if it differs from the real merchant, it can detect a
+  test token in production).
 - Rate limits: only `429` is documented, with no numbers.

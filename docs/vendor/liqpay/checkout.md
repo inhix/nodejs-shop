@@ -10,10 +10,16 @@ translation):
 - Testing: https://www.liqpay.ua/uk/doc/api/testing
 - Errors: https://www.liqpay.ua/uk/doc/api/errors
 
+Added on 2026-12-15 (#237), when the refund page was also re-read and still matched:
+
+- Payment archive: https://www.liqpay.ua/uk/doc/api/information/payment_archive
+- Register: https://www.liqpay.ua/uk/doc/api/information/register
+
 The pages show no publication date. The current API version is `7`.
 
-Will be used by the LiqPay adapter (PR 3m) and refunds (Phase 4). Decisions built on this file
-go in ADR 0019 (#149). We write our own client; LiqPay's SDKs are not used (CLAUDE.md).
+Will be used by the LiqPay adapter (PR 3m), refunds (4h) and the daily payout check (4m).
+Decisions built on this file go in ADR 0019 (#149) and the refunds ADR (4b). We write our own
+client; LiqPay's SDKs are not used (CLAUDE.md).
 
 ## Request format
 
@@ -194,6 +200,38 @@ future payments, "повернення на картку клієнта буде
 amount). After the refund, "LiqPay повертає статус на server-url компанії" (LiqPay sends the
 status to our callback URL).
 
+## Payment archive (daily payout check)
+
+"Отримання архіву всіх прийнятих платежів компанії. Архів містить успішні і неуспішні оплати,
+блокування, повернення" (the archive of all the company's payments: successful and failed
+payments, holds, refunds). "Отримання архіву платежів за період 1 міс." (one call covers up to
+one month.)
+
+POST `data` + `signature` to `https://www.liqpay.ua/api/request` with:
+
+| Field | Required | Value |
+|---|---|---|
+| `version` | yes | `7` ("Поточне значення - 7") |
+| `public_key` | yes | |
+| `action` | yes | `reports` |
+| `resp_format` | no | `json` (default), `csv`, `xml` |
+| `date_from`, `date_to` | no | "в форматі timestamp в мілісекундах" (milliseconds since the epoch) |
+
+Response fields we read: `order_id` (our payment ID), `payment_id`, `status` (`success`,
+`failure`, `error`, `reversed`, ...), `amount`, `currency`, `receiver_commission`,
+`create_date`, `end_date`. The archive also carries the payer's name, phone, card mask and IP
+address (`sender_first_name`, `sender_phone`, `sender_card_mask2`, `ip`, ...): personal data the
+check must not store or log.
+
+The page's shell example sends `version: 3` and signs with SHA-1, unlike the table and the rest
+of the API (version 7, SHA3-256, which the sandbox requires for other actions). We use version 7
+and SHA3-256, and check `reports` in the sandbox.
+
+**Register** (`action: reports_compensation` and related) holds only financial transactions and
+the payout total, but "Реєстр можуть використовувати компанії, для яких активована опція
+повернення безпосередньо з рахунку компанії" (only companies with refunds directly from their
+account can use it). Not used unless that option is enabled for the shop.
+
 ## Errors
 
 A failed request returns, for example:
@@ -273,3 +311,9 @@ enabled in production):
   long it can be paid.
 - What happens to an `order_id` reused after a failed attempt. We avoid this by using a new
   payment ID per attempt.
+
+Added 2026-12-15, for 4h and 4m:
+
+- Whether `reports` accepts version 7 with SHA3-256 (the page's example uses version 3 and
+  SHA-1), whether the sandbox returns sandbox payments, and the response shape (array or object).
+- Whether `reports` pages long periods, and its rate limit.
