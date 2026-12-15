@@ -213,7 +213,19 @@ describe('worker starting while Redis is down (#183 I6)', () => {
           );
           await clients.connect();
           const connected = async () => (await clients.clientList()).length;
-          const before = await connected();
+          // Ready does not mean every queue connection is open yet: wait until the first
+          // worker's count holds still, so a late one of its own is not blamed on the second.
+          const settled = async (): Promise<number> => {
+            let last = await connected();
+            for (let stable = 0; stable < 3;) {
+              await new Promise((resolve) => setTimeout(resolve, 200));
+              const now = await connected();
+              stable = now === last ? stable + 1 : 0;
+              last = now;
+            }
+            return last;
+          };
+          const before = await settled();
           await expect(createWorker(config, { healthPort, drainDelaySeconds: 1 })).rejects.toThrow(
             /EADDRINUSE/,
           );
