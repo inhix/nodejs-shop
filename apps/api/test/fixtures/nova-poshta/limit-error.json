@@ -1,0 +1,11 @@
+{
+  "success": false,
+  "data": [],
+  "errors": ["Limit is not specified"],
+  "warnings": [],
+  "info": [],
+  "messageCodes": [],
+  "errorCodes": ["20000200816"],
+  "warningCodes": [],
+  "infoCodes": []
+}

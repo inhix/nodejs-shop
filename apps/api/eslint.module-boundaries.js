@@ -40,6 +40,7 @@ export const MODULE_TABLES = {
   orders: ['order_items', 'order_status_history', 'orders'],
   payments: ['payment_events', 'payments'],
   platform: ['audit_log', 'outbox_events'],
+  shipping: ['delivery_cities', 'pickup_points'],
   users: ['sessions', 'users'],
 };
 

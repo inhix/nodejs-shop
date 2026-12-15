@@ -281,6 +281,25 @@ describe('JobRunner (real Redis)', () => {
     ]);
   });
 
+  it('registers a cron schedule in its time zone (#241)', async () => {
+    const { handler } = recordingHandler('test.nightly');
+    const nightly = { ...handler, schedule: { pattern: '0 3 * * *', tz: 'Europe/Kyiv' } };
+    const runner = await startRunner([nightly]);
+
+    const schedulers = await runner.queue('housekeeping').getJobSchedulers();
+    expect(schedulers.map(({ key, pattern, tz, every }) => ({ key, pattern, tz, every }))).toEqual([
+      { key: 'test.nightly', pattern: '0 3 * * *', tz: 'Europe/Kyiv', every: undefined },
+    ]);
+    // The next run is 03:00 in Kyiv, whatever the server's own time zone.
+    const [next] = await runner.queue('housekeeping').getDelayed();
+    const kyivHour = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Kyiv',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date((next?.timestamp ?? 0) + (next?.opts.delay ?? 0)));
+    expect(kyivHour).toBe('03:00');
+  });
+
   it('puts back schedules Redis lost while running, and reports them missing until then (#183 I1)', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const { handler } = recordingHandler('test.scheduled');

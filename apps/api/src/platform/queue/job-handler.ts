@@ -3,6 +3,10 @@ import type { z } from 'zod';
 import type { AnyOutboxEvent } from '../outbox/outbox-event.js';
 import type { QueueName } from './queues.js';
 
+/** When a scheduled job runs: every `everyMs`, or at the times a cron `pattern` names in `tz`. */
+export type JobSchedule =
+  { readonly everyMs: number } | { readonly pattern: string; readonly tz: string };
+
 /** What a handler learns about the job it runs. */
 export interface JobContext {
   readonly jobId: string;
@@ -24,8 +28,11 @@ export interface JobHandler<T = unknown> {
   readonly name: string;
   /** Job data is external input: it is validated before `handle` runs. */
   readonly schema: z.ZodType<T>;
-  /** Run on a fixed interval, started by the worker. Omit for jobs added by events. */
-  readonly schedule?: { readonly everyMs: number };
+  /**
+   * Run on a schedule, started by the worker: a fixed interval, or a cron pattern in a time zone
+   * for work tied to the clock (e.g. `0 3 * * *` in `Europe/Kyiv`). Omit for jobs added by events.
+   */
+  readonly schedule?: JobSchedule;
   /**
    * The outbox event this handler consumes. The relay adds one job per consumer for each such
    * event, with job ID `{eventId}.{name}`. Use `envelopeSchema(event)` as `schema`.

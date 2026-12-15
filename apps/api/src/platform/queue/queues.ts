@@ -10,6 +10,7 @@ export const QUEUE_NAMES = [
   'payments',
   'orders',
   'inventory',
+  'shipping',
   'housekeeping',
 ] as const;
 
