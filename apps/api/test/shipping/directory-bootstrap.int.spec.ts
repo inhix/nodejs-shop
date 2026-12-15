@@ -75,19 +75,23 @@ describe('worker start with an empty directory (#241, decision 8)', () => {
   });
 
   it('queues one first sync, which fills the directory', async () => {
+    const queue = worker.app.get(JobRunner).queue('shipping');
+    // Wait for the whole job: cities are activated in its last step, after the points are stored.
     await expect
-      .poll(async () => (await database.db.select().from(pickupPoints)).length, {
+      .poll(async () => (await queue.getJob(FIRST_SYNC_JOB_ID))?.finishedOn !== undefined, {
         timeout: 20_000,
       })
-      .toBe(warehouses.data.length);
+      .toBe(true);
+    const job = await queue.getJob(FIRST_SYNC_JOB_ID);
+    expect(job?.name).toBe('shipping.sync_directory');
+    expect(job?.failedReason).toBeUndefined();
     expect(calls).toEqual(['getCities', 'getWarehouses']);
+    expect(await database.db.select().from(pickupPoints)).toHaveLength(warehouses.data.length);
     const active = await database.db
       .select()
       .from(deliveryCities)
       .where(eq(deliveryCities.isActive, true));
     expect(active.length).toBeGreaterThan(0);
-    const job = await worker.app.get(JobRunner).queue('shipping').getJob(FIRST_SYNC_JOB_ID);
-    expect(job?.name).toBe('shipping.sync_directory');
   });
 
   it('schedules the sync nightly at 03:00 Kyiv time', async () => {
