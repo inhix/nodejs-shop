@@ -30,6 +30,8 @@ import type { JobHandler } from '../platform/queue/job-handler.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
+import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
+import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { WorkerHealthServer } from './health-server.js';
@@ -75,6 +77,7 @@ export class WorkerModule {
         StorageModule.forRoot(config),
         CatalogJobsModule,
         InventoryJobsModule,
+        ShippingJobsModule.forRoot(config),
       ],
       providers: [
         OutboxRetentionJob,
@@ -92,6 +95,7 @@ export class WorkerModule {
             SealedTokenCleanupJob,
             ImageSweepJob,
             ReservedCheckJob,
+            DirectorySyncJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
@@ -112,9 +116,11 @@ export class WorkerModule {
         },
         {
           provide: WorkerLifecycle,
-          inject: [JobRunner, OutboxRelay],
-          useFactory: (runner: JobRunner, relay: OutboxRelay) => new WorkerLifecycle(runner, relay),
+          inject: [JobRunner, OutboxRelay, DirectoryBootstrap],
+          useFactory: (runner: JobRunner, relay: OutboxRelay, directory: DirectoryBootstrap) =>
+            new WorkerLifecycle(runner, relay, [() => directory.run()]),
         },
+        DirectoryBootstrap,
         {
           provide: WorkerHealthServer,
           inject: [PG_PROBE_POOL, REDIS_CLIENT, JobRunner, OutboxRelay],

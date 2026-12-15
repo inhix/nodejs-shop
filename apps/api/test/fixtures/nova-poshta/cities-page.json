@@ -1,0 +1,58 @@
+{
+  "success": true,
+  "data": [
+    {
+      "Description": "Абазівка (Полтавський р-н, Полтавська обл)",
+      "DescriptionRu": "Абазовка (Полтавский р-н, Полтавская обл)",
+      "Ref": "fc5f1e3c-928e-11e9-898c-005056b24375",
+      "Delivery1": "1",
+      "Delivery2": "0",
+      "Delivery3": "1",
+      "Delivery4": "0",
+      "Delivery5": "1",
+      "Delivery6": "0",
+      "Delivery7": "0",
+      "Area": "71508137-9b87-11de-822f-000c2965ae0e",
+      "SettlementType": "563ced13-f210-11e3-8c4a-0050568002cf",
+      "IsBranch": "0",
+      "PreventEntryNewStreetsUser": "0",
+      "CityID": "2667",
+      "SettlementTypeDescription": "село",
+      "SettlementTypeDescriptionRu": "село",
+      "SpecialCashCheck": 1,
+      "AreaDescription": "Полтавська",
+      "AreaDescriptionRu": "Полтавская"
+    },
+    {
+      "Description": "Абранка",
+      "DescriptionRu": "Абранка",
+      "Ref": "1b009444-4e4a-11ed-a361-48df37b92096",
+      "Delivery1": "1",
+      "Delivery2": "0",
+      "Delivery3": "1",
+      "Delivery4": "0",
+      "Delivery5": "1",
+      "Delivery6": "0",
+      "Delivery7": "0",
+      "Area": "7150812e-9b87-11de-822f-000c2965ae0e",
+      "SettlementType": "563ced13-f210-11e3-8c4a-0050568002cf",
+      "IsBranch": "0",
+      "PreventEntryNewStreetsUser": "0",
+      "CityID": "9809",
+      "SettlementTypeDescription": "село",
+      "SettlementTypeDescriptionRu": "село",
+      "SpecialCashCheck": 1,
+      "AreaDescription": "Закарпатська",
+      "AreaDescriptionRu": "Закарпатская"
+    }
+  ],
+  "errors": [],
+  "warnings": [],
+  "info": {
+    "totalCount": 11250
+  },
+  "messageCodes": [],
+  "errorCodes": [],
+  "warningCodes": [],
+  "infoCodes": []
+}

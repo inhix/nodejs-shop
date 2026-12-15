@@ -2,9 +2,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Logger } from '@nestjs/common';
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
-import type { DefaultJobOptions, IRedisClient, Job } from 'bullmq';
+import type { DefaultJobOptions, IRedisClient, Job, RepeatOptions } from 'bullmq';
 
-import type { JobHandler } from './job-handler.js';
+import type { JobHandler, JobSchedule } from './job-handler.js';
 import { withoutQueryValues } from '../../logging/error-serializer.js';
 import { createQueueRedisClient, queueConnection } from './queue-redis.js';
 import type { QueueRedisClient } from './queue-redis.js';
@@ -338,7 +338,7 @@ export class JobRunner {
         }
         await queue.upsertJobScheduler(
           handler.name,
-          { every: handler.schedule.everyMs },
+          repeatOptions(handler.schedule),
           // The runner's job options, like any job it adds (#183 I12).
           {
             name: handler.name,
@@ -349,6 +349,13 @@ export class JobRunner {
       }
     }
   }
+}
+
+/** BullMQ's repeat options for a schedule: `every` milliseconds, or a cron `pattern` in `tz`. */
+export function repeatOptions(schedule: JobSchedule): RepeatOptions {
+  return 'everyMs' in schedule
+    ? { every: schedule.everyMs }
+    : { pattern: schedule.pattern, tz: schedule.tz };
 }
 
 /**

@@ -70,6 +70,40 @@ describe('WorkerLifecycle', () => {
     expect(calls).toEqual(['runner.start', 'relay.stop', 'runner.close']);
   });
 
+  it('starts its startup tasks after the relay, without waiting for them (#241)', async () => {
+    const { calls } = parts();
+    const runner = {
+      start: () => {
+        calls.push('runner.start');
+        return Promise.resolve();
+      },
+    } as unknown as JobRunner;
+    const relay = {
+      start: () => {
+        calls.push('relay.start');
+      },
+    } as unknown as OutboxRelay;
+    let finish: () => void = () => undefined;
+    const lifecycle = new WorkerLifecycle(runner, relay, [
+      () => {
+        calls.push('task.start');
+        // A task that waits for Redis must not hold up the worker's start.
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+      () => {
+        calls.push('failing.start');
+        return Promise.reject(new Error('the task logs its own failures'));
+      },
+    ]);
+
+    await lifecycle.start();
+
+    expect(calls).toEqual(['runner.start', 'relay.start', 'task.start', 'failing.start']);
+    finish();
+  });
+
   it('stops the relay before closing the runner', async () => {
     const { calls, lifecycle } = parts();
     await lifecycle.beforeApplicationShutdown();

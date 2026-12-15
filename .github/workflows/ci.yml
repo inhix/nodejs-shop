@@ -90,6 +90,7 @@ jobs:
               --env S3_REGION=eu-central-1
               --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media
               --env ORDER_TOKEN_KEY
+              --env NOVA_POSHTA_API_KEY=ci-unused
           - app: storefront
             env: --env API_URL=http://127.0.0.1:1
           - app: admin
@@ -155,7 +156,8 @@ jobs:
         run: |
           # Same Postgres image as docker-compose.yml and Testcontainers.
           POSTGRES_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' docker-compose.yml)"
-          docker network create migrate
+          # Internal: no route out, so nothing in these checks can call a real provider (#241).
+          docker network create --internal migrate
           docker run --detach --name db --network migrate \
             --env POSTGRES_USER=ci --env POSTGRES_PASSWORD=ci --env POSTGRES_DB=ci \
             "$POSTGRES_IMAGE"
@@ -194,6 +196,7 @@ jobs:
             --env S3_BUCKET=ci-media \
             --env S3_REGION=eu-central-1 \
             --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media \
+            --env NOVA_POSHTA_API_KEY=ci-unused \
             shop-api:ci node dist/worker.js
           healthy=false
           for _ in $(seq 1 30); do

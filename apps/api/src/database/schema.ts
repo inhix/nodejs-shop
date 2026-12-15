@@ -13,4 +13,5 @@ export { orderItems, orders, orderStatusHistory } from '../orders/orders.schema.
 export { paymentEvents, payments } from '../payments/payments.schema.js';
 export { auditLog } from '../platform/audit/audit.schema.js';
 export { outboxEvents } from '../platform/outbox/outbox.schema.js';
+export { deliveryCities, pickupPoints } from '../shipping/shipping.schema.js';
 export { sessions, users } from '../users/users.schema.js';

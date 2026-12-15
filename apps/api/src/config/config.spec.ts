@@ -104,12 +104,14 @@ describe('production guards (#185 J2)', () => {
     LIQPAY_PRIVATE_KEY: 'live-private-secret',
     PUBLIC_API_URL: 'https://api.example.ua',
     STOREFRONT_URL: 'https://shop.example.ua',
+    NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
   };
 
   it('starts with the official provider hosts, live keys and public https addresses', () => {
     expect(parseConfig(PRODUCTION)).toMatchObject({
       MONOBANK_API_URL: 'https://api.monobank.ua',
       LIQPAY_API_URL: 'https://www.liqpay.ua',
+      NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
     });
     // The official hosts may also be spelled out, with a trailing slash.
     expect(() =>
@@ -127,6 +129,8 @@ describe('production guards (#185 J2)', () => {
     ['MONOBANK_API_URL', 'https://api.monobank.ua.example.com'],
     ['LIQPAY_API_URL', 'http://127.0.0.1:3009/liqpay'],
     ['LIQPAY_API_URL', 'https://liqpay.example.com'],
+    ['NOVA_POSHTA_API_URL', 'http://127.0.0.1:3010'],
+    ['NOVA_POSHTA_API_URL', 'https://api.novaposhta.ua.example.com'],
     ['LIQPAY_PUBLIC_KEY', 'sandbox_i00000000000'],
     ['LIQPAY_PRIVATE_KEY', 'sandbox_private_secret'],
     ['PUBLIC_API_URL', 'http://api.example.ua'],
@@ -148,6 +152,15 @@ describe('production guards (#185 J2)', () => {
     const path = name === 'LIQPAY_PRIVATE_KEY' ? 'LIQPAY_PUBLIC_KEY' : name;
     expect(error.issues).toEqual([`${path}: custom`]);
     expect(error.message).not.toContain('secret');
+  });
+
+  it('refuses to start in production without a Nova Poshta API key (#241, decision 7)', () => {
+    const withoutKey = Object.fromEntries(
+      Object.entries(PRODUCTION).filter(([name]) => name !== 'NOVA_POSHTA_API_KEY'),
+    );
+    expect(validationErrorFor(withoutKey).issues).toEqual(['NOVA_POSHTA_API_KEY: custom']);
+    // The worker too: it is the one that syncs the directory.
+    expect(() => parseConfig(withoutKey, { process: 'worker' })).toThrow(ConfigValidationError);
   });
 
   it('refuses the public development order-token key in production, set or by default (#182 H3)', () => {
@@ -206,9 +219,14 @@ describe('production guards (#185 J2)', () => {
           LIQPAY_PRIVATE_KEY: 'sandbox_private_secret',
           PUBLIC_API_URL: 'http://127.0.0.1:3000',
           STOREFRONT_URL: 'http://127.0.0.1:3001',
+          NOVA_POSHTA_API_URL: 'http://127.0.0.1:3010',
         }),
       ).not.toThrow();
     }
+  });
+
+  it('needs no Nova Poshta API key outside production', () => {
+    expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).NOVA_POSHTA_API_KEY).toBeUndefined();
   });
 
   it('needs no public addresses in production while card payments are off', () => {
@@ -217,6 +235,7 @@ describe('production guards (#185 J2)', () => {
         ...REQUIRED,
         NODE_ENV: 'production',
         ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+        NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
         CARD_PAYMENT_PROVIDERS: '',
       }),
     ).not.toThrow();
@@ -234,6 +253,7 @@ describe('parseConfig', () => {
       CARD_PAYMENT_PROVIDERS: [],
       MONOBANK_API_URL: 'https://api.monobank.ua',
       LIQPAY_API_URL: 'https://www.liqpay.ua',
+      NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
       ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY,
       ...REQUIRED,
     });
@@ -262,8 +282,12 @@ describe('parseConfig', () => {
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'development' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).API_DOCS_ENABLED).toBe(false);
     expect(
-      parseConfig({ ...REQUIRED, NODE_ENV: 'production', ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY })
-        .API_DOCS_ENABLED,
+      parseConfig({
+        ...REQUIRED,
+        NODE_ENV: 'production',
+        ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+        NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
+      }).API_DOCS_ENABLED,
     ).toBe(false);
   });
 
@@ -272,6 +296,7 @@ describe('parseConfig', () => {
       ...REQUIRED,
       NODE_ENV: 'production',
       ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+      NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
     };
     expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);

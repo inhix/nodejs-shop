@@ -194,6 +194,25 @@ pnpm --filter @shop/api create-admin --email you@example.com --first-name Ім'�
 To make an existing account an admin, pass only `--email` (add `--yes` to skip the
 question). Details, including production, are in `docs/runbooks/first-admin.md`.
 
+### Nova Poshta branches (optional)
+
+Checkout reads Nova Poshta's cities and branches from a copy in Postgres, which the worker
+refreshes every night at 03:00 Kyiv time (ADR 0020). Without a key the copy stays empty and
+everything else works. To fill it, put your Nova Poshta API key (from the business cabinet) in
+`.env`:
+
+```sh
+NOVA_POSHTA_API_KEY=your-key
+```
+
+Restart `pnpm dev`. A worker that finds the copy empty syncs it at once (about two minutes: the
+sync pauses between pages to stay under Nova Poshta's rate limit). To sync again later while
+`pnpm dev` runs:
+
+```sh
+pnpm --filter @shop/api shipping:sync
+```
+
 ## Troubleshooting
 
 | Symptom                                                    | Fix                                                                                                                                                    |

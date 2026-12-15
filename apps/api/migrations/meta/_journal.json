@@ -225,6 +225,13 @@
       "when": 1797154365685,
       "tag": "0031_outbox_next_attempt_at",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797310819009,
+      "tag": "0032_shipping_directory",
+      "breakpoints": true
     }
   ]
 }

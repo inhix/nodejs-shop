@@ -28,6 +28,7 @@ export const trustProxySchema = z
 export const OFFICIAL_PROVIDER_URLS = {
   MONOBANK_API_URL: 'https://api.monobank.ua',
   LIQPAY_API_URL: 'https://www.liqpay.ua',
+  NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
 } as const;
 
 /**
@@ -122,6 +123,15 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.LIQPAY_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // Nova Poshta (ADR 0020): the API key from the business cabinet. It travels in request bodies,
+  // which are never logged. Unset: the directory sync is off (development, tests); production
+  // requires it (below).
+  NOVA_POSHTA_API_KEY: z.string().min(1).optional(),
+  // Tests point this at a fake server; production must keep the default (below).
+  NOVA_POSHTA_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default(OFFICIAL_PROVIDER_URLS.NOVA_POSHTA_API_URL)
+    .transform((url) => url.replace(/\/+$/, '')),
   // Encrypts guest order tokens kept for repeated checkouts (#182 H3): 32 random bytes, base64
   // (`openssl rand -base64 32`). Never logged. The API in production must set its own
   // (`parseConfig`); the worker never uses it.
@@ -180,6 +190,20 @@ export const appConfigSchema = configSchema
       config.NODE_ENV !== 'production' ||
       config.LIQPAY_API_URL === OFFICIAL_PROVIDER_URLS.LIQPAY_API_URL,
     { path: ['LIQPAY_API_URL'], message: 'Production must use LiqPay’s official API' },
+  )
+  // Checkout needs the branch directory, which only the key can fill (#241, decision 7).
+  .refine(
+    (config) => config.NODE_ENV !== 'production' || config.NOVA_POSHTA_API_KEY !== undefined,
+    {
+      path: ['NOVA_POSHTA_API_KEY'],
+      message: 'Production needs a Nova Poshta API key',
+    },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.NOVA_POSHTA_API_URL === OFFICIAL_PROVIDER_URLS.NOVA_POSHTA_API_URL,
+    { path: ['NOVA_POSHTA_API_URL'], message: 'Production must use Nova Poshta’s official API' },
   )
   .refine(
     (config) =>
