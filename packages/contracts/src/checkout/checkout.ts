@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { moneySchema } from '../catalog/catalog.js';
+import { MAX_KOPIYKAS, moneySchema } from '../catalog/catalog.js';
 import { localeSchema } from '../common/localized-text.js';
 import { lineTextSchema } from '../common/text.js';
 import { orderStatusSchema, paymentMethodSchema } from '../orders/order-status.js';
@@ -9,9 +9,20 @@ import { idempotencyKeySchema } from '../common/tokens.js';
 
 /**
  * Checkout (#167): `POST /store/checkout` turns the caller's cart into an order. Prices,
- * totals and stock are decided by the server; the request carries only how to pay and who
- * the customer is.
+ * totals and stock are decided by the server; the request carries how to pay, who the customer
+ * is, where the parcel goes, and the total the customer was shown (#245).
  */
+
+/**
+ * One part of the recipient's name. Nova Poshta refuses a parcel the recipient pays for unless
+ * the names are in Cyrillic (ADR 0020), so the API accepts Ukrainian letters, apostrophe, hyphen
+ * and space only; anything else is refused with `cyrillic_required`.
+ */
+function namePartSchema(description: string) {
+  return lineTextSchema(50).meta({
+    description: `${description} In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup.`,
+  });
+}
 
 /** Required on checkout: a repeat with the same key returns the first order (Stripe-style). */
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
@@ -27,13 +38,27 @@ export const checkoutRequestSchema = z
   .strictObject({
     paymentMethod: paymentMethodSchema,
     customer: z.strictObject({
-      name: lineTextSchema(100),
+      lastName: namePartSchema('Surname.'),
+      firstName: namePartSchema('Given name.'),
+      paternalName: namePartSchema('Paternal name (по батькові), optional.').optional(),
       email: emailSchema,
       /** As the customer typed it; the API normalizes it to +380… and accepts Ukrainian mobile numbers only (#232). */
       phone: z.string().trim().min(1).max(40),
     }),
     /** The language of the order's emails and pages. */
     locale: localeSchema.default('uk'),
+    /** An active pickup point from `GET /store/delivery/points`; cash on delivery: a branch. */
+    delivery: z.strictObject({ pickupPointId: z.uuid() }),
+    /**
+     * The total the customer was shown. Never used to price the order: if the server's total
+     * differs, checkout answers 409 `price_changed` with the current one (#245).
+     */
+    expectedTotal: z
+      .strictObject({
+        amount: z.int().min(0).max(MAX_KOPIYKAS),
+        currency: z.string().regex(/^[A-Z]{3}$/),
+      })
+      .meta({ description: 'The total the customer was shown, in minor units.' }),
   })
   .meta({ id: 'CheckoutRequest' });
 

@@ -39,7 +39,8 @@ function newOrder(paymentMethod: PaymentMethod, values: Partial<NewOrder> = {}):
     paymentMethod,
     customerEmail: 'olena@example.com',
     customerPhone: '+380501234567',
-    customerName: 'Олена Коваль',
+    customerLastName: 'Коваль',
+    customerFirstName: 'Олена',
     subtotalAmount: 100_000,
     totalAmount: 100_000,
     paymentDueAt: paymentMethod === 'card' ? new Date(Date.now() + 15 * 60_000) : null,
@@ -147,14 +148,16 @@ describe('order status rules (real Postgres)', () => {
           const order = newOrder(paymentMethod, { status });
           const ok = await accepted(
             `INSERT INTO orders (status, payment_method, customer_email, customer_phone,
-               customer_name, subtotal_amount, total_amount, payment_due_at, access_token_hash)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+               customer_last_name, customer_first_name, subtotal_amount, total_amount,
+               payment_due_at, access_token_hash)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
             [
               order.status,
               order.paymentMethod,
               order.customerEmail,
               order.customerPhone,
-              order.customerName,
+              order.customerLastName,
+              order.customerFirstName,
               order.subtotalAmount,
               order.totalAmount,
               order.paymentDueAt,
@@ -213,7 +216,7 @@ describe('order status rules (real Postgres)', () => {
       const order = await orderAt({ paymentMethod: 'cod', status: 'shipped' });
       await db()
         .update(orders)
-        .set({ status: 'shipped', customerName: 'Олена К.' })
+        .set({ status: 'shipped', customerFirstName: 'Оля' })
         .where(eq(orders.id, order.id));
     });
   });
@@ -281,7 +284,7 @@ describe('order status rules (real Postgres)', () => {
         const result = await tx.execute<{ now: Date }>(sql`SELECT now() AS now`);
         const [row] = await tx
           .update(orders)
-          .set({ customerName: 'Олена К.' })
+          .set({ customerFirstName: 'Оля' })
           .where(eq(orders.id, order.id))
           .returning();
         return [new Date(result.rows[0]?.now ?? 0), row?.updatedAt];
@@ -306,7 +309,7 @@ describe('order status rules (real Postgres)', () => {
       await db().update(orders).set({ statusChangedAt: earlier }).where(eq(orders.id, order.id));
       await db()
         .update(orders)
-        .set({ status: 'confirmed', customerName: 'Олена К.' })
+        .set({ status: 'confirmed', customerFirstName: 'Оля' })
         .where(eq(orders.id, order.id));
       expect(await statusChangedAt()).toEqual(earlier);
 

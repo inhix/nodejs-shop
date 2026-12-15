@@ -55,7 +55,7 @@ import {
   updateImageRequestSchema,
 } from './catalog/admin-images.js';
 import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
-import { productDetailSchema } from './catalog/catalog.js';
+import { moneySchema, productDetailSchema } from './catalog/catalog.js';
 import {
   storeCategoryListSchema,
   storeLocaleQuerySchema,
@@ -125,13 +125,19 @@ const wwwAuthenticate = z.object({
     .meta({ description: 'The challenge, e.g. `Signature realm="monobank"`.' }),
 });
 
-/** Checkout's 409: `cart_not_ready` and `insufficient_stock` name the lines (#185 J15). */
+/**
+ * Checkout's 409: `cart_not_ready` and `insufficient_stock` name the lines (#185 J15);
+ * `price_changed` carries the current total (#245).
+ */
 const cartProblemSchema = problemDetailsSchema
   .extend({
     variantIds: z
       .array(z.uuid())
       .optional()
       .meta({ description: 'The cart lines (by variant) that cannot be ordered as they are.' }),
+    total: moneySchema
+      .optional()
+      .meta({ description: '`price_changed` only: the total the order would have now.' }),
   })
   .meta({ id: 'CartProblem' });
 
@@ -661,13 +667,13 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: placedOrderSchema } },
         },
         '400': badRequest(
-          'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), or a total too large for one order (`order_too_large`).',
+          'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), or cash on delivery to a parcel locker (`cod_not_available_at_locker`).',
         ),
         '409': cartProblem(
-          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).',
+          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).',
         ),
         '422': problem(
-          'This `Idempotency-Key` was already used for a checkout with a different payment method, customer or locale (`idempotency_key_reused`). Send a new key.',
+          'This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key.',
         ),
       },
     },

@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type { CheckoutRequest, PlacedOrderResponse } from '@shop/contracts';
+import type { CheckoutRequest, FieldError, PlacedOrderResponse } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 
 import { CartService } from '../cart/cart.service.js';
@@ -16,7 +16,9 @@ import type { CheckoutOrder, PlacedOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
+import { ShippingService } from '../shipping/shipping.service.js';
 import { ukrainianPhone } from './phone.js';
+import { recipientName } from './recipient-name.js';
 
 /** #149, decision 6: a card order waits this long for its payment, then the stock is released. */
 export const CARD_PAYMENT_WINDOW_MS = 30 * 60 * 1000;
@@ -59,6 +61,7 @@ export class CheckoutService {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(PaymentsService) private readonly payments: PaymentsService,
+    @Inject(ShippingService) private readonly shipping: ShippingService,
     @Inject(ORDER_TOKEN_SEALER) private readonly sealer: TokenSealer,
   ) {}
 
@@ -77,17 +80,7 @@ export class CheckoutService {
     const earlier = await this.orders.findByCheckoutKey(checkoutKey);
     if (earlier !== undefined) return this.replay(earlier, checkoutKey, fingerprint);
 
-    const phone = ukrainianPhone(request.customer.phone);
-    if (phone === undefined) {
-      throw new ValidationProblemException([
-        {
-          in: 'body',
-          pointer: '/customer/phone',
-          code: 'invalid_phone',
-          detail: 'A Ukrainian mobile number, e.g. 050 123 45 67.',
-        },
-      ]);
-    }
+    const { phone, names } = validCustomer(request);
 
     try {
       const outcome = await this.db.transaction(async (tx) => {
@@ -102,6 +95,22 @@ export class CheckoutService {
 
         const contents = await this.cart.lockForCheckout(owner, tx);
         if (contents === undefined || contents.lines.length === 0) throw cartEmpty();
+
+        // #245: only a point customers can pick now; share-locked until the order is in.
+        const point = await this.shipping.pointForOrder(request.delivery.pickupPointId, tx);
+        if (point === undefined) {
+          throw new ProblemException(HttpStatus.CONFLICT, {
+            code: 'pickup_point_unavailable',
+            detail: 'This pickup point is closed or no longer exists. Choose another one.',
+          });
+        }
+        if (request.paymentMethod === 'cod' && point.kind === 'locker') {
+          // ADR 0020: Nova Poshta disables payment control at its lockers.
+          throw new ProblemException(HttpStatus.BAD_REQUEST, {
+            code: 'cod_not_available_at_locker',
+            detail: 'Cash on delivery goes to a branch only. Choose a branch, or pay by card.',
+          });
+        }
         const variantIds = contents.lines.map((line) => line.variantId);
         const [variants, stock] = await Promise.all([
           this.catalog.variantsForOrder(variantIds, tx, { lockForShare: true }),
@@ -153,6 +162,15 @@ export class CheckoutService {
             detail: 'This order is too large to place at once. Split it into smaller orders.',
           });
         }
+        // #245 (C5): the customer must see the total they agree to. Never priced from theirs.
+        const total = subtotal;
+        if (request.expectedTotal.amount !== total || request.expectedTotal.currency !== CURRENCY) {
+          throw new ProblemException(HttpStatus.CONFLICT, {
+            code: 'price_changed',
+            detail: 'The total changed since it was shown. Check the new total and confirm again.',
+            extensions: { total: { amount: total, currency: CURRENCY } },
+          });
+        }
         if (request.paymentMethod === 'card') {
           // #182 H4: an unpaid card order holds its stock for 30 minutes; a few at a time is
           // plenty for a person, and stops a script holding everything. Counted under the cart
@@ -185,7 +203,8 @@ export class CheckoutService {
           {
             userId: owner.userId ?? null,
             paymentMethod: request.paymentMethod,
-            customer: { name: request.customer.name, email: request.customer.email, phone },
+            customer: { ...names, email: request.customer.email, phone },
+            delivery: { pickupPointId: point.id, snapshot: point.snapshot },
             locale: request.locale,
             lines,
             discountAmount: 0,
@@ -273,16 +292,69 @@ export class CheckoutService {
   }
 }
 
-/** What a checkout asked for, so a repeat with another request is told apart (#182 H8). */
+interface CustomerNames {
+  readonly lastName: string;
+  readonly firstName: string;
+  readonly paternalName: string | null;
+}
+
+/**
+ * The phone as E.164 and the names as stored, or 400 `validation_error` naming every bad field:
+ * `invalid_phone` (#232), `cyrillic_required` (#245).
+ */
+function validCustomer(request: CheckoutRequest): { phone: string; names: CustomerNames } {
+  const errors: FieldError[] = [];
+  const phone = ukrainianPhone(request.customer.phone);
+  if (phone === undefined) {
+    errors.push({
+      in: 'body',
+      pointer: '/customer/phone',
+      code: 'invalid_phone',
+      detail: 'A Ukrainian mobile number, e.g. 050 123 45 67.',
+    });
+  }
+  const name = (field: 'lastName' | 'firstName' | 'paternalName', value: string) => {
+    const valid = recipientName(value);
+    if (valid === undefined) {
+      errors.push({
+        in: 'body',
+        pointer: `/customer/${field}`,
+        code: 'cyrillic_required',
+        detail: 'In Ukrainian letters, as on the recipient’s ID: Nova Poshta checks it at pickup.',
+      });
+    }
+    return valid ?? '';
+  };
+  const names = {
+    lastName: name('lastName', request.customer.lastName),
+    firstName: name('firstName', request.customer.firstName),
+    paternalName:
+      request.customer.paternalName === undefined
+        ? null
+        : name('paternalName', request.customer.paternalName),
+  };
+  if (phone === undefined || errors.length > 0) throw new ValidationProblemException(errors);
+  return { phone, names };
+}
+
+/**
+ * What a checkout asked for, so a repeat with another request is told apart (#182 H8): not the
+ * expected total, since a retry after a refreshed total is the same checkout (#245, decision 6).
+ */
 function requestFingerprint(request: CheckoutRequest): string {
   const phone = ukrainianPhone(request.customer.phone) ?? request.customer.phone;
+  const name = (value: string | undefined) =>
+    value === undefined ? null : (recipientName(value) ?? value);
   return hashSecretToken(
     JSON.stringify([
       request.paymentMethod,
-      request.customer.name,
+      name(request.customer.lastName),
+      name(request.customer.firstName),
+      name(request.customer.paternalName),
       request.customer.email,
       phone,
       request.locale,
+      request.delivery.pickupPointId,
     ]),
   );
 }

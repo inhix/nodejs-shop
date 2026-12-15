@@ -6,6 +6,7 @@ import { localeSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { orderStatusSchema, paymentMethodSchema } from './order-status.js';
 import { secretTokenSchema } from '../common/tokens.js';
+import { deliverySnapshotSchema } from '../shipping/shipping.js';
 
 /**
  * The customer's view of their orders (#165): `/me/orders` for a signed-in customer, and
@@ -71,6 +72,8 @@ export const orderSchema = z
     discount: moneySchema,
     shipping: moneySchema,
     total: moneySchema,
+    /** Where the parcel goes, as when the order was placed; null for orders from before #245. */
+    delivery: deliverySnapshotSchema.nullable(),
     /** Oldest first; the first entry is the order being placed. */
     timeline: z.array(orderTimelineEntrySchema).min(1),
   })

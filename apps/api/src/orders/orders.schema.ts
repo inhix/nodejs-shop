@@ -1,5 +1,5 @@
 import { LOCALES, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
-import type { VariantAttributes } from '@shop/contracts';
+import type { DeliverySnapshot, VariantAttributes } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -28,6 +28,7 @@ import {
   sqlList,
   timestamps,
 } from '../database/columns.js';
+import { pickupPoints } from '../shipping/shipping.schema.js';
 import { users } from '../users/users.schema.js';
 import {
   ACTORS,
@@ -43,8 +44,8 @@ import {
  * `status` changes only through the state machine (ADR 0011); the CHECKs below are built from
  * the same lists, so the database and the code cannot disagree on which values exist.
  *
- * Added in later phases, with the tables they point to: `pickup_point_id` and
- * `delivery_snapshot` (shipping, Phase 4).
+ * Delivery (#245): checkout always sets `pickup_point_id` and `delivery_snapshot`; they stay
+ * nullable for orders placed before it, and the database checks they come together.
  *
  * The database also refuses a status change that is not in `TRANSITIONS`, and any change to
  * `order_status_history` (triggers in migration 0015, #113). Rules that span rows are kept by
@@ -116,7 +117,15 @@ export const orders = pgTable(
     paymentMethod: text({ enum: PAYMENT_METHODS }).notNull(),
     customerEmail: text().notNull(),
     customerPhone: text().notNull(),
-    customerName: text().notNull(),
+    /** In Ukrainian letters: Nova Poshta needs Cyrillic names on a recipient-paid parcel (#245). */
+    customerLastName: text().notNull(),
+    customerFirstName: text().notNull(),
+    /** По батькові; optional. */
+    customerPaternalName: text(),
+    /** The pickup point chosen at checkout (shipping's table, ADR 0020). */
+    pickupPointId: uuid().references(() => pickupPoints.id, { onDelete: 'restrict' }),
+    /** The point as it was at purchase, like the price snapshot on order items. */
+    deliverySnapshot: jsonb().$type<DeliverySnapshot>(),
     currency: currency(),
     subtotalAmount: moneyAmount(),
     discountAmount: moneyAmount().default(0),
@@ -192,7 +201,18 @@ export const orders = pgTable(
     check('orders_currency_uah', sql`${table.currency} = 'UAH'`),
     check('orders_customer_phone_e164', sql`${table.customerPhone} ~ '^\\+[1-9][0-9]{7,14}$'`),
     emailCheck('orders_customer_email_format', table.customerEmail),
-    check('orders_customer_name_present', sql`btrim(${table.customerName}) <> ''`),
+    check('orders_customer_last_name_present', sql`btrim(${table.customerLastName}) <> ''`),
+    check('orders_customer_first_name_present', sql`btrim(${table.customerFirstName}) <> ''`),
+    check(
+      'orders_customer_paternal_name_present',
+      sql`${table.customerPaternalName} IS NULL OR btrim(${table.customerPaternalName}) <> ''`,
+    ),
+    // Checkout sets both or, for orders placed before #245, neither.
+    check(
+      'orders_delivery_complete',
+      sql`(${table.pickupPointId} IS NULL) = (${table.deliverySnapshot} IS NULL)`,
+    ),
+    index('orders_pickup_point_id_idx').on(table.pickupPointId),
     // Reservation expiry job: unpaid card orders past their due time, paged by (due, id) (#185 J16).
     index('orders_payment_due_idx')
       .on(table.paymentDueAt, table.id)

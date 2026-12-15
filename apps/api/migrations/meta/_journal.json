@@ -239,6 +239,20 @@
       "when": 1797319213760,
       "tag": "0033_pickup_point_search",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797330035415,
+      "tag": "0034_order_delivery_and_name_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797330046332,
+      "tag": "0035_order_name_parts_required",
+      "breakpoints": true
     }
   ]
 }

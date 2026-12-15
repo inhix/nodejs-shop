@@ -793,13 +793,27 @@ export interface components {
         CheckoutRequest: {
             paymentMethod: components["schemas"]["PaymentMethod"];
             customer: {
-                name: string;
+                /** @description Surname. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup. */
+                lastName: string;
+                /** @description Given name. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup. */
+                firstName: string;
+                /** @description Paternal name (по батькові), optional. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup. */
+                paternalName?: string;
                 /** Format: email */
                 email: string;
                 phone: string;
             };
             /** @default uk */
             locale?: components["schemas"]["Locale"];
+            delivery: {
+                /** Format: uuid */
+                pickupPointId: string;
+            };
+            /** @description The total the customer was shown, in minor units. */
+            expectedTotal: {
+                amount: number;
+                currency: string;
+            };
         };
         /**
          * @description `cod`: cash on delivery, paid to the carrier when the parcel is collected.
@@ -1004,6 +1018,7 @@ export interface components {
             discount: components["schemas"]["Money"];
             shipping: components["schemas"]["Money"];
             total: components["schemas"]["Money"];
+            delivery: components["schemas"]["DeliverySnapshot"] | null;
             timeline: components["schemas"]["OrderTimelineEntry"][];
         };
         OrderItem: {
@@ -1016,6 +1031,17 @@ export interface components {
             quantity: number;
             lineTotal: components["schemas"]["Money"];
         };
+        DeliverySnapshot: {
+            carrier: components["schemas"]["Carrier"];
+            kind: components["schemas"]["PickupPointKind"];
+            number: string;
+            name: string;
+            shortAddress: string;
+            city: string;
+            region: string;
+        };
+        /** @enum {string} */
+        Carrier: "nova_poshta";
         OrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -1192,6 +1218,8 @@ export interface components {
             requestId?: string;
             /** @description The cart lines (by variant) that cannot be ordered as they are. */
             variantIds?: string[];
+            /** @description `price_changed` only: the total the order would have now. */
+            total?: components["schemas"]["Money"];
         } & {
             [key: string]: unknown;
         };
@@ -3113,7 +3141,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlacedOrder"];
                 };
             };
-            /** @description Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), or a total too large for one order (`order_too_large`). */
+            /** @description Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), or cash on delivery to a parcel locker (`cod_not_available_at_locker`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3122,7 +3150,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`). */
+            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3149,7 +3177,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description This `Idempotency-Key` was already used for a checkout with a different payment method, customer or locale (`idempotency_key_reused`). Send a new key. */
+            /** @description This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key. */
             422: {
                 headers: {
                     [name: string]: unknown;

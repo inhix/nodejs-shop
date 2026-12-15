@@ -27,12 +27,15 @@ import { OrdersService } from '../../src/orders/orders.service.js';
 import { SealedTokenCleanupJob } from '../../src/orders/sealed-token-cleanup.job.js';
 import { TokenSealer } from '../../src/platform/sealed-token.js';
 import { payments } from '../../src/payments/payments.schema.js';
+import { deliveryCities, pickupPoints } from '../../src/shipping/shipping.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { hashSecretToken } from '../../src/platform/secret-token.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
+import { addPickupPoint } from '../support/pickup-points.js';
+import type { TestPickupPoint } from '../support/pickup-points.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -45,6 +48,8 @@ describe('checkout (real Postgres)', () => {
   let app: NestFastifyApplication;
   let staff: string;
   let categoryId: string;
+  /** A branch every checkout goes to unless a test picks another point (#245). */
+  let branch: TestPickupPoint;
   let counter = 0;
   const unique = (prefix: string) => `${prefix}-${String((counter += 1))}`;
 
@@ -68,6 +73,7 @@ describe('checkout (real Postgres)', () => {
       parentId: null,
     });
     categoryId = adminCategorySchema.parse(category.json()).id;
+    branch = await addPickupPoint(database.db);
   });
 
   afterEach(() => {
@@ -167,15 +173,26 @@ describe('checkout (real Postgres)', () => {
     return token;
   }
 
-  function checkout(
+  /** The cart's subtotal as the storefront would show it; 0 without a cart. */
+  async function shownTotal(who: Who): Promise<number> {
+    const response = await app.inject({ method: 'GET', url: '/store/cart', headers: headers(who) });
+    return response.statusCode === 200 ? cartSchema.parse(response.json()).subtotal.amount : 0;
+  }
+
+  async function checkout(
     who: Who,
     options: {
       paymentMethod?: PaymentMethod;
       phone?: string;
       key?: string | null;
+      pickupPointId?: string;
+      /** The total the customer was shown; by default the cart's current subtotal. */
+      expectedTotal?: number;
+      customer?: Record<string, string>;
     } = {},
   ) {
     const key = options.key === undefined ? randomUUID() : options.key;
+    const expectedTotal = options.expectedTotal ?? (await shownTotal(who));
     return app.inject({
       method: 'POST',
       url: '/store/checkout',
@@ -183,11 +200,15 @@ describe('checkout (real Postgres)', () => {
       payload: {
         paymentMethod: options.paymentMethod ?? 'card',
         customer: {
-          name: 'Олена Коваль',
+          lastName: 'Коваль',
+          firstName: 'Олена',
           email: 'Olena@Example.com',
           phone: options.phone ?? '050 123 45 67',
+          ...options.customer,
         },
         locale: 'uk',
+        delivery: { pickupPointId: options.pickupPointId ?? branch.id },
+        expectedTotal: { amount: expectedTotal, currency: 'UAH' },
       },
     });
   }
@@ -496,7 +517,8 @@ describe('checkout (real Postgres)', () => {
       const guest = await guestWith(variantId, 2);
       const before = await ordersCount();
 
-      const response = await checkout({ cart: guest });
+      // Any shown total: the size is refused before totals are compared.
+      const response = await checkout({ cart: guest }, { expectedTotal: 1 });
 
       expect(response.statusCode).toBe(400);
       expect(code(response)).toBe('order_too_large');
@@ -600,7 +622,8 @@ describe('checkout (real Postgres)', () => {
         tx.update(cartItems).set({ quantity: 3 }).where(eq(cartItems.variantId, variantId)),
       );
 
-      const placing = checkout({ cart: guest });
+      // The customer was shown the raised total (#245): this test is about the lock.
+      const placing = checkout({ cart: guest }, { expectedTotal: 3 * 10_000 });
       await waitForLockWaiters(database.db);
       cart.release();
       await cart.done;
@@ -609,6 +632,28 @@ describe('checkout (real Postgres)', () => {
       expect(response.statusCode).toBe(201);
       expect(await stockOf(variantId)).toMatchObject({ reserved: 3 });
       expect(await cartLines({ cart: guest })).toEqual([]);
+    });
+
+    it('a quantity raised while checkout waited is refused if the customer saw the old total (#245)', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId, 1);
+      const cart = await holdCart(guest, (tx) =>
+        tx.update(cartItems).set({ quantity: 3 }).where(eq(cartItems.variantId, variantId)),
+      );
+
+      const placing = checkout({ cart: guest }, { expectedTotal: 10_000 });
+      await waitForLockWaiters(database.db);
+      cart.release();
+      await cart.done;
+      const response = await placing;
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({
+        code: 'price_changed',
+        total: { amount: 30_000, currency: 'UAH' },
+      });
+      expect(await stockOf(variantId)).toMatchObject({ reserved: 0 });
+      expect(await cartLines({ cart: guest })).toHaveLength(1);
     });
 
     it('the same checkout repeated while the first is still placing gets its order and token (H2, H3)', async () => {
@@ -1001,6 +1046,232 @@ describe('checkout (real Postgres)', () => {
         .from(orders)
         .where(and(eq(orders.customerPhone, number), eq(orders.paymentMethod, 'cod')));
       expect(open).toHaveLength(2);
+    });
+  });
+  describe('delivery, names and the shown total (#245)', () => {
+    async function orderPage(placed: { orderId: string; accessToken?: string | undefined }) {
+      const page = await app.inject({
+        method: 'GET',
+        url: `/store/orders/${placed.orderId}`,
+        headers: { 'x-order-token': placed.accessToken ?? '' },
+      });
+      return orderSchema.parse(page.json());
+    }
+
+    it('stores the names in Ukrainian letters and the pickup point as it was', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const response = await checkout(
+        { cart: await guestWith(variantId) },
+        {
+          customer: {
+            lastName: ' Кам’янська-Іваненко ',
+            firstName: 'Ольга   Марія',
+            paternalName: 'Петрівна',
+          },
+        },
+      );
+
+      expect(response.statusCode).toBe(201);
+      const placed = placedOrderSchema.parse(response.json());
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, placed.orderId));
+      expect(row).toMatchObject({
+        customerLastName: "Кам'янська-Іваненко",
+        customerFirstName: 'Ольга Марія',
+        customerPaternalName: 'Петрівна',
+        pickupPointId: branch.id,
+      });
+      const delivery = {
+        carrier: 'nova_poshta',
+        kind: 'branch',
+        number: '1',
+        name: 'Відділення №1: вул. Пирогівський шлях, 135',
+        shortAddress: 'Київ, вул. Пирогівський шлях, 135',
+        city: 'Київ',
+        region: 'Київська',
+      };
+      expect(row?.deliverySnapshot).toEqual(delivery);
+      expect((await orderPage(placed)).delivery).toEqual(delivery);
+    });
+
+    it('keeps the snapshot when the point is renamed or closed later', async () => {
+      const point = await addPickupPoint(database.db, { number: '77' });
+      const variantId = variantOf(await product({ stock: 5 }));
+      const placed = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId) }, { pickupPointId: point.id })).json(),
+      );
+      await database.db
+        .update(pickupPoints)
+        .set({ name: 'Перейменовано', isActive: false })
+        .where(eq(pickupPoints.id, point.id));
+
+      expect((await orderPage(placed)).delivery).toMatchObject({
+        number: '77',
+        name: 'Відділення №77: вул. Пирогівський шлях, 135',
+      });
+    });
+
+    it('needs no paternal name', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const placed = placedOrderSchema.parse(
+        (await checkout({ cart: await guestWith(variantId) })).json(),
+      );
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, placed.orderId));
+      expect(row?.customerPaternalName).toBeNull();
+    });
+
+    it.each([
+      ['Latin letters', { lastName: 'Kovalenko' }, '/customer/lastName'],
+      ['Russian-only letters', { firstName: 'Эдуард' }, '/customer/firstName'],
+      ['ё', { lastName: 'Сёмина' }, '/customer/lastName'],
+      ['digits', { paternalName: 'Петрович2' }, '/customer/paternalName'],
+      ['a leading hyphen', { lastName: '-Коваль' }, '/customer/lastName'],
+      ['two apostrophes in a row', { lastName: "Кам''янська" }, '/customer/lastName'],
+    ])('refuses a name with %s: cyrillic_required', async (_case, customer, pointer) => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const before = await ordersCount();
+
+      const response = await checkout({ cart: await guestWith(variantId) }, { customer });
+
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        expect.objectContaining({ in: 'body', pointer, code: 'cyrillic_required' }),
+      ]);
+      expect(await ordersCount()).toBe(before);
+    });
+
+    it('names every bad field at once, the phone included', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const response = await checkout(
+        { cart: await guestWith(variantId) },
+        { phone: '044 123 45 67', customer: { lastName: 'Smith', firstName: 'John' } },
+      );
+      expect(
+        validationProblemSchema
+          .parse(response.json())
+          .errors.map((error) => [error.pointer, error.code]),
+      ).toEqual([
+        ['/customer/phone', 'invalid_phone'],
+        ['/customer/lastName', 'cyrillic_required'],
+        ['/customer/firstName', 'cyrillic_required'],
+      ]);
+    });
+
+    it('refuses an unknown or closed pickup point with 409, placing nothing', async () => {
+      const closed = await addPickupPoint(database.db, { active: false });
+      for (const pickupPointId of [randomUUID(), closed.id]) {
+        const variantId = variantOf(await product({ stock: 5 }));
+        const guest = await guestWith(variantId);
+        const before = await ordersCount();
+
+        const response = await checkout({ cart: guest }, { pickupPointId });
+
+        expect(response.statusCode).toBe(409);
+        expect(code(response)).toBe('pickup_point_unavailable');
+        expect(await ordersCount()).toBe(before);
+        expect(await cartLines({ cart: guest })).toHaveLength(1);
+      }
+    });
+
+    it('refuses a point whose city is no longer active', async () => {
+      const point = await addPickupPoint(database.db, { number: '9' });
+      await database.db
+        .update(deliveryCities)
+        .set({ isActive: false })
+        .where(eq(deliveryCities.id, point.cityId));
+      const variantId = variantOf(await product({ stock: 5 }));
+
+      const response = await checkout(
+        { cart: await guestWith(variantId) },
+        { pickupPointId: point.id },
+      );
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('pickup_point_unavailable');
+    });
+
+    it('sends cash on delivery to branches only; a card order may go to a locker', async () => {
+      const locker = await addPickupPoint(database.db, { kind: 'locker', number: '48446' });
+      const variantId = variantOf(await product({ stock: 5 }));
+
+      const cod = await checkout(
+        { cart: await guestWith(variantId) },
+        { paymentMethod: 'cod', pickupPointId: locker.id, phone: '067 765 43 21' },
+      );
+      expect(cod.statusCode).toBe(400);
+      expect(code(cod)).toBe('cod_not_available_at_locker');
+
+      const card = await checkout(
+        { cart: await guestWith(variantId) },
+        { paymentMethod: 'card', pickupPointId: locker.id },
+      );
+      expect(card.statusCode).toBe(201);
+    });
+
+    it('refuses with 409 price_changed when the price changed after it was shown', async () => {
+      const created = await product({ stock: 5, price: 10_000 });
+      const variantId = variantOf(created);
+      const guest = await guestWith(variantId, 2);
+      const shown = await shownTotal({ cart: guest });
+      await database.db
+        .update(productVariants)
+        .set({ priceAmount: 12_000 })
+        .where(eq(productVariants.id, variantId));
+      const before = await ordersCount();
+
+      const response = await checkout({ cart: guest }, { expectedTotal: shown });
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({
+        code: 'price_changed',
+        total: { amount: 24_000, currency: 'UAH' },
+      });
+      expect(await ordersCount()).toBe(before);
+      expect(await stockOf(variantId)).toMatchObject({ reserved: 0 });
+      // Confirming the new total places the order at the current price.
+      const confirmed = await checkout({ cart: guest }, { expectedTotal: 24_000 });
+      expect(confirmed.statusCode).toBe(201);
+      expect(placedOrderSchema.parse(confirmed.json()).total.amount).toBe(24_000);
+    });
+
+    it('never prices from the shown total: a lower one is refused, not charged', async () => {
+      const variantId = variantOf(await product({ stock: 5, price: 10_000 }));
+      const response = await checkout({ cart: await guestWith(variantId) }, { expectedTotal: 1 });
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('price_changed');
+    });
+
+    it('treats a repeat with another pickup point as another checkout, but not another shown total', async () => {
+      const other = await addPickupPoint(database.db, { number: '5' });
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId);
+      const key = randomUUID();
+      const first = await checkout({ cart: guest }, { key });
+      expect(first.statusCode).toBe(201);
+
+      const otherPoint = await checkout({ cart: guest }, { key, pickupPointId: other.id });
+      expect(otherPoint.statusCode).toBe(422);
+      expect(code(otherPoint)).toBe('idempotency_key_reused');
+
+      const otherTotal = await checkout({ cart: guest }, { key, expectedTotal: 999 });
+      expect(otherTotal.statusCode).toBe(201);
+      expect(placedOrderSchema.parse(otherTotal.json()).orderId).toBe(
+        placedOrderSchema.parse(first.json()).orderId,
+      );
+    });
+
+    it('treats apostrophe styles and spaces in a repeat as the same names', async () => {
+      const variantId = variantOf(await product({ stock: 5 }));
+      const guest = await guestWith(variantId);
+      const key = randomUUID();
+      const first = await checkout({ cart: guest }, { key, customer: { lastName: "Кам'янська" } });
+      const repeat = await checkout(
+        { cart: guest },
+        { key, customer: { lastName: ' Кам’янська ' } },
+      );
+      expect(repeat.statusCode).toBe(201);
+      expect(placedOrderSchema.parse(repeat.json()).orderId).toBe(
+        placedOrderSchema.parse(first.json()).orderId,
+      );
     });
   });
 });

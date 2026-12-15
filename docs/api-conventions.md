@@ -151,9 +151,11 @@ filter in `src/http/problem-details.filter.ts`:
   request ID (400 `bad_request`). So are its refusals of a body: 413 `payload_too_large` and
   415 `unsupported_media_type`, documented on every operation with a body (#185 J15).
 - 400 or 409 for a refused request: **400** when what the request asks for cannot be done as
-  asked (`cart_empty`, `zero_total`, `order_too_large`, the cart's line and quantity limits);
+  asked (`cart_empty`, `zero_total`, `order_too_large`, `cod_not_available_at_locker`, the
+  cart's line and quantity limits);
   **409** when the stored state changed or holds it back (`cart_not_ready`,
-  `insufficient_stock`, `cod_limit`, `too_many_unpaid_orders`, `payment_in_progress`,
+  `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
+  `too_many_unpaid_orders`, `payment_in_progress`,
   `stale_version`). A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
   `Retry-After` on every operation but the health probes, 413 and 415 on every operation with

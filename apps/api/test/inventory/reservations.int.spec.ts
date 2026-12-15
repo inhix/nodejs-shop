@@ -56,7 +56,8 @@ describe('stock reservations (real Postgres)', () => {
         paymentMethod: 'cod',
         customerEmail: 'olena@example.com',
         customerPhone: '+380501234567',
-        customerName: 'Олена Коваль',
+        customerLastName: 'Коваль',
+        customerFirstName: 'Олена',
         subtotalAmount: 125_000,
         totalAmount: 125_000,
         // A guest order: it carries its own token hash (#165).

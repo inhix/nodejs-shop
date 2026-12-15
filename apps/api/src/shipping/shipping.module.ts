@@ -6,6 +6,7 @@ import { JobRunner } from '../platform/queue/job-runner.js';
 import { DirectorySyncJob } from './directory-sync.job.js';
 import { NovaPoshtaProvider } from './nova-poshta/nova-poshta.provider.js';
 import { SHIPPING_PROVIDER } from './shipping-provider.js';
+import { ShippingService } from './shipping.service.js';
 import { StoreDeliveryController } from './store-delivery.controller.js';
 import { StoreDeliveryService } from './store-delivery.service.js';
 import type { ShippingProvider } from './shipping-provider.js';
@@ -20,10 +21,12 @@ export function shippingProvider(config: AppConfig): ShippingProvider | undefine
       });
 }
 
-/** Shipping for the API (ADR 0020): the storefront's delivery picker, reading Postgres only. */
+/** Shipping for the API (ADR 0020): the delivery picker and checkout's pickup point, from Postgres. */
 @Module({
   controllers: [StoreDeliveryController],
-  providers: [StoreDeliveryService],
+  providers: [StoreDeliveryService, ShippingService],
+  // What other modules may ask (checkout reads pickup points, #245).
+  exports: [ShippingService],
 })
 export class ShippingModule {}
 
