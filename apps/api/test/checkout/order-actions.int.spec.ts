@@ -130,7 +130,9 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
           customer: {
             email: 'olena@example.com',
             phone: options.phone ?? '+380501234567',
-            name: 'Олена',
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            paternalName: null,
           },
           locale: 'uk',
           lines: [

@@ -142,8 +142,16 @@ describe('rate limits (real Redis and Postgres)', () => {
         headers: { 'idempotency-key': randomUUID() },
         payload: {
           paymentMethod: 'card',
-          customer: { name: 'Олена', email: 'olena@example.com', phone: '050 123 45 67' },
+          customer: {
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            email: 'olena@example.com',
+            phone: '050 123 45 67',
+          },
           locale: 'uk',
+          // No cart: `cart_empty` comes before the point is looked up.
+          delivery: { pickupPointId: randomUUID() },
+          expectedTotal: { amount: 0, currency: 'UAH' },
         },
       });
     // No cart: each is refused as `cart_empty`, after the limit counted it.

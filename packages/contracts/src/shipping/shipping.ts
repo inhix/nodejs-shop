@@ -103,3 +103,22 @@ export const pickupPointListSchema = paginatedSchema(pickupPointSchema).meta({
 });
 
 export type PickupPointList = z.infer<typeof pickupPointListSchema>;
+
+/**
+ * Where an order goes, as it was when the order was placed (#245): copied from the pickup point
+ * like prices are copied to order lines, so a renamed or closed branch never changes the order.
+ */
+export const deliverySnapshotSchema = z
+  .object({
+    carrier: carrierSchema,
+    kind: pickupPointKindSchema,
+    number: z.string(),
+    /** The carrier's full description, Ukrainian, e.g. "Відділення №1: вул. Пирогівський шлях, 135". */
+    name: z.string(),
+    shortAddress: z.string(),
+    city: z.string(),
+    region: z.string(),
+  })
+  .meta({ id: 'DeliverySnapshot' });
+
+export type DeliverySnapshot = z.infer<typeof deliverySnapshotSchema>;

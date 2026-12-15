@@ -43,7 +43,13 @@ describe('payment rows the database refuses (real Postgres)', () => {
         {
           userId: null,
           paymentMethod: 'card',
-          customer: { email: 'olena@example.com', phone: '+380501234567', name: 'Олена' },
+          customer: {
+            email: 'olena@example.com',
+            phone: '+380501234567',
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            paternalName: null,
+          },
           locale: 'uk',
           lines: [
             {

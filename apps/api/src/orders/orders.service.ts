@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { TERMINAL_ORDER_STATUSES } from '@shop/contracts';
 import type {
+  DeliverySnapshot,
   Locale,
   LocalizedText,
   Order,
@@ -51,7 +52,18 @@ export interface NewOrder {
   /** The customer's account, or null for a guest. */
   readonly userId: string | null;
   readonly paymentMethod: PaymentMethod;
-  readonly customer: { readonly email: string; readonly phone: string; readonly name: string };
+  readonly customer: {
+    readonly email: string;
+    readonly phone: string;
+    readonly lastName: string;
+    readonly firstName: string;
+    readonly paternalName: string | null;
+  };
+  /**
+   * Where the parcel goes (#245). Checkout always sends it; the database allows its absence only
+   * for orders placed before it, which is why the type does too.
+   */
+  readonly delivery?: { readonly pickupPointId: string; readonly snapshot: DeliverySnapshot };
   readonly locale: Locale;
   readonly lines: readonly NewOrderLine[];
   readonly discountAmount: number;
@@ -182,7 +194,11 @@ export class OrdersService {
         paymentMethod: order.paymentMethod,
         customerEmail: order.customer.email,
         customerPhone: order.customer.phone,
-        customerName: order.customer.name,
+        customerLastName: order.customer.lastName,
+        customerFirstName: order.customer.firstName,
+        customerPaternalName: order.customer.paternalName,
+        pickupPointId: order.delivery?.pickupPointId ?? null,
+        deliverySnapshot: order.delivery?.snapshot ?? null,
         currency: CURRENCY,
         subtotalAmount,
         discountAmount: order.discountAmount,
@@ -572,6 +588,7 @@ export class OrdersService {
       discount: money(order.discountAmount),
       shipping: money(order.shippingAmount),
       total: money(order.totalAmount),
+      delivery: order.deliverySnapshot,
       timeline: history.map((step) => ({ status: step.status, at: step.at.toISOString() })),
     };
   }

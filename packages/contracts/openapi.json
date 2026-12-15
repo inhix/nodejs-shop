@@ -3028,7 +3028,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (`validation_error`, e.g. a phone that is not Ukrainian), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), or a total too large for one order (`order_too_large`).",
+            "description": "Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), or cash on delivery to a parcel locker (`cod_not_available_at_locker`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3045,7 +3045,7 @@
             }
           },
           "409": {
-            "description": "A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).",
+            "description": "A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3075,7 +3075,7 @@
             }
           },
           "422": {
-            "description": "This `Idempotency-Key` was already used for a checkout with a different payment method, customer or locale (`idempotency_key_reused`). Send a new key.",
+            "description": "This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6565,10 +6565,23 @@
           "customer": {
             "type": "object",
             "properties": {
-              "name": {
+              "lastName": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 100
+                "maxLength": 50,
+                "description": "Surname. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup."
+              },
+              "firstName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50,
+                "description": "Given name. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup."
+              },
+              "paternalName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50,
+                "description": "Paternal name (по батькові), optional. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup."
               },
               "email": {
                 "format": "email",
@@ -6582,7 +6595,8 @@
               }
             },
             "required": [
-              "name",
+              "lastName",
+              "firstName",
               "email",
               "phone"
             ],
@@ -6591,11 +6605,47 @@
           "locale": {
             "default": "uk",
             "$ref": "#/components/schemas/Locale"
+          },
+          "delivery": {
+            "type": "object",
+            "properties": {
+              "pickupPointId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "pickupPointId"
+            ],
+            "additionalProperties": false
+          },
+          "expectedTotal": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "description": "The total the customer was shown, in minor units."
           }
         },
         "required": [
           "paymentMethod",
-          "customer"
+          "customer",
+          "delivery",
+          "expectedTotal"
         ],
         "additionalProperties": false
       },
@@ -7377,6 +7427,16 @@
           "total": {
             "$ref": "#/components/schemas/Money"
           },
+          "delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliverySnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "timeline": {
             "minItems": 1,
             "type": "array",
@@ -7397,6 +7457,7 @@
           "discount",
           "shipping",
           "total",
+          "delivery",
           "timeline"
         ],
         "additionalProperties": false
@@ -7440,6 +7501,48 @@
           "lineTotal"
         ],
         "additionalProperties": false
+      },
+      "DeliverySnapshot": {
+        "type": "object",
+        "properties": {
+          "carrier": {
+            "$ref": "#/components/schemas/Carrier"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PickupPointKind"
+          },
+          "number": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shortAddress": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "carrier",
+          "kind",
+          "number",
+          "name",
+          "shortAddress",
+          "city",
+          "region"
+        ],
+        "additionalProperties": false
+      },
+      "Carrier": {
+        "type": "string",
+        "enum": [
+          "nova_poshta"
+        ]
       },
       "OrderTimelineEntry": {
         "type": "object",
@@ -8175,6 +8278,10 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
+          },
+          "total": {
+            "description": "`price_changed` only: the total the order would have now.",
+            "$ref": "#/components/schemas/Money"
           }
         },
         "required": [

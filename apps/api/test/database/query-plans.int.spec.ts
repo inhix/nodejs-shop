@@ -80,7 +80,13 @@ describe('hot queries use their indexes (real Postgres)', () => {
         {
           userId: null,
           paymentMethod: 'card',
-          customer: { email: 'olena@example.com', phone: '+380501234567', name: 'Олена' },
+          customer: {
+            email: 'olena@example.com',
+            phone: '+380501234567',
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            paternalName: null,
+          },
           locale: 'uk',
           lines: [
             {
@@ -102,10 +108,10 @@ describe('hot queries use their indexes (real Postgres)', () => {
     );
     await database.pool.query(
       `INSERT INTO orders (access_token_hash, guest_cart_token_hash, status, payment_method,
-         customer_email, customer_phone, customer_name, currency, subtotal_amount, discount_amount,
+         customer_email, customer_phone, customer_last_name, customer_first_name, currency, subtotal_amount, discount_amount,
          shipping_amount, total_amount, payment_due_at, locale)
        SELECT md5('token' || g), md5('cart' || (g % 1000)), status, payment_method,
-         customer_email, customer_phone, customer_name, currency, subtotal_amount, discount_amount,
+         customer_email, customer_phone, customer_last_name, customer_first_name, currency, subtotal_amount, discount_amount,
          shipping_amount, total_amount, payment_due_at + (g || ' seconds')::interval, locale
        FROM orders, generate_series(1, 20000) AS g
        WHERE orders.id = $1`,

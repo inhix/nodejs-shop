@@ -250,9 +250,11 @@ erDiagram
         text payment_method "card | cod"
         text customer_email
         text customer_phone "E.164"
-        text customer_name
-        uuid pickup_point_id FK "pickup_points; Phase 4"
-        jsonb delivery_snapshot "city and branch as at purchase; Phase 4"
+        text customer_last_name "Ukrainian letters (#245)"
+        text customer_first_name
+        text customer_paternal_name "optional"
+        uuid pickup_point_id FK "pickup_points; set by checkout, null before #245"
+        jsonb delivery_snapshot "the point as at purchase; set with pickup_point_id"
         char currency
         int subtotal_amount
         int discount_amount

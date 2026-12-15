@@ -99,7 +99,13 @@ describe('orders service and order pages (real Postgres)', () => {
     return {
       userId: null,
       paymentMethod,
-      customer: { email: 'olena@example.com', phone: '+380501234567', name: 'Олена Коваль' },
+      customer: {
+        email: 'olena@example.com',
+        phone: '+380501234567',
+        lastName: 'Коваль',
+        firstName: 'Олена',
+        paternalName: null,
+      },
       locale: 'uk',
       lines: [
         {
@@ -202,7 +208,13 @@ describe('orders service and order pages (real Postgres)', () => {
     it('writes nothing when any part fails', async () => {
       const email = `${unique('atomic')}@example.com`;
       const broken = newOrder('card', {
-        customer: { email, phone: '+380501234567', name: 'Тест' },
+        customer: {
+          email,
+          phone: '+380501234567',
+          lastName: 'Тест',
+          firstName: 'Тест',
+          paternalName: null,
+        },
         lines: [{ ...newOrder('card').lines[0], variantId, sku: ' ' } as NewOrder['lines'][0]],
       });
 
@@ -223,7 +235,8 @@ describe('orders service and order pages (real Postgres)', () => {
             paymentMethod: 'cod',
             customerEmail: 'olena@example.com',
             customerPhone: '+380501234567',
-            customerName: 'Олена',
+            customerLastName: 'Коваль',
+            customerFirstName: 'Олена',
             subtotalAmount: 1,
             totalAmount: 1,
             ...values,
@@ -248,7 +261,8 @@ describe('orders service and order pages (real Postgres)', () => {
             paymentMethod: 'cod' as const,
             customerEmail: 'olena@example.com',
             customerPhone: '+380501234567',
-            customerName: 'Олена',
+            customerLastName: 'Коваль',
+            customerFirstName: 'Олена',
             subtotalAmount: 1,
             totalAmount: 1,
             accessTokenHash: randomBytes(32).toString('base64url'),
