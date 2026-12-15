@@ -36,5 +36,9 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0017](0017-rate-limit-keys-and-failure-modes.md) | Rate-limit keys and failure modes | Accepted |
 | [0018](0018-background-jobs-and-outbox.md) | Background jobs with BullMQ and a transactional outbox | Accepted |
 | [0019](0019-payments.md) | Card payments: provider interface, webhooks and reconciliation | Accepted |
+| [0020](0020-shipping-nova-poshta.md) | Shipping with Nova Poshta: directory, waybills and tracking | Accepted |
+| [0021](0021-fiscalization-checkbox.md) | Fiscal receipts with Checkbox | Accepted |
+| [0022](0022-refunds.md) | Refunds | Accepted |
+| [0023](0023-email-and-notifications.md) | Email and notifications: SES in production, Mailpit locally | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

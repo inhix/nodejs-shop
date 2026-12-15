@@ -1,0 +1,144 @@
+# 0023. Email and notifications: SES in production, Mailpit locally
+
+- Status: Accepted
+- Date: 2026-12-15
+
+## Context
+
+Phase 4 starts sending email: order confirmations (with the guest's order link, #236 C3),
+payment, shipping, cancellation and refund messages, email verification (4k), and alerts to
+staff (excess payments, `reversed` updates, failed receipts and refunds). CLAUDE.md fixes the
+rules: emails are side effects, so they go through the outbox and queued, idempotent jobs; a
+failing email service never blocks an order; logs never hold full personal data. It also says
+local SES emulation is decided in an ADR when first needed: this is that ADR.
+
+Facts from `docs/vendor/aws/ses.md` and `docs/vendor/mailpit/send-api.md`:
+
+- **SES v2 `SendEmail` has no idempotency key**; a retried call can send twice.
+- SES accepts a message to a suppressed address "but doesn't send it", with no error.
+- New accounts are in the **sandbox** (verified recipients only, 200 a day, 1 a second); leaving
+  it needs the live website and up to 96 hours.
+- With API v2, bounces and complaints reach us only through a **configuration set** event
+  destination (per-identity SNS topics are v1 only).
+- Accounts go under review at a **5% bounce or 0.1% complaint** rate.
+- Throttling and 5xx errors are worth retrying; content and account errors are not.
+- **Mailpit** (`axllent/mailpit:v1.34.1`) catches mail locally and has an HTTP send API
+  (`POST /api/v1/send`, JSON, no auth by default).
+
+Decisions already taken in #236: SES through `@aws-sdk/client-sesv2` with the ECS task role in
+production (new dependency, approval in 4j), Mailpit locally through its HTTP API with `fetch`
+(10); staff alerts by email to `STAFF_ALERT_EMAIL` (14).
+
+## Decision
+
+### Module
+
+The `notifications` module owns the email pipeline: templates, the sent-email record, the
+`notifications` queue and the senders. Other modules never send email; they write outbox events,
+and notifications consumes them.
+
+### Sender interface
+
+Code depends on `EmailSender.send(message)`, where `message` is provider-neutral (from, to,
+reply-to, subject, text, HTML, tags). Two implementations, chosen by configuration:
+
+| Sender | Where | How |
+|---|---|---|
+| `SesEmailSender` | production, staging | `SendEmail` through `@aws-sdk/client-sesv2`, credentials from the ECS task role, `ConfigurationSetName` set |
+| `MailpitEmailSender` | development | `POST {MAILPIT_URL}/api/v1/send` with `fetch` |
+
+Tests use a fake sender in unit tests and mock SES at the HTTP level in integration tests;
+they do not run Mailpit. Docker Compose adds the Mailpit service, port 8025 bound to
+`127.0.0.1`, image tag pinned like Postgres and Redis.
+
+### Sent-email record and idempotency
+
+The `email_messages` table holds one row per email we intend to send:
+
+| Column | Notes |
+|---|---|
+| `id` | UUIDv7 |
+| `dedup_key` | Unique: `{eventId}.{template}`, or `{purpose}.{entityId}.{n}` for emails not caused by an event (e.g. a verification resend) |
+| `template` | e.g. `order_placed`, `email_verification`, `staff_alert` |
+| `locale` | `uk` \| `en` |
+| `recipient_hash` | SHA-256 of the lowercased address, for lookups without storing it in clear |
+| `status` | `pending` \| `sent` \| `failed` |
+| `provider_message_id` | SES `MessageId` |
+| `sent_at` | |
+
+The job (one per consumer event, job ID `{eventId}.{consumer}`, ADR 0018):
+
+1. Inserts the row with `ON CONFLICT (dedup_key) DO NOTHING`; if the existing row is `sent`, it
+   stops.
+2. Reads the current state through the owning module's service (events carry IDs only), renders
+   the template, and sends.
+3. Stores `provider_message_id` and `sent`.
+
+Retries: throttling (`TooManyRequestsException`, `ThrottlingException`) and 5xx are retried with
+the default backoff; every other SES error fails the job at once (unrecoverable) and is logged.
+**Accepted risk:** if SES accepts a message but the answer is lost (timeout), the retry sends it
+again. A rare duplicate email is better than a lost order email; the record makes this the only
+duplicate path.
+
+The address itself is not stored in `email_messages`; it is read from the order or user when
+sending. Logs carry the template, the row ID and the hashed recipient, never the address.
+
+### Templates
+
+- Plain TypeScript functions per template and locale that return subject, text and HTML; no
+  template engine dependency. Every email has a text part.
+- The locale is the order's or user's locale (`uk` default, `en` second).
+- Money is formatted with `Intl.NumberFormat('uk-UA', { style: 'currency', currency })` from
+  kopiykas; values are escaped in HTML.
+- Links point to `STOREFRONT_URL`. The guest order email carries the guest order link with its
+  token (#236 C3); the token is never logged.
+
+### Which events send which email (Phase 4)
+
+| Event | Email |
+|---|---|
+| `order.placed` | Order confirmation (guest: with the order link) |
+| `order.paid` | Payment received, with the receipt link once issued |
+| `order.shipped` | Parcel on its way, waybill number |
+| `order.cancelled` | Order cancelled |
+| `order.refunded` | Money returned |
+| `payment.excess`, unrequested `reversed`, receipts or refunds failed for good | Staff alert to `STAFF_ALERT_EMAIL` |
+| `user.verification_requested` (4k) | Verification link. The event carries the user ID only; the job asks `UsersService` for a fresh token when it sends, so no raw token is ever stored in the outbox or Redis |
+
+### Bounces and complaints
+
+- **Phase 4:** rely on the SES account suppression list (on by default for `BOUNCE` and
+  `COMPLAINT`). A suppressed address gets no mail and we see no error, which is acceptable for
+  transactional mail.
+- **Phase 8:** with the infrastructure, Terraform creates the configuration set, its SNS event
+  destination and a bounce/complaint consumer that marks addresses on our side, plus a CloudWatch
+  alarm well below the 5% and 0.1% review thresholds. Added to the launch checklist (#184).
+
+### Before launch (Phase 8, #184)
+
+Domain identity with Easy DKIM, custom MAIL FROM and DMARC (`p=none` first), production access
+request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAddress`.
+
+## Consequences
+
+- Email never blocks an order; an SES outage only delays mail, and failed jobs stay visible.
+- Development sees every email in Mailpit's UI without AWS credentials.
+- A rare duplicate email is possible after an SES timeout; a lost email is not.
+- Until Phase 8, bounces are invisible to us; SES still protects our reputation by suppressing
+  bad addresses.
+- Writing templates in TypeScript keeps them typed and testable, but designers cannot edit them
+  without a developer.
+
+## Alternatives considered
+
+- **SMTP with nodemailer, everywhere:** one transport for SES and Mailpit, but SES SMTP needs
+  static credentials instead of the task role, plus another dependency.
+- **LocalStack for SES locally:** emulates the real API, but is heavy, and its captured mail is
+  harder to look at than Mailpit's UI.
+- **Logging emails to the console in development:** no new service, but HTML emails cannot be
+  checked by eye.
+- **Never retrying after a timeout:** no duplicates, but emails lost whenever SES is slow.
+- **SES templates:** keep markup out of code, but tie templates to AWS and make local rendering
+  and tests harder.
+- **Building the SNS bounce endpoint in Phase 4:** complete earlier, but it cannot be tested end to
+  end without the AWS setup that comes in Phase 8.

@@ -354,9 +354,10 @@ PostgreSQL, Drizzle over Prisma, Redis and node-redis, contracts pipeline, Next.
 Terraform, AWS access model, order state machine, session authentication, permission-based
 authorization, rate limiting, object storage with SeaweedFS as local S3, sign-in attempt
 counting, rate-limit keys and failure modes, background jobs and the outbox, card payments
-(mono + LiqPay, in-house clients).
+(mono + LiqPay, in-house clients), shipping with Nova Poshta, fiscal receipts with Checkbox,
+refunds, email and notifications (SES, Mailpit locally).
 
-Planned topics (unordered): fiscalization via Checkbox · Nova Poshta and shipping abstraction · local AWS emulation ·
+Planned topics (unordered): local AWS emulation (beyond SeaweedFS and Mailpit) ·
 AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy
 
 ## 12. Open questions

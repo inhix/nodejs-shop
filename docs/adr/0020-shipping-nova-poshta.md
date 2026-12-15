@@ -1,0 +1,160 @@
+# 0020. Shipping with Nova Poshta: directory, waybills and tracking
+
+- Status: Accepted
+- Date: 2026-12-15
+
+## Context
+
+Parcels go by Nova Poshta, the carrier most Ukrainian shoppers expect. Customers pick a branch
+or a parcel locker at checkout; staff create the waybill (ТТН/ЕН) from the admin panel; the
+parcel's progress moves the order through `shipped`, `delivered` and `returned` (ADR 0011).
+CLAUDE.md fixes the rules:
+- carriers sit behind a `ShippingProvider` interface, so Ukrposhta or Meest can follow;
+- checkout reads cities and branches from a local Postgres copy, never the live API;
+- a single waybill from the admin panel calls the carrier directly and falls back to the queue
+  if it is down; bulk waybills, the directory sync and tracking are queued.
+
+Facts from `docs/vendor/nova-poshta/api.md` (read from the live API, 2026-12-15) that shape the
+design:
+
+- One JSON endpoint; **every answer is HTTP 200**, failures are `success: false` with numeric
+  `errorCodes`.
+- **Rate limiting** answers `errorCodes: ["20000401501"]` with "Try again after 0.5 seconds".
+  It hit after a single 500-row page.
+- **55,737 warehouses** and 11,250 cities. Warehouses have a category (`Branch`, `Postomat`,
+  `Store`, `DropOff`), a type (five `getWarehouseTypes` refs), `WarehouseStatus` and
+  `DenyToSelect`. Some lockers serve the residents of one building only.
+- Names come in Ukrainian and Russian; there is **no English**.
+- **A recipient-paid parcel needs Cyrillic recipient names** (`20000201110`).
+- **Payment control (`AfterpaymentOnGoodsCost`) is disabled at Nova Poshta lockers**
+  (`20000200032`).
+- Recipient names are separate `LastName`, `FirstName`, `MiddleName` fields.
+- The waybill property list and the tracking status codes are not readable from the API; they
+  come from the portal before 4f and 4g.
+
+Decisions already taken in #236: the customer pays Nova Poshta at pickup and `shipping_amount`
+stays 0 (2); recipient = buyer, name split into last, first and optional middle name (3);
+branches and lockers only, no courier delivery (4); `pickup_point_id` required for new orders
+through a `NOT VALID` check (5).
+
+## Decision
+
+### Module and tables
+
+The `shipping` module owns `delivery_cities`, `pickup_points` and `shipments`. Other modules use
+its exported `ShippingService`; orders store `pickup_point_id` (a foreign key, as drawn in
+`architecture.md`) and a `delivery_snapshot`, and never read shipping's tables.
+
+### Provider interface
+
+Business code depends on `ShippingProvider`; `NovaPoshtaProvider` implements it with our own
+`fetch` client:
+
+| Method | Nova Poshta | Used by |
+|---|---|---|
+| `listCities(page)` | `Address.getCities` | directory sync |
+| `listPoints(page)` | `Address.getWarehouses` | directory sync |
+| `createWaybill(shipment)` | `InternetDocument.save` | admin action, waybill job |
+| `deleteWaybill(ref)` | `InternetDocument.delete` | admin action (before the parcel is handed over) |
+| `track(numbers)` | `TrackingDocument.getStatusDocuments` | tracking job |
+
+Every method returns provider-neutral values: our point kinds, shipment statuses and amounts in
+kopiykas. The client treats `success: false` as an error, maps `errorCodes` to typed errors, and
+retries only `20000401501` after the delay Nova Poshta gives. The API key travels in the request
+body, so request bodies are never logged. Responses carry recipient names and phones; the client
+returns only the fields we use.
+
+### Directory
+
+- **Sync:** a scheduled job `shipping.sync_directory` runs nightly at 03:00 Kyiv time. It pages
+  through cities, then points, at about one request per second, and upserts by
+  `(carrier, provider_ref)`.
+- **Removed points are kept.** A point missing from a complete sync gets `is_active = false`;
+  rows are never deleted, because orders and shipments refer to them. A sync that fails halfway
+  deactivates nothing.
+- **Which points customers can pick:**
+
+  | Nova Poshta type | Our `kind` |
+  |---|---|
+  | "Поштове(ий)", "Вантажне(ий)", "Поштове відділення з обмеження" (Parcel Shop) | `branch` |
+  | "Поштомат" (Nova Poshta locker) | `locker` |
+
+  Not offered (`is_active = false`): PrivatBank lockers ("Поштомат ПриватБанку"), lockers for one
+  building's residents (`PostMachineType = ForResidentsOfEntrance`), points whose
+  `WarehouseStatus` is not `Working`, and points with `DenyToSelect = 1`.
+- **Search** for the storefront picker reads Postgres only: cities by name prefix, points by
+  city, with indexes for both.
+- **Names are Ukrainian in both locales.** Nova Poshta has no English names, and customers match
+  the branch name against Nova Poshta's SMS and app, which use Ukrainian.
+
+### Checkout rules (PR 4d)
+
+- A pickup point is required and must be active.
+- **COD orders go to branches only.** Lockers are hidden for COD, because Nova Poshta disables
+  payment control there.
+- **Recipient names in Cyrillic.** Last and first name (middle name optional) accept Ukrainian
+  letters, apostrophe, hyphen and space only, because the customer pays the carrier and Nova
+  Poshta refuses non-Cyrillic data for a recipient-paid parcel.
+- The order keeps a `delivery_snapshot` (city, point number, address, kind) as it was at
+  purchase, like the price snapshot on order items.
+
+### Waybills (PR 4f)
+
+- A `shipments` row is created when staff start shipping an order (one per order in Phase 4).
+  Our sender details (sender counterparty, contact, phone, sending branch) are configuration.
+- **Single waybill from the admin panel:** calls `createWaybill` directly, because staff wait
+  for the waybill number. If Nova Poshta is unavailable (network error, 5xx, rate limit after
+  retries), the shipment is put on the `shipping` queue and the admin sees "queued". Validation
+  errors (bad data) are shown to staff and not queued.
+- **Bulk waybills** are queued, one job per shipment, job ID `{shipmentId}.waybill`.
+- **Waybill fields:** service type `WarehouseWarehouse` or `WarehousePostomat`, payer
+  `Recipient`, payment `Cash` (decision 2), declared value = order total.
+- **COD** uses payment control (`AfterpaymentOnGoodsCost` = order total), so the customer pays
+  the goods at pickup and the money comes to our account. The exact property names are
+  confirmed from the portal's waybill page before 4f.
+- Creating a waybill does not move the order (ADR 0011): the parcel is not with the carrier yet.
+
+### Tracking (PR 4g)
+
+- A scheduled job `shipping.track_parcels` runs every 2 hours (config). It asks Nova Poshta for
+  shipments with a waybill that are not final, in batches of the documented maximum, sending our
+  sender phone so the full status comes back.
+- Each answer maps the Nova Poshta status code to our shipment status (`created`, `in_transit`,
+  `delivered`, `returning`, `returned`). The mapping is written from the portal's status table
+  before 4g, never guessed.
+- A status change writes an outbox event: `shipment.accepted`, `shipment.delivered`,
+  `shipment.returned`. Orders applies `parcel_accepted`, `parcel_delivered` or `parcel_returned`
+  from them; payments marks a COD payment succeeded on delivery (`architecture.md`). Staff can
+  apply `parcel_accepted` and `parcel_returned` by hand when tracking lags.
+- The return-period job in orders applies `return_period_ended` 14 days after delivery
+  (decision 15).
+
+## Consequences
+
+- Checkout never waits for Nova Poshta, and a Nova Poshta outage stops neither checkout nor the
+  admin panel (waybills queue).
+- The directory can be up to a day old. A branch closed today can still be picked tonight; the
+  waybill call then fails with a validation error and staff contact the customer.
+- Hiding lockers for COD costs some COD customers convenience; it avoids parcels that Nova
+  Poshta would refuse.
+- Requiring Cyrillic names refuses customers who type in Latin. The form says why.
+- Polling every 2 hours means order statuses lag the parcel by up to 2 hours. Acceptable for
+  emails; revisit if Nova Poshta's status webhooks become available to us.
+- Adding Ukrposhta or Meest means another `ShippingProvider` and a `carrier` value; checkout and
+  orders do not change.
+
+## Alternatives considered
+
+- **Live search against Nova Poshta at checkout:** always current, but CLAUDE.md forbids it, and
+  checkout would fail with the carrier.
+- **Deleting points that disappear from the directory:** keeps the table small, but breaks the
+  references from past orders and shipments.
+- **Offering PrivatBank lockers:** more choice, but their size limits and COD rules are not in
+  the docs we have.
+- **Lockers for COD through cash return (`BackwardDeliveryData` with `Money`):** possible, but
+  the recipient pays an extra transfer fee and the money comes back later than with payment
+  control.
+- **Transliterating Latin names to Cyrillic:** fewer refused forms, but names come out wrong
+  and the waybill must match the recipient's ID document.
+- **Transliterated English point names:** nicer for `en`, but they would not match what Nova
+  Poshta shows the customer.
