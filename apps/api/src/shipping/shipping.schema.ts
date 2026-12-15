@@ -46,6 +46,11 @@ export const deliveryCities = pgTable(
   (table) => [
     unique('delivery_cities_carrier_provider_ref_unique').on(table.carrier, table.providerRef),
     oneOf('delivery_cities_carrier_valid', table.carrier, CARRIERS),
+    // The storefront's prefix search (#243): LIKE 'x%' needs text_pattern_ops under a
+    // non-C collation; only active cities are ever searched.
+    index('delivery_cities_search_key_idx')
+      .using('btree', table.searchKey.op('text_pattern_ops'))
+      .where(sql`${table.isActive}`),
   ],
 );
 
@@ -95,5 +100,10 @@ export const pickupPoints = pgTable(
     check('pickup_points_active_has_kind', sql`NOT ${table.isActive} OR ${table.kind} IS NOT NULL`),
     positive('pickup_points_max_weight_kg_positive', table.maxWeightKg),
     index('pickup_points_city_id_idx').on(table.cityId),
+    // A city's active points in the storefront's order (#243): number length, number, ID, which
+    // is numeric order for digit-only numbers. Also counts a city's points for city search.
+    index('pickup_points_active_city_number_idx')
+      .on(table.cityId, sql`length(${table.number})`, table.number, table.id)
+      .where(sql`${table.isActive}`),
   ],
 );

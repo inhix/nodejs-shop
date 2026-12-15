@@ -254,6 +254,9 @@ describe('route markers', () => {
       'StoreOrderActionsController.switchToCod': 'public',
       'StoreCatalogController.product': 'public',
       'StoreCatalogController.products': 'public',
+      // The delivery picker: the carrier's public directory, no customer data (#243).
+      'StoreDeliveryController.cities': 'public',
+      'StoreDeliveryController.points': 'public',
     });
   });
 

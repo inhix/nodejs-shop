@@ -208,6 +208,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/delivery/cities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cities with a Nova Poshta pickup point, by name
+         * @description Names starting with `q`, ignoring case and apostrophe style; cities with most pickup points first. Read from the shop’s nightly copy of the carrier’s directory. Not paginated: up to `limit` matches.
+         */
+        get: operations["searchDeliveryCities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/delivery/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pickup points of a city, by number
+         * @description `q` matches the start of the point’s number or of any word of its address. `cod=true` leaves out parcel lockers, which do not take cash-on-delivery parcels.
+         */
+        get: operations["listPickupPoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/cart": {
         parameters: {
             query?: never;
@@ -729,6 +769,8 @@ export interface components {
         Slug: string;
         /** @enum {string} */
         StoreProductSort: "relevance" | "newest" | "price_asc" | "price_desc";
+        /** @enum {string} */
+        PickupPointKind: "branch" | "locker";
         AddCartItemRequest: {
             /** Format: uuid */
             variantId: string;
@@ -1044,6 +1086,35 @@ export interface components {
             price: components["schemas"]["Money"];
             attributes: components["schemas"]["VariantAttributes"];
             inStock: boolean;
+        };
+        DeliveryCityList: {
+            items: components["schemas"]["DeliveryCity"][];
+        };
+        DeliveryCity: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            region: string;
+        };
+        PickupPointList: {
+            items: components["schemas"]["PickupPoint"][];
+            nextCursor: string | null;
+        };
+        PickupPoint: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PickupPointKind"];
+            number: string;
+            name: string;
+            shortAddress: string;
+            postalCode: string | null;
+            maxWeightKg: number | null;
+            schedule: components["schemas"]["WeeklySchedule"] | null;
+            latitude: number | null;
+            longitude: number | null;
+        };
+        WeeklySchedule: {
+            [key: string]: string;
         };
         Cart: {
             lines: components["schemas"]["CartLine"][];
@@ -2050,6 +2121,127 @@ export interface operations {
                 };
             };
             /** @description No such product, or not on sale (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    searchDeliveryCities: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The best matches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCityList"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listPickupPoints: {
+        parameters: {
+            query: {
+                limit?: number;
+                cursor?: string;
+                cityId: string;
+                q?: string;
+                kind?: components["schemas"]["PickupPointKind"];
+                cod?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of active pickup points. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickupPointList"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such city, or none with a pickup point (`not_found`). */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -7,6 +7,12 @@ import type {
 } from 'zod-openapi';
 
 import { idParamsSchema } from './common/ids.js';
+import {
+  deliveryCityListSchema,
+  pickupPointListSchema,
+  storeCitySearchQuerySchema,
+  storePickupPointListQuerySchema,
+} from './shipping/shipping.js';
 import { problemDetailsSchema } from './common/problem-details.js';
 import { validationProblemSchema } from './common/validation-problem.js';
 import { livenessSchema, readinessProblemSchema, readinessSchema } from './health.js';
@@ -373,6 +379,41 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         },
         '400': invalidRequest,
         '404': problem('No such product, or not on sale (`not_found`).'),
+      },
+    },
+  },
+  '/store/delivery/cities': {
+    get: {
+      operationId: 'searchDeliveryCities',
+      tags: ['store'],
+      summary: 'Cities with a Nova Poshta pickup point, by name',
+      description:
+        'Names starting with `q`, ignoring case and apostrophe style; cities with most pickup points first. Read from the shop’s nightly copy of the carrier’s directory. Not paginated: up to `limit` matches.',
+      requestParams: { query: storeCitySearchQuerySchema },
+      responses: {
+        '200': {
+          description: 'The best matches.',
+          content: { 'application/json': { schema: deliveryCityListSchema } },
+        },
+        '400': invalidRequest,
+      },
+    },
+  },
+  '/store/delivery/points': {
+    get: {
+      operationId: 'listPickupPoints',
+      tags: ['store'],
+      summary: 'Pickup points of a city, by number',
+      description:
+        '`q` matches the start of the point’s number or of any word of its address. `cod=true` leaves out parcel lockers, which do not take cash-on-delivery parcels.',
+      requestParams: { query: storePickupPointListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of active pickup points.',
+          content: { 'application/json': { schema: pickupPointListSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such city, or none with a pickup point (`not_found`).'),
       },
     },
   },

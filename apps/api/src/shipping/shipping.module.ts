@@ -6,6 +6,8 @@ import { JobRunner } from '../platform/queue/job-runner.js';
 import { DirectorySyncJob } from './directory-sync.job.js';
 import { NovaPoshtaProvider } from './nova-poshta/nova-poshta.provider.js';
 import { SHIPPING_PROVIDER } from './shipping-provider.js';
+import { StoreDeliveryController } from './store-delivery.controller.js';
+import { StoreDeliveryService } from './store-delivery.service.js';
 import type { ShippingProvider } from './shipping-provider.js';
 
 /** The carrier client, or undefined without an API key (development, tests: #241, decision 7). */
@@ -18,9 +20,15 @@ export function shippingProvider(config: AppConfig): ShippingProvider | undefine
       });
 }
 
+/** Shipping for the API (ADR 0020): the storefront's delivery picker, reading Postgres only. */
+@Module({
+  controllers: [StoreDeliveryController],
+  providers: [StoreDeliveryService],
+})
+export class ShippingModule {}
+
 /**
- * Shipping for the worker process (ADR 0020): the nightly directory sync. The API's routes join
- * in 4c-2.
+ * Shipping for the worker process (ADR 0020): the nightly directory sync.
  */
 @Module({})
 export class ShippingJobsModule {
