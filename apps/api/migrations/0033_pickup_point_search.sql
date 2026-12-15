@@ -1,0 +1,2 @@
+CREATE INDEX "delivery_cities_search_key_idx" ON "delivery_cities" USING btree ("search_key" text_pattern_ops) WHERE "delivery_cities"."is_active";--> statement-breakpoint
+CREATE INDEX "pickup_points_active_city_number_idx" ON "pickup_points" USING btree ("city_id",length("number"),"number","id") WHERE "pickup_points"."is_active";

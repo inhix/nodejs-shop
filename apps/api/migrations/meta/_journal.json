@@ -232,6 +232,13 @@
       "when": 1797310819009,
       "tag": "0032_shipping_directory",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797319213760,
+      "tag": "0033_pickup_point_search",
+      "breakpoints": true
     }
   ]
 }
