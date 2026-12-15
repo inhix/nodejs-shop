@@ -253,6 +253,13 @@
       "when": 1797330046332,
       "tag": "0035_order_name_parts_required",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797336407356,
+      "tag": "0036_staff_orders",
+      "breakpoints": true
     }
   ]
 }

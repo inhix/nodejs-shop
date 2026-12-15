@@ -165,6 +165,9 @@ export const orders = pgTable(
       .where(sql`${table.accessTokenSealed} IS NOT NULL`),
     // A customer's order list.
     index('orders_user_id_idx').on(table.userId),
+    // Staff's order list, newest first, with or without a status filter (#247).
+    index('orders_created_at_id_idx').on(table.createdAt, table.id),
+    index('orders_status_created_at_id_idx').on(table.status, table.createdAt, table.id),
     oneOf('orders_status_valid', table.status, ORDER_STATUSES),
     oneOf('orders_payment_method_valid', table.paymentMethod, PAYMENT_METHODS),
     oneOf('orders_locale_valid', table.locale, LOCALES),
@@ -282,6 +285,8 @@ export const orderStatusHistory = pgTable(
     actorType: text({ enum: ACTORS }).notNull(),
     /** The user who acted, when a person did. */
     actorId: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    /** Staff's reason, e.g. for a cancel (#247); shown in the staff timeline. */
+    note: text(),
     ...timestamps(),
   },
   (table) => [
@@ -298,6 +303,10 @@ export const orderStatusHistory = pgTable(
       ...ORDER_EVENT_TYPES,
     ]),
     oneOf('order_status_history_actor_type_valid', table.actorType, ACTORS),
+    check(
+      'order_status_history_note_present',
+      sql`${table.note} IS NULL OR btrim(${table.note}) <> ''`,
+    ),
     check(
       'order_status_history_status_changes',
       sql`${table.fromStatus} IS NULL OR ${table.fromStatus} <> ${table.toStatus}`,

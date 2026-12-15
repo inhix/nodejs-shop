@@ -8,6 +8,8 @@ import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { ShippingModule } from '../shipping/shipping.module.js';
+import { AdminOrdersController } from './admin-orders.controller.js';
+import { AdminOrdersService } from './admin-orders.service.js';
 import { CheckoutService, ORDER_TOKEN_SEALER } from './checkout.service.js';
 import { OrderActionsService } from './order-actions.service.js';
 import { OrderExpiryJob } from './order-expiry.job.js';
@@ -16,7 +18,8 @@ import { StoreCheckoutController } from './store-checkout.controller.js';
 
 /**
  * Checkout (#167): orchestrates the cart, catalog, inventory, orders and payments through their
- * services, at checkout and for what the customer may do to an order afterwards (#174).
+ * services, at checkout, for what the customer may do to an order afterwards (#174), and for
+ * staff's order actions (#247).
  * It owns no tables yet; discount codes come in Phase 4 (docs/architecture.md).
  */
 @Module({})
@@ -25,10 +28,11 @@ export class CheckoutModule {
     return {
       module: CheckoutModule,
       imports: [CartModule, CatalogModule, InventoryModule, OrdersModule, ShippingModule],
-      controllers: [StoreCheckoutController, StoreOrderActionsController],
+      controllers: [StoreCheckoutController, StoreOrderActionsController, AdminOrdersController],
       providers: [
         CheckoutService,
         OrderActionsService,
+        AdminOrdersService,
         // Guest order tokens kept for repeated checkouts (#182 H3).
         {
           provide: ORDER_TOKEN_SEALER,

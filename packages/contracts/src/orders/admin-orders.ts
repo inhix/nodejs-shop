@@ -1,0 +1,140 @@
+import { z } from 'zod';
+
+import { moneySchema } from '../catalog/catalog.js';
+import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
+import { lineTextSchema } from '../common/text.js';
+import { localeSchema } from '../common/localized-text.js';
+import { EXCESS_REASONS, paymentStatusSchema, PAYMENT_PROVIDERS } from '../payments/payments.js';
+import {
+  orderActorSchema,
+  orderStatusSchema,
+  ORDER_STATUSES,
+  paymentMethodSchema,
+} from './order-status.js';
+import { orderSchema } from './orders.js';
+
+/**
+ * Staff's orders API (#247), under `/admin/orders`: `orders:read` to look, `orders:write` to
+ * act. Staff see the customer's contact details, the payments and who changed what.
+ */
+
+/** `status=paid,confirmed`: one or more statuses, comma-separated. */
+const statusListSchema = z
+  .string()
+  .max(200)
+  .transform((value, context) => {
+    const parsed = z.array(orderStatusSchema).safeParse(
+      value
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part !== ''),
+    );
+    if (!parsed.success || parsed.data.length === 0) {
+      context.addIssue({ code: 'custom', message: `Statuses: ${ORDER_STATUSES.join(', ')}` });
+      return z.NEVER;
+    }
+    return [...new Set(parsed.data)];
+  })
+  .meta({ description: `One or more of ${ORDER_STATUSES.join(', ')}, comma-separated.` });
+
+export const adminOrderListQuerySchema = paginationQuerySchema.extend({
+  status: statusListSchema.optional(),
+  paymentMethod: paymentMethodSchema.optional(),
+  /** Placed at or after this moment. */
+  placedFrom: z.iso.datetime({ offset: true }).optional(),
+  /** Placed before this moment. */
+  placedTo: z.iso.datetime({ offset: true }).optional(),
+  /** An exact order number, a phone (any Ukrainian spelling), or an exact email. */
+  q: z.string().trim().min(1).max(254).optional(),
+});
+
+export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;
+
+const adminCustomerSchema = z
+  .object({
+    lastName: z.string(),
+    firstName: z.string(),
+    paternalName: z.string().nullable(),
+    email: z.string(),
+    phone: z.string(),
+    /** The customer's account; null for a guest order. */
+    userId: z.uuid().nullable(),
+  })
+  .meta({ id: 'AdminOrderCustomer' });
+
+export const adminOrderSummarySchema = z
+  .object({
+    id: z.uuid(),
+    number: z.int(),
+    status: orderStatusSchema,
+    paymentMethod: paymentMethodSchema,
+    placedAt: z.iso.datetime({ offset: true }),
+    total: moneySchema,
+    itemCount: z.int().min(1),
+    customer: adminCustomerSchema.pick({ lastName: true, firstName: true, phone: true }),
+    /** The delivery city; null for orders placed before pickup points (#245). */
+    city: z.string().nullable(),
+  })
+  .meta({ id: 'AdminOrderSummary' });
+
+export type AdminOrderSummary = z.infer<typeof adminOrderSummarySchema>;
+
+export const adminOrderListSchema = paginatedSchema(adminOrderSummarySchema).meta({
+  id: 'AdminOrderList',
+});
+
+export type AdminOrderList = z.infer<typeof adminOrderListSchema>;
+
+export const adminPaymentSchema = z
+  .object({
+    id: z.uuid(),
+    method: paymentMethodSchema,
+    provider: z.enum(PAYMENT_PROVIDERS),
+    status: paymentStatusSchema,
+    amount: moneySchema,
+    /** The provider's ID for it, to find it in the monobank or LiqPay cabinet; null until known. */
+    providerRef: z.string().nullable(),
+    /** Set when money was taken for an order that could not take it (ADR 0019). */
+    excessReason: z.enum(EXCESS_REASONS).nullable(),
+    failureReason: z.string().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+    settledAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .meta({ id: 'AdminPayment' });
+
+export type AdminPayment = z.infer<typeof adminPaymentSchema>;
+
+export const adminTimelineEntrySchema = z
+  .object({
+    status: orderStatusSchema,
+    at: z.iso.datetime({ offset: true }),
+    event: z.string(),
+    actorType: orderActorSchema,
+    /** The staff member or customer who acted; null for the system. */
+    actorId: z.uuid().nullable(),
+    /** Staff's reason, e.g. for a cancel (#247). */
+    note: z.string().nullable(),
+  })
+  .meta({ id: 'AdminOrderTimelineEntry' });
+
+export const adminOrderSchema = orderSchema
+  .omit({ timeline: true })
+  .extend({
+    locale: localeSchema,
+    customer: adminCustomerSchema,
+    payments: z.array(adminPaymentSchema),
+    /** Oldest first. */
+    timeline: z.array(adminTimelineEntrySchema).min(1),
+  })
+  .meta({ id: 'AdminOrder' });
+
+export type AdminOrder = z.infer<typeof adminOrderSchema>;
+
+/** `POST /admin/orders/{id}/cancel`: why, shown on the order and kept in the audit log. */
+export const cancelOrderRequestSchema = z
+  .strictObject({
+    reason: lineTextSchema(500).refine((text) => text.length >= 3, 'At least 3 characters.'),
+  })
+  .meta({ id: 'CancelOrderRequest' });
+
+export type CancelOrderRequest = z.infer<typeof cancelOrderRequestSchema>;

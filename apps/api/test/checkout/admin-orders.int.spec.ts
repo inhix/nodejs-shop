@@ -1,0 +1,529 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminOrderListSchema,
+  adminOrderSchema,
+  problemDetailsSchema,
+  sessionSchema,
+  validationProblemSchema,
+} from '@shop/contracts';
+import type { PaymentMethod, Role } from '@shop/contracts';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import { parseConfig } from '../../src/config/config.js';
+import { inventoryReservations, stockLevels } from '../../src/inventory/inventory.schema.js';
+import { InventoryService } from '../../src/inventory/inventory.service.js';
+import { orders } from '../../src/orders/orders.schema.js';
+import { OrdersService } from '../../src/orders/orders.service.js';
+import type { OrderEvent } from '../../src/orders/order-state-machine.js';
+import { payments } from '../../src/payments/payments.schema.js';
+import { PaymentsService } from '../../src/payments/payments.service.js';
+import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { gate, waitForLockWaiters } from '../support/locks.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const PASSWORD = 'correct horse battery staple';
+const TOTAL = 90_000;
+const MINUTE_MS = 60_000;
+
+describe('staff orders (real Postgres)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let staff: { id: string; session: string };
+  let customer: { id: string; session: string };
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    staff = await signIn('staff');
+    customer = await signIn('customer');
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await database.stop();
+  });
+
+  async function signIn(role: Role): Promise<{ id: string; session: string }> {
+    const email = `${role}-${randomUUID()}@example.com`;
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        email,
+        passwordHash: await hashPassword(PASSWORD),
+        firstName: 'Test',
+        lastName: role,
+        role,
+      })
+      .returning({ id: users.id });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+  }
+
+  async function variant(onHand = 5): Promise<string> {
+    const [category] = await database.db
+      .insert(categories)
+      .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
+      .returning();
+    const [product] = await database.db
+      .insert(products)
+      .values({ categoryId: category?.id ?? '', slug: `p-${randomUUID()}`, name: { uk: 'Кеди' } })
+      .returning();
+    const [row] = await database.db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: TOTAL })
+      .returning();
+    const variantId = row?.id ?? '';
+    await database.db.insert(stockLevels).values({ variantId, onHand });
+    return variantId;
+  }
+
+  /** A reserved one-item order, placed the way checkout does. */
+  async function place(
+    paymentMethod: PaymentMethod,
+    options: { phone?: string; email?: string } = {},
+  ): Promise<{ id: string; number: number; variantId: string }> {
+    const variantId = await variant();
+    const placed = await database.db.transaction(async (tx) => {
+      const order = await app.get(OrdersService).placeOrder(
+        {
+          userId: null,
+          paymentMethod,
+          customer: {
+            email: options.email ?? 'olena@example.com',
+            phone: options.phone ?? '+380501234567',
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            paternalName: 'Петрівна',
+          },
+          locale: 'uk',
+          lines: [
+            {
+              variantId,
+              productName: { uk: 'Кеди' },
+              sku: 'SNK',
+              attributes: {},
+              unitPriceAmount: TOTAL,
+              quantity: 1,
+            },
+          ],
+          discountAmount: 0,
+          shippingAmount: 0,
+          paymentDueAt: paymentMethod === 'card' ? new Date(Date.now() + 30 * MINUTE_MS) : null,
+        },
+        tx,
+      );
+      await app.get(InventoryService).reserve(order.id, [{ variantId, quantity: 1 }], tx);
+      if (paymentMethod === 'cod') {
+        await app.get(PaymentsService).createCodPayment(order.id, TOTAL, tx);
+      }
+      return order;
+    });
+    return { id: placed.id, number: placed.number, variantId };
+  }
+
+  async function apply(orderId: string, event: OrderEvent): Promise<void> {
+    await database.db.transaction(async (tx) => {
+      const result = await app.get(OrdersService).applyEvent(orderId, event, null, tx);
+      if (!result.ok) throw new Error(`could not apply ${event.type}`);
+    });
+  }
+
+  const paid: OrderEvent = {
+    type: 'payment_succeeded',
+    actor: 'system',
+    amount: TOTAL,
+    currency: 'UAH',
+  };
+
+  async function attempt(orderId: string, status: 'created' | 'processing') {
+    await database.db.insert(payments).values({
+      orderId,
+      method: 'card',
+      provider: 'monobank',
+      providerRef: `inv-${randomUUID()}`,
+      status,
+      amount: TOTAL,
+      currency: 'UAH',
+      idempotencyKey: randomUUID(),
+      expiresAt: new Date(Date.now() + 20 * MINUTE_MS),
+    });
+  }
+
+  function as(
+    who: { session: string } | undefined,
+    method: 'GET' | 'POST',
+    url: string,
+    payload?: object,
+  ) {
+    const headers = who === undefined ? {} : { authorization: `Bearer ${who.session}` };
+    return payload === undefined
+      ? app.inject({ method, url, headers })
+      : app.inject({ method, url, headers, payload });
+  }
+
+  const code = (response: { json: () => unknown }) =>
+    problemDetailsSchema.parse(response.json()).code;
+
+  async function reserved(variantId: string): Promise<number> {
+    const rows = await database.db
+      .select()
+      .from(inventoryReservations)
+      .where(
+        and(
+          eq(inventoryReservations.variantId, variantId),
+          eq(inventoryReservations.status, 'active'),
+        ),
+      );
+    return rows.length;
+  }
+
+  describe('access', () => {
+    it.each([
+      ['GET', '/admin/orders'],
+      ['GET', `/admin/orders/${randomUUID()}`],
+      ['POST', `/admin/orders/${randomUUID()}/fulfilment`],
+      ['POST', `/admin/orders/${randomUUID()}/cancel`],
+    ] as const)('%s %s: 401 without a session, 403 for a customer', async (method, url) => {
+      const payload = url.endsWith('/cancel') ? { reason: 'Тест' } : undefined;
+      expect((await as(undefined, method, url, payload)).statusCode).toBe(401);
+      const forbidden = await as(customer, method, url, payload);
+      expect(forbidden.statusCode).toBe(403);
+      expect(code(forbidden)).toBe('forbidden');
+    });
+  });
+
+  describe('GET /admin/orders', () => {
+    it('lists orders newest first, with the customer and city, page by page', async () => {
+      const first = await place('card', { phone: '+380671112233' });
+      const second = await place('cod', { phone: '+380671112233' });
+      const third = await place('card', { phone: '+380671112233' });
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const query: string = cursor === null ? '' : `&cursor=${cursor}`;
+        const response = await as(staff, 'GET', `/admin/orders?q=0671112233&limit=2${query}`);
+        expect(response.statusCode).toBe(200);
+        const page = adminOrderListSchema.parse(response.json());
+        seen.push(...page.items.map((item) => item.id));
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+
+      expect(seen).toEqual([third.id, second.id, first.id]);
+      const list = adminOrderListSchema.parse(
+        (await as(staff, 'GET', '/admin/orders?q=0671112233&limit=1')).json(),
+      );
+      expect(list.items[0]).toMatchObject({
+        number: third.number,
+        status: 'pending_payment',
+        paymentMethod: 'card',
+        total: { amount: TOTAL, currency: 'UAH' },
+        itemCount: 1,
+        customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380671112233' },
+        city: null,
+      });
+    });
+
+    it('filters by status, payment method and time', async () => {
+      const phone = '+380931234567';
+      const card = await place('card', { phone });
+      const cod = await place('cod', { phone });
+      const ids = async (query: string) =>
+        adminOrderListSchema
+          .parse((await as(staff, 'GET', `/admin/orders?q=${phone.slice(1)}${query}`)).json())
+          .items.map((item) => item.id);
+
+      expect(await ids('&status=confirmed')).toEqual([cod.id]);
+      expect(await ids('&status=confirmed,pending_payment')).toEqual([cod.id, card.id]);
+      expect(await ids('&paymentMethod=card')).toEqual([card.id]);
+      const future = new Date(Date.now() + 60_000).toISOString();
+      expect(await ids(`&placedFrom=${encodeURIComponent(future)}`)).toEqual([]);
+      expect(await ids(`&placedTo=${encodeURIComponent(future)}`)).toEqual([cod.id, card.id]);
+    });
+
+    it('finds an order by number, by phone in any spelling, and by email in any case', async () => {
+      const order = await place('card', { phone: '+380661234567', email: 'find.me@example.com' });
+      const found = async (q: string) =>
+        adminOrderListSchema
+          .parse((await as(staff, 'GET', `/admin/orders?q=${encodeURIComponent(q)}`)).json())
+          .items.map((item) => item.id);
+
+      expect(await found(String(order.number))).toEqual([order.id]);
+      expect(await found(`№${String(order.number)}`)).toEqual([order.id]);
+      for (const phone of ['066 123 45 67', '+38 (066) 123-45-67', '380661234567']) {
+        expect(await found(phone)).toEqual([order.id]);
+      }
+      expect(await found('Find.Me@Example.com')).toEqual([order.id]);
+      expect(await found('nothing like an order')).toEqual([]);
+    });
+
+    it.each([
+      ['an unknown status', 'status=lost'],
+      ['an empty status list', 'status=,'],
+      ['a bad date', 'placedFrom=yesterday'],
+      ['an unknown parameter', 'sort=number'],
+    ])('refuses %s with 400', async (_case, query) => {
+      const response = await as(staff, 'GET', `/admin/orders?${query}`);
+      expect(response.statusCode).toBe(400);
+      validationProblemSchema.parse(response.json());
+    });
+  });
+
+  describe('GET /admin/orders/{id}', () => {
+    it('shows the customer, payments and who did what', async () => {
+      const order = await place('card');
+      await attempt(order.id, 'created');
+
+      const response = await as(staff, 'GET', `/admin/orders/${order.id}`);
+
+      expect(response.statusCode).toBe(200);
+      const detail = adminOrderSchema.parse(response.json());
+      expect(detail.customer).toEqual({
+        lastName: 'Коваль',
+        firstName: 'Олена',
+        paternalName: 'Петрівна',
+        email: 'olena@example.com',
+        phone: '+380501234567',
+        userId: null,
+      });
+      expect(detail.payments).toEqual([
+        expect.objectContaining({
+          method: 'card',
+          provider: 'monobank',
+          status: 'created',
+          amount: { amount: TOTAL, currency: 'UAH' },
+          providerRef: expect.stringMatching(/^inv-/) as string,
+        }),
+      ]);
+      expect(detail.timeline).toEqual([
+        expect.objectContaining({
+          status: 'pending_payment',
+          event: 'order_placed',
+          actorType: 'customer',
+          note: null,
+        }),
+      ]);
+    });
+
+    it('answers 404 for an unknown order', async () => {
+      const response = await as(staff, 'GET', `/admin/orders/${randomUUID()}`);
+      expect(response.statusCode).toBe(404);
+      expect(code(response)).toBe('not_found');
+    });
+  });
+
+  describe('POST /admin/orders/{id}/fulfilment', () => {
+    it.each(['card', 'cod'] as const)(
+      'starts packing a %s order, recording who did it',
+      async (method) => {
+        const order = await place(method);
+        if (method === 'card') await apply(order.id, paid);
+
+        const response = await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+
+        expect(response.statusCode).toBe(200);
+        const detail = adminOrderSchema.parse(response.json());
+        expect(detail.status).toBe('fulfilling');
+        expect(detail.timeline.at(-1)).toMatchObject({
+          status: 'fulfilling',
+          event: 'fulfilment_started',
+          actorType: 'staff',
+          actorId: staff.id,
+        });
+        const [audit] = await database.db
+          .select()
+          .from(auditLog)
+          .where(
+            and(eq(auditLog.entityId, order.id), eq(auditLog.action, 'order.fulfilment_started')),
+          );
+        expect(audit).toMatchObject({
+          actorId: staff.id,
+          entityType: 'order',
+          changes: { status: { from: method === 'card' ? 'paid' : 'confirmed', to: 'fulfilling' } },
+        });
+      },
+    );
+
+    it('changes nothing when repeated', async () => {
+      const order = await place('cod');
+      await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+
+      const repeat = await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+
+      expect(repeat.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(repeat.json()).timeline).toHaveLength(2);
+    });
+
+    it('refuses an unpaid card order with 409 order_not_fulfillable', async () => {
+      const order = await place('card');
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('order_not_fulfillable');
+    });
+
+    it('answers 404 for an unknown order', async () => {
+      const response = await as(staff, 'POST', `/admin/orders/${randomUUID()}/fulfilment`);
+      expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe('POST /admin/orders/{id}/cancel', () => {
+    const reason = 'Покупець передумав по телефону';
+
+    it('cancels an unpaid card order: stock released, attempt retired, reason kept', async () => {
+      const order = await place('card');
+      await attempt(order.id, 'created');
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+
+      expect(response.statusCode).toBe(200);
+      const detail = adminOrderSchema.parse(response.json());
+      expect(detail.status).toBe('cancelled');
+      expect(detail.timeline.at(-1)).toMatchObject({
+        status: 'cancelled',
+        actorType: 'staff',
+        actorId: staff.id,
+        note: reason,
+      });
+      expect(detail.payments[0]).toMatchObject({
+        status: 'failed',
+        failureReason: 'order_cancelled',
+      });
+      expect(await reserved(order.variantId)).toBe(0);
+      const [audit] = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, order.id), eq(auditLog.action, 'order.cancelled')));
+      expect(audit?.changes).toEqual({
+        status: { from: 'pending_payment', to: 'cancelled' },
+        reason: { from: null, to: reason },
+      });
+    });
+
+    it.each([
+      ['a confirmed COD order', false],
+      ['a COD order being packed', true],
+    ])('cancels %s', async (_case, packing) => {
+      const order = await place('cod');
+      if (packing) await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+
+      expect(response.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(response.json()).status).toBe('cancelled');
+      expect(await reserved(order.variantId)).toBe(0);
+    });
+
+    it.each([
+      ['a paid order', false],
+      ['a card order being packed', true],
+    ])('refuses %s with 409 refund_not_available, changing nothing', async (_case, packing) => {
+      const order = await place('card');
+      await apply(order.id, paid);
+      if (packing) await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('refund_not_available');
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, order.id));
+      expect(row?.status).toBe(packing ? 'fulfilling' : 'paid');
+      expect(await reserved(order.variantId)).toBe(1);
+    });
+
+    it('refuses an order on its way with 409 order_not_cancellable', async () => {
+      const order = await place('cod');
+      await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+      await apply(order.id, { type: 'parcel_accepted', actor: 'system' });
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('order_not_cancellable');
+    });
+
+    it('refuses while the customer is paying, with 409 payment_in_progress', async () => {
+      const order = await place('card');
+      await attempt(order.id, 'processing');
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('payment_in_progress');
+      expect(await reserved(order.variantId)).toBe(1);
+    });
+
+    it('changes nothing when repeated', async () => {
+      const order = await place('cod');
+      await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+
+      const repeat = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, {
+        reason: 'Ще раз',
+      });
+
+      expect(repeat.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(repeat.json()).timeline.at(-1)?.note).toBe(reason);
+    });
+
+    it('refuses, and rolls back, when the payment lands while the cancel waits', async () => {
+      const order = await place('card');
+      const held = gate();
+      const holding = database.db.transaction(async (tx) => {
+        await tx.select().from(orders).where(eq(orders.id, order.id)).for('update');
+        await held.opened;
+        const result = await app.get(OrdersService).applyEvent(order.id, paid, null, tx);
+        if (!result.ok) throw new Error('payment not applied');
+      });
+      const cancelling = as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+      await waitForLockWaiters(database.db);
+      held.open();
+      await holding;
+      const response = await cancelling;
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('refund_not_available');
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, order.id));
+      expect(row?.status).toBe('paid');
+      expect(await reserved(order.variantId)).toBe(1);
+      const audits = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, order.id), eq(auditLog.action, 'order.cancelled')));
+      expect(audits).toEqual([]);
+    });
+
+    it.each([
+      ['no reason', {}],
+      ['a reason under 3 characters', { reason: 'ok' }],
+      ['a reason over 500 characters', { reason: 'я'.repeat(501) }],
+    ])('refuses %s with 400', async (_case, payload) => {
+      const order = await place('cod');
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, payload);
+      expect(response.statusCode).toBe(400);
+      validationProblemSchema.parse(response.json());
+    });
+  });
+});

@@ -1,3 +1,4 @@
+import { ORDER_ACTORS } from '@shop/contracts';
 import type { OrderStatus, PaymentMethod } from '@shop/contracts';
 
 /**
@@ -20,8 +21,8 @@ import type { OrderStatus, PaymentMethod } from '@shop/contracts';
  * | `refund_completed`    | the full amount is refunded                                   |
  */
 
-/** Who triggers an event. Webhooks, scheduled jobs and other modules are `system`. */
-export const ACTORS = ['customer', 'staff', 'system'] as const;
+/** Who triggers an event (the list lives in the contracts, which show it to staff). */
+export const ACTORS = ORDER_ACTORS;
 
 export type Actor = (typeof ACTORS)[number];
 
