@@ -15,6 +15,8 @@ import {
 } from './orders/admin-orders.js';
 import {
   adminShipmentSchema,
+  bulkShipmentRequestSchema,
+  bulkShipmentResponseSchema,
   createShipmentRequestSchema,
   deliveryCityListSchema,
   pickupPointListSchema,
@@ -1175,6 +1177,50 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           'The order is not being packed (`order_not_ready_for_shipment`), or has no pickup point (`order_without_pickup_point`).',
         ),
+        '503': problem('Nova Poshta is not set up for this shop (`shipping_not_configured`).'),
+      },
+    },
+    delete: {
+      operationId: 'cancelShipment',
+      tags: ['admin'],
+      summary: 'Delete the order’s waybill (permission `orders:write`)',
+      description:
+        'A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. The shipment becomes `cancelled`, and the order can get a new one.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The shipment, now `cancelled`.',
+          content: { 'application/json': { schema: adminShipmentSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order, or it has no waybill (`not_found`).'),
+        '409': problem(
+          'Nova Poshta no longer lets it be deleted (`waybill_not_deletable`, with its `errorCodes`), or it is being created right now (`shipment_busy`).',
+        ),
+        '503': problem('Nova Poshta did not answer; nothing changed (`carrier_unavailable`).'),
+      },
+    },
+  },
+  '/admin/shipments/bulk': {
+    post: {
+      operationId: 'createShipmentsInBulk',
+      tags: ['admin'],
+      summary: 'Queue waybills for several packed orders (permission `orders:write`)',
+      description:
+        'Up to 50 orders, each with its own parcel. Each is checked like a single waybill and queued; the background job creates the waybills. One refused order does not stop the others: each result has the shipment or the reason.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: bulkShipmentRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'One result per order, in the request’s order.',
+          content: { 'application/json': { schema: bulkShipmentResponseSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
         '503': problem('Nova Poshta is not set up for this shop (`shipping_not_configured`).'),
       },
     },

@@ -158,10 +158,10 @@ export const shipments = pgTable(
   },
   (table) => [
     unique('shipments_waybill_number_unique').on(table.carrier, table.waybillNumber),
-    // One live shipment per order; failed ones stay as records.
+    // One live shipment per order; failed and cancelled ones stay as records.
     uniqueIndex('shipments_one_live_per_order')
       .on(table.orderId)
-      .where(sql`${table.status} <> 'failed'`),
+      .where(sql`${table.status} NOT IN ('failed', 'cancelled')`),
     index('shipments_order_id_idx').on(table.orderId),
     index('shipments_pickup_point_id_idx').on(table.pickupPointId),
     index('shipments_requested_by_idx').on(table.requestedBy),
@@ -169,7 +169,12 @@ export const shipments = pgTable(
     oneOf('shipments_status_valid', table.status, SHIPMENT_STATUSES),
     check(
       'shipments_created_has_waybill',
-      sql`(${table.status} = 'created') = (${table.waybillNumber} IS NOT NULL)`,
+      sql`${table.status} <> 'created' OR ${table.waybillNumber} IS NOT NULL`,
+    ),
+    // A waybill number belongs to a created waybill, or a deleted one (#251).
+    check(
+      'shipments_waybill_only_when_created',
+      sql`${table.waybillNumber} IS NULL OR ${table.status} IN ('created', 'cancelled')`,
     ),
     check(
       'shipments_claim_while_creating',

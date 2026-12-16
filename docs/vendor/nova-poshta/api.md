@@ -17,6 +17,7 @@ Sources:
   - "Сформувати запит на створення експрес-накладної з додатковими послугами"
   - "Створити експрес-накладну зі зворотною доставкою"
   - "Створити контрагента" (`CounterpartyGeneral` / `save`)
+  - "Видалити експрес-накладну" (`InternetDocumentGeneral` / `delete`)
   - "Трекінг" (`TrackingDocumentGeneral` / `getStatusDocuments`)
 - **Two probes on 2026-12-16** (#249): one owner-approved write call, `Counterparty.save` with an
   empty `MiddleName`; and read-only `Counterparty.getCounterparties`,
@@ -229,6 +230,19 @@ does not). Limits, verbatim:
 
 Payment control is not available at Nova Poshta lockers (`20000200032 | AfterpaymentOnGoodsCost
 is disabled for Postomat NovaPoshta`), so COD orders go to branches only (ADR 0020).
+
+### Deleting a waybill: `InternetDocument.delete`
+
+From "Видалити експрес-накладну": "Метод delete працює в моделі InternetDocument. Цей метод
+використовується для видалення експрес-накладної (інтернет-документа)."
+`methodProperties: { "DocumentRefs": "<Ref>" }` (the waybill's `Ref` from `save`); the answer is
+`data: [{ "Ref": "<Ref>" }]`. The page does not say until when a waybill can be deleted; the
+message catalogue does:
+
+- `20002102170 | Document already deleted | Документ уже видалено`: the shop treats it as done.
+- `30001302604 | EW was created. Unable to delete document | Документ опрацьовано. Видалення
+  недоступно` (processed, deletion unavailable) and `20002102451 | Cannot delete closed document |
+  Не вдається видалити закритий документ`: refused once Nova Poshta handles the parcel.
 
 ### Other variants (not used)
 

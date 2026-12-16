@@ -27,6 +27,9 @@ import {
  * and errors carry Nova Poshta's codes only.
  */
 
+/** "Document already deleted": a repeated delete is done, not an error (#251). */
+export const ALREADY_DELETED = '20002102170';
+
 /** A directory page is large; past this a call counts as failed. */
 const TIMEOUT_MS = 30_000;
 
@@ -196,6 +199,16 @@ export class NovaPoshtaProvider implements ShippingProvider {
       deliveryCost: kopiykas(created.data.CostOnSite),
       estimatedDeliveryDate: isoDate(created.data.EstimatedDeliveryDate),
     };
+  }
+
+  /** `InternetDocument.delete` by the waybill's `Ref` (docs/vendor/nova-poshta/api.md). */
+  async deleteWaybill(ref: string): Promise<void> {
+    try {
+      await this.call('InternetDocumentGeneral', 'delete', { DocumentRefs: ref });
+    } catch (error) {
+      if (error instanceof ShippingProviderError && error.codes.includes(ALREADY_DELETED)) return;
+      throw error;
+    }
   }
 
   private sender(): NovaPoshtaSender {

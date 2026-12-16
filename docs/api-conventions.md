@@ -158,7 +158,9 @@ filter in `src/http/problem-details.filter.ts`:
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_unpaid_orders`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `refund_not_available`, `order_not_ready_for_shipment`,
-  `order_without_pickup_point`, `stale_version`). A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
+  `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
+  `stale_version`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
+  gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
   `Retry-After` on every operation but the health probes, 413 and 415 on every operation with
   a body, types every 400 as a

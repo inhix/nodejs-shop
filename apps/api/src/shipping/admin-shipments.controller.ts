@@ -1,6 +1,19 @@
-import { Controller, Inject, Post } from '@nestjs/common';
-import { adminShipmentSchema, createShipmentRequestSchema, idParamsSchema } from '@shop/contracts';
-import type { AdminShipment, CreateShipmentRequest, IdParams, User } from '@shop/contracts';
+import { Controller, Delete, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import {
+  adminShipmentSchema,
+  bulkShipmentRequestSchema,
+  bulkShipmentResponseSchema,
+  createShipmentRequestSchema,
+  idParamsSchema,
+} from '@shop/contracts';
+import type {
+  AdminShipment,
+  BulkShipmentRequest,
+  BulkShipmentResponse,
+  CreateShipmentRequest,
+  IdParams,
+  User,
+} from '@shop/contracts';
 
 import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
@@ -26,5 +39,35 @@ export class AdminShipmentsController {
     @RequestId() requestId: string,
   ): Promise<AdminShipment> {
     return (await this.shipments.request(params.id, body, actor, requestId)).shipment;
+  }
+
+  /** Deletes the live waybill (#251); a queued one is cancelled before it is created. */
+  @Delete()
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminShipmentSchema)
+  cancel(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @RequestId() requestId: string,
+  ): Promise<AdminShipment> {
+    return this.shipments.cancel(params.id, actor, requestId);
+  }
+}
+
+/** Waybills for several orders at once (#251): queued, created by the worker. */
+@Controller('admin/shipments')
+export class AdminBulkShipmentsController {
+  constructor(@Inject(ShipmentsService) private readonly shipments: ShipmentsService) {}
+
+  @Post('bulk')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('orders:write')
+  @ResponseSchema(bulkShipmentResponseSchema)
+  bulk(
+    @CurrentUser() actor: User,
+    @ValidBody(bulkShipmentRequestSchema) body: BulkShipmentRequest,
+    @RequestId() requestId: string,
+  ): Promise<BulkShipmentResponse> {
+    return this.shipments.bulk(body, actor, requestId);
   }
 }
