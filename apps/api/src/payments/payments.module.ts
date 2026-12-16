@@ -13,6 +13,10 @@ import { PaymentReconciliationJob } from './payment-reconciliation.job.js';
 import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS } from './payment-provider.js';
 import type { OfferedProviders, PaymentProvider, PaymentProviders } from './payment-provider.js';
 import { PAYMENT_URLS, PaymentsService } from './payments.service.js';
+import { RefundMissingJob } from './refund-missing.job.js';
+import { RefundJob } from './refund.job.js';
+import { RequestRefundJob } from './request-refund.job.js';
+import { RefundsService } from './refunds.service.js';
 import { WebhooksController } from './webhooks.controller.js';
 import type { PaymentUrls } from './payments.service.js';
 
@@ -62,6 +66,7 @@ export class PaymentsModule {
       controllers: [OrderPaymentsController, WebhooksController],
       providers: [
         PaymentsService,
+        RefundsService,
         PaymentKeysWarmer,
         { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
         { provide: PAYMENT_URLS, useValue: urls },
@@ -92,13 +97,24 @@ export class PaymentsJobsModule {
       imports: [OrdersJobsModule],
       providers: [
         PaymentsService,
+        RefundsService,
         PaymentReconciliationJob,
         PaymentRetiredInvoiceJob,
+        RequestRefundJob,
+        RefundJob,
+        RefundMissingJob,
         { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
         { provide: PAYMENT_URLS, useValue: paymentUrls(config) },
         { provide: OFFERED_PROVIDERS, useValue: offeredProviders(config) },
       ],
-      exports: [PaymentsService, PaymentReconciliationJob, PaymentRetiredInvoiceJob],
+      exports: [
+        PaymentsService,
+        PaymentReconciliationJob,
+        PaymentRetiredInvoiceJob,
+        RequestRefundJob,
+        RefundJob,
+        RefundMissingJob,
+      ],
     };
   }
 }

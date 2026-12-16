@@ -118,3 +118,32 @@ changed: staff decide whether the order should be cancelled.
   change commits could be lost on a crash; the outbox and job avoid that.
 - **Ignoring refunds made in the provider cabinet:** simpler, but they would have no return
   receipt and no record.
+
+## Amendments
+
+### #255 (PR 4h-1, approved 2026-12-16)
+
+- **The order completes in the refund's transaction.** When a refund for `reason = order` becomes
+  `succeeded`, the payments module applies `refund_completed` through `OrdersService.applyEvent`
+  in the same transaction, as parcel tracking does (ADR 0020), and writes `refund.succeeded`
+  for the return receipt. Orders no longer consumes `refund.succeeded`: an order that lags its
+  money would show `refund_pending` after the customer was paid.
+- **Two jobs instead of one.** `payments.request_refund` consumes `order.refund_pending` and
+  creates the row (and `refund.requested` for a card refund); `payments.refund` consumes
+  `refund.requested` and calls the provider. Before calling `refund()` it asks the provider for
+  the payment's status: a payment already `reversed` (an earlier attempt whose answer was lost)
+  is only settled, so a retry never returns money twice.
+- **Failures.** The job retries only while the provider does not answer (ADR 0018); a refusal
+  (`failure`, a 4xx) marks the refund `failed` at once, with the provider's reason, and logs an
+  error for staff. A failed refund frees the payment for a new one.
+- **Catch-up.** `payments.refund_missing` (hourly) creates refunds for orders in `refund_pending`
+  that have none (orders that reached it before refunds existed, or a missed event) and re-sends
+  card refunds still `pending` an hour after creation.
+- **Processing refunds.** Reconciliation (every 5 minutes) asks about each `processing` refund
+  every 5 minutes in its first hour, then hourly; after 14 days unconfirmed it logs an error and
+  asks daily.
+- **Staff cancels of paid orders** (and card orders in `fulfilling`) are allowed: the order goes
+  to `refund_pending`, its reservation is released, and the refund follows. 4e's
+  `refund_not_available` refusal is removed.
+- Excess-payment refunds and COD bank-transfer recording follow in 4h-2.
+

@@ -1,4 +1,4 @@
-import { EXCESS_REASONS, PAYMENT_PROVIDERS } from '@shop/contracts';
+import { EXCESS_REASONS, PAYMENT_PROVIDERS, REFUND_REASONS } from '@shop/contracts';
 import { z } from 'zod';
 
 import { defineEvent } from '../platform/outbox/outbox-event.js';
@@ -35,3 +35,21 @@ export const paymentExpired = defineEvent('payment.expired', payloadSchema);
 
 /** The provider took money the order could not use: it has to go back (ADR 0019). */
 export const paymentExcess = defineEvent('payment.excess', payloadSchema);
+
+/** Refunds (ADR 0022, #255): IDs and facts only, like the payment events. */
+const refundPayloadSchema = z
+  .object({
+    refundId: z.uuid(),
+    orderId: z.uuid(),
+    paymentId: z.uuid(),
+    reason: z.enum(REFUND_REASONS),
+  })
+  .strict();
+
+export type RefundEventPayload = z.infer<typeof refundPayloadSchema>;
+
+/** A card refund to send to the provider: the `payments.refund` job does. */
+export const refundRequested = defineEvent('refund.requested', refundPayloadSchema);
+
+/** The money is back with the customer: the return receipt (4i) consumes it. */
+export const refundSucceeded = defineEvent('refund.succeeded', refundPayloadSchema);

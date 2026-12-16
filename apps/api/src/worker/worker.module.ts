@@ -21,6 +21,9 @@ import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
 import { PaymentRetiredInvoiceJob } from '../payments/payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PaymentsJobsModule } from '../payments/payments.module.js';
+import { RefundMissingJob } from '../payments/refund-missing.job.js';
+import { RefundJob } from '../payments/refund.job.js';
+import { RequestRefundJob } from '../payments/request-refund.job.js';
 import { OutboxRelay } from '../platform/outbox/outbox-relay.js';
 import type { OutboxRelayOptions } from '../platform/outbox/outbox-relay.js';
 import { OutboxRetentionJob } from '../platform/outbox/outbox-retention.job.js';
@@ -95,6 +98,9 @@ export class WorkerModule {
             OrderExpiryJob,
             PaymentReconciliationJob,
             PaymentRetiredInvoiceJob,
+            RequestRefundJob,
+            RefundJob,
+            RefundMissingJob,
             SealedTokenCleanupJob,
             ImageSweepJob,
             ReservedCheckJob,

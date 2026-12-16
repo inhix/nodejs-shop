@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { PaymentsService } from './payments.service.js';
+import { RefundsService } from './refunds.service.js';
 
 const MINUTE_MS = 60 * 1000;
 
@@ -21,7 +22,10 @@ export class PaymentReconciliationJob implements JobHandler<Record<string, never
 
   private readonly logger = new Logger(PaymentReconciliationJob.name);
 
-  constructor(@Inject(PaymentsService) private readonly payments: PaymentsService) {}
+  constructor(
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+  ) {}
 
   async handle(): Promise<void> {
     const summary = await this.payments.reconcileOpenAttempts(new Date());
@@ -29,5 +33,8 @@ export class PaymentReconciliationJob implements JobHandler<Record<string, never
       // `stopped`: the pass ran out of time; the next one continues after it (#228, B2).
       this.logger.log(summary, 'Reconciled open payment attempts');
     }
+    // Refunds the provider is still processing (#255, decision 4).
+    const settled = await this.refunds.reconcile(new Date());
+    if (settled > 0) this.logger.log({ settled }, 'Reconciled processing refunds');
   }
 }

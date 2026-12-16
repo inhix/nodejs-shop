@@ -92,3 +92,20 @@ export const paymentAttemptSchema = z
   .meta({ id: 'PaymentAttempt' });
 
 export type PaymentAttempt = z.infer<typeof paymentAttemptSchema>;
+
+/**
+ * Refunds (ADR 0022, #255). Why money goes back: the order was cancelled or returned (`order`),
+ * it was paid twice or after cancelling (`excess`), or someone refunded it in the provider's
+ * cabinet (`manual`, recorded when we see it).
+ */
+export const REFUND_REASONS = ['order', 'excess', 'manual'] as const;
+
+/** How: through the card provider, or by bank transfer for a COD order (recorded by staff). */
+export const REFUND_METHODS = ['provider', 'bank_transfer'] as const;
+
+/** `processing` while the provider has not confirmed (LiqPay may take days). */
+export const REFUND_STATUSES = ['pending', 'processing', 'succeeded', 'failed'] as const;
+
+export type RefundReason = (typeof REFUND_REASONS)[number];
+export type RefundMethod = (typeof REFUND_METHODS)[number];
+export type RefundStatus = (typeof REFUND_STATUSES)[number];

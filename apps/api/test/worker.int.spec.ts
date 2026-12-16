@@ -94,6 +94,8 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
     expect(await every('payments')).toEqual([
       { key: 'payments.reconcile', every: 5 * 60 * 1000, pattern: undefined, tz: undefined },
+      // #255: refunds for orders waiting without one, hourly.
+      { key: 'payments.refund_missing', every: 60 * 60 * 1000, pattern: undefined, tz: undefined },
     ]);
     expect(await every('inventory')).toEqual([
       {

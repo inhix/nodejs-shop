@@ -18,20 +18,20 @@ import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
 import { ukrainianPhone } from './phone.js';
 
-/** Statuses staff may cancel now (#247, decision 1). Paid and card `fulfilling` need refunds (4h). */
-const CANCELLABLE = new Set<OrderStatus>(['pending_payment', 'confirmed', 'fulfilling']);
+/**
+ * Statuses staff may cancel (#247, decision 1). A paid order, or a card order in `fulfilling`,
+ * is cancelled into `refund_pending`: the `payments.request_refund` job returns the money (#255).
+ */
+const CANCELLABLE = new Set<OrderStatus>(['pending_payment', 'confirmed', 'paid', 'fulfilling']);
 
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
 
-type Refusal =
-  'order_not_fulfillable' | 'order_not_cancellable' | 'refund_not_available' | 'shipment_exists';
+type Refusal = 'order_not_fulfillable' | 'order_not_cancellable' | 'shipment_exists';
 
 const REFUSALS: Record<Refusal, string> = {
   order_not_fulfillable: 'Fulfilment starts from a paid card order or a confirmed COD order.',
   order_not_cancellable: 'This order can no longer be cancelled.',
-  refund_not_available:
-    'A paid order is cancelled into a refund, which is not available yet. Contact the customer.',
   shipment_exists: 'This order has a waybill. Delete the waybill first, then cancel the order.',
 };
 
@@ -118,7 +118,10 @@ export class AdminOrdersService {
     const current = await this.orders.adminView(orderId);
     if (current === undefined) throw notFound();
     if (current.status === 'cancelled') return this.get(orderId);
-    this.checkCancellable(current.status, current.paymentMethod, actor.id, orderId);
+    if (current.status === 'refund_pending') return this.get(orderId);
+    if (!CANCELLABLE.has(current.status)) {
+      throw this.refused('order_not_cancellable', 'cancel', actor.id, orderId);
+    }
     // #251: the parcel would still be with Nova Poshta.
     if (await this.shipments.hasLiveShipment(orderId)) {
       throw this.refused('shipment_exists', 'cancel', actor.id, orderId);
@@ -137,15 +140,15 @@ export class AdminOrdersService {
       );
       if (!result.ok) {
         if (result.error.kind === 'not_found') throw notFound();
-        // Cancelled meanwhile (the expiry job, the customer): the same outcome.
-        if (result.error.status === 'cancelled') return;
+        // Cancelled meanwhile (the expiry job, the customer, another staff member): the same
+        // outcome.
+        if (result.error.status === 'cancelled' || result.error.status === 'refund_pending') {
+          return;
+        }
         throw this.refused('order_not_cancellable', 'cancel', actor.id, orderId);
       }
-      // A payment that landed while we waited makes the machine cancel into a refund
-      // (ADR 0011): refuse, and roll everything back.
-      if (result.to !== 'cancelled') {
-        throw this.refused('refund_not_available', 'cancel', actor.id, orderId);
-      }
+      // A paid order goes to `refund_pending` (ADR 0011); its `order.refund_pending` starts the
+      // refund (#255). Either way the goods never left: their reservation is released.
       await this.inventory.release(orderId, tx);
       await this.audit.record(
         {
@@ -163,20 +166,6 @@ export class AdminOrdersService {
     });
     this.logger.log({ orderId, actorId: actor.id }, 'Order cancelled by staff');
     return this.get(orderId);
-  }
-
-  private checkCancellable(
-    status: OrderStatus,
-    paymentMethod: AdminOrder['paymentMethod'],
-    actorId: string,
-    orderId: string,
-  ): void {
-    if (status === 'paid' || (status === 'fulfilling' && paymentMethod === 'card')) {
-      throw this.refused('refund_not_available', 'cancel', actorId, orderId);
-    }
-    if (!CANCELLABLE.has(status)) {
-      throw this.refused('order_not_cancellable', 'cancel', actorId, orderId);
-    }
   }
 
   /** Logs a refused staff action (who, which order, why), then returns its 409. */

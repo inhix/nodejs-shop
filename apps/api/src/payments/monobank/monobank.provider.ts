@@ -9,6 +9,8 @@ import type {
   NewPayment,
   PaymentProvider,
   ProviderUpdate,
+  RefundablePayment,
+  RefundResult,
   StatusQuery,
 } from '../payment-provider.js';
 import { PaymentProviderError } from '../payment-provider.js';
@@ -33,6 +35,12 @@ const KEY_TIMEOUT_MS = 2_000;
 
 /** After a failed check the key is fetched again at most this often (monobank's docs). */
 const KEY_REFRESH_INTERVAL_MS = 60_000;
+
+/** `invoice/cancel` (docs/vendor/monobank/acquiring.md, "Refund"). */
+const cancelSchema = z.object({
+  status: z.enum(['processing', 'success', 'failure']),
+  modifiedDate: z.iso.datetime({ offset: true }).optional(),
+});
 
 /** monobank's error body; `errText` is informational only, per its docs. */
 const errorSchema = z.object({ errCode: z.string(), errText: z.string().optional() });
@@ -131,6 +139,33 @@ export class MonobankProvider implements PaymentProvider {
       throw new PaymentProviderError('monobank', 'monobank answered invoice/status with nonsense');
     }
     return monobankUpdate(body.data);
+  }
+
+  /**
+   * `invoice/cancel` for the whole payment: no `amount` (that is for partial refunds), our
+   * refund ID as `extRef`. `success` is final; `processing` waits for the `reversed` update.
+   */
+  async refund(payment: RefundablePayment, refundId: string): Promise<RefundResult> {
+    const body = cancelSchema.safeParse(
+      await this.post('/api/merchant/invoice/cancel', {
+        invoiceId: payment.providerRef,
+        extRef: refundId,
+      }),
+    );
+    if (!body.success) {
+      throw new PaymentProviderError('monobank', 'monobank answered invoice/cancel with nonsense', {
+        retryable: true,
+      });
+    }
+    const modifiedAt =
+      body.data.modifiedDate === undefined ? null : new Date(body.data.modifiedDate);
+    const status =
+      body.data.status === 'success'
+        ? 'succeeded'
+        : body.data.status === 'failure'
+          ? 'failed'
+          : 'processing';
+    return { status, modifiedAt, failureReason: status === 'failed' ? 'failure' : null };
   }
 
   private post(path: string, payload: unknown): Promise<unknown> {

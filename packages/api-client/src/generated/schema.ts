@@ -5521,7 +5521,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The order, now `cancelled`. */
+            /** @description The order, now `cancelled`; a paid order (or a card order in `fulfilling`) is now `refund_pending`, and its payment is refunded in full by a queued job. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5566,7 +5566,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order is paid and needs a refund, not available yet (`refund_not_available`); it can no longer be cancelled (`order_not_cancellable`); or the customer is paying right now (`payment_in_progress`). */
+            /** @description The order can no longer be cancelled (`order_not_cancellable`), or the customer is paying right now (`payment_in_progress`). */
             409: {
                 headers: {
                     [name: string]: unknown;

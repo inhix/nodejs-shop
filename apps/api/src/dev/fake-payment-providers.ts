@@ -6,10 +6,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
  * `MONOBANK_API_URL` and `LIQPAY_API_URL` point here, and a payment page here sends correctly
  * signed webhooks to the API. Never imported by the app; `docs/runbooks/payment-sandbox.md`.
  *
- * - monobank (`/monobank`): `invoice/create`, `invoice/remove`, `invoice/status` and `pubkey`
- *   as in docs/vendor/monobank/acquiring.md. Webhooks are signed with a key pair made at
+ * - monobank (`/monobank`): `invoice/create`, `invoice/remove`, `invoice/status`,
+ *   `invoice/cancel` (a full refund, #255) and `pubkey` as in docs/vendor/monobank/acquiring.md. Webhooks are signed with a key pair made at
  *   startup; the API fetches its public half from `pubkey`, as from monobank.
- * - LiqPay (`/liqpay`): the `api/3/checkout` form and `api/request` status, as in
+ * - LiqPay (`/liqpay`): the `api/3/checkout` form and `api/request` status and refund, as in
  *   docs/vendor/liqpay/checkout.md. Callbacks are signed with the same private key as the API
  *   uses, so both must read the same `LIQPAY_PRIVATE_KEY`.
  *
@@ -131,9 +131,13 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
     }
     // Whole seconds, so two updates in one second share a time, as with the real monobank.
     invoice.modifiedDate = monobankTime(new Date());
-    if (invoice.webHookUrl === undefined) return 'no webHookUrl: nothing sent';
     // monobank sends no webhook for expiry (its docs); reconciliation finds it.
     if (outcome === 'expired') return 'expired: monobank sends no webhook, reconciliation finds it';
+    return monobankNotify(invoice);
+  }
+
+  function monobankNotify(invoice: MonobankInvoice): Promise<string> {
+    if (invoice.webHookUrl === undefined) return Promise.resolve('no webHookUrl: nothing sent');
     const body = JSON.stringify(monobankBody(invoice));
     const signature = createSign('SHA256').update(body).sign(privateKey).toString('base64');
     return deliver(invoice.webHookUrl, {
@@ -195,6 +199,25 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
       if (invoice === undefined) return json(response, 404, { errCode: 'NOT_FOUND' });
       invoice.removed = true;
       return json(response, 200, {});
+    }
+    if (request.method === 'POST' && url.pathname === '/api/merchant/invoice/cancel') {
+      // A full refund (no `amount`): `success` at once, then the `reversed` webhook (#255).
+      const body = (await readJson(request)) as { invoiceId?: unknown } | undefined;
+      const invoice = invoices.get(String(body?.invoiceId));
+      if (invoice === undefined) return json(response, 404, { errCode: 'NOT_FOUND' });
+      if (invoice.status !== 'success') {
+        return json(response, 400, { errCode: 'BAD_REQUEST', errText: 'nothing to refund' });
+      }
+      invoice.status = 'reversed';
+      invoice.modifiedDate = monobankTime(new Date());
+      void monobankNotify(invoice).then((result) => {
+        log(`monobank: ${invoice.invoiceId} refunded: ${result}`);
+      });
+      return json(response, 200, {
+        status: 'success',
+        createdDate: invoice.modifiedDate,
+        modifiedDate: invoice.modifiedDate,
+      });
     }
     if (request.method === 'GET' && url.pathname === '/api/merchant/invoice/status') {
       const invoice = invoices.get(url.searchParams.get('invoiceId') ?? '');
@@ -262,7 +285,11 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
       return 'declined: try_again, no callback (as LiqPay); reconciliation finds it';
     }
     payment.status = outcome;
-    if (payment.serverUrl === undefined) return 'no server_url: nothing sent';
+    return liqpayNotify(payment);
+  }
+
+  function liqpayNotify(payment: LiqpayPayment): Promise<string> {
+    if (payment.serverUrl === undefined) return Promise.resolve('no server_url: nothing sent');
     const data = Buffer.from(JSON.stringify(liqpayData(payment))).toString('base64');
     return deliver(payment.serverUrl, {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -323,6 +350,20 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
         return json(response, 200, { result: 'error', status: 'error', err_code: params });
       }
       const payment = liqpayPayments.get(String(params.order_id));
+      if (params.action === 'refund' && payment?.status === 'success') {
+        // A full refund: reversed at once, with its callback (#255).
+        payment.status = 'reversed';
+        payment.endDate = Math.max(Date.now(), payment.endDate + 1);
+        void liqpayNotify(payment).then((result) => {
+          log(`liqpay: ${payment.orderId} refunded: ${result}`);
+        });
+        return json(response, 200, {
+          result: 'ok',
+          payment_id: payment.paymentId,
+          status: 'reversed',
+          wait_amount: false,
+        });
+      }
       if (params.action !== 'status' || payment?.status === undefined) {
         return json(response, 200, {
           result: 'error',

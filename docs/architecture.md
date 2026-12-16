@@ -320,6 +320,8 @@ erDiagram
         int amount "always the full payment amount"
         char currency
         timestamptz provider_modified_at
+        text failure_reason "the provider's code when it refused"
+        timestamptz last_checked_at "reconciliation of processing refunds"
         uuid recorded_by FK "users; bank transfers recorded by staff"
     }
 ```
@@ -549,9 +551,10 @@ own public key, fetched when the API starts and again, at most once a minute, wh
 signature fails to verify (monobank rotates it). The signature is checked over the raw bytes
 received, so the app keeps each request's raw body. Doing the order transition in the same
 transaction, not through an event, keeps the window for a late payment as small as possible.
-A succeeded payment never changes back from a later update; a `reversed` we did not ask for
-(a refund made in the merchant cabinet) is recorded and logged for staff; with refunds
-(Phase 4, ADR 0022) it becomes a `manual` refund with a return receipt and a staff alert.
+A succeeded payment never changes back from a later update. A `reversed` update settles the
+payment's open refund (#255); one we did not ask for (a refund made in the merchant cabinet)
+becomes a `manual` refund, already `succeeded`, logged for staff, and the order is left alone
+(ADR 0022).
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
@@ -634,13 +637,14 @@ must be empty before launch (ADR 0018, #184).
 | `order.cancelled` | orders | notifications (Phase 4) |
 | `order.shipped`, `order.delivered`, `order.returned` | orders | notifications; inventory: stock back on `returned` (Phase 4) |
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
-| `order.refund_pending` | orders | payments: creates the refund; inventory: releases the reservation, or returns stock if the goods came back (Phase 4) |
+| `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand |
 | `order.refunded` | orders | notifications (Phase 4) |
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
 | `payment.succeeded` | payments | fiscalization: sale receipt for card payments (ADR 0021); excess payments write `payment.excess` instead |
 | `payment.expired` | payments | notifications (Phase 4) |
 | `payment.excess` | payments | payments: the automatic refund (ADR 0022); notifications: staff alert (Phase 4) |
-| `refund.succeeded` | payments | orders: applies `refund_completed` for order refunds; fiscalization: return receipt (ADR 0021, 0022) |
+| `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
+| `refund.succeeded` | payments | fiscalization: return receipt (4i, ADR 0021). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users | notifications: verification email (Phase 4, ADR 0023) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 

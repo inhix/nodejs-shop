@@ -539,6 +539,17 @@ export class OrdersService {
     return rows.map((row) => row.id);
   }
 
+  /** IDs of orders in a status, oldest change first, at most `limit` (catch-up jobs, #255). */
+  async idsInStatus(status: OrderStatus, limit: number): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.status, status))
+      .orderBy(asc(orders.statusChangedAt), asc(orders.id))
+      .limit(limit);
+    return rows.map((row) => row.id);
+  }
+
   /** The customer's orders, newest first. */
   async listForUser(userId: string, query: OrderListQuery): Promise<OrderList> {
     const after =

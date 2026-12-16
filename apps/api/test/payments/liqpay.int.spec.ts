@@ -17,6 +17,7 @@ import { OrdersService } from '../../src/orders/orders.service.js';
 import type { PlacedOrder } from '../../src/orders/orders.service.js';
 import { PaymentReconciliationJob } from '../../src/payments/payment-reconciliation.job.js';
 import { paymentEvents, payments } from '../../src/payments/payments.schema.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -86,7 +87,10 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
     );
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
-    reconciliation = new PaymentReconciliationJob(app.get(PaymentsService));
+    reconciliation = new PaymentReconciliationJob(
+      app.get(PaymentsService),
+      app.get(RefundsService),
+    );
     const [category] = await database.db
       .insert(categories)
       .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })

@@ -23,6 +23,7 @@ import type { OrderEvent } from '../../src/orders/order-state-machine.js';
 import { payments } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -440,18 +441,30 @@ describe('staff orders (real Postgres)', () => {
     it.each([
       ['a paid order', false],
       ['a card order being packed', true],
-    ])('refuses %s with 409 refund_not_available, changing nothing', async (_case, packing) => {
+    ])('cancels %s into refund_pending, releasing its stock (#255)', async (_case, packing) => {
       const order = await place('card');
       await apply(order.id, paid);
       if (packing) await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
 
       const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
 
-      expect(response.statusCode).toBe(409);
-      expect(code(response)).toBe('refund_not_available');
-      const [row] = await database.db.select().from(orders).where(eq(orders.id, order.id));
-      expect(row?.status).toBe(packing ? 'fulfilling' : 'paid');
-      expect(await reserved(order.variantId)).toBe(1);
+      expect(response.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(response.json()).status).toBe('refund_pending');
+      expect(await reserved(order.variantId)).toBe(0);
+      const events = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, order.id));
+      expect(events.map((event) => event.type)).toContain('order.refund_pending');
+      const audits = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, order.id), eq(auditLog.action, 'order.cancelled')));
+      expect(audits).toHaveLength(1);
+      // A repeat is the same outcome.
+      const repeat = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, { reason });
+      expect(repeat.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(repeat.json()).status).toBe('refund_pending');
     });
 
     it('refuses an order on its way with 409 order_not_cancellable', async () => {
@@ -488,7 +501,7 @@ describe('staff orders (real Postgres)', () => {
       expect(adminOrderSchema.parse(repeat.json()).timeline.at(-1)?.note).toBe(reason);
     });
 
-    it('refuses, and rolls back, when the payment lands while the cancel waits', async () => {
+    it('cancels into a refund when the payment lands while the cancel waits', async () => {
       const order = await place('card');
       const held = gate();
       const holding = database.db.transaction(async (tx) => {
@@ -503,16 +516,10 @@ describe('staff orders (real Postgres)', () => {
       await holding;
       const response = await cancelling;
 
-      expect(response.statusCode).toBe(409);
-      expect(code(response)).toBe('refund_not_available');
+      expect(response.statusCode).toBe(200);
       const [row] = await database.db.select().from(orders).where(eq(orders.id, order.id));
-      expect(row?.status).toBe('paid');
-      expect(await reserved(order.variantId)).toBe(1);
-      const audits = await database.db
-        .select()
-        .from(auditLog)
-        .where(and(eq(auditLog.entityId, order.id), eq(auditLog.action, 'order.cancelled')));
-      expect(audits).toEqual([]);
+      expect(row?.status).toBe('refund_pending');
+      expect(await reserved(order.variantId)).toBe(0);
     });
 
     it.each([

@@ -28,6 +28,7 @@ import {
   paymentSucceeded,
 } from './payments.events.js';
 import { paymentEvents, payments, RETIRE_REASONS } from './payments.schema.js';
+import { RefundsService } from './refunds.service.js';
 
 /**
  * ADR 0019: a payment page closes this long before the order's `payment_due_at`, so a payment
@@ -213,6 +214,7 @@ export class PaymentsService {
     @Inject(OFFERED_PROVIDERS) private readonly offered: OfferedProviders,
     @Inject(PAYMENT_URLS) private readonly urls: PaymentUrls | undefined,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
   ) {}
 
   /**
@@ -291,13 +293,17 @@ export class PaymentsService {
         return finish('ignored');
       }
       if (update.status === 'reversed') {
-        // Money returned outside our refunds (e.g. by hand in the merchant cabinet): staff must
-        // look. Refund states come with Phase 4 (#171, decision 3).
-        this.logger.error(
-          { paymentId: payment.id, provider: update.provider },
-          'Payment reversed outside the shop',
-        );
-        return finish('ignored');
+        // Money returned: it confirms our refund, or records one made in the provider's cabinet
+        // (ADR 0022, #255). Only taken money can be returned.
+        if (payment.status !== 'succeeded') {
+          this.logger.error(
+            { paymentId: payment.id, provider: update.provider, status: payment.status },
+            'Reversal of a payment that never succeeded',
+          );
+          return finish('ignored');
+        }
+        await this.refunds.onReversed(payment, update.modifiedAt, tx);
+        return finish('applied');
       }
       if (update.status === 'ignored') return finish('ignored');
       // The newer update wins: monobank may deliver them out of order (its docs). Two with the
