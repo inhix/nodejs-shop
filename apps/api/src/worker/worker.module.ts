@@ -42,6 +42,19 @@ import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.mod
 import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.js';
 import { NotificationsJobsModule } from '../notifications/notifications.module.js';
 import { OrderPlacedEmailJob } from '../notifications/order-placed-email.job.js';
+import {
+  OrderCancelledEmailJob,
+  OrderPaidEmailJob,
+  OrderRefundedEmailJob,
+  OrderRefundPendingEmailJob,
+  OrderShippedEmailJob,
+} from '../notifications/order-update-emails.job.js';
+import {
+  ExcessPaymentAlertJob,
+  FiscalReceiptFailedAlertJob,
+  ManualRefundAlertJob,
+  RefundFailedAlertJob,
+} from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
 import { ReturnReceiptJob } from '../fiscalization/return-receipt.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
@@ -122,6 +135,15 @@ export class WorkerModule {
             ReturnReceiptJob,
             CloseShiftJob,
             OrderPlacedEmailJob,
+            OrderPaidEmailJob,
+            OrderShippedEmailJob,
+            OrderCancelledEmailJob,
+            OrderRefundPendingEmailJob,
+            OrderRefundedEmailJob,
+            ExcessPaymentAlertJob,
+            ManualRefundAlertJob,
+            RefundFailedAlertJob,
+            FiscalReceiptFailedAlertJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },

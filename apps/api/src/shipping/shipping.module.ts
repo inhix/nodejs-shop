@@ -87,6 +87,8 @@ export class ShippingJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: ShippingJobsModule,
+      // Global, like PaymentsJobsModule: the order emails read the waybill (#265).
+      global: true,
       imports: [OrdersJobsModule, InventoryModule],
       providers: [
         DirectorySyncJob,
@@ -95,7 +97,13 @@ export class ShippingJobsModule {
         ParcelTrackingJob,
         { provide: SHIPPING_PROVIDER, useValue: shippingProvider(config) },
       ],
-      exports: [DirectorySyncJob, CreateWaybillJob, ParcelTrackingJob, SHIPPING_PROVIDER],
+      exports: [
+        DirectorySyncJob,
+        CreateWaybillJob,
+        ParcelTrackingJob,
+        SHIPPING_PROVIDER,
+        ShipmentsService,
+      ],
     };
   }
 }

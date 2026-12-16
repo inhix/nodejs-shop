@@ -16,6 +16,8 @@ export interface EmailSettings {
   readonly from: { readonly address: string; readonly name: string | null };
   /** The storefront's public address, for links. */
   readonly storefrontUrl: string;
+  /** Where staff alerts go; null sends none (#265). */
+  readonly staffAlertEmail: string | null;
 }
 
 export const EMAIL_SETTINGS = Symbol('EMAIL_SETTINGS');
@@ -55,6 +57,11 @@ export class EmailService {
   /** The storefront's address, for building links; undefined when email is off. */
   get storefrontUrl(): string | undefined {
     return this.settings?.storefrontUrl;
+  }
+
+  /** Where staff alerts go; undefined when email or alerts are off. */
+  get staffAlertEmail(): string | undefined {
+    return this.settings?.staffAlertEmail ?? undefined;
   }
 
   async sendOnce(email: EmailToSend): Promise<SendOutcome> {

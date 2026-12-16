@@ -1,17 +1,8 @@
-import type { Locale, Order } from '@shop/contracts';
-
+import type { OrderEmailContext } from '../order-emails.service.js';
 import { escapeHtml, formatKyivTime, formatMoney, htmlLayout } from './format.js';
 import type { RenderedEmail } from './format.js';
 
-export interface OrderPlacedInput {
-  readonly order: Order;
-  readonly locale: Locale;
-  readonly firstName: string;
-  /** Where the order page is; for a guest with the token in the fragment. */
-  readonly orderUrl: string;
-  /** A guest whose token is gone: the link opens only in the browser they ordered from. */
-  readonly guestWithoutToken: boolean;
-}
+export type OrderPlacedInput = OrderEmailContext;
 
 const TEXT = {
   uk: {

@@ -359,6 +359,8 @@ describe('refunds (real Postgres, fake provider)', () => {
       status: 'failed',
       failureReason: expect.stringMatching(/BAD_REQUEST/) as unknown,
     });
+    // Staff are alerted through the outbox (#265).
+    expect(await eventsOf(refund?.id ?? '')).toEqual(['refund.requested', 'refund.failed']);
     expect(await orderStatus(order.orderId)).toBe('refund_pending');
     // A failed refund is a record; the catch-up job may start a new one.
     expect(await service.requestForOrder(order.orderId)).toBe(true);

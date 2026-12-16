@@ -1,0 +1,125 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import { ORDER_STATUS_EVENTS } from '../orders/orders.events.js';
+import type { OrderEventPayload } from '../orders/orders.events.js';
+import { RefundsService } from '../payments/refunds.service.js';
+import { envelopeSchema } from '../platform/outbox/outbox-event.js';
+import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
+import type { JobHandler } from '../platform/queue/job-handler.js';
+import { ShipmentsService } from '../shipping/shipments.service.js';
+import { OrderEmails } from './order-emails.service.js';
+import {
+  renderOrderCancelled,
+  renderOrderPaid,
+  renderOrderRefunded,
+  renderOrderShipped,
+  renderReturnReceived,
+} from './templates/order-updates.js';
+
+type Envelope = EventEnvelope<OrderEventPayload>;
+
+/** Payment received (`order.paid`, ADR 0023, #265). */
+@Injectable()
+export class OrderPaidEmailJob implements JobHandler<Envelope> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.order_paid';
+  readonly consumes = ORDER_STATUS_EVENTS.paid;
+  readonly schema = envelopeSchema(ORDER_STATUS_EVENTS.paid);
+
+  constructor(@Inject(OrderEmails) private readonly emails: OrderEmails) {}
+
+  async handle(data: Envelope): Promise<void> {
+    await this.emails.send(data.eventId, data.payload.orderId, 'order_paid', renderOrderPaid);
+  }
+}
+
+/** Parcel on its way (`order.shipped`): the waybill number and the pickup point. */
+@Injectable()
+export class OrderShippedEmailJob implements JobHandler<Envelope> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.order_shipped';
+  readonly consumes = ORDER_STATUS_EVENTS.shipped;
+  readonly schema = envelopeSchema(ORDER_STATUS_EVENTS.shipped);
+
+  constructor(
+    @Inject(OrderEmails) private readonly emails: OrderEmails,
+    @Inject(ShipmentsService) private readonly shipments: ShipmentsService,
+  ) {}
+
+  async handle(data: Envelope): Promise<void> {
+    const shipment = await this.shipments.shipmentForOrder(data.payload.orderId);
+    await this.emails.send(data.eventId, data.payload.orderId, 'order_shipped', (context) =>
+      renderOrderShipped(context, shipment?.waybillNumber ?? null),
+    );
+  }
+}
+
+/** An unpaid order cancelled (`order.cancelled`): nothing to refund. */
+@Injectable()
+export class OrderCancelledEmailJob implements JobHandler<Envelope> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.order_cancelled';
+  readonly consumes = ORDER_STATUS_EVENTS.cancelled;
+  readonly schema = envelopeSchema(ORDER_STATUS_EVENTS.cancelled);
+
+  constructor(@Inject(OrderEmails) private readonly emails: OrderEmails) {}
+
+  async handle(data: Envelope): Promise<void> {
+    await this.emails.send(data.eventId, data.payload.orderId, 'order_cancelled', (context) =>
+      renderOrderCancelled(context, false),
+    );
+  }
+}
+
+/**
+ * Money will go back (`order.refund_pending`, ADR 0011): a paid order cancelled says so
+ * (#265, decision 3); a delivered or refused parcel back with the shop is a received return.
+ */
+@Injectable()
+export class OrderRefundPendingEmailJob implements JobHandler<Envelope> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.order_refund_pending';
+  readonly consumes = ORDER_STATUS_EVENTS.refund_pending;
+  readonly schema = envelopeSchema(ORDER_STATUS_EVENTS.refund_pending);
+
+  constructor(@Inject(OrderEmails) private readonly emails: OrderEmails) {}
+
+  async handle(data: Envelope): Promise<void> {
+    const cancelled =
+      data.payload.previousStatus === 'paid' || data.payload.previousStatus === 'fulfilling';
+    await (cancelled
+      ? this.emails.send(data.eventId, data.payload.orderId, 'order_cancelled', (context) =>
+          renderOrderCancelled(context, true),
+        )
+      : this.emails.send(
+          data.eventId,
+          data.payload.orderId,
+          'return_received',
+          renderReturnReceived,
+        ));
+  }
+}
+
+/** Money returned (`order.refunded`): the amount, to the card or by bank transfer. */
+@Injectable()
+export class OrderRefundedEmailJob implements JobHandler<Envelope> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.order_refunded';
+  readonly consumes = ORDER_STATUS_EVENTS.refunded;
+  readonly schema = envelopeSchema(ORDER_STATUS_EVENTS.refunded);
+
+  constructor(
+    @Inject(OrderEmails) private readonly emails: OrderEmails,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+  ) {}
+
+  async handle(data: Envelope): Promise<void> {
+    const refund = (await this.refunds.refundsForOrder(data.payload.orderId))
+      .filter((row) => row.reason === 'order' && row.status === 'succeeded')
+      .at(-1);
+    if (refund === undefined) throw new Error(`Order ${data.payload.orderId} has no refund`);
+    await this.emails.send(data.eventId, data.payload.orderId, 'order_refunded', (context) =>
+      renderOrderRefunded(context, { amount: refund.amount.amount, method: refund.method }),
+    );
+  }
+}

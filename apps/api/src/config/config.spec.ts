@@ -24,6 +24,7 @@ const EMAIL = {
   EMAIL_SENDER: 'ses',
   EMAIL_FROM: 'no-reply@shop.example.ua',
   STOREFRONT_URL: 'https://shop.example.ua',
+  STAFF_ALERT_EMAIL: 'staff@shop.example.ua',
 };
 
 const CHECKBOX = {
@@ -209,6 +210,7 @@ describe('production guards (#185 J2)', () => {
   it.each([
     ['without EMAIL_SENDER', { EMAIL_SENDER: undefined }, 'EMAIL_SENDER'],
     ['with Mailpit', { EMAIL_SENDER: 'mailpit' }, 'EMAIL_SENDER'],
+    ['without STAFF_ALERT_EMAIL (#265)', { STAFF_ALERT_EMAIL: undefined }, 'STAFF_ALERT_EMAIL'],
   ])('refuses to start in production %s (#263)', (_case, change, path) => {
     const env = Object.fromEntries(
       Object.entries({ ...PRODUCTION, ...change }).filter(([, value]) => value !== undefined),

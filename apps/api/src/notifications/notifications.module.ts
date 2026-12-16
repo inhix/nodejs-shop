@@ -9,8 +9,23 @@ import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 import { EMAIL_SETTINGS, EmailService } from './email.service.js';
 import type { EmailSettings } from './email.service.js';
-import { GUEST_TOKEN_OPENER, OrderPlacedEmailJob } from './order-placed-email.job.js';
+import { GUEST_TOKEN_OPENER, OrderEmails } from './order-emails.service.js';
+import { OrderPlacedEmailJob } from './order-placed-email.job.js';
+import {
+  OrderCancelledEmailJob,
+  OrderPaidEmailJob,
+  OrderRefundedEmailJob,
+  OrderRefundPendingEmailJob,
+  OrderShippedEmailJob,
+} from './order-update-emails.job.js';
 import { MailpitEmailSender } from './senders/mailpit-email-sender.js';
+import {
+  ExcessPaymentAlertJob,
+  FiscalReceiptFailedAlertJob,
+  ManualRefundAlertJob,
+  RefundFailedAlertJob,
+} from './staff-alerts.job.js';
+import { StaffAlerts } from './staff-alerts.service.js';
 import { SesEmailSender } from './senders/ses-email-sender.js';
 
 /** The configured sender, or undefined when email is off (tests). */
@@ -29,6 +44,7 @@ export function emailSettings(config: AppConfig): EmailSettings | undefined {
   return {
     from: { address: config.EMAIL_FROM, name: config.EMAIL_FROM_NAME ?? null },
     storefrontUrl: config.STOREFRONT_URL,
+    staffAlertEmail: config.STAFF_ALERT_EMAIL ?? null,
   };
 }
 
@@ -41,7 +57,18 @@ export class NotificationsJobsModule {
       imports: [OrdersJobsModule],
       providers: [
         EmailService,
+        OrderEmails,
         OrderPlacedEmailJob,
+        OrderPaidEmailJob,
+        OrderShippedEmailJob,
+        OrderCancelledEmailJob,
+        OrderRefundPendingEmailJob,
+        OrderRefundedEmailJob,
+        StaffAlerts,
+        ExcessPaymentAlertJob,
+        ManualRefundAlertJob,
+        RefundFailedAlertJob,
+        FiscalReceiptFailedAlertJob,
         { provide: EMAIL_SENDER, useValue: emailSender(config) },
         { provide: EMAIL_SETTINGS, useValue: emailSettings(config) },
         {
@@ -49,7 +76,18 @@ export class NotificationsJobsModule {
           useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
         },
       ],
-      exports: [OrderPlacedEmailJob],
+      exports: [
+        OrderPlacedEmailJob,
+        OrderPaidEmailJob,
+        OrderShippedEmailJob,
+        OrderCancelledEmailJob,
+        OrderRefundPendingEmailJob,
+        OrderRefundedEmailJob,
+        ExcessPaymentAlertJob,
+        ManualRefundAlertJob,
+        RefundFailedAlertJob,
+        FiscalReceiptFailedAlertJob,
+      ],
     };
   }
 }

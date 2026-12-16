@@ -8,7 +8,7 @@ import { OrdersService } from '../orders/orders.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { PAYMENT_PROVIDERS, PaymentProviderError } from './payment-provider.js';
 import type { PaymentProviders } from './payment-provider.js';
-import { refundRequested, refundSucceeded } from './payments.events.js';
+import { refundFailed, refundRequested, refundSucceeded } from './payments.events.js';
 import { payments, refunds } from './payments.schema.js';
 
 /** How often reconciliation asks about a processing refund: soon at first, then hourly (#255). */
@@ -477,11 +477,29 @@ export class RefundsService {
   }
 
   private async fail(refund: Refund, reason: string | null): Promise<void> {
-    await this.db
-      .update(refunds)
-      .set({ status: 'failed', failureReason: (reason ?? 'refused').slice(0, 200) })
-      .where(and(eq(refunds.id, refund.id), inArray(refunds.status, ['pending', 'processing'])));
-    // Staff must look: the money is still with the shop (an alert comes with 4m).
+    await this.db.transaction(async (tx) => {
+      const [failed] = await tx
+        .update(refunds)
+        .set({ status: 'failed', failureReason: (reason ?? 'refused').slice(0, 200) })
+        .where(and(eq(refunds.id, refund.id), inArray(refunds.status, ['pending', 'processing'])))
+        .returning({ id: refunds.id });
+      if (failed === undefined) return;
+      // Staff must look: the money is still with the shop; the alert email consumes it (#265).
+      await this.outbox.write(
+        refundFailed,
+        {
+          aggregateType: 'refund',
+          aggregateId: refund.id,
+          payload: {
+            refundId: refund.id,
+            orderId: refund.orderId,
+            paymentId: refund.paymentId,
+            reason: refund.reason,
+          },
+        },
+        tx,
+      );
+    });
     this.logger.error({ refundId: refund.id, orderId: refund.orderId, reason }, 'Refund refused');
   }
 

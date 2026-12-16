@@ -102,6 +102,7 @@ jobs:
               --env EMAIL_SENDER=ses
               --env EMAIL_FROM=no-reply@example.com
               --env STOREFRONT_URL=https://shop.example.com
+              --env STAFF_ALERT_EMAIL=staff@example.com
           - app: storefront
             env: --env API_URL=http://127.0.0.1:1
           - app: admin
@@ -219,6 +220,7 @@ jobs:
             --env EMAIL_SENDER=ses \
             --env EMAIL_FROM=no-reply@example.com \
             --env STOREFRONT_URL=https://shop.example.com \
+            --env STAFF_ALERT_EMAIL=staff@example.com \
             --env ORDER_TOKEN_KEY \
             shop-api:ci node dist/worker.js
           healthy=false
