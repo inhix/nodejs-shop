@@ -33,6 +33,7 @@ import {
   changePasswordRequestSchema,
   loginRequestSchema,
   registerRequestSchema,
+  verifyEmailRequestSchema,
   sessionSchema,
   userSchema,
 } from './users/users.js';
@@ -238,6 +239,37 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         },
         '400': invalidRequest,
         '401': problem('Unknown email or wrong password (`invalid_credentials`).'),
+      },
+    },
+  },
+  '/auth/verify-email': {
+    post: {
+      operationId: 'verifyEmail',
+      tags: ['auth'],
+      summary: 'Verify an email with the token from the verification link',
+      description:
+        'The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. Staff roles require a verified email.',
+      requestBody: { content: { 'application/json': { schema: verifyEmailRequestSchema } } },
+      responses: {
+        '204': { description: 'The email is verified.' },
+        '400': badRequest(
+          'The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).',
+        ),
+      },
+    },
+  },
+  '/me/email-verification': {
+    post: {
+      operationId: 'resendEmailVerification',
+      tags: ['auth'],
+      summary: 'Email a new verification link to the signed-in user',
+      description:
+        'At most one a minute and five a day per user (429 with `Retry-After`). The new link replaces any earlier one.',
+      security: SESSION_SECURITY,
+      responses: {
+        '204': { description: 'A new link is on its way.' },
+        '401': unauthenticated,
+        '409': problem('The email is already verified (`email_already_verified`).'),
       },
     },
   },
@@ -1315,7 +1347,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Missing the permission (`forbidden`), or the user is changing their own role (`own_role`).',
         ),
         '404': problem('No such user (`not_found`).'),
-        '409': problem('It would leave the shop without an admin (`last_admin`).'),
+        '409': problem(
+          'It would leave the shop without an admin (`last_admin`), or a staff role needs a verified email (`email_not_verified`).',
+        ),
       },
     },
   },

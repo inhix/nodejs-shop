@@ -72,12 +72,24 @@ describe('staff administration of users (real Postgres)', () => {
   });
 
   /** A user with the given role, signed in. Staff accounts never come from sign-up. */
-  async function account(role: Role, emailPrefix = 'user'): Promise<Account> {
+  /** A signed-in account; verified unless told otherwise (staff roles need it, #267). */
+  async function account(
+    role: Role,
+    emailPrefix = 'user',
+    options: { verified?: boolean } = {},
+  ): Promise<Account> {
     counter += 1;
     const email = `${emailPrefix}${String(counter)}@example.com`;
     const [user] = await database.db
       .insert(users)
-      .values({ email, passwordHash, firstName: 'Test', lastName: 'User', role })
+      .values({
+        email,
+        passwordHash,
+        firstName: 'Test',
+        lastName: 'User',
+        role,
+        emailVerifiedAt: options.verified === false ? null : new Date(),
+      })
       .returning({ id: users.id });
     if (user === undefined) throw new Error('No user inserted');
     const login = await app.inject({
@@ -202,6 +214,36 @@ describe('staff administration of users (real Postgres)', () => {
   });
 
   describe('PUT /admin/users/{id}/role', () => {
+    it('refuses a staff role for an unverified email with 409, and still lets a role go down (#267)', async () => {
+      const admin = await account('admin');
+      const unverified = await account('customer', 'user', { verified: false });
+
+      const promote = await app.inject({
+        method: 'PUT',
+        url: `/admin/users/${unverified.id}/role`,
+        headers: bearer(admin.token),
+        payload: { role: 'staff' },
+      });
+
+      expect(promote.statusCode).toBe(409);
+      expect(problemDetailsSchema.parse(promote.json()).code).toBe('email_not_verified');
+      const [row] = await database.db.select().from(users).where(eq(users.id, unverified.id));
+      expect(row?.role).toBe('customer');
+
+      const unverifiedStaff = await account('staff', 'user', { verified: false });
+      const demote = await app.inject({
+        method: 'PUT',
+        url: `/admin/users/${unverifiedStaff.id}/role`,
+        headers: bearer(admin.token),
+        payload: { role: 'customer' },
+      });
+      expect(demote.statusCode).toBe(200);
+      expect(adminUserSchema.parse(demote.json())).toMatchObject({
+        role: 'customer',
+        emailVerified: false,
+      });
+    });
+
     it('changes the role, ends the user’s sessions and records who did it', async () => {
       const admin = await account('admin');
       const customer = await account('customer');

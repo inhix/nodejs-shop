@@ -121,6 +121,9 @@ erDiagram
         text phone "E.164, nullable; added with SMS verification"
         text role "customer | staff | admin"
         text locale "uk | en"
+        timestamptz email_verified_at "null until verified; staff roles need it"
+        text email_verification_token_hash UK "SHA-256 of the live token, nullable"
+        timestamptz email_verification_expires_at "24 h after the token was issued"
     }
     sessions {
         uuid id PK
@@ -653,7 +656,7 @@ must be empty before launch (ADR 0018, #184).
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
-| `user.verification_requested` | users | notifications: verification email (Phase 4, ADR 0023) |
+| `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.

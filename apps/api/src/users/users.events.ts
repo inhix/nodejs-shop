@@ -1,0 +1,13 @@
+import { z } from 'zod';
+
+import { defineEvent } from '../platform/outbox/outbox-event.js';
+
+/**
+ * A verification email is due (ADR 0023, #267): at registration, or the customer asked again.
+ * The user ID only: the email job asks `EmailVerificationService` for a fresh token when it sends,
+ * so no raw token is ever stored in the outbox or Redis.
+ */
+export const userVerificationRequested = defineEvent(
+  'user.verification_requested',
+  z.object({ userId: z.uuid() }).strict(),
+);

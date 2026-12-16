@@ -177,7 +177,7 @@ async function saveAdmin(
   try {
     return await db.transaction(async (tx): Promise<SaveOutcome> => {
       const [current] = await tx
-        .select({ id: users.id, role: users.role })
+        .select({ id: users.id, role: users.role, emailVerifiedAt: users.emailVerifiedAt })
         .from(users)
         .where(eq(users.email, email))
         .for('update');
@@ -186,7 +186,8 @@ async function saveAdmin(
         if (current !== undefined || names === undefined) return 'changed';
         const [user] = await tx
           .insert(users)
-          .values({ email, passwordHash, ...names, role: 'admin' })
+          // Created by the operator on the server: the address is trusted (#267, decision 3).
+          .values({ email, passwordHash, ...names, role: 'admin', emailVerifiedAt: new Date() })
           .returning({ id: users.id });
         if (user === undefined) throw new Error('User insert returned no row');
         await audit.record(
@@ -203,7 +204,14 @@ async function saveAdmin(
       }
 
       if (current?.id !== existingId || current.role === 'admin') return 'changed';
-      await tx.update(users).set({ role: 'admin', passwordHash }).where(eq(users.id, current.id));
+      await tx
+        .update(users)
+        .set({
+          role: 'admin',
+          passwordHash,
+          emailVerifiedAt: current.emailVerifiedAt ?? new Date(),
+        })
+        .where(eq(users.id, current.id));
       // ADR 0012: a role change ends the user's sessions, so the staff lifetime applies.
       await sessionStore.revokeAllForUser(current.id, tx);
       await audit.record(

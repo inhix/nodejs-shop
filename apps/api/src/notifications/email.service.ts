@@ -31,7 +31,11 @@ export interface EmailToSend {
   readonly locale: Locale;
   /** Never stored or logged; only its hash is. */
   readonly to: string;
-  readonly render: () => RenderedEmail;
+  /**
+   * Called only when the email is really sent (never for one already sent), so a template can
+   * create what it carries, e.g. a verification token, at that moment (#267).
+   */
+  readonly render: () => RenderedEmail | Promise<RenderedEmail>;
 }
 
 /** SHA-256 of the lowercased address: lets us find someone's emails without keeping the address. */
@@ -84,7 +88,7 @@ export class EmailService {
     if (row.status === 'sent') return 'already_sent';
     if (row.status === 'failed') return 'failed';
 
-    const rendered = email.render();
+    const rendered = await email.render();
     const context = { emailId: row.id, template: email.template, recipientHash: hash };
     try {
       const { messageId } = await this.sender.send({

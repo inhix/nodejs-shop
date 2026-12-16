@@ -90,6 +90,8 @@ describe('create-admin (real Postgres)', () => {
     expect(await run(['--email', address, ...names, '--password-stdin'], io)).toBe(0);
     const user = await userByEmail(address);
     expect(user?.role).toBe('admin');
+    // Created or promoted by the operator on the server: verified (#267).
+    expect(user?.emailVerifiedAt).toBeInstanceOf(Date);
     expect(await verifyPassword(user?.passwordHash ?? '', SECRET)).toBe(true);
     expect(out.join('\n')).toContain('created');
     const [entry] = await database.db
@@ -204,6 +206,8 @@ describe('create-admin (real Postgres)', () => {
       expect(await run(['--email', address, '--yes', '--password-stdin'], io)).toBe(0);
       const user = await userByEmail(address);
       expect(user?.role).toBe('admin');
+      // Created or promoted by the operator on the server: verified (#267).
+      expect(user?.emailVerifiedAt).toBeInstanceOf(Date);
       expect(await database.db.select().from(sessions).where(eq(sessions.userId, id))).toEqual([]);
       const entries = await database.db.select().from(auditLog).where(eq(auditLog.entityId, id));
       expect(entries.map((entry) => [entry.action, entry.changes])).toEqual([

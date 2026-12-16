@@ -152,15 +152,15 @@ filter in `src/http/problem-details.filter.ts`:
   415 `unsupported_media_type`, documented on every operation with a body (#185 J15).
 - 400 or 409 for a refused request: **400** when what the request asks for cannot be done as
   asked (`cart_empty`, `zero_total`, `order_too_large`, `cod_not_available_at_locker`,
-  `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`, the
-  cart's line and quantity limits);
+  `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`,
+  `invalid_verification_token`, the cart's line and quantity limits);
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_unpaid_orders`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
   `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
-  `stale_version`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
+  `stale_version`, `email_not_verified`, `email_already_verified`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
   gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
   `Retry-After` on every operation but the health probes, 413 and 415 on every operation with

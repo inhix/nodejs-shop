@@ -206,6 +206,7 @@ describe('route markers', () => {
       'AccountOrdersController.get': 'authenticated',
       'AccountOrdersController.list': 'authenticated',
       'AccountController.changePassword': 'authenticated',
+      'AccountController.resendVerification': 'authenticated',
       'AccountController.listSessions': 'authenticated',
       'AccountController.revokeSession': 'authenticated',
       'AdminCategoriesController.create': 'catalog:write',
@@ -242,6 +243,7 @@ describe('route markers', () => {
       'AuthController.logout': 'authenticated',
       'AuthController.me': 'authenticated',
       'AuthController.register': 'public',
+      'AuthController.verifyEmail': 'public',
       'GuestOrdersController.get': 'public',
       'HealthController.live': 'public',
       // Guests pay too: the order's customer or the holder of its token (#169).

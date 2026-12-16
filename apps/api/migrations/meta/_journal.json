@@ -316,6 +316,13 @@
       "when": 1797415071222,
       "tag": "0044_email_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797421462119,
+      "tag": "0045_email_verification",
+      "breakpoints": true
     }
   ]
 }

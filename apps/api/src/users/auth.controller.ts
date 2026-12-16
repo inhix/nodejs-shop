@@ -2,10 +2,17 @@ import { Controller, Get, HttpCode, HttpStatus, Inject, Post } from '@nestjs/com
 import {
   loginRequestSchema,
   registerRequestSchema,
+  verifyEmailRequestSchema,
   sessionSchema,
   userSchema,
 } from '@shop/contracts';
-import type { LoginRequest, RegisterRequest, Session, User } from '@shop/contracts';
+import type {
+  LoginRequest,
+  RegisterRequest,
+  Session,
+  User,
+  VerifyEmailRequest,
+} from '@shop/contracts';
 import { z } from 'zod';
 
 import {
@@ -46,6 +53,15 @@ export class AuthController {
     @Client() client: ClientInfo,
   ): Promise<Session> {
     return this.auth.login(body, client);
+  }
+
+  @Post('auth/verify-email')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Public()
+  @IgnoresStaleSession()
+  @ResponseSchema(z.undefined())
+  async verifyEmail(@ValidBody(verifyEmailRequestSchema) body: VerifyEmailRequest): Promise<void> {
+    await this.auth.verifyEmail(body.token);
   }
 
   @Post('auth/logout')

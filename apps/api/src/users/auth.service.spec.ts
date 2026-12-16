@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../database/drizzle.js';
 import type { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { AuthService } from './auth.service.js';
+import type { EmailVerificationService } from './email-verification.service.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
 import { verifyAgainstDummy, verifyPassword } from './password.js';
 import type * as PasswordModule from './password.js';
@@ -26,7 +27,13 @@ function service(db: Database): AuthService {
     release: () => Promise.resolve(),
     reset: () => Promise.resolve(),
   } as unknown as RateLimiter;
-  return new AuthService(db, {} as SessionStore, {} as BreachedPasswordChecker, limiter);
+  return new AuthService(
+    db,
+    {} as SessionStore,
+    {} as BreachedPasswordChecker,
+    limiter,
+    {} as unknown as EmailVerificationService,
+  );
 }
 
 const client = { ip: '10.0.0.1', userAgent: undefined };
@@ -74,7 +81,13 @@ describe('AuthService.login rate-limit slots (ADR 0016)', () => {
   }
 
   function serviceWith(db: Database, limiter: RateLimiter): AuthService {
-    return new AuthService(db, {} as SessionStore, {} as BreachedPasswordChecker, limiter);
+    return new AuthService(
+      db,
+      {} as SessionStore,
+      {} as BreachedPasswordChecker,
+      limiter,
+      {} as unknown as EmailVerificationService,
+    );
   }
 
   it('gives both slots back when the attempt fails for another reason (#139)', async () => {

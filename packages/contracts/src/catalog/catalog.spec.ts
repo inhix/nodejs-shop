@@ -121,7 +121,11 @@ describe('what the storefront and the user endpoints expose', () => {
     ],
     ['ProductImage', productImageSchema, ['url', 'alt', 'variantId']],
     ['Category', categorySchema, ['id', 'parentId', 'slug', 'name', 'sortOrder']],
-    ['User', userSchema, ['id', 'email', 'firstName', 'lastName', 'role', 'locale']],
+    [
+      'User',
+      userSchema,
+      ['id', 'email', 'firstName', 'lastName', 'role', 'locale', 'emailVerified'],
+    ],
     ['Session', sessionSchema, ['token', 'expiresAt', 'user']],
   ] as const)('%s has exactly its fields', (_name, schema, fields) => {
     expect(Object.keys(schema.shape)).toEqual(fields);

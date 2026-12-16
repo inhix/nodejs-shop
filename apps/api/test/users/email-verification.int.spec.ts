@@ -1,0 +1,257 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { problemDetailsSchema, sessionSchema, userSchema } from '@shop/contracts';
+import { RedisContainer } from '@testcontainers/redis';
+import type { StartedRedisContainer } from '@testcontainers/redis';
+import { eq, sql } from 'drizzle-orm';
+import { createClient } from 'redis';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { parseConfig } from '../../src/config/config.js';
+import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
+import { EmailVerificationJob } from '../../src/notifications/email-verification.job.js';
+import { EmailService } from '../../src/notifications/email.service.js';
+import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { EmailVerificationService } from '../../src/users/email-verification.service.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { composeImage } from '../support/images.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const STOREFRONT = 'https://shop.example.ua';
+const PASSWORD = 'correct horse battery staple 42';
+
+class FakeSender implements EmailSender {
+  readonly sent: EmailMessage[] = [];
+  send(message: EmailMessage): Promise<{ messageId: string }> {
+    this.sent.push(message);
+    return Promise.resolve({ messageId: `msg-${String(this.sent.length)}` });
+  }
+}
+
+describe('email verification (real Postgres and Redis)', () => {
+  let database: MigratedDatabase;
+  let redis: StartedRedisContainer;
+  let app: NestFastifyApplication;
+  let sender: FakeSender;
+  let job: EmailVerificationJob;
+
+  beforeAll(async () => {
+    [database, redis] = await Promise.all([
+      startMigratedDatabase(),
+      new RedisContainer(composeImage('redis')).start(),
+    ]);
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: redis.getConnectionUrl(),
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  beforeEach(() => {
+    sender = new FakeSender();
+    job = new EmailVerificationJob(
+      new EmailService(database.db, sender, {
+        from: { address: 'no-reply@shop.example.ua', name: null },
+        storefrontUrl: STOREFRONT,
+        staffAlertEmail: null,
+      }),
+      app.get(EmailVerificationService),
+    );
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await Promise.all([database.stop(), redis.stop()]);
+  });
+
+  async function register(): Promise<{ id: string; email: string; token: string }> {
+    const email = `user-${randomUUID()}@example.com`;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      headers: { 'user-agent': 'vitest' },
+      payload: { email, password: PASSWORD, firstName: 'Олена', lastName: 'Коваль' },
+    });
+    const session = sessionSchema.parse(response.json());
+    return { id: session.user.id, email, token: session.token };
+  }
+
+  /** The `user.verification_requested` events written for a user, newest last. */
+  async function requests(userId: string): Promise<EventEnvelope<{ userId: string }>[]> {
+    const rows = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, userId))
+      .orderBy(outboxEvents.createdAt);
+    return rows
+      .filter((row) => row.eventType === 'user.verification_requested')
+      .map((row) => ({
+        eventId: row.id,
+        type: row.eventType,
+        aggregateType: row.aggregateType,
+        aggregateId: row.aggregateId,
+        occurredAt: row.createdAt.toISOString(),
+        payload: row.payload as { userId: string },
+      }));
+  }
+
+  /** The token from the link in an email. */
+  function tokenFrom(email: EmailMessage | undefined): string {
+    const match = /\/verify-email#token=([^\s"]+)/.exec(email?.text ?? '');
+    if (match?.[1] === undefined) throw new Error('No verification link in the email');
+    return decodeURIComponent(match[1]);
+  }
+
+  function verify(token: string) {
+    return app.inject({ method: 'POST', url: '/auth/verify-email', payload: { token } });
+  }
+
+  function me(sessionToken: string) {
+    return app.inject({
+      method: 'GET',
+      url: '/me',
+      headers: { authorization: `Bearer ${sessionToken}` },
+    });
+  }
+
+  it('asks for the email at registration; the link verifies the address once', async () => {
+    const user = await register();
+    expect(userSchema.parse((await me(user.token)).json()).emailVerified).toBe(false);
+    const [request] = await requests(user.id);
+    expect(request?.payload).toEqual({ userId: user.id });
+
+    await job.handle(request as EventEnvelope<{ userId: string }>);
+
+    expect(sender.sent).toHaveLength(1);
+    const [email] = sender.sent;
+    expect(email?.to).toBe(user.email);
+    expect(email?.subject).toBe('Підтвердіть свою електронну пошту');
+    expect(email?.text).toContain(`${STOREFRONT}/verify-email#token=`);
+    // Only a hash is stored.
+    const token = tokenFrom(email);
+    const [row] = await database.db.select().from(users).where(eq(users.id, user.id));
+    expect(row?.emailVerificationTokenHash).not.toBe(token);
+    expect(row?.emailVerificationTokenHash).toMatch(/^[0-9a-f]{64}$/);
+
+    expect((await verify(token)).statusCode).toBe(204);
+
+    expect(userSchema.parse((await me(user.token)).json()).emailVerified).toBe(true);
+    const used = await verify(token);
+    expect(used.statusCode).toBe(400);
+    expect(problemDetailsSchema.parse(used.json()).code).toBe('invalid_verification_token');
+    const [after] = await database.db.select().from(users).where(eq(users.id, user.id));
+    expect(after).toMatchObject({
+      emailVerificationTokenHash: null,
+      emailVerificationExpiresAt: null,
+    });
+    expect(after?.emailVerifiedAt).toBeInstanceOf(Date);
+  });
+
+  it('refuses an expired token and an unknown one', async () => {
+    const user = await register();
+    const [request] = await requests(user.id);
+    await job.handle(request as EventEnvelope<{ userId: string }>);
+    await database.db
+      .update(users)
+      .set({ emailVerificationExpiresAt: sql`now() - interval '1 second'` })
+      .where(eq(users.id, user.id));
+
+    expect((await verify(tokenFrom(sender.sent[0]))).statusCode).toBe(400);
+    expect((await verify('x'.repeat(43))).statusCode).toBe(400);
+    const invalid = await verify('short');
+    expect(invalid.statusCode).toBe(400);
+    expect(problemDetailsSchema.parse(invalid.json()).code).toBe('validation_error');
+  });
+
+  it('a newer link replaces the older one; a repeat of a sent email changes nothing', async () => {
+    const user = await register();
+    const [first] = await requests(user.id);
+    await job.handle(first as EventEnvelope<{ userId: string }>);
+    // The same event again (a retried job): no second email, the link stays valid.
+    await job.handle(first as EventEnvelope<{ userId: string }>);
+    expect(sender.sent).toHaveLength(1);
+    const firstToken = tokenFrom(sender.sent[0]);
+
+    await app.get(EmailVerificationService).resend(user.id);
+    const [, second] = await requests(user.id);
+    await job.handle(second as EventEnvelope<{ userId: string }>);
+    const secondToken = tokenFrom(sender.sent[1]);
+
+    expect((await verify(firstToken)).statusCode).toBe(400);
+    expect((await verify(secondToken)).statusCode).toBe(204);
+  });
+
+  it('sends nothing for a user verified meanwhile', async () => {
+    const user = await register();
+    const [request] = await requests(user.id);
+    await database.db
+      .update(users)
+      .set({ emailVerifiedAt: new Date() })
+      .where(eq(users.id, user.id));
+
+    await job.handle(request as EventEnvelope<{ userId: string }>);
+
+    expect(sender.sent).toEqual([]);
+  });
+
+  describe('POST /me/email-verification', () => {
+    function resend(sessionToken?: string) {
+      return app.inject({
+        method: 'POST',
+        url: '/me/email-verification',
+        headers: sessionToken === undefined ? {} : { authorization: `Bearer ${sessionToken}` },
+      });
+    }
+
+    it('asks for a new email, at most once a minute (429 with Retry-After)', async () => {
+      const user = await register();
+
+      expect((await resend(user.token)).statusCode).toBe(204);
+      expect(await requests(user.id)).toHaveLength(2);
+
+      const again = await resend(user.token);
+      expect(again.statusCode).toBe(429);
+      expect(problemDetailsSchema.parse(again.json()).code).toBe('rate_limited');
+      expect(Number(again.headers['retry-after'])).toBeGreaterThan(0);
+      expect(await requests(user.id)).toHaveLength(2);
+    });
+
+    it('stops at five a day', async () => {
+      const user = await register();
+      // As after five resends on five different minutes: the day's window is full.
+      const client = createClient({ url: redis.getConnectionUrl() });
+      await client.connect();
+      await client.set(`ratelimit:verify-email-user-day:${user.id}`, '5', { PX: 60_000 });
+      await client.quit();
+
+      const sixth = await resend(user.token);
+
+      expect(sixth.statusCode).toBe(429);
+      expect(await requests(user.id)).toHaveLength(1);
+    });
+
+    it('refuses an address already verified with 409, and needs a session', async () => {
+      const user = await register();
+      await database.db
+        .update(users)
+        .set({ emailVerifiedAt: new Date() })
+        .where(eq(users.id, user.id));
+
+      const verified = await resend(user.token);
+      expect(verified.statusCode).toBe(409);
+      expect(problemDetailsSchema.parse(verified.json()).code).toBe('email_already_verified');
+      expect((await resend()).statusCode).toBe(401);
+    });
+  });
+});

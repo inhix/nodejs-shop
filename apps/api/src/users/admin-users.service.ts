@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { AdminUser, AdminUserList, AdminUserListQuery, Role, User } from '@shop/contracts';
-import { and, desc, eq, ilike, inArray, lt, or } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -23,6 +23,7 @@ const ADMIN_USER_COLUMNS = {
   lastName: users.lastName,
   role: users.role,
   locale: users.locale,
+  emailVerified: sql<boolean>`${users.emailVerifiedAt} IS NOT NULL`,
   createdAt: users.createdAt,
 };
 
@@ -60,6 +61,11 @@ function refusalProblem(refusal: RoleChangeRefusal): ProblemException {
       return new ProblemException(HttpStatus.CONFLICT, {
         code: 'last_admin',
         detail: 'The shop must keep at least one admin.',
+      });
+    case 'email_not_verified':
+      return new ProblemException(HttpStatus.CONFLICT, {
+        code: 'email_not_verified',
+        detail: 'This user must verify their email before getting a staff role.',
       });
   }
 }
