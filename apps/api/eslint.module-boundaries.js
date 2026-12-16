@@ -36,6 +36,7 @@ export const MODULES = [
 export const MODULE_TABLES = {
   cart: ['cart_items', 'carts'],
   catalog: ['categories', 'product_images', 'product_variants', 'products'],
+  fiscalization: ['fiscal_receipts'],
   inventory: ['inventory_reservations', 'stock_levels'],
   orders: ['order_items', 'order_status_history', 'orders'],
   payments: ['payment_events', 'payments', 'refunds'],

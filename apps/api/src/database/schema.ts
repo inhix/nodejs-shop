@@ -14,4 +14,5 @@ export { paymentEvents, payments, refunds } from '../payments/payments.schema.js
 export { auditLog } from '../platform/audit/audit.schema.js';
 export { outboxEvents } from '../platform/outbox/outbox.schema.js';
 export { deliveryCities, pickupPoints, shipments } from '../shipping/shipping.schema.js';
+export { fiscalReceipts } from '../fiscalization/fiscalization.schema.js';
 export { sessions, users } from '../users/users.schema.js';

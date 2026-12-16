@@ -19,7 +19,6 @@ export const EVENTS_WITHOUT_CONSUMER: ReadonlySet<string> = new Set([
   'order.cancelled',
   'order.returned',
   'order.refunded',
-  'payment.succeeded',
   'payment.expired',
   // Parcel tracking (#253): emails (4j) consume them.
   'shipment.accepted',

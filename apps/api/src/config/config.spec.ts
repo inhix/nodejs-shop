@@ -20,6 +20,12 @@ const SENDER = {
   NOVA_POSHTA_SENDER_PHONE: '+380501234567',
 };
 
+const CHECKBOX = {
+  CHECKBOX_LICENSE_KEY: 'live-license-secret',
+  CHECKBOX_CASHIER_PIN: 'live-pin-secret',
+  CHECKBOX_TAX_CODES: '',
+};
+
 const REQUIRED = {
   DATABASE_URL: 'postgres://shop:secret-password@127.0.0.1:5432/shop',
   REDIS_URL: 'redis://127.0.0.1:6379',
@@ -115,6 +121,7 @@ describe('production guards (#185 J2)', () => {
     STOREFRONT_URL: 'https://shop.example.ua',
     NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
     ...SENDER,
+    ...CHECKBOX,
   };
 
   it('starts with the official provider hosts, live keys and public https addresses', () => {
@@ -141,6 +148,8 @@ describe('production guards (#185 J2)', () => {
     ['LIQPAY_API_URL', 'https://liqpay.example.com'],
     ['NOVA_POSHTA_API_URL', 'http://127.0.0.1:3010'],
     ['NOVA_POSHTA_API_URL', 'https://api.novaposhta.ua.example.com'],
+    ['CHECKBOX_API_URL', 'http://127.0.0.1:3011'],
+    ['CHECKBOX_API_URL', 'https://api.checkbox.ua.example.com'],
     ['LIQPAY_PUBLIC_KEY', 'sandbox_i00000000000'],
     ['LIQPAY_PRIVATE_KEY', 'sandbox_private_secret'],
     ['PUBLIC_API_URL', 'http://api.example.ua'],
@@ -258,6 +267,24 @@ describe('production guards (#185 J2)', () => {
     );
   });
 
+  it.each(['CHECKBOX_LICENSE_KEY', 'CHECKBOX_TAX_CODES'])(
+    'refuses to start in production without %s (#259)',
+    (name) => {
+      const without = Object.fromEntries(
+        Object.entries(PRODUCTION).filter(([key]) => key !== name),
+      );
+      const { issues, message } = validationErrorFor(
+        name === 'CHECKBOX_LICENSE_KEY'
+          ? Object.fromEntries(
+              Object.entries(without).filter(([key]) => key !== 'CHECKBOX_CASHIER_PIN'),
+            )
+          : without,
+      );
+      expect(issues).toEqual([`${name}: custom`]);
+      expect(message).not.toContain('secret');
+    },
+  );
+
   it('needs no Nova Poshta API key outside production', () => {
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).NOVA_POSHTA_API_KEY).toBeUndefined();
   });
@@ -270,6 +297,7 @@ describe('production guards (#185 J2)', () => {
         ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
         ...SENDER,
+        ...CHECKBOX,
         CARD_PAYMENT_PROVIDERS: '',
       }),
     ).not.toThrow();
@@ -288,9 +316,23 @@ describe('parseConfig', () => {
       MONOBANK_API_URL: 'https://api.monobank.ua',
       LIQPAY_API_URL: 'https://www.liqpay.ua',
       NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
+      CHECKBOX_API_URL: 'https://api.checkbox.ua',
       ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY,
       ...REQUIRED,
     });
+  });
+
+  it('takes the Checkbox credentials together, and tax codes as a list (#259)', () => {
+    expect(
+      validationErrorFor({ ...REQUIRED, CHECKBOX_LICENSE_KEY: 'test-license' }).issues,
+    ).toEqual(['CHECKBOX_CASHIER_PIN: custom']);
+    expect(parseConfig({ ...REQUIRED, CHECKBOX_TAX_CODES: ' 8, 1,8' }).CHECKBOX_TAX_CODES).toEqual([
+      8, 1,
+    ]);
+    expect(parseConfig({ ...REQUIRED, CHECKBOX_TAX_CODES: '' }).CHECKBOX_TAX_CODES).toEqual([]);
+    expect(validationErrorFor({ ...REQUIRED, CHECKBOX_TAX_CODES: 'ПДВ' }).issues).toEqual([
+      'CHECKBOX_TAX_CODES: custom',
+    ]);
   });
 
   it('trusts no proxy unless TRUST_PROXY is set', () => {
@@ -322,6 +364,7 @@ describe('parseConfig', () => {
         ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
         ...SENDER,
+        ...CHECKBOX,
       }).API_DOCS_ENABLED,
     ).toBe(false);
   });
@@ -333,6 +376,7 @@ describe('parseConfig', () => {
       ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
       NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
       ...SENDER,
+      ...CHECKBOX,
     };
     expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);

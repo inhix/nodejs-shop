@@ -39,6 +39,8 @@ import { CreateWaybillJob } from '../shipping/create-waybill.job.js';
 import { ParcelTrackingJob } from '../shipping/parcel-tracking.job.js';
 import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
 import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
+import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.js';
+import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { WorkerHealthServer } from './health-server.js';
@@ -85,6 +87,7 @@ export class WorkerModule {
         CatalogJobsModule,
         InventoryJobsModule,
         ShippingJobsModule.forRoot(config),
+        FiscalizationJobsModule.forRoot(config),
       ],
       providers: [
         OutboxRetentionJob,
@@ -110,6 +113,7 @@ export class WorkerModule {
             CreateWaybillJob,
             ParcelTrackingJob,
             CompleteDeliveredJob,
+            SaleReceiptJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },

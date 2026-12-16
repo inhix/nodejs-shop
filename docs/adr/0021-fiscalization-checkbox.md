@@ -152,3 +152,30 @@ instead, so development never reaches the tax service.
   silent deletion after a day of errors.
 - **Building the offline path now:** ready for the 5-minute rule, but complex and possibly
   unnecessary; asking first is cheaper.
+
+## Amendments
+
+### #259 (PR 4i-1, approved 2026-12-16)
+
+- **Settings.** `CHECKBOX_LICENSE_KEY` and `CHECKBOX_CASHIER_PIN` (together or neither; without
+  them no receipts are issued), `CHECKBOX_TAX_CODES` (codes for every line and the discount;
+  empty when the goods are not taxable) and `CHECKBOX_API_URL`. Production refuses to boot
+  without the credentials, without an explicit `CHECKBOX_TAX_CODES` (even empty) or with another
+  host. The payment label is "Інтернет еквайринг" for both providers until the accountant says
+  otherwise; `rounding_mode` is not sent.
+- **More attempts** come from a new optional `attempts` on `JobHandler`, which the outbox relay
+  puts on the consumer's jobs (12 for the sale receipt; backoff stays exponential).
+- **The register guard runs in the job,** before the first receipt of each worker process,
+  rather than at worker start: a wrong register (real outside production, test in it) fails the
+  job with an error log before anything reaches Checkbox, and the job is retried, so receipts
+  wait instead of being lost once the configuration is fixed.
+- **`failed` is final for the job.** Checkbox's `ERROR` or `CANCELLED`, a refusal (a 4xx such as
+  `cash_register.receipts_limit`) or a receipt whose total differs from the payment mark the row
+  `failed` with the reason and log an error; later runs leave it for staff. Only an outage, a
+  `5xx`/`429` or a receipt still `CREATED` after about 30 seconds of polling is retried; the
+  retry reads the receipt back (`receipt.already_exists`) instead of creating another.
+- **Shifts.** A refused open (another worker opened one, e.g. while Redis is down and the lock
+  is skipped) re-reads the current shift and waits for it.
+- Online receipts only, as decided above; the late-receipt warning, return receipts and the
+  nightly close follow in 4i-2.
+

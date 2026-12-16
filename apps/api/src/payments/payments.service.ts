@@ -3,6 +3,7 @@ import type {
   AdminPayment,
   CardPaymentProvider,
   PaymentAttempt,
+  PaymentMethod,
   PaymentStatus,
 } from '@shop/contracts';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
@@ -131,6 +132,16 @@ interface ReconcileCursor {
 type MutableSummary = { -readonly [K in keyof ReconcileSummary]: ReconcileSummary[K] };
 
 /** Injection token: the public URLs providers send customers and webhooks to. */
+export interface PaymentForReceipt {
+  readonly id: string;
+  readonly orderId: string;
+  readonly method: PaymentMethod;
+  readonly status: PaymentStatus;
+  /** Kopiykas. */
+  readonly amount: number;
+  readonly excessReason: string | null;
+}
+
 export const PAYMENT_URLS = Symbol('PAYMENT_URLS');
 
 export interface PaymentUrls {
@@ -725,6 +736,22 @@ export class PaymentsService {
   }
 
   /** An order's payments, oldest first, as staff see them (#247). */
+  /** What a fiscal receipt needs from a payment (ADR 0021, #259); undefined if there is none. */
+  async paymentForReceipt(paymentId: string): Promise<PaymentForReceipt | undefined> {
+    const [row] = await this.db
+      .select({
+        id: payments.id,
+        orderId: payments.orderId,
+        method: payments.method,
+        status: payments.status,
+        amount: payments.amount,
+        excessReason: payments.excessReason,
+      })
+      .from(payments)
+      .where(eq(payments.id, paymentId));
+    return row;
+  }
+
   async paymentsForOrder(orderId: string): Promise<AdminPayment[]> {
     const rows = await this.db
       .select({

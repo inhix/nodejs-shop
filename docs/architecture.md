@@ -382,6 +382,8 @@ erDiagram
         uuid related_receipt_id FK "return receipts: the sale receipt"
         text fiscal_code "from Checkbox once issued"
         text tax_url
+        timestamptz issued_at
+        text failure_reason "Checkbox's status or error code; staff decide"
     }
     email_messages {
         uuid id PK
@@ -641,7 +643,7 @@ must be empty before launch (ADR 0018, #184).
 | `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand |
 | `order.refunded` | orders | notifications (Phase 4) |
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
-| `payment.succeeded` | payments | fiscalization: sale receipt for card payments (ADR 0021); excess payments write `payment.excess` instead |
+| `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
 | `payment.expired` | payments | notifications (Phase 4) |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); notifications: staff alert (Phase 4) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |

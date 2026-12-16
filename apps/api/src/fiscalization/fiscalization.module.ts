@@ -1,0 +1,56 @@
+import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
+
+import type { AppConfig } from '../config/config.js';
+import { OrdersJobsModule } from '../orders/orders.module.js';
+import { REDIS_CLIENT } from '../redis/redis.module.js';
+import type { RedisClient } from '../redis/redis.module.js';
+import { CheckboxProvider } from './checkbox/checkbox.provider.js';
+import { RedisTokenStore } from './checkbox/token-store.js';
+import { FISCAL_PROVIDER } from './fiscal-provider.js';
+import type { FiscalProvider } from './fiscal-provider.js';
+import { FISCAL_SETTINGS, FiscalReceiptsService } from './fiscal-receipts.service.js';
+import type { FiscalSettings } from './fiscal-receipts.service.js';
+import { SaleReceiptJob } from './sale-receipt.job.js';
+
+/** The register, or undefined without credentials (development, tests): no receipts then. */
+export function fiscalProvider(config: AppConfig, redis: RedisClient): FiscalProvider | undefined {
+  if (config.CHECKBOX_LICENSE_KEY === undefined || config.CHECKBOX_CASHIER_PIN === undefined) {
+    return undefined;
+  }
+  return new CheckboxProvider({
+    baseUrl: config.CHECKBOX_API_URL,
+    licenseKey: config.CHECKBOX_LICENSE_KEY,
+    cashierPin: config.CHECKBOX_CASHIER_PIN,
+    tokens: new RedisTokenStore(redis),
+  });
+}
+
+export function fiscalSettings(config: AppConfig): FiscalSettings {
+  return {
+    taxCodes: config.CHECKBOX_TAX_CODES ?? [],
+    requireTestRegister: config.NODE_ENV !== 'production',
+  };
+}
+
+/** Fiscal receipts for the worker process (ADR 0021): the sale receipt job. */
+@Module({})
+export class FiscalizationJobsModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: FiscalizationJobsModule,
+      imports: [OrdersJobsModule],
+      providers: [
+        FiscalReceiptsService,
+        SaleReceiptJob,
+        {
+          provide: FISCAL_PROVIDER,
+          inject: [REDIS_CLIENT],
+          useFactory: (redis: RedisClient) => fiscalProvider(config, redis),
+        },
+        { provide: FISCAL_SETTINGS, useValue: fiscalSettings(config) },
+      ],
+      exports: [SaleReceiptJob],
+    };
+  }
+}

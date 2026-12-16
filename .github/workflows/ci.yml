@@ -96,6 +96,9 @@ jobs:
               --env NOVA_POSHTA_SENDER_CITY_REF=ci-unused
               --env NOVA_POSHTA_SENDER_ADDRESS_REF=ci-unused
               --env NOVA_POSHTA_SENDER_PHONE=+380500000000
+              --env CHECKBOX_LICENSE_KEY=ci-unused
+              --env CHECKBOX_CASHIER_PIN=ci-unused
+              --env CHECKBOX_TAX_CODES=
           - app: storefront
             env: --env API_URL=http://127.0.0.1:1
           - app: admin
@@ -207,6 +210,9 @@ jobs:
             --env NOVA_POSHTA_SENDER_CITY_REF=ci-unused \
             --env NOVA_POSHTA_SENDER_ADDRESS_REF=ci-unused \
             --env NOVA_POSHTA_SENDER_PHONE=+380500000000 \
+            --env CHECKBOX_LICENSE_KEY=ci-unused \
+            --env CHECKBOX_CASHIER_PIN=ci-unused \
+            --env CHECKBOX_TAX_CODES= \
             shop-api:ci node dist/worker.js
           healthy=false
           for _ in $(seq 1 30); do

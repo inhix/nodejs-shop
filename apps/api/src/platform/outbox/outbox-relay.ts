@@ -37,6 +37,8 @@ const LOG_INTERVAL_MS = 60_000;
 interface Route {
   readonly queue: QueueName;
   readonly consumer: string;
+  /** The handler's own attempts, if it asks for more than the default. */
+  readonly attempts?: number;
 }
 
 type OutboxRow = typeof outboxEvents.$inferSelect;
@@ -75,7 +77,11 @@ export class OutboxRelay {
     for (const handler of handlers) {
       if (handler.consumes === undefined) continue;
       const list = routes.get(handler.consumes.type) ?? [];
-      list.push({ queue: handler.queue, consumer: handler.name });
+      list.push({
+        queue: handler.queue,
+        consumer: handler.name,
+        ...(handler.attempts !== undefined && { attempts: handler.attempts }),
+      });
       routes.set(handler.consumes.type, list);
     }
     this.routes = routes;
@@ -229,7 +235,7 @@ export class OutboxRelay {
   private async addJobs(rows: readonly OutboxRow[]): Promise<void> {
     const byQueue = new Map<
       QueueName,
-      { name: string; data: EventEnvelope<unknown>; opts: { jobId: string } }[]
+      { name: string; data: EventEnvelope<unknown>; opts: { jobId: string; attempts?: number } }[]
     >();
     for (const row of rows) {
       const envelope: EventEnvelope<unknown> = {
@@ -245,7 +251,10 @@ export class OutboxRelay {
         jobs.push({
           name: route.consumer,
           data: envelope,
-          opts: { jobId: `${row.id}.${route.consumer}` },
+          opts: {
+            jobId: `${row.id}.${route.consumer}`,
+            ...(route.attempts !== undefined && { attempts: route.attempts }),
+          },
         });
         byQueue.set(route.queue, jobs);
       }

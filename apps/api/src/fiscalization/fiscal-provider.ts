@@ -1,0 +1,80 @@
+/**
+ * A fiscal cash register (ПРРО), provider-neutral (CLAUDE.md): business code depends on this,
+ * never on Checkbox. One implementation today, `CheckboxProvider` (ADR 0021).
+ */
+export interface FiscalProvider {
+  /** The register: test or real, offline or online. */
+  registerInfo(): Promise<RegisterInfo>;
+  /** Makes sure a shift is open, opening one and waiting for it if needed. */
+  ensureShiftOpen(): Promise<void>;
+  /**
+   * Creates a receipt with our ID. `exists` when that ID was already created (a retry after a
+   * lost answer): never a second receipt.
+   */
+  createReceipt(receipt: FiscalReceiptRequest): Promise<'created' | 'exists'>;
+  /** Waits briefly for the receipt to be fiscalized; `pending` if it is still being created. */
+  receiptOutcome(receiptId: string): Promise<ReceiptOutcome>;
+}
+
+export interface RegisterInfo {
+  readonly isTest: boolean;
+  readonly offline: boolean;
+}
+
+export interface FiscalReceiptLine {
+  /** The SKU. */
+  readonly code: string;
+  readonly name: string;
+  /** Kopiykas per unit. */
+  readonly unitPrice: number;
+  /** Whole units; the provider's own encoding (Checkbox: thousandths) is the client's job. */
+  readonly quantity: number;
+}
+
+export interface FiscalReceiptRequest {
+  /** Our `fiscal_receipts.id`. */
+  readonly id: string;
+  readonly kind: 'sale' | 'return';
+  readonly lines: readonly FiscalReceiptLine[];
+  /** Kopiykas off the whole receipt (the order discount). */
+  readonly discount: number;
+  /** Kopiykas paid by card: must equal the lines minus the discount. */
+  readonly cardPayment: number;
+  /** Tax rate codes for every line and the discount; empty when the goods are not taxable. */
+  readonly taxCodes: readonly number[];
+  /** Where the provider emails the receipt; null for none. */
+  readonly email: string | null;
+  /** On a return: the sale receipt's ID. */
+  readonly relatedReceiptId: string | null;
+}
+
+export type ReceiptOutcome =
+  | {
+      readonly status: 'done';
+      readonly fiscalCode: string;
+      readonly taxUrl: string | null;
+      readonly issuedAt: Date;
+    }
+  | { readonly status: 'pending' }
+  | { readonly status: 'failed'; readonly reason: string };
+
+/** The register failed or did not answer. */
+export class FiscalProviderError extends Error {
+  /** True when trying again later may work (no answer, 5xx, 429, still being created). */
+  readonly retryable: boolean;
+  /** The provider's error code, e.g. `cash_register.receipts_limit`. */
+  readonly code: string | null;
+
+  constructor(
+    message: string,
+    options?: { cause?: unknown; retryable?: boolean; code?: string | null },
+  ) {
+    super(message, options);
+    this.name = 'FiscalProviderError';
+    this.retryable = options?.retryable ?? false;
+    this.code = options?.code ?? null;
+  }
+}
+
+/** Injection token: the register, or undefined when none is configured (development, tests). */
+export const FISCAL_PROVIDER = Symbol('FISCAL_PROVIDER');

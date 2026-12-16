@@ -117,6 +117,19 @@ export interface AdminOrderFilter {
 /** `AdminOrder` without payments and shipment, which checkout adds (#247, #249). */
 export type AdminOrderView = Omit<AdminOrder, 'payments' | 'refunds' | 'shipment'>;
 
+export interface ReceiptContents {
+  readonly lines: readonly {
+    readonly name: string;
+    readonly sku: string;
+    readonly unitPrice: number;
+    readonly quantity: number;
+  }[];
+  readonly discount: number;
+  readonly shipping: number;
+  readonly total: number;
+  readonly email: string;
+}
+
 export interface PlacedOrder {
   readonly id: string;
   readonly number: number;
@@ -537,6 +550,46 @@ export class OrdersService {
       )
       .orderBy(orders.id);
     return rows.map((row) => row.id);
+  }
+
+  /**
+   * What a fiscal receipt needs from an order (ADR 0021, #259): the snapshotted lines (Ukrainian
+   * name, SKU, unit price, quantity), the discount, the shipping charge and the customer's email.
+   * Undefined when there is no such order.
+   */
+  async receiptContents(orderId: string): Promise<ReceiptContents | undefined> {
+    const [order] = await this.db
+      .select({
+        discountAmount: orders.discountAmount,
+        shippingAmount: orders.shippingAmount,
+        totalAmount: orders.totalAmount,
+        customerEmail: orders.customerEmail,
+      })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    if (order === undefined) return undefined;
+    const lines = await this.db
+      .select({
+        productName: orderItems.productName,
+        sku: orderItems.sku,
+        unitPriceAmount: orderItems.unitPriceAmount,
+        quantity: orderItems.quantity,
+      })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(asc(orderItems.id));
+    return {
+      lines: lines.map((line) => ({
+        name: line.productName.uk,
+        sku: line.sku,
+        unitPrice: line.unitPriceAmount,
+        quantity: line.quantity,
+      })),
+      discount: order.discountAmount,
+      shipping: order.shippingAmount,
+      total: order.totalAmount,
+      email: order.customerEmail,
+    };
   }
 
   /** Whether staff registered a return for the order (`return_received` in its history, #257). */
