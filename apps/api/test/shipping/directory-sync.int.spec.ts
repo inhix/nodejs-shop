@@ -12,6 +12,7 @@ import type {
   DirectoryPage,
   DirectoryPoint,
   ShippingProvider,
+  TrackedParcel,
 } from '../../src/shipping/shipping-provider.js';
 import { gate } from '../support/locks.js';
 import { startMigratedDatabase } from '../support/postgres.js';
@@ -74,6 +75,10 @@ class FakeCarrier implements ShippingProvider {
   }
 
   deleteWaybill(): Promise<void> {
+    return Promise.reject(new Error('not used by the sync'));
+  }
+
+  track(): Promise<TrackedParcel[]> {
     return Promise.reject(new Error('not used by the sync'));
   }
 

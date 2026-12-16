@@ -23,6 +23,18 @@ export interface ShippingProvider {
    * Already deleted counts as done; a processed one is refused (not retryable).
    */
   deleteWaybill(ref: string): Promise<void>;
+  /** The current status of up to 100 waybills (Nova Poshta `getStatusDocuments`). */
+  track(numbers: readonly string[]): Promise<TrackedParcel[]>;
+}
+
+export interface TrackedParcel {
+  readonly number: string;
+  /** The carrier's status code, e.g. `7`. */
+  readonly statusCode: string;
+  /** The carrier's status text, Ukrainian. */
+  readonly status: string;
+  /** A waybill made from this one (Nova Poshta `LastCreatedOnTheBasisNumber`): the return. */
+  readonly basisNumber: string | null;
 }
 
 export interface WaybillRecipient {

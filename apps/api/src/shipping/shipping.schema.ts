@@ -1,4 +1,9 @@
-import { CARRIERS, PICKUP_POINT_KINDS, SHIPMENT_STATUSES } from '@shop/contracts';
+import {
+  CARRIERS,
+  PICKUP_POINT_KINDS,
+  SHIPMENT_STATUSES,
+  SHIPMENT_STATUSES_WITH_WAYBILL,
+} from '@shop/contracts';
 import type { Carrier, PickupPointKind, ShipmentStatus } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
@@ -17,7 +22,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { id, nonNegative, oneOf, positive, timestamps } from '../database/columns.js';
+import { id, nonNegative, oneOf, positive, sqlList, timestamps } from '../database/columns.js';
 import { orders } from '../orders/orders.schema.js';
 import { users } from '../users/users.schema.js';
 
@@ -154,9 +159,23 @@ export const shipments = pgTable(
     /** Nova Poshta's error codes when it refused the waybill. */
     errorCodes: jsonb().$type<string[]>().notNull().default([]),
     requestedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    /** The waybill the parcel travels back on after a refusal (`LastCreatedOnTheBasisNumber`). */
+    returnWaybillNumber: text(),
+    /** Nova Poshta's last status code and text, as tracking saw them (#253). */
+    carrierStatusCode: text(),
+    carrierStatus: text(),
+    lastTrackedAt: timestamp({ withTimezone: true }),
+    /** Set when tracking gave up on an unfinished parcel (60 days); staff take over. */
+    trackingStoppedAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (table) => [
+    // The tracking job: unfinished parcels, the longest unchecked first (#253).
+    index('shipments_tracking_idx')
+      .on(table.lastTrackedAt)
+      .where(
+        sql`${table.status} IN ('created', 'in_transit', 'arrived', 'returning') AND ${table.trackingStoppedAt} IS NULL`,
+      ),
     unique('shipments_waybill_number_unique').on(table.carrier, table.waybillNumber),
     // One live shipment per order; failed and cancelled ones stay as records.
     uniqueIndex('shipments_one_live_per_order')
@@ -167,14 +186,15 @@ export const shipments = pgTable(
     index('shipments_requested_by_idx').on(table.requestedBy),
     oneOf('shipments_carrier_valid', table.carrier, CARRIERS),
     oneOf('shipments_status_valid', table.status, SHIPMENT_STATUSES),
+    // From `created` on, a shipment has its waybill; a cancelled one may (deleted) or not (it was
+    // still queued). Before that it has none (#251, #253).
     check(
       'shipments_created_has_waybill',
-      sql`${table.status} <> 'created' OR ${table.waybillNumber} IS NOT NULL`,
+      sql`${table.status} IN ('queued', 'creating', 'failed', 'cancelled') OR ${table.waybillNumber} IS NOT NULL`,
     ),
-    // A waybill number belongs to a created waybill, or a deleted one (#251).
     check(
       'shipments_waybill_only_when_created',
-      sql`${table.waybillNumber} IS NULL OR ${table.status} IN ('created', 'cancelled')`,
+      sql`${table.waybillNumber} IS NULL OR ${table.status} IN (${sqlList(SHIPMENT_STATUSES_WITH_WAYBILL)})`,
     ),
     check(
       'shipments_claim_while_creating',

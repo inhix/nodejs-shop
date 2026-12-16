@@ -175,6 +175,9 @@ export type ApplyEventResult =
 export type ApplyEventError = TransitionError | { readonly kind: 'not_found' };
 
 /** Orders are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
+/** Orders completed per query by the completion job. */
+const COMPLETION_BATCH = 200;
+
 const cursorSchema = z.strictObject({ id: z.uuid() });
 
 /** The last order of a page of staff's list: placed at, then id (#247). */
@@ -572,6 +575,33 @@ export class OrdersService {
       nextCursor:
         rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
     };
+  }
+
+  /**
+   * `delivered` → `completed` for orders delivered before `cutoff` (#253), in batches, each order
+   * in its own transaction. Returns how many it completed.
+   */
+  async completeDeliveredBefore(cutoff: Date): Promise<number> {
+    let completed = 0;
+    for (;;) {
+      const due = await this.db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(and(eq(orders.status, 'delivered'), lt(orders.statusChangedAt, cutoff)))
+        .orderBy(asc(orders.statusChangedAt), asc(orders.id))
+        .limit(COMPLETION_BATCH);
+      let batchCompleted = 0;
+      for (const { id } of due) {
+        const result = await this.db.transaction((tx) =>
+          this.applyEvent(id, { type: 'return_period_ended', actor: 'system' }, null, tx),
+        );
+        // A return registered meanwhile moved it on: not this job's to complete.
+        if (result.ok) batchCompleted += 1;
+      }
+      completed += batchCompleted;
+      // A short batch is the last; a batch that completed nothing would come back the same.
+      if (due.length < COMPLETION_BATCH || batchCompleted === 0) return completed;
+    }
   }
 
   /** What a waybill needs from an order (#249); undefined when there is no such order. */

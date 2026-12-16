@@ -12,3 +12,23 @@ export type ShipmentEventPayload = z.infer<typeof shipmentPayloadSchema>;
  * creates it if the request's own call to Nova Poshta did not (ADR 0020: queue fallback).
  */
 export const shipmentRequested = defineEvent('shipment.requested', shipmentPayloadSchema);
+
+/** Payload of the parcel's events (#253): the order too, for consumers like emails (4j). */
+const parcelPayloadSchema = z
+  .object({ shipmentId: z.uuid(), orderId: z.uuid(), carrierStatusCode: z.string().max(10) })
+  .strict();
+
+export type ParcelEventPayload = z.infer<typeof parcelPayloadSchema>;
+
+/** The carrier took the parcel. */
+export const shipmentAccepted = defineEvent('shipment.accepted', parcelPayloadSchema);
+/** It waits at the branch or in the locker. */
+export const shipmentArrived = defineEvent('shipment.arrived', parcelPayloadSchema);
+/** The customer collected it. */
+export const shipmentDelivered = defineEvent('shipment.delivered', parcelPayloadSchema);
+/** Refused or not collected: on its way back. */
+export const shipmentReturning = defineEvent('shipment.returning', parcelPayloadSchema);
+/** Back with the shop. */
+export const shipmentReturned = defineEvent('shipment.returned', parcelPayloadSchema);
+/** Lost (destroyed): staff decide. */
+export const shipmentLost = defineEvent('shipment.lost', parcelPayloadSchema);

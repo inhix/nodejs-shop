@@ -79,11 +79,29 @@ describe('worker process (real Postgres and Redis)', () => {
   it('schedules order expiry every minute and payment reconciliation every 5 minutes', async () => {
     const runner = worker.app.get(JobRunner);
     const every = async (queue: 'orders' | 'payments' | 'inventory') =>
-      (await runner.queue(queue).getJobSchedulers()).map(({ key, every }) => ({ key, every }));
-    expect(await every('orders')).toEqual([{ key: 'orders.expire_unpaid', every: 60 * 1000 }]);
-    expect(await every('payments')).toEqual([{ key: 'payments.reconcile', every: 5 * 60 * 1000 }]);
+      (await runner.queue(queue).getJobSchedulers())
+        .map(({ key, every, pattern, tz }) => ({ key, every, pattern, tz }))
+        .sort((a, b) => a.key.localeCompare(b.key));
+    expect(await every('orders')).toEqual([
+      // #253: the return period ends at night, Kyiv time.
+      {
+        key: 'orders.complete_delivered',
+        every: undefined,
+        pattern: '0 4 * * *',
+        tz: 'Europe/Kyiv',
+      },
+      { key: 'orders.expire_unpaid', every: 60 * 1000, pattern: undefined, tz: undefined },
+    ]);
+    expect(await every('payments')).toEqual([
+      { key: 'payments.reconcile', every: 5 * 60 * 1000, pattern: undefined, tz: undefined },
+    ]);
     expect(await every('inventory')).toEqual([
-      { key: 'inventory.check_reserved', every: 24 * 60 * 60 * 1000 },
+      {
+        key: 'inventory.check_reserved',
+        every: 24 * 60 * 60 * 1000,
+        pattern: undefined,
+        tz: undefined,
+      },
     ]);
   });
 

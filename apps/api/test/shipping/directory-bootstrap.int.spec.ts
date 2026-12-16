@@ -96,8 +96,14 @@ describe('worker start with an empty directory (#241, decision 8)', () => {
 
   it('schedules the sync nightly at 03:00 Kyiv time', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('shipping').getJobSchedulers();
-    expect(schedulers.map(({ key, pattern, tz }) => ({ key, pattern, tz }))).toEqual([
+    expect(
+      schedulers
+        .map(({ key, pattern, tz }) => ({ key, pattern, tz }))
+        .sort((a, b) => a.key.localeCompare(b.key)),
+    ).toEqual([
       { key: 'shipping.sync_directory', pattern: '0 3 * * *', tz: 'Europe/Kyiv' },
+      // #253: parcels checked every 2 hours.
+      { key: 'shipping.track_parcels', pattern: '0 */2 * * *', tz: 'Europe/Kyiv' },
     ]);
   });
 });

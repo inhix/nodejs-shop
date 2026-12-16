@@ -471,6 +471,41 @@ export class PaymentsService {
   }
 
   /**
+   * The customer paid Nova Poshta at pickup (#253): the order's COD payment becomes `succeeded`.
+   * `settled_at` waits for the payout check (4m). In the caller's transaction; idempotent.
+   */
+  async markCodCollected(orderId: string, tx: Transaction): Promise<boolean> {
+    const [payment] = await tx
+      .update(payments)
+      .set({ status: 'succeeded' })
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.method, 'cod'),
+          eq(payments.status, 'created'),
+        ),
+      )
+      .returning({ id: payments.id, orderId: payments.orderId, provider: payments.provider });
+    if (payment === undefined) return false;
+    await this.outbox.write(
+      paymentSucceeded,
+      {
+        aggregateType: 'payment',
+        aggregateId: payment.id,
+        payload: {
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          provider: payment.provider,
+          excessReason: null,
+          failureReason: null,
+        },
+      },
+      tx,
+    );
+    return true;
+  }
+
+  /**
    * Starts a card payment for an order (ADR 0019, "Payment attempt"). A repeat with the same
    * `idempotencyKey` returns the same attempt; a new attempt retires an earlier unpaid one.
    */
