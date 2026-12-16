@@ -142,3 +142,26 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   and tests harder.
 - **Building the SNS bounce endpoint in Phase 4:** complete earlier, but it cannot be tested end to
   end without the AWS setup that comes in Phase 8.
+
+## Amendments
+
+### #263 (PR 4j-1, approved 2026-12-16)
+
+- **Settings.** `EMAIL_SENDER` (`ses` | `mailpit`; unset sends nothing), `EMAIL_FROM`,
+  `EMAIL_FROM_NAME`, `MAILPIT_URL`, `SES_REGION`, `SES_CONFIGURATION_SET` (sent only when set,
+  until Phase 8 creates it). A sender needs `EMAIL_FROM` and `STOREFRONT_URL`; production refuses
+  anything but `ses`.
+- **The SDK** is `@aws-sdk/client-sesv2` pinned at 3.1178.0, the version of the AWS SDK packages
+  the API already uses (`client-s3`), so the SDK's shared core is installed once; Renovate moves
+  them together. `maxAttempts: 1`: the job's backoff (ADR 0018) does the retrying.
+- **Guest order link:** `{STOREFRONT_URL}/orders/{id}#token={token}`. The token sits in the URL
+  fragment, which browsers never send to a server, so it stays out of server logs and `Referer`.
+  The worker opens the sealed copy kept a day after checkout, so production now requires
+  `ORDER_TOKEN_KEY` in the worker too. If it is already gone, the email links without the token
+  and tells the guest to open it in the browser they ordered from (there is no order lookup yet).
+  The storefront page that reads the fragment comes with the storefront phase.
+- **Retry classes** are decided by the SES error name (throttling, `InternalFailure`,
+  `ServiceUnavailable`, `RequestTimeoutException`), a 5xx, or no answer; anything else marks the
+  row `failed` with the error name and is not retried.
+- **Mailpit** runs in Docker Compose (`axllent/mailpit:v1.34.1`, `127.0.0.1:8025`).
+

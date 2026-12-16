@@ -117,6 +117,16 @@ export interface AdminOrderFilter {
 /** `AdminOrder` without payments and shipment, which checkout adds (#247, #249). */
 export type AdminOrderView = Omit<AdminOrder, 'payments' | 'refunds' | 'receipts' | 'shipment'>;
 
+export interface OrderForEmail {
+  readonly order: Order;
+  readonly locale: Locale;
+  readonly email: string;
+  readonly firstName: string;
+  readonly guest: boolean;
+  /** The guest's order token, sealed with the checkout key as context; null once cleared. */
+  readonly sealedToken: { readonly sealed: string; readonly context: string } | null;
+}
+
 export interface ReceiptContents {
   readonly lines: readonly {
     readonly name: string;
@@ -589,6 +599,39 @@ export class OrdersService {
       shipping: order.shippingAmount,
       total: order.totalAmount,
       email: order.customerEmail,
+    };
+  }
+
+  /**
+   * What an order email needs (ADR 0023, #263): the order as the customer sees it, in the order's
+   * language, the address and first name to write to, and for a guest the sealed token for the
+   * order link (cleared a day after checkout, so possibly gone). Undefined if there is no order.
+   */
+  async orderForEmail(orderId: string): Promise<OrderForEmail | undefined> {
+    const [row] = await this.db
+      .select({
+        locale: orders.locale,
+        email: orders.customerEmail,
+        firstName: orders.customerFirstName,
+        userId: orders.userId,
+        accessTokenSealed: orders.accessTokenSealed,
+        checkoutKey: orders.checkoutKey,
+      })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    if (row === undefined) return undefined;
+    const order = await this.view(eq(orders.id, orderId), row.locale);
+    if (order === undefined) return undefined;
+    return {
+      order,
+      locale: row.locale,
+      email: row.email,
+      firstName: row.firstName,
+      guest: row.userId === null,
+      sealedToken:
+        row.accessTokenSealed === null || row.checkoutKey === null
+          ? null
+          : { sealed: row.accessTokenSealed, context: row.checkoutKey },
     };
   }
 

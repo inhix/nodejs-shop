@@ -9,7 +9,6 @@
  * listed here, and nothing here has a consumer. Remove a type in the PR that adds its consumer.
  */
 export const EVENTS_WITHOUT_CONSUMER: ReadonlySet<string> = new Set([
-  'order.placed',
   'order.confirmed',
   'order.paid',
   'order.fulfilling',

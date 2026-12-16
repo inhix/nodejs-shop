@@ -1,0 +1,135 @@
+import { SESv2Client } from '@aws-sdk/client-sesv2';
+import { http, HttpResponse } from 'msw/http';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import type { EmailMessage } from '../email-sender.js';
+import { MailpitEmailSender } from './mailpit-email-sender.js';
+import { SesEmailSender } from './ses-email-sender.js';
+
+const message: EmailMessage = {
+  from: { address: 'no-reply@shop.example.ua', name: 'Магазин, ТОВ' },
+  to: 'olena@example.com',
+  subject: 'Замовлення №1 прийнято',
+  text: 'Текст',
+  html: '<p>Текст</p>',
+  tags: { template: 'order_placed' },
+};
+
+const SES = 'https://email.eu-central-1.amazonaws.com';
+
+describe('SES sender (#263)', () => {
+  const server = setupServer();
+  const sent: unknown[] = [];
+  const client = new SESv2Client({
+    region: 'eu-central-1',
+    maxAttempts: 1,
+    credentials: { accessKeyId: 'AKIDTEST', secretAccessKey: 'test-secret' },
+  });
+
+  beforeAll(() => {
+    server.listen({ onUnhandledFrame: 'error' });
+  });
+  afterEach(() => {
+    server.resetHandlers();
+    sent.length = 0;
+  });
+  afterAll(() => {
+    server.close();
+  });
+
+  function answer(status: number, body: object, errorType?: string) {
+    server.use(
+      http.post(`${SES}/v2/email/outbound-emails`, async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(body, {
+          status,
+          headers: errorType === undefined ? {} : { 'x-amzn-ErrorType': errorType },
+        });
+      }),
+    );
+  }
+
+  it('sends one simple email with both parts, the tags and the configuration set', async () => {
+    answer(200, { MessageId: 'ses-message-1' });
+
+    const result = await new SesEmailSender(client, 'shop-transactional').send(message);
+
+    expect(result).toEqual({ messageId: 'ses-message-1' });
+    expect(sent[0]).toEqual({
+      FromEmailAddress: '"Магазин, ТОВ" <no-reply@shop.example.ua>',
+      Destination: { ToAddresses: ['olena@example.com'] },
+      Content: {
+        Simple: {
+          Subject: { Data: 'Замовлення №1 прийнято', Charset: 'UTF-8' },
+          Body: {
+            Text: { Data: 'Текст', Charset: 'UTF-8' },
+            Html: { Data: '<p>Текст</p>', Charset: 'UTF-8' },
+          },
+        },
+      },
+      EmailTags: [{ Name: 'template', Value: 'order_placed' }],
+      ConfigurationSetName: 'shop-transactional',
+    });
+  });
+
+  it('leaves the configuration set out until there is one', async () => {
+    answer(200, { MessageId: 'ses-message-2' });
+    await new SesEmailSender(client, undefined).send({
+      ...message,
+      from: { ...message.from, name: null },
+    });
+    expect(sent[0]).toMatchObject({ FromEmailAddress: 'no-reply@shop.example.ua' });
+    expect(sent[0]).not.toHaveProperty('ConfigurationSetName');
+  });
+
+  it.each([
+    ['ThrottlingException', 400, true],
+    ['TooManyRequestsException', 429, true],
+    ['InternalFailure', 500, true],
+    ['MessageRejected', 400, false],
+    ['MailFromDomainNotVerifiedException', 400, false],
+    ['SendingPausedException', 400, false],
+  ])('treats %s (HTTP %i) as retryable: %s, by its name', async (name, status, retryable) => {
+    answer(status, { message: 'refused' }, name);
+    await expect(new SesEmailSender(client, undefined).send(message)).rejects.toMatchObject({
+      code: name,
+      retryable,
+    });
+  });
+});
+
+describe('Mailpit sender (#263)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('posts to the send API in its own field names', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ID: 'mp-1' }));
+
+    expect(await new MailpitEmailSender('http://127.0.0.1:8025').send(message)).toEqual({
+      messageId: 'mp-1',
+    });
+
+    const [url, init] = spy.mock.calls[0] ?? [];
+    expect(url).toBe('http://127.0.0.1:8025/api/v1/send');
+    expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toEqual({
+      From: { Email: 'no-reply@shop.example.ua', Name: 'Магазин, ТОВ' },
+      To: [{ Email: 'olena@example.com' }],
+      Subject: 'Замовлення №1 прийнято',
+      Text: 'Текст',
+      HTML: '<p>Текст</p>',
+      Tags: ['order_placed'],
+    });
+  });
+
+  it('retries a busy or absent Mailpit, not a refused message', async () => {
+    const sender = new MailpitEmailSender('http://127.0.0.1:8025');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('', { status: 503 }));
+    await expect(sender.send(message)).rejects.toMatchObject({ retryable: true });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('fetch failed'));
+    await expect(sender.send(message)).rejects.toMatchObject({ retryable: true });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('', { status: 400 }));
+    await expect(sender.send(message)).rejects.toMatchObject({ retryable: false });
+  });
+});

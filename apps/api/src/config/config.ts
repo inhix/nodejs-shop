@@ -180,9 +180,26 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.CHECKBOX_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // Email (ADR 0023): `ses` in production and staging, `mailpit` in development (Docker Compose),
+  // unset for none (tests). The From address must be verified in SES; links go to STOREFRONT_URL.
+  EMAIL_SENDER: z.enum(['ses', 'mailpit']).optional(),
+  EMAIL_FROM: z.email().optional(),
+  EMAIL_FROM_NAME: z.string().trim().min(1).max(100).optional(),
+  // Mailpit's HTTP API (development only).
+  MAILPIT_URL: z
+    .url({ protocol: /^https?$/ })
+    .default('http://127.0.0.1:8025')
+    .transform((url) => url.replace(/\/+$/, '')),
+  // SES v2: the region of the verified identity, and the configuration set for bounce and
+  // complaint events once it exists (Phase 8). Credentials come from the ECS task role.
+  SES_REGION: z
+    .string()
+    .regex(/^[a-z]{2}(-[a-z]+)+-\d$/)
+    .default('eu-central-1'),
+  SES_CONFIGURATION_SET: z.string().min(1).optional(),
   // Encrypts guest order tokens kept for repeated checkouts (#182 H3): 32 random bytes, base64
-  // (`openssl rand -base64 32`). Never logged. The API in production must set its own
-  // (`parseConfig`); the worker never uses it.
+  // (`openssl rand -base64 32`). Never logged. Production must set its own (`parseConfig`): the
+  // API seals tokens, the worker opens them for the guest's order email (#263, decision 2).
   ORDER_TOKEN_KEY: orderTokenKeySchema.default(DEV_ORDER_TOKEN_KEY),
   // The key before the last rotation, so tokens it sealed still open (#198 L3). Unset otherwise.
   ORDER_TOKEN_KEY_PREVIOUS: orderTokenKeySchema.optional(),
@@ -290,6 +307,20 @@ export const appConfigSchema = configSchema
       config.CHECKBOX_API_URL === OFFICIAL_PROVIDER_URLS.CHECKBOX_API_URL,
     { path: ['CHECKBOX_API_URL'], message: 'Production must use Checkbox’s official API' },
   )
+  // Email (ADR 0023, #263): a sender needs a From address and the storefront for its links;
+  // production sends through SES only.
+  .refine((config) => config.EMAIL_SENDER === undefined || config.EMAIL_FROM !== undefined, {
+    path: ['EMAIL_FROM'],
+    message: 'EMAIL_SENDER needs EMAIL_FROM',
+  })
+  .refine((config) => config.EMAIL_SENDER === undefined || config.STOREFRONT_URL !== undefined, {
+    path: ['STOREFRONT_URL'],
+    message: 'Emails need STOREFRONT_URL for their links',
+  })
+  .refine((config) => config.NODE_ENV !== 'production' || config.EMAIL_SENDER === 'ses', {
+    path: ['EMAIL_SENDER'],
+    message: 'Production sends email through SES',
+  })
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
@@ -334,20 +365,11 @@ export class ConfigValidationError extends Error {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** Which process reads the config: only the API seals guest order tokens. */
-export interface ParseConfigOptions {
-  readonly process?: 'api' | 'worker';
-}
-
-export function parseConfig(env: Env, options: ParseConfigOptions = {}): AppConfig {
+export function parseConfig(env: Env): AppConfig {
   const config = parseEnv(appConfigSchema, env);
-  // The API in production needs its own order-token key (#182 H3); the worker never seals or
-  // opens a token, so it does not need one (#198 L3).
-  if (
-    (options.process ?? 'api') === 'api' &&
-    config.NODE_ENV === 'production' &&
-    config.ORDER_TOKEN_KEY === DEV_ORDER_TOKEN_KEY
-  ) {
+  // Production needs its own order-token key (#182 H3): the API seals guest tokens and, since
+  // #263, the worker opens them for the guest's order email.
+  if (config.NODE_ENV === 'production' && config.ORDER_TOKEN_KEY === DEV_ORDER_TOKEN_KEY) {
     throw new ConfigValidationError(['ORDER_TOKEN_KEY: custom']);
   }
   return config;
