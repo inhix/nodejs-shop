@@ -1558,11 +1558,14 @@ export interface components {
             widthCm: number;
             heightCm: number;
             errorCodes: string[];
+            returnWaybillNumber: string | null;
+            carrierStatus: string | null;
+            lastTrackedAt: string | null;
             /** Format: date-time */
             createdAt: string;
         };
         /** @enum {string} */
-        ShipmentStatus: "queued" | "creating" | "created" | "failed" | "cancelled";
+        ShipmentStatus: "queued" | "creating" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */

@@ -332,6 +332,62 @@ describe('NovaPoshtaProvider waybills (fake Nova Poshta, #249)', () => {
     });
   });
 
+  it('tracks waybills with the sender phone, reading only status and the basis waybill (#253)', async () => {
+    answerWith({
+      ...WAYBILL,
+      data: [
+        {
+          Number: '20600000002545',
+          StatusCode: '103',
+          Status: 'Відмова від отримання',
+          LastCreatedOnTheBasisNumber: '20600000009999',
+          RecipientFullName: 'Коваль Олена',
+          PhoneRecipient: '380501234567',
+        },
+        {
+          Number: 20600000002546,
+          StatusCode: 7,
+          Status: 'Прибув на відділення',
+          LastCreatedOnTheBasisNumber: '',
+        },
+        { broken: true },
+      ],
+    });
+    const parcels = await provider.track(['20600000002545', '20600000002546']);
+    expect(sent[0]).toMatchObject({
+      modelName: 'TrackingDocumentGeneral',
+      calledMethod: 'getStatusDocuments',
+      methodProperties: {
+        Documents: [
+          { DocumentNumber: '20600000002545', Phone: '380671112233' },
+          { DocumentNumber: '20600000002546', Phone: '380671112233' },
+        ],
+      },
+    });
+    expect(parcels).toEqual([
+      {
+        number: '20600000002545',
+        statusCode: '103',
+        status: 'Відмова від отримання',
+        basisNumber: '20600000009999',
+      },
+      {
+        number: '20600000002546',
+        statusCode: '7',
+        status: 'Прибув на відділення',
+        basisNumber: null,
+      },
+    ]);
+  });
+
+  it('asks about at most 100 waybills at once, and none for an empty list', async () => {
+    await expect(provider.track([])).resolves.toEqual([]);
+    await expect(provider.track(Array.from({ length: 101 }, (_, i) => String(i)))).rejects.toThrow(
+      /At most 100/,
+    );
+    expect(sent).toEqual([]);
+  });
+
   it('refuses without a sender, before calling Nova Poshta', async () => {
     const noSender = new NovaPoshtaProvider({ baseUrl: BASE_URL, apiKey: API_KEY });
     expect(noSender.canCreateWaybills).toBe(false);

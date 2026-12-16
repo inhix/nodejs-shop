@@ -30,7 +30,9 @@ import type { JobHandler } from '../platform/queue/job-handler.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
+import { CompleteDeliveredJob } from '../orders/complete-delivered.job.js';
 import { CreateWaybillJob } from '../shipping/create-waybill.job.js';
+import { ParcelTrackingJob } from '../shipping/parcel-tracking.job.js';
 import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
 import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
@@ -98,6 +100,8 @@ export class WorkerModule {
             ReservedCheckJob,
             DirectorySyncJob,
             CreateWaybillJob,
+            ParcelTrackingJob,
+            CompleteDeliveredJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },

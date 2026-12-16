@@ -125,9 +125,35 @@ export type DeliverySnapshot = z.infer<typeof deliverySnapshotSchema>;
 
 /**
  * Where a waybill stands (#249): queued while Nova Poshta is unreachable or the job runs;
- * `cancelled` once staff deleted it (#251). `failed` and `cancelled` rows stay as records.
+ * `cancelled` once deleted (#251); then the parcel's way, from tracking (#253): `in_transit`,
+ * `arrived` (at the branch or in the locker), `delivered` (collected), `returning` (refused or
+ * not collected, on its way back), `returned` (back with the shop), `lost`.
  */
-export const SHIPMENT_STATUSES = ['queued', 'creating', 'created', 'failed', 'cancelled'] as const;
+export const SHIPMENT_STATUSES = [
+  'queued',
+  'creating',
+  'created',
+  'failed',
+  'cancelled',
+  'in_transit',
+  'arrived',
+  'delivered',
+  'returning',
+  'returned',
+  'lost',
+] as const;
+
+/** Statuses whose shipment has a waybill number at Nova Poshta. */
+export const SHIPMENT_STATUSES_WITH_WAYBILL = [
+  'created',
+  'cancelled',
+  'in_transit',
+  'arrived',
+  'delivered',
+  'returning',
+  'returned',
+  'lost',
+] as const satisfies readonly (typeof SHIPMENT_STATUSES)[number][];
 
 export const shipmentStatusSchema = z.enum(SHIPMENT_STATUSES).meta({ id: 'ShipmentStatus' });
 
@@ -166,6 +192,11 @@ export const adminShipmentSchema = z
     heightCm: z.int(),
     /** Nova Poshta's error codes when it refused the waybill (`failed`). */
     errorCodes: z.array(z.string()),
+    /** The waybill the parcel travels back on after a refusal (#253). */
+    returnWaybillNumber: z.string().nullable(),
+    /** Nova Poshta's last status text, Ukrainian, e.g. "Прибув на відділення". */
+    carrierStatus: z.string().nullable(),
+    lastTrackedAt: z.iso.datetime({ offset: true }).nullable(),
     createdAt: z.iso.datetime({ offset: true }),
   })
   .meta({ id: 'AdminShipment' });

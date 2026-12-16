@@ -4,6 +4,7 @@ import type { DynamicModule } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { DirectorySyncJob } from './directory-sync.job.js';
+import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import {
   AdminBulkShipmentsController,
@@ -11,6 +12,7 @@ import {
 } from './admin-shipments.controller.js';
 import { CreateWaybillJob } from './create-waybill.job.js';
 import { NovaPoshtaProvider } from './nova-poshta/nova-poshta.provider.js';
+import { ParcelTrackingJob } from './parcel-tracking.job.js';
 import type { NovaPoshtaSender } from './nova-poshta/nova-poshta.provider.js';
 import { ShipmentsService } from './shipments.service.js';
 import { SHIPPING_PROVIDER } from './shipping-provider.js';
@@ -77,21 +79,23 @@ export class ShippingModule {
 }
 
 /**
- * Shipping for the worker process (ADR 0020): the nightly directory sync and the waybill job.
+ * Shipping for the worker process (ADR 0020): the nightly directory sync, the waybill job and
+ * parcel tracking.
  */
 @Module({})
 export class ShippingJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: ShippingJobsModule,
-      imports: [OrdersJobsModule],
+      imports: [OrdersJobsModule, InventoryModule],
       providers: [
         DirectorySyncJob,
         ShipmentsService,
         CreateWaybillJob,
+        ParcelTrackingJob,
         { provide: SHIPPING_PROVIDER, useValue: shippingProvider(config) },
       ],
-      exports: [DirectorySyncJob, CreateWaybillJob, SHIPPING_PROVIDER],
+      exports: [DirectorySyncJob, CreateWaybillJob, ParcelTrackingJob, SHIPPING_PROVIDER],
     };
   }
 }

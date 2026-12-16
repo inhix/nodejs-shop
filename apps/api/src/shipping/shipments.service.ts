@@ -473,6 +473,9 @@ export function toAdmin(row: Shipment): AdminShipment {
     widthCm: row.widthCm,
     heightCm: row.heightCm,
     errorCodes: row.errorCodes,
+    returnWaybillNumber: row.returnWaybillNumber,
+    carrierStatus: row.carrierStatus,
+    lastTrackedAt: row.lastTrackedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }

@@ -338,7 +338,9 @@ erDiagram
         uuid order_id FK "one live (not failed) per order"
         uuid pickup_point_id FK
         text carrier "nova_poshta"
-        text status "queued | creating | created | failed | cancelled; tracking in 4g"
+        text status "queued | creating | created | failed | cancelled | in_transit | arrived | delivered | returning | returned | lost"
+        text return_waybill_number "the waybill a refused parcel travels back on"
+        timestamptz last_tracked_at "tracking every 2 h; stops after 60 days"
         timestamptz claimed_until "while a request or the job calls Nova Poshta"
         text recipient_ref "Counterparty.save, reused on retries"
         text waybill_number UK "with carrier; set when created"
@@ -640,6 +642,6 @@ must be empty before launch (ADR 0018, #184).
 | `payment.excess` | payments | payments: the automatic refund (ADR 0022); notifications: staff alert (Phase 4) |
 | `refund.succeeded` | payments | orders: applies `refund_completed` for order refunds; fiscalization: return receipt (ADR 0021, 0022) |
 | `user.verification_requested` | users | notifications: verification email (Phase 4, ADR 0023) |
-| `shipment.accepted`, `shipment.delivered`, `shipment.returned` | shipping | orders: applies the parcel events; inventory: consumes reservations on accepted; payments: marks the COD payment succeeded on delivered (Phase 4) |
+| `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.

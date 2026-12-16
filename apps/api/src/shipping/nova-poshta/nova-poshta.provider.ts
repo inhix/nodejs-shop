@@ -10,6 +10,7 @@ import type {
   DirectoryPoint,
   NewWaybill,
   ShippingProvider,
+  TrackedParcel,
   WaybillRecipient,
 } from '../shipping-provider.js';
 import { ShippingProviderError } from '../shipping-provider.js';
@@ -69,6 +70,17 @@ const waybillSchema = z.object({
   CostOnSite: z.union([z.string(), z.number()]).optional(),
   EstimatedDeliveryDate: z.string().optional(),
 });
+
+/** One `getStatusDocuments` row: only the fields tracking uses (no personal data). */
+const trackedSchema = z.object({
+  Number: z.union([z.string(), z.number()]).transform(String),
+  StatusCode: z.union([z.string(), z.number()]).transform(String),
+  Status: z.string(),
+  LastCreatedOnTheBasisNumber: z.string().nullish(),
+});
+
+/** "Метод дозволяє переглядати інформацію одночасно до 100 відправлень." */
+export const TRACKING_BATCH = 100;
 
 /** `info` is `{ totalCount }` on paged lists and a list of strings on errors. */
 const totalSchema = z.object({ totalCount: z.coerce.number().int().nonnegative() });
@@ -209,6 +221,33 @@ export class NovaPoshtaProvider implements ShippingProvider {
       if (error instanceof ShippingProviderError && error.codes.includes(ALREADY_DELETED)) return;
       throw error;
     }
+  }
+
+  /**
+   * `TrackingDocument.getStatusDocuments` for up to 100 waybills, with the sender's phone so the
+   * full data comes back. Only number, status and the basis waybill are read.
+   */
+  async track(numbers: readonly string[]): Promise<TrackedParcel[]> {
+    if (numbers.length === 0) return [];
+    if (numbers.length > TRACKING_BATCH)
+      throw new Error(`At most ${String(TRACKING_BATCH)} waybills`);
+    const phone = this.options.sender?.phone.replace(/^\+/, '') ?? '';
+    const answer = await this.call('TrackingDocumentGeneral', 'getStatusDocuments', {
+      Documents: numbers.map((number) => ({ DocumentNumber: number, Phone: phone })),
+    });
+    return answer.data.flatMap((row) => {
+      const parsed = trackedSchema.safeParse(row);
+      if (!parsed.success) return [];
+      const basis = parsed.data.LastCreatedOnTheBasisNumber?.trim() ?? '';
+      return [
+        {
+          number: parsed.data.Number,
+          statusCode: parsed.data.StatusCode,
+          status: parsed.data.Status,
+          basisNumber: basis === '' ? null : basis,
+        },
+      ];
+    });
   }
 
   private sender(): NovaPoshtaSender {
