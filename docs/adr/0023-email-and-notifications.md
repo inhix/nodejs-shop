@@ -165,3 +165,17 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   row `failed` with the error name and is not retried.
 - **Mailpit** runs in Docker Compose (`axllent/mailpit:v1.34.1`, `127.0.0.1:8025`).
 
+### #265 (PR 4j-2, approved 2026-12-16)
+
+- **Customer emails** through `OrderEmails` (the order link as in #263): `order.paid` (the fiscal
+  receipt comes from Checkbox separately), `order.shipped` (waybill number, pickup point),
+  `order.cancelled` (an unpaid order), `order.refund_pending` (a paid order cancelled says the
+  money will be returned; a parcel back with the shop is a received return), `order.refunded`
+  (amount, card or bank transfer). Staff's cancel reason is never shown; refunds promise no
+  number of days. No "parcel arrived" email: Nova Poshta texts the recipient.
+- **Staff alerts** to `STAFF_ALERT_EMAIL` (required in production) in Ukrainian, with the order
+  number, amounts, reasons and record IDs, never customer contact details: `payment.excess`,
+  `refund.succeeded` with reason `manual`, and two new events written in the transaction that
+  marks the row failed, `refund.failed` and `fiscal_receipt.failed`. Jobs that run out of
+  retries alert in 4m.
+

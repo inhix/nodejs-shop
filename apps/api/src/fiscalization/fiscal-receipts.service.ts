@@ -5,12 +5,14 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { REDIS_CLIENT } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
 import { withShiftLock } from './checkbox/shift-lock.js';
 import { FISCAL_PROVIDER, FiscalProviderError } from './fiscal-provider.js';
 import type { FiscalProvider, FiscalReceiptRequest } from './fiscal-provider.js';
+import { fiscalReceiptFailed } from './fiscalization.events.js';
 import { fiscalReceipts } from './fiscalization.schema.js';
 import { ReceiptTotalMismatch, returnReceipt, saleReceipt } from './receipt.js';
 
@@ -62,6 +64,7 @@ export class FiscalReceiptsService {
     @Inject(REDIS_CLIENT) private readonly redis: RedisClient,
     @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider | undefined,
     @Inject(FISCAL_SETTINGS) private readonly settings: FiscalSettings,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
   /**
@@ -320,11 +323,25 @@ export class FiscalReceiptsService {
     reason: string,
     context: Record<string, unknown>,
   ): Promise<void> {
-    await this.db
-      .update(fiscalReceipts)
-      .set({ status: 'failed', failureReason: reason.slice(0, 200) })
-      .where(eq(fiscalReceipts.id, receiptId));
-    // Staff must look: the payment has no receipt (an alert comes with 4m).
+    const failureReason = reason.slice(0, 200);
+    await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(fiscalReceipts)
+        .set({ status: 'failed', failureReason })
+        .where(eq(fiscalReceipts.id, receiptId))
+        .returning({ orderId: fiscalReceipts.orderId, kind: fiscalReceipts.kind });
+      if (row === undefined) return;
+      // Staff must look: the payment or refund has no receipt; the alert email consumes it (#265).
+      await this.outbox.write(
+        fiscalReceiptFailed,
+        {
+          aggregateType: 'fiscal_receipt',
+          aggregateId: receiptId,
+          payload: { receiptId, orderId: row.orderId, kind: row.kind, reason: failureReason },
+        },
+        tx,
+      );
+    });
     this.logger.error({ receiptId, reason, ...context }, 'Fiscal receipt failed');
   }
 }

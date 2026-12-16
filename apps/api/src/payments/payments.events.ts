@@ -51,5 +51,8 @@ export type RefundEventPayload = z.infer<typeof refundPayloadSchema>;
 /** A card refund to send to the provider: the `payments.refund` job does. */
 export const refundRequested = defineEvent('refund.requested', refundPayloadSchema);
 
+/** The provider refused a refund for good; the money is still with the shop (#265). */
+export const refundFailed = defineEvent('refund.failed', refundPayloadSchema);
+
 /** The money is back with the customer: the return receipt (4i) consumes it. */
 export const refundSucceeded = defineEvent('refund.succeeded', refundPayloadSchema);

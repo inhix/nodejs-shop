@@ -185,6 +185,9 @@ export const configSchema = z.object({
   EMAIL_SENDER: z.enum(['ses', 'mailpit']).optional(),
   EMAIL_FROM: z.email().optional(),
   EMAIL_FROM_NAME: z.string().trim().min(1).max(100).optional(),
+  // Where alerts about money problems go (excess payments, refused refunds, failed receipts;
+  // #265). Production requires it; unset elsewhere sends no alerts.
+  STAFF_ALERT_EMAIL: z.email().optional(),
   // Mailpit's HTTP API (development only).
   MAILPIT_URL: z
     .url({ protocol: /^https?$/ })
@@ -320,6 +323,10 @@ export const appConfigSchema = configSchema
   .refine((config) => config.NODE_ENV !== 'production' || config.EMAIL_SENDER === 'ses', {
     path: ['EMAIL_SENDER'],
     message: 'Production sends email through SES',
+  })
+  .refine((config) => config.NODE_ENV !== 'production' || config.STAFF_ALERT_EMAIL !== undefined, {
+    path: ['STAFF_ALERT_EMAIL'],
+    message: 'Production needs STAFF_ALERT_EMAIL for money alerts',
   })
   .refine(
     (config) =>

@@ -1,0 +1,161 @@
+import type { OrderEmailContext } from '../order-emails.service.js';
+import { escapeHtml, formatMoney, htmlLayout } from './format.js';
+import type { RenderedEmail } from './format.js';
+
+/** Words every order update shares. */
+const COMMON = {
+  uk: {
+    greeting: (name: string) => `Вітаємо, ${name}!`,
+    view: 'Переглянути замовлення',
+    guestNoToken:
+      'Відкрийте посилання в тому браузері, де ви оформили замовлення, або напишіть нам у відповідь на цей лист.',
+    thanks: 'Дякуємо, що обрали нас!',
+  },
+  en: {
+    greeting: (name: string) => `Hello, ${name}!`,
+    view: 'View your order',
+    guestNoToken:
+      'Open the link in the browser you ordered from, or reply to this email and we will help.',
+    thanks: 'Thank you for shopping with us!',
+  },
+} as const;
+
+/** Greeting, the update's paragraphs, the order link and a sign-off, as text and HTML. */
+function orderUpdate(
+  context: OrderEmailContext,
+  subject: string,
+  paragraphs: readonly string[],
+): RenderedEmail {
+  const t = COMMON[context.locale];
+  const text = [
+    t.greeting(context.firstName),
+    '',
+    ...paragraphs.flatMap((paragraph) => [paragraph, '']),
+    `${t.view}: ${context.orderUrl}`,
+    ...(context.guestWithoutToken ? [t.guestNoToken] : []),
+    '',
+    t.thanks,
+  ].join('\n');
+  const html = htmlLayout(
+    context.locale,
+    subject,
+    [
+      `<p>${escapeHtml(t.greeting(context.firstName))}</p>`,
+      ...paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`),
+      `<p><a href="${escapeHtml(context.orderUrl)}">${escapeHtml(t.view)}</a></p>`,
+      ...(context.guestWithoutToken ? [`<p>${escapeHtml(t.guestNoToken)}</p>`] : []),
+      `<p>${escapeHtml(t.thanks)}</p>`,
+    ].join('\n'),
+  );
+  return { subject, text, html };
+}
+
+const money = (context: OrderEmailContext, amount: number) =>
+  formatMoney(amount, context.order.total.currency, context.locale);
+
+/** `order.paid`: the payment arrived; Checkbox emails the fiscal receipt itself (#265). */
+export function renderOrderPaid(context: OrderEmailContext): RenderedEmail {
+  const { number } = context.order;
+  const total = money(context, context.order.total.amount);
+  return context.locale === 'uk'
+    ? orderUpdate(context, `Оплату замовлення №${String(number)} отримано`, [
+        `Ми отримали оплату ${total} за замовлення №${String(number)} і готуємо його до відправлення.`,
+        'Фіскальний чек надійде окремим листом.',
+      ])
+    : orderUpdate(context, `Payment for order No. ${String(number)} received`, [
+        `We have received your payment of ${total} for order No. ${String(number)} and are getting it ready to ship.`,
+        'Your fiscal receipt will arrive in a separate email.',
+      ]);
+}
+
+/** `order.shipped`: Nova Poshta has the parcel. */
+export function renderOrderShipped(
+  context: OrderEmailContext,
+  waybillNumber: string | null,
+): RenderedEmail {
+  const { number, delivery } = context.order;
+  const point = delivery === null ? null : `${delivery.name}, ${delivery.city}`;
+  if (context.locale === 'uk') {
+    return orderUpdate(context, `Замовлення №${String(number)} в дорозі`, [
+      `Ми передали замовлення №${String(number)} Новій пошті.`,
+      ...(waybillNumber === null ? [] : [`Номер накладної: ${waybillNumber}`]),
+      ...(point === null ? [] : [`Пункт отримання: ${point}`]),
+      'Нова пошта надішле SMS, коли посилка прибуде.',
+    ]);
+  }
+  return orderUpdate(context, `Order No. ${String(number)} is on its way`, [
+    `We have handed order No. ${String(number)} to Nova Poshta.`,
+    ...(waybillNumber === null ? [] : [`Waybill number: ${waybillNumber}`]),
+    ...(point === null ? [] : [`Pickup point: ${point}`]),
+    'Nova Poshta will text you when the parcel arrives.',
+  ]);
+}
+
+/**
+ * The order is cancelled (`order.cancelled`, or a paid order's `order.refund_pending` after a
+ * cancel). Staff's own reason is internal and never shown (#265, decision 3).
+ */
+export function renderOrderCancelled(
+  context: OrderEmailContext,
+  refundComing: boolean,
+): RenderedEmail {
+  const { number } = context.order;
+  const total = money(context, context.order.total.amount);
+  if (context.locale === 'uk') {
+    return orderUpdate(context, `Замовлення №${String(number)} скасовано`, [
+      `Замовлення №${String(number)} скасовано.`,
+      ...(refundComing ? [refundComingUk(total)] : []),
+    ]);
+  }
+  return orderUpdate(context, `Order No. ${String(number)} cancelled`, [
+    `Order No. ${String(number)} has been cancelled.`,
+    ...(refundComing ? [refundComingEn(total)] : []),
+  ]);
+}
+
+/** A delivered or refused parcel is back with the shop (`order.refund_pending`). */
+export function renderReturnReceived(context: OrderEmailContext): RenderedEmail {
+  const { number } = context.order;
+  const total = money(context, context.order.total.amount);
+  return context.locale === 'uk'
+    ? orderUpdate(context, `Повернення замовлення №${String(number)}`, [
+        `Ми отримали повернення замовлення №${String(number)}.`,
+        refundComingUk(total),
+      ])
+    : orderUpdate(context, `Return of order No. ${String(number)}`, [
+        `We have received the return of order No. ${String(number)}.`,
+        refundComingEn(total),
+      ]);
+}
+
+/** `order.refunded`: the money is back. How depends on how it was paid. */
+export function renderOrderRefunded(
+  context: OrderEmailContext,
+  refund: { readonly amount: number; readonly method: 'provider' | 'bank_transfer' },
+): RenderedEmail {
+  const { number } = context.order;
+  const amount = money(context, refund.amount);
+  if (context.locale === 'uk') {
+    return orderUpdate(context, `Кошти за замовлення №${String(number)} повернено`, [
+      refund.method === 'provider'
+        ? `Ми повернули ${amount} на картку, якою ви оплатили замовлення №${String(number)}.`
+        : `Ми повернули ${amount} за замовлення №${String(number)} банківським переказом.`,
+      'Банку може знадобитися кілька днів, щоб кошти відобразилися на рахунку.',
+    ]);
+  }
+  return orderUpdate(context, `Refund for order No. ${String(number)}`, [
+    refund.method === 'provider'
+      ? `We have refunded ${amount} to the card you paid for order No. ${String(number)} with.`
+      : `We have refunded ${amount} for order No. ${String(number)} by bank transfer.`,
+    'Your bank may take a few days to show it.',
+  ]);
+}
+
+/** No promised number of days: banks differ (#265, decision 4). */
+function refundComingUk(total: string): string {
+  return `Ми повернемо ${total}. Банку може знадобитися кілька днів, щоб кошти відобразилися на рахунку.`;
+}
+
+function refundComingEn(total: string): string {
+  return `We will refund ${total}. Your bank may take a few days to show it.`;
+}

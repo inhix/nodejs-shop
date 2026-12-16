@@ -28,6 +28,8 @@ import { SaleReceiptJob } from '../../src/fiscalization/sale-receipt.job.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { payments, refunds } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { createRedisClient } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
@@ -109,6 +111,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
           })
         : undefined,
       { taxCodes: [], requireTestRegister: true, ...settings },
+      app.get(OutboxService),
     );
   }
 
@@ -305,6 +308,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
           pollDelaysMs: [5, 5, 5],
         }),
         { taxCodes: [], requireTestRegister: true, ...settings },
+        app.get(OutboxService),
       );
 
     const outcomes = await Promise.all([
@@ -418,6 +422,16 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     expect(await receiptOf(order.paymentId)).toMatchObject({
       status: 'failed',
       failureReason: 'ERROR',
+    });
+    // Staff are alerted through the outbox (#265).
+    const receiptId = (await receiptOf(order.paymentId))?.id ?? '';
+    const [event] = await database.db
+      .select({ type: outboxEvents.eventType, payload: outboxEvents.payload })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, receiptId));
+    expect(event).toEqual({
+      type: 'fiscal_receipt.failed',
+      payload: { receiptId, orderId: order.orderId, kind: 'sale', reason: 'ERROR' },
     });
     const sells = checkbox.sells;
     expect(await service().issueSale(order.paymentId)).toBe('failed');

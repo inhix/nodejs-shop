@@ -637,19 +637,22 @@ must be empty before launch (ADR 0018, #184).
 |---|---|---|
 | `order.placed` | orders | **today:** `notifications.order_placed` emails the confirmation (#263; a guest's carries the order link) |
 | `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
-| `order.paid` | orders | notifications (Phase 4) |
+| `order.paid` | orders | **today:** `notifications.order_paid` emails "payment received" (#265) |
 | `order.fulfilling` | orders | none planned yet |
-| `order.cancelled` | orders | notifications (Phase 4) |
-| `order.shipped`, `order.delivered`, `order.returned` | orders | notifications; inventory: stock back on `returned` (Phase 4) |
+| `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265) |
+| `order.shipped` | orders | **today:** `notifications.order_shipped` emails the waybill number (#265) |
+| `order.delivered`, `order.returned` | orders | none yet (Nova Poshta texts on arrival; returned goods are restocked by hand) |
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
-| `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand |
-| `order.refunded` | orders | notifications (Phase 4) |
+| `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`) or a received return (#265) |
+| `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
 | `payment.expired` | payments | notifications (Phase 4) |
-| `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); notifications: staff alert (Phase 4) |
+| `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
-| `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
+| `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
+| `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
+| `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users | notifications: verification email (Phase 4, ADR 0023) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 

@@ -1,0 +1,140 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import { fiscalReceiptFailed } from '../fiscalization/fiscalization.events.js';
+import type { FiscalReceiptEventPayload } from '../fiscalization/fiscalization.events.js';
+import { paymentExcess, refundFailed, refundSucceeded } from '../payments/payments.events.js';
+import type { PaymentEventPayload, RefundEventPayload } from '../payments/payments.events.js';
+import { PaymentsService } from '../payments/payments.service.js';
+import { RefundsService } from '../payments/refunds.service.js';
+import { envelopeSchema } from '../platform/outbox/outbox-event.js';
+import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
+import type { JobHandler } from '../platform/queue/job-handler.js';
+import { StaffAlerts } from './staff-alerts.service.js';
+import { formatMoney } from './templates/format.js';
+
+const uah = (amount: number) => formatMoney(amount, 'UAH', 'uk');
+
+const EXCESS_REASONS: Readonly<Record<string, string>> = {
+  duplicate: 'замовлення оплачено двічі',
+  order_not_payable: 'оплата надійшла, коли замовлення вже не можна було оплатити',
+};
+
+/** Money the order could not use (`payment.excess`): it is refunded automatically (#257). */
+@Injectable()
+export class ExcessPaymentAlertJob implements JobHandler<EventEnvelope<PaymentEventPayload>> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_excess_payment';
+  readonly consumes = paymentExcess;
+  readonly schema = envelopeSchema(paymentExcess);
+
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+  ) {}
+
+  async handle(data: EventEnvelope<PaymentEventPayload>): Promise<void> {
+    const payment = await this.payments.paymentForReceipt(data.payload.paymentId);
+    const reason = data.payload.excessReason;
+    await this.alerts.send(data.eventId, data.payload.orderId, {
+      title: 'Зайва оплата',
+      facts: [
+        ['Сума', payment === undefined ? '?' : uah(payment.amount)],
+        ['Причина', reason === null ? '?' : (EXCESS_REASONS[reason] ?? reason)],
+        ['Провайдер', data.payload.provider],
+        ['Платіж', data.payload.paymentId],
+      ],
+      action:
+        'Кошти повертаються клієнту автоматично. Перевірте повернення і фіскальні чеки (питання до бухгалтера).',
+    });
+  }
+}
+
+/** A refund made in the provider's cabinet (`refund.succeeded`, reason `manual`, ADR 0022). */
+@Injectable()
+export class ManualRefundAlertJob implements JobHandler<EventEnvelope<RefundEventPayload>> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_manual_refund';
+  readonly consumes = refundSucceeded;
+  readonly schema = envelopeSchema(refundSucceeded);
+
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+  ) {}
+
+  async handle(data: EventEnvelope<RefundEventPayload>): Promise<void> {
+    // Refunds the shop made itself need no alert.
+    if (data.payload.reason !== 'manual') return;
+    const refund = await this.refunds.refundForReceipt(data.payload.refundId);
+    await this.alerts.send(data.eventId, data.payload.orderId, {
+      title: 'Кошти повернено поза магазином',
+      facts: [
+        ['Сума', refund === undefined ? '?' : uah(refund.amount)],
+        ['Платіж', data.payload.paymentId],
+        ['Повернення', data.payload.refundId],
+      ],
+      action:
+        'Хтось повернув оплату в кабінеті провайдера. Статус замовлення не змінено: вирішіть, чи скасувати його.',
+    });
+  }
+}
+
+/** The provider refused a refund for good (`refund.failed`): the money is still with the shop. */
+@Injectable()
+export class RefundFailedAlertJob implements JobHandler<EventEnvelope<RefundEventPayload>> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_refund_failed';
+  readonly consumes = refundFailed;
+  readonly schema = envelopeSchema(refundFailed);
+
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+  ) {}
+
+  async handle(data: EventEnvelope<RefundEventPayload>): Promise<void> {
+    const refund = (await this.refunds.refundsForOrder(data.payload.orderId)).find(
+      (row) => row.id === data.payload.refundId,
+    );
+    await this.alerts.send(data.eventId, data.payload.orderId, {
+      title: 'Повернення коштів не вдалося',
+      facts: [
+        ['Сума', refund === undefined ? '?' : uah(refund.amount.amount)],
+        ['Відповідь провайдера', refund?.failureReason ?? '?'],
+        ['Повернення', data.payload.refundId],
+      ],
+      action:
+        'Кошти ще в магазині. Перевірте платіж у кабінеті провайдера; система спробує ще раз через добу.',
+    });
+  }
+}
+
+const RECEIPT_KINDS: Readonly<Record<string, string>> = {
+  sale: 'чек продажу',
+  return: 'чек повернення',
+};
+
+/** A fiscal receipt failed for good (`fiscal_receipt.failed`, ADR 0021). */
+@Injectable()
+export class FiscalReceiptFailedAlertJob implements JobHandler<
+  EventEnvelope<FiscalReceiptEventPayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_fiscal_receipt_failed';
+  readonly consumes = fiscalReceiptFailed;
+  readonly schema = envelopeSchema(fiscalReceiptFailed);
+
+  constructor(@Inject(StaffAlerts) private readonly alerts: StaffAlerts) {}
+
+  async handle(data: EventEnvelope<FiscalReceiptEventPayload>): Promise<void> {
+    await this.alerts.send(data.eventId, data.payload.orderId, {
+      title: 'Фіскальний чек не видано',
+      facts: [
+        ['Чек', RECEIPT_KINDS[data.payload.kind] ?? data.payload.kind],
+        ['Причина', data.payload.reason],
+        ['Запис', data.payload.receiptId],
+      ],
+      action: 'Перевірте касу в кабінеті Checkbox і видайте чек вручну, якщо потрібно.',
+    });
+  }
+}

@@ -10,14 +10,10 @@
  */
 export const EVENTS_WITHOUT_CONSUMER: ReadonlySet<string> = new Set([
   'order.confirmed',
-  'order.paid',
   'order.fulfilling',
-  'order.shipped',
   'order.delivered',
   'order.completed',
-  'order.cancelled',
   'order.returned',
-  'order.refunded',
   'payment.expired',
   // Parcel tracking (#253): emails (4j) consume them.
   'shipment.accepted',

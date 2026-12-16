@@ -1,0 +1,584 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { Locale, OrderStatus } from '@shop/contracts';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import { parseConfig } from '../../src/config/config.js';
+import { EmailSendError } from '../../src/notifications/email-sender.js';
+import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
+import { EmailService, recipientHash } from '../../src/notifications/email.service.js';
+import { emailMessages } from '../../src/notifications/notifications.schema.js';
+import { OrderEmails } from '../../src/notifications/order-emails.service.js';
+import { OrderPlacedEmailJob } from '../../src/notifications/order-placed-email.job.js';
+import {
+  OrderCancelledEmailJob,
+  OrderPaidEmailJob,
+  OrderRefundedEmailJob,
+  OrderRefundPendingEmailJob,
+  OrderShippedEmailJob,
+} from '../../src/notifications/order-update-emails.job.js';
+import {
+  ExcessPaymentAlertJob,
+  FiscalReceiptFailedAlertJob,
+  ManualRefundAlertJob,
+  RefundFailedAlertJob,
+} from '../../src/notifications/staff-alerts.job.js';
+import { StaffAlerts } from '../../src/notifications/staff-alerts.service.js';
+import { formatMoney } from '../../src/notifications/templates/format.js';
+import { payments, refunds } from '../../src/payments/payments.schema.js';
+import { PaymentsService } from '../../src/payments/payments.service.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
+import { ShipmentsService } from '../../src/shipping/shipments.service.js';
+import { shipments } from '../../src/shipping/shipping.schema.js';
+import { orders } from '../../src/orders/orders.schema.js';
+import { OrdersService } from '../../src/orders/orders.service.js';
+import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
+import type { OrderEventPayload } from '../../src/orders/orders.events.js';
+import { TokenSealer } from '../../src/platform/sealed-token.js';
+import { newSecretToken } from '../../src/platform/secret-token.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { addPickupPoint } from '../support/pickup-points.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const STOREFRONT = 'https://shop.example.ua';
+
+/** Records what it would send; can be told to fail. */
+class FakeSender implements EmailSender {
+  readonly sent: EmailMessage[] = [];
+  failure: EmailSendError | undefined;
+
+  send(message: EmailMessage): Promise<{ messageId: string }> {
+    if (this.failure !== undefined) return Promise.reject(this.failure);
+    this.sent.push(message);
+    return Promise.resolve({ messageId: `msg-${String(this.sent.length)}` });
+  }
+}
+
+describe('order emails and staff alerts (real Postgres, fake sender)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let sender: FakeSender;
+  let job: OrderPlacedEmailJob;
+  const sealer = new TokenSealer(Buffer.alloc(32, 7));
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+  });
+
+  beforeEach(() => {
+    sender = new FakeSender();
+    job = jobWith(sender);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await database.stop();
+  });
+
+  function jobWith(emailSender: EmailSender | undefined, configured = true) {
+    return new OrderPlacedEmailJob(emailsWith(emailSender, configured));
+  }
+
+  function emailsWith(emailSender: EmailSender | undefined, configured = true) {
+    return new OrderEmails(
+      new EmailService(
+        database.db,
+        emailSender,
+        configured
+          ? {
+              from: { address: 'no-reply@shop.example.ua', name: 'Магазин' },
+              storefrontUrl: STOREFRONT,
+              staffAlertEmail: 'staff@shop.example.ua',
+            }
+          : undefined,
+      ),
+      app.get(OrdersService),
+      sealer,
+    );
+  }
+
+  /** A placed order: a guest's (with its sealed token) or a signed-in customer's. */
+  async function placed(options: { guest?: boolean; locale?: Locale } = {}) {
+    const [category] = await database.db
+      .insert(categories)
+      .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
+      .returning();
+    const [product] = await database.db
+      .insert(products)
+      .values({ categoryId: category?.id ?? '', slug: `p-${randomUUID()}`, name: { uk: 'Кеди' } })
+      .returning();
+    const [variant] = await database.db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: 45_000 })
+      .returning();
+    let userId: string | null = null;
+    if (options.guest === false) {
+      const [user] = await database.db
+        .insert(users)
+        .values({
+          email: `user-${randomUUID()}@example.com`,
+          passwordHash: 'not a real hash',
+          firstName: 'Олена',
+          lastName: 'Коваль',
+          role: 'customer',
+        })
+        .returning();
+      userId = user?.id ?? null;
+    }
+    const token = newSecretToken();
+    const checkoutKey = `guest:${randomUUID()}`;
+    const order = await database.db.transaction((tx) =>
+      app.get(OrdersService).placeOrder(
+        {
+          userId,
+          paymentMethod: 'cod',
+          customer: {
+            email: 'olena@example.com',
+            phone: '+380501234567',
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            paternalName: null,
+          },
+          locale: options.locale ?? 'uk',
+          lines: [
+            {
+              variantId: variant?.id ?? '',
+              productName: { uk: 'Кеди', en: 'Sneakers' },
+              sku: 'SNK',
+              attributes: {},
+              unitPriceAmount: 45_000,
+              quantity: 1,
+            },
+          ],
+          discountAmount: 0,
+          shippingAmount: 0,
+          paymentDueAt: null,
+          checkoutKey,
+          checkoutFingerprint: randomUUID(),
+          ...(userId === null && {
+            accessToken: { token, sealed: sealer.seal(token, checkoutKey) },
+          }),
+        },
+        tx,
+      ),
+    );
+    return { orderId: order.id, token };
+  }
+
+  function event(orderId: string): EventEnvelope<OrderEventPayload> {
+    return {
+      eventId: randomUUID(),
+      type: 'order.placed',
+      aggregateType: 'order',
+      aggregateId: orderId,
+      occurredAt: new Date().toISOString(),
+      payload: { orderId, status: 'confirmed', previousStatus: null, paymentMethod: 'cod' },
+    };
+  }
+
+  async function rowFor(eventId: string) {
+    const [row] = await database.db
+      .select()
+      .from(emailMessages)
+      .where(eq(emailMessages.dedupKey, `${eventId}.order_placed`));
+    return row;
+  }
+
+  it('emails a guest their order with the order link, its token in the fragment', async () => {
+    const order = await placed();
+    const envelope = event(order.orderId);
+
+    await job.handle(envelope);
+
+    expect(sender.sent).toHaveLength(1);
+    const [email] = sender.sent;
+    expect(email).toMatchObject({
+      from: { address: 'no-reply@shop.example.ua', name: 'Магазин' },
+      to: 'olena@example.com',
+      tags: { template: 'order_placed' },
+    });
+    expect(email?.subject).toMatch(/^Замовлення №\d+ прийнято$/);
+    expect(email?.text).toContain(
+      `${STOREFRONT}/orders/${order.orderId}#token=${encodeURIComponent(order.token)}`,
+    );
+    expect(await rowFor(envelope.eventId)).toMatchObject({
+      template: 'order_placed',
+      locale: 'uk',
+      status: 'sent',
+      providerMessageId: 'msg-1',
+      // The address itself is never stored: only its hash, case-insensitive.
+      recipientHash: recipientHash(' Olena@Example.com '),
+    });
+    const row = await rowFor(envelope.eventId);
+    expect(JSON.stringify(row)).not.toContain('olena@');
+  });
+
+  it('sends once, however often the job runs for the same event', async () => {
+    const order = await placed();
+    const envelope = event(order.orderId);
+
+    await job.handle(envelope);
+    await job.handle(envelope);
+    await jobWith(sender).handle(envelope);
+
+    expect(sender.sent).toHaveLength(1);
+  });
+
+  it('links a customer to the order without a token, in English for an English order', async () => {
+    const order = await placed({ guest: false, locale: 'en' });
+
+    await job.handle(event(order.orderId));
+
+    const [email] = sender.sent;
+    expect(email?.subject).toMatch(/^Order No\. \d+ received$/);
+    expect(email?.text).toContain(`${STOREFRONT}/orders/${order.orderId}\n`);
+    expect(email?.text).not.toContain('#token=');
+    expect(email?.text).toContain('Sneakers × 1');
+  });
+
+  it('tells a guest whose token was already cleared how to open the order', async () => {
+    const order = await placed();
+    await database.db
+      .update(orders)
+      .set({ accessTokenSealed: null })
+      .where(eq(orders.id, order.orderId));
+
+    await job.handle(event(order.orderId));
+
+    expect(sender.sent[0]?.text).not.toContain('#token=');
+    expect(sender.sent[0]?.text).toContain('Відкрийте посилання в тому браузері');
+  });
+
+  it('retries when the provider is busy, keeping the email pending; fails a refusal for good', async () => {
+    const busy = await placed();
+    const busyEvent = event(busy.orderId);
+    sender.failure = new EmailSendError('busy', { code: 'ThrottlingException', retryable: true });
+    await expect(job.handle(busyEvent)).rejects.toBeInstanceOf(EmailSendError);
+    expect((await rowFor(busyEvent.eventId))?.status).toBe('pending');
+    sender.failure = undefined;
+    await job.handle(busyEvent);
+    expect((await rowFor(busyEvent.eventId))?.status).toBe('sent');
+
+    const refused = await placed();
+    const refusedEvent = event(refused.orderId);
+    sender.failure = new EmailSendError('no', { code: 'MessageRejected', retryable: false });
+    await job.handle(refusedEvent);
+    expect(await rowFor(refusedEvent.eventId)).toMatchObject({
+      status: 'failed',
+      failureReason: 'MessageRejected',
+    });
+    sender.failure = undefined;
+    await job.handle(refusedEvent);
+    expect(sender.sent).toHaveLength(1);
+  });
+
+  it('sends nothing and records nothing while email is off', async () => {
+    const order = await placed();
+    const envelope = event(order.orderId);
+
+    await jobWith(undefined, false).handle(envelope);
+
+    expect(await rowFor(envelope.eventId)).toBeUndefined();
+  });
+
+  it('runs in the notifications queue on order.placed', () => {
+    expect(job).toMatchObject({ queue: 'notifications', name: 'notifications.order_placed' });
+    expect(job.consumes.type).toBe('order.placed');
+  });
+
+  /** An order event as the relay delivers it. */
+  function statusEvent(
+    orderId: string,
+    status: OrderStatus,
+    previousStatus: OrderStatus | null,
+  ): EventEnvelope<OrderEventPayload> {
+    return {
+      eventId: randomUUID(),
+      type: `order.${status}`,
+      aggregateType: 'order',
+      aggregateId: orderId,
+      occurredAt: new Date().toISOString(),
+      payload: { orderId, status, previousStatus, paymentMethod: 'cod' },
+    };
+  }
+
+  function envelope<P>(type: string, aggregateId: string, payload: P): EventEnvelope<P> {
+    return {
+      eventId: randomUUID(),
+      type,
+      aggregateType: type.split('.')[0] ?? '',
+      aggregateId,
+      occurredAt: new Date().toISOString(),
+      payload,
+    };
+  }
+
+  /** A succeeded card payment on the order. */
+  async function cardPayment(orderId: string, excess = false) {
+    const [payment] = await database.db
+      .insert(payments)
+      .values({
+        orderId,
+        method: 'card',
+        provider: 'monobank',
+        providerRef: `inv-${randomUUID()}`,
+        status: 'succeeded',
+        amount: 45_000,
+        currency: 'UAH',
+        idempotencyKey: randomUUID(),
+        expiresAt: new Date(Date.now() + 1_200_000),
+        ...(excess && { excessReason: 'duplicate' as const }),
+      })
+      .returning();
+    return payment?.id ?? '';
+  }
+
+  async function refund(
+    orderId: string,
+    paymentId: string,
+    values: { reason: 'order' | 'manual'; status: 'succeeded' | 'failed'; failureReason?: string },
+  ) {
+    const [row] = await database.db
+      .insert(refunds)
+      .values({
+        orderId,
+        paymentId,
+        method: 'provider',
+        amount: 45_000,
+        currency: 'UAH',
+        ...values,
+      })
+      .returning();
+    return row?.id ?? '';
+  }
+
+  describe('order updates (#265)', () => {
+    const emails = () => emailsWith(sender);
+
+    it('payment received, once per event', async () => {
+      const order = await placed();
+      const paid = statusEvent(order.orderId, 'paid', 'pending_payment');
+      const job = new OrderPaidEmailJob(emails());
+
+      await job.handle(paid);
+      await job.handle(paid);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toMatch(/^Оплату замовлення №\d+ отримано$/);
+      expect(sender.sent[0]?.text).toContain('Фіскальний чек надійде окремим листом.');
+      expect(sender.sent[0]?.to).toBe('olena@example.com');
+    });
+
+    it('parcel on its way, with the waybill number', async () => {
+      const order = await placed();
+      const point = await addPickupPoint(database.db);
+      await database.db.insert(shipments).values({
+        orderId: order.orderId,
+        pickupPointId: point.id,
+        carrier: 'nova_poshta',
+        status: 'in_transit',
+        waybillRef: randomUUID(),
+        waybillNumber: '20450000012345',
+        weightGrams: 1_000,
+        lengthCm: 30,
+        widthCm: 20,
+        heightCm: 10,
+        declaredValueAmount: 45_000,
+        codAmount: 45_000,
+      });
+
+      await new OrderShippedEmailJob(emails(), app.get(ShipmentsService)).handle(
+        statusEvent(order.orderId, 'shipped', 'fulfilling'),
+      );
+
+      expect(sender.sent[0]?.subject).toMatch(/в дорозі$/);
+      expect(sender.sent[0]?.text).toContain('Номер накладної: 20450000012345');
+    });
+
+    it('cancelled: unpaid says nothing of money; a paid cancel says it will be returned', async () => {
+      const unpaid = await placed();
+      await new OrderCancelledEmailJob(emails()).handle(
+        statusEvent(unpaid.orderId, 'cancelled', 'confirmed'),
+      );
+      const paid = await placed();
+      await new OrderRefundPendingEmailJob(emails()).handle(
+        statusEvent(paid.orderId, 'refund_pending', 'paid'),
+      );
+
+      expect(sender.sent.map((email) => email.subject.replace(/№\d+/, '№N'))).toEqual([
+        'Замовлення №N скасовано',
+        'Замовлення №N скасовано',
+      ]);
+      expect(sender.sent[0]?.text).not.toContain('повернемо');
+      expect(sender.sent[1]?.text).toContain('Ми повернемо');
+    });
+
+    it('a parcel back with the shop is a received return', async () => {
+      const order = await placed();
+
+      await new OrderRefundPendingEmailJob(emails()).handle(
+        statusEvent(order.orderId, 'refund_pending', 'delivered'),
+      );
+
+      expect(sender.sent[0]?.subject).toMatch(/^Повернення замовлення №\d+$/);
+      expect(sender.sent[0]?.text).toContain('Ми отримали повернення');
+    });
+
+    it('money returned: the refunded amount, to the card', async () => {
+      const order = await placed();
+      await refund(order.orderId, await cardPayment(order.orderId), {
+        reason: 'order',
+        status: 'succeeded',
+      });
+
+      await new OrderRefundedEmailJob(emails(), app.get(RefundsService)).handle(
+        statusEvent(order.orderId, 'refunded', 'refund_pending'),
+      );
+
+      expect(sender.sent[0]?.subject).toMatch(/повернено$/);
+      expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
+    });
+  });
+
+  describe('staff alerts (#265)', () => {
+    const alerts = () =>
+      new StaffAlerts(
+        new EmailService(database.db, sender, {
+          from: { address: 'no-reply@shop.example.ua', name: 'Магазин' },
+          storefrontUrl: STOREFRONT,
+          staffAlertEmail: 'staff@shop.example.ua',
+        }),
+        app.get(OrdersService),
+      );
+
+    it('alerts staff to an excess payment, with the order number and no customer details', async () => {
+      const order = await placed();
+      const paymentId = await cardPayment(order.orderId, true);
+      const event = envelope('payment.excess', paymentId, {
+        paymentId,
+        orderId: order.orderId,
+        provider: 'monobank' as const,
+        excessReason: 'duplicate' as const,
+        failureReason: null,
+      });
+
+      await new ExcessPaymentAlertJob(alerts(), app.get(PaymentsService)).handle(event);
+      await new ExcessPaymentAlertJob(alerts(), app.get(PaymentsService)).handle(event);
+
+      expect(sender.sent).toHaveLength(1);
+      const [alert] = sender.sent;
+      expect(alert?.to).toBe('staff@shop.example.ua');
+      expect(alert?.subject).toMatch(/^\[Магазин\] Зайва оплата: замовлення №\d+$/);
+      expect(alert?.text).toContain('замовлення оплачено двічі');
+      expect(alert?.text).toContain(formatMoney(45_000, 'UAH', 'uk'));
+      expect(`${alert?.text ?? ''}${alert?.html ?? ''}`).not.toMatch(/olena@|380501234567/);
+    });
+
+    it('alerts to a refund made in the cabinet, not to refunds the shop made itself', async () => {
+      const order = await placed();
+      const paymentId = await cardPayment(order.orderId);
+      const own = await refund(order.orderId, paymentId, { reason: 'order', status: 'succeeded' });
+      const job = new ManualRefundAlertJob(alerts(), app.get(RefundsService));
+
+      await job.handle(
+        envelope('refund.succeeded', own, {
+          refundId: own,
+          orderId: order.orderId,
+          paymentId,
+          reason: 'order' as const,
+        }),
+      );
+      expect(sender.sent).toEqual([]);
+
+      const other = await placed();
+      const otherPayment = await cardPayment(other.orderId);
+      const manual = await refund(other.orderId, otherPayment, {
+        reason: 'manual',
+        status: 'succeeded',
+      });
+      await job.handle(
+        envelope('refund.succeeded', manual, {
+          refundId: manual,
+          orderId: other.orderId,
+          paymentId: otherPayment,
+          reason: 'manual' as const,
+        }),
+      );
+      expect(sender.sent[0]?.subject).toContain('Кошти повернено поза магазином');
+    });
+
+    it('alerts to a refused refund with the answer of the provider, and to a failed receipt', async () => {
+      const order = await placed();
+      const paymentId = await cardPayment(order.orderId);
+      const failed = await refund(order.orderId, paymentId, {
+        reason: 'order',
+        status: 'failed',
+        failureReason: 'cash_register.receipts_limit',
+      });
+
+      await new RefundFailedAlertJob(alerts(), app.get(RefundsService)).handle(
+        envelope('refund.failed', failed, {
+          refundId: failed,
+          orderId: order.orderId,
+          paymentId,
+          reason: 'order' as const,
+        }),
+      );
+      await new FiscalReceiptFailedAlertJob(alerts()).handle(
+        envelope('fiscal_receipt.failed', randomUUID(), {
+          receiptId: randomUUID(),
+          orderId: order.orderId,
+          kind: 'sale' as const,
+          reason: 'total_mismatch',
+        }),
+      );
+
+      expect(sender.sent.map((email) => email.subject.split(':')[0])).toEqual([
+        '[Магазин] Повернення коштів не вдалося',
+        '[Магазин] Фіскальний чек не видано',
+      ]);
+      expect(sender.sent[0]?.text).toContain('Відповідь провайдера: cash_register.receipts_limit');
+      expect(sender.sent[1]?.text).toContain('Чек: чек продажу');
+      expect(sender.sent[1]?.text).toContain('Причина: total_mismatch');
+    });
+
+    it('sends no alert without STAFF_ALERT_EMAIL', async () => {
+      const order = await placed();
+      const quiet = new StaffAlerts(
+        new EmailService(database.db, sender, {
+          from: { address: 'no-reply@shop.example.ua', name: null },
+          storefrontUrl: STOREFRONT,
+          staffAlertEmail: null,
+        }),
+        app.get(OrdersService),
+      );
+
+      await new FiscalReceiptFailedAlertJob(quiet).handle(
+        envelope('fiscal_receipt.failed', randomUUID(), {
+          receiptId: randomUUID(),
+          orderId: order.orderId,
+          kind: 'return' as const,
+          reason: 'ERROR',
+        }),
+      );
+
+      expect(sender.sent).toEqual([]);
+    });
+  });
+});
