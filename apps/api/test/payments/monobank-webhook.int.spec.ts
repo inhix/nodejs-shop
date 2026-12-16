@@ -15,7 +15,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { PlacedOrder } from '../../src/orders/orders.service.js';
-import { paymentEvents, payments } from '../../src/payments/payments.schema.js';
+import { paymentEvents, payments, refunds } from '../../src/payments/payments.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { startMigratedDatabase } from '../support/postgres.js';
@@ -390,16 +390,39 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     expect((await outboxOf(payment.id)).map((row) => row.type)).toEqual(['payment.succeeded']);
   });
 
-  it('a payment reversed outside the shop is recorded and changes nothing', async () => {
+  it('records a payment reversed outside the shop as a manual refund, leaving the order (#255)', async () => {
     const { placed, invoiceId } = await orderWithInvoice();
     await deliver(update(invoiceId, 'success'));
 
     expect((await deliver(update(invoiceId, 'reversed'))).statusCode).toBe(200);
+    // The same webhook again: one refund.
+    expect((await deliver(update(invoiceId, 'reversed'))).statusCode).toBe(200);
 
-    expect((await paymentOf(invoiceId)).status).toBe('succeeded');
+    const payment = await paymentOf(invoiceId);
+    expect(payment.status).toBe('succeeded');
     expect(await orderStatus(placed.id)).toBe('paid');
+    const recorded = await database.db
+      .select()
+      .from(refunds)
+      .where(eq(refunds.paymentId, payment.id));
+    expect(recorded).toMatchObject([
+      { reason: 'manual', method: 'provider', status: 'succeeded', amount: TOTAL },
+    ]);
     const reversed = (await eventsOf(invoiceId)).find((row) => row.dedupKey.includes(':reversed:'));
-    expect(reversed?.outcome).toBe('ignored');
+    expect(reversed?.outcome).toBe('applied');
+    const [refundEvent] = await outboxOf(recorded[0]?.id ?? '');
+    expect(refundEvent?.type).toBe('refund.succeeded');
+  });
+
+  it('ignores a reversal of a payment that never succeeded', async () => {
+    const { invoiceId } = await orderWithInvoice();
+
+    expect((await deliver(update(invoiceId, 'reversed'))).statusCode).toBe(200);
+
+    const payment = await paymentOf(invoiceId);
+    expect(
+      await database.db.select().from(refunds).where(eq(refunds.paymentId, payment.id)),
+    ).toEqual([]);
   });
 
   it('records an update for an invoice we do not know, without a payment', async () => {

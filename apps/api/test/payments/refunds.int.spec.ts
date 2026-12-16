@@ -1,0 +1,484 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { PaymentMethod } from '@shop/contracts';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import { parseConfig } from '../../src/config/config.js';
+import { orders } from '../../src/orders/orders.schema.js';
+import { OrdersService } from '../../src/orders/orders.service.js';
+import { PaymentProviderError } from '../../src/payments/payment-provider.js';
+import type {
+  PaymentProvider,
+  ProviderUpdate,
+  RefundResult,
+} from '../../src/payments/payment-provider.js';
+import { payments, refunds } from '../../src/payments/payments.schema.js';
+import { PaymentsService } from '../../src/payments/payments.service.js';
+import { RefundJob } from '../../src/payments/refund.job.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const TOTAL = 90_000;
+
+/** A monobank client whose answers each test scripts; it counts refund calls. */
+class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 'refund'> {
+  readonly name = 'monobank' as const;
+  /** What the status check reports about a payment. */
+  status: 'success' | 'reversed' | 'down' = 'success';
+  /** What `refund` does. */
+  answer: RefundResult | 'down' | 'refused' = {
+    status: 'succeeded',
+    modifiedAt: new Date('2026-12-16T10:00:00Z'),
+    failureReason: null,
+  };
+  refundCalls: { providerRef: string; amount: number; refundId: string }[] = [];
+  /** Runs while a status check is in flight: lets a test deliver a webhook at that moment. */
+  duringStatusCheck: (() => Promise<unknown>) | undefined;
+
+  async fetchStatus(): Promise<ProviderUpdate | null> {
+    await this.duringStatusCheck?.();
+    if (this.status === 'down') {
+      throw new PaymentProviderError('monobank', 'down', { retryable: true });
+    }
+    return {
+      provider: 'monobank',
+      providerRef: 'x',
+      status: this.status === 'reversed' ? 'reversed' : 'succeeded',
+      modifiedAt: new Date('2026-12-16T09:00:00Z'),
+      amount: TOTAL,
+      currency: 'UAH',
+      failureReason: null,
+      dedupKey: randomUUID(),
+      payload: {},
+    };
+  }
+
+  refund(
+    payment: { providerRef: string; amount: number },
+    refundId: string,
+  ): Promise<RefundResult> {
+    this.refundCalls.push({ ...payment, refundId });
+    if (this.answer === 'down') {
+      return Promise.reject(new PaymentProviderError('monobank', 'down', { retryable: true }));
+    }
+    if (this.answer === 'refused') {
+      return Promise.reject(new PaymentProviderError('monobank', 'HTTP 400 BAD_REQUEST'));
+    }
+    return Promise.resolve(this.answer);
+  }
+}
+
+describe('refunds (real Postgres, fake provider)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let monobank: FakeMonobank;
+  let service: RefundsService;
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+  });
+
+  beforeEach(() => {
+    monobank = new FakeMonobank();
+    service = new RefundsService(
+      database.db,
+      app.get(OrdersService),
+      app.get(OutboxService),
+      new Map([['monobank', monobank as unknown as PaymentProvider]]),
+    );
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await database.stop();
+  });
+
+  /** A paid order (card: a succeeded monobank payment), then cancelled into `refund_pending`. */
+  async function waitingForRefund(
+    paymentMethod: PaymentMethod = 'card',
+  ): Promise<{ orderId: string; paymentId: string; providerRef: string }> {
+    const [category] = await database.db
+      .insert(categories)
+      .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
+      .returning();
+    const [product] = await database.db
+      .insert(products)
+      .values({ categoryId: category?.id ?? '', slug: `p-${randomUUID()}`, name: { uk: 'Кеди' } })
+      .returning();
+    const [variant] = await database.db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: TOTAL })
+      .returning();
+    const providerRef = `inv-${randomUUID()}`;
+    return database.db.transaction(async (tx) => {
+      const ordersService = app.get(OrdersService);
+      const order = await ordersService.placeOrder(
+        {
+          userId: null,
+          paymentMethod,
+          customer: {
+            email: 'olena@example.com',
+            phone: '+380501234567',
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            paternalName: null,
+          },
+          locale: 'uk',
+          lines: [
+            {
+              variantId: variant?.id ?? '',
+              productName: { uk: 'Кеди' },
+              sku: 'SNK',
+              attributes: {},
+              unitPriceAmount: TOTAL,
+              quantity: 1,
+            },
+          ],
+          discountAmount: 0,
+          shippingAmount: 0,
+          paymentDueAt: paymentMethod === 'card' ? new Date(Date.now() + 1_800_000) : null,
+        },
+        tx,
+      );
+      if (paymentMethod === 'card') {
+        await tx.insert(payments).values({
+          orderId: order.id,
+          method: 'card',
+          provider: 'monobank',
+          providerRef,
+          status: 'succeeded',
+          amount: TOTAL,
+          currency: 'UAH',
+          idempotencyKey: randomUUID(),
+          expiresAt: new Date(Date.now() + 1_200_000),
+        });
+      } else {
+        await app.get(PaymentsService).createCodPayment(order.id, TOTAL, tx);
+      }
+      const steps =
+        paymentMethod === 'card'
+          ? [
+              {
+                type: 'payment_succeeded',
+                actor: 'system',
+                amount: TOTAL,
+                currency: 'UAH',
+              } as const,
+              { type: 'cancel_requested', actor: 'staff' } as const,
+            ]
+          : [
+              { type: 'fulfilment_started', actor: 'staff' } as const,
+              { type: 'parcel_accepted', actor: 'system' } as const,
+              { type: 'parcel_delivered', actor: 'system' } as const,
+              { type: 'return_received', actor: 'staff' } as const,
+            ];
+      for (const step of steps) {
+        const result = await ordersService.applyEvent(order.id, step, null, tx);
+        if (!result.ok) throw new Error(`setup: ${step.type} refused`);
+        // The parcel was collected: so was its cash (#253).
+        if (step.type === 'parcel_delivered') {
+          await app.get(PaymentsService).markCodCollected(order.id, tx);
+        }
+      }
+      const [payment] = await tx
+        .select({ id: payments.id })
+        .from(payments)
+        .where(eq(payments.orderId, order.id));
+      return { orderId: order.id, paymentId: payment?.id ?? '', providerRef };
+    });
+  }
+
+  async function refundsOf(orderId: string) {
+    return database.db.select().from(refunds).where(eq(refunds.orderId, orderId));
+  }
+
+  async function orderStatus(orderId: string) {
+    const [row] = await database.db.select().from(orders).where(eq(orders.id, orderId));
+    return row?.status;
+  }
+
+  async function eventsOf(refundId: string) {
+    const rows = await database.db
+      .select({ type: outboxEvents.eventType })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, refundId));
+    return rows.map((row) => row.type);
+  }
+
+  it('creates one full card refund per order and announces it; a repeat creates none', async () => {
+    const order = await waitingForRefund();
+
+    expect(await service.requestForOrder(order.orderId)).toBe(true);
+    expect(await service.requestForOrder(order.orderId)).toBe(false);
+
+    const [refund, ...others] = await refundsOf(order.orderId);
+    expect(others).toEqual([]);
+    expect(refund).toMatchObject({
+      paymentId: order.paymentId,
+      reason: 'order',
+      method: 'provider',
+      status: 'pending',
+      amount: TOTAL,
+      currency: 'UAH',
+    });
+    expect(await eventsOf(refund?.id ?? '')).toEqual(['refund.requested']);
+  });
+
+  it('refunds through the provider, then completes the order in the same step', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+
+    expect(await service.process(refund?.id ?? '')).toBe('succeeded');
+
+    expect(monobank.refundCalls).toEqual([
+      { providerRef: order.providerRef, amount: TOTAL, refundId: refund?.id },
+    ]);
+    expect((await refundsOf(order.orderId))[0]?.status).toBe('succeeded');
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+    expect(await eventsOf(refund?.id ?? '')).toEqual(['refund.requested', 'refund.succeeded']);
+    // Settled: a repeat of the job does nothing.
+    expect(await service.process(refund?.id ?? '')).toBe('done');
+    expect(monobank.refundCalls).toHaveLength(1);
+  });
+
+  it('waits on processing; the reversed webhook then confirms it', async () => {
+    const order = await waitingForRefund();
+    monobank.answer = { status: 'processing', modifiedAt: null, failureReason: null };
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+
+    expect(await service.process(refund?.id ?? '')).toBe('processing');
+    expect((await refundsOf(order.orderId))[0]?.status).toBe('processing');
+    expect(await orderStatus(order.orderId)).toBe('refund_pending');
+
+    const outcome = await app.get(PaymentsService).applyUpdate({
+      provider: 'monobank',
+      providerRef: order.providerRef,
+      status: 'reversed',
+      modifiedAt: new Date(),
+      amount: TOTAL,
+      currency: 'UAH',
+      failureReason: null,
+      dedupKey: `${order.providerRef}:reversed`,
+      payload: {},
+    });
+
+    expect(outcome).toBe('applied');
+    const after = await refundsOf(order.orderId);
+    expect(after).toMatchObject([{ id: refund?.id, reason: 'order', status: 'succeeded' }]);
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+  });
+
+  it('never refunds twice: a payment already reversed is only settled', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    monobank.status = 'reversed';
+
+    expect(await service.process(refund?.id ?? '')).toBe('succeeded');
+
+    expect(monobank.refundCalls).toEqual([]);
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+  });
+
+  it('settles once when the webhook and the job confirm the same refund together', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    monobank.status = 'reversed';
+    // The webhook lands while the job is asking monobank: both see the payment reversed.
+    monobank.duringStatusCheck = () =>
+      app.get(PaymentsService).applyUpdate({
+        provider: 'monobank',
+        providerRef: order.providerRef,
+        status: 'reversed',
+        modifiedAt: new Date(),
+        amount: TOTAL,
+        currency: 'UAH',
+        failureReason: null,
+        dedupKey: `${order.providerRef}:reversed:race`,
+        payload: {},
+      });
+
+    await service.process(refund?.id ?? '');
+
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+    expect(await eventsOf(refund?.id ?? '')).toEqual(['refund.requested', 'refund.succeeded']);
+    expect(await refundsOf(order.orderId)).toHaveLength(1);
+  });
+
+  it('retries while the provider is down; a refusal fails the refund and frees the payment', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    const job = new RefundJob(service);
+    const envelope = {
+      eventId: randomUUID(),
+      type: 'refund.requested',
+      aggregateType: 'refund',
+      aggregateId: refund?.id ?? '',
+      occurredAt: new Date().toISOString(),
+      payload: {
+        refundId: refund?.id ?? '',
+        orderId: order.orderId,
+        paymentId: order.paymentId,
+        reason: 'order' as const,
+      },
+    };
+
+    monobank.status = 'down';
+    await expect(job.handle(envelope)).rejects.toThrow(/not sent yet/);
+    monobank.status = 'success';
+    monobank.answer = 'down';
+    await expect(job.handle(envelope)).rejects.toThrow(/not sent yet/);
+    expect((await refundsOf(order.orderId))[0]?.status).toBe('pending');
+
+    monobank.answer = 'refused';
+    await job.handle(envelope);
+
+    expect((await refundsOf(order.orderId))[0]).toMatchObject({
+      status: 'failed',
+      failureReason: expect.stringMatching(/BAD_REQUEST/) as unknown,
+    });
+    expect(await orderStatus(order.orderId)).toBe('refund_pending');
+    // A failed refund is a record; the catch-up job may start a new one.
+    expect(await service.requestForOrder(order.orderId)).toBe(true);
+  });
+
+  it('records a COD refund as a bank transfer for staff, without calling a provider', async () => {
+    const order = await waitingForRefund('cod');
+
+    expect(await service.requestForOrder(order.orderId)).toBe(true);
+
+    const [refund] = await refundsOf(order.orderId);
+    expect(refund).toMatchObject({ method: 'bank_transfer', status: 'pending' });
+    expect(await eventsOf(refund?.id ?? '')).toEqual([]);
+    expect(await service.process(refund?.id ?? '')).toBe('done');
+  });
+
+  it('allows only one live refund per payment', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+
+    await expect(
+      database.db.insert(refunds).values({
+        paymentId: order.paymentId,
+        orderId: order.orderId,
+        reason: 'manual',
+        method: 'provider',
+        amount: TOTAL,
+        currency: 'UAH',
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('catches up: orders waiting without a refund get one, stuck pending ones are re-sent', async () => {
+    const waiting = await waitingForRefund();
+    const stuck = await waitingForRefund();
+    await service.requestForOrder(stuck.orderId);
+    await database.db
+      .update(refunds)
+      .set({ createdAt: sql`now() - interval '2 hours'` })
+      .where(eq(refunds.orderId, stuck.orderId));
+    const fresh = await waitingForRefund();
+    await service.requestForOrder(fresh.orderId);
+
+    const result = await service.requestMissing();
+
+    expect(result.created).toBeGreaterThanOrEqual(1);
+    expect(await refundsOf(waiting.orderId)).toMatchObject([{ status: 'pending' }]);
+    expect(await refundsOf(stuck.orderId)).toMatchObject([{ status: 'succeeded' }]);
+    expect(await refundsOf(fresh.orderId)).toMatchObject([{ status: 'pending' }]);
+    expect(monobank.refundCalls.map((call) => call.providerRef)).toContain(stuck.providerRef);
+    expect(monobank.refundCalls.map((call) => call.providerRef)).not.toContain(fresh.providerRef);
+  });
+
+  describe('reconciliation of processing refunds', () => {
+    async function processing() {
+      const order = await waitingForRefund();
+      monobank.answer = { status: 'processing', modifiedAt: null, failureReason: null };
+      await service.requestForOrder(order.orderId);
+      const [refund] = await refundsOf(order.orderId);
+      await service.process(refund?.id ?? '');
+      return { ...order, refundId: refund?.id ?? '' };
+    }
+
+    it('settles one the provider now reports reversed', async () => {
+      const order = await processing();
+      await database.db
+        .update(refunds)
+        .set({ lastCheckedAt: sql`now() - interval '6 minutes'` })
+        .where(eq(refunds.id, order.refundId));
+      monobank.status = 'reversed';
+
+      expect(await service.reconcile()).toBeGreaterThanOrEqual(1);
+
+      expect(await orderStatus(order.orderId)).toBe('refunded');
+    });
+
+    it('asks every 5 minutes in the first hour, then hourly', async () => {
+      const young = await processing();
+      const old = await processing();
+      await database.db
+        .update(refunds)
+        .set({
+          createdAt: sql`now() - interval '3 hours'`,
+          lastCheckedAt: sql`now() - interval '10 minutes'`,
+        })
+        .where(eq(refunds.id, old.refundId));
+      await database.db
+        .update(refunds)
+        .set({ lastCheckedAt: sql`now() - interval '1 minute'` })
+        .where(eq(refunds.id, young.refundId));
+      monobank.status = 'reversed';
+
+      await service.reconcile();
+
+      // Neither is due: the young one was asked a minute ago, the old one 10 minutes ago.
+      expect((await refundsOf(young.orderId))[0]?.status).toBe('processing');
+      expect((await refundsOf(old.orderId))[0]?.status).toBe('processing');
+
+      await database.db
+        .update(refunds)
+        .set({ lastCheckedAt: sql`now() - interval '61 minutes'` })
+        .where(eq(refunds.id, old.refundId));
+      await service.reconcile();
+      expect((await refundsOf(old.orderId))[0]?.status).toBe('succeeded');
+      expect((await refundsOf(young.orderId))[0]?.status).toBe('processing');
+    });
+
+    it('keeps asking, and notes the time, while still processing', async () => {
+      const order = await processing();
+      await database.db
+        .update(refunds)
+        .set({ lastCheckedAt: null })
+        .where(eq(refunds.id, order.refundId));
+
+      expect(await service.reconcile()).toBe(0);
+
+      const [refund] = await refundsOf(order.orderId);
+      expect(refund?.status).toBe('processing');
+      expect(refund?.lastCheckedAt).not.toBeNull();
+      expect(monobank.refundCalls).toHaveLength(1);
+    });
+  });
+});

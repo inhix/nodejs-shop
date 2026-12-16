@@ -21,6 +21,7 @@ import { OrdersService } from '../../src/orders/orders.service.js';
 import { PaymentReconciliationJob } from '../../src/payments/payment-reconciliation.job.js';
 import { paymentEvents, payments } from '../../src/payments/payments.schema.js';
 import { PaymentsService, RECONCILE_BATCH } from '../../src/payments/payments.service.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashSecretToken, newSecretToken } from '../../src/platform/secret-token.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -86,7 +87,7 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
       app.get(InventoryService),
       paymentsService,
     );
-    reconciliation = new PaymentReconciliationJob(paymentsService);
+    reconciliation = new PaymentReconciliationJob(paymentsService, app.get(RefundsService));
   });
 
   beforeEach(() => {

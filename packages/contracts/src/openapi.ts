@@ -1138,7 +1138,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       requestBody: { content: { 'application/json': { schema: cancelOrderRequestSchema } } },
       responses: {
         '200': {
-          description: 'The order, now `cancelled`.',
+          description:
+            'The order, now `cancelled`; a paid order (or a card order in `fulfilling`) is now `refund_pending`, and its payment is refunded in full by a queued job.',
           content: { 'application/json': { schema: adminOrderSchema } },
         },
         '400': invalidRequest,
@@ -1146,7 +1147,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order (`not_found`).'),
         '409': problem(
-          'The order is paid and needs a refund, not available yet (`refund_not_available`); it can no longer be cancelled (`order_not_cancellable`); or the customer is paying right now (`payment_in_progress`).',
+          'The order can no longer be cancelled (`order_not_cancellable`), or the customer is paying right now (`payment_in_progress`).',
         ),
       },
     },

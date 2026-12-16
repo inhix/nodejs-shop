@@ -3,8 +3,11 @@ import {
   PAYMENT_METHODS,
   PAYMENT_PROVIDERS,
   PAYMENT_STATUSES,
+  REFUND_METHODS,
+  REFUND_REASONS,
+  REFUND_STATUSES,
 } from '@shop/contracts';
-import type { PaymentAction } from '@shop/contracts';
+import type { PaymentAction, RefundMethod, RefundReason, RefundStatus } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -20,6 +23,7 @@ import {
 
 import { currency, id, moneyAmount, oneOf, timestamps } from '../database/columns.js';
 import { orders } from '../orders/orders.schema.js';
+import { users } from '../users/users.schema.js';
 
 /** Why open attempts were retired; stored as their `failure_reason` (#174, #181). */
 export const RETIRE_REASONS = [
@@ -160,6 +164,63 @@ export const paymentEvents = pgTable(
     check(
       'payment_events_outcome_has_payment',
       sql`${table.outcome} = 'ignored' OR ${table.paymentId} IS NOT NULL`,
+    ),
+  ],
+);
+
+/**
+ * Money going back to a customer (ADR 0022, #255): always the full payment. A card refund goes
+ * through the provider and is confirmed by its `reversed` update (webhook or reconciliation); a
+ * COD refund is a bank transfer staff record. One live refund per payment; failed ones stay as
+ * records.
+ */
+export const refunds = pgTable(
+  'refunds',
+  {
+    /** Also monobank's `extRef` for the cancellation. */
+    id: id(),
+    paymentId: uuid()
+      .notNull()
+      .references(() => payments.id, { onDelete: 'restrict' }),
+    // Orders are never deleted.
+    orderId: uuid()
+      .notNull()
+      .references(() => orders.id, { onDelete: 'restrict' }),
+    reason: text().$type<RefundReason>().notNull(),
+    method: text().$type<RefundMethod>().notNull(),
+    status: text().$type<RefundStatus>().notNull().default('pending'),
+    amount: moneyAmount(),
+    currency: currency(),
+    /** The provider's time on its latest answer about this refund. */
+    providerModifiedAt: timestamp({ withTimezone: true }),
+    /** The provider's error code when it refused. */
+    failureReason: text(),
+    /** When reconciliation last asked the provider about a processing refund. */
+    lastCheckedAt: timestamp({ withTimezone: true }),
+    /** Staff who recorded a bank transfer (COD, 4h-2). */
+    recordedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    ...timestamps(),
+  },
+  (table) => [
+    // One live refund per payment: never two for the same money.
+    uniqueIndex('refunds_one_live_per_payment')
+      .on(table.paymentId)
+      .where(sql`${table.status} <> 'failed'`),
+    index('refunds_payment_id_idx').on(table.paymentId),
+    index('refunds_order_id_idx').on(table.orderId),
+    index('refunds_recorded_by_idx').on(table.recordedBy),
+    // Reconciliation: processing refunds, the longest unchecked first.
+    index('refunds_processing_idx')
+      .on(table.lastCheckedAt)
+      .where(sql`${table.status} = 'processing'`),
+    oneOf('refunds_reason_valid', table.reason, REFUND_REASONS),
+    oneOf('refunds_method_valid', table.method, REFUND_METHODS),
+    oneOf('refunds_status_valid', table.status, REFUND_STATUSES),
+    check('refunds_amount_positive', sql`${table.amount} > 0`),
+    check('refunds_currency_uah', sql`${table.currency} = 'UAH'`),
+    check(
+      'refunds_recorded_by_bank_transfer',
+      sql`${table.recordedBy} IS NULL OR ${table.method} = 'bank_transfer'`,
     ),
   ],
 );

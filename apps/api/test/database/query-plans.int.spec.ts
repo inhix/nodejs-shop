@@ -9,6 +9,7 @@ import { categories, products, productVariants } from '../../src/catalog/catalog
 import { createDatabase } from '../../src/database/drizzle.js';
 import type { Database } from '../../src/database/drizzle.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { OutboxRelay } from '../../src/platform/outbox/outbox-relay.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
@@ -168,6 +169,7 @@ describe('hot queries use their indexes (real Postgres)', () => {
       new Set(),
       undefined,
       new OutboxService(db),
+      new RefundsService(db, orders(), new OutboxService(db), new Map()),
     );
     const plans = await plansFor('payments', () => payments.reconcileOpenAttempts(new Date()));
     expect(plans.flat()).toEqual(

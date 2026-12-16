@@ -17,7 +17,8 @@ import { createFakePaymentProviders } from '../../src/dev/fake-payment-providers
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { PaymentReconciliationJob } from '../../src/payments/payment-reconciliation.job.js';
-import { payments } from '../../src/payments/payments.schema.js';
+import { paymentEvents, payments, refunds } from '../../src/payments/payments.schema.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { startMigratedDatabase } from '../support/postgres.js';
@@ -219,7 +220,7 @@ describe('fake payment providers with the real API (real Postgres)', () => {
       .update(payments)
       .set({ createdAt: past, updatedAt: past })
       .where(eq(payments.id, attempt.paymentId));
-    await new PaymentReconciliationJob(app.get(PaymentsService)).handle();
+    await new PaymentReconciliationJob(app.get(PaymentsService), app.get(RefundsService)).handle();
     expect(await statusOf()).toEqual({ status: 'failed', failureReason: 'limit' });
     expect(await orderStatus(order.id)).toBe('pending_payment');
 
@@ -228,6 +229,60 @@ describe('fake payment providers with the real API (real Postgres)', () => {
     expect(await orderStatus(order.id)).toBe('paid');
     vi.restoreAllMocks();
   });
+
+  /** Pays on the fake page, then staff cancel the paid order into `refund_pending`. */
+  async function paidThenCancelled(provider: CardPaymentProvider) {
+    const { order, attempt } = await pay(provider);
+    let page = attempt.action.kind === 'redirect' ? attempt.action.url : '';
+    if (attempt.action.kind === 'form') {
+      const checkout = await fetch(attempt.action.action, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(attempt.action.fields).toString(),
+        redirect: 'manual',
+      });
+      page = checkout.headers.get('location') ?? '';
+    }
+    expect((await choose(page, 'success')).result).toBe('webhook answered 200');
+    await database.db.transaction(async (tx) => {
+      const result = await app
+        .get(OrdersService)
+        .applyEvent(order.id, { type: 'cancel_requested', actor: 'staff' }, null, tx);
+      if (!result.ok || result.to !== 'refund_pending') throw new Error('setup: not cancelled');
+    });
+    return order;
+  }
+
+  it.each(['monobank', 'liqpay'] as const)(
+    '%s: refunds the whole payment through the real client; its reversed webhook changes nothing more (#255)',
+    async (provider) => {
+      const order = await paidThenCancelled(provider);
+      const service = app.get(RefundsService);
+      expect(await service.requestForOrder(order.id)).toBe(true);
+      const [refund] = await database.db
+        .select()
+        .from(refunds)
+        .where(eq(refunds.orderId, order.id));
+
+      expect(await service.process(refund?.id ?? '')).toBe('succeeded');
+
+      expect(await orderStatus(order.id)).toBe('refunded');
+      // The fake sends the `reversed` webhook after answering: wait for the API to record it.
+      await expect
+        .poll(
+          async () =>
+            (
+              await database.db
+                .select({ outcome: paymentEvents.outcome, payload: paymentEvents.payload })
+                .from(paymentEvents)
+                .where(eq(paymentEvents.provider, provider))
+            ).filter((row) => JSON.stringify(row.payload).includes('reversed')).length,
+        )
+        .toBeGreaterThanOrEqual(1);
+      const all = await database.db.select().from(refunds).where(eq(refunds.orderId, order.id));
+      expect(all).toMatchObject([{ id: refund?.id, reason: 'order', status: 'succeeded' }]);
+    },
+  );
 
   it('the fake LiqPay refuses a checkout form that was tampered with', async () => {
     const { attempt } = await pay('liqpay');
@@ -306,7 +361,7 @@ describe('fake payment providers with the real API (real Postgres)', () => {
       .set({ createdAt: past, updatedAt: past })
       .where(eq(payments.id, attempt.paymentId));
 
-    await new PaymentReconciliationJob(app.get(PaymentsService)).handle();
+    await new PaymentReconciliationJob(app.get(PaymentsService), app.get(RefundsService)).handle();
 
     const [row] = await database.db
       .select({ status: payments.status })

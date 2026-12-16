@@ -9,6 +9,8 @@ import type {
   PaymentProvider,
   ProviderUpdate,
   StatusQuery,
+  RefundablePayment,
+  RefundResult,
 } from '../payment-provider.js';
 import { PaymentProviderError } from '../payment-provider.js';
 import {
@@ -34,6 +36,13 @@ const API_VERSION = 7;
 
 /** A request the API refused, or a payment it does not know. */
 const errorSchema = z.object({ result: z.literal('error'), err_code: z.string().optional() });
+
+/** `action: refund`'s answer (docs/vendor/liqpay/checkout.md, "Refund"). */
+const refundAnswerSchema = z.object({
+  result: z.literal('ok'),
+  status: z.string(),
+  wait_amount: z.union([z.boolean(), z.string()]).optional(),
+});
 
 export interface LiqpayOptions {
   readonly baseUrl: string;
@@ -137,6 +146,41 @@ export class LiqpayProvider implements PaymentProvider {
     return update;
   }
 
+  /**
+   * `action: refund` for the whole payment (docs/vendor/liqpay/checkout.md, "Refund"). `reversed`
+   * is done; with `wait_amount: true` LiqPay pays it out of future incoming payments, which the
+   * customer sees later, but the payment is already reversed on LiqPay's side.
+   */
+  async refund(payment: RefundablePayment): Promise<RefundResult> {
+    const body = await this.request({
+      action: 'refund',
+      order_id: payment.providerRef,
+      amount: toHryvnias(payment.amount),
+    });
+    const refused = errorSchema.safeParse(body);
+    if (refused.success) {
+      return {
+        status: 'failed',
+        modifiedAt: null,
+        failureReason: refused.data.err_code ?? 'error',
+      };
+    }
+    const answer = refundAnswerSchema.safeParse(body);
+    if (!answer.success) {
+      throw new PaymentProviderError('liqpay', 'LiqPay answered a refund with nonsense', {
+        retryable: true,
+      });
+    }
+    if (answer.data.wait_amount === true || answer.data.wait_amount === 'true') {
+      this.logger.warn({ orderId: payment.providerRef }, 'LiqPay refund paid from future income');
+    }
+    return {
+      status: answer.data.status === 'reversed' ? 'succeeded' : 'processing',
+      modifiedAt: null,
+      failureReason: null,
+    };
+  }
+
   private sign(params: Record<string, string>): { data: string; signature: string } {
     const json = JSON.stringify({
       version: API_VERSION,
@@ -165,10 +209,15 @@ export class LiqpayProvider implements PaymentProvider {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      throw new PaymentProviderError('liqpay', 'LiqPay did not answer', { cause: error });
+      throw new PaymentProviderError('liqpay', 'LiqPay did not answer', {
+        cause: error,
+        retryable: true,
+      });
     }
     if (!response.ok) {
-      throw new PaymentProviderError('liqpay', `LiqPay answered HTTP ${String(response.status)}`);
+      throw new PaymentProviderError('liqpay', `LiqPay answered HTTP ${String(response.status)}`, {
+        retryable: response.status >= 500 || response.status === 429,
+      });
     }
     try {
       return await response.json();

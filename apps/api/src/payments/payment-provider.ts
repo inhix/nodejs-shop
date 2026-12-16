@@ -17,6 +17,21 @@ export interface NewPayment {
   readonly locale: Locale;
 }
 
+export interface RefundablePayment {
+  /** monobank `invoiceId`; LiqPay: our payment ID (its `order_id`). */
+  readonly providerRef: string;
+  /** Kopiykas: the whole payment. */
+  readonly amount: number;
+}
+
+export interface RefundResult {
+  /** `processing`: accepted, not confirmed yet (a `reversed` update confirms it). */
+  readonly status: 'succeeded' | 'processing' | 'failed';
+  readonly modifiedAt: Date | null;
+  /** The provider's code for a failure. */
+  readonly failureReason: string | null;
+}
+
 export interface CreatedPayment {
   /** The provider's ID for it (monobank `invoiceId`), if it has one at this point. */
   readonly providerRef: string | null;
@@ -47,6 +62,12 @@ export interface PaymentProvider {
    * provider fails.
    */
   fetchStatus(attempt: StatusQuery): Promise<ProviderUpdate | null>;
+  /**
+   * Returns a succeeded payment in full (ADR 0022, #255): monobank `invoice/cancel` with our
+   * refund ID as `extRef`, LiqPay `action: refund`. Throws `PaymentProviderError` (retryable
+   * when the provider did not answer).
+   */
+  refund(payment: RefundablePayment, refundId: string): Promise<RefundResult>;
   /** Loads what verifying needs (e.g. a public key) when the API starts; failures only log. */
   warmUp?(): Promise<void>;
 }

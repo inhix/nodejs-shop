@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import {
   liqpayCallbackUpdate,
@@ -221,5 +222,67 @@ describe('LiqPay status checks', () => {
       end_date: 1,
     });
     await expect(client.fetchStatus({ providerRef: 'pay-1', expiresAt: null })).rejects.toThrow();
+  });
+});
+
+describe('LiqPay refunds (#255)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const client = () => provider('sandbox_public', 'sandbox_private');
+  const sentParams = (spy: MockInstance<typeof fetch>) => {
+    const body = spy.mock.calls[0]?.[1]?.body;
+    const data = new URLSearchParams(typeof body === 'string' ? body : '').get('data') ?? '';
+    return JSON.parse(Buffer.from(data, 'base64').toString()) as Record<string, unknown>;
+  };
+
+  it('refunds the whole payment by our order_id, in hryvnias', async () => {
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ result: 'ok', status: 'reversed', payment_id: 1 }));
+    expect(await client().refund({ providerRef: 'pay-1', amount: 123_450 })).toEqual({
+      status: 'succeeded',
+      modifiedAt: null,
+      failureReason: null,
+    });
+    expect(sentParams(spy)).toMatchObject({
+      action: 'refund',
+      order_id: 'pay-1',
+      amount: '1234.50',
+      public_key: 'sandbox_public',
+    });
+  });
+
+  it('waits for confirmation on any other ok status, and fails on a refusal', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ result: 'ok', status: 'processing', wait_amount: true }),
+    );
+    expect((await client().refund({ providerRef: 'pay-1', amount: 100 })).status).toBe(
+      'processing',
+    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ result: 'error', status: 'error', err_code: 'payment_not_found' }),
+    );
+    expect(await client().refund({ providerRef: 'pay-1', amount: 100 })).toEqual({
+      status: 'failed',
+      modifiedAt: null,
+      failureReason: 'payment_not_found',
+    });
+  });
+
+  it('throws a retryable error when LiqPay does not answer, a final one for a 4xx', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('fetch failed'));
+    await expect(client().refund({ providerRef: 'p', amount: 1 })).rejects.toMatchObject({
+      retryable: true,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('', { status: 502 }));
+    await expect(client().refund({ providerRef: 'p', amount: 1 })).rejects.toMatchObject({
+      retryable: true,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('', { status: 403 }));
+    await expect(client().refund({ providerRef: 'p', amount: 1 })).rejects.toMatchObject({
+      retryable: false,
+    });
   });
 });
