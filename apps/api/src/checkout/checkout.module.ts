@@ -8,6 +8,8 @@ import { FiscalizationModule } from '../fiscalization/fiscalization.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { AdminDiscountCodesController } from './admin-discount-codes.controller.js';
+import { AdminDiscountCodesService } from './admin-discount-codes.service.js';
 import { AdminOrdersController } from './admin-orders.controller.js';
 import { AdminOrdersService } from './admin-orders.service.js';
 import { CheckoutService, ORDER_TOKEN_SEALER } from './checkout.service.js';
@@ -28,11 +30,17 @@ export class CheckoutModule {
     return {
       module: CheckoutModule,
       imports: [CartModule, CatalogModule, InventoryModule, OrdersModule, FiscalizationModule],
-      controllers: [StoreCheckoutController, StoreOrderActionsController, AdminOrdersController],
+      controllers: [
+        StoreCheckoutController,
+        StoreOrderActionsController,
+        AdminOrdersController,
+        AdminDiscountCodesController,
+      ],
       providers: [
         CheckoutService,
         OrderActionsService,
         AdminOrdersService,
+        AdminDiscountCodesService,
         // Guest order tokens kept for repeated checkouts (#182 H3).
         {
           provide: ORDER_TOKEN_SEALER,

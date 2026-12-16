@@ -98,6 +98,13 @@ import {
   placedOrderSchema,
 } from './checkout/checkout.js';
 import {
+  adminDiscountCodeListQuerySchema,
+  adminDiscountCodeListSchema,
+  adminDiscountCodeSchema,
+  createDiscountCodeRequestSchema,
+  updateDiscountCodeRequestSchema,
+} from './checkout/discount-codes.js';
+import {
   createPaymentRequestSchema,
   paymentAttemptSchema,
   paymentIdempotencyKeyHeaderSchema,
@@ -819,6 +826,107 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such category (`not_found`).'),
         '409': problem(
           'Changed since `version` was read (`stale_version`), or it still has subcategories or products (`category_not_empty`).',
+        ),
+      },
+    },
+  },
+  '/admin/discount-codes': {
+    get: {
+      operationId: 'listDiscountCodes',
+      tags: ['admin'],
+      summary: 'Discount codes, newest first (permission `discounts:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminDiscountCodeListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of codes; `q` matches part of the code, `active` filters.',
+          content: { 'application/json': { schema: adminDiscountCodeListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createDiscountCode',
+      tags: ['admin'],
+      summary: 'Create a discount code (permission `discounts:write`)',
+      description:
+        'A fixed amount or a percent off the subtotal; the code is case-insensitive and stored upper-cased.',
+      security: SESSION_SECURITY,
+      requestBody: {
+        content: { 'application/json': { schema: createDiscountCodeRequestSchema } },
+      },
+      responses: {
+        '201': {
+          description: 'The new code.',
+          content: { 'application/json': { schema: adminDiscountCodeSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('A code with this text already exists (`discount_code_taken`).'),
+      },
+    },
+  },
+  '/admin/discount-codes/{id}': {
+    get: {
+      operationId: 'getDiscountCode',
+      tags: ['admin'],
+      summary: 'One discount code (permission `discounts:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The code, with its uses so far.',
+          content: { 'application/json': { schema: adminDiscountCodeSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such code (`not_found`).'),
+      },
+    },
+    patch: {
+      operationId: 'updateDiscountCode',
+      tags: ['admin'],
+      summary:
+        'Change a discount code’s rules, or activate or deactivate it (permission `discounts:write`)',
+      description:
+        'Dates, limits, the note and `active` can always change; the value only before the first use.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: {
+        content: { 'application/json': { schema: updateDiscountCodeRequestSchema } },
+      },
+      responses: {
+        '200': {
+          description: 'The code with its new version.',
+          content: { 'application/json': { schema: adminDiscountCodeSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such code (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), the value of a used code (`discount_code_used`), or an end before the start (`invalid_discount_window`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteDiscountCode',
+      tags: ['admin'],
+      summary: 'Delete a discount code never used (permission `discounts:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'The code is deleted.' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such code (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), or it has been used (`discount_code_used`): deactivate it instead.',
         ),
       },
     },

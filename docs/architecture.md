@@ -215,20 +215,26 @@ erDiagram
     }
     discount_codes {
         uuid id PK
-        text code UK "upper-cased"
+        text code UK "upper-cased, A-Z 0-9 -"
         text kind "percent | fixed"
         int value "percent 1-100 or minor units"
         int min_order_amount
-        timestamptz starts_at
-        timestamptz ends_at
+        timestamptz starts_at "nullable"
+        timestamptz ends_at "nullable"
         int max_redemptions "nullable"
-        int max_per_customer "nullable"
+        int redemption_count "kept under the code's lock"
+        boolean active
+        int version
     }
     discount_redemptions {
         uuid id PK
         uuid discount_code_id FK
         uuid order_id FK, UK
-        text customer_phone "E.164, for per-customer limits"
+        uuid user_id FK "nullable"
+        text customer_phone "E.164, once per customer"
+        text customer_email "once per customer"
+        int amount
+        text status "active | released"
     }
 ```
 

@@ -40,5 +40,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0021](0021-fiscalization-checkbox.md) | Fiscal receipts with Checkbox | Accepted |
 | [0022](0022-refunds.md) | Refunds | Accepted |
 | [0023](0023-email-and-notifications.md) | Email and notifications: SES in production, Mailpit locally | Accepted |
+| [0024](0024-discount-codes.md) | Discount codes | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

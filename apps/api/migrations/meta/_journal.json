@@ -330,6 +330,13 @@
       "when": 1797424447004,
       "tag": "0046_guest_orders_by_email",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797432760122,
+      "tag": "0047_discount_codes",
+      "breakpoints": true
     }
   ]
 }
