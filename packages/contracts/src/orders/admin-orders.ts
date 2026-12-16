@@ -4,6 +4,7 @@ import { moneySchema } from '../catalog/catalog.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { lineTextSchema } from '../common/text.js';
 import { localeSchema } from '../common/localized-text.js';
+import { adminShipmentSchema } from '../shipping/shipping.js';
 import { EXCESS_REASONS, paymentStatusSchema, PAYMENT_PROVIDERS } from '../payments/payments.js';
 import {
   orderActorSchema,
@@ -123,6 +124,8 @@ export const adminOrderSchema = orderSchema
     locale: localeSchema,
     customer: adminCustomerSchema,
     payments: z.array(adminPaymentSchema),
+    /** The latest waybill (#249); null before one is requested. */
+    shipment: adminShipmentSchema.nullable(),
     /** Oldest first. */
     timeline: z.array(adminTimelineEntrySchema).min(1),
   })

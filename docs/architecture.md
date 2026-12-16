@@ -335,12 +335,18 @@ erDiagram
     refunds |o--o| fiscal_receipts : return_receipt
     shipments {
         uuid id PK
-        uuid order_id FK
+        uuid order_id FK "one live (not failed) per order"
+        uuid pickup_point_id FK
         text carrier "nova_poshta"
-        text waybill_number UK "nullable until created"
-        text status "pending | created | in_transit | delivered | returning | returned"
-        int cod_amount "nullable, COD only"
-        timestamptz last_tracked_at
+        text status "queued | creating | created | failed; tracking statuses in 4g"
+        timestamptz claimed_until "while a request or the job calls Nova Poshta"
+        text recipient_ref "Counterparty.save, reused on retries"
+        text waybill_number UK "with carrier; set when created"
+        int delivery_cost_amount "Nova Poshta's charge, kopiykas"
+        int declared_value_amount "the order total"
+        int cod_amount "payment control, COD only"
+        int weight_grams "and length, width, height in cm, from staff"
+        jsonb error_codes "Nova Poshta's codes when refused"
     }
     delivery_cities {
         uuid id PK

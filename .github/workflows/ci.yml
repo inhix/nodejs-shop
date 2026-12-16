@@ -91,6 +91,11 @@ jobs:
               --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media
               --env ORDER_TOKEN_KEY
               --env NOVA_POSHTA_API_KEY=ci-unused
+              --env NOVA_POSHTA_SENDER_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_CONTACT_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_CITY_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_ADDRESS_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_PHONE=+380500000000
           - app: storefront
             env: --env API_URL=http://127.0.0.1:1
           - app: admin
@@ -197,6 +202,11 @@ jobs:
             --env S3_REGION=eu-central-1 \
             --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media \
             --env NOVA_POSHTA_API_KEY=ci-unused \
+            --env NOVA_POSHTA_SENDER_REF=ci-unused \
+            --env NOVA_POSHTA_SENDER_CONTACT_REF=ci-unused \
+            --env NOVA_POSHTA_SENDER_CITY_REF=ci-unused \
+            --env NOVA_POSHTA_SENDER_ADDRESS_REF=ci-unused \
+            --env NOVA_POSHTA_SENDER_PHONE=+380500000000 \
             shop-api:ci node dist/worker.js
           healthy=false
           for _ in $(seq 1 30); do

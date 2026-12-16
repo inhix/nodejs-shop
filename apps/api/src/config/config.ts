@@ -63,6 +63,15 @@ export function isPublicHttpsUrl(url: string): boolean {
   return protocol === 'https:' && !loopback;
 }
 
+/** The shop's sender on waybills (#249): all set, or none. */
+const SENDER_FIELDS = [
+  'NOVA_POSHTA_SENDER_REF',
+  'NOVA_POSHTA_SENDER_CONTACT_REF',
+  'NOVA_POSHTA_SENDER_CITY_REF',
+  'NOVA_POSHTA_SENDER_ADDRESS_REF',
+  'NOVA_POSHTA_SENDER_PHONE',
+] as const;
+
 /** 32 bytes, base64: an AES-256 key. */
 const orderTokenKeySchema = z
   .base64()
@@ -127,6 +136,17 @@ export const configSchema = z.object({
   // which are never logged. Unset: the directory sync is off (development, tests); production
   // requires it (below).
   NOVA_POSHTA_API_KEY: z.string().min(1).optional(),
+  // The shop as sender on waybills (#249): references from the shop's Nova Poshta account,
+  // printed by `pnpm --filter @shop/api shipping:sender-refs`. Waybills need all five.
+  NOVA_POSHTA_SENDER_REF: z.string().min(1).optional(),
+  NOVA_POSHTA_SENDER_CONTACT_REF: z.string().min(1).optional(),
+  NOVA_POSHTA_SENDER_CITY_REF: z.string().min(1).optional(),
+  // The sending branch's warehouse ref.
+  NOVA_POSHTA_SENDER_ADDRESS_REF: z.string().min(1).optional(),
+  NOVA_POSHTA_SENDER_PHONE: z
+    .string()
+    .regex(/^\+380\d{9}$/, 'E.164, e.g. +380501234567')
+    .optional(),
   // Tests point this at a fake server; production must keep the default (below).
   NOVA_POSHTA_API_URL: z
     .url({ protocol: /^https?$/ })
@@ -198,6 +218,19 @@ export const appConfigSchema = configSchema
       path: ['NOVA_POSHTA_API_KEY'],
       message: 'Production needs a Nova Poshta API key',
     },
+  )
+  // Waybills need the whole sender, or none of it (#249).
+  .refine(
+    (config) => {
+      const set = SENDER_FIELDS.filter((name) => config[name] !== undefined).length;
+      return set === 0 || set === SENDER_FIELDS.length;
+    },
+    { path: ['NOVA_POSHTA_SENDER_REF'], message: 'Set every NOVA_POSHTA_SENDER_* or none' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' || SENDER_FIELDS.every((name) => config[name] !== undefined),
+    { path: ['NOVA_POSHTA_SENDER_REF'], message: 'Production needs the Nova Poshta sender' },
   )
   .refine(
     (config) =>

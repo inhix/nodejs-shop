@@ -1,23 +1,29 @@
 # Nova Poshta API (JSON, v2.0)
 
-**Status: partial.** The documentation portal (https://developers.novaposhta.ua/) sits behind a
-browser check that refuses automated reads, so this file is built from the live API, read on
-2026-12-15 with the owner's API key, read-only calls only:
+Sources:
 
-- Responses of `Address.getCities`, `Address.getSettlements`, `Address.searchSettlements`,
+- **The live API**, read on 2026-12-15 with the owner's API key, read-only calls: responses of
+  `Address.getCities`, `Address.getSettlements`, `Address.searchSettlements`,
   `Address.getWarehouses` / `AddressGeneral.getWarehouses`, `Address.getWarehouseTypes`,
-  `TrackingDocument.getStatusDocuments` and the `Common` reference lists. Values quoted below are
-  exactly as returned.
-- The API's own message catalogue, `CommonGeneral.getMessageCodeText` (4,053 codes, each with
-  English text and a Ukrainian description). Its "X is not specified" messages show which fields
-  a method checks. Codes are quoted as `code | English | Ukrainian`.
-
-What the live API cannot show (the meaning of every field, the full list of tracking status
-codes, the waybill's required properties) is listed under "Still needed from the portal". Those
-parts are written before the PR that uses them (4f for waybills, 4g for tracking), not guessed.
+  `TrackingDocument.getStatusDocuments`, the `Common` reference lists, and the message catalogue
+  `CommonGeneral.getMessageCodeText` (4,053 codes, each with English text and a Ukrainian
+  description; quoted as `code | English | Ukrainian`). Values quoted below are exactly as
+  returned.
+- **Portal pages the owner saved** from https://developers.novaposhta.ua/ on 2026-12-16 (the
+  portal refuses automated reads), quoted verbatim:
+  - "Створити експрес-накладну" (`InternetDocumentGeneral` / `save`)
+  - "Створити експрес-накладну на поштомат «Нова пошта»"
+  - "Створити експрес-накладну до відділення (рядком)"
+  - "Сформувати запит на створення експрес-накладної з додатковими послугами"
+  - "Створити експрес-накладну зі зворотною доставкою"
+  - "Створити контрагента" (`CounterpartyGeneral` / `save`)
+  - "Трекінг" (`TrackingDocumentGeneral` / `getStatusDocuments`)
+- **Two probes on 2026-12-16** (#249): one owner-approved write call, `Counterparty.save` with an
+  empty `MiddleName`; and read-only `Counterparty.getCounterparties`,
+  `getCounterpartyContactPersons`, `getCounterpartyAddresses` for the sender's references.
 
 Will be used by the directory sync (4c), checkout's pickup point (4d), waybills (4f) and tracking
-(4g). Decisions built on this file go in the shipping ADR (4b). We write our own client behind
+(4g). Decisions built on this file go in the shipping ADR (0020). We write our own client behind
 `ShippingProvider`; no Nova Poshta SDK.
 
 ## Request format
@@ -150,76 +156,174 @@ For the shop: a parcel from our branch to a branch is `WarehouseWarehouse`, to a
 `WarehousePostomat`; the customer pays, so `PayerType: Recipient`, `PaymentMethod: Cash`
 (decision 2).
 
-## Waybill (`InternetDocument.save`): what the message catalogue shows
+## Recipient: `Counterparty.save`
 
-The method's property list is not readable from the API. Its validation messages name these
-fields: `CitySender`, `Sender`, `SenderAddress`, `ContactSender`, `SendersPhone`,
-`CityRecipient`, `Recipient`, `RecipientAddress`, `ContactRecipient`, `RecipientsPhone`,
-`ServiceType`, `PayerType`, `PaymentMethod`, `CargoType`, `Weight`, `SeatsAmount`,
-`OptionsSeat`, `VolumeGeneral`, `Cost`, `Description`, `DateTime`, `BackwardDeliveryData`,
-`AfterpaymentOnGoodsCost`. Selected messages:
+"Метод save працює в моделі Counterparty і використовується для створення контрагента-отримувача.
+Цей метод дозволяє створювати контрагентів-отримувачів із типом «Приватна особа»" (creates a
+recipient counterparty of type "private person"). "Дані щодо отримувача вносяться лише
+українською мовою" (recipient data in Ukrainian only).
 
-| Code | English | Ukrainian |
+`modelName: CounterpartyGeneral`, `calledMethod: save`:
+
+| Field | Required | Notes |
 |---|---|---|
-| `20000100533` | LastName is not specified | Прізвище не вказано |
-| `20000100527` | FirstName is not specified | Ім'я не вказано |
-| `20000101698` | MiddleName is not specified | По батькові не вказано |
-| `20000201757` | RecipientContactName contains less than 2 words | Ім'я контакту одержувача містить менше 2 слів |
-| `20000300435` | RecipientsPhone is empty | Телефон одержувача порожній |
-| `20000300434` | RecipientsPhone invalid format | Невірний формат номеру телефон одержувача |
-| `20000300431` | Recipient not selected | Одержувача не обрано |
-| `20000400455` | DateTime cannot be less then now | Дата не може бути менше, ніж сьогодні |
-| `20000200120` | Cost should be string | Вартість повинна бути рядком |
+| `FirstName`, `LastName` | yes | |
+| `MiddleName` | marked required | По батькові. **An empty string was accepted** (probe, 2026-12-16) |
+| `Phone` | yes | e.g. `380997979789` |
+| `Email` | no | |
+| `CounterpartyType` | yes | `PrivatePerson` |
+| `CounterpartyProperty` | yes | `Recipient` |
 
-What this settles for planning:
+**Response as observed** (it differs from the page): `data[0].Ref` is the account's shared
+private-person counterparty (`Description: "Приватна особа"`), with no `Counterparty` field; the
+recipient is `data[0].ContactPerson.data[0].Ref` (a nested envelope with its own `success`,
+`errors`, ...). The waybill takes `Recipient` = `data[0].Ref` and `ContactRecipient` = the
+contact person's `Ref`.
 
-- **Names are separate fields.** `LastName`, `FirstName` and `MiddleName` each have their own
-  messages, so decision 3 (split the single `name`) holds. A single `RecipientContactName` also
-  exists and needs at least two words. Which one `InternetDocument.save` uses for a private
-  recipient is still to be read on the portal.
-- **Cyrillic names when the recipient pays.** `20000201110 | Payer type Recipient is
-  unavailable. Make Recipient data Cyrillic | Тип платника Одержувач недоступний. Зробити дані
-  одержувача кирилицею`, and the same for `ContactRecipient` (`20000201111`). With decision 2
-  (the customer pays Nova Poshta), checkout must accept recipient names in Cyrillic only.
-- **No payment control at Nova Poshta lockers.** `20000200032 | AfterpaymentOnGoodsCost is
-  disabled for Postomat NovaPoshta | Послуга Контроль оплати відключена для поштомата
-  NovaPoshta`. If COD uses `AfterpaymentOnGoodsCost` ("контроль оплати"), COD orders cannot go
-  to lockers. The other COD mechanism, `BackwardDeliveryData` with `Money`, has its own
-  Cyrillic rule (`20000201121`).
+## Waybill: `InternetDocument.save`
+
+`modelName: InternetDocumentGeneral`, `calledMethod: save`. "Накладна, створена в програмному
+середовищі API, відображається у списку експрес-накладних (ЕН) в особистому кабінеті" (a waybill
+created through the API shows in the cabinet's list).
+
+### By references (what the shop uses)
+
+| Field | Required | Shop's value |
+|---|---|---|
+| `PayerType` | yes | `Recipient` (#236 decision 2) |
+| `PaymentMethod` | yes | `Cash` |
+| `DateTime` | yes on the variants | Today, `дд.мм.рррр`; "не може перевищувати поточну дату більше ніж на 3 місяці" |
+| `CargoType` | yes | `Parcel` |
+| `Weight` | yes | kg, "min. 0,1" |
+| `VolumeGeneral` | if no `OptionsSeat` | m³, "min. 0.0004" |
+| `OptionsSeat` | lockers: yes | one seat: `volumetricVolume`, `volumetricWidth`, `volumetricLength`, `volumetricHeight` (cm), `weight`. Branch parcels send `VolumeGeneral` instead: the catalogue has `20000200225 \| OptionsSeat in must be CargoType Cargo or Pallet`, and only the locker page pairs it with `Parcel` |
+| `ServiceType` | yes | `WarehouseWarehouse` (branch and locker alike, below) |
+| `SeatsAmount` | yes | `1` |
+| `Description` | yes | Shown on the waybill |
+| `Cost` | yes | Declared value, "ціле число" (integer) hryvnias; the order total, rounded up. Default when absent: 300.01 |
+| `CitySender`, `Sender`, `SenderAddress`, `ContactSender`, `SendersPhone` | yes | The shop's references (below) |
+| `CityRecipient` | yes | `delivery_cities.provider_ref` |
+| `Recipient`, `ContactRecipient` | yes | From `Counterparty.save` |
+| `RecipientAddress` | yes | "Ідентифікатор адреси отримувача/Ідентифікатор поштомата": `pickup_points.provider_ref` |
+| `RecipientsPhone` | yes | E.164 without `+` is accepted: "+380660000000, 380660000000, 0660000001" |
+| `AfterpaymentOnGoodsCost` | COD only | "Контроль оплати" (payment control), e.g. `"1005"`: the order total |
+
+Response: `Ref` ("Ідентифікатор експрес-накладної"), `IntDocNumber` (the waybill number, e.g.
+`20600000002545`), `CostOnSite` ("Вартість доставки"), `EstimatedDeliveryDate` (`дд.мм.рррр`),
+`TypeDocument`. "Завжди повертає код 200 навіть при логічних помилках" (always HTTP 200).
+
+### To a Nova Poshta locker
+
+From "Створити експрес-накладну на поштомат «Нова пошта»": the same fields with
+`RecipientAddress` = the locker's ref and `ServiceType` "DoorsWarehouse, WarehouseWarehouse"
+(not `WarehousePostomat`, which `Common.getServiceTypes` lists; ADR 0020 named it, this page
+does not). Limits, verbatim:
+
+- "Відправляти у поштомат можна тільки типи вантажу «Посилка» (Parcel) та «Документи»
+  (Documents)."
+- "Максимальне значення оціночної вартості для відправки у поштомат (параметр Cost) — 29 000 грн."
+- "Максимально допустимі габарити вантажу: ширина — 40 см, довжина — 60 см, висота — 30 см."
+- "Максимально допустима вага вантажу — 20 кг."
+- "Під час створення відправлення можна вказувати лише одне місце на одне відправлення."
+- `OptionsSeat` is required ("обов’язково потрібно вказувати параметри розмірів").
+
+Payment control is not available at Nova Poshta lockers (`20000200032 | AfterpaymentOnGoodsCost
+is disabled for Postomat NovaPoshta`), so COD orders go to branches only (ADR 0020).
+
+### Other variants (not used)
+
+- **"До відділення (рядком)"**: the recipient as text, with no counterparty call:
+  `RecipientName` ("ПІБ отримувача", e.g. "Іванов Іван Іванович"), `RecipientCityName`,
+  `RecipientArea`, `RecipientAreaRegions`, `RecipientAddressName` ("Номер відділення"),
+  `SettlementType`. Not used: the city is matched by name, and many settlements share one.
+- **Cash return** (`BackwardDeliveryData` with `CargoType: Money`): the money travels back as a
+  transfer. ADR 0020 chose payment control instead.
+
+### Names and Cyrillic (message catalogue)
+
+- `20000201110 | Payer type Recipient is unavailable. Make Recipient data Cyrillic | Тип платника
+  Одержувач недоступний. Зробити дані одержувача кирилицею`, and `20000201111` for
+  `ContactRecipient`. With the recipient paying, names are Cyrillic only (checkout, #245).
+- `20000100533 | LastName is not specified`, `20000100527 | FirstName is not specified`,
+  `20000101698 | MiddleName is not specified` (an empty `MiddleName` still passed on
+  `Counterparty.save`).
+- `20000300434 | RecipientsPhone invalid format`, `20000400455 | DateTime cannot be less then
+  now`, `20000200120 | Cost should be string`.
+
+### The shop's sender references
+
+Not on the saved pages; verified read-only against the live API (2026-12-16):
+
+- `Counterparty.getCounterparties` with `CounterpartyProperty: Sender`: the sender's `Ref`
+  (`Sender`) and `City` (`CitySender`).
+- `Counterparty.getCounterpartyContactPersons` with that `Ref`: the contact's `Ref`
+  (`ContactSender`) and `Phones` (`SendersPhone`).
+- `Counterparty.getCounterpartyAddresses`: empty for the owner's private-person sender. For
+  sending from a branch, `SenderAddress` is the sending branch's warehouse ref (see "Unclear").
 
 ## Tracking: `TrackingDocument.getStatusDocuments`
 
-`methodProperties: { "Documents": [{ "DocumentNumber": "...", "Phone": "..." }] }`.
+`modelName: TrackingDocumentGeneral`. `methodProperties: { "Documents": [{ "DocumentNumber":
+"...", "Phone": "..." }] }`: "Метод дозволяє переглядати інформацію одночасно до 100
+відправлень" (up to 100 parcels per call). With the API key and a phone from the waybill, the
+full data comes back; without the phone, a warning asks for it.
 
-An unknown number answered `success: true` with one row: `"StatusCode": "3"`, `"Status": "Номер
-не знайдено"` (number not found), and a warning keyed by the number: `{"ID_20400048799000":
-"Please enter a valid phone number from the express invoice to show full information"}`. Without
-the sender's or recipient's phone, only part of the data comes back, so the tracking job sends
-our sender phone.
+### Status codes
 
-A row has about 100 fields; those the job needs: `Number`, `StatusCode`, `Status`,
-`RecipientDateTime`, `WarehouseRecipientRef`, `AmountToPay`, `AfterpaymentOnGoodsCost`,
-`PaymentStatus`. It also holds recipient names and phones, which must not be stored or logged.
+Verbatim from the page's table ("Актуальні статуси трекінгу"):
 
-## Still needed from the portal
+| Code | Status |
+|---|---|
+| 1 | Відправник самостійно створив цю накладну, але ще не надав до відправки |
+| 2 | Видалено |
+| 3 | Номер не знайдено |
+| 4 | Відправлення у місті ХХXХ (статус для міжобласних відправлень) |
+| 41 | Відправлення у місті ХХXХ (статус для послуг «Локал стандарт» і «Локал експрес» — доставка в межах міста) |
+| 5 | Відправлення прямує до міста YYYY |
+| 6 | Відправлення у місті YYYY, орієнтовна доставка до ВІДДІЛЕННЯ-XXX dd-mm. Очікуйте додаткове повідомлення про прибуття |
+| 7 | Прибув на відділення |
+| 8 | Прибув на відділення (завантажено в Поштомат) |
+| 9 | Відправлення отримано |
+| 10 | Відправлення отримано %DateReceived%. Протягом доби ви одержите SMS-повідомлення про надходження грошового переказу та зможете отримати його в касі відділення «Нова пошта» |
+| 11 | Відправлення отримано %DateReceived%. Грошовий переказ видано одержувачу |
+| 12 | Нова пошта комплектує ваше відправлення |
+| 15 | Відправлення вже в дорозі до України |
+| 101 | На шляху до одержувача |
+| 102 | Відмова від отримання (відправником створено замовлення на повернення) |
+| 103 | Відмова від отримання |
+| 104 | Змінено адресу |
+| 105 | Припинено зберігання |
+| 106 | Одержано і створено ЕН зворотної доставки |
+| 107 | Відправлення переміщено з пункту видачі замовлень (PUDO) до основного відділення, яке його обслуговує |
+| 111 | Невдала спроба доставки через відсутність одержувача на адресі або зв'язку з ним |
+| 112 | Дата доставки перенесена одержувачем |
+| 124 | Знищено внаслідок ворожої атаки |
 
-Before the PR that uses each part; the owner saves these pages from a browser:
+There is no single "returned to the sender" code: a refused or uncollected parcel goes back on a
+new waybill (`LastCreatedOnTheBasisNumber`, `LastCreatedOnTheBasisDocumentType`), and
+`DateReturnCargo` is its return date. The mapping to our shipment statuses is decided in 4g.
 
-1. **Waybill (4f):** the `InternetDocument.save` page, with its full property list and the way
-   to give a private-person recipient (inline name and phone, or `Counterparty.save` /
-   `ContactPerson.save` first), plus `InternetDocument.delete`.
-2. **Tracking (4g):** the `getStatusDocuments` page with the table of `StatusCode` values
-   (delivered, refused, returned to sender, storage expired) and the maximum documents per call.
-3. **Directory (4c), optional:** the `getWarehouses` page for the meaning of `WarehouseStatus`
-   values other than `Working` and `DenyToSelect`, and the documented request limits.
+### Fields the tracking job uses
+
+`Number`, `StatusCode`, `Status`, `DateScan` ("Дата сканування, що призвела до формування
+статусу"), `RecipientDateTime` ("Дата, коли отримувач забрав вантаж"), `ActualDeliveryDate`,
+`DateReturnCargo`, `LastCreatedOnTheBasisNumber`, `ScheduledDeliveryDate`, `DatePayedKeeping`
+("Дата початку платного зберігання"), `AfterpaymentOnGoodsCost` ("Контроль оплати"). Rows also
+hold `RecipientFullName`, `PhoneRecipient` and other personal data, which are never stored or
+logged.
 
 ## Unclear
 
+- **`SenderAddress` for sending from a branch**: the page says it comes from "Список адрес
+  контрагента", which is empty for the owner's sender; common practice is the sending branch's
+  warehouse ref. Checked with the first real waybill (owner's approval).
+- **`AfterpaymentOnGoodsCost`**: whole hryvnias or with kopiykas, and whether the service needs a
+  contract with Nova Poshta. Checked with the first real COD waybill.
+- **`Counterparty.save` duplicates**: whether repeated calls with the same person return the same
+  contact or add another ("Рекомендовано проводити оновлення довідника один раз на місяць").
 - The documented rate limit and the largest allowed `Limit` per method (5,000 cities in one
   call worked; warehouses were rate-limited after 500).
 - Whether `CityName` filters `getWarehouses` (a call with `CityName: Київ` reported
   `totalCount: 8140`, while `searchSettlements` lists 13,059 warehouses for Kyiv).
 - English names: the directory has Ukrainian and Russian only (`getSettlements` adds a
-  transliteration). The `en` storefront shows Ukrainian names unless the ADR decides otherwise.
-- Whether COD uses `AfterpaymentOnGoodsCost` (payment control) or `BackwardDeliveryData` with
-  `Money` (cash return), and the accountant question on COD receipts (#236).
+  transliteration); the `en` storefront shows Ukrainian names (ADR 0020).

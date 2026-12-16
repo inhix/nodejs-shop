@@ -122,3 +122,49 @@ export const deliverySnapshotSchema = z
   .meta({ id: 'DeliverySnapshot' });
 
 export type DeliverySnapshot = z.infer<typeof deliverySnapshotSchema>;
+
+/** Where a waybill stands (#249): queued while Nova Poshta is unreachable or the job runs. */
+export const SHIPMENT_STATUSES = ['queued', 'creating', 'created', 'failed'] as const;
+
+export const shipmentStatusSchema = z.enum(SHIPMENT_STATUSES).meta({ id: 'ShipmentStatus' });
+
+export type ShipmentStatus = z.infer<typeof shipmentStatusSchema>;
+
+/**
+ * `POST /admin/orders/{id}/shipment` (#249): the packed parcel, measured by staff. Nova Poshta's
+ * locker limits (40 × 60 × 30 cm, 20 kg) are checked for orders going to a locker.
+ */
+export const createShipmentRequestSchema = z
+  .strictObject({
+    /** Kilograms, at least 0.1 (Nova Poshta's minimum). */
+    weightKg: z.number().min(0.1).max(1000).multipleOf(0.001),
+    lengthCm: z.int().min(1).max(300),
+    widthCm: z.int().min(1).max(300),
+    heightCm: z.int().min(1).max(300),
+  })
+  .meta({ id: 'CreateShipmentRequest' });
+
+export type CreateShipmentRequest = z.infer<typeof createShipmentRequestSchema>;
+
+export const adminShipmentSchema = z
+  .object({
+    id: z.uuid(),
+    carrier: carrierSchema,
+    status: shipmentStatusSchema,
+    /** The waybill number (ТТН/ЕН) once created, e.g. `20600000002545`. */
+    waybillNumber: z.string().nullable(),
+    /** Nova Poshta's delivery charge the customer pays at pickup; null until created. */
+    deliveryCost: z.object({ amount: z.int(), currency: z.string() }).nullable(),
+    /** Nova Poshta's estimate, `YYYY-MM-DD`. */
+    estimatedDeliveryDate: z.iso.date().nullable(),
+    weightKg: z.number(),
+    lengthCm: z.int(),
+    widthCm: z.int(),
+    heightCm: z.int(),
+    /** Nova Poshta's error codes when it refused the waybill (`failed`). */
+    errorCodes: z.array(z.string()),
+    createdAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'AdminShipment' });
+
+export type AdminShipment = z.infer<typeof adminShipmentSchema>;

@@ -1,0 +1,19 @@
+{
+  "success": true,
+  "data": [
+    {
+      "Ref": "33333333-3333-3333-3333-333333333333",
+      "CostOnSite": "45",
+      "EstimatedDeliveryDate": "18.12.2026",
+      "IntDocNumber": "20600000002545",
+      "TypeDocument": "InternetDocument"
+    }
+  ],
+  "errors": [],
+  "warnings": [],
+  "info": [],
+  "messageCodes": [],
+  "errorCodes": [],
+  "warningCodes": [],
+  "infoCodes": []
+}

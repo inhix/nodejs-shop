@@ -14,6 +14,8 @@ import {
   cancelOrderRequestSchema,
 } from './orders/admin-orders.js';
 import {
+  adminShipmentSchema,
+  createShipmentRequestSchema,
   deliveryCityListSchema,
   pickupPointListSchema,
   storeCitySearchQuerySchema,
@@ -673,7 +675,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: placedOrderSchema } },
         },
         '400': badRequest(
-          'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), or cash on delivery to a parcel locker (`cod_not_available_at_locker`).',
+          'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), cash on delivery to a parcel locker (`cod_not_available_at_locker`), or an order above 29,000 UAH to a locker (`order_too_valuable_for_locker`).',
         ),
         '409': cartProblem(
           'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).',
@@ -1144,6 +1146,36 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           'The order is paid and needs a refund, not available yet (`refund_not_available`); it can no longer be cancelled (`order_not_cancellable`); or the customer is paying right now (`payment_in_progress`).',
         ),
+      },
+    },
+  },
+  '/admin/orders/{id}/shipment': {
+    post: {
+      operationId: 'createShipment',
+      tags: ['admin'],
+      summary:
+        'Create the Nova Poshta waybill for an order being packed (permission `orders:write`)',
+      description:
+        'Registers the recipient and creates the waybill at Nova Poshta now; the customer pays Nova Poshta at pickup, and cash-on-delivery orders get payment control for the order total. If Nova Poshta does not answer, the shipment comes back `queued` and a background job creates the waybill. Repeating it while a waybill exists or is queued returns that one.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: createShipmentRequestSchema } } },
+      responses: {
+        '201': {
+          description:
+            'The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta.',
+          content: { 'application/json': { schema: adminShipmentSchema } },
+        },
+        '400': badRequest(
+          'Invalid request (`validation_error`); a parcel too large or heavy for a locker (`parcel_too_large_for_locker`) or worth more than 29,000 UAH (`order_too_valuable_for_locker`); or Nova Poshta refused the waybill (`carrier_refused`, with its `errorCodes` and the failed `shipment`).',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem(
+          'The order is not being packed (`order_not_ready_for_shipment`), or has no pickup point (`order_without_pickup_point`).',
+        ),
+        '503': problem('Nova Poshta is not set up for this shop (`shipping_not_configured`).'),
       },
     },
   },

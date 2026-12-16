@@ -213,6 +213,17 @@ sync pauses between pages to stay under Nova Poshta's rate limit). To sync again
 pnpm --filter @shop/api shipping:sync
 ```
 
+To create waybills from the admin panel, the shop also needs its sender details. With the key
+set, run this with the number of the branch you hand parcels in at (in your sender's city), and
+copy the lines it prints into `.env`:
+
+```sh
+pnpm --filter @shop/api shipping:sender-refs 12
+```
+
+It only reads your Nova Poshta account. Waybills created from a development setup are real
+waybills in that account: delete test ones in the Nova Poshta cabinet.
+
 ## Troubleshooting
 
 | Symptom                                                    | Fix                                                                                                                                                    |

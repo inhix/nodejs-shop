@@ -733,6 +733,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/orders/{id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create the Nova Poshta waybill for an order being packed (permission `orders:write`)
+         * @description Registers the recipient and creates the waybill at Nova Poshta now; the customer pays Nova Poshta at pickup, and cash-on-delivery orders get payment control for the order total. If Nova Poshta does not answer, the shipment comes back `queued` and a background job creates the waybill. Repeating it while a waybill exists or is queued returns that one.
+         */
+        post: operations["createShipment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -998,6 +1018,12 @@ export interface components {
         };
         CancelOrderRequest: {
             reason: string;
+        };
+        CreateShipmentRequest: {
+            weightKg: number;
+            lengthCm: number;
+            widthCm: number;
+            heightCm: number;
         };
         /** @description Ends the user's sessions (ADR 0012). */
         ChangeRoleRequest: {
@@ -1456,6 +1482,7 @@ export interface components {
             locale: components["schemas"]["Locale"];
             customer: components["schemas"]["AdminOrderCustomer"];
             payments: components["schemas"]["AdminPayment"][];
+            shipment: components["schemas"]["AdminShipment"] | null;
             timeline: components["schemas"]["AdminOrderTimelineEntry"][];
         };
         AdminOrderCustomer: {
@@ -1481,6 +1508,27 @@ export interface components {
             createdAt: string;
             settledAt: string | null;
         };
+        AdminShipment: {
+            /** Format: uuid */
+            id: string;
+            carrier: components["schemas"]["Carrier"];
+            status: components["schemas"]["ShipmentStatus"];
+            waybillNumber: string | null;
+            deliveryCost: {
+                amount: number;
+                currency: string;
+            } | null;
+            estimatedDeliveryDate: string | null;
+            weightKg: number;
+            lengthCm: number;
+            widthCm: number;
+            heightCm: number;
+            errorCodes: string[];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @enum {string} */
+        ShipmentStatus: "queued" | "creating" | "created" | "failed";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -3297,7 +3345,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlacedOrder"];
                 };
             };
-            /** @description Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), or cash on delivery to a parcel locker (`cod_not_available_at_locker`). */
+            /** @description Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), cash on delivery to a parcel locker (`cod_not_available_at_locker`), or an order above 29,000 UAH to a locker (`order_too_valuable_for_locker`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5508,6 +5556,117 @@ export interface operations {
                 };
             };
             /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createShipment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShipmentRequest"];
+            };
+        };
+        responses: {
+            /** @description The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminShipment"];
+                };
+            };
+            /** @description Invalid request (`validation_error`); a parcel too large or heavy for a locker (`parcel_too_large_for_locker`) or worth more than 29,000 UAH (`order_too_valuable_for_locker`); or Nova Poshta refused the waybill (`carrier_refused`, with its `errorCodes` and the failed `shipment`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such order (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The order is not being packed (`order_not_ready_for_shipment`), or has no pickup point (`order_without_pickup_point`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nova Poshta is not set up for this shop (`shipping_not_configured`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

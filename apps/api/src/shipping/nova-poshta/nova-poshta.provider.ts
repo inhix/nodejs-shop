@@ -3,10 +3,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import type {
+  CarrierRecipient,
+  CreatedWaybill,
   DirectoryCity,
   DirectoryPage,
   DirectoryPoint,
+  NewWaybill,
   ShippingProvider,
+  WaybillRecipient,
 } from '../shipping-provider.js';
 import { ShippingProviderError } from '../shipping-provider.js';
 import {
@@ -49,20 +53,51 @@ const envelopeSchema = z.object({
   info: z.unknown(),
 });
 
+/** `Counterparty.save`, as observed (docs/vendor/nova-poshta/api.md, "Recipient"). */
+const recipientSchema = z.object({
+  Ref: z.string().min(1),
+  ContactPerson: z.object({ data: z.array(z.object({ Ref: z.string().min(1) })).min(1) }),
+});
+
+/** `InternetDocument.save`. */
+const waybillSchema = z.object({
+  Ref: z.string().min(1),
+  IntDocNumber: z.string().min(1),
+  CostOnSite: z.union([z.string(), z.number()]).optional(),
+  EstimatedDeliveryDate: z.string().optional(),
+});
+
 /** `info` is `{ totalCount }` on paged lists and a list of strings on errors. */
 const totalSchema = z.object({ totalCount: z.coerce.number().int().nonnegative() });
 const infoLinesSchema = z.array(z.string());
+
+/** The shop's own references for waybills (docs/vendor/nova-poshta/api.md, "sender"). */
+export interface NovaPoshtaSender {
+  readonly ref: string;
+  readonly contactRef: string;
+  readonly cityRef: string;
+  /** The sending branch's warehouse ref. */
+  readonly addressRef: string;
+  /** E.164. */
+  readonly phone: string;
+}
 
 export interface NovaPoshtaOptions {
   readonly baseUrl: string;
   /** Sent in every request body; never logged. */
   readonly apiKey: string;
+  /** Needed for waybills only; the directory sync works without it. */
+  readonly sender?: NovaPoshtaSender;
   /** Tests replace the wait after rate limiting. */
   readonly wait?: (ms: number) => Promise<unknown>;
 }
 
 export class NovaPoshtaProvider implements ShippingProvider {
   readonly carrier = 'nova_poshta' as const;
+
+  get canCreateWaybills(): boolean {
+    return this.options.sender !== undefined;
+  }
 
   private readonly wait: (ms: number) => Promise<unknown>;
 
@@ -92,11 +127,89 @@ export class NovaPoshtaProvider implements ShippingProvider {
     });
   }
 
+  /** `Counterparty.save` for a private-person recipient (an empty paternal name is accepted). */
+  async createRecipient(recipient: WaybillRecipient): Promise<CarrierRecipient> {
+    const answer = await this.call('CounterpartyGeneral', 'save', {
+      LastName: recipient.lastName,
+      FirstName: recipient.firstName,
+      MiddleName: recipient.paternalName ?? '',
+      Phone: recipient.phone.replace(/^\+/, ''),
+      CounterpartyType: 'PrivatePerson',
+      CounterpartyProperty: 'Recipient',
+    });
+    const created = recipientSchema.safeParse(answer.data[0]);
+    if (!created.success) throw nonsense('CounterpartyGeneral.save');
+    const contact = created.data.ContactPerson.data[0];
+    // Checked by the schema: at least one contact person.
+    if (contact === undefined) throw nonsense('CounterpartyGeneral.save');
+    return { recipientRef: created.data.Ref, contactRef: contact.Ref };
+  }
+
+  /**
+   * `InternetDocument.save` by references, recipient paying cash (ADR 0020). A branch parcel
+   * carries `VolumeGeneral`; a locker parcel `OptionsSeat`, as its page requires (the catalogue
+   * allows `OptionsSeat` with `Parcel` only there).
+   */
+  async createWaybill(waybill: NewWaybill): Promise<CreatedWaybill> {
+    const weight = kilograms(waybill.weightGrams);
+    const volume = cubicMetres(waybill.lengthCm, waybill.widthCm, waybill.heightCm);
+    const answer = await this.call('InternetDocumentGeneral', 'save', {
+      PayerType: 'Recipient',
+      PaymentMethod: 'Cash',
+      DateTime: kyivDate(waybill.sendDate),
+      CargoType: 'Parcel',
+      Weight: weight,
+      ServiceType: 'WarehouseWarehouse',
+      SeatsAmount: '1',
+      Description: waybill.description,
+      Cost: String(Math.ceil(waybill.declaredValue / 100)),
+      CitySender: this.sender().cityRef,
+      Sender: this.sender().ref,
+      SenderAddress: this.sender().addressRef,
+      ContactSender: this.sender().contactRef,
+      SendersPhone: this.sender().phone.replace(/^\+/, ''),
+      CityRecipient: waybill.cityRef,
+      Recipient: waybill.recipient.recipientRef,
+      RecipientAddress: waybill.pointRef,
+      ContactRecipient: waybill.recipient.contactRef,
+      RecipientsPhone: waybill.recipientPhone.replace(/^\+/, ''),
+      ...(waybill.toLocker
+        ? {
+            OptionsSeat: [
+              {
+                volumetricVolume: volume,
+                volumetricWidth: String(waybill.widthCm),
+                volumetricLength: String(waybill.lengthCm),
+                volumetricHeight: String(waybill.heightCm),
+                weight,
+              },
+            ],
+          }
+        : { VolumeGeneral: volume }),
+      ...(waybill.codAmount !== null && { AfterpaymentOnGoodsCost: hryvnias(waybill.codAmount) }),
+    });
+    const created = waybillSchema.safeParse(answer.data[0]);
+    if (!created.success) throw nonsense('InternetDocumentGeneral.save');
+    return {
+      ref: created.data.Ref,
+      number: created.data.IntDocNumber,
+      deliveryCost: kopiykas(created.data.CostOnSite),
+      estimatedDeliveryDate: isoDate(created.data.EstimatedDeliveryDate),
+    };
+  }
+
+  private sender(): NovaPoshtaSender {
+    if (this.options.sender === undefined) {
+      throw new ShippingProviderError('nova_poshta', 'The shop has no Nova Poshta sender set up');
+    }
+    return this.options.sender;
+  }
+
   /** One API call; retries rate limiting after the wait Nova Poshta names. */
-  private async call(
+  async call(
     modelName: string,
     calledMethod: string,
-    methodProperties: Record<string, string>,
+    methodProperties: Record<string, unknown>,
   ): Promise<Answer> {
     const method = `${modelName}.${calledMethod}`;
     for (let attempt = 0; ; attempt += 1) {
@@ -110,6 +223,7 @@ export class NovaPoshtaProvider implements ShippingProvider {
       throw new ShippingProviderError('nova_poshta', `Nova Poshta refused ${method}: ${codes}`, {
         // Still rate-limited after every retry: the same call may work later.
         retryable: answer.errorCodes.includes(RATE_LIMITED),
+        codes: answer.errorCodes,
       });
     }
   }
@@ -153,6 +267,55 @@ export class NovaPoshtaProvider implements ShippingProvider {
 }
 
 type Answer = z.infer<typeof envelopeSchema>;
+
+const nonsense = (method: string) =>
+  new ShippingProviderError('nova_poshta', `Nova Poshta answered ${method} with nonsense`, {
+    retryable: true,
+  });
+
+/** Grams as kilograms for Nova Poshta: `500` → `"0.5"`. */
+export function kilograms(grams: number): string {
+  return String(grams / 1000);
+}
+
+/** The parcel's volume in m³, at least Nova Poshta's minimum of 0.0004. */
+export function cubicMetres(lengthCm: number, widthCm: number, heightCm: number): string {
+  const volume = (lengthCm * widthCm * heightCm) / 1_000_000;
+  return String(Math.max(Number(volume.toFixed(4)), 0.0004));
+}
+
+/** Kopiykas as an exact hryvnia string: `100500` → `"1005"`, `100550` → `"1005.50"`. */
+export function hryvnias(kopiykas: number): string {
+  const whole = Math.trunc(kopiykas / 100);
+  const rest = kopiykas % 100;
+  return rest === 0 ? String(whole) : `${String(whole)}.${String(rest).padStart(2, '0')}`;
+}
+
+/** Nova Poshta's money strings (`"45"`, `"45.5"`) as kopiykas; null when absent. */
+function kopiykas(value: string | number | undefined): number | null {
+  if (value === undefined || value === '') return null;
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (match === null) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}
+
+/** `дд.мм.рррр` as of Kyiv, Nova Poshta's calendar. */
+export function kyivDate(at: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Kyiv',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(at);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('day')}.${part('month')}.${part('year')}`;
+}
+
+/** `дд.мм.рррр` (optionally with a time) → `YYYY-MM-DD`; null otherwise. */
+function isoDate(value: string | undefined): string | null {
+  const match = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(value ?? '');
+  return match === null ? null : `${match[3] ?? ''}-${match[2] ?? ''}-${match[1] ?? ''}`;
+}
 
 function readPage<T>(answer: Answer, read: (row: unknown) => T | undefined): DirectoryPage<T> {
   const items: T[] = [];

@@ -11,6 +11,15 @@ import {
 /** A production-shaped order-token key: 32 bytes, not the public development one. */
 const LIVE_ORDER_TOKEN_KEY = Buffer.alloc(32, 7).toString('base64');
 
+/** The shop's Nova Poshta sender (#249): production needs all of it. */
+const SENDER = {
+  NOVA_POSHTA_SENDER_REF: 'sender-ref',
+  NOVA_POSHTA_SENDER_CONTACT_REF: 'contact-ref',
+  NOVA_POSHTA_SENDER_CITY_REF: 'city-ref',
+  NOVA_POSHTA_SENDER_ADDRESS_REF: 'branch-ref',
+  NOVA_POSHTA_SENDER_PHONE: '+380501234567',
+};
+
 const REQUIRED = {
   DATABASE_URL: 'postgres://shop:secret-password@127.0.0.1:5432/shop',
   REDIS_URL: 'redis://127.0.0.1:6379',
@@ -105,6 +114,7 @@ describe('production guards (#185 J2)', () => {
     PUBLIC_API_URL: 'https://api.example.ua',
     STOREFRONT_URL: 'https://shop.example.ua',
     NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
+    ...SENDER,
   };
 
   it('starts with the official provider hosts, live keys and public https addresses', () => {
@@ -225,6 +235,29 @@ describe('production guards (#185 J2)', () => {
     }
   });
 
+  it('refuses to start in production without the Nova Poshta sender (#249)', () => {
+    const withoutSender = Object.fromEntries(
+      Object.entries(PRODUCTION).filter(([name]) => !name.startsWith('NOVA_POSHTA_SENDER_')),
+    );
+    expect(validationErrorFor(withoutSender).issues).toEqual(['NOVA_POSHTA_SENDER_REF: custom']);
+  });
+
+  it('takes the whole Nova Poshta sender or none of it, anywhere (#249)', () => {
+    expect(() => parseConfig({ ...REQUIRED, NODE_ENV: 'test' })).not.toThrow();
+    expect(() => parseConfig({ ...REQUIRED, NODE_ENV: 'test', ...SENDER })).not.toThrow();
+    const partial = { ...REQUIRED, NODE_ENV: 'test', NOVA_POSHTA_SENDER_REF: 'sender-ref' };
+    expect(validationErrorFor(partial).issues).toEqual(['NOVA_POSHTA_SENDER_REF: custom']);
+    const badPhone = {
+      ...REQUIRED,
+      NODE_ENV: 'test',
+      ...SENDER,
+      NOVA_POSHTA_SENDER_PHONE: '0501234567',
+    };
+    expect(validationErrorFor(badPhone).issues.map((issue) => issue.split(':')[0])).toContain(
+      'NOVA_POSHTA_SENDER_PHONE',
+    );
+  });
+
   it('needs no Nova Poshta API key outside production', () => {
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).NOVA_POSHTA_API_KEY).toBeUndefined();
   });
@@ -236,6 +269,7 @@ describe('production guards (#185 J2)', () => {
         NODE_ENV: 'production',
         ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
+        ...SENDER,
         CARD_PAYMENT_PROVIDERS: '',
       }),
     ).not.toThrow();
@@ -287,6 +321,7 @@ describe('parseConfig', () => {
         NODE_ENV: 'production',
         ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
+        ...SENDER,
       }).API_DOCS_ENABLED,
     ).toBe(false);
   });
@@ -297,6 +332,7 @@ describe('parseConfig', () => {
       NODE_ENV: 'production',
       ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
       NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
+      ...SENDER,
     };
     expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);

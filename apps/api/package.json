@@ -17,7 +17,8 @@
     "db:check": "drizzle-kit check && vitest run test/database/migrations-in-sync.spec.ts",
     "create-admin": "nest build && node --env-file-if-exists=../../.env dist/users/create-admin.js",
     "fake:payments": "nest build && node --env-file-if-exists=../../.env dist/dev/fake-payment-providers.main.js",
-    "shipping:sync": "nest build && node --env-file-if-exists=../../.env dist/shipping/sync-directory.main.js"
+    "shipping:sync": "nest build && node --env-file-if-exists=../../.env dist/shipping/sync-directory.main.js",
+    "shipping:sender-refs": "nest build && node --env-file-if-exists=../../.env dist/shipping/sender-refs.main.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1178.0",

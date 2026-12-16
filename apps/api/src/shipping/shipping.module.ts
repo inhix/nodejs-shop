@@ -4,7 +4,12 @@ import type { DynamicModule } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { DirectorySyncJob } from './directory-sync.job.js';
+import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
+import { AdminShipmentsController } from './admin-shipments.controller.js';
+import { CreateWaybillJob } from './create-waybill.job.js';
 import { NovaPoshtaProvider } from './nova-poshta/nova-poshta.provider.js';
+import type { NovaPoshtaSender } from './nova-poshta/nova-poshta.provider.js';
+import { ShipmentsService } from './shipments.service.js';
 import { SHIPPING_PROVIDER } from './shipping-provider.js';
 import { ShippingService } from './shipping.service.js';
 import { StoreDeliveryController } from './store-delivery.controller.js';
@@ -18,31 +23,68 @@ export function shippingProvider(config: AppConfig): ShippingProvider | undefine
     : new NovaPoshtaProvider({
         baseUrl: config.NOVA_POSHTA_API_URL,
         apiKey: config.NOVA_POSHTA_API_KEY,
+        ...(senderOf(config) !== undefined && { sender: senderOf(config) }),
       });
 }
 
-/** Shipping for the API (ADR 0020): the delivery picker and checkout's pickup point, from Postgres. */
-@Module({
-  controllers: [StoreDeliveryController],
-  providers: [StoreDeliveryService, ShippingService],
-  // What other modules may ask (checkout reads pickup points, #245).
-  exports: [ShippingService],
-})
-export class ShippingModule {}
+/** The shop's sender for waybills, when all of it is configured (#249). */
+function senderOf(config: AppConfig): NovaPoshtaSender | undefined {
+  const {
+    NOVA_POSHTA_SENDER_REF: ref,
+    NOVA_POSHTA_SENDER_CONTACT_REF: contactRef,
+    NOVA_POSHTA_SENDER_CITY_REF: cityRef,
+    NOVA_POSHTA_SENDER_ADDRESS_REF: addressRef,
+    NOVA_POSHTA_SENDER_PHONE: phone,
+  } = config;
+  return ref === undefined ||
+    contactRef === undefined ||
+    cityRef === undefined ||
+    addressRef === undefined ||
+    phone === undefined
+    ? undefined
+    : { ref, contactRef, cityRef, addressRef, phone };
+}
 
 /**
- * Shipping for the worker process (ADR 0020): the nightly directory sync.
+ * Shipping for the API (ADR 0020): the delivery picker, checkout's pickup point and staff's
+ * waybills. Global, like payments, so checkout and staff order views reach `ShippingService` and
+ * `ShipmentsService` without a second copy of this module.
+ */
+@Module({})
+export class ShippingModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: ShippingModule,
+      global: true,
+      imports: [OrdersModule],
+      controllers: [StoreDeliveryController, AdminShipmentsController],
+      providers: [
+        StoreDeliveryService,
+        ShippingService,
+        ShipmentsService,
+        { provide: SHIPPING_PROVIDER, useValue: shippingProvider(config) },
+      ],
+      exports: [ShippingService, ShipmentsService],
+    };
+  }
+}
+
+/**
+ * Shipping for the worker process (ADR 0020): the nightly directory sync and the waybill job.
  */
 @Module({})
 export class ShippingJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: ShippingJobsModule,
+      imports: [OrdersJobsModule],
       providers: [
         DirectorySyncJob,
+        ShipmentsService,
+        CreateWaybillJob,
         { provide: SHIPPING_PROVIDER, useValue: shippingProvider(config) },
       ],
-      exports: [DirectorySyncJob, SHIPPING_PROVIDER],
+      exports: [DirectorySyncJob, CreateWaybillJob, SHIPPING_PROVIDER],
     };
   }
 }

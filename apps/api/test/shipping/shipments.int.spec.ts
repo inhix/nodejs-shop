@@ -1,0 +1,491 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminOrderSchema,
+  adminShipmentSchema,
+  problemDetailsSchema,
+  sessionSchema,
+  validationProblemSchema,
+} from '@shop/contracts';
+import type { PaymentMethod, Role } from '@shop/contracts';
+import { and, eq, sql } from 'drizzle-orm';
+import { http, HttpResponse } from 'msw/http';
+import { setupServer } from 'msw/node';
+import type { SetupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import { parseConfig } from '../../src/config/config.js';
+import { stockLevels } from '../../src/inventory/inventory.schema.js';
+import { InventoryService } from '../../src/inventory/inventory.service.js';
+import { OrdersService } from '../../src/orders/orders.service.js';
+import { PaymentsService } from '../../src/payments/payments.service.js';
+import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { CreateWaybillJob } from '../../src/shipping/create-waybill.job.js';
+import { ShipmentsService } from '../../src/shipping/shipments.service.js';
+import { pickupPoints, shipments } from '../../src/shipping/shipping.schema.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { addPickupPoint } from '../support/pickup-points.js';
+import { startMigratedDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const NOVA_POSHTA = 'https://novaposhta.test';
+const PASSWORD = 'correct horse battery staple';
+const TOTAL = 125_050;
+
+const fixture = (name: string) =>
+  JSON.parse(
+    readFileSync(new URL(`../fixtures/nova-poshta/${name}`, import.meta.url), 'utf8'),
+  ) as Record<string, unknown>;
+const RECIPIENT = fixture('counterparty-save.json');
+const WAYBILL = fixture('waybill-save.json');
+const refusal = (code: string) => ({
+  success: false,
+  data: [],
+  errors: ['refused'],
+  warnings: [],
+  info: [],
+  messageCodes: [],
+  errorCodes: [code],
+  warningCodes: [],
+  infoCodes: [],
+});
+
+const PARCEL = { weightKg: 1.5, lengthCm: 30, widthCm: 20, heightCm: 10 };
+
+interface Sent {
+  modelName: string;
+  calledMethod: string;
+  methodProperties: Record<string, unknown>;
+}
+
+describe('waybills (real Postgres, fake Nova Poshta)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let novaPoshta: SetupServer;
+  let staff: { id: string; session: string };
+  let customer: { session: string };
+  const sent: Sent[] = [];
+  let waybillCounter = 0;
+  /** What the fake answers next, by method; a Response for outages. */
+  let answers: Record<string, (Record<string, unknown> | Response)[]> = {};
+
+  beforeAll(async () => {
+    database = await startMigratedDatabase();
+    novaPoshta = setupServer(
+      http.post(`${NOVA_POSHTA}/v2.0/json/`, async ({ request }) => {
+        const body = (await request.json()) as Sent;
+        sent.push(body);
+        const next = answers[body.modelName]?.shift();
+        if (next === undefined) {
+          if (body.modelName === 'CounterpartyGeneral') return HttpResponse.json(RECIPIENT);
+          // A new number per waybill, as Nova Poshta gives.
+          waybillCounter += 1;
+          const [row] = WAYBILL.data as Record<string, unknown>[];
+          return HttpResponse.json({
+            ...WAYBILL,
+            data: [{ ...row, IntDocNumber: String(20_600_000_000_000 + waybillCounter) }],
+          });
+        }
+        return next instanceof Response ? next : HttpResponse.json(next);
+      }),
+    );
+    novaPoshta.listen({ onUnhandledFrame: 'error' });
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+        NOVA_POSHTA_API_KEY: 'np-test-key',
+        NOVA_POSHTA_API_URL: NOVA_POSHTA,
+        NOVA_POSHTA_SENDER_REF: 'sender-ref',
+        NOVA_POSHTA_SENDER_CONTACT_REF: 'sender-contact-ref',
+        NOVA_POSHTA_SENDER_CITY_REF: 'sender-city-ref',
+        NOVA_POSHTA_SENDER_ADDRESS_REF: 'sender-branch-ref',
+        NOVA_POSHTA_SENDER_PHONE: '+380671112233',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    staff = await signIn('staff');
+    customer = await signIn('customer');
+  });
+
+  afterEach(() => {
+    sent.length = 0;
+    answers = {};
+  });
+
+  afterAll(async () => {
+    novaPoshta.close();
+    await app.close();
+    await database.stop();
+  });
+
+  async function signIn(role: Role): Promise<{ id: string; session: string }> {
+    const email = `${role}-${randomUUID()}@example.com`;
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        email,
+        passwordHash: await hashPassword(PASSWORD),
+        firstName: 'T',
+        lastName: 'T',
+        role,
+      })
+      .returning({ id: users.id });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+  }
+
+  /** A one-item order to a fresh pickup point, as checkout places it; packing unless told otherwise. */
+  async function order(
+    paymentMethod: PaymentMethod,
+    options: {
+      kind?: 'branch' | 'locker';
+      total?: number;
+      packing?: boolean;
+      withPoint?: boolean;
+    } = {},
+  ): Promise<{ id: string; number: number; pointId: string }> {
+    const total = options.total ?? TOTAL;
+    const point = await addPickupPoint(database.db, { kind: options.kind ?? 'branch' });
+    const [category] = await database.db
+      .insert(categories)
+      .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
+      .returning();
+    const [product] = await database.db
+      .insert(products)
+      .values({ categoryId: category?.id ?? '', slug: `p-${randomUUID()}`, name: { uk: 'Кеди' } })
+      .returning();
+    const [variant] = await database.db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: total })
+      .returning();
+    const variantId = variant?.id ?? '';
+    await database.db.insert(stockLevels).values({ variantId, onHand: 5 });
+    const placed = await database.db.transaction(async (tx) => {
+      const created = await app.get(OrdersService).placeOrder(
+        {
+          userId: null,
+          paymentMethod,
+          customer: {
+            email: 'olena@example.com',
+            phone: '+380501234567',
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            paternalName: null,
+          },
+          ...(options.withPoint !== false && {
+            delivery: {
+              pickupPointId: point.id,
+              snapshot: {
+                carrier: 'nova_poshta' as const,
+                kind: options.kind ?? 'branch',
+                number: '1',
+                name: 'Відділення №1',
+                shortAddress: 'Київ, вул. Пирогівський шлях, 135',
+                city: 'Київ',
+                region: 'Київська',
+              },
+            },
+          }),
+          locale: 'uk',
+          lines: [
+            {
+              variantId,
+              productName: { uk: 'Кеди' },
+              sku: 'SNK',
+              attributes: {},
+              unitPriceAmount: total,
+              quantity: 1,
+            },
+          ],
+          discountAmount: 0,
+          shippingAmount: 0,
+          paymentDueAt: paymentMethod === 'card' ? new Date(Date.now() + 30 * 60_000) : null,
+        },
+        tx,
+      );
+      await app.get(InventoryService).reserve(created.id, [{ variantId, quantity: 1 }], tx);
+      if (paymentMethod === 'cod') {
+        await app.get(PaymentsService).createCodPayment(created.id, total, tx);
+      } else {
+        const result = await app
+          .get(OrdersService)
+          .applyEvent(
+            created.id,
+            { type: 'payment_succeeded', actor: 'system', amount: total, currency: 'UAH' },
+            null,
+            tx,
+          );
+        if (!result.ok) throw new Error('not paid');
+      }
+      return created;
+    });
+    if (options.packing !== false) {
+      await as(staff, `/admin/orders/${placed.id}/fulfilment`);
+    }
+    return { id: placed.id, number: placed.number, pointId: point.id };
+  }
+
+  function as(who: { session: string }, url: string, payload?: object) {
+    return app.inject({
+      method: 'POST',
+      url,
+      headers: { authorization: `Bearer ${who.session}` },
+      ...(payload !== undefined && { payload }),
+    });
+  }
+
+  const ship = (orderId: string, parcel: object = PARCEL) =>
+    as(staff, `/admin/orders/${orderId}/shipment`, parcel);
+
+  const code = (response: { json: () => unknown }) =>
+    problemDetailsSchema.parse(response.json()).code;
+
+  /** The worker's job, around the API's service (the API itself runs no jobs). */
+  const job = () => new CreateWaybillJob(app.get(ShipmentsService));
+
+  const waybillCalls = () => sent.filter((call) => call.modelName === 'InternetDocumentGeneral');
+  const recipientCalls = () => sent.filter((call) => call.modelName === 'CounterpartyGeneral');
+
+  async function shipmentRows(orderId: string) {
+    return database.db.select().from(shipments).where(eq(shipments.orderId, orderId));
+  }
+
+  it('creates the waybill at once: recipient registered, refs sent, number kept', async () => {
+    const placed = await order('card');
+
+    const response = await ship(placed.id);
+
+    expect(response.statusCode).toBe(201);
+    expect(adminShipmentSchema.parse(response.json())).toMatchObject({
+      status: 'created',
+      waybillNumber: expect.stringMatching(/^206\d{11}$/) as string,
+      deliveryCost: { amount: 4_500, currency: 'UAH' },
+      estimatedDeliveryDate: '2026-12-18',
+      weightKg: 1.5,
+    });
+    expect(recipientCalls()).toHaveLength(1);
+    const [point] = await database.db
+      .select()
+      .from(pickupPoints)
+      .where(eq(pickupPoints.id, placed.pointId));
+    expect(waybillCalls()[0]?.methodProperties).toMatchObject({
+      PayerType: 'Recipient',
+      PaymentMethod: 'Cash',
+      Cost: '1251',
+      Description: `Замовлення №${String(placed.number)}`,
+      Recipient: '11111111-1111-1111-1111-111111111111',
+      ContactRecipient: '22222222-2222-2222-2222-222222222222',
+      RecipientAddress: point?.providerRef,
+      RecipientsPhone: '380501234567',
+    });
+    expect(waybillCalls()[0]?.methodProperties).not.toHaveProperty('AfterpaymentOnGoodsCost');
+    const [audit] = await database.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, placed.id), eq(auditLog.action, 'shipment.requested')));
+    expect(audit?.actorId).toBe(staff.id);
+    const events = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.eventType, 'shipment.requested'));
+    expect(
+      events.some((event) => (event.payload as { orderId: string }).orderId === placed.id),
+    ).toBe(true);
+  });
+
+  it('asks payment control for the order total on a COD waybill', async () => {
+    const placed = await order('cod');
+    await ship(placed.id);
+    expect(waybillCalls()[0]?.methodProperties.AfterpaymentOnGoodsCost).toBe('1250.50');
+  });
+
+  it('shows the shipment in the staff order view', async () => {
+    const placed = await order('card');
+    await ship(placed.id);
+    const view = await app.inject({
+      method: 'GET',
+      url: `/admin/orders/${placed.id}`,
+      headers: { authorization: `Bearer ${staff.session}` },
+    });
+    expect(adminOrderSchema.parse(view.json()).shipment).toMatchObject({
+      status: 'created',
+      waybillNumber: expect.stringMatching(/^206\d{11}$/) as string,
+    });
+  });
+
+  it('returns the same shipment when repeated, calling Nova Poshta once', async () => {
+    const placed = await order('card');
+    const first = adminShipmentSchema.parse((await ship(placed.id)).json());
+
+    const repeat = await ship(placed.id);
+
+    expect(repeat.statusCode).toBe(201);
+    expect(adminShipmentSchema.parse(repeat.json()).id).toBe(first.id);
+    expect(waybillCalls()).toHaveLength(1);
+  });
+
+  it('queues the waybill when Nova Poshta is down; the job creates it later', async () => {
+    const placed = await order('card');
+    answers.CounterpartyGeneral = [HttpResponse.error()];
+
+    const response = await ship(placed.id);
+
+    expect(response.statusCode).toBe(201);
+    const queued = adminShipmentSchema.parse(response.json());
+    expect(queued.status).toBe('queued');
+
+    await job().handle({
+      eventId: randomUUID(),
+      type: 'shipment.requested',
+      occurredAt: new Date().toISOString(),
+      payload: { shipmentId: queued.id, orderId: placed.id },
+    } as never);
+
+    const [row] = await shipmentRows(placed.id);
+    expect(row?.status).toBe('created');
+    expect(row?.waybillNumber).toMatch(/^206\d{11}$/);
+  });
+
+  it('registers the recipient once when only the waybill call failed', async () => {
+    const placed = await order('card');
+    answers.InternetDocumentGeneral = [new HttpResponse('busy', { status: 503 })];
+
+    const queued = adminShipmentSchema.parse((await ship(placed.id)).json());
+    expect(queued.status).toBe('queued');
+    expect(await app.get(ShipmentsService).process(queued.id)).toBe('created');
+
+    expect(recipientCalls()).toHaveLength(1);
+    expect(waybillCalls()).toHaveLength(2);
+  });
+
+  it("records a refusal with Nova Poshta's codes, and lets staff try again", async () => {
+    const placed = await order('card');
+    answers.InternetDocumentGeneral = [refusal('20000300434')];
+
+    const response = await ship(placed.id);
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'carrier_refused',
+      errorCodes: ['20000300434'],
+      shipment: { status: 'failed', errorCodes: ['20000300434'] },
+    });
+    const retry = await ship(placed.id);
+    expect(adminShipmentSchema.parse(retry.json()).status).toBe('created');
+    expect((await shipmentRows(placed.id)).map((row) => row.status).sort()).toEqual([
+      'created',
+      'failed',
+    ]);
+  });
+
+  it('leaves a shipment another worker has claimed, and takes over a stale claim', async () => {
+    const placed = await order('card');
+    answers.CounterpartyGeneral = [HttpResponse.error()];
+    const queued = adminShipmentSchema.parse((await ship(placed.id)).json());
+    const service = app.get(ShipmentsService);
+    await database.db
+      .update(shipments)
+      .set({ status: 'creating', claimedUntil: sql`now() + interval '1 minute'` })
+      .where(eq(shipments.id, queued.id));
+
+    expect(await service.process(queued.id)).toBe('busy');
+    await expect(
+      job().handle({
+        eventId: randomUUID(),
+        type: 'shipment.requested',
+        occurredAt: new Date().toISOString(),
+        payload: { shipmentId: queued.id, orderId: placed.id },
+      } as never),
+    ).rejects.toThrow(/busy/);
+
+    await database.db
+      .update(shipments)
+      .set({ claimedUntil: sql`now() - interval '1 second'` })
+      .where(eq(shipments.id, queued.id));
+    expect(await service.process(queued.id)).toBe('created');
+  });
+
+  it('sends a locker parcel as a seat, within the locker limits', async () => {
+    const placed = await order('card', { kind: 'locker' });
+    const response = await ship(placed.id, {
+      weightKg: 2,
+      lengthCm: 60,
+      widthCm: 30,
+      heightCm: 40,
+    });
+    expect(response.statusCode).toBe(201);
+    expect(waybillCalls()[0]?.methodProperties).toHaveProperty('OptionsSeat');
+  });
+
+  it.each([
+    [
+      'too large',
+      { weightKg: 2, lengthCm: 61, widthCm: 30, heightCm: 40 },
+      'parcel_too_large_for_locker',
+    ],
+    [
+      'too heavy',
+      { weightKg: 20.5, lengthCm: 30, widthCm: 20, heightCm: 10 },
+      'parcel_too_large_for_locker',
+    ],
+  ])(
+    'refuses a locker parcel that is %s, before calling Nova Poshta',
+    async (_case, parcel, problem) => {
+      const placed = await order('card', { kind: 'locker' });
+      const response = await ship(placed.id, parcel);
+      expect(response.statusCode).toBe(400);
+      expect(code(response)).toBe(problem);
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it('refuses a locker parcel worth more than 29,000 UAH', async () => {
+    const placed = await order('card', { kind: 'locker', total: 2_900_100 });
+    const response = await ship(placed.id);
+    expect(response.statusCode).toBe(400);
+    expect(code(response)).toBe('order_too_valuable_for_locker');
+  });
+
+  it('refuses an order that is not being packed, or has no pickup point', async () => {
+    const paid = await order('card', { packing: false });
+    const notPacking = await ship(paid.id);
+    expect(notPacking.statusCode).toBe(409);
+    expect(code(notPacking)).toBe('order_not_ready_for_shipment');
+
+    const old = await order('cod', { withPoint: false });
+    const noPoint = await ship(old.id);
+    expect(noPoint.statusCode).toBe(409);
+    expect(code(noPoint)).toBe('order_without_pickup_point');
+    expect(sent).toEqual([]);
+  });
+
+  it('answers 404 for an unknown order, 403 for a customer, 400 for a bad parcel', async () => {
+    expect((await ship(randomUUID())).statusCode).toBe(404);
+    const forbidden = await as(customer, `/admin/orders/${randomUUID()}/shipment`, PARCEL);
+    expect(forbidden.statusCode).toBe(403);
+    const bad = await ship(randomUUID(), {
+      weightKg: 0.05,
+      lengthCm: 30,
+      widthCm: 20,
+      heightCm: 10,
+    });
+    expect(bad.statusCode).toBe(400);
+    validationProblemSchema.parse(bad.json());
+  });
+});
