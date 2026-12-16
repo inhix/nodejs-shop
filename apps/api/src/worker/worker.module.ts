@@ -21,6 +21,7 @@ import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
 import { PaymentRetiredInvoiceJob } from '../payments/payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PaymentsJobsModule } from '../payments/payments.module.js';
+import { RefundExcessJob } from '../payments/refund-excess.job.js';
 import { RefundMissingJob } from '../payments/refund-missing.job.js';
 import { RefundJob } from '../payments/refund.job.js';
 import { RequestRefundJob } from '../payments/request-refund.job.js';
@@ -101,6 +102,7 @@ export class WorkerModule {
             RequestRefundJob,
             RefundJob,
             RefundMissingJob,
+            RefundExcessJob,
             SealedTokenCleanupJob,
             ImageSweepJob,
             ReservedCheckJob,

@@ -5,6 +5,8 @@ import {
   adminOrderSchema,
   cancelOrderRequestSchema,
   idParamsSchema,
+  recordRefundRequestSchema,
+  returnOrderRequestSchema,
 } from '@shop/contracts';
 import type {
   AdminOrder,
@@ -12,6 +14,8 @@ import type {
   AdminOrderListQuery,
   CancelOrderRequest,
   IdParams,
+  RecordRefundRequest,
+  ReturnOrderRequest,
   User,
 } from '@shop/contracts';
 
@@ -62,5 +66,31 @@ export class AdminOrdersController {
     @RequestId() requestId: string,
   ): Promise<AdminOrder> {
     return this.service.cancel(params.id, body.reason, actor, requestId);
+  }
+
+  @Post(':id/return')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  returnOrder(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(returnOrderRequestSchema) body: ReturnOrderRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    return this.service.returnOrder(params.id, body.reason, actor, requestId);
+  }
+
+  @Post(':id/refund/recorded')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  recordRefund(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(recordRefundRequestSchema) body: RecordRefundRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    return this.service.recordRefund(params.id, body.reference ?? null, actor, requestId);
   }
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "refunds" ADD COLUMN "reference" text;--> statement-breakpoint
+ALTER TABLE "refunds" ADD CONSTRAINT "refunds_reference_bank_transfer" CHECK ("refunds"."reference" IS NULL OR "refunds"."method" = 'bank_transfer');

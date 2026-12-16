@@ -12,6 +12,8 @@ import {
   adminOrderListSchema,
   adminOrderSchema,
   cancelOrderRequestSchema,
+  recordRefundRequestSchema,
+  returnOrderRequestSchema,
 } from './orders/admin-orders.js';
 import {
   adminShipmentSchema,
@@ -1148,6 +1150,56 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such order (`not_found`).'),
         '409': problem(
           'The order can no longer be cancelled (`order_not_cancellable`), or the customer is paying right now (`payment_in_progress`).',
+        ),
+      },
+    },
+  },
+  '/admin/orders/{id}/return': {
+    post: {
+      operationId: 'returnAdminOrder',
+      tags: ['admin'],
+      summary: 'Register a return of a delivered order (permission `orders:write`)',
+      description:
+        'The customer sent a delivered order back within the 14-day return period: the order becomes `refund_pending` and its payment is refunded in full (card: by a queued job; cash on delivery: staff send a bank transfer and record it). Returned goods are not restocked automatically. The reason is shown on the order. Repeating it on a returned order changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: returnOrderRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, now `refund_pending`.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem(
+          'The return period has ended (`return_period_ended`), or the order is not delivered (`order_not_returnable`).',
+        ),
+      },
+    },
+  },
+  '/admin/orders/{id}/refund/recorded': {
+    post: {
+      operationId: 'recordAdminOrderRefund',
+      tags: ['admin'],
+      summary: 'Record a cash-on-delivery refund sent by bank transfer (permission `orders:write`)',
+      description:
+        'Staff sent the money back by bank transfer outside the shop: the refund is recorded with the bank reference, and the order becomes `refunded`. Repeating it changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: recordRefundRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, now `refunded`.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem(
+          'The order has no bank-transfer refund waiting to be recorded (`refund_not_recordable`).',
         ),
       },
     },

@@ -115,7 +115,7 @@ export interface AdminOrderFilter {
 }
 
 /** `AdminOrder` without payments and shipment, which checkout adds (#247, #249). */
-export type AdminOrderView = Omit<AdminOrder, 'payments' | 'shipment'>;
+export type AdminOrderView = Omit<AdminOrder, 'payments' | 'refunds' | 'shipment'>;
 
 export interface PlacedOrder {
   readonly id: string;
@@ -537,6 +537,21 @@ export class OrdersService {
       )
       .orderBy(orders.id);
     return rows.map((row) => row.id);
+  }
+
+  /** Whether staff registered a return for the order (`return_received` in its history, #257). */
+  async wasReturned(orderId: string, tx: Transaction): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: orderStatusHistory.id })
+      .from(orderStatusHistory)
+      .where(
+        and(
+          eq(orderStatusHistory.orderId, orderId),
+          eq(orderStatusHistory.event, 'return_received'),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
   }
 
   /** IDs of orders in a status, oldest change first, at most `limit` (catch-up jobs, #255). */

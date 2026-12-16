@@ -322,6 +322,7 @@ erDiagram
         timestamptz provider_modified_at
         text failure_reason "the provider's code when it refused"
         timestamptz last_checked_at "reconciliation of processing refunds"
+        text reference "the bank's payment number, bank transfers only"
         uuid recorded_by FK "users; bank transfers recorded by staff"
     }
 ```
@@ -642,7 +643,7 @@ must be empty before launch (ADR 0018, #184).
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
 | `payment.succeeded` | payments | fiscalization: sale receipt for card payments (ADR 0021); excess payments write `payment.excess` instead |
 | `payment.expired` | payments | notifications (Phase 4) |
-| `payment.excess` | payments | payments: the automatic refund (ADR 0022); notifications: staff alert (Phase 4) |
+| `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); notifications: staff alert (Phase 4) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.succeeded` | payments | fiscalization: return receipt (4i, ADR 0021). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users | notifications: verification email (Phase 4, ADR 0023) |

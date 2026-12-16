@@ -412,6 +412,66 @@ describe('refunds (real Postgres, fake provider)', () => {
     expect(monobank.refundCalls.map((call) => call.providerRef)).not.toContain(fresh.providerRef);
   });
 
+  it('refunds an excess payment through the provider, leaving the order alone (#257)', async () => {
+    const order = await waitingForRefund();
+    const excessRef = `inv-${randomUUID()}`;
+    const [excess] = await database.db
+      .insert(payments)
+      .values({
+        orderId: order.orderId,
+        method: 'card',
+        provider: 'monobank',
+        providerRef: excessRef,
+        status: 'succeeded',
+        amount: TOTAL,
+        currency: 'UAH',
+        idempotencyKey: randomUUID(),
+        expiresAt: new Date(Date.now() + 1_200_000),
+        excessReason: 'duplicate',
+      })
+      .returning();
+    const excessId = excess?.id ?? '';
+
+    expect(await service.requestForExcess(excessId)).toBe(true);
+    expect(await service.requestForExcess(excessId)).toBe(false);
+    // The order's own payment is not an excess one.
+    expect(await service.requestForExcess(order.paymentId)).toBe(false);
+
+    const [refund] = await database.db
+      .select()
+      .from(refunds)
+      .where(eq(refunds.paymentId, excessId));
+    expect(refund).toMatchObject({ reason: 'excess', method: 'provider', status: 'pending' });
+    expect(await eventsOf(refund?.id ?? '')).toEqual(['refund.requested']);
+    expect(await service.process(refund?.id ?? '')).toBe('succeeded');
+
+    expect(monobank.refundCalls).toEqual([
+      { providerRef: excessRef, amount: TOTAL, refundId: refund?.id },
+    ]);
+    // The order still waits for its own refund.
+    expect(await orderStatus(order.orderId)).toBe('refund_pending');
+  });
+
+  it('after a refusal, the catch-up asks again only a day later (#257)', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refused] = await refundsOf(order.orderId);
+    monobank.answer = 'refused';
+    expect(await service.process(refused?.id ?? '')).toBe('failed');
+
+    await service.requestMissing();
+    expect(await refundsOf(order.orderId)).toHaveLength(1);
+
+    await database.db
+      .update(refunds)
+      .set({ updatedAt: sql`now() - interval '25 hours'` })
+      .where(eq(refunds.id, refused?.id ?? ''));
+    await service.requestMissing();
+
+    const after = await refundsOf(order.orderId);
+    expect(after.map((row) => row.status).sort()).toEqual(['failed', 'pending']);
+  });
+
   describe('reconciliation of processing refunds', () => {
     async function processing() {
       const order = await waitingForRefund();
