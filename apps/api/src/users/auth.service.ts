@@ -8,7 +8,7 @@ import type {
   Session,
   User,
 } from '@shop/contracts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -20,6 +20,7 @@ import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { loginAccountKey, RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { BREACHED_PASSWORD_CHECKER } from './breached-passwords.js';
+import { EmailVerificationService } from './email-verification.service.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from './password.js';
 import { SESSION_STORE } from './session.store.js';
@@ -34,6 +35,7 @@ const USER_COLUMNS = {
   lastName: users.lastName,
   role: users.role,
   locale: users.locale,
+  emailVerified: sql<boolean>`${users.emailVerifiedAt} IS NOT NULL`,
 };
 
 function toSession(created: CreatedSession, user: User): Session {
@@ -69,6 +71,7 @@ export class AuthService {
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
     @Inject(BREACHED_PASSWORD_CHECKER) private readonly breachedPasswords: BreachedPasswordChecker,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
+    @Inject(EmailVerificationService) private readonly verification: EmailVerificationService,
   ) {}
 
   /** Creates a customer account and its first session, in one transaction. */
@@ -96,6 +99,8 @@ export class AuthService {
           { userId: user.id, role: user.role, userAgent },
           tx,
         );
+        // The verification email (#267), sent by the worker after commit.
+        await this.verification.request(user.id, tx);
         return toSession(created, user);
       });
     } catch (error) {
@@ -108,6 +113,18 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  /** A new verification link for the signed-in user: one a minute, five a day (#267). */
+  async resendVerification(userId: string): Promise<void> {
+    await this.rateLimiter.consume(RATE_LIMITS.verificationEmailsPerUserMinute, userId);
+    await this.rateLimiter.consume(RATE_LIMITS.verificationEmailsPerUserDay, userId);
+    await this.verification.resend(userId);
+  }
+
+  /** The token from a verification link (#267). */
+  verifyEmail(token: string): Promise<void> {
+    return this.verification.verify(token);
   }
 
   /**

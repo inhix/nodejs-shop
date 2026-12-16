@@ -21,7 +21,7 @@ describe('roleChangeRefusal', () => {
   const allowed: RoleChangeFacts = {
     actorId: 'actor',
     actorCanManage: true,
-    target: { id: 'target', role: 'customer' },
+    target: { id: 'target', role: 'customer', emailVerified: true },
     newRole: 'staff',
     adminCount: 1,
   };
@@ -31,9 +31,12 @@ describe('roleChangeRefusal', () => {
   });
 
   it('refuses changing one’s own role, even for a manager', () => {
-    expect(roleChangeRefusal({ ...allowed, target: { id: 'actor', role: 'admin' } })).toBe(
-      'own_role',
-    );
+    expect(
+      roleChangeRefusal({
+        ...allowed,
+        target: { id: 'actor', role: 'admin', emailVerified: true },
+      }),
+    ).toBe('own_role');
   });
 
   it('refuses an actor who lost the permission since the request was authorized', () => {
@@ -45,9 +48,33 @@ describe('roleChangeRefusal', () => {
   });
 
   it('refuses demoting the last admin', () => {
-    const lastAdmin = { ...allowed, target: { id: 'target', role: 'admin' as const } };
+    const lastAdmin = {
+      ...allowed,
+      target: { id: 'target', role: 'admin' as const, emailVerified: true },
+    };
     expect(roleChangeRefusal({ ...lastAdmin, adminCount: 1 })).toBe('last_admin');
     expect(roleChangeRefusal({ ...lastAdmin, adminCount: 2 })).toBeUndefined();
     expect(roleChangeRefusal({ ...lastAdmin, newRole: 'admin', adminCount: 1 })).toBeUndefined();
+  });
+
+  it('refuses moving an unverified user up, never down (#267)', () => {
+    const unverified = (role: 'customer' | 'staff' | 'admin') => ({
+      ...allowed,
+      target: { id: 'target', role, emailVerified: false },
+    });
+    expect(roleChangeRefusal({ ...unverified('customer'), newRole: 'staff' })).toBe(
+      'email_not_verified',
+    );
+    expect(roleChangeRefusal({ ...unverified('customer'), newRole: 'admin' })).toBe(
+      'email_not_verified',
+    );
+    expect(roleChangeRefusal({ ...unverified('staff'), newRole: 'admin' })).toBe(
+      'email_not_verified',
+    );
+    expect(roleChangeRefusal({ ...unverified('staff'), newRole: 'customer' })).toBeUndefined();
+    expect(
+      roleChangeRefusal({ ...unverified('admin'), newRole: 'staff', adminCount: 2 }),
+    ).toBeUndefined();
+    expect(roleChangeRefusal({ ...unverified('staff'), newRole: 'staff' })).toBeUndefined();
   });
 });

@@ -37,6 +37,8 @@ export const userSchema = z
     lastName: z.string(),
     role: roleSchema,
     locale: localeSchema,
+    /** Whether the user proved the address is theirs (#267). Staff roles require it. */
+    emailVerified: z.boolean(),
   })
   .meta({ id: 'User', description: 'The signed-in user.' });
 
@@ -121,3 +123,12 @@ export const activeSessionListSchema = z
   .meta({ id: 'ActiveSessionList' });
 
 export type ActiveSessionList = z.infer<typeof activeSessionListSchema>;
+
+/** `POST /auth/verify-email`: the token from the verification link (#267). */
+export const verifyEmailRequestSchema = z
+  .strictObject({
+    token: z.string().trim().min(16).max(128),
+  })
+  .meta({ id: 'VerifyEmailRequest' });
+
+export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;

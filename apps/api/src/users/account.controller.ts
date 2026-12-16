@@ -45,6 +45,14 @@ export class AccountController {
     return this.auth.changePassword(user, body, userAgent);
   }
 
+  /** A new verification link (#267): one a minute, five a day. */
+  @Post('email-verification')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ResponseSchema(z.undefined())
+  async resendVerification(@CurrentUser() user: User): Promise<void> {
+    await this.auth.resendVerification(user.id);
+  }
+
   @Get('sessions')
   @ResponseSchema(activeSessionListSchema)
   listSessions(

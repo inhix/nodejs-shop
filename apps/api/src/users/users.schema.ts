@@ -1,6 +1,15 @@
 import { LOCALES, ROLES } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { emailCheck, id, oneOf, timestamps } from '../database/columns.js';
 
@@ -21,6 +30,12 @@ export const users = pgTable(
     lastName: text().notNull(),
     role: text({ enum: ROLES }).notNull().default('customer'),
     locale: text({ enum: LOCALES }).notNull().default('uk'),
+    /** When the customer proved the address is theirs (#267); null until then. */
+    emailVerifiedAt: timestamp({ withTimezone: true }),
+    /** SHA-256 of the live verification token (one per user; a new one replaces it). */
+    emailVerificationTokenHash: text(),
+    /** The token works until then: 24 hours after it was issued (#236 decision 11). */
+    emailVerificationExpiresAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (table) => [
@@ -31,6 +46,14 @@ export const users = pgTable(
     emailCheck('users_email_format', table.email),
     oneOf('users_role_valid', table.role, ROLES),
     oneOf('users_locale_valid', table.locale, LOCALES),
+    // A token is found by its hash (#267).
+    uniqueIndex('users_email_verification_token_hash_key')
+      .on(table.emailVerificationTokenHash)
+      .where(sql`${table.emailVerificationTokenHash} IS NOT NULL`),
+    check(
+      'users_email_verification_token_complete',
+      sql`(${table.emailVerificationTokenHash} IS NULL) = (${table.emailVerificationExpiresAt} IS NULL)`,
+    ),
   ],
 );
 

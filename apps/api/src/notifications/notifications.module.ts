@@ -5,6 +5,8 @@ import type { DynamicModule } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { UsersJobsModule } from '../users/users-jobs.module.js';
+import { EmailVerificationJob } from './email-verification.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 import { EMAIL_SETTINGS, EmailService } from './email.service.js';
@@ -54,7 +56,7 @@ export class NotificationsJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: NotificationsJobsModule,
-      imports: [OrdersJobsModule],
+      imports: [OrdersJobsModule, UsersJobsModule],
       providers: [
         EmailService,
         OrderEmails,
@@ -65,6 +67,7 @@ export class NotificationsJobsModule {
         OrderRefundPendingEmailJob,
         OrderRefundedEmailJob,
         StaffAlerts,
+        EmailVerificationJob,
         ExcessPaymentAlertJob,
         ManualRefundAlertJob,
         RefundFailedAlertJob,
@@ -87,6 +90,7 @@ export class NotificationsJobsModule {
         ManualRefundAlertJob,
         RefundFailedAlertJob,
         FiscalReceiptFailedAlertJob,
+        EmailVerificationJob,
       ],
     };
   }

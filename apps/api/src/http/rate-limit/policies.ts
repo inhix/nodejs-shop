@@ -65,4 +65,17 @@ export const RATE_LIMITS = {
     windowMs: 15 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /** Verification emails one user may ask for (#267): one a minute, five a day. */
+  verificationEmailsPerUserMinute: {
+    scope: 'verify-email-user-minute',
+    limit: 1,
+    windowMs: MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
+  verificationEmailsPerUserDay: {
+    scope: 'verify-email-user-day',
+    limit: 5,
+    windowMs: 24 * 60 * MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
 } as const satisfies Record<string, RateLimitPolicy>;

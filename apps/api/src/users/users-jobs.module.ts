@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { EmailVerificationService } from './email-verification.service.js';
 import { SessionCleanupJob } from './session-cleanup.job.js';
 import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
 
@@ -8,7 +9,11 @@ import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
  * the worker does not load HTTP controllers, the global session guard or the rate limiter.
  */
 @Module({
-  providers: [{ provide: SESSION_STORE, useClass: PostgresSessionStore }, SessionCleanupJob],
-  exports: [SessionCleanupJob],
+  providers: [
+    { provide: SESSION_STORE, useClass: PostgresSessionStore },
+    SessionCleanupJob,
+    EmailVerificationService,
+  ],
+  exports: [SessionCleanupJob, EmailVerificationService],
 })
 export class UsersJobsModule {}

@@ -41,6 +41,7 @@ import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
 import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
 import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.js';
 import { NotificationsJobsModule } from '../notifications/notifications.module.js';
+import { EmailVerificationJob } from '../notifications/email-verification.job.js';
 import { OrderPlacedEmailJob } from '../notifications/order-placed-email.job.js';
 import {
   OrderCancelledEmailJob,
@@ -144,6 +145,7 @@ export class WorkerModule {
             ManualRefundAlertJob,
             RefundFailedAlertJob,
             FiscalReceiptFailedAlertJob,
+            EmailVerificationJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
