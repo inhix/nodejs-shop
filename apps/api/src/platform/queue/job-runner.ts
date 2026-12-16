@@ -343,7 +343,11 @@ export class JobRunner {
           {
             name: handler.name,
             data: {},
-            opts: this.options.defaultJobOptions ?? DEFAULT_JOB_OPTIONS,
+            opts: {
+              ...(this.options.defaultJobOptions ?? DEFAULT_JOB_OPTIONS),
+              // A handler's own attempts, as for the jobs the relay adds (#261).
+              ...(handler.attempts !== undefined && { attempts: handler.attempts }),
+            },
           },
         );
       }

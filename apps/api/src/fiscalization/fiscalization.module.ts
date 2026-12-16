@@ -9,8 +9,11 @@ import { CheckboxProvider } from './checkbox/checkbox.provider.js';
 import { RedisTokenStore } from './checkbox/token-store.js';
 import { FISCAL_PROVIDER } from './fiscal-provider.js';
 import type { FiscalProvider } from './fiscal-provider.js';
+import { FiscalReceiptsReader } from './fiscal-receipts.reader.js';
 import { FISCAL_SETTINGS, FiscalReceiptsService } from './fiscal-receipts.service.js';
 import type { FiscalSettings } from './fiscal-receipts.service.js';
+import { CloseShiftJob } from './close-shift.job.js';
+import { ReturnReceiptJob } from './return-receipt.job.js';
 import { SaleReceiptJob } from './sale-receipt.job.js';
 
 /** The register, or undefined without credentials (development, tests): no receipts then. */
@@ -33,7 +36,14 @@ export function fiscalSettings(config: AppConfig): FiscalSettings {
   };
 }
 
-/** Fiscal receipts for the worker process (ADR 0021): the sale receipt job. */
+/** Fiscal receipts in the API process: read-only, for the staff order view (#261). */
+@Module({
+  providers: [FiscalReceiptsReader],
+  exports: [FiscalReceiptsReader],
+})
+export class FiscalizationModule {}
+
+/** Fiscal receipts for the worker process (ADR 0021): the receipt jobs and the nightly close. */
 @Module({})
 export class FiscalizationJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
@@ -43,6 +53,8 @@ export class FiscalizationJobsModule {
       providers: [
         FiscalReceiptsService,
         SaleReceiptJob,
+        ReturnReceiptJob,
+        CloseShiftJob,
         {
           provide: FISCAL_PROVIDER,
           inject: [REDIS_CLIENT],
@@ -50,7 +62,7 @@ export class FiscalizationJobsModule {
         },
         { provide: FISCAL_SETTINGS, useValue: fiscalSettings(config) },
       ],
-      exports: [SaleReceiptJob],
+      exports: [SaleReceiptJob, ReturnReceiptJob, CloseShiftJob],
     };
   }
 }

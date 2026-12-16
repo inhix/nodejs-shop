@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { moneySchema } from '../catalog/catalog.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { lineTextSchema } from '../common/text.js';
+import { FISCAL_RECEIPT_KINDS, FISCAL_RECEIPT_STATUSES } from '../fiscalization/fiscalization.js';
 import { localeSchema } from '../common/localized-text.js';
 import { adminShipmentSchema } from '../shipping/shipping.js';
 import {
@@ -134,6 +135,28 @@ export const adminRefundSchema = z
 
 export type AdminRefund = z.infer<typeof adminRefundSchema>;
 
+/** A fiscal receipt issued through Checkbox for the order (ADR 0021, #261). */
+export const adminFiscalReceiptSchema = z
+  .object({
+    id: z.uuid(),
+    kind: z.enum(FISCAL_RECEIPT_KINDS),
+    status: z.enum(FISCAL_RECEIPT_STATUSES),
+    amount: moneySchema,
+    /** Sale receipts: the payment; return receipts: the refund. */
+    paymentId: z.uuid().nullable(),
+    refundId: z.uuid().nullable(),
+    /** The tax service's number and link, once issued. */
+    fiscalCode: z.string().nullable(),
+    taxUrl: z.string().nullable(),
+    issuedAt: z.iso.datetime({ offset: true }).nullable(),
+    /** Why it failed: Checkbox's status or error code, or `total_mismatch`, `sale_receipt_failed`. */
+    failureReason: z.string().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'AdminFiscalReceipt' });
+
+export type AdminFiscalReceipt = z.infer<typeof adminFiscalReceiptSchema>;
+
 export const adminTimelineEntrySchema = z
   .object({
     status: orderStatusSchema,
@@ -155,6 +178,8 @@ export const adminOrderSchema = orderSchema
     payments: z.array(adminPaymentSchema),
     /** Oldest first, failed ones included (#257). */
     refunds: z.array(adminRefundSchema),
+    /** Fiscal receipts, oldest first (#261). */
+    receipts: z.array(adminFiscalReceiptSchema),
     /** The latest waybill (#249); null before one is requested. */
     shipment: adminShipmentSchema.nullable(),
     /** Oldest first. */

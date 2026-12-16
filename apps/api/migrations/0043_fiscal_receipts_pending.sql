@@ -1,0 +1,1 @@
+CREATE INDEX "fiscal_receipts_pending_idx" ON "fiscal_receipts" USING btree ("created_at") WHERE "fiscal_receipts"."status" = 'pending';

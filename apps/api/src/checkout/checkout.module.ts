@@ -4,6 +4,7 @@ import type { DynamicModule } from '@nestjs/common';
 import { CartModule } from '../cart/cart.module.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
 import type { AppConfig } from '../config/config.js';
+import { FiscalizationModule } from '../fiscalization/fiscalization.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
@@ -26,7 +27,7 @@ export class CheckoutModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: CheckoutModule,
-      imports: [CartModule, CatalogModule, InventoryModule, OrdersModule],
+      imports: [CartModule, CatalogModule, InventoryModule, OrdersModule, FiscalizationModule],
       controllers: [StoreCheckoutController, StoreOrderActionsController, AdminOrdersController],
       providers: [
         CheckoutService,

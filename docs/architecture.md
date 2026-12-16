@@ -647,7 +647,7 @@ must be empty before launch (ADR 0018, #184).
 | `payment.expired` | payments | notifications (Phase 4) |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); notifications: staff alert (Phase 4) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
-| `refund.succeeded` | payments | fiscalization: return receipt (4i, ADR 0021). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
+| `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users | notifications: verification email (Phase 4, ADR 0023) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 

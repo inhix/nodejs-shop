@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { eq } from 'drizzle-orm';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -21,10 +22,13 @@ import {
 } from '../../src/fiscalization/fiscal-receipts.service.js';
 import type { FiscalSettings } from '../../src/fiscalization/fiscal-receipts.service.js';
 import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
+import { CloseShiftJob } from '../../src/fiscalization/close-shift.job.js';
+import { ReturnReceiptJob } from '../../src/fiscalization/return-receipt.job.js';
 import { SaleReceiptJob } from '../../src/fiscalization/sale-receipt.job.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
-import { payments } from '../../src/payments/payments.schema.js';
+import { payments, refunds } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
 import { createRedisClient } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -93,6 +97,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       database.db,
       app.get(OrdersService),
       app.get(PaymentsService),
+      app.get(RefundsService),
       redis,
       configured
         ? new CheckboxProvider({
@@ -290,6 +295,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         database.db,
         app.get(OrdersService),
         app.get(PaymentsService),
+        app.get(RefundsService),
         offline,
         new CheckboxProvider({
           baseUrl: FAKE_CHECKBOX_URL,
@@ -491,5 +497,258 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       attempts: 12,
     });
     expect(job.consumes.type).toBe('payment.succeeded');
+  });
+
+  /** A succeeded full refund of the payment, as RefundsService records it. */
+  async function refunded(order: { orderId: string; paymentId: string }, amount = TOTAL) {
+    const [refund] = await database.db
+      .insert(refunds)
+      .values({
+        paymentId: order.paymentId,
+        orderId: order.orderId,
+        reason: 'order',
+        method: 'provider',
+        status: 'succeeded',
+        amount,
+        currency: 'UAH',
+        providerModifiedAt: new Date(),
+      })
+      .returning();
+    return refund?.id ?? '';
+  }
+
+  async function returnOf(refundId: string) {
+    const [row] = await database.db
+      .select()
+      .from(fiscalReceipts)
+      .where(eq(fiscalReceipts.refundId, refundId));
+    return row;
+  }
+
+  describe('return receipts (#261)', () => {
+    it('returns every line of the sale, linked to its receipt, for the refunded amount', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const sale = await receiptOf(order.paymentId);
+      const refundId = await refunded(order);
+
+      expect(await service().issueReturn(refundId)).toBe('issued');
+
+      const row = await returnOf(refundId);
+      expect(row).toMatchObject({
+        kind: 'return',
+        status: 'issued',
+        amount: TOTAL,
+        relatedReceiptId: sale?.id,
+        paymentId: null,
+        fiscalCode: expect.stringMatching(/^FC-/) as unknown,
+      });
+      expect(checkbox.receipts.get(row?.id ?? '')?.payload).toEqual({
+        id: row?.id,
+        goods: [
+          {
+            good: { code: order.skus[0], name: 'Кеди білі', price: 45_000 },
+            quantity: 2_000,
+            is_return: true,
+          },
+          {
+            good: { code: order.skus[1], name: 'Шнурки', price: 10_000 },
+            quantity: 1_000,
+            is_return: true,
+          },
+        ],
+        discounts: [{ type: 'DISCOUNT', mode: 'VALUE', value: 5_000 }],
+        payments: [{ type: 'CASHLESS', value: TOTAL, label: 'Інтернет еквайринг' }],
+        delivery: { email: 'olena@example.com' },
+        related_receipt_id: sale?.id,
+      });
+      // A repeat sends nothing.
+      const sells = checkbox.sells;
+      expect(await service().issueReturn(refundId)).toBe('already_issued');
+      expect(checkbox.sells).toBe(sells);
+    });
+
+    it('waits while the sale receipt is not issued yet, then issues the return', async () => {
+      const order = await paid();
+      const refundId = await refunded(order);
+
+      // The sale job has not run yet.
+      await expect(service().issueReturn(refundId)).rejects.toMatchObject({ retryable: true });
+      // The sale receipt is still being created.
+      checkbox.plan = 'stuck';
+      await expect(service().issueSale(order.paymentId)).rejects.toMatchObject({ retryable: true });
+      await expect(service().issueReturn(refundId)).rejects.toMatchObject({ retryable: true });
+      expect(await returnOf(refundId)).toBeUndefined();
+
+      checkbox.finishStuck();
+      checkbox.plan = 'done';
+      await service().issueSale(order.paymentId);
+      expect(await service().issueReturn(refundId)).toBe('issued');
+    });
+
+    it('fails the return, sending nothing, when the sale receipt failed', async () => {
+      const order = await paid();
+      checkbox.plan = 'error';
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      const sells = checkbox.sells;
+
+      expect(await service().issueReturn(refundId)).toBe('failed');
+
+      expect(await returnOf(refundId)).toMatchObject({
+        status: 'failed',
+        failureReason: 'sale_receipt_failed',
+      });
+      expect(checkbox.sells).toBe(sells);
+    });
+
+    it.each([
+      ['a COD payment', { method: 'cod' as const }],
+      ['an excess payment', { excess: true }],
+    ])('issues no return for %s, which had no sale receipt', async (_case, options) => {
+      const order = await paid(options);
+      const refundId = await refunded(order);
+
+      expect(await service().issueReturn(refundId)).toBe('skipped');
+
+      expect(await returnOf(refundId)).toBeUndefined();
+      expect(checkbox.sells).toBe(0);
+    });
+
+    it('sends nothing when the return would not add up to the refund', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const sells = checkbox.sells;
+      const refundId = await refunded(order, TOTAL - 1);
+
+      expect(await service().issueReturn(refundId)).toBe('failed');
+
+      expect(await returnOf(refundId)).toMatchObject({ failureReason: 'total_mismatch' });
+      expect(checkbox.sells).toBe(sells);
+    });
+
+    it('runs in the fiscalization queue on refund.succeeded, with 12 attempts', () => {
+      const job = new ReturnReceiptJob(service());
+      expect(job).toMatchObject({ queue: 'fiscalization', attempts: 12 });
+      expect(job.consumes.type).toBe('refund.succeeded');
+    });
+  });
+
+  describe('the 5-minute rule (#261)', () => {
+    it('warns about a receipt created more than 5 minutes after its payment, and issues it', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const late = await paid();
+      await database.db
+        .update(payments)
+        .set({ providerModifiedAt: new Date(Date.now() - 6 * 60_000) })
+        .where(eq(payments.id, late.paymentId));
+      const prompt = await paid();
+      await database.db
+        .update(payments)
+        .set({ providerModifiedAt: new Date(Date.now() - 60_000) })
+        .where(eq(payments.id, prompt.paymentId));
+
+      expect(await service().issueSale(late.paymentId)).toBe('issued');
+      expect(await service().issueSale(prompt.paymentId)).toBe('issued');
+
+      const lateWarnings = warn.mock.calls.filter(([, message]) =>
+        String(message).includes('more than 5 minutes'),
+      );
+      expect(lateWarnings).toHaveLength(1);
+      expect(lateWarnings[0]?.[0]).toMatchObject({ paymentId: late.paymentId });
+      warn.mockRestore();
+    });
+  });
+
+  describe('the nightly shift close (#261)', () => {
+    beforeEach(async () => {
+      // Earlier tests leave receipts pending on purpose (outages): not this shift's.
+      await database.db
+        .update(fiscalReceipts)
+        .set({ status: 'failed', failureReason: 'test' })
+        .where(eq(fiscalReceipts.status, 'pending'));
+    });
+
+    it('closes the open shift and waits for it to close', async () => {
+      checkbox.openShift();
+
+      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+
+      expect(checkbox.closes).toBe(1);
+      expect(checkbox.shiftStatus).toBe('CLOSED');
+      // A new receipt then opens a new shift.
+      const order = await paid();
+      expect(await service().issueSale(order.paymentId)).toBe('issued');
+      expect(checkbox.shiftOpens).toBe(1);
+    });
+
+    it('does nothing without an open shift', async () => {
+      expect(await service().closeShift({ waitMs: 0 })).toBe('no_shift');
+      expect(checkbox.closes).toBe(0);
+    });
+
+    it('does nothing when the shift is already closed (a retried close)', async () => {
+      checkbox.openShift();
+      await service().closeShift({ waitMs: 0 });
+
+      expect(await service().closeShift({ waitMs: 0 })).toBe('no_shift');
+
+      expect(checkbox.closes).toBe(1);
+    });
+
+    it('waits for a receipt still being issued before closing', async () => {
+      checkbox.openShift();
+      const order = await paid();
+      await database.db.insert(fiscalReceipts).values({
+        orderId: order.orderId,
+        kind: 'sale',
+        paymentId: order.paymentId,
+        amount: TOTAL,
+      });
+      const row = await receiptOf(order.paymentId);
+      // It finishes a moment later.
+      setTimeout(() => {
+        void database.db
+          .update(fiscalReceipts)
+          .set({ status: 'failed', failureReason: 'test' })
+          .where(eq(fiscalReceipts.id, row?.id ?? ''))
+          // Drizzle queries run only once awaited or `then`-ed.
+          .then(() => undefined);
+      }, 100);
+      const started = Date.now();
+
+      expect(await service().closeShift({ waitMs: 5_000, pollMs: 20 })).toBe('closed');
+
+      expect(Date.now() - started).toBeGreaterThanOrEqual(90);
+      expect(Date.now() - started).toBeLessThan(4_000);
+    });
+
+    it('closes after the wait even if a receipt is still pending, and retries a refusal', async () => {
+      checkbox.openShift();
+      const order = await paid();
+      await database.db.insert(fiscalReceipts).values({
+        orderId: order.orderId,
+        kind: 'sale',
+        paymentId: order.paymentId,
+        amount: TOTAL,
+      });
+      checkbox.closeRefusals = 1;
+
+      // Checkbox refuses while a transaction is unfinished: the job tries again.
+      await expect(service().closeShift({ waitMs: 30, pollMs: 10 })).rejects.toMatchObject({
+        retryable: true,
+        code: 'cash_register.is_not_ready',
+      });
+      expect(await service().closeShift({ waitMs: 30, pollMs: 10 })).toBe('closed');
+    });
+
+    it('runs at 23:45 Kyiv time with 6 attempts', () => {
+      expect(new CloseShiftJob(service())).toMatchObject({
+        queue: 'fiscalization',
+        name: 'fiscalization.close_shift',
+        schedule: { pattern: '45 23 * * *', tz: 'Europe/Kyiv' },
+        attempts: 6,
+      });
+    });
   });
 });

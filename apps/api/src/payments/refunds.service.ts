@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { AdminRefund } from '@shop/contracts';
+import type { AdminRefund, RefundStatus } from '@shop/contracts';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -26,6 +26,17 @@ const CATCH_UP_BATCH = 200;
 const AFTER_FAILURE_MS = 24 * 60 * 60 * 1000;
 
 type Refund = typeof refunds.$inferSelect;
+
+export interface RefundForReceipt {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly orderId: string;
+  readonly status: RefundStatus;
+  /** Kopiykas: always the full payment. */
+  readonly amount: number;
+  /** When the money went back (5-minute rule). */
+  readonly settledAt: Date;
+}
 
 /** What recording a bank transfer came to (#257). */
 export type RecordOutcome = 'recorded' | 'already_recorded' | 'nothing_to_record';
@@ -187,6 +198,26 @@ export class RefundsService {
       .where(eq(refunds.id, pending.id));
     await this.settle(pending.id, null, tx);
     return { outcome: 'recorded', refundId: pending.id };
+  }
+
+  /** What a return receipt needs from a refund (ADR 0021, #261); undefined if there is none. */
+  async refundForReceipt(refundId: string): Promise<RefundForReceipt | undefined> {
+    const [row] = await this.db
+      .select({
+        id: refunds.id,
+        paymentId: refunds.paymentId,
+        orderId: refunds.orderId,
+        status: refunds.status,
+        amount: refunds.amount,
+        providerModifiedAt: refunds.providerModifiedAt,
+        updatedAt: refunds.updatedAt,
+      })
+      .from(refunds)
+      .where(eq(refunds.id, refundId));
+    if (row === undefined) return undefined;
+    const { providerModifiedAt, updatedAt, ...refund } = row;
+    // The provider's time when it reported one; otherwise when we recorded it as succeeded.
+    return { ...refund, settledAt: providerModifiedAt ?? updatedAt };
   }
 
   /** An order's refunds for the staff view, oldest first, failed ones included (#257). */

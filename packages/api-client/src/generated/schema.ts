@@ -1563,6 +1563,7 @@ export interface components {
             customer: components["schemas"]["AdminOrderCustomer"];
             payments: components["schemas"]["AdminPayment"][];
             refunds: components["schemas"]["AdminRefund"][];
+            receipts: components["schemas"]["AdminFiscalReceipt"][];
             shipment: components["schemas"]["AdminShipment"] | null;
             timeline: components["schemas"]["AdminOrderTimelineEntry"][];
         };
@@ -1608,6 +1609,23 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        AdminFiscalReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "sale" | "return";
+            /** @enum {string} */
+            status: "pending" | "issued" | "failed";
+            amount: components["schemas"]["Money"];
+            paymentId: string | null;
+            refundId: string | null;
+            fiscalCode: string | null;
+            taxUrl: string | null;
+            issuedAt: string | null;
+            failureReason: string | null;
+            /** Format: date-time */
+            createdAt: string;
         };
         AdminShipment: {
             /** Format: uuid */

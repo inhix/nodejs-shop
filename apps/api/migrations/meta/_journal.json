@@ -302,6 +302,13 @@
       "when": 1797405777381,
       "tag": "0042_fiscal_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797409899260,
+      "tag": "0043_fiscal_receipts_pending",
+      "breakpoints": true
     }
   ]
 }

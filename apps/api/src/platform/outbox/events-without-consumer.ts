@@ -27,6 +27,4 @@ export const EVENTS_WITHOUT_CONSUMER: ReadonlySet<string> = new Set([
   'shipment.returning',
   'shipment.returned',
   'shipment.lost',
-  // Refunds (#255): the return receipt (4i) consumes it.
-  'refund.succeeded',
 ]);

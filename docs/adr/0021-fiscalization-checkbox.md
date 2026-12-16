@@ -179,3 +179,23 @@ instead, so development never reaches the tax service.
 - Online receipts only, as decided above; the late-receipt warning, return receipts and the
   nightly close follow in 4i-2.
 
+### #261 (PR 4i-2, approved 2026-12-16)
+
+- **Return receipts** (`fiscalization.issue_return_receipt`, a consumer of `refund.succeeded`,
+  12 attempts): every line of the sale marked `is_return`, the same discount, the refunded amount
+  (refunds are always full, so the total must equal the refund), `related_receipt_id` = the sale
+  receipt. A sale receipt not issued yet makes the job retry; a payment that never gets one
+  (excess, COD) gets no return receipt; a failed sale receipt fails the return
+  (`sale_receipt_failed`) without calling Checkbox. Manual refunds get a return receipt too.
+- **Nightly close** (`fiscalization.close_shift`, 23:45 Kyiv): waits up to 5 minutes while
+  receipts started in the last hour are still pending (the vendor doc lists no call for a
+  shift's unfinished transactions, so our own rows stand in), then closes the shift with no body
+  and waits for `CLOSED`; no open shift is a no-op. A refusal (e.g. `cash_register.is_not_ready`)
+  is retried: 6 attempts, which with the default backoff and the waits is about 35 minutes, not
+  the hour the plan estimated. Scheduled jobs now honour `JobHandler.attempts` too.
+- **Staff order view:** `receipts` (kind, status, amount, payment or refund, fiscal code, tax
+  link, issued at, failure reason), read through `FiscalReceiptsReader` in the API process;
+  read-only, a re-issue action waits for the admin UI.
+- **The 5-minute rule:** a receipt created more than 5 minutes after the payment's (or refund's)
+  provider time is logged as a warning; it is still issued online.
+

@@ -47,6 +47,10 @@ export const fiscalReceipts = pgTable(
     uniqueIndex('fiscal_receipts_refund_id_key').on(table.refundId),
     index('fiscal_receipts_order_id_idx').on(table.orderId),
     index('fiscal_receipts_related_receipt_id_idx').on(table.relatedReceiptId),
+    // The nightly close waits for receipts still being issued (#261).
+    index('fiscal_receipts_pending_idx')
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'pending'`),
     oneOf('fiscal_receipts_kind_valid', table.kind, FISCAL_RECEIPT_KINDS),
     oneOf('fiscal_receipts_status_valid', table.status, FISCAL_RECEIPT_STATUSES),
     check('fiscal_receipts_amount_positive', sql`${table.amount} > 0`),

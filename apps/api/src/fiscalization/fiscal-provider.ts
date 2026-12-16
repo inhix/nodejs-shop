@@ -14,6 +14,11 @@ export interface FiscalProvider {
   createReceipt(receipt: FiscalReceiptRequest): Promise<'created' | 'exists'>;
   /** Waits briefly for the receipt to be fiscalized; `pending` if it is still being created. */
   receiptOutcome(receiptId: string): Promise<ReceiptOutcome>;
+  /**
+   * Closes the open shift, the register building the Z-report, and waits for it to close.
+   * `no_shift` when none is open. Throws (retryable) when the register is not ready yet.
+   */
+  closeShift(): Promise<'closed' | 'no_shift'>;
 }
 
 export interface RegisterInfo {
