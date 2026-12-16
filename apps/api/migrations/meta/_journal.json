@@ -323,6 +323,13 @@
       "when": 1797421462119,
       "tag": "0045_email_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797424447004,
+      "tag": "0046_guest_orders_by_email",
+      "breakpoints": true
     }
   ]
 }

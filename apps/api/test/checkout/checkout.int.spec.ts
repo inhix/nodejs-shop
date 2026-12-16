@@ -6,6 +6,7 @@ import {
   adminCategorySchema,
   adminProductSchema,
   cartSchema,
+  orderListSchema,
   orderSchema,
   placedOrderSchema,
   problemDetailsSchema,
@@ -1288,6 +1289,140 @@ describe('checkout (real Postgres)', () => {
       expect(placedOrderSchema.parse(repeat.json()).orderId).toBe(
         placedOrderSchema.parse(first.json()).orderId,
       );
+    });
+  });
+
+  describe('guest orders for verified customers (#269)', () => {
+    /** A customer account with `email`, signed in; verified unless told otherwise. */
+    async function customerWith(email: string, verified: boolean): Promise<string> {
+      await database.db.insert(users).values({
+        email,
+        passwordHash: await hashPassword(PASSWORD),
+        firstName: 'Олена',
+        lastName: 'Коваль',
+        role: 'customer',
+        emailVerifiedAt: verified ? new Date() : null,
+      });
+      const login = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email, password: PASSWORD },
+      });
+      return sessionSchema.parse(login.json()).token;
+    }
+
+    /** A guest order placed with `email`. */
+    let nextPhone = 2_690_000;
+
+    async function guestOrder(email: string, paymentMethod: PaymentMethod = 'cod') {
+      const variantId = variantOf(await product());
+      const guest = await guestWith(variantId, 1);
+      // A phone of its own: the open-COD limit counts per phone (#182 H5).
+      nextPhone += 1;
+      const response = await checkout(
+        { cart: guest },
+        { paymentMethod, customer: { email }, phone: `+38050${String(nextPhone)}` },
+      );
+      expect(response.statusCode).toBe(201);
+      return placedOrderSchema.parse(response.json());
+    }
+
+    function asCustomer(token: string, method: 'GET' | 'POST', url: string) {
+      return app.inject({ method, url, headers: { authorization: `Bearer ${token}` } });
+    }
+
+    it('shows a verified customer their guest orders by email, and nobody else’s', async () => {
+      const email = `${unique('guest')}@example.com`;
+      const mine = await guestOrder(email);
+      const someoneElses = await guestOrder(`${unique('other')}@example.com`);
+      const customer = await customerWith(email, true);
+
+      const list = await asCustomer(customer, 'GET', '/me/orders');
+      expect(list.statusCode).toBe(200);
+      const ids = orderListSchema.parse(list.json()).items.map((item) => item.id);
+      expect(ids).toContain(mine.orderId);
+      expect(ids).not.toContain(someoneElses.orderId);
+
+      expect((await asCustomer(customer, 'GET', `/me/orders/${mine.orderId}`)).statusCode).toBe(
+        200,
+      );
+      expect(
+        (await asCustomer(customer, 'GET', `/me/orders/${someoneElses.orderId}`)).statusCode,
+      ).toBe(404);
+
+      // Nothing about the order changed: the guest link still works.
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, mine.orderId));
+      expect(row?.userId).toBeNull();
+      const guestView = await app.inject({
+        method: 'GET',
+        url: `/store/orders/${mine.orderId}`,
+        headers: { 'x-order-token': mine.accessToken ?? '' },
+      });
+      expect(guestView.statusCode).toBe(200);
+    });
+
+    it('shows nothing by email alone: an unverified customer does not see them', async () => {
+      const email = `${unique('guest')}@example.com`;
+      const order = await guestOrder(email);
+      const customer = await customerWith(email, false);
+
+      const list = orderListSchema.parse((await asCustomer(customer, 'GET', '/me/orders')).json());
+      expect(list.items.map((item) => item.id)).not.toContain(order.orderId);
+      expect((await asCustomer(customer, 'GET', `/me/orders/${order.orderId}`)).statusCode).toBe(
+        404,
+      );
+      const cancel = await asCustomer(customer, 'POST', `/store/orders/${order.orderId}/cancel`);
+      expect(cancel.statusCode).toBe(404);
+    });
+
+    it('lets a verified customer act on such an order as its guest link would: cancel it', async () => {
+      const email = `${unique('guest')}@example.com`;
+      const order = await guestOrder(email);
+      const customer = await customerWith(email, true);
+
+      const cancel = await asCustomer(customer, 'POST', `/store/orders/${order.orderId}/cancel`);
+
+      expect(cancel.statusCode).toBe(200);
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, order.orderId));
+      expect(row?.status).toBe('cancelled');
+    });
+
+    it('never shows another account’s order, even one placed with the same email', async () => {
+      const email = `${unique('guest')}@example.com`;
+      const other = await customerWith(`${unique('other')}@example.com`, true);
+      const variantId = variantOf(await product());
+      await add({ token: other }, variantId, 1);
+      nextPhone += 1;
+      const placed = await checkout(
+        { token: other },
+        { paymentMethod: 'cod', customer: { email }, phone: `+38050${String(nextPhone)}` },
+      );
+      expect(placed.statusCode).toBe(201);
+      const theirs = placedOrderSchema.parse(placed.json());
+      const customer = await customerWith(email, true);
+
+      const ids = orderListSchema
+        .parse((await asCustomer(customer, 'GET', '/me/orders')).json())
+        .items.map((item) => item.id);
+
+      expect(ids).not.toContain(theirs.orderId);
+      expect((await asCustomer(customer, 'GET', `/me/orders/${theirs.orderId}`)).statusCode).toBe(
+        404,
+      );
+    });
+
+    it('includes guest orders placed after the account, without a sign-in', async () => {
+      const email = `${unique('guest')}@example.com`;
+      const customer = await customerWith(email, true);
+      const later = await guestOrder(email, 'card');
+
+      const ids = orderListSchema
+        .parse((await asCustomer(customer, 'GET', '/me/orders')).json())
+        .items.map((item) => item.id);
+
+      expect(ids).toContain(later.orderId);
+      // The guest who placed it still has their token: checking out as a guest keeps working.
+      expect(later.accessToken).toBeDefined();
     });
   });
 });

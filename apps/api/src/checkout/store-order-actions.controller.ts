@@ -11,6 +11,7 @@ import type { FastifyRequest } from 'fastify';
 import { Public } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidParams, ValidQuery } from '../http/validation.js';
+import { ownerOf } from '../orders/orders.service.js';
 import type { OrderCaller } from '../orders/orders.service.js';
 import { secretTokenFrom } from '../platform/secret-token.js';
 import { OrderActionsService } from './order-actions.service.js';
@@ -52,7 +53,7 @@ export class StoreOrderActionsController {
 function caller(request: FastifyRequest, orderToken: string | undefined): OrderCaller {
   const token = secretTokenFrom(orderToken);
   return {
-    ...(request.auth === undefined ? {} : { userId: request.auth.user.id }),
+    ...(request.auth === undefined ? {} : ownerOf(request.auth.user)),
     ...(token === undefined ? {} : { orderToken: token }),
   };
 }

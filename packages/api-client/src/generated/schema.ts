@@ -136,7 +136,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The signed-in customer’s orders, newest first */
+        /**
+         * The signed-in customer’s orders, newest first
+         * @description Orders placed while signed in, and, once the email is verified, guest orders placed with the same email.
+         */
         get: operations["listMyOrders"];
         put?: never;
         post?: never;
@@ -153,7 +156,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of the signed-in customer’s orders */
+        /**
+         * One of the signed-in customer’s orders
+         * @description Includes guest orders placed with the customer’s email once it is verified. Any other order answers 404.
+         */
         get: operations["getMyOrder"];
         put?: never;
         post?: never;

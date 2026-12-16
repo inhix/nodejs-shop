@@ -165,6 +165,10 @@ export const orders = pgTable(
       .where(sql`${table.accessTokenSealed} IS NOT NULL`),
     // A customer's order list.
     index('orders_user_id_idx').on(table.userId),
+    // A verified customer's guest orders, by email (#269).
+    index('orders_guest_customer_email_idx')
+      .on(table.customerEmail)
+      .where(sql`${table.userId} IS NULL`),
     // Staff's order list, newest first, with or without a status filter (#247).
     index('orders_created_at_id_idx').on(table.createdAt, table.id),
     index('orders_status_created_at_id_idx').on(table.status, table.createdAt, table.id),

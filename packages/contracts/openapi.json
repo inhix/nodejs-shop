@@ -712,6 +712,7 @@
           "orders"
         ],
         "summary": "The signed-in customer’s orders, newest first",
+        "description": "Orders placed while signed in, and, once the email is verified, guest orders placed with the same email.",
         "security": [
           {
             "session": []
@@ -828,6 +829,7 @@
           "orders"
         ],
         "summary": "One of the signed-in customer’s orders",
+        "description": "Includes guest orders placed with the customer’s email once it is verified. Any other order answers 404.",
         "security": [
           {
             "session": []

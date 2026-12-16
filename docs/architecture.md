@@ -448,6 +448,10 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   `payment_due_at` is set only for card orders, and always while one waits for payment.
 - **Guest orders:** a `CHECK` gives every guest order (no `user_id`) the hash of its own
   access token and a customer's order none; the token opens `/store/orders/{id}` (#165).
+  A signed-in customer whose email is verified also sees and acts on the guest orders placed
+  with that email (#269), matched by `customer_email` among orders without `user_id`. The
+  order is never moved into the account, so its guest link and payment keep working; an
+  unverified address shows nothing (3h decision 4).
 - **Statuses:** a `CHECK` on every status column. For orders the database also keeps the state
   machine (#113), even for writes that skip the code:
   - a trigger accepts a new order only at its first status (`pending_payment` for card,
