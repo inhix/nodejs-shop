@@ -219,6 +219,8 @@ describe('route markers', () => {
       'AdminOrdersController.cancel': 'orders:write',
       'AdminOrdersController.get': 'orders:read',
       'AdminOrdersController.list': 'orders:read',
+      'AdminOrdersController.recordRefund': 'orders:write',
+      'AdminOrdersController.returnOrder': 'orders:write',
       'AdminOrdersController.startFulfilment': 'orders:write',
       'AdminBulkShipmentsController.bulk': 'orders:write',
       'AdminShipmentsController.cancel': 'orders:write',

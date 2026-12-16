@@ -21,6 +21,7 @@ import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { OrderEvent } from '../../src/orders/order-state-machine.js';
 import { payments } from '../../src/payments/payments.schema.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
@@ -207,8 +208,10 @@ describe('staff orders (real Postgres)', () => {
       ['GET', `/admin/orders/${randomUUID()}`],
       ['POST', `/admin/orders/${randomUUID()}/fulfilment`],
       ['POST', `/admin/orders/${randomUUID()}/cancel`],
+      ['POST', `/admin/orders/${randomUUID()}/return`],
+      ['POST', `/admin/orders/${randomUUID()}/refund/recorded`],
     ] as const)('%s %s: 401 without a session, 403 for a customer', async (method, url) => {
-      const payload = url.endsWith('/cancel') ? { reason: 'Тест' } : undefined;
+      const payload = url.endsWith('/cancel') || url.endsWith('/return') ? { reason: 'Тест' } : {};
       expect((await as(undefined, method, url, payload)).statusCode).toBe(401);
       const forbidden = await as(customer, method, url, payload);
       expect(forbidden.statusCode).toBe(403);
@@ -531,6 +534,208 @@ describe('staff orders (real Postgres)', () => {
       const response = await as(staff, 'POST', `/admin/orders/${order.id}/cancel`, payload);
       expect(response.statusCode).toBe(400);
       validationProblemSchema.parse(response.json());
+    });
+  });
+
+  /** A delivered order: shipped, collected (a COD payment collected too, #253). */
+  async function delivered(paymentMethod: PaymentMethod) {
+    const order = await place(paymentMethod);
+    if (paymentMethod === 'card') {
+      await database.db.insert(payments).values({
+        orderId: order.id,
+        method: 'card',
+        provider: 'monobank',
+        providerRef: `inv-${randomUUID()}`,
+        status: 'succeeded',
+        amount: TOTAL,
+        currency: 'UAH',
+        idempotencyKey: randomUUID(),
+        expiresAt: new Date(Date.now() + 20 * MINUTE_MS),
+      });
+      await apply(order.id, paid);
+    }
+    await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+    await apply(order.id, { type: 'parcel_accepted', actor: 'system' });
+    await database.db.transaction(async (tx) => {
+      const result = await app
+        .get(OrdersService)
+        .applyEvent(order.id, { type: 'parcel_delivered', actor: 'system' }, null, tx);
+      if (!result.ok) throw new Error('setup: not delivered');
+      if (paymentMethod === 'cod') await app.get(PaymentsService).markCodCollected(order.id, tx);
+    });
+    return order;
+  }
+
+  const returnReason = 'Не підійшов розмір';
+
+  describe('POST /admin/orders/{id}/return (#257)', () => {
+    it.each(['card', 'cod'] as const)(
+      'takes back a delivered %s order into refund_pending, with the reason and an audit entry',
+      async (method) => {
+        const order = await delivered(method);
+
+        const response = await as(staff, 'POST', `/admin/orders/${order.id}/return`, {
+          reason: returnReason,
+        });
+
+        expect(response.statusCode).toBe(200);
+        const body = adminOrderSchema.parse(response.json());
+        expect(body.status).toBe('refund_pending');
+        expect(body.timeline.at(-1)).toMatchObject({
+          event: 'return_received',
+          actorType: 'staff',
+          actorId: staff.id,
+          note: returnReason,
+        });
+        const events = await database.db
+          .select({ type: outboxEvents.eventType })
+          .from(outboxEvents)
+          .where(eq(outboxEvents.aggregateId, order.id));
+        expect(events.map((event) => event.type)).toContain('order.refund_pending');
+        const audits = await database.db
+          .select()
+          .from(auditLog)
+          .where(
+            and(eq(auditLog.entityId, order.id), eq(auditLog.action, 'order.return_received')),
+          );
+        expect(audits).toMatchObject([{ actorId: staff.id }]);
+
+        // A repeat changes nothing.
+        const repeat = await as(staff, 'POST', `/admin/orders/${order.id}/return`, {
+          reason: 'Ще раз',
+        });
+        expect(repeat.statusCode).toBe(200);
+        expect(adminOrderSchema.parse(repeat.json()).timeline.at(-1)?.note).toBe(returnReason);
+      },
+    );
+
+    it('refuses once the return period has ended, with 409 return_period_ended', async () => {
+      const order = await delivered('card');
+      await apply(order.id, { type: 'return_period_ended', actor: 'system' });
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/return`, {
+        reason: returnReason,
+      });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('return_period_ended');
+    });
+
+    it('refuses an order not delivered, or one cancelled into a refund, with 409 order_not_returnable', async () => {
+      const shippedOrder = await place('cod');
+      await as(staff, 'POST', `/admin/orders/${shippedOrder.id}/fulfilment`);
+      await apply(shippedOrder.id, { type: 'parcel_accepted', actor: 'system' });
+      const cancelled = await place('card');
+      await apply(cancelled.id, paid);
+      await as(staff, 'POST', `/admin/orders/${cancelled.id}/cancel`, {
+        reason: 'Клієнт передумав',
+      });
+
+      for (const order of [shippedOrder, cancelled]) {
+        const response = await as(staff, 'POST', `/admin/orders/${order.id}/return`, {
+          reason: returnReason,
+        });
+        expect(response.statusCode).toBe(409);
+        expect(code(response)).toBe('order_not_returnable');
+      }
+    });
+
+    it('answers 404 for no such order, 400 without a reason', async () => {
+      const missing = await as(staff, 'POST', `/admin/orders/${randomUUID()}/return`, {
+        reason: returnReason,
+      });
+      expect(missing.statusCode).toBe(404);
+      const order = await delivered('card');
+      const invalid = await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: 'ok' });
+      expect(invalid.statusCode).toBe(400);
+      validationProblemSchema.parse(invalid.json());
+    });
+  });
+
+  describe('POST /admin/orders/{id}/refund/recorded (#257)', () => {
+    /** A returned COD order whose bank-transfer refund waits for staff. */
+    async function waitingForTransfer() {
+      const order = await delivered('cod');
+      await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: returnReason });
+      // What `payments.request_refund` does on `order.refund_pending`.
+      await app.get(RefundsService).requestForOrder(order.id);
+      return order;
+    }
+
+    it('records the bank transfer: the refund succeeds and the order is refunded', async () => {
+      const order = await waitingForTransfer();
+      const before = adminOrderSchema.parse(
+        (await as(staff, 'GET', `/admin/orders/${order.id}`)).json(),
+      );
+      expect(before.refunds).toMatchObject([
+        { reason: 'order', method: 'bank_transfer', status: 'pending', reference: null },
+      ]);
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        reference: 'ПН-2026-00123',
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = adminOrderSchema.parse(response.json());
+      expect(body.status).toBe('refunded');
+      expect(body.refunds).toMatchObject([
+        {
+          status: 'succeeded',
+          reference: 'ПН-2026-00123',
+          recordedBy: staff.id,
+          amount: { amount: TOTAL, currency: 'UAH' },
+        },
+      ]);
+      const refundId = body.refunds[0]?.id ?? '';
+      const events = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, refundId));
+      expect(events.map((event) => event.type)).toEqual(['refund.succeeded']);
+      const audits = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, refundId), eq(auditLog.action, 'refund.recorded')));
+      expect(audits).toMatchObject([{ actorId: staff.id }]);
+
+      // A repeat changes nothing.
+      const repeat = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        reference: 'інший',
+      });
+      expect(repeat.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(repeat.json()).refunds[0]?.reference).toBe('ПН-2026-00123');
+    });
+
+    it('takes no reference too', async () => {
+      const order = await waitingForTransfer();
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {});
+      expect(response.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(response.json()).refunds[0]?.reference).toBeNull();
+    });
+
+    it('refuses an order with no bank transfer waiting (a card refund) with 409 refund_not_recordable', async () => {
+      const order = await delivered('card');
+      await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: returnReason });
+      await app.get(RefundsService).requestForOrder(order.id);
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {});
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('refund_not_recordable');
+      expect(
+        adminOrderSchema.parse((await as(staff, 'GET', `/admin/orders/${order.id}`)).json())
+          .refunds,
+      ).toMatchObject([{ method: 'provider', status: 'pending' }]);
+    });
+
+    it('answers 404 for no such order, 400 for a reference over 100 characters', async () => {
+      const missing = await as(staff, 'POST', `/admin/orders/${randomUUID()}/refund/recorded`, {});
+      expect(missing.statusCode).toBe(404);
+      const order = await waitingForTransfer();
+      const invalid = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        reference: 'x'.repeat(101),
+      });
+      expect(invalid.statusCode).toBe(400);
     });
   });
 });

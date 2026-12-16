@@ -5,7 +5,14 @@ import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js'
 import { lineTextSchema } from '../common/text.js';
 import { localeSchema } from '../common/localized-text.js';
 import { adminShipmentSchema } from '../shipping/shipping.js';
-import { EXCESS_REASONS, paymentStatusSchema, PAYMENT_PROVIDERS } from '../payments/payments.js';
+import {
+  EXCESS_REASONS,
+  PAYMENT_PROVIDERS,
+  paymentStatusSchema,
+  REFUND_METHODS,
+  REFUND_REASONS,
+  REFUND_STATUSES,
+} from '../payments/payments.js';
 import {
   orderActorSchema,
   orderStatusSchema,
@@ -105,6 +112,28 @@ export const adminPaymentSchema = z
 
 export type AdminPayment = z.infer<typeof adminPaymentSchema>;
 
+/** Money going back to the customer (ADR 0022, #255, #257): always the full payment. */
+export const adminRefundSchema = z
+  .object({
+    id: z.uuid(),
+    paymentId: z.uuid(),
+    reason: z.enum(REFUND_REASONS),
+    method: z.enum(REFUND_METHODS),
+    status: z.enum(REFUND_STATUSES),
+    amount: moneySchema,
+    /** The provider's code when it refused. */
+    failureReason: z.string().nullable(),
+    /** The bank's payment number staff gave for a bank transfer. */
+    reference: z.string().nullable(),
+    /** The staff member who recorded a bank transfer. */
+    recordedBy: z.uuid().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+    updatedAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'AdminRefund' });
+
+export type AdminRefund = z.infer<typeof adminRefundSchema>;
+
 export const adminTimelineEntrySchema = z
   .object({
     status: orderStatusSchema,
@@ -124,6 +153,8 @@ export const adminOrderSchema = orderSchema
     locale: localeSchema,
     customer: adminCustomerSchema,
     payments: z.array(adminPaymentSchema),
+    /** Oldest first, failed ones included (#257). */
+    refunds: z.array(adminRefundSchema),
     /** The latest waybill (#249); null before one is requested. */
     shipment: adminShipmentSchema.nullable(),
     /** Oldest first. */
@@ -141,3 +172,22 @@ export const cancelOrderRequestSchema = z
   .meta({ id: 'CancelOrderRequest' });
 
 export type CancelOrderRequest = z.infer<typeof cancelOrderRequestSchema>;
+
+/** `POST /admin/orders/{id}/return`: why the customer sent it back (#257). */
+export const returnOrderRequestSchema = z
+  .strictObject({
+    reason: lineTextSchema(500).refine((text) => text.length >= 3, 'At least 3 characters.'),
+  })
+  .meta({ id: 'ReturnOrderRequest' });
+
+export type ReturnOrderRequest = z.infer<typeof returnOrderRequestSchema>;
+
+/** `POST /admin/orders/{id}/refund/recorded`: a COD refund sent by bank transfer (#257). */
+export const recordRefundRequestSchema = z
+  .strictObject({
+    /** The bank's payment number, to find the transfer later. */
+    reference: lineTextSchema(100).optional(),
+  })
+  .meta({ id: 'RecordRefundRequest' });
+
+export type RecordRefundRequest = z.infer<typeof recordRefundRequestSchema>;

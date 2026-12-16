@@ -147,3 +147,19 @@ changed: staff decide whether the order should be cancelled.
   `refund_not_available` refusal is removed.
 - Excess-payment refunds and COD bank-transfer recording follow in 4h-2.
 
+### #257 (PR 4h-2, approved 2026-12-16)
+
+- **Excess payments** are refunded by `payments.refund_excess`, a consumer of `payment.excess`:
+  a `reason = excess` refund for that payment, sent by `payments.refund`. The order is not
+  involved.
+- **Returns:** staff register a return with `POST /admin/orders/{id}/return` while the order is
+  `delivered` (the 14-day return period; a `completed` order is refused with
+  `return_period_ended`). The order becomes `refund_pending` and the refund follows. Returned
+  goods are restocked by staff after inspection, not automatically.
+- **COD bank transfers** are recorded with `POST /admin/orders/{id}/refund/recorded`, with an
+  optional bank `reference` stored on the refund. The route lives with the other staff order
+  actions in the checkout module (they combine orders, payments and audit in one transaction);
+  the refund itself is changed only by `RefundsService`, so the money facts stay in payments.
+- **Refused refunds** are retried by the hourly catch-up at most once a day per order.
+- The staff order view lists the order's refunds, failed ones included.
+

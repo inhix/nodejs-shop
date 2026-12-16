@@ -197,7 +197,9 @@ export const refunds = pgTable(
     failureReason: text(),
     /** When reconciliation last asked the provider about a processing refund. */
     lastCheckedAt: timestamp({ withTimezone: true }),
-    /** Staff who recorded a bank transfer (COD, 4h-2). */
+    /** The bank's payment number staff gave for a bank transfer (#257). */
+    reference: text(),
+    /** Staff who recorded a bank transfer (COD, #257). */
     recordedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
     ...timestamps(),
   },
@@ -218,6 +220,10 @@ export const refunds = pgTable(
     oneOf('refunds_status_valid', table.status, REFUND_STATUSES),
     check('refunds_amount_positive', sql`${table.amount} > 0`),
     check('refunds_currency_uah', sql`${table.currency} = 'UAH'`),
+    check(
+      'refunds_reference_bank_transfer',
+      sql`${table.reference} IS NULL OR ${table.method} = 'bank_transfer'`,
+    ),
     check(
       'refunds_recorded_by_bank_transfer',
       sql`${table.recordedBy} IS NULL OR ${table.method} = 'bank_transfer'`,

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import type { AdminRefund } from '@shop/contracts';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -21,8 +22,13 @@ const RECHECK_UNCONFIRMED_MS = 24 * 60 * 60 * 1000;
 const RECONCILE_BATCH = 100;
 /** Orders and stuck refunds one catch-up run handles; the next run takes the rest. */
 const CATCH_UP_BATCH = 200;
+/** After a refusal, the catch-up asks the provider again only this much later (#257, Q5). */
+const AFTER_FAILURE_MS = 24 * 60 * 60 * 1000;
 
 type Refund = typeof refunds.$inferSelect;
+
+/** What recording a bank transfer came to (#257). */
+export type RecordOutcome = 'recorded' | 'already_recorded' | 'nothing_to_record';
 
 /** What one attempt at the provider came to. */
 export type RefundOutcome = 'succeeded' | 'processing' | 'failed' | 'done' | 'retry';
@@ -89,6 +95,120 @@ export class RefundsService {
       this.logger.log({ orderId, refundId: refund.id, method: refund.method }, 'Refund requested');
       return true;
     });
+  }
+
+  /**
+   * The refund for a payment recorded as excess (paid twice, or after the order was cancelled;
+   * ADR 0019): always through the provider, never touching the order (#257). Idempotent.
+   */
+  async requestForExcess(paymentId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [payment] = await tx
+        .select({
+          id: payments.id,
+          orderId: payments.orderId,
+          method: payments.method,
+          amount: payments.amount,
+          currency: payments.currency,
+        })
+        .from(payments)
+        .where(
+          and(
+            eq(payments.id, paymentId),
+            eq(payments.status, 'succeeded'),
+            isNotNull(payments.excessReason),
+          ),
+        );
+      if (payment?.method !== 'card') {
+        this.logger.error(
+          { paymentId },
+          'Excess payment to refund is not a succeeded card payment',
+        );
+        return false;
+      }
+      const [refund] = await tx
+        .insert(refunds)
+        .values({
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          reason: 'excess',
+          method: 'provider',
+          amount: payment.amount,
+          currency: payment.currency,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (refund === undefined) return false;
+      await this.announce(refund, tx);
+      this.logger.log({ paymentId, refundId: refund.id }, 'Excess payment refund requested');
+      return true;
+    });
+  }
+
+  /**
+   * Staff sent a COD order's money back by bank transfer (#257): its pending bank-transfer refund
+   * becomes `succeeded`, with who recorded it and the bank's reference; the order completes in
+   * the same transaction (ADR 0022). The caller holds the transaction and writes the audit entry.
+   */
+  async recordBankTransfer(
+    orderId: string,
+    recorded: { actorId: string; reference: string | null },
+    tx: Transaction,
+  ): Promise<{ outcome: RecordOutcome; refundId: string | null }> {
+    const [pending] = await tx
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.orderId, orderId),
+          eq(refunds.method, 'bank_transfer'),
+          eq(refunds.status, 'pending'),
+        ),
+      )
+      .for('update');
+    if (pending === undefined) {
+      const [done] = await tx
+        .select({ id: refunds.id })
+        .from(refunds)
+        .where(
+          and(
+            eq(refunds.orderId, orderId),
+            eq(refunds.method, 'bank_transfer'),
+            eq(refunds.status, 'succeeded'),
+          ),
+        );
+      return done === undefined
+        ? { outcome: 'nothing_to_record', refundId: null }
+        : { outcome: 'already_recorded', refundId: done.id };
+    }
+    await tx
+      .update(refunds)
+      .set({ recordedBy: recorded.actorId, reference: recorded.reference })
+      .where(eq(refunds.id, pending.id));
+    await this.settle(pending.id, null, tx);
+    return { outcome: 'recorded', refundId: pending.id };
+  }
+
+  /** An order's refunds for the staff view, oldest first, failed ones included (#257). */
+  async refundsForOrder(orderId: string): Promise<AdminRefund[]> {
+    const rows = await this.db
+      .select()
+      .from(refunds)
+      .where(eq(refunds.orderId, orderId))
+      .orderBy(asc(refunds.createdAt), asc(refunds.id));
+    return rows.map((row) => ({
+      id: row.id,
+      paymentId: row.paymentId,
+      reason: row.reason,
+      method: row.method,
+      status: row.status,
+      amount: { amount: row.amount, currency: row.currency },
+      failureReason: row.failureReason,
+      reference: row.reference,
+      recordedBy: row.recordedBy,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
   }
 
   /**
@@ -261,6 +381,8 @@ export class RefundsService {
   async requestMissing(now: Date = new Date()): Promise<{ created: number; resent: number }> {
     let created = 0;
     for (const orderId of await this.orders.idsInStatus('refund_pending', CATCH_UP_BATCH)) {
+      // A provider that refused is asked again once a day, not hourly (#257, Q5).
+      if (await this.failedRecently(orderId, now)) continue;
       if (await this.requestForOrder(orderId)) created += 1;
     }
     // Card refunds still `pending` an hour on: their job ran out of retries (provider down for
@@ -282,6 +404,19 @@ export class RefundsService {
       if ((await this.process(id)) !== 'retry') resent += 1;
     }
     return { created, resent };
+  }
+
+  /** Whether the order's latest refund failed within the last day. */
+  private async failedRecently(orderId: string, now: Date): Promise<boolean> {
+    const [latest] = await this.db
+      .select({ status: refunds.status, updatedAt: refunds.updatedAt })
+      .from(refunds)
+      .where(eq(refunds.orderId, orderId))
+      .orderBy(desc(refunds.createdAt), desc(refunds.id))
+      .limit(1);
+    return (
+      latest?.status === 'failed' && now.getTime() - latest.updatedAt.getTime() < AFTER_FAILURE_MS
+    );
   }
 
   /** `succeeded`, with the order's `refund_completed` and `refund.succeeded`, once. */

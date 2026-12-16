@@ -13,6 +13,7 @@ import { PaymentReconciliationJob } from './payment-reconciliation.job.js';
 import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS } from './payment-provider.js';
 import type { OfferedProviders, PaymentProvider, PaymentProviders } from './payment-provider.js';
 import { PAYMENT_URLS, PaymentsService } from './payments.service.js';
+import { RefundExcessJob } from './refund-excess.job.js';
 import { RefundMissingJob } from './refund-missing.job.js';
 import { RefundJob } from './refund.job.js';
 import { RequestRefundJob } from './request-refund.job.js';
@@ -72,7 +73,7 @@ export class PaymentsModule {
         { provide: PAYMENT_URLS, useValue: urls },
         { provide: OFFERED_PROVIDERS, useValue: offeredProviders(config) },
       ],
-      exports: [PaymentsService],
+      exports: [PaymentsService, RefundsService],
     };
   }
 }
@@ -103,12 +104,15 @@ export class PaymentsJobsModule {
         RequestRefundJob,
         RefundJob,
         RefundMissingJob,
+        RefundExcessJob,
         { provide: PAYMENT_PROVIDERS, useValue: paymentProviders(config) },
         { provide: PAYMENT_URLS, useValue: paymentUrls(config) },
         { provide: OFFERED_PROVIDERS, useValue: offeredProviders(config) },
       ],
       exports: [
         PaymentsService,
+        RefundsService,
+        RefundExcessJob,
         PaymentReconciliationJob,
         PaymentRetiredInvoiceJob,
         RequestRefundJob,

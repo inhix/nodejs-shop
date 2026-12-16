@@ -14,6 +14,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { AdminOrderFilter } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { RefundsService } from '../payments/refunds.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
 import { ukrainianPhone } from './phone.js';
@@ -27,12 +28,21 @@ const CANCELLABLE = new Set<OrderStatus>(['pending_payment', 'confirmed', 'paid'
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
 
-type Refusal = 'order_not_fulfillable' | 'order_not_cancellable' | 'shipment_exists';
+type Refusal =
+  | 'order_not_fulfillable'
+  | 'order_not_cancellable'
+  | 'shipment_exists'
+  | 'return_period_ended'
+  | 'order_not_returnable'
+  | 'refund_not_recordable';
 
 const REFUSALS: Record<Refusal, string> = {
   order_not_fulfillable: 'Fulfilment starts from a paid card order or a confirmed COD order.',
   order_not_cancellable: 'This order can no longer be cancelled.',
   shipment_exists: 'This order has a waybill. Delete the waybill first, then cancel the order.',
+  return_period_ended: 'The 14-day return period has ended for this order.',
+  order_not_returnable: 'Only a delivered order can be returned.',
+  refund_not_recordable: 'This order has no bank-transfer refund waiting to be recorded.',
 };
 
 /**
@@ -52,6 +62,7 @@ export class AdminOrdersService {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ShipmentsService) private readonly shipments: ShipmentsService,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
   ) {}
 
   list(query: AdminOrderListQuery): Promise<AdminOrderList> {
@@ -69,11 +80,12 @@ export class AdminOrdersService {
   async get(orderId: string): Promise<AdminOrder> {
     const order = await this.orders.adminView(orderId);
     if (order === undefined) throw notFound();
-    const [payments, shipment] = await Promise.all([
+    const [payments, refunds, shipment] = await Promise.all([
       this.payments.paymentsForOrder(orderId),
+      this.refunds.refundsForOrder(orderId),
       this.shipments.shipmentForOrder(orderId),
     ]);
-    return { ...order, payments, shipment };
+    return { ...order, payments, refunds, shipment };
   }
 
   /** `paid` or `confirmed` → `fulfilling`. Repeating it on a `fulfilling` order is a no-op. */
@@ -165,6 +177,96 @@ export class AdminOrdersService {
       );
     });
     this.logger.log({ orderId, actorId: actor.id }, 'Order cancelled by staff');
+    return this.get(orderId);
+  }
+
+  /**
+   * The customer sent a delivered order back within the return period (#257): `delivered` →
+   * `refund_pending`, and `order.refund_pending` starts the refund (a bank transfer for COD).
+   * Returned goods are restocked by staff after inspection (decision 2). A repeat on an order
+   * already returned is a no-op.
+   */
+  async returnOrder(
+    orderId: string,
+    reason: string,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminOrder> {
+    await this.db.transaction(async (tx) => {
+      const result = await this.orders.applyEvent(
+        orderId,
+        { type: 'return_received', actor: 'staff' },
+        actor.id,
+        tx,
+        { note: reason },
+      );
+      if (!result.ok) {
+        if (result.error.kind === 'not_found') throw notFound();
+        const status = result.error.status;
+        // Already returned (another tab, another staff member): the same outcome.
+        if (status === 'refund_pending' || status === 'refunded') {
+          if (await this.orders.wasReturned(orderId, tx)) return;
+        }
+        if (status === 'completed') {
+          throw this.refused('return_period_ended', 'return', actor.id, orderId);
+        }
+        throw this.refused('order_not_returnable', 'return', actor.id, orderId);
+      }
+      await this.audit.record(
+        {
+          action: 'order.return_received',
+          entityType: 'order',
+          entityId: orderId,
+          changes: {
+            status: { from: result.from, to: result.to },
+            reason: { from: null, to: reason },
+          },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+    });
+    this.logger.log({ orderId, actorId: actor.id }, 'Return received by staff');
+    return this.get(orderId);
+  }
+
+  /**
+   * Staff sent a COD order's refund by bank transfer (#257): the refund is recorded and the order
+   * becomes `refunded`. A repeat is a no-op.
+   */
+  async recordRefund(
+    orderId: string,
+    reference: string | null,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminOrder> {
+    const current = await this.orders.adminView(orderId);
+    if (current === undefined) throw notFound();
+    await this.db.transaction(async (tx) => {
+      const recorded = await this.refunds.recordBankTransfer(
+        orderId,
+        { actorId: actor.id, reference },
+        tx,
+      );
+      if (recorded.outcome === 'already_recorded') return;
+      if (recorded.outcome === 'nothing_to_record') {
+        throw this.refused('refund_not_recordable', 'record_refund', actor.id, orderId);
+      }
+      await this.audit.record(
+        {
+          action: 'refund.recorded',
+          entityType: 'refund',
+          entityId: recorded.refundId ?? orderId,
+          changes: {
+            status: { from: 'pending', to: 'succeeded' },
+            reference: { from: null, to: reference },
+          },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+    });
+    this.logger.log({ orderId, actorId: actor.id }, 'Bank-transfer refund recorded by staff');
     return this.get(orderId);
   }
 
