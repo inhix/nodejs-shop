@@ -68,6 +68,14 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  mailpit:
+    # Catches every email in development (ADR 0023); production sends through SES. The version
+    # read in docs/vendor/mailpit/send-api.md. UI and HTTP send API on 8025, this machine only.
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   seaweedfs-data:

@@ -20,6 +20,12 @@ const SENDER = {
   NOVA_POSHTA_SENDER_PHONE: '+380501234567',
 };
 
+const EMAIL = {
+  EMAIL_SENDER: 'ses',
+  EMAIL_FROM: 'no-reply@shop.example.ua',
+  STOREFRONT_URL: 'https://shop.example.ua',
+};
+
 const CHECKBOX = {
   CHECKBOX_LICENSE_KEY: 'live-license-secret',
   CHECKBOX_CASHIER_PIN: 'live-pin-secret',
@@ -111,6 +117,7 @@ describe('card payment config (#169)', () => {
 describe('production guards (#185 J2)', () => {
   const PRODUCTION = {
     ...REQUIRED,
+    ...EMAIL,
     NODE_ENV: 'production',
     ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
     CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
@@ -179,7 +186,7 @@ describe('production guards (#185 J2)', () => {
     );
     expect(validationErrorFor(withoutKey).issues).toEqual(['NOVA_POSHTA_API_KEY: custom']);
     // The worker too: it is the one that syncs the directory.
-    expect(() => parseConfig(withoutKey, { process: 'worker' })).toThrow(ConfigValidationError);
+    expect(() => parseConfig(withoutKey)).toThrow(ConfigValidationError);
   });
 
   it('refuses the public development order-token key in production, set or by default (#182 H3)', () => {
@@ -192,12 +199,36 @@ describe('production guards (#185 J2)', () => {
     expect(validationErrorFor(withoutKey).issues).toEqual(['ORDER_TOKEN_KEY: custom']);
   });
 
-  it('lets the worker start in production without an order-token key: it never uses one (#198 L3)', () => {
+  it('needs the order-token key in the worker too: it opens guest tokens for order emails (#263)', () => {
     const withoutKey = Object.fromEntries(
       Object.entries(PRODUCTION).filter(([name]) => name !== 'ORDER_TOKEN_KEY'),
     );
-    expect(() => parseConfig(withoutKey, { process: 'worker' })).not.toThrow();
     expect(validationErrorFor(withoutKey).issues).toEqual(['ORDER_TOKEN_KEY: custom']);
+  });
+
+  it.each([
+    ['without EMAIL_SENDER', { EMAIL_SENDER: undefined }, 'EMAIL_SENDER'],
+    ['with Mailpit', { EMAIL_SENDER: 'mailpit' }, 'EMAIL_SENDER'],
+  ])('refuses to start in production %s (#263)', (_case, change, path) => {
+    const env = Object.fromEntries(
+      Object.entries({ ...PRODUCTION, ...change }).filter(([, value]) => value !== undefined),
+    ) as Record<string, string>;
+    expect(validationErrorFor(env).issues).toEqual([`${path}: custom`]);
+  });
+
+  it('needs EMAIL_FROM and STOREFRONT_URL for any email sender (#263)', () => {
+    expect(validationErrorFor({ ...REQUIRED, EMAIL_SENDER: 'mailpit' }).issues.toSorted()).toEqual([
+      'EMAIL_FROM: custom',
+      'STOREFRONT_URL: custom',
+    ]);
+    expect(
+      parseConfig({
+        ...REQUIRED,
+        EMAIL_SENDER: 'mailpit',
+        EMAIL_FROM: 'no-reply@shop.example.ua',
+        STOREFRONT_URL: 'http://127.0.0.1:3001',
+      }),
+    ).toMatchObject({ MAILPIT_URL: 'http://127.0.0.1:8025', SES_REGION: 'eu-central-1' });
   });
 
   it('takes a previous order-token key for rotation, checked like the current one (#198 L3)', () => {
@@ -298,6 +329,7 @@ describe('production guards (#185 J2)', () => {
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
         ...SENDER,
         ...CHECKBOX,
+        ...EMAIL,
         CARD_PAYMENT_PROVIDERS: '',
       }),
     ).not.toThrow();
@@ -317,6 +349,8 @@ describe('parseConfig', () => {
       LIQPAY_API_URL: 'https://www.liqpay.ua',
       NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
       CHECKBOX_API_URL: 'https://api.checkbox.ua',
+      MAILPIT_URL: 'http://127.0.0.1:8025',
+      SES_REGION: 'eu-central-1',
       ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY,
       ...REQUIRED,
     });
@@ -365,6 +399,7 @@ describe('parseConfig', () => {
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
         ...SENDER,
         ...CHECKBOX,
+        ...EMAIL,
       }).API_DOCS_ENABLED,
     ).toBe(false);
   });
@@ -377,6 +412,7 @@ describe('parseConfig', () => {
       NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
       ...SENDER,
       ...CHECKBOX,
+      ...EMAIL,
     };
     expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);

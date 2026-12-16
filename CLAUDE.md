@@ -135,8 +135,7 @@ it on a BullMQ queue.
 - Postgres and Redis use the same pinned major versions in Docker Compose, Testcontainers,
   and AWS. Never use `latest` image tags anywhere.
 - During development, apps run with `pnpm dev`; Docker Compose runs only infrastructure
-  (Postgres, Redis, SeaweedFS as local S3 per ADR 0015). Local SES emulation is decided in an
-  ADR when first needed.
+  (Postgres, Redis, SeaweedFS as local S3 per ADR 0015, Mailpit catching email per ADR 0023).
 
 ## Redis
 

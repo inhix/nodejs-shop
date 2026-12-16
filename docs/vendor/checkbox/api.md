@@ -275,6 +275,14 @@ One run with the owner's test register and test cashier, through the shop's own 
   (`TEST-…` on a test register), `fiscal_date` and a `tax_url` to cabinet.tax.gov.ua.
 - `POST /api/v1/cashier/signout` answered HTTP 205.
 
+A second run (2026-12-16, #261) through the same client:
+
+- `POST /api/v1/shifts/close` with no body closed an open shift (Checkbox built the Z-report);
+  reading the shift then gave `CLOSED`. A close with no open shift is answered by the current
+  shift being `null`, so the client does nothing.
+- A return receipt (`is_return: true` on every line, `related_receipt_id` = the sale receipt)
+  went to `DONE` with its own `fiscal_code` and `tax_url`.
+
 Still open: the token limit (below), and whether a receipt can be created with no open shift
 (not tried: the client always opens one first).
 

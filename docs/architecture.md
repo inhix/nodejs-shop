@@ -393,6 +393,8 @@ erDiagram
         text recipient_hash "SHA-256, no address stored"
         text status "pending | sent | failed"
         text provider_message_id "SES MessageId"
+        timestamptz sent_at
+        text failure_reason "the provider's error name"
     }
     outbox_events {
         uuid id PK
@@ -633,7 +635,7 @@ must be empty before launch (ADR 0018, #184).
 
 | Event | Producer | Consumers (the phase each comes in) |
 |---|---|---|
-| `order.placed` | orders | notifications: confirmation email (Phase 4) |
+| `order.placed` | orders | **today:** `notifications.order_placed` emails the confirmation (#263; a guest's carries the order link) |
 | `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
 | `order.paid` | orders | notifications (Phase 4) |
 | `order.fulfilling` | orders | none planned yet |

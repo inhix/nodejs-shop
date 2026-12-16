@@ -99,6 +99,9 @@ jobs:
               --env CHECKBOX_LICENSE_KEY=ci-unused
               --env CHECKBOX_CASHIER_PIN=ci-unused
               --env CHECKBOX_TAX_CODES=
+              --env EMAIL_SENDER=ses
+              --env EMAIL_FROM=no-reply@example.com
+              --env STOREFRONT_URL=https://shop.example.com
           - app: storefront
             env: --env API_URL=http://127.0.0.1:1
           - app: admin
@@ -213,6 +216,10 @@ jobs:
             --env CHECKBOX_LICENSE_KEY=ci-unused \
             --env CHECKBOX_CASHIER_PIN=ci-unused \
             --env CHECKBOX_TAX_CODES= \
+            --env EMAIL_SENDER=ses \
+            --env EMAIL_FROM=no-reply@example.com \
+            --env STOREFRONT_URL=https://shop.example.com \
+            --env ORDER_TOKEN_KEY \
             shop-api:ci node dist/worker.js
           healthy=false
           for _ in $(seq 1 30); do

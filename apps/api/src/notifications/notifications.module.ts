@@ -1,0 +1,55 @@
+import { SESv2Client } from '@aws-sdk/client-sesv2';
+import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
+
+import type { AppConfig } from '../config/config.js';
+import { OrdersJobsModule } from '../orders/orders.module.js';
+import { TokenSealer } from '../platform/sealed-token.js';
+import { EMAIL_SENDER } from './email-sender.js';
+import type { EmailSender } from './email-sender.js';
+import { EMAIL_SETTINGS, EmailService } from './email.service.js';
+import type { EmailSettings } from './email.service.js';
+import { GUEST_TOKEN_OPENER, OrderPlacedEmailJob } from './order-placed-email.job.js';
+import { MailpitEmailSender } from './senders/mailpit-email-sender.js';
+import { SesEmailSender } from './senders/ses-email-sender.js';
+
+/** The configured sender, or undefined when email is off (tests). */
+export function emailSender(config: AppConfig): EmailSender | undefined {
+  if (config.EMAIL_SENDER === 'mailpit') return new MailpitEmailSender(config.MAILPIT_URL);
+  if (config.EMAIL_SENDER === 'ses') {
+    // One attempt per job run: BullMQ retries with backoff (ADR 0018), so the SDK does not too.
+    const client = new SESv2Client({ region: config.SES_REGION, maxAttempts: 1 });
+    return new SesEmailSender(client, config.SES_CONFIGURATION_SET);
+  }
+  return undefined;
+}
+
+export function emailSettings(config: AppConfig): EmailSettings | undefined {
+  if (config.EMAIL_FROM === undefined || config.STOREFRONT_URL === undefined) return undefined;
+  return {
+    from: { address: config.EMAIL_FROM, name: config.EMAIL_FROM_NAME ?? null },
+    storefrontUrl: config.STOREFRONT_URL,
+  };
+}
+
+/** Email for the worker process (ADR 0023): the sender and the order emails. */
+@Module({})
+export class NotificationsJobsModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: NotificationsJobsModule,
+      imports: [OrdersJobsModule],
+      providers: [
+        EmailService,
+        OrderPlacedEmailJob,
+        { provide: EMAIL_SENDER, useValue: emailSender(config) },
+        { provide: EMAIL_SETTINGS, useValue: emailSettings(config) },
+        {
+          provide: GUEST_TOKEN_OPENER,
+          useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
+        },
+      ],
+      exports: [OrderPlacedEmailJob],
+    };
+  }
+}
