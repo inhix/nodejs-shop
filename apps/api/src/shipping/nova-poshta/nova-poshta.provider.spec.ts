@@ -312,6 +312,26 @@ describe('NovaPoshtaProvider waybills (fake Nova Poshta, #249)', () => {
     });
   });
 
+  it('deletes a waybill by its ref (#251)', async () => {
+    answerWith({ ...WAYBILL, data: [{ Ref: 'waybill-ref' }] });
+    await provider.deleteWaybill('waybill-ref');
+    expect(sent[0]).toMatchObject({
+      modelName: 'InternetDocumentGeneral',
+      calledMethod: 'delete',
+      methodProperties: { DocumentRefs: 'waybill-ref' },
+    });
+  });
+
+  it('treats "Document already deleted" as done, other refusals as refusals', async () => {
+    answerWith({ ...LIMIT_ERROR, errorCodes: ['20002102170'] });
+    await expect(provider.deleteWaybill('waybill-ref')).resolves.toBeUndefined();
+    answerWith({ ...LIMIT_ERROR, errorCodes: ['30001302604'] });
+    await expect(provider.deleteWaybill('waybill-ref')).rejects.toMatchObject({
+      retryable: false,
+      codes: ['30001302604'],
+    });
+  });
+
   it('refuses without a sender, before calling Nova Poshta', async () => {
     const noSender = new NovaPoshtaProvider({ baseUrl: BASE_URL, apiKey: API_KEY });
     expect(noSender.canCreateWaybills).toBe(false);

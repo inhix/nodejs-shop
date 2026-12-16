@@ -123,8 +123,11 @@ export const deliverySnapshotSchema = z
 
 export type DeliverySnapshot = z.infer<typeof deliverySnapshotSchema>;
 
-/** Where a waybill stands (#249): queued while Nova Poshta is unreachable or the job runs. */
-export const SHIPMENT_STATUSES = ['queued', 'creating', 'created', 'failed'] as const;
+/**
+ * Where a waybill stands (#249): queued while Nova Poshta is unreachable or the job runs;
+ * `cancelled` once staff deleted it (#251). `failed` and `cancelled` rows stay as records.
+ */
+export const SHIPMENT_STATUSES = ['queued', 'creating', 'created', 'failed', 'cancelled'] as const;
 
 export const shipmentStatusSchema = z.enum(SHIPMENT_STATUSES).meta({ id: 'ShipmentStatus' });
 
@@ -168,3 +171,41 @@ export const adminShipmentSchema = z
   .meta({ id: 'AdminShipment' });
 
 export type AdminShipment = z.infer<typeof adminShipmentSchema>;
+
+/** The most orders one bulk request takes (#251). */
+export const MAX_BULK_SHIPMENTS = 50;
+
+/**
+ * `POST /admin/shipments/bulk` (#251): waybills for several packed orders, each with its own
+ * parcel. They are queued and created by the worker, within Nova Poshta's rate limit.
+ */
+export const bulkShipmentRequestSchema = z
+  .strictObject({
+    shipments: z
+      .array(createShipmentRequestSchema.extend({ orderId: z.uuid() }))
+      .min(1)
+      .max(MAX_BULK_SHIPMENTS)
+      .refine(
+        (entries) => new Set(entries.map((entry) => entry.orderId)).size === entries.length,
+        'Each order once.',
+      ),
+  })
+  .meta({ id: 'BulkShipmentRequest' });
+
+export type BulkShipmentRequest = z.infer<typeof bulkShipmentRequestSchema>;
+
+export const bulkShipmentResultSchema = z
+  .object({
+    orderId: z.uuid(),
+    /** The order's live shipment (queued, or already there); null when refused. */
+    shipment: adminShipmentSchema.nullable(),
+    /** Why the order was refused, e.g. `order_not_ready_for_shipment`; null when queued. */
+    error: z.object({ code: z.string(), detail: z.string() }).nullable(),
+  })
+  .meta({ id: 'BulkShipmentResult' });
+
+export const bulkShipmentResponseSchema = z
+  .object({ results: z.array(bulkShipmentResultSchema) })
+  .meta({ id: 'BulkShipmentResponse' });
+
+export type BulkShipmentResponse = z.infer<typeof bulkShipmentResponseSchema>;

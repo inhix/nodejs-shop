@@ -5,6 +5,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminOrderSchema,
   adminShipmentSchema,
+  bulkShipmentResponseSchema,
   problemDetailsSchema,
   sessionSchema,
   validationProblemSchema,
@@ -82,9 +83,17 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       http.post(`${NOVA_POSHTA}/v2.0/json/`, async ({ request }) => {
         const body = (await request.json()) as Sent;
         sent.push(body);
-        const next = answers[body.modelName]?.shift();
+        const next = (
+          answers[`${body.modelName}.${body.calledMethod}`] ?? answers[body.modelName]
+        )?.shift();
         if (next === undefined) {
           if (body.modelName === 'CounterpartyGeneral') return HttpResponse.json(RECIPIENT);
+          if (body.calledMethod === 'delete') {
+            return HttpResponse.json({
+              ...WAYBILL,
+              data: [{ Ref: body.methodProperties.DocumentRefs }],
+            });
+          }
           // A new number per waybill, as Nova Poshta gives.
           waybillCounter += 1;
           const [row] = WAYBILL.data as Record<string, unknown>[];
@@ -259,7 +268,11 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
   /** The worker's job, around the API's service (the API itself runs no jobs). */
   const job = () => new CreateWaybillJob(app.get(ShipmentsService));
 
-  const waybillCalls = () => sent.filter((call) => call.modelName === 'InternetDocumentGeneral');
+  const waybillCalls = () =>
+    sent.filter(
+      (call) => call.modelName === 'InternetDocumentGeneral' && call.calledMethod === 'save',
+    );
+  const deleteCalls = () => sent.filter((call) => call.calledMethod === 'delete');
   const recipientCalls = () => sent.filter((call) => call.modelName === 'CounterpartyGeneral');
 
   async function shipmentRows(orderId: string) {
@@ -473,6 +486,211 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     expect(noPoint.statusCode).toBe(409);
     expect(code(noPoint)).toBe('order_without_pickup_point');
     expect(sent).toEqual([]);
+  });
+
+  const remove = (orderId: string, who: { session: string } = staff) =>
+    app.inject({
+      method: 'DELETE',
+      url: `/admin/orders/${orderId}/shipment`,
+      headers: { authorization: `Bearer ${who.session}` },
+    });
+
+  describe('deleting a waybill (#251)', () => {
+    it('deletes a created waybill at Nova Poshta; the order may get a new one', async () => {
+      const placed = await order('card');
+      const created = adminShipmentSchema.parse((await ship(placed.id)).json());
+      const [row] = await shipmentRows(placed.id);
+
+      const response = await remove(placed.id);
+
+      expect(response.statusCode).toBe(200);
+      expect(adminShipmentSchema.parse(response.json())).toMatchObject({
+        id: created.id,
+        status: 'cancelled',
+        waybillNumber: created.waybillNumber,
+      });
+      expect(deleteCalls().map((call) => call.methodProperties)).toEqual([
+        { DocumentRefs: row?.waybillRef },
+      ]);
+      const [audit] = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, placed.id), eq(auditLog.action, 'shipment.cancelled')));
+      expect(audit?.changes).toEqual({ shipment: { from: 'created', to: 'cancelled' } });
+      const again = await ship(placed.id);
+      expect(adminShipmentSchema.parse(again.json())).toMatchObject({ status: 'created' });
+      expect(adminShipmentSchema.parse(again.json()).id).not.toBe(created.id);
+    });
+
+    it('treats a waybill Nova Poshta already deleted as deleted', async () => {
+      const placed = await order('card');
+      await ship(placed.id);
+      answers['InternetDocumentGeneral.delete'] = [refusal('20002102170')];
+      const response = await remove(placed.id);
+      expect(response.statusCode).toBe(200);
+      expect(adminShipmentSchema.parse(response.json()).status).toBe('cancelled');
+    });
+
+    it('refuses with 409 once Nova Poshta processed the parcel, changing nothing', async () => {
+      const placed = await order('card');
+      await ship(placed.id);
+      answers['InternetDocumentGeneral.delete'] = [refusal('30001302604')];
+
+      const response = await remove(placed.id);
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({
+        code: 'waybill_not_deletable',
+        errorCodes: ['30001302604'],
+      });
+      expect((await shipmentRows(placed.id))[0]?.status).toBe('created');
+    });
+
+    it('answers 503 when Nova Poshta does not answer, changing nothing', async () => {
+      const placed = await order('card');
+      await ship(placed.id);
+      answers['InternetDocumentGeneral.delete'] = [HttpResponse.error()];
+
+      const response = await remove(placed.id);
+
+      expect(response.statusCode).toBe(503);
+      expect(code(response)).toBe('carrier_unavailable');
+      expect((await shipmentRows(placed.id))[0]?.status).toBe('created');
+    });
+
+    it('cancels a queued waybill without calling Nova Poshta; the job then does nothing', async () => {
+      const placed = await order('card');
+      answers.CounterpartyGeneral = [HttpResponse.error()];
+      const queued = adminShipmentSchema.parse((await ship(placed.id)).json());
+      sent.length = 0;
+
+      const response = await remove(placed.id);
+
+      expect(adminShipmentSchema.parse(response.json()).status).toBe('cancelled');
+      expect(deleteCalls()).toEqual([]);
+      await job().handle({
+        eventId: randomUUID(),
+        type: 'shipment.requested',
+        occurredAt: new Date().toISOString(),
+        payload: { shipmentId: queued.id, orderId: placed.id },
+      } as never);
+      expect(sent).toEqual([]);
+      expect((await shipmentRows(placed.id))[0]?.status).toBe('cancelled');
+    });
+
+    it('refuses while the waybill is being created, with 409 shipment_busy', async () => {
+      const placed = await order('card');
+      answers.CounterpartyGeneral = [HttpResponse.error()];
+      const queued = adminShipmentSchema.parse((await ship(placed.id)).json());
+      await database.db
+        .update(shipments)
+        .set({ status: 'creating', claimedUntil: sql`now() + interval '1 minute'` })
+        .where(eq(shipments.id, queued.id));
+
+      const response = await remove(placed.id);
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('shipment_busy');
+    });
+
+    it('answers 404 when the order has no waybill, 403 for a customer', async () => {
+      const placed = await order('card');
+      expect((await remove(placed.id)).statusCode).toBe(404);
+      expect((await remove(placed.id, customer)).statusCode).toBe(403);
+    });
+
+    it('stops staff cancelling an order that has a waybill (#251)', async () => {
+      const placed = await order('cod');
+      await ship(placed.id);
+      const cancel = () =>
+        as(staff, `/admin/orders/${placed.id}/cancel`, { reason: 'Покупець передумав' });
+
+      const refused = await cancel();
+      expect(refused.statusCode).toBe(409);
+      expect(code(refused)).toBe('shipment_exists');
+
+      await remove(placed.id);
+      expect((await cancel()).statusCode).toBe(200);
+    });
+  });
+
+  describe('bulk waybills (#251)', () => {
+    const bulk = (entries: object[], who: { session: string } = staff) =>
+      as(who, '/admin/shipments/bulk', { shipments: entries });
+
+    it('queues waybills for packed orders and reports the others, without calling Nova Poshta', async () => {
+      const first = await order('card');
+      const second = await order('cod');
+      const notPacked = await order('card', { packing: false });
+      const tooBig = await order('card', { kind: 'locker' });
+
+      const response = await bulk([
+        { orderId: first.id, ...PARCEL },
+        { orderId: second.id, ...PARCEL },
+        { orderId: notPacked.id, ...PARCEL },
+        { orderId: tooBig.id, weightKg: 25, lengthCm: 30, widthCm: 20, heightCm: 10 },
+      ]);
+
+      expect(response.statusCode).toBe(200);
+      const { results } = bulkShipmentResponseSchema.parse(response.json());
+      expect(
+        results.map((result) => [result.orderId, result.shipment?.status ?? result.error?.code]),
+      ).toEqual([
+        [first.id, 'queued'],
+        [second.id, 'queued'],
+        [notPacked.id, 'order_not_ready_for_shipment'],
+        [tooBig.id, 'parcel_too_large_for_locker'],
+      ]);
+      expect(sent).toEqual([]);
+      const events = await database.db
+        .select()
+        .from(outboxEvents)
+        .where(eq(outboxEvents.eventType, 'shipment.requested'));
+      const queuedOrders = events.map((event) => (event.payload as { orderId: string }).orderId);
+      expect(queuedOrders).toEqual(expect.arrayContaining([first.id, second.id]));
+      expect(queuedOrders).not.toContain(notPacked.id);
+
+      // The job creates each one.
+      for (const result of results.slice(0, 2)) {
+        await job().handle({
+          eventId: randomUUID(),
+          type: 'shipment.requested',
+          occurredAt: new Date().toISOString(),
+          payload: { shipmentId: result.shipment?.id ?? '', orderId: result.orderId },
+        } as never);
+      }
+      expect((await shipmentRows(first.id))[0]?.status).toBe('created');
+      expect((await shipmentRows(second.id))[0]?.status).toBe('created');
+    });
+
+    it("returns an order's existing shipment instead of queuing another", async () => {
+      const placed = await order('card');
+      const created = adminShipmentSchema.parse((await ship(placed.id)).json());
+      const { results } = bulkShipmentResponseSchema.parse(
+        (await bulk([{ orderId: placed.id, ...PARCEL }])).json(),
+      );
+      expect(results[0]?.shipment?.id).toBe(created.id);
+    });
+
+    it.each([
+      ['no orders', []],
+      [
+        'the same order twice',
+        [
+          { orderId: '00000000-0000-7000-8000-000000000001', ...PARCEL },
+          { orderId: '00000000-0000-7000-8000-000000000001', ...PARCEL },
+        ],
+      ],
+      ['51 orders', Array.from({ length: 51 }, () => ({ orderId: randomUUID(), ...PARCEL }))],
+    ])('refuses %s with 400', async (_case, entries) => {
+      const response = await bulk(entries);
+      expect(response.statusCode).toBe(400);
+      validationProblemSchema.parse(response.json());
+    });
+
+    it('answers 403 for a customer', async () => {
+      expect((await bulk([{ orderId: randomUUID(), ...PARCEL }], customer)).statusCode).toBe(403);
+    });
   });
 
   it('answers 404 for an unknown order, 403 for a customer, 400 for a bad parcel', async () => {

@@ -747,6 +747,30 @@ export interface paths {
          * @description Registers the recipient and creates the waybill at Nova Poshta now; the customer pays Nova Poshta at pickup, and cash-on-delivery orders get payment control for the order total. If Nova Poshta does not answer, the shipment comes back `queued` and a background job creates the waybill. Repeating it while a waybill exists or is queued returns that one.
          */
         post: operations["createShipment"];
+        /**
+         * Delete the order’s waybill (permission `orders:write`)
+         * @description A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. The shipment becomes `cancelled`, and the order can get a new one.
+         */
+        delete: operations["cancelShipment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/shipments/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue waybills for several packed orders (permission `orders:write`)
+         * @description Up to 50 orders, each with its own parcel. Each is checked like a single waybill and queued; the background job creates the waybills. One refused order does not stop the others: each result has the shipment or the reason.
+         */
+        post: operations["createShipmentsInBulk"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1024,6 +1048,16 @@ export interface components {
             lengthCm: number;
             widthCm: number;
             heightCm: number;
+        };
+        BulkShipmentRequest: {
+            shipments: {
+                weightKg: number;
+                lengthCm: number;
+                widthCm: number;
+                heightCm: number;
+                /** Format: uuid */
+                orderId: string;
+            }[];
         };
         /** @description Ends the user's sessions (ADR 0012). */
         ChangeRoleRequest: {
@@ -1528,7 +1562,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        ShipmentStatus: "queued" | "creating" | "created" | "failed";
+        ShipmentStatus: "queued" | "creating" | "created" | "failed" | "cancelled";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -1540,6 +1574,18 @@ export interface components {
         };
         /** @enum {string} */
         OrderActor: "customer" | "staff" | "system";
+        BulkShipmentResponse: {
+            results: components["schemas"]["BulkShipmentResult"][];
+        };
+        BulkShipmentResult: {
+            /** Format: uuid */
+            orderId: string;
+            shipment: components["schemas"]["AdminShipment"] | null;
+            error: {
+                code: string;
+                detail: string;
+            } | null;
+        };
         AdminUserList: {
             items: components["schemas"]["AdminUser"][];
             nextCursor: string | null;
@@ -5630,6 +5676,186 @@ export interface operations {
             };
             /** @description The order is not being packed (`order_not_ready_for_shipment`), or has no pickup point (`order_without_pickup_point`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nova Poshta is not set up for this shop (`shipping_not_configured`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    cancelShipment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shipment, now `cancelled`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminShipment"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such order, or it has no waybill (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nova Poshta no longer lets it be deleted (`waybill_not_deletable`, with its `errorCodes`), or it is being created right now (`shipment_busy`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nova Poshta did not answer; nothing changed (`carrier_unavailable`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createShipmentsInBulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkShipmentRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per order, in the request’s order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkShipmentResponse"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

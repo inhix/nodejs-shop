@@ -5,7 +5,10 @@ import type { AppConfig } from '../config/config.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { DirectorySyncJob } from './directory-sync.job.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
-import { AdminShipmentsController } from './admin-shipments.controller.js';
+import {
+  AdminBulkShipmentsController,
+  AdminShipmentsController,
+} from './admin-shipments.controller.js';
 import { CreateWaybillJob } from './create-waybill.job.js';
 import { NovaPoshtaProvider } from './nova-poshta/nova-poshta.provider.js';
 import type { NovaPoshtaSender } from './nova-poshta/nova-poshta.provider.js';
@@ -57,7 +60,11 @@ export class ShippingModule {
       module: ShippingModule,
       global: true,
       imports: [OrdersModule],
-      controllers: [StoreDeliveryController, AdminShipmentsController],
+      controllers: [
+        StoreDeliveryController,
+        AdminShipmentsController,
+        AdminBulkShipmentsController,
+      ],
       providers: [
         StoreDeliveryService,
         ShippingService,

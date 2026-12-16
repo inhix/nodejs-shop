@@ -267,6 +267,13 @@
       "when": 1797386402744,
       "tag": "0037_shipments",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797394434289,
+      "tag": "0038_shipment_cancel",
+      "breakpoints": true
     }
   ]
 }

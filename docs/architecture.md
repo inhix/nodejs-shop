@@ -338,7 +338,7 @@ erDiagram
         uuid order_id FK "one live (not failed) per order"
         uuid pickup_point_id FK
         text carrier "nova_poshta"
-        text status "queued | creating | created | failed; tracking statuses in 4g"
+        text status "queued | creating | created | failed | cancelled; tracking in 4g"
         timestamptz claimed_until "while a request or the job calls Nova Poshta"
         text recipient_ref "Counterparty.save, reused on retries"
         text waybill_number UK "with carrier; set when created"

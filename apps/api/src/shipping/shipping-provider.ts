@@ -18,6 +18,11 @@ export interface ShippingProvider {
   createRecipient(recipient: WaybillRecipient): Promise<CarrierRecipient>;
   /** Creates the waybill (Nova Poshta `InternetDocument.save`). */
   createWaybill(waybill: NewWaybill): Promise<CreatedWaybill>;
+  /**
+   * Deletes a waybill before the carrier processes it (Nova Poshta `InternetDocument.delete`).
+   * Already deleted counts as done; a processed one is refused (not retryable).
+   */
+  deleteWaybill(ref: string): Promise<void>;
 }
 
 export interface WaybillRecipient {

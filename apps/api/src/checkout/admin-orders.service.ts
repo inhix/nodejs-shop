@@ -24,13 +24,15 @@ const CANCELLABLE = new Set<OrderStatus>(['pending_payment', 'confirmed', 'fulfi
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
 
-type Refusal = 'order_not_fulfillable' | 'order_not_cancellable' | 'refund_not_available';
+type Refusal =
+  'order_not_fulfillable' | 'order_not_cancellable' | 'refund_not_available' | 'shipment_exists';
 
 const REFUSALS: Record<Refusal, string> = {
   order_not_fulfillable: 'Fulfilment starts from a paid card order or a confirmed COD order.',
   order_not_cancellable: 'This order can no longer be cancelled.',
   refund_not_available:
     'A paid order is cancelled into a refund, which is not available yet. Contact the customer.',
+  shipment_exists: 'This order has a waybill. Delete the waybill first, then cancel the order.',
 };
 
 /**
@@ -117,6 +119,10 @@ export class AdminOrdersService {
     if (current === undefined) throw notFound();
     if (current.status === 'cancelled') return this.get(orderId);
     this.checkCancellable(current.status, current.paymentMethod, actor.id, orderId);
+    // #251: the parcel would still be with Nova Poshta.
+    if (await this.shipments.hasLiveShipment(orderId)) {
+      throw this.refused('shipment_exists', 'cancel', actor.id, orderId);
+    }
 
     await this.db.transaction(async (tx) => {
       await this.payments.lockOrderPayments(orderId, tx);

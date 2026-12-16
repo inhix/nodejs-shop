@@ -1,5 +1,11 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type { AdminShipment, CreateShipmentRequest, User } from '@shop/contracts';
+import type {
+  AdminShipment,
+  BulkShipmentRequest,
+  BulkShipmentResponse,
+  CreateShipmentRequest,
+  User,
+} from '@shop/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -29,7 +35,9 @@ export type ShipmentOutcome =
   /** Nova Poshta could not be reached; the job tries again. */
   | 'queued'
   /** Someone else holds the claim right now. */
-  | 'busy';
+  | 'busy'
+  /** Staff deleted it before it was created (#251): nothing to do. */
+  | 'cancelled';
 
 /**
  * Waybills (#249, ADR 0020). Staff request one for an order being packed; the request calls Nova
@@ -59,17 +67,153 @@ export class ShipmentsService {
     actor: User,
     requestId: string,
   ): Promise<{ shipment: AdminShipment; created: boolean }> {
+    const { shipment, fresh } = await this.prepare(orderId, parcel, actor, requestId);
+    if (!fresh) return { shipment: toAdmin(shipment), created: shipment.status === 'created' };
+    const outcome = await this.process(shipment.id);
+    const current = await this.byId(shipment.id);
+    if (outcome === 'failed') {
+      throw new ProblemException(HttpStatus.BAD_REQUEST, {
+        code: 'carrier_refused',
+        detail: 'Nova Poshta refused the waybill. Check the order and the parcel, then try again.',
+        extensions: { errorCodes: current.errorCodes, shipment: toAdmin(current) },
+      });
+    }
+    return { shipment: toAdmin(current), created: outcome === 'created' };
+  }
+
+  /**
+   * Waybills for several packed orders (#251): each is queued for the job, which creates them
+   * within Nova Poshta's rate limit. One refused order does not stop the others.
+   */
+  async bulk(
+    request: BulkShipmentRequest,
+    actor: User,
+    requestId: string,
+  ): Promise<BulkShipmentResponse> {
+    if (this.provider?.canCreateWaybills !== true) throw notConfigured();
+    const results: BulkShipmentResponse['results'] = [];
+    // One at a time: each is a short transaction, and 50 at most.
+    for (const { orderId, ...parcel } of request.shipments) {
+      try {
+        const { shipment } = await this.prepare(orderId, parcel, actor, requestId);
+        results.push({ orderId, shipment: toAdmin(shipment), error: null });
+      } catch (error) {
+        if (!(error instanceof ProblemException)) throw error;
+        results.push({
+          orderId,
+          shipment: null,
+          error: { code: error.code ?? 'refused', detail: error.message },
+        });
+      }
+    }
+    this.logger.log(
+      { actorId: actor.id, queued: results.filter((result) => result.error === null).length },
+      'Bulk waybills requested',
+    );
+    return { results };
+  }
+
+  /**
+   * Staff delete the order's live waybill (#251): a queued one is cancelled here (the job then
+   * finds nothing); a created one is deleted at Nova Poshta first. The order may then get a new
+   * shipment.
+   */
+  async cancel(orderId: string, actor: User, requestId: string): Promise<AdminShipment> {
+    const live = await this.live(orderId);
+    if (live === undefined) {
+      throw new ProblemException(HttpStatus.NOT_FOUND, {
+        code: 'not_found',
+        detail: 'This order has no waybill to delete.',
+      });
+    }
+    if (live.status === 'creating') {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'shipment_busy',
+        detail: 'The waybill is being created right now. Try again in a minute.',
+      });
+    }
+    if (live.status === 'created') {
+      const provider = this.provider;
+      if (provider === undefined || live.waybillRef === null) throw notConfigured();
+      try {
+        await provider.deleteWaybill(live.waybillRef);
+      } catch (error) {
+        if (error instanceof ShippingProviderError && error.retryable) {
+          throw new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
+            code: 'carrier_unavailable',
+            detail: 'Nova Poshta did not answer. Nothing changed; try again later.',
+          });
+        }
+        if (error instanceof ShippingProviderError) {
+          this.logger.warn(
+            { actorId: actor.id, orderId, errorCodes: error.codes },
+            'Staff action refused',
+          );
+          throw new ProblemException(HttpStatus.CONFLICT, {
+            code: 'waybill_not_deletable',
+            detail: 'Nova Poshta no longer lets this waybill be deleted (already processed).',
+            extensions: { errorCodes: error.codes },
+          });
+        }
+        throw error;
+      }
+    }
+    const cancelled = await this.db.transaction(async (tx) => {
+      // Only from the status just seen: a queued one the job claimed meanwhile is left alone.
+      const [row] = await tx
+        .update(shipments)
+        .set({ status: 'cancelled', claimedUntil: null })
+        .where(and(eq(shipments.id, live.id), eq(shipments.status, live.status)))
+        .returning();
+      if (row === undefined) return undefined;
+      await this.audit.record(
+        {
+          action: 'shipment.cancelled',
+          entityType: 'order',
+          entityId: orderId,
+          changes: { shipment: { from: live.status, to: 'cancelled' } },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      return row;
+    });
+    if (cancelled === undefined) {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'shipment_busy',
+        detail: 'The waybill is being created right now. Try again in a minute.',
+      });
+    }
+    this.logger.log({ orderId, actorId: actor.id }, 'Waybill cancelled by staff');
+    return toAdmin(cancelled);
+  }
+
+  /** Whether the order has a live waybill (queued, being created, or created): #251. */
+  async hasLiveShipment(orderId: string): Promise<boolean> {
+    return (await this.live(orderId)) !== undefined;
+  }
+
+  /**
+   * Checks the order and parcel, then inserts a queued shipment with its outbox event and audit
+   * row. A live shipment already there is returned instead (`fresh: false`).
+   */
+  private async prepare(
+    orderId: string,
+    parcel: CreateShipmentRequest,
+    actor: User,
+    requestId: string,
+  ): Promise<{ shipment: Shipment; fresh: boolean }> {
     if (this.provider?.canCreateWaybills !== true) throw notConfigured();
     const order = await this.orders.orderForShipment(orderId);
     if (order === undefined) throw notFound();
     const live = await this.live(orderId);
-    if (live !== undefined) {
-      return { shipment: toAdmin(live), created: live.status === 'created' };
-    }
-    if (order.status !== 'fulfilling')
+    if (live !== undefined) return { shipment: live, fresh: false };
+    if (order.status !== 'fulfilling') {
       throw this.refused('order_not_ready_for_shipment', order, actor);
-    if (order.pickupPointId === null)
+    }
+    if (order.pickupPointId === null) {
       throw this.refused('order_without_pickup_point', order, actor);
+    }
     const point = await this.point(order.pickupPointId);
     if (point === undefined) throw this.refused('order_without_pickup_point', order, actor);
     const weightGrams = Math.round(parcel.weightKg * 1000);
@@ -115,22 +259,10 @@ export class ShipmentsService {
       );
       return row;
     });
-    if (shipment === undefined) {
-      const winner = await this.live(orderId);
-      if (winner === undefined) throw new Error(`Shipment for order ${orderId} vanished`);
-      return { shipment: toAdmin(winner), created: winner.status === 'created' };
-    }
-
-    const outcome = await this.process(shipment.id);
-    const current = await this.byId(shipment.id);
-    if (outcome === 'failed') {
-      throw new ProblemException(HttpStatus.BAD_REQUEST, {
-        code: 'carrier_refused',
-        detail: 'Nova Poshta refused the waybill. Check the order and the parcel, then try again.',
-        extensions: { errorCodes: current.errorCodes, shipment: toAdmin(current) },
-      });
-    }
-    return { shipment: toAdmin(current), created: outcome === 'created' };
+    if (shipment !== undefined) return { shipment, fresh: true };
+    const winner = await this.live(orderId);
+    if (winner === undefined) throw new Error(`Shipment for order ${orderId} vanished`);
+    return { shipment: winner, fresh: false };
   }
 
   /**
@@ -158,6 +290,7 @@ export class ShipmentsService {
       const current = await this.byId(shipmentId);
       if (current.status === 'created') return 'created';
       if (current.status === 'failed') return 'failed';
+      if (current.status === 'cancelled') return 'cancelled';
       return 'busy';
     }
     const order = await this.orders.orderForShipment(claimed.orderId);
@@ -249,7 +382,12 @@ export class ShipmentsService {
     const [row] = await this.db
       .select()
       .from(shipments)
-      .where(and(eq(shipments.orderId, orderId), sql`${shipments.status} <> 'failed'`));
+      .where(
+        and(
+          eq(shipments.orderId, orderId),
+          sql`${shipments.status} NOT IN ('failed', 'cancelled')`,
+        ),
+      );
     return row;
   }
 
