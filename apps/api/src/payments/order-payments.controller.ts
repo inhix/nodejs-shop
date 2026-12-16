@@ -11,6 +11,7 @@ import type { CreatePaymentRequest, OrderParams, PaymentAttempt } from '@shop/co
 import type { FastifyRequest } from 'fastify';
 
 import { Public } from '../http/access.js';
+import { ownerOf } from '../orders/orders.service.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams } from '../http/validation.js';
@@ -48,7 +49,7 @@ export class OrderPaymentsController {
     return this.service.startCardPayment(
       params.id,
       {
-        ...(request.auth === undefined ? {} : { userId: request.auth.user.id }),
+        ...(request.auth === undefined ? {} : ownerOf(request.auth.user)),
         ...(token === undefined ? {} : { orderToken: token }),
       },
       body.provider,

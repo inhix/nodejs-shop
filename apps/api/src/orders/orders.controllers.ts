@@ -20,7 +20,7 @@ import { Authenticated, CurrentUser, Public } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidParams, ValidQuery } from '../http/validation.js';
 import { secretTokenFrom } from '../platform/secret-token.js';
-import { OrdersService } from './orders.service.js';
+import { OrdersService, ownerOf } from './orders.service.js';
 
 /** The signed-in customer's orders (#165). Another customer's order answers 404. */
 @Controller('me/orders')
@@ -34,7 +34,7 @@ export class AccountOrdersController {
     @CurrentUser() user: User,
     @ValidQuery(orderListQuerySchema) query: OrderListQuery,
   ): Promise<OrderList> {
-    return this.service.listForUser(user.id, query);
+    return this.service.listForUser(ownerOf(user), query);
   }
 
   @Get(':id')
@@ -44,7 +44,7 @@ export class AccountOrdersController {
     @ValidParams(orderParamsSchema) params: OrderParams,
     @ValidQuery(orderLocaleQuerySchema) query: OrderLocaleQuery,
   ): Promise<Order> {
-    return this.service.getForUser(user.id, params.id, query.locale);
+    return this.service.getForUser(ownerOf(user), params.id, query.locale);
   }
 }
 

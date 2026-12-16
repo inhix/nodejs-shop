@@ -11,9 +11,10 @@ import type {
   OrderListQuery,
   OrderStatus,
   PaymentMethod,
+  User,
   VariantAttributes,
 } from '@shop/contracts';
-import { and, asc, count, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -174,7 +175,35 @@ export interface PayableOrder {
 /** Who acts on an order: its customer by session, or whoever holds a guest order's token. */
 export interface OrderCaller {
   readonly userId?: string;
+  /**
+   * The signed-in customer's email, only while it is verified (#269): their guest orders with
+   * that email count as theirs. Never set from an unverified address (3h decision 4).
+   */
+  readonly verifiedEmail?: string;
   readonly orderToken?: string;
+}
+
+/** A signed-in customer, for their own order list and pages (#165, #269). */
+export interface OrderOwner {
+  readonly userId: string;
+  /** Set only while the customer's email is verified. */
+  readonly verifiedEmail?: string;
+}
+
+/** The signed-in customer, with their email only while it is verified (#269). */
+export function ownerOf(user: User): OrderOwner {
+  return { userId: user.id, ...(user.emailVerified && { verifiedEmail: user.email }) };
+}
+
+/**
+ * The orders that are a customer's: placed while signed in, or placed as a guest with their
+ * verified email (#269; nothing about the order changes, so its guest link keeps working).
+ */
+function ownedBy(owner: OrderOwner): SQL {
+  const own = eq(orders.userId, owner.userId);
+  return owner.verifiedEmail === undefined
+    ? own
+    : (or(own, and(isNull(orders.userId), eq(orders.customerEmail, owner.verifiedEmail))) ?? own);
 }
 
 /**
@@ -183,7 +212,14 @@ export interface OrderCaller {
  */
 function callerAccess(caller: OrderCaller): SQL | undefined {
   const conditions = [
-    ...(caller.userId === undefined ? [] : [eq(orders.userId, caller.userId)]),
+    ...(caller.userId === undefined
+      ? []
+      : [
+          ownedBy({
+            userId: caller.userId,
+            ...(caller.verifiedEmail !== undefined && { verifiedEmail: caller.verifiedEmail }),
+          }),
+        ]),
     ...(caller.orderToken === undefined
       ? []
       : [eq(orders.accessTokenHash, hashSecretToken(caller.orderToken))]),
@@ -662,7 +698,7 @@ export class OrdersService {
   }
 
   /** The customer's orders, newest first. */
-  async listForUser(userId: string, query: OrderListQuery): Promise<OrderList> {
+  async listForUser(owner: OrderOwner, query: OrderListQuery): Promise<OrderList> {
     const after =
       query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema).id;
     const rows = await this.db
@@ -678,7 +714,7 @@ export class OrdersService {
         )`,
       })
       .from(orders)
-      .where(and(eq(orders.userId, userId), after === undefined ? undefined : lt(orders.id, after)))
+      .where(and(ownedBy(owner), after === undefined ? undefined : lt(orders.id, after)))
       .orderBy(desc(orders.id))
       // One extra row tells whether another page follows.
       .limit(query.limit + 1);
@@ -855,8 +891,8 @@ export class OrdersService {
   }
 
   /** One of the customer's orders; 404 for anyone else's, as for one that does not exist. */
-  async getForUser(userId: string, orderId: string, locale: Locale): Promise<Order> {
-    const order = await this.view(and(eq(orders.id, orderId), eq(orders.userId, userId)), locale);
+  async getForUser(owner: OrderOwner, orderId: string, locale: Locale): Promise<Order> {
+    const order = await this.view(and(eq(orders.id, orderId), ownedBy(owner)), locale);
     if (order === undefined) throw notFound();
     return order;
   }

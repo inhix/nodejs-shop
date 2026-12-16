@@ -324,6 +324,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       operationId: 'listMyOrders',
       tags: ['orders'],
       summary: 'The signed-in customer’s orders, newest first',
+      description:
+        'Orders placed while signed in, and, once the email is verified, guest orders placed with the same email.',
       security: SESSION_SECURITY,
       requestParams: { query: orderListQuerySchema },
       responses: {
@@ -341,6 +343,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       operationId: 'getMyOrder',
       tags: ['orders'],
       summary: 'One of the signed-in customer’s orders',
+      description:
+        'Includes guest orders placed with the customer’s email once it is verified. Any other order answers 404.',
       security: SESSION_SECURITY,
       requestParams: { path: orderParamsSchema, query: orderLocaleQuerySchema },
       responses: {
