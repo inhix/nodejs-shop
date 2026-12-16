@@ -73,12 +73,8 @@ export class CheckboxProvider implements FiscalProvider {
   }
 
   async ensureShiftOpen(): Promise<void> {
-    const current = await this.call('GET', '/api/v1/cashier/shift');
-    // No shift: an empty body (or 404).
-    const shift =
-      current.status === 404 || current.body === null
-        ? undefined
-        : shiftSchema.safeParse(this.expectOk(current, 'current shift')).data;
+    // No shift: Checkbox answers 200 with `null` (checked on a test register, #259).
+    const shift = await this.currentShift();
     if (shift?.status === 'OPENED') return;
     if (shift === undefined || shift.status === 'CLOSED' || shift.status === 'CLOSING') {
       if (shift?.status === 'CLOSING') {
@@ -134,6 +130,42 @@ export class CheckboxProvider implements FiscalProvider {
       }
     }
     return { status: 'pending' };
+  }
+
+  async closeShift(): Promise<'closed' | 'no_shift'> {
+    const current = await this.currentShift();
+    if (current === undefined || current.status === 'CLOSED') return 'no_shift';
+    if (current.status === 'OPENED') {
+      // No body: Checkbox builds the Z-report itself (recommended by its docs).
+      const answer = await this.call('POST', '/api/v1/shifts/close');
+      if (answer.status < 200 || answer.status >= 300) {
+        // E.g. `cash_register.is_not_ready` while a transaction is unfinished: try again later.
+        const failure = this.failure(answer, 'close the shift');
+        throw new FiscalProviderError(failure.message, { retryable: true, code: failure.code });
+      }
+      this.logger.log({ shiftId: current.id }, 'Checkbox shift closing');
+    } else if (current.status !== 'CLOSING') {
+      // Still opening: nothing can be closed yet.
+      throw new FiscalProviderError('The Checkbox shift is still opening', { retryable: true });
+    }
+    for (const delay of this.delays) {
+      await sleep(delay);
+      const answer = await this.call('GET', `/api/v1/shifts/${encodeURIComponent(current.id)}`);
+      if (shiftSchema.safeParse(this.expectOk(answer, 'read a shift')).data?.status === 'CLOSED') {
+        this.logger.log({ shiftId: current.id }, 'Checkbox shift closed');
+        return 'closed';
+      }
+    }
+    throw new FiscalProviderError('The Checkbox shift is not closed yet', { retryable: true });
+  }
+
+  /** The cashier's current shift; undefined when there is none (Checkbox answers `null`). */
+  private async currentShift(): Promise<z.infer<typeof shiftSchema> | undefined> {
+    const answer = await this.call('GET', '/api/v1/cashier/shift');
+    if (answer.status === 404 || answer.body === null) return undefined;
+    const shift = shiftSchema.safeParse(this.expectOk(answer, 'current shift'));
+    if (!shift.success) throw new FiscalProviderError('Checkbox current shift is unreadable');
+    return shift.data;
   }
 
   private async waitForShift(shiftId: string): Promise<void> {

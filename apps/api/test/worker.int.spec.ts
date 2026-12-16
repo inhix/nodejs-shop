@@ -107,6 +107,20 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
   });
 
+  it('closes the fiscal shift nightly at 23:45 Kyiv time, with 6 attempts (#261)', async () => {
+    const schedulers = await worker.app.get(JobRunner).queue('fiscalization').getJobSchedulers();
+    expect(
+      schedulers.map(({ key, pattern, tz, template }) => ({
+        key,
+        pattern,
+        tz,
+        attempts: template?.opts?.attempts,
+      })),
+    ).toEqual([
+      { key: 'fiscalization.close_shift', pattern: '45 23 * * *', tz: 'Europe/Kyiv', attempts: 6 },
+    ]);
+  });
+
   it('relays outbox events while it runs', async () => {
     const thingId = randomUUID();
     const [row] = await database.db

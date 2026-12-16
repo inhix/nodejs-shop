@@ -39,8 +39,9 @@ export interface JobHandler<T = unknown> {
    */
   readonly consumes?: AnyOutboxEvent;
   /**
-   * Attempts for a job this handler consumes, instead of the default (ADR 0018 allows more for
-   * work that must eventually happen, e.g. fiscal receipts, ADR 0021). Backoff stays exponential.
+   * Attempts for this handler's jobs, scheduled or consumed, instead of the default (ADR 0018
+   * allows another count where the work needs it, e.g. fiscal receipts, ADR 0021). Backoff stays
+   * exponential.
    */
   readonly attempts?: number;
   // Method syntax on purpose: it lets a JobHandler<{...}> sit in a JobHandler[] list.

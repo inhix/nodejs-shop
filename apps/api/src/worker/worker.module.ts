@@ -40,6 +40,8 @@ import { ParcelTrackingJob } from '../shipping/parcel-tracking.job.js';
 import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
 import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
 import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.js';
+import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
+import { ReturnReceiptJob } from '../fiscalization/return-receipt.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
@@ -114,6 +116,8 @@ export class WorkerModule {
             ParcelTrackingJob,
             CompleteDeliveredJob,
             SaleReceiptJob,
+            ReturnReceiptJob,
+            CloseShiftJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },

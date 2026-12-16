@@ -52,3 +52,17 @@ export function saleReceipt(input: SaleReceiptInput): FiscalReceiptRequest {
     relatedReceiptId: null,
   };
 }
+
+/**
+ * The return receipt for a refund (ADR 0021, #261): refunds are always the full payment, so it
+ * returns every line of the sale, with the same discount, linked to the sale receipt.
+ */
+export function returnReceipt(
+  input: SaleReceiptInput & { readonly relatedReceiptId: string },
+): FiscalReceiptRequest {
+  return {
+    ...saleReceipt(input),
+    kind: 'return',
+    relatedReceiptId: input.relatedReceiptId,
+  };
+}

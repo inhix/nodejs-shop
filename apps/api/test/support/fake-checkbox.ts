@@ -31,12 +31,25 @@ export class FakeCheckbox {
   sellFailure: { status: number; code?: string } | undefined;
   /** The next open finds a shift another worker just opened, and is refused. */
   openedElsewhere = false;
+  /** Refuse the next closes with this code, as while a transaction is unfinished. */
+  closeRefusals = 0;
+  closes = 0;
   readonly tokens = new Set<string>();
   readonly receipts = new Map<string, FakeReceipt>();
   signIns = 0;
   shiftOpens = 0;
   sells = 0;
-  private shift: { id: string; status: 'CREATED' | 'OPENED' | 'CLOSED' } | undefined;
+  private shift: { id: string; status: 'CREATED' | 'OPENED' | 'CLOSING' | 'CLOSED' } | undefined;
+
+  /** The current shift's status, for assertions. */
+  get shiftStatus(): string | undefined {
+    return this.shift?.status;
+  }
+
+  /** A shift already open, as left by an earlier day. */
+  openShift(): void {
+    this.shift = { id: randomUUID(), status: 'OPENED' };
+  }
 
   /** Drops every token, as if Checkbox revoked them. */
   revokeTokens(): void {
@@ -115,12 +128,32 @@ export class FakeCheckbox {
           return HttpResponse.json({ message: 'no' }, { status: 404 });
         }
         // Signed and delivered by the next read.
-        if (shift.status === 'CREATED') {
+        if (shift.status === 'CREATED' || shift.status === 'CLOSING') {
           const answer = HttpResponse.json({ ...shift });
-          shift.status = 'OPENED';
+          shift.status = shift.status === 'CREATED' ? 'OPENED' : 'CLOSED';
           return answer;
         }
         return HttpResponse.json(shift);
+      }),
+      http.post(`${base}/shifts/close`, ({ request }) => {
+        const refused = this.auth(request);
+        if (refused) return refused;
+        if (this.closeRefusals > 0) {
+          this.closeRefusals -= 1;
+          return HttpResponse.json(
+            { code: 'cash_register.is_not_ready', message: 'unfinished transactions' },
+            { status: 400 },
+          );
+        }
+        if (this.shift?.status !== 'OPENED') {
+          return HttpResponse.json(
+            { code: 'shift.not_opened', message: 'no shift' },
+            { status: 400 },
+          );
+        }
+        this.closes += 1;
+        this.shift.status = 'CLOSING';
+        return HttpResponse.json({ ...this.shift }, { status: 202 });
       }),
       http.post(`${base}/receipts/sell`, async ({ request }) => {
         const refused = this.auth(request);
@@ -140,6 +173,14 @@ export class FakeCheckbox {
         }
         const payload = (await request.json()) as Record<string, unknown>;
         const id = String(payload.id);
+        // A return must point at a sale Checkbox knows (`receipt.related_not_found`).
+        const related = payload.related_receipt_id;
+        if (typeof related === 'string' && !this.receipts.has(related)) {
+          return HttpResponse.json(
+            { code: 'receipt.related_not_found', message: 'no sale' },
+            { status: 400 },
+          );
+        }
         if (this.receipts.has(id)) {
           return HttpResponse.json(
             { code: 'receipt.already_exists', message: 'exists' },

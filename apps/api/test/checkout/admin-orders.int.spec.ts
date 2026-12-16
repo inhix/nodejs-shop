@@ -20,6 +20,7 @@ import { InventoryService } from '../../src/inventory/inventory.service.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { OrderEvent } from '../../src/orders/order-state-machine.js';
+import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
 import { payments } from '../../src/payments/payments.schema.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
@@ -297,6 +298,53 @@ describe('staff orders (real Postgres)', () => {
   });
 
   describe('GET /admin/orders/{id}', () => {
+    it('lists its fiscal receipts, issued or failed (#261)', async () => {
+      const order = await place('card');
+      const [payment] = await database.db
+        .insert(payments)
+        .values({
+          orderId: order.id,
+          method: 'card',
+          provider: 'monobank',
+          providerRef: `inv-${randomUUID()}`,
+          status: 'succeeded',
+          amount: TOTAL,
+          currency: 'UAH',
+          idempotencyKey: randomUUID(),
+          expiresAt: new Date(Date.now() + 20 * MINUTE_MS),
+        })
+        .returning();
+      const issuedAt = new Date('2026-12-16T08:00:00Z');
+      await database.db.insert(fiscalReceipts).values({
+        orderId: order.id,
+        kind: 'sale',
+        paymentId: payment?.id ?? '',
+        amount: TOTAL,
+        status: 'issued',
+        fiscalCode: 'FC-123',
+        taxUrl: 'https://cabinet.tax.gov.ua/cashregs/check?id=FC-123',
+        issuedAt,
+      });
+
+      const detail = adminOrderSchema.parse(
+        (await as(staff, 'GET', `/admin/orders/${order.id}`)).json(),
+      );
+
+      expect(detail.receipts).toEqual([
+        expect.objectContaining({
+          kind: 'sale',
+          status: 'issued',
+          amount: { amount: TOTAL, currency: 'UAH' },
+          paymentId: payment?.id,
+          refundId: null,
+          fiscalCode: 'FC-123',
+          taxUrl: 'https://cabinet.tax.gov.ua/cashregs/check?id=FC-123',
+          issuedAt: issuedAt.toISOString(),
+          failureReason: null,
+        }),
+      ]);
+    });
+
     it('shows the customer, payments and who did what', async () => {
       const order = await place('card');
       await attempt(order.id, 'created');
