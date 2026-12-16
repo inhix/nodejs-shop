@@ -1,0 +1,271 @@
+import { Logger } from '@nestjs/common';
+import { z } from 'zod';
+
+import { FiscalProviderError } from '../fiscal-provider.js';
+import type {
+  FiscalProvider,
+  FiscalReceiptRequest,
+  ReceiptOutcome,
+  RegisterInfo,
+} from '../fiscal-provider.js';
+import type { TokenStore } from './token-store.js';
+
+const TIMEOUT_MS = 30_000;
+/** Sent on every request, as Checkbox requires (docs/vendor/checkbox/api.md, "Headers"). */
+const CLIENT_NAME = 'shop-api';
+const CLIENT_VERSION = '1';
+/** "Інтернет еквайринг": the payment label for both providers until the accountant says (#259, Q4). */
+export const CARD_PAYMENT_LABEL = 'Інтернет еквайринг';
+
+export interface CheckboxOptions {
+  readonly baseUrl: string;
+  /** The register's license key. A credential: never logged. */
+  readonly licenseKey: string;
+  /** The cashier's PIN. A credential: never logged. */
+  readonly cashierPin: string;
+  readonly tokens: TokenStore;
+  /** Waits between polls of a shift or a receipt; tests shorten them. */
+  readonly pollDelaysMs?: readonly number[];
+}
+
+/** Polls over about 30 seconds; a receipt still `CREATED` after that is retried by the job. */
+const DEFAULT_POLL_DELAYS_MS = [100, 250, 500, 1_000, 2_000, 3_000, 5_000, 8_000, 10_000];
+
+const errorSchema = z.looseObject({ code: z.string().optional(), message: z.unknown().optional() });
+const tokenSchema = z.looseObject({ access_token: z.string().min(1) });
+const shiftSchema = z.looseObject({
+  id: z.string(),
+  status: z.enum(['CREATED', 'OPENING', 'OPENED', 'CLOSING', 'CLOSED']),
+});
+const registerSchema = z.looseObject({ is_test: z.boolean(), offline_mode: z.boolean() });
+const receiptSchema = z.looseObject({
+  id: z.string(),
+  status: z.enum(['CREATED', 'DONE', 'ERROR', 'CANCELLATION', 'CANCELLED']),
+  fiscal_code: z.string().nullish(),
+  fiscal_date: z.string().nullish(),
+  tax_url: z.string().nullish(),
+});
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/**
+ * Our own Checkbox client (ADR 0021, docs/vendor/checkbox/api.md): a cashier signed in by PIN,
+ * its token cached in the token store and renewed when Checkbox calls it invalid.
+ */
+export class CheckboxProvider implements FiscalProvider {
+  private readonly logger = new Logger(CheckboxProvider.name);
+  private readonly delays: readonly number[];
+
+  constructor(private readonly options: CheckboxOptions) {
+    this.delays = options.pollDelaysMs ?? DEFAULT_POLL_DELAYS_MS;
+  }
+
+  async registerInfo(): Promise<RegisterInfo> {
+    const answer = await this.call('GET', '/api/v1/cash-registers/info', undefined, {
+      license: true,
+    });
+    const register = registerSchema.safeParse(this.expectOk(answer, 'register info'));
+    if (!register.success) throw new FiscalProviderError('Checkbox register info is unreadable');
+    return { isTest: register.data.is_test, offline: register.data.offline_mode };
+  }
+
+  async ensureShiftOpen(): Promise<void> {
+    const current = await this.call('GET', '/api/v1/cashier/shift');
+    // No shift: an empty body (or 404).
+    const shift =
+      current.status === 404 || current.body === null
+        ? undefined
+        : shiftSchema.safeParse(this.expectOk(current, 'current shift')).data;
+    if (shift?.status === 'OPENED') return;
+    if (shift === undefined || shift.status === 'CLOSED' || shift.status === 'CLOSING') {
+      if (shift?.status === 'CLOSING') {
+        throw new FiscalProviderError('The Checkbox shift is closing; try again', {
+          retryable: true,
+        });
+      }
+      const opened = await this.call('POST', '/api/v1/shifts', {}, { license: true });
+      if (opened.status >= 400 && opened.status < 500) {
+        // Refused: most likely another worker opened one meanwhile (no lock while Redis is down).
+        const now = await this.call('GET', '/api/v1/cashier/shift');
+        const other = shiftSchema.safeParse(now.body).data;
+        if (other !== undefined && ['CREATED', 'OPENING', 'OPENED'].includes(other.status)) {
+          return other.status === 'OPENED' ? undefined : this.waitForShift(other.id);
+        }
+      }
+      const created = shiftSchema.safeParse(this.expectOk(opened, 'open a shift'));
+      if (!created.success) throw new FiscalProviderError('Checkbox opened an unreadable shift');
+      this.logger.log({ shiftId: created.data.id }, 'Checkbox shift opening');
+      return this.waitForShift(created.data.id);
+    }
+    // CREATED or OPENING: someone (another worker) is opening it.
+    return this.waitForShift(shift.id);
+  }
+
+  async createReceipt(receipt: FiscalReceiptRequest): Promise<'created' | 'exists'> {
+    const answer = await this.call('POST', '/api/v1/receipts/sell', sellPayload(receipt));
+    if (answer.status === 201 || answer.status === 200) return 'created';
+    const error = errorSchema.safeParse(answer.body).data;
+    if (answer.status === 400 && error?.code === 'receipt.already_exists') return 'exists';
+    throw this.failure(answer, 'create a receipt');
+  }
+
+  async receiptOutcome(receiptId: string): Promise<ReceiptOutcome> {
+    for (const delay of [0, ...this.delays]) {
+      if (delay > 0) await sleep(delay);
+      const answer = await this.call('GET', `/api/v1/receipts/${encodeURIComponent(receiptId)}`);
+      // 429: "the receipt is being created, retry later".
+      if (answer.status === 429) continue;
+      const receipt = receiptSchema.safeParse(this.expectOk(answer, 'read a receipt'));
+      if (!receipt.success) throw new FiscalProviderError('Checkbox receipt is unreadable');
+      const { status, fiscal_code: fiscalCode } = receipt.data;
+      if (status === 'DONE' && fiscalCode) {
+        return {
+          status: 'done',
+          fiscalCode,
+          taxUrl: receipt.data.tax_url ?? null,
+          issuedAt: new Date(receipt.data.fiscal_date ?? Date.now()),
+        };
+      }
+      if (status === 'ERROR' || status === 'CANCELLED' || status === 'CANCELLATION') {
+        return { status: 'failed', reason: status };
+      }
+    }
+    return { status: 'pending' };
+  }
+
+  private async waitForShift(shiftId: string): Promise<void> {
+    for (const delay of this.delays) {
+      await sleep(delay);
+      const answer = await this.call('GET', `/api/v1/shifts/${encodeURIComponent(shiftId)}`);
+      const shift = shiftSchema.safeParse(this.expectOk(answer, 'read a shift'));
+      if (shift.data?.status === 'OPENED') {
+        this.logger.log({ shiftId }, 'Checkbox shift open');
+        return;
+      }
+      if (shift.data?.status === 'CLOSED') {
+        // A shift that closes while opening "cannot be opened" (vendor doc, "Shifts").
+        throw new FiscalProviderError('Checkbox could not open the shift', { retryable: true });
+      }
+    }
+    throw new FiscalProviderError('The Checkbox shift is not open yet', { retryable: true });
+  }
+
+  /** A signed-in call; signs in again once if Checkbox says the token is no longer valid. */
+  private async call(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    options: { license?: boolean } = {},
+  ): Promise<Answer> {
+    let token = (await this.options.tokens.get()) ?? (await this.signIn());
+    let answer = await this.send(method, path, body, { token, license: options.license });
+    if (
+      answer.status === 401 &&
+      errorSchema.safeParse(answer.body).data?.code === 'cashier.invalid_token'
+    ) {
+      await this.options.tokens.clear();
+      token = await this.signIn();
+      answer = await this.send(method, path, body, { token, license: options.license });
+    }
+    return answer;
+  }
+
+  private async signIn(): Promise<string> {
+    const answer = await this.send(
+      'POST',
+      '/api/v1/cashier/signinPinCode',
+      { pin_code: this.options.cashierPin },
+      { license: true },
+    );
+    const token = tokenSchema.safeParse(this.expectOk(answer, 'sign in'));
+    if (!token.success) throw new FiscalProviderError('Checkbox sign-in answer is unreadable');
+    await this.options.tokens.set(token.data.access_token);
+    this.logger.log('Checkbox cashier signed in');
+    return token.data.access_token;
+  }
+
+  private async send(
+    method: 'GET' | 'POST',
+    path: string,
+    body: unknown,
+    auth: { token?: string; license?: boolean | undefined },
+  ): Promise<Answer> {
+    const headers: Record<string, string> = {
+      'X-Client-Name': CLIENT_NAME,
+      'X-Client-Version': CLIENT_VERSION,
+    };
+    if (auth.token !== undefined) headers.authorization = `Bearer ${auth.token}`;
+    if (auth.license === true) headers['X-License-Key'] = this.options.licenseKey;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    let response: Response;
+    try {
+      response = await fetch(`${this.options.baseUrl}${path}`, {
+        method,
+        headers,
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new FiscalProviderError('Checkbox did not answer', { cause: error, retryable: true });
+    }
+    const text = await response.text().catch(() => '');
+    let parsed: unknown = null;
+    if (text !== '') {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+    }
+    return { status: response.status, body: parsed };
+  }
+
+  private expectOk(answer: Answer, what: string): unknown {
+    if (answer.status >= 200 && answer.status < 300) return answer.body;
+    throw this.failure(answer, what);
+  }
+
+  private failure(answer: Answer, what: string): FiscalProviderError {
+    const code = errorSchema.safeParse(answer.body).data?.code ?? null;
+    // Never the body: it may echo what we sent (an email address).
+    return new FiscalProviderError(
+      `Checkbox refused to ${what}: HTTP ${String(answer.status)}${code === null ? '' : ` ${code}`}`,
+      { retryable: answer.status >= 500 || answer.status === 429, code },
+    );
+  }
+}
+
+/** `POST /api/v1/receipts/sell` (docs/vendor/checkbox/api.md, "Sale and return"). */
+export function sellPayload(receipt: FiscalReceiptRequest): Record<string, unknown> {
+  const tax = receipt.taxCodes.length === 0 ? {} : { tax: [...receipt.taxCodes] };
+  return {
+    id: receipt.id,
+    goods: receipt.lines.map((line) => ({
+      good: { code: line.code, name: line.name, price: line.unitPrice, ...tax },
+      // Thousandths: 1 unit = 1000.
+      quantity: line.quantity * 1000,
+      is_return: receipt.kind === 'return',
+    })),
+    ...(receipt.discount > 0 && {
+      discounts: [
+        {
+          type: 'DISCOUNT',
+          mode: 'VALUE',
+          value: receipt.discount,
+          // Every code on the receipt, or the tax would not shrink with the discount.
+          ...(receipt.taxCodes.length > 0 && { tax_codes: [...receipt.taxCodes] }),
+        },
+      ],
+    }),
+    payments: [{ type: 'CASHLESS', value: receipt.cardPayment, label: CARD_PAYMENT_LABEL }],
+    ...(receipt.email !== null && { delivery: { email: receipt.email } }),
+    ...(receipt.relatedReceiptId !== null && { related_receipt_id: receipt.relatedReceiptId }),
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

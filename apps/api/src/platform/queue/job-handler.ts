@@ -38,6 +38,11 @@ export interface JobHandler<T = unknown> {
    * event, with job ID `{eventId}.{name}`. Use `envelopeSchema(event)` as `schema`.
    */
   readonly consumes?: AnyOutboxEvent;
+  /**
+   * Attempts for a job this handler consumes, instead of the default (ADR 0018 allows more for
+   * work that must eventually happen, e.g. fiscal receipts, ADR 0021). Backoff stays exponential.
+   */
+  readonly attempts?: number;
   // Method syntax on purpose: it lets a JobHandler<{...}> sit in a JobHandler[] list.
   handle(data: T, context: JobContext): Promise<void>;
 }

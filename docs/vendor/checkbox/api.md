@@ -261,6 +261,23 @@ or cashier for testing): the tax service receives everything a real register sen
 - monobank's built-in fiscalization (`items` on `invoice/create` and `invoice/cancel`, see
   `monobank/acquiring.md`): one receipt path for both providers is simpler.
 
+## Checked against a test register (2026-12-16, #259)
+
+One run with the owner's test register and test cashier, through the shop's own client:
+
+- PIN sign-in with `X-License-Key` worked; `GET /api/v1/cash-registers/info` reported
+  `is_test: true`, `offline_mode: false`.
+- With no shift, `GET /api/v1/cashier/shift` answers **HTTP 200 with the body `null`**.
+- `POST /api/v1/shifts` with an empty object opened a shift; it was `OPENED` within about a
+  second.
+- `POST /api/v1/receipts/sell` created the receipt; the same `id` again was refused with
+  `receipt.already_exists`; `GET /api/v1/receipts/{id}` then gave `DONE` with a `fiscal_code`
+  (`TEST-…` on a test register), `fiscal_date` and a `tax_url` to cabinet.tax.gov.ua.
+- `POST /api/v1/cashier/signout` answered HTTP 205.
+
+Still open: the token limit (below), and whether a receipt can be created with no open shift
+(not tried: the client always opens one first).
+
 ## Unclear in the docs
 
 To be checked with a test cashier in PR 4i, or with the accountant:

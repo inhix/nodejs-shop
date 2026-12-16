@@ -32,7 +32,7 @@ const thingIgnored = defineEvent('thing.ignored', z.object({ thingId: z.uuid() }
 type ThingEnvelope = EventEnvelope<{ thingId: string }>;
 
 /** A consumer that records what it ran and can be told to fail an event's first attempt. */
-function consumer(name: string, queue: 'notifications' | 'fiscalization') {
+function consumer(name: string, queue: 'notifications' | 'fiscalization', attempts?: number) {
   const runs: ThingEnvelope[] = [];
   const failFirst = new Set<string>();
   const handler: JobHandler<ThingEnvelope> = {
@@ -40,6 +40,7 @@ function consumer(name: string, queue: 'notifications' | 'fiscalization') {
     name,
     consumes: thingPlaced,
     schema: envelopeSchema(thingPlaced),
+    ...(attempts !== undefined && { attempts }),
     handle(envelope, context) {
       runs.push(envelope);
       if (context.attempt === 1 && failFirst.has(envelope.eventId)) {
@@ -64,7 +65,8 @@ describe('transactional outbox (real Postgres and Redis)', () => {
   // Two consumers in one queue: their jobs must not share an ID, or one would be dropped.
   const email = consumer('test.email', 'notifications');
   const sms = consumer('test.sms', 'notifications');
-  const receipt = consumer('test.receipt', 'fiscalization');
+  // Asks for more attempts than the default, as fiscal receipts do (ADR 0021).
+  const receipt = consumer('test.receipt', 'fiscalization', 12);
   const allHandlers = [email.handler, sms.handler, receipt.handler];
 
   beforeAll(async () => {
@@ -188,6 +190,11 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     expect(await runner.queue('notifications').getJob(`${eventId}.test.email`)).toBeDefined();
     expect(await runner.queue('notifications').getJob(`${eventId}.test.sms`)).toBeDefined();
     expect(await runner.queue('fiscalization').getJob(`${eventId}.test.receipt`)).toBeDefined();
+    // A consumer's own attempts reach its job; the others keep the default (#259).
+    const receiptJob = await runner.queue('fiscalization').getJob(`${eventId}.test.receipt`);
+    const emailJob = await runner.queue('notifications').getJob(`${eventId}.test.email`);
+    expect(receiptJob?.opts.attempts).toBe(12);
+    expect(emailJob?.opts.attempts).not.toBe(12);
   });
 
   it('publishes nothing for a transaction that rolled back', async () => {

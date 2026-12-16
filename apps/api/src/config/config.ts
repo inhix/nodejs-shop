@@ -29,6 +29,7 @@ export const OFFICIAL_PROVIDER_URLS = {
   MONOBANK_API_URL: 'https://api.monobank.ua',
   LIQPAY_API_URL: 'https://www.liqpay.ua',
   NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
+  CHECKBOX_API_URL: 'https://api.checkbox.ua',
 } as const;
 
 /**
@@ -152,6 +153,33 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.NOVA_POSHTA_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // Checkbox (ADR 0021): the cash register's license key and its cashier's PIN, from the Checkbox
+  // cabinet. Both are credentials, never logged. Unset: no fiscal receipts (development, tests);
+  // production requires them (below). A test register outside production, a real one in it.
+  CHECKBOX_LICENSE_KEY: z.string().min(1).optional(),
+  CHECKBOX_CASHIER_PIN: z.string().min(1).optional(),
+  // Tax rate codes of the register for every receipt line, comma-separated (e.g. `8`), or empty
+  // when the goods are not taxable (#259, decision 5). Production must set it, even empty.
+  CHECKBOX_TAX_CODES: z
+    .string()
+    .optional()
+    .transform((value, context) => {
+      if (value === undefined) return undefined;
+      const codes = value
+        .split(',')
+        .map((code) => code.trim())
+        .filter((code) => code !== '');
+      if (!codes.every((code) => /^\d{1,3}$/.test(code))) {
+        context.addIssue({ code: 'custom', message: 'Expected tax codes like 1,8 (or empty)' });
+        return z.NEVER;
+      }
+      return [...new Set(codes.map(Number))];
+    }),
+  // Tests point this at a fake server; production must keep the default (below).
+  CHECKBOX_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default(OFFICIAL_PROVIDER_URLS.CHECKBOX_API_URL)
+    .transform((url) => url.replace(/\/+$/, '')),
   // Encrypts guest order tokens kept for repeated checkouts (#182 H3): 32 random bytes, base64
   // (`openssl rand -base64 32`). Never logged. The API in production must set its own
   // (`parseConfig`); the worker never uses it.
@@ -237,6 +265,30 @@ export const appConfigSchema = configSchema
       config.NODE_ENV !== 'production' ||
       config.NOVA_POSHTA_API_URL === OFFICIAL_PROVIDER_URLS.NOVA_POSHTA_API_URL,
     { path: ['NOVA_POSHTA_API_URL'], message: 'Production must use Nova Poshta’s official API' },
+  )
+  // Fiscal receipts (ADR 0021, #259): both credentials or neither; production needs them, the
+  // official host, and an explicit decision on tax codes.
+  .refine(
+    (config) =>
+      (config.CHECKBOX_LICENSE_KEY === undefined) === (config.CHECKBOX_CASHIER_PIN === undefined),
+    {
+      path: ['CHECKBOX_CASHIER_PIN'],
+      message: 'Set CHECKBOX_LICENSE_KEY and CHECKBOX_CASHIER_PIN together',
+    },
+  )
+  .refine(
+    (config) => config.NODE_ENV !== 'production' || config.CHECKBOX_LICENSE_KEY !== undefined,
+    { path: ['CHECKBOX_LICENSE_KEY'], message: 'Production needs a Checkbox cash register' },
+  )
+  .refine((config) => config.NODE_ENV !== 'production' || config.CHECKBOX_TAX_CODES !== undefined, {
+    path: ['CHECKBOX_TAX_CODES'],
+    message: 'Production must set CHECKBOX_TAX_CODES (empty if not taxable)',
+  })
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.CHECKBOX_API_URL === OFFICIAL_PROVIDER_URLS.CHECKBOX_API_URL,
+    { path: ['CHECKBOX_API_URL'], message: 'Production must use Checkbox’s official API' },
   )
   .refine(
     (config) =>
