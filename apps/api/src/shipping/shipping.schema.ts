@@ -1,9 +1,10 @@
-import { CARRIERS, PICKUP_POINT_KINDS } from '@shop/contracts';
-import type { Carrier, PickupPointKind } from '@shop/contracts';
+import { CARRIERS, PICKUP_POINT_KINDS, SHIPMENT_STATUSES } from '@shop/contracts';
+import type { Carrier, PickupPointKind, ShipmentStatus } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  date,
   doublePrecision,
   index,
   integer,
@@ -12,10 +13,13 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { id, oneOf, positive, timestamps } from '../database/columns.js';
+import { id, nonNegative, oneOf, positive, timestamps } from '../database/columns.js';
+import { orders } from '../orders/orders.schema.js';
+import { users } from '../users/users.schema.js';
 
 /** Opening hours by English weekday, as the carrier gives them, e.g. `{ "Monday": "08:00-21:00" }`. */
 export type WeeklySchedule = Readonly<Record<string, string>>;
@@ -105,5 +109,78 @@ export const pickupPoints = pgTable(
     index('pickup_points_active_city_number_idx')
       .on(table.cityId, sql`length(${table.number})`, table.number, table.id)
       .where(sql`${table.isActive}`),
+  ],
+);
+
+/**
+ * A waybill for an order (#249, ADR 0020). Created by staff from the admin panel: Nova Poshta is
+ * called directly, and the `shipping.create_waybill` job retries while it is unreachable. Whoever
+ * calls Nova Poshta first claims the row (`creating` until `claimed_until`), so the request and
+ * the job never create two waybills at once. A `failed` row stays as a record; staff request a
+ * new one.
+ */
+export const shipments = pgTable(
+  'shipments',
+  {
+    id: id(),
+    // Another module's table: orders are never deleted.
+    orderId: uuid()
+      .notNull()
+      .references(() => orders.id, { onDelete: 'restrict' }),
+    pickupPointId: uuid()
+      .notNull()
+      .references(() => pickupPoints.id, { onDelete: 'restrict' }),
+    carrier: text().$type<Carrier>().notNull(),
+    status: text().$type<ShipmentStatus>().notNull().default('queued'),
+    /** Who claimed it for a Nova Poshta call, until when; a stale claim may be taken over. */
+    claimedUntil: timestamp({ withTimezone: true }),
+    /** The recipient from `Counterparty.save`, kept so a retry does not create another. */
+    recipientRef: text(),
+    recipientContactRef: text(),
+    waybillRef: text(),
+    /** ТТН/ЕН, e.g. `20600000002545`. */
+    waybillNumber: text(),
+    /** Nova Poshta's charge, kopiykas, paid by the customer at pickup. */
+    deliveryCostAmount: integer(),
+    estimatedDeliveryDate: date({ mode: 'string' }),
+    weightGrams: integer().notNull(),
+    lengthCm: integer().notNull(),
+    widthCm: integer().notNull(),
+    heightCm: integer().notNull(),
+    /** The order total sent as declared value, kopiykas. */
+    declaredValueAmount: integer().notNull(),
+    /** COD orders: payment control, kopiykas; null for card orders. */
+    codAmount: integer(),
+    /** Nova Poshta's error codes when it refused the waybill. */
+    errorCodes: jsonb().$type<string[]>().notNull().default([]),
+    requestedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    ...timestamps(),
+  },
+  (table) => [
+    unique('shipments_waybill_number_unique').on(table.carrier, table.waybillNumber),
+    // One live shipment per order; failed ones stay as records.
+    uniqueIndex('shipments_one_live_per_order')
+      .on(table.orderId)
+      .where(sql`${table.status} <> 'failed'`),
+    index('shipments_order_id_idx').on(table.orderId),
+    index('shipments_pickup_point_id_idx').on(table.pickupPointId),
+    index('shipments_requested_by_idx').on(table.requestedBy),
+    oneOf('shipments_carrier_valid', table.carrier, CARRIERS),
+    oneOf('shipments_status_valid', table.status, SHIPMENT_STATUSES),
+    check(
+      'shipments_created_has_waybill',
+      sql`(${table.status} = 'created') = (${table.waybillNumber} IS NOT NULL)`,
+    ),
+    check(
+      'shipments_claim_while_creating',
+      sql`(${table.status} = 'creating') = (${table.claimedUntil} IS NOT NULL)`,
+    ),
+    positive('shipments_weight_grams_positive', table.weightGrams),
+    positive('shipments_length_cm_positive', table.lengthCm),
+    positive('shipments_width_cm_positive', table.widthCm),
+    positive('shipments_height_cm_positive', table.heightCm),
+    nonNegative('shipments_declared_value_amount_non_negative', table.declaredValueAmount),
+    positive('shipments_cod_amount_positive', table.codAmount),
+    check('shipments_error_codes_array', sql`jsonb_typeof(${table.errorCodes}) = 'array'`),
   ],
 );

@@ -3028,7 +3028,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), or cash on delivery to a parcel locker (`cod_not_available_at_locker`).",
+            "description": "Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), cash on delivery to a parcel locker (`cod_not_available_at_locker`), or an order above 29,000 UAH to a locker (`order_too_valuable_for_locker`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6501,6 +6501,174 @@
         }
       }
     },
+    "/admin/orders/{id}/shipment": {
+      "post": {
+        "operationId": "createShipment",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create the Nova Poshta waybill for an order being packed (permission `orders:write`)",
+        "description": "Registers the recipient and creates the waybill at Nova Poshta now; the customer pays Nova Poshta at pickup, and cash-on-delivery orders get payment control for the order total. If Nova Poshta does not answer, the shipment comes back `queued` and a background job creates the waybill. Repeating it while a waybill exists or is queued returns that one.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShipmentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminShipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (`validation_error`); a parcel too large or heavy for a locker (`parcel_too_large_for_locker`) or worth more than 29,000 UAH (`order_too_valuable_for_locker`); or Nova Poshta refused the waybill (`carrier_refused`, with its `errorCodes` and the failed `shipment`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The order is not being packed (`order_not_ready_for_shipment`), or has no pickup point (`order_without_pickup_point`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Nova Poshta is not set up for this shop (`shipping_not_configured`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/users": {
       "get": {
         "operationId": "listUsers",
@@ -7684,6 +7852,39 @@
         },
         "required": [
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "CreateShipmentRequest": {
+        "type": "object",
+        "properties": {
+          "weightKg": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1000,
+            "multipleOf": 0.001
+          },
+          "lengthCm": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "widthCm": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "heightCm": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300
+          }
+        },
+        "required": [
+          "weightKg",
+          "lengthCm",
+          "widthCm",
+          "heightCm"
         ],
         "additionalProperties": false
       },
@@ -9557,6 +9758,16 @@
               "$ref": "#/components/schemas/AdminPayment"
             }
           },
+          "shipment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminShipment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "timeline": {
             "minItems": 1,
             "type": "array",
@@ -9581,6 +9792,7 @@
           "locale",
           "customer",
           "payments",
+          "shipment",
           "timeline"
         ],
         "additionalProperties": false
@@ -9711,6 +9923,118 @@
           "settledAt"
         ],
         "additionalProperties": false
+      },
+      "AdminShipment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "carrier": {
+            "$ref": "#/components/schemas/Carrier"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShipmentStatus"
+          },
+          "waybillNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deliveryCost": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currency"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimatedDeliveryDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weightKg": {
+            "type": "number"
+          },
+          "lengthCm": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "widthCm": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "heightCm": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "errorCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "id",
+          "carrier",
+          "status",
+          "waybillNumber",
+          "deliveryCost",
+          "estimatedDeliveryDate",
+          "weightKg",
+          "lengthCm",
+          "widthCm",
+          "heightCm",
+          "errorCodes",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "ShipmentStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "creating",
+          "created",
+          "failed"
+        ]
       },
       "AdminOrderTimelineEntry": {
         "type": "object",

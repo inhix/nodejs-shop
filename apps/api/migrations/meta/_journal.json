@@ -260,6 +260,13 @@
       "when": 1797336407356,
       "tag": "0036_staff_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797386402744,
+      "tag": "0037_shipments",
+      "breakpoints": true
     }
   ]
 }

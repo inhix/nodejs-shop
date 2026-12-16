@@ -15,6 +15,7 @@ import { OrdersService } from '../orders/orders.service.js';
 import type { AdminOrderFilter } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
+import { ShipmentsService } from '../shipping/shipments.service.js';
 import { ukrainianPhone } from './phone.js';
 
 /** Statuses staff may cancel now (#247, decision 1). Paid and card `fulfilling` need refunds (4h). */
@@ -48,6 +49,7 @@ export class AdminOrdersService {
     @Inject(PaymentsService) private readonly payments: PaymentsService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ShipmentsService) private readonly shipments: ShipmentsService,
   ) {}
 
   list(query: AdminOrderListQuery): Promise<AdminOrderList> {
@@ -65,7 +67,11 @@ export class AdminOrdersService {
   async get(orderId: string): Promise<AdminOrder> {
     const order = await this.orders.adminView(orderId);
     if (order === undefined) throw notFound();
-    return { ...order, payments: await this.payments.paymentsForOrder(orderId) };
+    const [payments, shipment] = await Promise.all([
+      this.payments.paymentsForOrder(orderId),
+      this.shipments.shipmentForOrder(orderId),
+    ]);
+    return { ...order, payments, shipment };
   }
 
   /** `paid` or `confirmed` → `fulfilling`. Repeating it on a `fulfilling` order is a no-op. */

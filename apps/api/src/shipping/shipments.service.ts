@@ -1,0 +1,349 @@
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import type { AdminShipment, CreateShipmentRequest, User } from '@shop/contracts';
+import { and, desc, eq, sql } from 'drizzle-orm';
+
+import { DRIZZLE } from '../database/database.module.js';
+import type { Database } from '../database/drizzle.js';
+import { ProblemException } from '../http/problem-details.filter.js';
+import { OrdersService } from '../orders/orders.service.js';
+import type { OrderForShipment } from '../orders/orders.service.js';
+import { AuditService } from '../platform/audit/audit.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
+import { LOCKER_LIMITS } from './locker-limits.js';
+import { shipmentRequested } from './shipping.events.js';
+import { deliveryCities, pickupPoints, shipments } from './shipping.schema.js';
+import { SHIPPING_PROVIDER, ShippingProviderError } from './shipping-provider.js';
+import type { ShippingProvider } from './shipping-provider.js';
+
+/** How long one claim lasts: two calls of up to 30 s each, with room to spare. */
+const CLAIM_SECONDS = 120;
+
+type Shipment = typeof shipments.$inferSelect;
+
+/** What one attempt at Nova Poshta came to. */
+export type ShipmentOutcome =
+  /** The waybill exists (now, or already). */
+  | 'created'
+  /** Nova Poshta refused it; staff must look. */
+  | 'failed'
+  /** Nova Poshta could not be reached; the job tries again. */
+  | 'queued'
+  /** Someone else holds the claim right now. */
+  | 'busy';
+
+/**
+ * Waybills (#249, ADR 0020). Staff request one for an order being packed; the request calls Nova
+ * Poshta at once (staff wait for the number) and falls back to the `shipping.create_waybill` job,
+ * which the outbox event written with the shipment always starts. The request and the job each
+ * claim the row before calling Nova Poshta, so at most one of them creates the waybill.
+ */
+@Injectable()
+export class ShipmentsService {
+  private readonly logger = new Logger(ShipmentsService.name);
+
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SHIPPING_PROVIDER) private readonly provider: ShippingProvider | undefined,
+  ) {}
+
+  /**
+   * Requests a waybill and tries to create it now. A live shipment already there is returned as
+   * it is (a repeat). `created` says whether the waybill exists yet.
+   */
+  async request(
+    orderId: string,
+    parcel: CreateShipmentRequest,
+    actor: User,
+    requestId: string,
+  ): Promise<{ shipment: AdminShipment; created: boolean }> {
+    if (this.provider?.canCreateWaybills !== true) throw notConfigured();
+    const order = await this.orders.orderForShipment(orderId);
+    if (order === undefined) throw notFound();
+    const live = await this.live(orderId);
+    if (live !== undefined) {
+      return { shipment: toAdmin(live), created: live.status === 'created' };
+    }
+    if (order.status !== 'fulfilling')
+      throw this.refused('order_not_ready_for_shipment', order, actor);
+    if (order.pickupPointId === null)
+      throw this.refused('order_without_pickup_point', order, actor);
+    const point = await this.point(order.pickupPointId);
+    if (point === undefined) throw this.refused('order_without_pickup_point', order, actor);
+    const weightGrams = Math.round(parcel.weightKg * 1000);
+    if (point.kind === 'locker') checkLockerLimits(parcel, weightGrams, order.totalAmount);
+
+    const shipment = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(shipments)
+        .values({
+          orderId,
+          pickupPointId: order.pickupPointId ?? '',
+          carrier: this.carrier(),
+          weightGrams,
+          lengthCm: parcel.lengthCm,
+          widthCm: parcel.widthCm,
+          heightCm: parcel.heightCm,
+          declaredValueAmount: order.totalAmount,
+          codAmount: order.paymentMethod === 'cod' ? order.totalAmount : null,
+          requestedBy: actor.id,
+        })
+        .onConflictDoNothing()
+        .returning();
+      // Another request for the same order won the race: answer with its shipment.
+      if (row === undefined) return undefined;
+      await this.outbox.write(
+        shipmentRequested,
+        {
+          aggregateType: 'shipment',
+          aggregateId: row.id,
+          payload: { shipmentId: row.id, orderId },
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          action: 'shipment.requested',
+          entityType: 'order',
+          entityId: orderId,
+          changes: { shipment: { from: null, to: row.id } },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      return row;
+    });
+    if (shipment === undefined) {
+      const winner = await this.live(orderId);
+      if (winner === undefined) throw new Error(`Shipment for order ${orderId} vanished`);
+      return { shipment: toAdmin(winner), created: winner.status === 'created' };
+    }
+
+    const outcome = await this.process(shipment.id);
+    const current = await this.byId(shipment.id);
+    if (outcome === 'failed') {
+      throw new ProblemException(HttpStatus.BAD_REQUEST, {
+        code: 'carrier_refused',
+        detail: 'Nova Poshta refused the waybill. Check the order and the parcel, then try again.',
+        extensions: { errorCodes: current.errorCodes, shipment: toAdmin(current) },
+      });
+    }
+    return { shipment: toAdmin(current), created: outcome === 'created' };
+  }
+
+  /**
+   * One attempt at Nova Poshta for a shipment, by the request or the job: claim it, register the
+   * recipient once, create the waybill, record the result. Idempotent: a created or failed
+   * shipment is left alone.
+   */
+  async process(shipmentId: string): Promise<ShipmentOutcome> {
+    const provider = this.provider;
+    if (provider === undefined) throw notConfigured();
+    const [claimed] = await this.db
+      .update(shipments)
+      .set({
+        status: 'creating',
+        claimedUntil: sql`now() + make_interval(secs => ${CLAIM_SECONDS})`,
+      })
+      .where(
+        and(
+          eq(shipments.id, shipmentId),
+          sql`(${shipments.status} = 'queued' OR (${shipments.status} = 'creating' AND ${shipments.claimedUntil} < now()))`,
+        ),
+      )
+      .returning();
+    if (claimed === undefined) {
+      const current = await this.byId(shipmentId);
+      if (current.status === 'created') return 'created';
+      if (current.status === 'failed') return 'failed';
+      return 'busy';
+    }
+    const order = await this.orders.orderForShipment(claimed.orderId);
+    const point = await this.point(claimed.pickupPointId);
+    if (order === undefined || point === undefined) {
+      throw new Error(`Shipment ${shipmentId} lost its order or pickup point`);
+    }
+    try {
+      let recipient =
+        claimed.recipientRef !== null && claimed.recipientContactRef !== null
+          ? { recipientRef: claimed.recipientRef, contactRef: claimed.recipientContactRef }
+          : undefined;
+      if (recipient === undefined) {
+        recipient = await provider.createRecipient({
+          lastName: order.lastName,
+          firstName: order.firstName,
+          paternalName: order.paternalName,
+          phone: order.phone,
+        });
+        // Kept at once: a retry after a waybill failure must not register the person again.
+        await this.db
+          .update(shipments)
+          .set({ recipientRef: recipient.recipientRef, recipientContactRef: recipient.contactRef })
+          .where(eq(shipments.id, shipmentId));
+      }
+      const waybill = await provider.createWaybill({
+        recipient,
+        recipientPhone: order.phone,
+        cityRef: point.cityRef,
+        pointRef: point.providerRef,
+        toLocker: point.kind === 'locker',
+        description: `Замовлення №${String(order.number)}`,
+        declaredValue: claimed.declaredValueAmount,
+        codAmount: claimed.codAmount,
+        weightGrams: claimed.weightGrams,
+        lengthCm: claimed.lengthCm,
+        widthCm: claimed.widthCm,
+        heightCm: claimed.heightCm,
+        sendDate: new Date(),
+      });
+      await this.db
+        .update(shipments)
+        .set({
+          status: 'created',
+          claimedUntil: null,
+          waybillRef: waybill.ref,
+          waybillNumber: waybill.number,
+          deliveryCostAmount: waybill.deliveryCost,
+          estimatedDeliveryDate: waybill.estimatedDeliveryDate,
+          errorCodes: [],
+        })
+        .where(eq(shipments.id, shipmentId));
+      this.logger.log({ shipmentId, orderId: claimed.orderId }, 'Waybill created');
+      return 'created';
+    } catch (error) {
+      if (error instanceof ShippingProviderError && !error.retryable) {
+        await this.db
+          .update(shipments)
+          .set({ status: 'failed', claimedUntil: null, errorCodes: [...error.codes] })
+          .where(eq(shipments.id, shipmentId));
+        this.logger.error(
+          { shipmentId, orderId: claimed.orderId, errorCodes: error.codes },
+          'Nova Poshta refused a waybill',
+        );
+        return 'failed';
+      }
+      // Unreachable or overloaded: hand it back for the job.
+      await this.db
+        .update(shipments)
+        .set({ status: 'queued', claimedUntil: null })
+        .where(eq(shipments.id, shipmentId));
+      this.logger.warn({ shipmentId, err: error }, 'Waybill queued: Nova Poshta did not answer');
+      return 'queued';
+    }
+  }
+
+  /** The order's latest shipment, for the staff order view; null before any. */
+  async shipmentForOrder(orderId: string): Promise<AdminShipment | null> {
+    const [row] = await this.db
+      .select()
+      .from(shipments)
+      .where(eq(shipments.orderId, orderId))
+      .orderBy(desc(shipments.createdAt), desc(shipments.id))
+      .limit(1);
+    return row === undefined ? null : toAdmin(row);
+  }
+
+  private async live(orderId: string): Promise<Shipment | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(shipments)
+      .where(and(eq(shipments.orderId, orderId), sql`${shipments.status} <> 'failed'`));
+    return row;
+  }
+
+  private async byId(shipmentId: string): Promise<Shipment> {
+    const [row] = await this.db.select().from(shipments).where(eq(shipments.id, shipmentId));
+    if (row === undefined) throw new Error(`No shipment ${shipmentId}`);
+    return row;
+  }
+
+  private async point(pointId: string) {
+    const [row] = await this.db
+      .select({
+        providerRef: pickupPoints.providerRef,
+        kind: pickupPoints.kind,
+        cityRef: deliveryCities.providerRef,
+      })
+      .from(pickupPoints)
+      .innerJoin(deliveryCities, eq(deliveryCities.id, pickupPoints.cityId))
+      .where(eq(pickupPoints.id, pointId));
+    return row;
+  }
+
+  private carrier(): ShippingProvider['carrier'] {
+    if (this.provider === undefined) throw notConfigured();
+    return this.provider.carrier;
+  }
+
+  /** Logs a refused staff request (who, which order, why), then returns its 409. */
+  private refused(
+    code: 'order_not_ready_for_shipment' | 'order_without_pickup_point',
+    order: OrderForShipment,
+    actor: User,
+  ): ProblemException {
+    this.logger.warn(
+      { actorId: actor.id, orderId: order.id, reason: code },
+      'Staff action refused',
+    );
+    return new ProblemException(HttpStatus.CONFLICT, {
+      code,
+      detail:
+        code === 'order_not_ready_for_shipment'
+          ? 'Start fulfilment first: a waybill is made for an order being packed.'
+          : 'This order has no pickup point (placed before they were required).',
+    });
+  }
+}
+
+/** Nova Poshta's locker limits, before anything is sent (400). */
+function checkLockerLimits(
+  parcel: CreateShipmentRequest,
+  weightGrams: number,
+  declaredValue: number,
+): void {
+  const sorted = [parcel.lengthCm, parcel.widthCm, parcel.heightCm].sort((a, b) => a - b);
+  const fits = sorted.every(
+    (size, index) => size <= (LOCKER_LIMITS.sortedDimensionsCm[index] ?? 0),
+  );
+  if (!fits || weightGrams > LOCKER_LIMITS.weightGrams) {
+    throw new ProblemException(HttpStatus.BAD_REQUEST, {
+      code: 'parcel_too_large_for_locker',
+      detail: 'A locker takes parcels up to 40 × 60 × 30 cm and 20 kg.',
+    });
+  }
+  if (declaredValue > LOCKER_LIMITS.declaredValue) {
+    throw new ProblemException(HttpStatus.BAD_REQUEST, {
+      code: 'order_too_valuable_for_locker',
+      detail: 'A locker parcel may be worth up to 29,000 UAH.',
+    });
+  }
+}
+
+export function toAdmin(row: Shipment): AdminShipment {
+  return {
+    id: row.id,
+    carrier: row.carrier,
+    status: row.status,
+    waybillNumber: row.waybillNumber,
+    deliveryCost:
+      row.deliveryCostAmount === null ? null : { amount: row.deliveryCostAmount, currency: 'UAH' },
+    estimatedDeliveryDate: row.estimatedDeliveryDate,
+    weightKg: row.weightGrams / 1000,
+    lengthCm: row.lengthCm,
+    widthCm: row.widthCm,
+    heightCm: row.heightCm,
+    errorCodes: row.errorCodes,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+const notFound = () =>
+  new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail: 'No such order.' });
+
+const notConfigured = () =>
+  new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
+    code: 'shipping_not_configured',
+    detail: 'Nova Poshta is not set up for this shop (API key and sender).',
+  });

@@ -85,6 +85,20 @@ export interface NewOrder {
   readonly accessToken?: { readonly token: string; readonly sealed: string };
 }
 
+export interface OrderForShipment {
+  readonly id: string;
+  readonly number: number;
+  readonly status: OrderStatus;
+  readonly paymentMethod: PaymentMethod;
+  readonly totalAmount: number;
+  readonly lastName: string;
+  readonly firstName: string;
+  readonly paternalName: string | null;
+  readonly phone: string;
+  /** Null for orders placed before pickup points (#245): no waybill for those. */
+  readonly pickupPointId: string | null;
+}
+
 /** Staff's list filters (#247), normalized by the caller. */
 export interface AdminOrderFilter {
   readonly statuses?: readonly OrderStatus[];
@@ -100,8 +114,8 @@ export interface AdminOrderFilter {
   readonly cursor?: string;
 }
 
-/** `AdminOrder` without payments, which checkout adds (#247). */
-export type AdminOrderView = Omit<AdminOrder, 'payments'>;
+/** `AdminOrder` without payments and shipment, which checkout adds (#247, #249). */
+export type AdminOrderView = Omit<AdminOrder, 'payments' | 'shipment'>;
 
 export interface PlacedOrder {
   readonly id: string;
@@ -558,6 +572,26 @@ export class OrdersService {
       nextCursor:
         rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
     };
+  }
+
+  /** What a waybill needs from an order (#249); undefined when there is no such order. */
+  async orderForShipment(orderId: string): Promise<OrderForShipment | undefined> {
+    const [row] = await this.db
+      .select({
+        id: orders.id,
+        number: orders.number,
+        status: orders.status,
+        paymentMethod: orders.paymentMethod,
+        totalAmount: orders.totalAmount,
+        lastName: orders.customerLastName,
+        firstName: orders.customerFirstName,
+        paternalName: orders.customerPaternalName,
+        phone: orders.customerPhone,
+        pickupPointId: orders.pickupPointId,
+      })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    return row;
   }
 
   /**

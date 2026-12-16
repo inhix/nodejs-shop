@@ -4,15 +4,64 @@ import type { WeeklySchedule } from './shipping.schema.js';
 
 /**
  * What business code needs from a carrier (ADR 0020). `NovaPoshtaProvider` implements it; other
- * carriers can follow. Waybills and tracking join the interface with the PRs that build them
- * (4f, 4g).
+ * carriers can follow. Tracking joins the interface with 4g.
  */
 export interface ShippingProvider {
   readonly carrier: Carrier;
+  /** False until the shop's sender details are configured: the directory works without them. */
+  readonly canCreateWaybills: boolean;
   /** One page of the carrier's cities, 1-based. */
   listCities(page: number): Promise<DirectoryPage<DirectoryCity>>;
   /** One page of the carrier's pickup points, 1-based. */
   listPoints(page: number): Promise<DirectoryPage<DirectoryPoint>>;
+  /** Registers the recipient with the carrier (Nova Poshta `Counterparty.save`). */
+  createRecipient(recipient: WaybillRecipient): Promise<CarrierRecipient>;
+  /** Creates the waybill (Nova Poshta `InternetDocument.save`). */
+  createWaybill(waybill: NewWaybill): Promise<CreatedWaybill>;
+}
+
+export interface WaybillRecipient {
+  readonly lastName: string;
+  readonly firstName: string;
+  readonly paternalName: string | null;
+  /** E.164. */
+  readonly phone: string;
+}
+
+export interface CarrierRecipient {
+  readonly recipientRef: string;
+  readonly contactRef: string;
+}
+
+export interface NewWaybill {
+  readonly recipient: CarrierRecipient;
+  /** E.164. */
+  readonly recipientPhone: string;
+  readonly cityRef: string;
+  readonly pointRef: string;
+  /** A locker parcel carries its dimensions as a seat (docs/vendor/nova-poshta/api.md). */
+  readonly toLocker: boolean;
+  /** Shown on the waybill, e.g. "Замовлення №100001". */
+  readonly description: string;
+  /** Kopiykas; the carrier takes whole hryvnias, rounded up. */
+  readonly declaredValue: number;
+  /** COD: payment control, kopiykas. */
+  readonly codAmount: number | null;
+  readonly weightGrams: number;
+  readonly lengthCm: number;
+  readonly widthCm: number;
+  readonly heightCm: number;
+  /** The day it is handed over, as the carrier's calendar date. */
+  readonly sendDate: Date;
+}
+
+export interface CreatedWaybill {
+  readonly ref: string;
+  readonly number: string;
+  /** Kopiykas. */
+  readonly deliveryCost: number | null;
+  /** `YYYY-MM-DD`. */
+  readonly estimatedDeliveryDate: string | null;
 }
 
 export interface DirectoryPage<T> {
@@ -59,14 +108,17 @@ export class ShippingProviderError extends Error {
    * limit after retries), so the same call may work later; false when it answered and refused.
    */
   readonly retryable: boolean;
+  /** The carrier's error codes, to show staff why it refused. */
+  readonly codes: readonly string[];
 
   constructor(
     readonly carrier: Carrier,
     message: string,
-    options?: { cause?: unknown; retryable?: boolean },
+    options?: { cause?: unknown; retryable?: boolean; codes?: readonly string[] },
   ) {
     super(message, options);
     this.name = 'ShippingProviderError';
     this.retryable = options?.retryable ?? false;
+    this.codes = options?.codes ?? [];
   }
 }

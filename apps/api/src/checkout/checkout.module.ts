@@ -7,7 +7,6 @@ import type { AppConfig } from '../config/config.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
-import { ShippingModule } from '../shipping/shipping.module.js';
 import { AdminOrdersController } from './admin-orders.controller.js';
 import { AdminOrdersService } from './admin-orders.service.js';
 import { CheckoutService, ORDER_TOKEN_SEALER } from './checkout.service.js';
@@ -27,7 +26,7 @@ export class CheckoutModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: CheckoutModule,
-      imports: [CartModule, CatalogModule, InventoryModule, OrdersModule, ShippingModule],
+      imports: [CartModule, CatalogModule, InventoryModule, OrdersModule],
       controllers: [StoreCheckoutController, StoreOrderActionsController, AdminOrdersController],
       providers: [
         CheckoutService,

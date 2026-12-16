@@ -6,6 +6,8 @@ import { DirectorySyncJob } from '../../src/shipping/directory-sync.job.js';
 import { deliveryCities, pickupPoints } from '../../src/shipping/shipping.schema.js';
 import { ShippingProviderError } from '../../src/shipping/shipping-provider.js';
 import type {
+  CarrierRecipient,
+  CreatedWaybill,
   DirectoryCity,
   DirectoryPage,
   DirectoryPoint,
@@ -46,6 +48,7 @@ function point(ref: string, cityRef: string, change: Partial<DirectoryPoint> = {
 /** An in-memory carrier: pages its lists, can fail on a page, can hold a call open. */
 class FakeCarrier implements ShippingProvider {
   readonly carrier = 'nova_poshta' as const;
+  readonly canCreateWaybills = false;
   cities: DirectoryCity[] = [];
   points: DirectoryPoint[] = [];
   failPointsOnPage: number | undefined;
@@ -60,6 +63,14 @@ class FakeCarrier implements ShippingProvider {
   async listPoints(page: number): Promise<DirectoryPage<DirectoryPoint>> {
     if (page === this.failPointsOnPage) throw this.failure;
     return this.page(this.points, page);
+  }
+
+  createRecipient(): Promise<CarrierRecipient> {
+    return Promise.reject(new Error('not used by the sync'));
+  }
+
+  createWaybill(): Promise<CreatedWaybill> {
+    return Promise.reject(new Error('not used by the sync'));
   }
 
   private async page<T>(items: readonly T[], page: number): Promise<DirectoryPage<T>> {

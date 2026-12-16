@@ -16,6 +16,7 @@ import type { CheckoutOrder, PlacedOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
+import { LOCKER_LIMITS } from '../shipping/locker-limits.js';
 import { ShippingService } from '../shipping/shipping.service.js';
 import { ukrainianPhone } from './phone.js';
 import { recipientName } from './recipient-name.js';
@@ -164,6 +165,13 @@ export class CheckoutService {
         }
         // #245 (C5): the customer must see the total they agree to. Never priced from theirs.
         const total = subtotal;
+        // #249: Nova Poshta takes a locker parcel worth up to 29,000 UAH.
+        if (point.kind === 'locker' && total > LOCKER_LIMITS.declaredValue) {
+          throw new ProblemException(HttpStatus.BAD_REQUEST, {
+            code: 'order_too_valuable_for_locker',
+            detail: 'A parcel locker takes orders up to 29,000 UAH. Choose a branch.',
+          });
+        }
         if (request.expectedTotal.amount !== total || request.expectedTotal.currency !== CURRENCY) {
           throw new ProblemException(HttpStatus.CONFLICT, {
             code: 'price_changed',

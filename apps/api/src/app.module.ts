@@ -48,7 +48,7 @@ export class AppModule {
         OrdersModule,
         PaymentsModule.forRoot(config),
         CheckoutModule.forRoot(config),
-        ShippingModule,
+        ShippingModule.forRoot(config),
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_CONFIG, useValue: config }],

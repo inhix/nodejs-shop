@@ -7,10 +7,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ShippingProviderError } from '../shipping-provider.js';
 import {
   CITY_PAGE_SIZE,
+  cubicMetres,
+  hryvnias,
+  kilograms,
+  kyivDate,
   NovaPoshtaProvider,
   POINT_PAGE_SIZE,
   rateLimitWaitMs,
 } from './nova-poshta.provider.js';
+import type { NewWaybill } from '../shipping-provider.js';
 
 const BASE_URL = 'https://novaposhta.test';
 const ENDPOINT = `${BASE_URL}/v2.0/json/`;
@@ -26,12 +31,22 @@ const CITIES = fixture('cities-page.json');
 const WAREHOUSES = fixture('warehouses-page.json');
 const RATE_LIMITED = fixture('rate-limited.json');
 const LIMIT_ERROR = fixture('limit-error.json');
+const RECIPIENT = fixture('counterparty-save.json');
+const WAYBILL = fixture('waybill-save.json');
+
+const SENDER = {
+  ref: 'sender-ref',
+  contactRef: 'sender-contact-ref',
+  cityRef: 'sender-city-ref',
+  addressRef: 'sender-branch-ref',
+  phone: '+380671112233',
+};
 
 interface SentRequest {
   apiKey: string;
   modelName: string;
   calledMethod: string;
-  methodProperties: Record<string, string>;
+  methodProperties: Record<string, unknown>;
 }
 
 describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
@@ -41,6 +56,7 @@ describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
   const provider = new NovaPoshtaProvider({
     baseUrl: BASE_URL,
     apiKey: API_KEY,
+    sender: SENDER,
     wait: (ms) => {
       waits.push(ms);
       return Promise.resolve();
@@ -160,6 +176,170 @@ describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
   it('treats no answer at all as retryable', async () => {
     server.use(http.post(ENDPOINT, () => HttpResponse.error()));
     await expect(provider.listPoints(1)).rejects.toMatchObject({ retryable: true });
+  });
+});
+
+describe('NovaPoshtaProvider waybills (fake Nova Poshta, #249)', () => {
+  const server = setupServer();
+  const sent: SentRequest[] = [];
+  const provider = new NovaPoshtaProvider({ baseUrl: BASE_URL, apiKey: API_KEY, sender: SENDER });
+
+  function answerWith(...answers: Record<string, unknown>[]): void {
+    server.use(
+      http.post(ENDPOINT, async ({ request }) => {
+        sent.push((await request.json()) as SentRequest);
+        const answer = answers.shift();
+        if (answer === undefined) throw new Error('unexpected extra call');
+        return HttpResponse.json(answer);
+      }),
+    );
+  }
+
+  const waybill: NewWaybill = {
+    recipient: { recipientRef: 'recipient-ref', contactRef: 'contact-ref' },
+    recipientPhone: '+380501234567',
+    cityRef: 'city-ref',
+    pointRef: 'point-ref',
+    toLocker: false,
+    description: 'Замовлення №100001',
+    declaredValue: 125_050,
+    codAmount: null,
+    weightGrams: 1_500,
+    lengthCm: 30,
+    widthCm: 20,
+    heightCm: 10,
+    sendDate: new Date('2026-12-16T22:30:00Z'),
+  };
+
+  beforeAll(() => {
+    server.listen({ onUnhandledFrame: 'error' });
+  });
+  afterEach(() => {
+    server.resetHandlers();
+    sent.length = 0;
+  });
+  afterAll(() => {
+    server.close();
+  });
+
+  it('registers a private-person recipient and reads the refs as Nova Poshta answers them', async () => {
+    answerWith(RECIPIENT);
+    const recipient = await provider.createRecipient({
+      lastName: 'Коваль',
+      firstName: 'Олена',
+      paternalName: null,
+      phone: '+380501234567',
+    });
+    expect(sent[0]).toEqual({
+      apiKey: API_KEY,
+      modelName: 'CounterpartyGeneral',
+      calledMethod: 'save',
+      methodProperties: {
+        LastName: 'Коваль',
+        FirstName: 'Олена',
+        MiddleName: '',
+        Phone: '380501234567',
+        CounterpartyType: 'PrivatePerson',
+        CounterpartyProperty: 'Recipient',
+      },
+    });
+    expect(recipient).toEqual({
+      recipientRef: '11111111-1111-1111-1111-111111111111',
+      contactRef: '22222222-2222-2222-2222-222222222222',
+    });
+  });
+
+  it('creates a branch waybill by references, recipient paying cash', async () => {
+    answerWith(WAYBILL);
+    const created = await provider.createWaybill(waybill);
+    expect(sent[0]?.modelName).toBe('InternetDocumentGeneral');
+    expect(sent[0]?.methodProperties).toEqual({
+      PayerType: 'Recipient',
+      PaymentMethod: 'Cash',
+      DateTime: '17.12.2026',
+      CargoType: 'Parcel',
+      Weight: '1.5',
+      ServiceType: 'WarehouseWarehouse',
+      SeatsAmount: '1',
+      Description: 'Замовлення №100001',
+      Cost: '1251',
+      CitySender: 'sender-city-ref',
+      Sender: 'sender-ref',
+      SenderAddress: 'sender-branch-ref',
+      ContactSender: 'sender-contact-ref',
+      SendersPhone: '380671112233',
+      CityRecipient: 'city-ref',
+      Recipient: 'recipient-ref',
+      RecipientAddress: 'point-ref',
+      ContactRecipient: 'contact-ref',
+      RecipientsPhone: '380501234567',
+      VolumeGeneral: '0.006',
+    });
+    expect(created).toEqual({
+      ref: '33333333-3333-3333-3333-333333333333',
+      number: '20600000002545',
+      deliveryCost: 4_500,
+      estimatedDeliveryDate: '2026-12-18',
+    });
+  });
+
+  it('sends a locker parcel as a seat with its size, and payment control for COD', async () => {
+    answerWith(WAYBILL);
+    await provider.createWaybill({ ...waybill, toLocker: true, codAmount: 125_050 });
+    const properties = sent[0]?.methodProperties ?? {};
+    expect(properties).not.toHaveProperty('VolumeGeneral');
+    expect(properties.OptionsSeat).toEqual([
+      {
+        volumetricVolume: '0.006',
+        volumetricWidth: '20',
+        volumetricLength: '30',
+        volumetricHeight: '10',
+        weight: '1.5',
+      },
+    ]);
+    expect(properties.AfterpaymentOnGoodsCost).toBe('1250.50');
+  });
+
+  it("carries Nova Poshta's codes on a refusal", async () => {
+    answerWith({
+      ...LIMIT_ERROR,
+      errors: ['RecipientsPhone invalid format'],
+      errorCodes: ['20000300434'],
+    });
+    await expect(provider.createWaybill(waybill)).rejects.toMatchObject({
+      retryable: false,
+      codes: ['20000300434'],
+    });
+  });
+
+  it('refuses without a sender, before calling Nova Poshta', async () => {
+    const noSender = new NovaPoshtaProvider({ baseUrl: BASE_URL, apiKey: API_KEY });
+    expect(noSender.canCreateWaybills).toBe(false);
+    await expect(noSender.createWaybill(waybill)).rejects.toThrow(/no Nova Poshta sender/);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('waybill values', () => {
+  it('writes grams as kilograms', () => {
+    expect(kilograms(500)).toBe('0.5');
+    expect(kilograms(20_000)).toBe('20');
+  });
+
+  it("writes the volume in m³, never under Nova Poshta's minimum", () => {
+    expect(cubicMetres(30, 20, 10)).toBe('0.006');
+    expect(cubicMetres(1, 1, 1)).toBe('0.0004');
+  });
+
+  it('writes kopiykas as exact hryvnias', () => {
+    expect(hryvnias(100_500)).toBe('1005');
+    expect(hryvnias(100_550)).toBe('1005.50');
+    expect(hryvnias(100_505)).toBe('1005.05');
+  });
+
+  it("dates the waybill by Kyiv's calendar", () => {
+    expect(kyivDate(new Date('2026-12-16T21:59:00Z'))).toBe('16.12.2026');
+    expect(kyivDate(new Date('2026-12-16T22:00:00Z'))).toBe('17.12.2026');
   });
 });
 

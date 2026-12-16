@@ -1207,6 +1207,22 @@ describe('checkout (real Postgres)', () => {
       expect(card.statusCode).toBe(201);
     });
 
+    it('refuses a locker for an order above 29,000 UAH (#249)', async () => {
+      const locker = await addPickupPoint(database.db, { kind: 'locker', number: '48447' });
+      const variantId = variantOf(await product({ stock: 5, price: 2_900_100 }));
+
+      const tooMuch = await checkout(
+        { cart: await guestWith(variantId) },
+        { pickupPointId: locker.id },
+      );
+
+      expect(tooMuch.statusCode).toBe(400);
+      expect(code(tooMuch)).toBe('order_too_valuable_for_locker');
+      const atLimit = variantOf(await product({ stock: 5, price: 2_900_000 }));
+      const fine = await checkout({ cart: await guestWith(atLimit) }, { pickupPointId: locker.id });
+      expect(fine.statusCode).toBe(201);
+    });
+
     it('refuses with 409 price_changed when the price changed after it was shown', async () => {
       const created = await product({ stock: 5, price: 10_000 });
       const variantId = variantOf(created);
