@@ -363,7 +363,7 @@ Terraform, AWS access model, order state machine, session authentication, permis
 authorization, rate limiting, object storage with SeaweedFS as local S3, sign-in attempt
 counting, rate-limit keys and failure modes, background jobs and the outbox, card payments
 (mono + LiqPay, in-house clients), shipping with Nova Poshta, fiscal receipts with Checkbox,
-refunds, email and notifications (SES, Mailpit locally).
+refunds, email and notifications (SES, Mailpit locally), storefront languages with next-intl.
 
 Planned topics (unordered): local AWS emulation (beyond SeaweedFS and Mailpit) ·
 AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy

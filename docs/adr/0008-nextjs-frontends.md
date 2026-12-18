@@ -1,6 +1,6 @@
 # 0008. Next.js App Router for the storefront and admin
 
-- Status: Accepted
+- Status: Accepted; storefront languages and routing settled by 0025
 - Date: 2026-11-25
 
 ## Context

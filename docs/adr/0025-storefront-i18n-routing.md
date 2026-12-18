@@ -1,0 +1,71 @@
+# 0025. Storefront languages: next-intl, Ukrainian without a URL prefix
+
+- Status: Accepted
+- Date: 2026-12-18
+
+## Context
+
+The storefront serves Ukrainian, the default, and English (PROJECT_BRIEF §4). Catalog pages
+must be indexable in both languages, and the brief plans static generation with revalidation
+(ISR) for them, so a URL must show the same page to everyone who requests it. Most customers
+read Ukrainian, and the shop's links (ads, social posts, Nova Poshta SMS) are shared without a
+language choice. The admin is used only by staff, who work in Ukrainian.
+
+Next.js 16 has no built-in i18n routing in the App Router. Its guide shows the pattern (a
+`[locale]` root segment and a proxy that picks the locale) and lists libraries that implement
+it. The product data already carries both languages (`localizedTextSchema` in
+`@shop/contracts`); this decision covers the UI text and the URLs.
+
+## Decision
+
+- **next-intl** (4.17) for routing and messages in `apps/storefront`. Every page sits under
+  `app/[locale]/`, whose layout is the root layout and sets `<html lang>`.
+- **URLs:** `localePrefix: 'as-needed'`. Ukrainian has no prefix (`/catalog`), English is under
+  `/en` (`/en/catalog`). `/uk/...` redirects to the unprefixed URL, so each page has exactly one
+  URL per language. Responses carry `Link` headers with `hreflang` alternates.
+- **The URL alone decides the language.** No redirect by `Accept-Language`
+  (`localeDetection: false`) and no locale cookie (`localeCookie: false`): every URL shows the
+  same page to every visitor, cache and crawler, and the shop sets no cookie before consent.
+  Visitors switch with the language links in the header.
+- **Routing in `src/proxy.ts`** (Next 16's name for middleware), on every path except Next's
+  own files, files with an extension, and `/health/*`, which must answer without locale
+  handling. Unknown paths render the localized `not-found` page through a `[...rest]` catch-all.
+- **Messages** in `apps/storefront/messages/{uk,en}.json`. `uk.json` defines the keys: next-intl's
+  `AppConfig` is typed from it, so an unknown key in `t(...)` and a key missing from `en.json`
+  are type errors; a unit test catches keys that exist only in `en.json`. The locale list
+  repeats `LOCALES` from `@shop/contracts`, checked equal by a test, because client components
+  import the routing config and the contracts entry point would bring Zod into the browser.
+- **Time zone** `Europe/Kyiv` for all formatting, whatever the server's own time zone.
+- **The admin is Ukrainian only** and has no locale routing or next-intl. Its text lives in the
+  components until staff need a second language.
+
+## Consequences
+
+- Ukrainian URLs are the short ones customers share, and English pages are separate, indexable
+  URLs. Pages can be statically generated per locale (`generateStaticParams` in the layout).
+- A visitor whose browser prefers English still lands on Ukrainian and has to click "English".
+  We accept that for cacheable, predictable URLs; revisit if analytics show many English
+  visitors leaving from Ukrainian pages.
+- Every request to a page runs the proxy. It only rewrites or redirects, with no I/O.
+- All links must use the `Link` from `src/i18n/navigation.ts` (or `getPathname`), not
+  `next/link` with a hand-written path, or English visitors fall back to Ukrainian pages.
+- The language links do not keep the query string yet; add it when a page with filters needs it.
+- next-intl brings `@swc/core` and `@parcel/watcher` for its optional message extraction, which
+  we do not use; their install scripts are denied in `pnpm-workspace.yaml`.
+
+## Alternatives considered
+
+- **A prefix for both languages (`/uk/...`, `/en/...`):** symmetrical and simpler to reason
+  about, but every Ukrainian URL, the one almost everyone uses, gets longer, and `/` must
+  redirect somewhere.
+- **Language by domain (`shop.ua`, `en.shop.ua`):** a second domain and certificate to run
+  for one language, and no clear gain for a single-country shop.
+- **Language from `Accept-Language` or a cookie, same URL:** one URL would show different
+  pages, which breaks caching, ISR and search indexing.
+- **Next's own pattern without a library** (the dictionaries example in the Next guide): fewer
+  dependencies, but we would write and maintain the proxy, locale-aware links, ICU message
+  formatting (plurals matter in Ukrainian) and typed keys ourselves.
+- **Other libraries** (next-i18next, lingui, paraglide): next-i18next targets the Pages Router;
+  lingui and paraglide need a compile step for messages. next-intl is a widely used App Router
+  option, supports server components, Next 16's `proxy.ts` and React 19, and the brief already
+  chose it.

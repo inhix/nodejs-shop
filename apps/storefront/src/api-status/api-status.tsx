@@ -1,12 +1,17 @@
+import { Alert, AlertTitle } from '@shop/ui';
+import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { getTranslations } from 'next-intl/server';
+
 import { getApiClient } from '../api-client';
 import { getApiStatus } from './get-api-status';
 import type { ApiStatus as Status } from './get-api-status';
 
-const LABELS: Record<Status, string> = {
-  ok: 'API працює',
-  degraded: 'API працює з обмеженнями',
-  'database-down': 'API працює, але база даних недоступна',
-  unavailable: 'API недоступний',
+const ICONS: Record<Status, LucideIcon> = {
+  ok: CircleCheck,
+  degraded: TriangleAlert,
+  'database-down': CircleX,
+  unavailable: CircleX,
 };
 
 /**
@@ -15,9 +20,15 @@ const LABELS: Record<Status, string> = {
  */
 export async function ApiStatus() {
   const status = await getApiStatus(await getApiClient());
+  const t = await getTranslations('ApiStatus');
+  const Icon = ICONS[status];
   return (
-    <p className="text-sm text-neutral-600" data-status={status}>
-      {LABELS[status]}
-    </p>
+    <Alert
+      variant={status === 'ok' || status === 'degraded' ? 'default' : 'destructive'}
+      data-status={status}
+    >
+      <Icon aria-hidden />
+      <AlertTitle>{t(status)}</AlertTitle>
+    </Alert>
   );
 }
