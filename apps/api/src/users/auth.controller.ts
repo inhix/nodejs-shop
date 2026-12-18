@@ -6,9 +6,11 @@ import {
   registerRequestSchema,
   verifyEmailRequestSchema,
   sessionSchema,
-  userSchema,
+  currentUserSchema,
 } from '@shop/contracts';
 import type {
+  // The name `CurrentUser` is the parameter decorator's here.
+  CurrentUser as CurrentUserResponse,
   LoginRequest,
   PasswordResetConfirmRequest,
   PasswordResetRequest,
@@ -22,6 +24,7 @@ import { z } from 'zod';
 import {
   Authenticated,
   Client,
+  CurrentSessionExpiry,
   CurrentSessionId,
   CurrentUser,
   Public,
@@ -31,6 +34,7 @@ import type { ClientInfo } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
 import { AuthService } from './auth.service.js';
+import type { SessionExpiry } from './session-policy.js';
 
 @Controller()
 export class AuthController {
@@ -100,10 +104,20 @@ export class AuthController {
     await this.auth.logout(sessionId);
   }
 
+  /** The Next.js apps call it to keep their session cookie's Max-Age in step (ADR 0012). */
   @Get('me')
   @Authenticated()
-  @ResponseSchema(userSchema)
-  me(@CurrentUser() user: User): User {
-    return user;
+  @ResponseSchema(currentUserSchema)
+  me(
+    @CurrentUser() user: User,
+    @CurrentSessionExpiry() { expiresAt, absoluteExpiresAt }: SessionExpiry,
+  ): CurrentUserResponse {
+    return {
+      ...user,
+      session: {
+        expiresAt: expiresAt.toISOString(),
+        absoluteExpiresAt: absoluteExpiresAt?.toISOString() ?? null,
+      },
+    };
   }
 }

@@ -58,7 +58,8 @@ default):
   (`@IgnoresStaleSession()`), so a client still holding one can sign in again.
 - `@Authenticated()`: a valid session (`Authorization: Bearer <token>`, ADR 0012); otherwise
   401 `unauthenticated` with `WWW-Authenticate: Bearer`. Handlers read the user with
-  `@CurrentUser()` and the session with `@CurrentSessionId()`.
+  `@CurrentUser()`, the session with `@CurrentSessionId()` and its expiry, as this request
+  left it, with `@CurrentSessionExpiry()`.
 - `@RequirePermission('users:manage')`: a session whose role grants the permission
   (`src/users/permissions.ts`); otherwise 401 without a session, 403 `forbidden` without the
   permission. Guards check permissions, never roles. Add a permission in the PR whose route

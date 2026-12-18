@@ -1263,6 +1263,24 @@ export interface components {
             [key: string]: unknown;
         };
         ProblemCode: string;
+        /** @description The signed-in user and the session of this request. */
+        CurrentUser: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            firstName: string;
+            lastName: string;
+            role: components["schemas"]["Role"];
+            locale: components["schemas"]["Locale"];
+            emailVerified: boolean;
+            session: components["schemas"]["CurrentSession"];
+        };
+        CurrentSession: {
+            /** Format: date-time */
+            expiresAt: string;
+            absoluteExpiresAt: string | null;
+        };
         OrderList: {
             items: components["schemas"]["OrderSummary"][];
             nextCursor: string | null;
@@ -2323,13 +2341,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The user the session belongs to. */
+            /** @description The user the session belongs to, and when the session ends. Calling it extends the session like any other request (ADR 0012). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["CurrentUser"];
                 };
             };
             /** @description No valid session (`unauthenticated`). */

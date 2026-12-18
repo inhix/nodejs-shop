@@ -37,7 +37,7 @@ import {
   passwordResetConfirmRequestSchema,
   passwordResetRequestSchema,
   sessionSchema,
-  userSchema,
+  currentUserSchema,
 } from './users/users.js';
 import {
   adminUserListQuerySchema,
@@ -327,8 +327,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       security: SESSION_SECURITY,
       responses: {
         '200': {
-          description: 'The user the session belongs to.',
-          content: { 'application/json': { schema: userSchema } },
+          description:
+            'The user the session belongs to, and when the session ends. Calling it extends the session like any other request (ADR 0012).',
+          content: { 'application/json': { schema: currentUserSchema } },
         },
         '401': unauthenticated,
       },
