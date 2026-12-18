@@ -9,6 +9,9 @@ import { MAX_MONEY_AMOUNT } from '../database/columns.js';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { clientKey } from '../http/rate-limit/client-key.js';
+import { RATE_LIMITS } from '../http/rate-limit/policies.js';
+import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { InsufficientStockError, InventoryService } from '../inventory/inventory.service.js';
 import { OrdersService } from '../orders/orders.service.js';
@@ -64,12 +67,14 @@ export class CheckoutService {
     @Inject(PaymentsService) private readonly payments: PaymentsService,
     @Inject(ShippingService) private readonly shipping: ShippingService,
     @Inject(ORDER_TOKEN_SEALER) private readonly sealer: TokenSealer,
+    @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
   ) {}
 
   async checkout(
     owner: CartOwner,
     idempotencyKey: string,
     request: CheckoutRequest,
+    clientIp: string,
   ): Promise<PlacedOrderResponse> {
     // Scoped to the caller, as Stripe scopes keys per account: another caller sending the same
     // key never reaches this order, it just places its own. A guest without a cart token has
@@ -83,6 +88,14 @@ export class CheckoutService {
 
     const { phone, names } = validCustomer(request);
 
+    // A guest's unpaid card orders are counted per cart below; a fresh cart would start again
+    // at zero, so guest card orders are also limited per client IP. The slot is taken first
+    // and given back unless this checkout places a new order (ADR 0016).
+    const ipLimit = RATE_LIMITS.guestCardOrdersPerIp;
+    const ipKey =
+      owner.userId === undefined && request.paymentMethod === 'card' ? clientKey(clientIp) : null;
+    if (ipKey !== null) await this.rateLimiter.consume(ipLimit, ipKey);
+    let placedNew = false;
     try {
       const outcome = await this.db.transaction(async (tx) => {
         // The same checkout already running (a double submit) holds this lock: wait for it,
@@ -243,6 +256,7 @@ export class CheckoutService {
         await this.cart.removeLines(contents.cartId, variantIds, tx);
         return { kind: 'placed', order } as const;
       });
+      placedNew = outcome.kind === 'placed';
       if (outcome.kind === 'replay') return this.replay(outcome.order, checkoutKey, fingerprint);
       // After commit, IDs only (#198 L20): the trail an incident starts from.
       this.logger.log(
@@ -263,6 +277,8 @@ export class CheckoutService {
         });
       }
       throw error;
+    } finally {
+      if (ipKey !== null && !placedNew) await this.rateLimiter.release(ipLimit, ipKey);
     }
   }
 
