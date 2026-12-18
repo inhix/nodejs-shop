@@ -3,8 +3,9 @@
 Staff-facing Next.js app (App Router). It only renders UI and calls the API through
 `@shop/api-client`; no business logic lives here. See ADR 0008.
 
-> **No authentication yet.** Sessions and role-based access arrive in Phase 2, and network
-> restriction in AWS with the infrastructure work. Until then, never deploy this app anywhere
+> **No authentication yet.** The API has sessions and permission checks (Phase 2), but this
+> app does not use them yet: it is a skeleton with one page showing the API status. Network
+> restriction in AWS comes with the infrastructure work. Until then, never deploy this app anywhere
 > reachable from the internet.
 
 ## Run
