@@ -342,23 +342,22 @@ export class PaymentsService {
         return finish('ignored');
       }
 
+      const firstSuccess = update.status === 'succeeded' && payment.status !== 'succeeded';
       await tx
         .update(payments)
         .set({
-          status: update.status,
+          // A first success is written below, together with its excess reason, so the one
+          // counted payment per order index never sees an uncounted one as counted.
+          ...(!firstSuccess && { status: update.status }),
           providerModifiedAt: update.modifiedAt,
           // A retired attempt paid after all is no longer failed for any reason (#181, G10).
           ...(update.status === 'succeeded' && { failureReason: null }),
-          // The provider's time of the first success: when the money reached us (#185 J5). A later
-          // success report (LiqPay `wait_compensation` then `success`) keeps it.
-          ...(update.status === 'succeeded' &&
-            payment.status !== 'succeeded' && { settledAt: update.modifiedAt }),
           // Only an open attempt gets here as failed (J4), so no retirement reason is lost.
           ...(update.status === 'failed' && { failureReason: update.failureReason }),
         })
         .where(eq(payments.id, payment.id));
 
-      if (update.status === 'succeeded' && payment.status !== 'succeeded') {
+      if (firstSuccess) {
         // The order's other open pages, locked before the order row (as cancel and switch-to-COD
         // lock them), so they can be closed if this payment pays the order (#198 L2).
         const leftovers = await tx
@@ -376,6 +375,16 @@ export class PaymentsService {
           .for('update');
         const excessReason = await this.settle(payment, update, tx);
         paidExcess = excessReason;
+        await tx
+          .update(payments)
+          .set({
+            status: 'succeeded',
+            excessReason,
+            // The provider's time of the first success: when the money reached us (#185 J5). A
+            // later success report (LiqPay `wait_compensation` then `success`) keeps it.
+            settledAt: update.modifiedAt,
+          })
+          .where(eq(payments.id, payment.id));
         if (excessReason === null && leftovers.length > 0) {
           // Paid: nothing else may take money for this order. Their invoices are removed after
           // commit by `payments.remove_retired_invoice`, which consumes their `payment.failed`:
@@ -432,8 +441,9 @@ export class PaymentsService {
 
   /**
    * A succeeded payment pays its order, in the same transaction (docs/architecture.md, "Payment
-   * confirmation"); or, when the order cannot take it, the payment is flagged so its money goes
-   * back (ADR 0019). Returns the excess reason, or null when the order is now paid.
+   * confirmation"); or, when the order cannot take it, the payment is to be flagged so its money
+   * goes back (ADR 0019). Returns the excess reason, or null when the order is now paid; the
+   * caller writes it with the payment's status.
    */
   private async settle(payment: PaymentRow, update: ProviderUpdate, tx: Transaction) {
     let reason: 'duplicate' | 'order_not_payable' | null = 'order_not_payable';
@@ -473,7 +483,6 @@ export class PaymentsService {
         { paymentId: payment.id, reason },
         'Payment taken that the order cannot use; it must be refunded',
       );
-      await tx.update(payments).set({ excessReason: reason }).where(eq(payments.id, payment.id));
     }
     return reason;
   }
@@ -653,6 +662,8 @@ export class PaymentsService {
           inArray(payments.status, ['created', 'processing']),
         ),
       )
+      // In ID order, as the webhook path locks an order's attempts, so the two never deadlock.
+      .orderBy(asc(payments.id))
       .for('update');
     if (open.some((row) => row.status === 'processing')) throw paymentInProgress();
     if (open.length > 0) {

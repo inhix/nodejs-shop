@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "payments_one_counted_per_order" ON "payments" USING btree ("order_id") WHERE "payments"."status" = 'succeeded' AND "payments"."excess_reason" IS NULL;
