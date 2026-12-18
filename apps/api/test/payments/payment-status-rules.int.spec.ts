@@ -23,7 +23,7 @@ const MIGRATION = new URL('../../migrations/0051_payments_status_trigger.sql', i
 // orders' trigger (orders-status-rules.int.spec.ts). The table is PAYMENT_STATUS_TRANSITIONS.
 describe('payment status rules (real Postgres)', () => {
   let database: MigratedDatabase;
-  let orderId: string;
+  let variantId: string;
 
   beforeAll(async () => {
     database = await startMigratedDatabase();
@@ -39,6 +39,18 @@ describe('payment status rules (real Postgres)', () => {
       .insert(productVariants)
       .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: 1_000 })
       .returning();
+    variantId = variant?.id ?? '';
+  });
+
+  afterAll(async () => {
+    await database.stop();
+  });
+
+  /**
+   * A new card order. Each payment gets its own order, because an order counts at most one
+   * succeeded payment (payments_one_counted_per_order).
+   */
+  async function newOrder(): Promise<string> {
     const placed = await database.db.transaction((tx) =>
       new OrdersService(database.db, new OutboxService(database.db)).placeOrder(
         {
@@ -54,7 +66,7 @@ describe('payment status rules (real Postgres)', () => {
           locale: 'uk',
           lines: [
             {
-              variantId: variant?.id ?? '',
+              variantId,
               productName: { uk: 'Кеди' },
               sku: 'SNK',
               attributes: {},
@@ -69,19 +81,15 @@ describe('payment status rules (real Postgres)', () => {
         tx,
       ),
     );
-    orderId = placed.id;
-  });
-
-  afterAll(async () => {
-    await database.stop();
-  });
+    return placed.id;
+  }
 
   /** A card attempt inserted at `status` (inserts are not checked; fixtures rely on that). */
   async function paymentAt(status: PaymentStatus): Promise<string> {
     const [row] = await database.db
       .insert(payments)
       .values({
-        orderId,
+        orderId: await newOrder(),
         method: 'card',
         provider: 'monobank',
         providerRef: `inv-${randomUUID()}`,
