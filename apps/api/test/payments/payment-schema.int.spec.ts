@@ -148,6 +148,19 @@ describe('payment rows the database refuses (real Postgres)', () => {
     });
   });
 
+  it('counts one succeeded payment per order; any other must be excess', async () => {
+    const succeeded = () => card({ providerRef: `inv-${randomUUID()}`, status: 'succeeded' });
+    await database.db.insert(payments).values(succeeded());
+    // Paid twice, or after the order was cancelled: still recorded, as money to give back.
+    await database.db.insert(payments).values({ ...succeeded(), excessReason: 'duplicate' });
+    await database.db.insert(payments).values({ ...succeeded(), excessReason: 'duplicate' });
+
+    expect(await rejection(database.db.insert(payments).values(succeeded()))).toMatchObject({
+      code: UNIQUE_VIOLATION,
+      constraint: 'payments_one_counted_per_order',
+    });
+  });
+
   it('refuses an applied or stale provider update that names no payment', async () => {
     for (const outcome of ['applied', 'stale'] as const) {
       expect(

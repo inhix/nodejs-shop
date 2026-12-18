@@ -337,6 +337,13 @@
       "when": 1797579388979,
       "tag": "0047_shipment_needs_check",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797604955826,
+      "tag": "0048_one_counted_payment_per_order",
+      "breakpoints": true
     }
   ]
 }
