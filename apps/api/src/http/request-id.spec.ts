@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isTrustedProxy, resolveRequestId } from './request-id.js';
+import { isTrustedProxy, resolveRequestId, resolveTraceparent } from './request-id.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -23,6 +23,30 @@ describe('resolveRequestId', () => {
       expect(resolveRequestId(header, true)).toMatch(UUID);
     },
   );
+});
+
+describe('resolveTraceparent', () => {
+  const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+
+  it('keeps a well-formed traceparent from a trusted proxy', () => {
+    expect(resolveTraceparent(TRACEPARENT, true)).toBe(TRACEPARENT);
+  });
+
+  it('never takes one from a client, like the request ID', () => {
+    expect(resolveTraceparent(TRACEPARENT, false)).toBeUndefined();
+  });
+
+  it.each([
+    undefined,
+    [TRACEPARENT, TRACEPARENT],
+    TRACEPARENT.toUpperCase(),
+    `01${TRACEPARENT.slice(2)}`,
+    `00-${'0'.repeat(32)}-00f067aa0ba902b7-01`,
+    `00-4bf92f3577b34da6a3ce929d0e0e4736-${'0'.repeat(16)}-01`,
+    `${TRACEPARENT}-extra`,
+  ])('drops %j', (header) => {
+    expect(resolveTraceparent(header, true)).toBeUndefined();
+  });
 });
 
 describe('isTrustedProxy', () => {

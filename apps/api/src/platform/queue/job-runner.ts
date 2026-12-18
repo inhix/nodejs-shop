@@ -6,6 +6,7 @@ import type { DefaultJobOptions, IRedisClient, Job, RepeatOptions } from 'bullmq
 
 import type { JobHandler, JobSchedule } from './job-handler.js';
 import { withoutQueryValues } from '../../logging/error-serializer.js';
+import { runWithTrace, traceFrom } from '../trace-context.js';
 import { createQueueRedisClient, queueConnection } from './queue-redis.js';
 import type { QueueRedisClient } from './queue-redis.js';
 import { DEFAULT_JOB_OPTIONS, QUEUE_NAMES, QUEUE_PREFIX } from './queues.js';
@@ -42,7 +43,15 @@ export interface JobRunnerOptions {
   readonly firstSyncTimeoutMs?: number;
   /** Scheduled job names to remove wherever found; tests pass their own. */
   readonly retiredSchedules?: ReadonlySet<string>;
+  /**
+   * Runs a job with these fields bound to every log line it writes (the job's name and ID, and
+   * the request ID behind it). The worker binds them to a pino child logger (`jobLogContext`);
+   * without it, jobs log unbound.
+   */
+  readonly logContext?: JobLogContext;
 }
+
+export type JobLogContext = <T>(bindings: Readonly<Record<string, unknown>>, fn: () => T) => T;
 
 /**
  * Runs the job handlers (ADR 0018): one BullMQ worker per queue that has handlers, and the
@@ -282,8 +291,15 @@ export class JobRunner {
       const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.code}`);
       throw new UnrecoverableError(`Invalid data for job ${job.name}: ${issues.join('; ')}`);
     }
+    // The request behind an event's job, if any (ADR 0018): its logs carry the request's ID, and
+    // events it writes keep it. Scheduled jobs carry none.
+    const trace = traceFrom(job.data);
+    const run = (): Promise<void> =>
+      handler.handle(parsed.data, { jobId: job.id ?? '', attempt: job.attemptsMade + 1 });
+    const bindings = { job: job.name, jobId: job.id, ...trace };
+    const inLogContext = this.options.logContext ?? ((_bindings, fn) => fn());
     try {
-      await handler.handle(parsed.data, { jobId: job.id ?? '', attempt: job.attemptsMade + 1 });
+      await inLogContext(bindings, () => (trace === undefined ? run() : runWithTrace(trace, run)));
     } catch (error) {
       // BullMQ keeps a failed job's message and stack for 30 days in Redis: the same cleaning as
       // the logs, so query values (personal data in Phase 4) never land there (#183 I4). The
@@ -302,7 +318,17 @@ export class JobRunner {
     const attempt = job?.attemptsMade ?? 0;
     const final = isFinalFailure(job, error);
     // No job data: it may hold PII (CLAUDE.md).
-    const context = { err: error, queue, job: job?.name, jobId: job?.id, attempt, attempts };
+    // The request ID too: the 'failed' event fires outside the job's own log context.
+    const requestId = traceFrom(job?.data)?.requestId;
+    const context = {
+      err: error,
+      queue,
+      job: job?.name,
+      jobId: job?.id,
+      attempt,
+      attempts,
+      ...(requestId !== undefined && { requestId }),
+    };
     if (final) this.logger.error(context, 'Job failed; kept as failed for 30 days');
     else this.logger.warn(context, 'Job attempt failed; it will be retried');
   }

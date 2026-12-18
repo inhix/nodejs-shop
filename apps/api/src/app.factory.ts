@@ -21,6 +21,7 @@ import { RATE_LIMITS } from './http/rate-limit/policies.js';
 import { RateLimiter } from './http/rate-limit/rate-limiter.js';
 import { isTrustedProxy, REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
 import { ResponseSchemaInterceptor } from './http/response-schema.js';
+import { TraceContextInterceptor } from './http/trace-context.interceptor.js';
 
 /**
  * Fastify's `trustProxy` option. A hop count becomes "trust the nearest N hops", which is
@@ -91,7 +92,10 @@ export async function createApp(
     await rateLimiter.consume(RATE_LIMITS.perIp, clientKey(request.ip));
   });
   app.useGlobalFilters(new ProblemDetailsFilter());
-  app.useGlobalInterceptors(new ResponseSchemaInterceptor(app.get(Reflector)));
+  app.useGlobalInterceptors(
+    new TraceContextInterceptor(fromProxy),
+    new ResponseSchemaInterceptor(app.get(Reflector)),
+  );
   if (config.API_DOCS_ENABLED) await registerApiDocs(app);
   // Lets ECS stop the task gracefully: in-flight requests finish on SIGTERM.
   app.enableShutdownHooks();

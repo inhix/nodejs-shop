@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { traceContextSchema } from '../trace-context.js';
+
 /** `<aggregate>.<verb>` in snake_case, e.g. `order.placed`; the table's CHECK matches it. */
 const EVENT_TYPE = /^[a-z][a-z_]*\.[a-z][a-z_]*$/;
 
@@ -35,6 +37,13 @@ export interface EventEnvelope<P> {
   /** When the producer wrote it (ISO 8601). */
   readonly occurredAt: string;
   readonly payload: P;
+  /**
+   * The HTTP request behind the event, when one was (ADR 0018, amendment). The job runner binds
+   * it to the job's logs and to events the job writes; handlers need not read it.
+   */
+  readonly requestId?: string;
+  /** The W3C `traceparent` that request arrived with from a trusted proxy. */
+  readonly traceparent?: string;
 }
 
 /** The job data schema for a consumer of `event`: use it as the handler's `schema`. */
@@ -49,6 +58,8 @@ export function envelopeSchema<P extends Readonly<Record<string, unknown>>>(
       aggregateId: z.uuid(),
       occurredAt: z.iso.datetime({ offset: true }),
       payload: event.schema,
+      requestId: traceContextSchema.shape.requestId.optional(),
+      traceparent: traceContextSchema.shape.traceparent,
     })
     .strict();
 }
