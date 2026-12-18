@@ -195,7 +195,10 @@ export const refunds = pgTable(
     providerModifiedAt: timestamp({ withTimezone: true }),
     /** The provider's error code when it refused. */
     failureReason: text(),
-    /** When reconciliation last asked the provider about a processing refund. */
+    /**
+     * When we last went to the provider about this refund: a run's claim while a pending one is
+     * sent (it blocks other runs), then reconciliation's checks of a processing one.
+     */
     lastCheckedAt: timestamp({ withTimezone: true }),
     /** The bank's payment number staff gave for a bank transfer (#257). */
     reference: text(),
