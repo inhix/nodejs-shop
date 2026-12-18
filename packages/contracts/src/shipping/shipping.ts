@@ -125,13 +125,16 @@ export type DeliverySnapshot = z.infer<typeof deliverySnapshotSchema>;
 
 /**
  * Where a waybill stands (#249): queued while Nova Poshta is unreachable or the job runs;
- * `cancelled` once deleted (#251); then the parcel's way, from tracking (#253): `in_transit`,
+ * `needs_check` when Nova Poshta may have created it without us learning the number (a timeout),
+ * so staff look in the Nova Poshta cabinet before anything is tried again; `cancelled` once
+ * deleted (#251); then the parcel's way, from tracking (#253): `in_transit`,
  * `arrived` (at the branch or in the locker), `delivered` (collected), `returning` (refused or
  * not collected, on its way back), `returned` (back with the shop), `lost`.
  */
 export const SHIPMENT_STATUSES = [
   'queued',
   'creating',
+  'needs_check',
   'created',
   'failed',
   'cancelled',

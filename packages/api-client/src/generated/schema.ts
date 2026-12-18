@@ -1700,7 +1700,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        ShipmentStatus: "queued" | "creating" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
+        ShipmentStatus: "queued" | "creating" | "needs_check" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -6119,7 +6119,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta. */
+            /** @description The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta, or `needs_check` when Nova Poshta did not answer the create call in time: it may hold the waybill, so nothing is retried until staff check its cabinet and delete the shipment. */
             201: {
                 headers: {
                     [name: string]: unknown;

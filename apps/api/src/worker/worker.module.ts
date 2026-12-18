@@ -55,6 +55,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ShipmentNeedsCheckAlertJob,
 } from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
 import { ReturnReceiptJob } from '../fiscalization/return-receipt.job.js';
@@ -145,6 +146,7 @@ export class WorkerModule {
             ManualRefundAlertJob,
             RefundFailedAlertJob,
             FiscalReceiptFailedAlertJob,
+            ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,

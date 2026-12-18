@@ -116,6 +116,12 @@ export interface DirectoryPoint {
   readonly providerStatus: string;
 }
 
+/**
+ * The longest one provider method may take, retries and waits included: it settles (or throws a
+ * retryable error) within this. The waybill claim is sized from it (ADR 0020).
+ */
+export const CARRIER_CALL_LIMIT_MS = 60_000;
+
 /** Injection token for the carrier client; undefined when the carrier has no API key (dev, tests). */
 export const SHIPPING_PROVIDER = Symbol('SHIPPING_PROVIDER');
 
@@ -127,15 +133,28 @@ export class ShippingProviderError extends Error {
   readonly retryable: boolean;
   /** The carrier's error codes, to show staff why it refused. */
   readonly codes: readonly string[];
+  /**
+   * True when the request may have reached the carrier and been carried out without us reading
+   * the answer (a timeout, a dropped connection, an unreadable answer). Calling again could then
+   * do the work twice; false when the carrier surely did nothing (it refused, was never reached,
+   * or answered 429/503).
+   */
+  readonly outcomeUnknown: boolean;
 
   constructor(
     readonly carrier: Carrier,
     message: string,
-    options?: { cause?: unknown; retryable?: boolean; codes?: readonly string[] },
+    options?: {
+      cause?: unknown;
+      retryable?: boolean;
+      codes?: readonly string[];
+      outcomeUnknown?: boolean;
+    },
   ) {
     super(message, options);
     this.name = 'ShippingProviderError';
     this.retryable = options?.retryable ?? false;
     this.codes = options?.codes ?? [];
+    this.outcomeUnknown = options?.outcomeUnknown ?? false;
   }
 }

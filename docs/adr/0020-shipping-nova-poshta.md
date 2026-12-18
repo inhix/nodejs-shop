@@ -106,6 +106,25 @@ returns only the fields we use.
   for the waybill number. If Nova Poshta is unavailable (network error, 5xx, rate limit after
   retries), the shipment is put on the `shipping` queue and the admin sees "queued". Validation
   errors (bad data) are shown to staff and not queued.
+- **One waybill per shipment, even on timeouts** (#249 review). The request and the job claim
+  the row (`creating` until `claimed_until`) before calling Nova Poshta. Every provider call
+  settles within `CARRIER_CALL_LIMIT_MS` (60 s, rate-limit retries and waits included), and the
+  claim lasts two such calls plus a minute (180 s). Every write after a call is conditional on
+  still holding the claim (`status = 'creating'` and the `claimed_until` this caller set); a
+  caller whose claim ran out writes nothing and leaves the row to the attempt that took it over.
+  If that late caller did create a waybill, it is not dropped: it is logged with its number and a
+  `shipment.needs_check` event (`claim_lost`) alerts staff to delete the duplicate.
+- **A timed-out create is not retried.** `InternetDocument.save` is not idempotent, and the
+  vendor pages we have document neither a client reference to send with it nor a way to list or
+  search waybills by one (docs/vendor/nova-poshta/api.md, "Unclear"). So when the save call may
+  have reached Nova Poshta without us reading the answer (a timeout or dropped connection, an
+  unreadable answer, HTTP 500/502/504), the shipment becomes `needs_check` and a
+  `shipment.needs_check` event (`outcome_unknown`) sends a staff alert. Neither the request nor the
+  job calls Nova Poshta for it again. Staff look for the order's waybill in the Nova Poshta cabinet,
+  delete any they find there, delete the shipment in the admin panel, and request a new one. A
+  failure that surely created nothing (connection refused, DNS failure, HTTP 429/503, rate limit
+  after retries, a refusal) is queued or failed as before. A failed `Counterparty.save` is always
+  retried: a repeated recipient registration does not ship anything.
 - **Bulk waybills** are queued, one job per shipment, job ID `{shipmentId}.waybill`.
 - **Waybill fields:** service type `WarehouseWarehouse` or `WarehousePostomat`, payer
   `Recipient`, payment `Cash` (decision 2), declared value = order total.

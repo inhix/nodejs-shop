@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 
+import { passthrough } from 'msw';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { ShippingProviderError } from '../shipping-provider.js';
+import { CARRIER_CALL_LIMIT_MS, ShippingProviderError } from '../shipping-provider.js';
 import {
   CITY_PAGE_SIZE,
   cubicMetres,
@@ -47,6 +49,16 @@ interface SentRequest {
   modelName: string;
   calledMethod: string;
   methodProperties: Record<string, unknown>;
+}
+
+/** A local port nothing listens on: connecting to it is refused. */
+async function closedPort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const address = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  if (address === null || typeof address === 'string') throw new Error('no TCP port');
+  return address.port;
 }
 
 describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
@@ -158,24 +170,71 @@ describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
     expect((error as Error).message).not.toContain(API_KEY);
   });
 
+  it('stops waiting out rate limiting once the call would pass its time limit', async () => {
+    let clock = 0;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      // Each answer takes 40% of the limit: the third request is the last to start in time.
+      server.use(
+        http.post(ENDPOINT, async ({ request }) => {
+          sent.push((await request.json()) as SentRequest);
+          clock += CARRIER_CALL_LIMIT_MS * 0.4;
+          return HttpResponse.json(RATE_LIMITED);
+        }),
+      );
+      const slow = new NovaPoshtaProvider({
+        baseUrl: BASE_URL,
+        apiKey: API_KEY,
+        wait: (ms) => {
+          clock += ms;
+          return Promise.resolve();
+        },
+      });
+      await expect(slow.listCities(1)).rejects.toMatchObject({ retryable: true });
+      expect(sent).toHaveLength(3);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it.each([
-    [500, true],
-    [503, true],
-    [429, true],
-    [403, false],
-  ])('treats HTTP %i as retryable: %s', async (status, retryable) => {
+    [500, true, true],
+    [502, true, true],
+    [503, true, false],
+    [429, true, false],
+    [403, false, false],
+  ])('treats HTTP %i as retryable: %s, outcome unknown: %s', async (status, retryable, unknown) => {
     answerWith(new HttpResponse('oops', { status }));
-    await expect(provider.listPoints(1)).rejects.toMatchObject({ retryable });
+    await expect(provider.listPoints(1)).rejects.toMatchObject({
+      retryable,
+      outcomeUnknown: unknown,
+    });
   });
 
-  it('treats an answer that is not the envelope as retryable', async () => {
+  it('treats an answer that is not the envelope as retryable, outcome unknown', async () => {
     answerWith(new HttpResponse('<html>maintenance</html>', { status: 200 }));
-    await expect(provider.listPoints(1)).rejects.toMatchObject({ retryable: true });
+    await expect(provider.listPoints(1)).rejects.toMatchObject({
+      retryable: true,
+      outcomeUnknown: true,
+    });
   });
 
-  it('treats no answer at all as retryable', async () => {
+  it('treats no answer at all as retryable, outcome unknown', async () => {
     server.use(http.post(ENDPOINT, () => HttpResponse.error()));
-    await expect(provider.listPoints(1)).rejects.toMatchObject({ retryable: true });
+    await expect(provider.listPoints(1)).rejects.toMatchObject({
+      retryable: true,
+      outcomeUnknown: true,
+    });
+  });
+
+  it('knows a refused connection never reached Nova Poshta', async () => {
+    const baseUrl = `http://127.0.0.1:${String(await closedPort())}`;
+    const offline = new NovaPoshtaProvider({ baseUrl, apiKey: API_KEY });
+    server.use(http.post(`${baseUrl}/v2.0/json/`, () => passthrough()));
+    await expect(offline.listPoints(1)).rejects.toMatchObject({
+      retryable: true,
+      outcomeUnknown: false,
+    });
   });
 });
 

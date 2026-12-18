@@ -27,7 +27,8 @@ export class AdminShipmentsController {
 
   /**
    * 201 with the shipment: `created` with its waybill number, or `queued` / `creating` while it
-   * waits for Nova Poshta (the job finishes it). A repeat returns the same shipment.
+   * waits for Nova Poshta (the job finishes it), or `needs_check` when Nova Poshta may hold a
+   * waybill it did not confirm (staff check, ADR 0020). A repeat returns the same shipment.
    */
   @Post()
   @RequirePermission('orders:write')
