@@ -4,6 +4,7 @@ import type { Client, ClientOptions } from 'openapi-fetch';
 import type { components, paths } from './generated/schema.js';
 
 export type { components, paths };
+export { clientIpHeaders, FORWARDED_FOR_HEADER } from './client-ip.js';
 
 /** A typed API client: paths, parameters, bodies and responses all come from the contracts. */
 export function createApiClient(options: ClientOptions & { baseUrl: string }): Client<paths> {
