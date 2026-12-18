@@ -18,7 +18,7 @@ import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
 import { startHibpMock } from '../support/hibp.js';
 import { composeImage } from '../support/images.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -65,7 +65,7 @@ describe('rate limits (real Redis and Postgres)', () => {
 
   beforeAll(async () => {
     [database, redis] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     hibp = startHibpMock();

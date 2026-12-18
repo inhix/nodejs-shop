@@ -43,7 +43,7 @@ import { newSecretToken } from '../../src/platform/secret-token.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const STOREFRONT = 'https://shop.example.ua';
@@ -68,7 +68,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
   const sealer = new TokenSealer(Buffer.alloc(32, 7));
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,

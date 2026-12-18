@@ -41,7 +41,7 @@ import {
   FakeCheckbox,
 } from '../support/fake-checkbox.js';
 import { composeImage } from '../support/images.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 /** Two lines: 2 × 450 UAH and 1 × 100 UAH, minus a 50 UAH discount. */
@@ -57,7 +57,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
   beforeAll(async () => {
     [database, redisContainer] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     redis = createRedisClient(redisContainer.getConnectionUrl());

@@ -25,7 +25,7 @@ import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { postUpload, startStorage } from '../support/storage.js';
 import type { TestStorage } from '../support/storage.js';
@@ -73,7 +73,7 @@ describe('product images (real Postgres and SeaweedFS)', () => {
   }
 
   beforeAll(async () => {
-    [database, storage] = await Promise.all([startMigratedDatabase(), startStorage()]);
+    [database, storage] = await Promise.all([createTestDatabase(), startStorage()]);
     app = await start({ ...storage.settings });
     offline = await start({ ...UNUSED_STORAGE });
     staffToken = await tokenFor('staff');

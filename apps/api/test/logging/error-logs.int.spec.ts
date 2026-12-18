@@ -8,7 +8,7 @@ import { AppModule } from '../../src/app.module.js';
 import { parseConfig } from '../../src/config/config.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { startHibpMock } from '../support/hibp.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 /** Values a failed sign-up sends to Postgres. None of them may reach the logs. */
@@ -26,7 +26,7 @@ describe('error logs (real Postgres)', () => {
   const lines: string[] = [];
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     hibp = startHibpMock();
     const config = parseConfig({
       ...UNUSED_STORAGE,

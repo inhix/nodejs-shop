@@ -26,7 +26,7 @@ import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashSecretToken, newSecretToken } from '../../src/platform/secret-token.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const MONOBANK = 'https://monobank.test';
@@ -47,7 +47,7 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     monobank = setupServer(
       http.get(`${MONOBANK}/api/merchant/invoice/status`, ({ request }) => {
         const invoiceId = new URL(request.url).searchParams.get('invoiceId') ?? '';

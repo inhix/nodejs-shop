@@ -33,7 +33,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
@@ -78,7 +78,7 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
   let answers: Record<string, (Record<string, unknown> | Response)[]> = {};
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     novaPoshta = setupServer(
       http.post(`${NOVA_POSHTA}/v2.0/json/`, async ({ request }) => {
         const body = (await request.json()) as Sent;

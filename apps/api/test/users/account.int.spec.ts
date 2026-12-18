@@ -18,7 +18,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { hashSessionToken, newSessionToken } from '../../src/users/session-policy.js';
 import { sessions } from '../../src/users/users.schema.js';
 import { hibpRange, startHibpMock } from '../support/hibp.js';
-import { failInsertsInto, startMigratedDatabase } from '../support/postgres.js';
+import { failInsertsInto, createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -32,7 +32,7 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
   let emailCounter = 0;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     hibp = startHibpMock();
     app = await createApp(
       parseConfig({

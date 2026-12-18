@@ -19,7 +19,7 @@ import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { startHibpMock } from '../support/hibp.js';
-import { failInsertsInto, startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
+import { failInsertsInto, createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -59,7 +59,7 @@ describe('staff administration of users (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     hibp = startHibpMock();
     [app, otherInstance] = await Promise.all([startApp(), startApp()]);
     passwordHash = await hashPassword(PASSWORD);

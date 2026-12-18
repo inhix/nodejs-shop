@@ -16,7 +16,7 @@ import { createWorker } from '../../src/worker/worker-bootstrap.js';
 import type { StartedWorker } from '../../src/worker/worker-bootstrap.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { composeImage } from '../support/images.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
@@ -45,7 +45,7 @@ describe('worker start with an empty directory (#241, decision 8)', () => {
 
   beforeAll(async () => {
     [database, redis] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     novaPoshta = setupServer(

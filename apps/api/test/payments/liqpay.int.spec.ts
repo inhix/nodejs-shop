@@ -21,7 +21,7 @@ import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const LIQPAY = 'https://liqpay.test';
@@ -49,7 +49,7 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
   const statuses = new Map<string, Record<string, unknown>>();
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     liqpay = setupServer(
       http.post(`${LIQPAY}/api/request`, async ({ request }) => {
         const form = new URLSearchParams(await request.text());

@@ -15,7 +15,7 @@ import type { StartedWorker } from '../src/worker/worker-bootstrap.js';
 import { UNUSED_STORAGE } from './support/config.js';
 import { composeImage } from './support/images.js';
 import { cuttableProxy } from './support/tcp-proxy.js';
-import { startMigratedDatabase } from './support/postgres.js';
+import { createTestDatabase } from './support/postgres.js';
 import type { MigratedDatabase } from './support/postgres.js';
 
 describe('worker process (real Postgres and Redis)', () => {
@@ -26,7 +26,7 @@ describe('worker process (real Postgres and Redis)', () => {
 
   beforeAll(async () => {
     [database, redis] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     const config = parseConfig({
@@ -179,10 +179,10 @@ describe('worker process (real Postgres and Redis)', () => {
 });
 
 describe('worker shutdown', () => {
-  // Starts its own Postgres and Redis, so it needs a setup-sized budget, not 30 s.
+  // Starts its own Redis, so it needs a setup-sized budget, not 30 s.
   it('stops serving health checks once closed', { timeout: 120_000 }, async () => {
     const [database, redis] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     const { app, healthPort } = await createWorker(
@@ -211,7 +211,7 @@ describe('worker starting while Redis is down (#183 I6)', () => {
     { timeout: 120_000 },
     async () => {
       const [database, redis] = await Promise.all([
-        startMigratedDatabase(),
+        createTestDatabase(),
         new RedisContainer(composeImage('redis')).start(),
       ]);
       const proxy = cuttableProxy({ host: redis.getHost(), port: redis.getFirstMappedPort() });

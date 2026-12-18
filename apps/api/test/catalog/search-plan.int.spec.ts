@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { searchTerms } from '../../src/catalog/store-catalog.service.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 /**
@@ -15,7 +15,7 @@ describe('storefront search plan (real Postgres)', () => {
   let database: MigratedDatabase;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
   });
 
   afterAll(async () => {

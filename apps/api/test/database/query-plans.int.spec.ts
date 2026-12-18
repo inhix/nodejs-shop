@@ -14,7 +14,7 @@ import { PaymentsService } from '../../src/payments/payments.service.js';
 import { OutboxRelay } from '../../src/platform/outbox/outbox-relay.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import type { JobRunner } from '../../src/platform/queue/job-runner.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 interface Statement {
@@ -44,7 +44,7 @@ describe('hot queries use their indexes (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     pool = new Pool({ connectionString: database.url });
     // Every new connection's `query` is recorded; the pool's own methods stay untouched.
     pool.on('connect', (client: PoolClient) => {

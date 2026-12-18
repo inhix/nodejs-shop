@@ -1,13 +1,36 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
+
+const INTEGRATION = ['src/**/*.int.spec.ts', 'test/**/*.int.spec.ts'];
 
 export default defineConfig({
   test: {
-    include: ['src/**/*.spec.ts', 'test/**/*.spec.ts'],
     environment: 'node',
-    // Integration tests start containers; the first run also pulls images.
+    // Some integration tests still start containers of their own; the first run also pulls
+    // images.
     hookTimeout: 120_000,
-    // Integration test files each run their own Postgres, in parallel, and several hash
+    // Integration test files run in parallel against real Postgres, and several hash
     // passwords with Argon2 on purpose; under that load the 5 s default was too tight.
     testTimeout: 30_000,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['src/**/*.spec.ts', 'test/**/*.spec.ts'],
+          exclude: [...configDefaults.exclude, ...INTEGRATION],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'integration',
+          include: INTEGRATION,
+          // One Postgres and one migrated template for the run (test/support/global-setup.ts).
+          // A project's globalSetup runs only when one of its files is selected, so unit runs
+          // do not need Docker.
+          globalSetup: ['test/support/global-setup.ts'],
+        },
+      },
+    ],
   },
 });
