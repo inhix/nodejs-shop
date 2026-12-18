@@ -36,7 +36,13 @@ export function emailSender(config: AppConfig): EmailSender | undefined {
   if (config.EMAIL_SENDER === 'mailpit') return new MailpitEmailSender(config.MAILPIT_URL);
   if (config.EMAIL_SENDER === 'ses') {
     // One attempt per job run: BullMQ retries with backoff (ADR 0018), so the SDK does not too.
-    const client = new SESv2Client({ region: config.SES_REGION, maxAttempts: 1 });
+    // Bounded, so a send always ends well inside the email's claim (`SEND_LEASE_MS`); the SDK's
+    // default has no timeout.
+    const client = new SESv2Client({
+      region: config.SES_REGION,
+      maxAttempts: 1,
+      requestHandler: { connectionTimeout: 2_000, requestTimeout: 10_000 },
+    });
     return new SesEmailSender(client, config.SES_CONFIGURATION_SET);
   }
   return undefined;
