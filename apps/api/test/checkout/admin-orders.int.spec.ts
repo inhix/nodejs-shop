@@ -106,13 +106,13 @@ describe('staff orders (real Postgres)', () => {
   /** A reserved one-item order, placed the way checkout does. */
   async function place(
     paymentMethod: PaymentMethod,
-    options: { phone?: string; email?: string } = {},
+    options: { phone?: string; email?: string; userId?: string } = {},
   ): Promise<{ id: string; number: number; variantId: string }> {
     const variantId = await variant();
     const placed = await database.db.transaction(async (tx) => {
       const order = await app.get(OrdersService).placeOrder(
         {
-          userId: null,
+          userId: options.userId ?? null,
           paymentMethod,
           customer: {
             email: options.email ?? 'olena@example.com',
@@ -586,8 +586,8 @@ describe('staff orders (real Postgres)', () => {
   });
 
   /** A delivered order: shipped, collected (a COD payment collected too, #253). */
-  async function delivered(paymentMethod: PaymentMethod) {
-    const order = await place(paymentMethod);
+  async function delivered(paymentMethod: PaymentMethod, options: { userId?: string } = {}) {
+    const order = await place(paymentMethod, options);
     if (paymentMethod === 'card') {
       await database.db.insert(payments).values({
         orderId: order.id,
@@ -688,6 +688,38 @@ describe('staff orders (real Postgres)', () => {
       }
     });
 
+    it('is staff-only: a customer cannot take back even their own order (403, nothing changes)', async () => {
+      const order = await delivered('card', { userId: customer.id });
+
+      for (const [method, url, payload] of [
+        ['GET', `/admin/orders/${order.id}`, undefined],
+        ['POST', `/admin/orders/${order.id}/return`, { reason: returnReason }],
+      ] as const) {
+        const response = await as(customer, method, url, payload);
+        expect(response.statusCode, `${method} ${url}`).toBe(403);
+        expect(code(response)).toBe('forbidden');
+      }
+
+      const [row] = await database.db
+        .select({ status: orders.status })
+        .from(orders)
+        .where(eq(orders.id, order.id));
+      expect(row?.status).toBe('delivered');
+      const events = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, order.id));
+      expect(events.map((event) => event.type)).not.toContain('order.refund_pending');
+      expect(
+        await database.db
+          .select()
+          .from(auditLog)
+          .where(
+            and(eq(auditLog.entityId, order.id), eq(auditLog.action, 'order.return_received')),
+          ),
+      ).toEqual([]);
+    });
+
     it('answers 404 for no such order, 400 without a reason', async () => {
       const missing = await as(staff, 'POST', `/admin/orders/${randomUUID()}/return`, {
         reason: returnReason,
@@ -702,8 +734,8 @@ describe('staff orders (real Postgres)', () => {
 
   describe('POST /admin/orders/{id}/refund/recorded (#257)', () => {
     /** A returned COD order whose bank-transfer refund waits for staff. */
-    async function waitingForTransfer() {
-      const order = await delivered('cod');
+    async function waitingForTransfer(options: { userId?: string } = {}) {
+      const order = await delivered('cod', options);
       await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: returnReason });
       // What `payments.request_refund` does on `order.refund_pending`.
       await app.get(RefundsService).requestForOrder(order.id);
@@ -752,6 +784,29 @@ describe('staff orders (real Postgres)', () => {
       });
       expect(repeat.statusCode).toBe(200);
       expect(adminOrderSchema.parse(repeat.json()).refunds[0]?.reference).toBe('ПН-2026-00123');
+    });
+
+    it('is staff-only: a customer cannot record their own refund as sent (403, nothing changes)', async () => {
+      const order = await waitingForTransfer({ userId: customer.id });
+
+      const response = await as(customer, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        reference: 'ПН-2026-00999',
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(code(response)).toBe('forbidden');
+      const view = adminOrderSchema.parse(
+        (await as(staff, 'GET', `/admin/orders/${order.id}`)).json(),
+      );
+      expect(view.status).toBe('refund_pending');
+      expect(view.refunds).toMatchObject([
+        { method: 'bank_transfer', status: 'pending', reference: null, recordedBy: null },
+      ]);
+      const refundEvents = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, view.refunds[0]?.id ?? ''));
+      expect(refundEvents.map((event) => event.type)).not.toContain('refund.succeeded');
     });
 
     it('takes no reference too', async () => {
