@@ -28,6 +28,7 @@ import {
   paymentFailed,
   paymentSucceeded,
 } from './payments.events.js';
+import { canChangePaymentStatus } from './payment-status-rules.js';
 import { paymentEvents, payments, RETIRE_REASONS } from './payments.schema.js';
 import { RefundsService } from './refunds.service.js';
 
@@ -325,20 +326,24 @@ export class PaymentsService {
       if (isStale(update, payment)) {
         return finish('stale');
       }
-      if (payment.status === 'succeeded' && update.status !== 'succeeded') {
+      // Only the changes in PAYMENT_STATUS_TRANSITIONS, which the database enforces too.
+      if (!canChangePaymentStatus(payment.status, update.status)) {
         // Taken money never "un-succeeds" here; returns come as refunds (Phase 4).
-        this.logger.error(
-          { paymentId: payment.id, to: update.status },
-          'Succeeded payment reported otherwise',
-        );
+        if (payment.status === 'succeeded') {
+          this.logger.error(
+            { paymentId: payment.id, to: update.status },
+            'Succeeded payment reported otherwise',
+          );
+        }
+        // A finished attempt only comes back if money was taken after all (#185, J4): a retired
+        // attempt's invoice reporting `processing` must not block the order again.
         return finish('ignored');
       }
       if (
         (payment.status === 'failed' || payment.status === 'expired') &&
-        update.status !== 'succeeded'
+        update.status === payment.status
       ) {
-        // A finished attempt only comes back if money was taken after all (#185, J4): a retired
-        // attempt's invoice reporting `processing` must not block the order again.
+        // The same end reported again: it keeps the reason it already has (J4).
         return finish('ignored');
       }
 

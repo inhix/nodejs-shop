@@ -472,7 +472,11 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   `succeeded` payments: a customer can pay at both providers, or after the order was
   cancelled. Every one is recorded, and the extra ones carry `excess_reason` so their money
   goes back (ADR 0019). A unique index here would reject the second payment, and the money
-  would go unrecorded.
+  would go unrecorded. A trigger (migration `0051`) accepts a status change only if it is in
+  `PAYMENT_STATUS_TRANSITIONS` (`src/payments/payment-status-rules.ts`): an open attempt may
+  end any way, a failed or expired one only becomes `succeeded`, and `succeeded` is final; a
+  test tries every pair against the code. New rows are not checked (the code inserts
+  `created`; test fixtures insert finished payments).
 - **Webhooks:** `UNIQUE (provider, dedup_key)` on `payment_events`, so a duplicate webhook
   fails the insert and is skipped.
 - **Refunds:** full refunds only in v1, so a partial unique index allows one refund per

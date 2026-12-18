@@ -75,6 +75,12 @@ LiqPay's card form come from there), with LiqPay `sandbox_` keys, or with a `PUB
 
 `payments.status` keeps its values: `created | processing | succeeded | failed | expired`.
 
+Allowed changes (`PAYMENT_STATUS_TRANSITIONS` in `src/payments/payment-status-rules.ts`, which
+`applyUpdate` checks, and which a database trigger enforces for every write, migration 0051):
+`created` → any other status; `processing` → `succeeded`, `failed`, `expired`; `failed` and
+`expired` → `succeeded` only (money taken after all, #185 J4); `succeeded` → nothing (money goes
+back as a refund, ADR 0022). Writing the same status again is always allowed.
+
 | Ours | monobank | LiqPay |
 |---|---|---|
 | `processing` | `processing` | `processing`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff when reconciliation finds them; a webhook with them is recorded like any other) |
