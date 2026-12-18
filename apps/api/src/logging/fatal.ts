@@ -1,0 +1,61 @@
+import { pino } from 'pino';
+import type { DestinationStream, Logger } from 'pino';
+
+import { serializeError } from './error-serializer.js';
+
+/** What ended the process: a failed start, or an error nothing else caught. */
+export type FatalEvent = 'bootstrap_failed' | 'uncaught_exception' | 'unhandled_rejection';
+
+/** The parts of `process` used here, so tests can pass their own. */
+export interface FatalProcess {
+  on(event: 'uncaughtException', listener: (error: Error) => void): unknown;
+  on(event: 'unhandledRejection', listener: (reason: unknown) => void): unknown;
+  exit(code: number): void;
+}
+
+/**
+ * A logger for the last words of the API and worker processes. It exists before the config is
+ * read (an invalid config is itself fatal), so it cannot be the app's logger; it shares that
+ * logger's error serializer, which keeps query values and other PII out (#90, #100), and writes
+ * JSON lines to stdout the same way. Writes are synchronous, so the line is out before exit.
+ */
+export function createFatalLogger(
+  destination: DestinationStream = pino.destination({ dest: 1, sync: true }),
+): Logger {
+  return pino({ serializers: { err: serializeError } }, destination);
+}
+
+/**
+ * Logs why the process is stopping, as one structured line, then exits with code 1.
+ * Only errors are logged in full; any other thrown or rejected value (which could be a request
+ * object, a config, a token) is logged by its type alone.
+ */
+export function exitOnFatal(
+  logger: Logger,
+  event: FatalEvent,
+  error: unknown,
+  exit: (code: number) => void = (code) => process.exit(code),
+): void {
+  const details =
+    error instanceof Error
+      ? { err: error }
+      : { thrownType: error === null ? 'null' : typeof error };
+  logger.fatal({ event, ...details }, 'Process is exiting after a fatal error');
+  exit(1);
+}
+
+/**
+ * Without these, Node prints a plain-text stack trace to stderr and exits: not JSON, so the log
+ * pipeline cannot parse it, and not passed through the serializer that strips query values.
+ */
+export function handleFatalErrors(logger: Logger, target: FatalProcess = process): void {
+  const exit = (code: number) => {
+    target.exit(code);
+  };
+  target.on('uncaughtException', (error) => {
+    exitOnFatal(logger, 'uncaught_exception', error, exit);
+  });
+  target.on('unhandledRejection', (reason) => {
+    exitOnFatal(logger, 'unhandled_rejection', reason, exit);
+  });
+}

@@ -24,7 +24,8 @@
     "generate": "pnpm build && node dist/scripts/generate-openapi.js",
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "zod": "catalog:"
@@ -33,6 +34,7 @@
     "@shop/config-eslint": "workspace:*",
     "@shop/config-ts": "workspace:*",
     "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
