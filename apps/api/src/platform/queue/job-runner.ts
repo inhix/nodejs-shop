@@ -8,7 +8,7 @@ import type { JobHandler, JobSchedule } from './job-handler.js';
 import { withoutQueryValues } from '../../logging/error-serializer.js';
 import { createQueueRedisClient, queueConnection } from './queue-redis.js';
 import type { QueueRedisClient } from './queue-redis.js';
-import { DEFAULT_JOB_OPTIONS, QUEUE_NAMES, QUEUE_PREFIX } from './queues.js';
+import { DEFAULT_JOB_OPTIONS, QUEUE_CONCURRENCY, QUEUE_NAMES, QUEUE_PREFIX } from './queues.js';
 import type { QueueName } from './queues.js';
 
 /** Queue and worker errors repeat while Redis is down; log them at most this often. */
@@ -254,7 +254,7 @@ export class JobRunner {
     const worker = new Worker(name, (job: Job) => this.process(job), {
       connection: this.connection(),
       prefix: QUEUE_PREFIX,
-      concurrency: 1,
+      concurrency: QUEUE_CONCURRENCY[name],
       ...(this.options.drainDelaySeconds !== undefined && {
         drainDelay: this.options.drainDelaySeconds,
       }),
