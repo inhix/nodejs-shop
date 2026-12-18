@@ -52,7 +52,8 @@ function storageUnavailable(): ProblemException {
 
 /**
  * Staff management of product images (#84, ADR 0015). The browser uploads the file straight to
- * storage with a presigned form; `add` then checks the stored file and records it. Storage is
+ * storage with a presigned form; `add` then copies it to the image's own key, checks the copy
+ * and records it. Storage is
  * called outside database transactions, so a slow storage never holds a pooled connection.
  *
  * Image writes lock the product first, like variant writes, so the variant an image points to
@@ -103,9 +104,40 @@ export class AdminImagesService {
     if (contentType === undefined) {
       throw invalidUpload('foreign_key', 'This key is not an upload for this product.');
     }
-    await this.checkUploadedFile(request.key, contentType);
+    const imageKeyId = await this.freshImageKeyId(request.key);
+    await this.checkUploadAge(request.key);
+    // Attach a copy at a new key no form can write to, and check the copy's bytes: the upload's
+    // form stays valid for 10 minutes and could replace the upload after any check (ADR 0015).
+    const key = imageKey(productId, imageKeyId, contentType);
+    await this.call(this.storage.copy(request.key, key));
+    if (!(await this.isImageFile(key, contentType))) {
+      await this.deleteFile(key);
+      await this.deleteFile(request.key);
+      throw invalidUpload(
+        'not_an_image',
+        `The file is not a ${contentType} image of at most ${String(MAX_IMAGE_BYTES)} bytes.`,
+      );
+    }
 
-    const image = await this.db.transaction(async (tx) => {
+    let image: ImageRow;
+    try {
+      image = await this.insertImage(productId, key, request, context);
+    } catch (error) {
+      await this.deleteFile(key);
+      throw error;
+    }
+    // The upload is used up: its copy is the image.
+    await this.deleteFile(request.key);
+    return toAdminImage(image, this.storage);
+  }
+
+  private async insertImage(
+    productId: string,
+    key: string,
+    request: AddImageRequest,
+    context: AuditContext,
+  ): Promise<ImageRow> {
+    return this.db.transaction(async (tx) => {
       await lockActiveProduct(tx, productId, 'product');
       if (request.variantId !== null) await assertVariantOf(tx, request.variantId, productId);
       const [last] = await tx
@@ -118,7 +150,7 @@ export class AdminImagesService {
           .values({
             productId,
             variantId: request.variantId,
-            s3Key: request.key,
+            s3Key: key,
             alt: request.alt,
             // New images go last.
             sortOrder: (last?.sortOrder ?? -1) + 1,
@@ -144,7 +176,6 @@ export class AdminImagesService {
       );
       return row;
     });
-    return toAdminImage(image, this.storage);
   }
 
   async update(
@@ -210,16 +241,27 @@ export class AdminImagesService {
   }
 
   /**
-   * The upload exists and is what its key promises: within the size limit, of the declared
-   * type, and starting with that type's signature. Storage already enforced the first two
-   * through the form's policy; this also covers a misconfigured storage. A bad file is deleted.
+   * A new key ID for the image's own copy, read with a check that `uploadKey` is not already an
+   * image's file: adding it as an upload would delete that image's file afterwards.
    */
-  private async checkUploadedFile(key: string, contentType: ImageContentType): Promise<void> {
+  private async freshImageKeyId(uploadKey: string): Promise<string> {
+    const result = await this.db.execute<{ keyId: string; taken: boolean }>(
+      sql`SELECT uuidv7() AS "keyId",
+        EXISTS (SELECT 1 FROM ${productImages} WHERE ${productImages.s3Key} = ${uploadKey}) AS taken`,
+    );
+    const [row] = result.rows;
+    if (row === undefined) throw new Error('uuidv7() returned no row');
+    if (row.taken) throw conflict('image_exists', 'This file is already an image.');
+    return row.keyId;
+  }
+
+  /** The upload exists and is recent. */
+  private async checkUploadAge(key: string): Promise<void> {
     const object = await this.call(this.storage.head(key));
     if (object === undefined) {
       throw invalidUpload(
         'upload_missing',
-        'No file was uploaded to this key, or its upload form expired first.',
+        'No file was uploaded to this key, its upload form expired first, or it was already added.',
       );
     }
     // Forms last 10 minutes; an hour leaves room for a slow form. An older file may already be
@@ -230,21 +272,24 @@ export class AdminImagesService {
         'This upload is too old to add. Upload the file again.',
       );
     }
+  }
+
+  /**
+   * The file is what its key promises: within the size limit, of the declared type, and
+   * starting with that type's signature. Storage already enforced the first two through the
+   * form's policy; this also covers a misconfigured storage.
+   */
+  private async isImageFile(key: string, contentType: ImageContentType): Promise<boolean> {
+    const object = await this.call(this.storage.head(key));
     const fits =
-      object.size > 0 && object.size <= MAX_IMAGE_BYTES && object.contentType === contentType;
-    const valid =
+      object !== undefined &&
+      object.size > 0 &&
+      object.size <= MAX_IMAGE_BYTES &&
+      object.contentType === contentType;
+    return (
       fits &&
-      hasImageSignature(
-        await this.call(this.storage.readStart(key, SIGNATURE_LENGTH)),
-        contentType,
-      );
-    if (!valid) {
-      await this.deleteFile(key);
-      throw invalidUpload(
-        'not_an_image',
-        `The file is not a ${contentType} image of at most ${String(MAX_IMAGE_BYTES)} bytes.`,
-      );
-    }
+      hasImageSignature(await this.call(this.storage.readStart(key, SIGNATURE_LENGTH)), contentType)
+    );
   }
 
   /** Best effort: a file left behind is removed by the orphan sweep. */

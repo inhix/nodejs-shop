@@ -32,7 +32,7 @@ file to the product.
 
 **Storage behind an interface.** Business code depends on `ObjectStorage`
 (`apps/api/src/platform/storage/`): presign an upload, read an object's size, type and first
-bytes, delete, build the public URL. `S3ObjectStorage` implements it with the official AWS SDK
+bytes, copy an object inside storage, delete, build the public URL. `S3ObjectStorage` implements it with the official AWS SDK
 v3 packages `@aws-sdk/client-s3` and `@aws-sdk/s3-presigned-post` (pinned exactly). Setting
 `S3_ENDPOINT` points it at an S3-compatible server; without local keys it uses the SDK's
 default credentials, which is the ECS task role in AWS.
@@ -44,9 +44,11 @@ default credentials, which is the ECS task role in AWS.
    10 MiB, exactly the declared type (JPEG, PNG or WebP), only that key, for 10 minutes.
    Only a POST policy can limit the size; a presigned PUT URL cannot.
 2. The browser sends the file straight to storage. `POST /admin/products/{id}/images` then
-   checks the stored object (it exists, it is under this product, its size and type, and its
-   first bytes are that image type's signature), and inserts the `product_images` row with an
-   audit entry. A file that fails the check is deleted.
+   checks the upload (it exists, it is under this product, it is under an hour old), copies it
+   inside storage to a new key the server chooses (same shape, a fresh UUIDv7, never given a
+   form), checks the copy (its size and type, and its first bytes are that image type's
+   signature), inserts the `product_images` row for the copy with an audit entry, and deletes
+   the upload. A file that fails the check is deleted, upload and copy.
 
 Storage calls happen outside database transactions, so a slow storage never holds a pooled
 connection. If storage does not answer within seconds, the API returns 503
@@ -79,10 +81,13 @@ another key, a tampered policy, and an expired form (`AccessDenied` or
 - Files can be left behind: uploads that are never added, files whose delete failed, and
   images of deleted products. A sweep job (Phase 3, with the outbox and BullMQ) or an S3
   lifecycle rule removes them; nothing depends on it until then.
-- A form can be reused until it expires, so within those 10 minutes the staff member who asked
-  for it can replace the file at that key, even after it was added. The replacement still has
-  to match the declared type and size. Accepted: only staff with `catalog:write` get forms,
-  and they can change images anyway.
+- A form can be reused until it expires, so within those 10 minutes the file at its key can be
+  replaced, even after a check. Images therefore never point at an upload key: the checked
+  bytes are a copy at a key no form can write to, so an added image cannot change. A file
+  written again with the form is only a new upload, checked if it is added.
+- Adding uses an upload up: adding the same key again finds nothing (`upload_missing`), and
+  an image's own key is refused as an upload (`image_exists`). Two adds of one upload racing
+  each other can both succeed, making two images of the same valid file; staff delete one.
 - In AWS, CloudFront should send `X-Content-Type-Options: nosniff` with images, so a file
   that only claims to be an image is never run as something else. To do with the bucket and
   CloudFront Terraform, in the infrastructure phase.

@@ -43,6 +43,11 @@ export interface ObjectStorage {
    * the bucket this way without holding it all in memory.
    */
   list(prefix: string): AsyncIterable<readonly ListedObject[]>;
+  /**
+   * Copies an object to another key, with its type, inside storage (no bytes pass through the
+   * app). Images are attached from such a copy, which no upload form can overwrite (ADR 0015).
+   */
+  copy(sourceKey: string, targetKey: string): Promise<void>;
   /** Deletes the object; deleting a missing object succeeds. */
   delete(key: string): Promise<void>;
   /** Where customers load the object from (CloudFront in AWS). */

@@ -8555,7 +8555,7 @@
       "ImageKey": {
         "type": "string",
         "pattern": "^products\\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.(jpg|png|webp)$",
-        "description": "The `key` from `createImageUpload`, unchanged."
+        "description": "Chosen by the server: an upload's `key` from `createImageUpload`, or an added image's own copy."
       },
       "UpdateImageRequest": {
         "type": "object",

@@ -351,6 +351,39 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     expect(await redis.get('lock:checkbox-shift')).toBeNull();
   });
 
+  it('keeps the shift lock while the work outlasts its TTL, and frees only its own', async () => {
+    const ttlMs = 300;
+    let second = false;
+    const outlasting = withShiftLock(
+      redis,
+      async () => {
+        // Three TTLs of work: without renewal the lock would expire and let the other in.
+        await new Promise((resolve) => setTimeout(resolve, ttlMs * 3));
+        expect(second).toBe(false);
+      },
+      { ttlMs, pollMs: 20 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const waiting = withShiftLock(
+      redis,
+      () => {
+        second = true;
+        return Promise.resolve();
+      },
+      { ttlMs, pollMs: 20 },
+    );
+    await Promise.all([outlasting, waiting]);
+    expect(second).toBe(true);
+    expect(await redis.get('lock:checkbox-shift')).toBeNull();
+
+    // A holder whose lock expired and was taken by another worker leaves the new one alone.
+    await withShiftLock(redis, async () => {
+      await redis.set('lock:checkbox-shift', 'another-worker', { PX: 10_000 });
+    });
+    expect(await redis.get('lock:checkbox-shift')).toBe('another-worker');
+    await redis.del('lock:checkbox-shift');
+  });
+
   it('signs in again when Checkbox no longer accepts the cached token', async () => {
     const first = await paid();
     const second = await paid();
