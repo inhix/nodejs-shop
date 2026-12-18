@@ -3,7 +3,7 @@ import type { DestinationStream } from 'pino';
 
 import { ConfigValidationError, parseMigrationConfig } from '../config/config.js';
 import { serializeError } from '../logging/error-serializer.js';
-import { MigrationsAppliedError, runMigrations } from './migrator.js';
+import { MigrationFailedError, MigrationsAppliedError, runMigrations } from './migrator.js';
 
 export interface MigrateCommandOptions {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -45,11 +45,14 @@ export async function migrateCommand(options: MigrateCommandOptions): Promise<nu
     logger.info(result, 'Database is up to date');
     return 0;
   } catch (error) {
-    // Migrations run in one transaction, so a failure before the commit applies nothing.
+    // Migrations run in one transaction, so a failure before the commit applies nothing, unless
+    // a migration outside a transaction split the run (NO_TRANSACTION_MARKER).
     const message =
       error instanceof MigrationsAppliedError
         ? 'Migrations were applied, then the migration step failed'
-        : 'Migration failed; no changes were applied';
+        : error instanceof MigrationFailedError && error.changedSomething
+          ? 'Migration failed; changes committed before it stay applied. Fix it and run again'
+          : 'Migration failed; no changes were applied';
     logger.error({ err: error }, message);
     return 1;
   }

@@ -122,6 +122,9 @@ it on a BullMQ queue.
 - After a schema change run `pnpm db:generate` and commit the migration; a test fails otherwise.
 - Never edit a migration that has been merged. Create a new one.
 - Migrations never run on app startup; they run as a separate deploy step.
+- Pending migrations apply in one transaction. One that cannot (`CREATE INDEX CONCURRENTLY`)
+  starts with `-- migrate:no-transaction` and must be safe to rerun from its first statement;
+  see `NO_TRANSACTION_MARKER` in `src/database/migrator.ts`.
 - Add indexes for every foreign key and for query patterns you introduce.
 
 ## Docker and versions

@@ -13,7 +13,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DB_CASING } from '../../src/database/casing.js';
 import {
   MIGRATION_LOCK_KEY,
+  MigrationFailedError,
   MigrationHistoryError,
+  NO_TRANSACTION_MARKER,
   runMigrations,
 } from '../../src/database/migrator.js';
 import { composeImage } from '../support/images.js';
@@ -233,7 +235,7 @@ describe('runMigrations (real Postgres)', () => {
   it('rolls back every pending migration when one fails', async () => {
     const url = await freshDatabase();
     const folder = migrationsFolder(['CREATE TABLE first (id int);', 'SELECT 1 / 0;']);
-    // Drizzle wraps the Postgres error; the original is the cause.
+    // The runner names the failed migration; the Postgres error is the cause.
     await expect(
       runMigrations({ databaseUrl: url, migrationsFolder: folder }),
     ).rejects.toMatchObject({ cause: { message: 'division by zero' } });
@@ -242,6 +244,100 @@ describe('runMigrations (real Postgres)', () => {
     expect(
       await runMigrations({ databaseUrl: url, migrationsFolder: migrationsFolder([]) }),
     ).toEqual({ applied: 0, total: 0 });
+  });
+
+  describe('a migration marked to run outside a transaction', () => {
+    const concurrently = [
+      NO_TRANSACTION_MARKER,
+      'DROP INDEX CONCURRENTLY IF EXISTS "things_name_idx";',
+      '--> statement-breakpoint',
+      'CREATE INDEX CONCURRENTLY "things_name_idx" ON "things" ("name");',
+    ].join('\n');
+
+    async function validIndex(url: string, name: string): Promise<boolean | undefined> {
+      return withClient(url, async (client) => {
+        const result = await client.query<{ valid: boolean }>(
+          'SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)',
+          [name],
+        );
+        return result.rows[0]?.valid;
+      });
+    }
+
+    it('runs CREATE INDEX CONCURRENTLY, between migrations that keep their transaction', async () => {
+      const url = await freshDatabase();
+      const folder = migrationsFolder([
+        'CREATE TABLE things (id int, name text);',
+        concurrently,
+        'ALTER TABLE things ADD COLUMN extra int;',
+      ]);
+
+      expect(await runMigrations({ databaseUrl: url, migrationsFolder: folder })).toEqual({
+        applied: 3,
+        total: 3,
+      });
+
+      expect(await validIndex(url, 'things_name_idx')).toBe(true);
+      // Recorded as Drizzle records any migration: a second run finds nothing to do.
+      expect(await runMigrations({ databaseUrl: url, migrationsFolder: folder })).toEqual({
+        applied: 0,
+        total: 3,
+      });
+    });
+
+    it('keeps what was committed before it when it fails, and a rerun finishes it', async () => {
+      const url = await freshDatabase();
+      const failing = migrationsFolder([
+        'CREATE TABLE things (id int, name text);',
+        `${concurrently}\n--> statement-breakpoint\nSELECT 1 / 0;`,
+      ]);
+
+      const error = await runMigrations({ databaseUrl: url, migrationsFolder: failing }).catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(error).toBeInstanceOf(MigrationFailedError);
+      expect(error).toMatchObject({
+        tag: '0001_test',
+        committed: 1,
+        outsideTransaction: true,
+        cause: { message: 'division by zero' },
+      });
+      // The first migration and the statements before the failing one stay; the failed
+      // migration is not recorded, so the next run starts it again.
+      expect(await tableExists(url, 'things')).toBe(true);
+      expect(await validIndex(url, 'things_name_idx')).toBe(true);
+      const fixed = migrationsFolder(['CREATE TABLE things (id int, name text);', concurrently]);
+      expect(await runMigrations({ databaseUrl: url, migrationsFolder: fixed })).toEqual({
+        applied: 1,
+        total: 2,
+      });
+    });
+
+    it('is needed: without the marker, the migration runs in a transaction as before', async () => {
+      const url = await freshDatabase();
+      const folder = migrationsFolder([
+        'CREATE TABLE things (id int, name text);',
+        'CREATE INDEX CONCURRENTLY "things_name_idx" ON "things" ("name");',
+      ]);
+
+      await expect(
+        runMigrations({ databaseUrl: url, migrationsFolder: folder }),
+      ).rejects.toMatchObject({
+        committed: 0,
+        cause: { message: 'CREATE INDEX CONCURRENTLY cannot run inside a transaction block' },
+      });
+      expect(await tableExists(url, 'things')).toBe(false);
+    });
+
+    it('refuses the marker anywhere but the first line, where it would be ignored', async () => {
+      const url = await freshDatabase();
+      const folder = migrationsFolder([`SELECT 1;\n${NO_TRANSACTION_MARKER}\nSELECT 2;`]);
+
+      await expect(
+        runMigrations({ databaseUrl: url, migrationsFolder: folder }),
+      ).rejects.toBeInstanceOf(MigrationHistoryError);
+    });
   });
 
   it('gives up when another runner holds the lock too long', async () => {
