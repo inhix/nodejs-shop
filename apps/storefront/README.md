@@ -43,10 +43,29 @@ process prints the variable names (never the values) and exits with code 1.
 - Admin's login PR reuses this design: the session cookie, the client's `fetch`, the error
   mapping and the Origin check, shared rather than copied.
 
+## Languages
+
+Ukrainian is the default and has no URL prefix; English is under `/en` (ADR 0025). Locale
+routing runs in `src/proxy.ts` with next-intl; `/uk/...` redirects to the unprefixed URL.
+
+- Text lives in `messages/uk.json` and `messages/en.json`. Add a key to both: `uk.json` types
+  `t(...)`, so an unknown key or one missing from `en.json` fails `pnpm typecheck`, and
+  `messages.spec.ts` fails on a key that exists only in `en.json`.
+- Link with `Link` from `src/i18n/navigation.ts`, not `next/link`: it adds `/en` when needed.
+- Server components read text with `getTranslations` or `useTranslations`; client components
+  with `useTranslations` (the layout passes the messages to them).
+
+## UI
+
+Components and the theme come from `@shop/ui` (shadcn/ui, see its README). `src/app/globals.css`
+imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney` from `@shop/ui`.
+
 ## Endpoints
 
-- `/`: placeholder home page showing whether the API is reachable (rendered per request).
-- `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
+- `/` and `/en`: placeholder home page with the site header and footer, showing whether the API
+  is reachable (rendered per request). Unknown paths render the localized 404 page.
+- `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
+  routing.
 
 ## Docker
 

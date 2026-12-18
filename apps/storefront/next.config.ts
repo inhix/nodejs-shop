@@ -3,9 +3,12 @@ import { join } from 'node:path';
 
 import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
+import createNextIntlPlugin from 'next-intl/plugin';
 
 // The monorepo root: standalone output must trace files outside this app (workspace packages).
 const repoRoot = join(import.meta.dirname, '../..');
+
+const withNextIntl = createNextIntlPlugin();
 
 /**
  * Browser security headers on every response (#128, F4; Q1). A static policy, as in the Next.js
@@ -48,7 +51,8 @@ export default function config(phase: string): NextConfig {
     process.loadEnvFile(rootEnv);
   }
 
-  return {
+  // next-intl's plugin points Next at src/i18n/request.ts (ADR 0025).
+  return withNextIntl({
     // Self-contained server in .next/standalone, used by the Docker image.
     output: 'standalone',
     outputFileTracingRoot: repoRoot,
@@ -60,5 +64,5 @@ export default function config(phase: string): NextConfig {
       Promise.resolve([
         { source: '/:path*', headers: securityHeaders(phase === PHASE_DEVELOPMENT_SERVER) },
       ]),
-  };
+  });
 }

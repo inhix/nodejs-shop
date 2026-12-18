@@ -24,7 +24,7 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0005](0005-drizzle-over-prisma.md) | Drizzle ORM over Prisma | Accepted |
 | [0006](0006-redis-and-node-redis.md) | Redis 7.2 OSS with the node-redis client | Accepted |
 | [0007](0007-contracts-pipeline.md) | Contracts pipeline: Zod -> OpenAPI -> generated client | Accepted |
-| [0008](0008-nextjs-frontends.md) | Next.js App Router for the storefront and admin | Accepted |
+| [0008](0008-nextjs-frontends.md) | Next.js App Router for the storefront and admin | Accepted (languages settled by 0025) |
 | [0009](0009-terraform.md) | Terraform for AWS infrastructure | Accepted |
 | [0010](0010-aws-access-model.md) | AWS access model: one account, short-lived credentials only | Accepted |
 | [0011](0011-order-state-machine.md) | Order state machine | Accepted |
@@ -41,5 +41,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0022](0022-refunds.md) | Refunds | Accepted |
 | [0023](0023-email-and-notifications.md) | Email and notifications: SES in production, Mailpit locally | Accepted |
 | [0024](0024-client-ip-behind-nextjs.md) | The client IP behind the Next.js servers, and shared IPs | Accepted |
+| [0025](0025-storefront-i18n-routing.md) | Storefront languages: next-intl, Ukrainian without a URL prefix | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.
