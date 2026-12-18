@@ -1,0 +1,4 @@
+ALTER TABLE "shipments" DROP CONSTRAINT "shipments_status_valid";--> statement-breakpoint
+ALTER TABLE "shipments" DROP CONSTRAINT "shipments_created_has_waybill";--> statement-breakpoint
+ALTER TABLE "shipments" ADD CONSTRAINT "shipments_status_valid" CHECK ("shipments"."status" IN ('queued', 'creating', 'needs_check', 'created', 'failed', 'cancelled', 'in_transit', 'arrived', 'delivered', 'returning', 'returned', 'lost'));--> statement-breakpoint
+ALTER TABLE "shipments" ADD CONSTRAINT "shipments_created_has_waybill" CHECK ("shipments"."status" IN ('queued', 'creating', 'needs_check', 'failed', 'cancelled') OR "shipments"."waybill_number" IS NOT NULL);

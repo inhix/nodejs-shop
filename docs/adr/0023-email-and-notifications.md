@@ -102,7 +102,7 @@ sending. Logs carry the template, the row ID and the hashed recipient, never the
 | `order.shipped` | Parcel on its way, waybill number |
 | `order.cancelled` | Order cancelled |
 | `order.refunded` | Money returned |
-| `payment.excess`, unrequested `reversed`, receipts or refunds failed for good | Staff alert to `STAFF_ALERT_EMAIL` |
+| `payment.excess`, unrequested `reversed`, receipts or refunds failed for good, `shipment.needs_check` (ADR 0020) | Staff alert to `STAFF_ALERT_EMAIL` |
 | `user.verification_requested` (4k) | Verification link. The event carries the user ID only; the job asks `UsersService` for a fresh token when it sends, so no raw token is ever stored in the outbox or Redis |
 
 ### Bounces and complaints

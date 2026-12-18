@@ -16,15 +16,29 @@ import type { OrderForShipment } from '../orders/orders.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { LOCKER_LIMITS } from './locker-limits.js';
-import { shipmentRequested } from './shipping.events.js';
+import { shipmentNeedsCheck, shipmentRequested } from './shipping.events.js';
 import { deliveryCities, pickupPoints, shipments } from './shipping.schema.js';
-import { SHIPPING_PROVIDER, ShippingProviderError } from './shipping-provider.js';
-import type { ShippingProvider } from './shipping-provider.js';
+import {
+  CARRIER_CALL_LIMIT_MS,
+  SHIPPING_PROVIDER,
+  ShippingProviderError,
+} from './shipping-provider.js';
+import type { CreatedWaybill, ShippingProvider } from './shipping-provider.js';
 
-/** How long one claim lasts: two calls of up to 30 s each, with room to spare. */
-const CLAIM_SECONDS = 120;
+/**
+ * How long one claim lasts: the two provider calls (recipient, waybill) at their full limit,
+ * retries included, plus a minute for our own queries. Every write after a call also checks the
+ * claim is still ours, so a caller that overran it changes nothing.
+ */
+const CLAIM_SECONDS = (2 * CARRIER_CALL_LIMIT_MS) / 1000 + 60;
 
 type Shipment = typeof shipments.$inferSelect;
+
+/** A claimed shipment and the `claimed_until` this caller set: its proof of holding the claim. */
+interface Claim {
+  readonly shipment: Shipment;
+  readonly until: Date;
+}
 
 /** What one attempt at Nova Poshta came to. */
 export type ShipmentOutcome =
@@ -34,6 +48,8 @@ export type ShipmentOutcome =
   | 'failed'
   /** Nova Poshta could not be reached; the job tries again. */
   | 'queued'
+  /** Nova Poshta may have created it without telling us: staff check, nothing is retried. */
+  | 'needs_check'
   /** Someone else holds the claim right now. */
   | 'busy'
   /** Staff deleted it before it was created (#251): nothing to do. */
@@ -267,8 +283,9 @@ export class ShipmentsService {
 
   /**
    * One attempt at Nova Poshta for a shipment, by the request or the job: claim it, register the
-   * recipient once, create the waybill, record the result. Idempotent: a created or failed
-   * shipment is left alone.
+   * recipient once, create the waybill, record the result. Idempotent: a created, failed or
+   * unconfirmed shipment is left alone. Every write after the claim holds only while the claim is
+   * still this caller's (`claimed_until` as it set it).
    */
   async process(shipmentId: string): Promise<ShipmentOutcome> {
     const provider = this.provider;
@@ -277,7 +294,8 @@ export class ShipmentsService {
       .update(shipments)
       .set({
         status: 'creating',
-        claimedUntil: sql`now() + make_interval(secs => ${CLAIM_SECONDS})`,
+        // Whole milliseconds, so the value read back into a Date compares equal in `held`.
+        claimedUntil: sql`date_trunc('milliseconds', now() + make_interval(secs => ${CLAIM_SECONDS}))`,
       })
       .where(
         and(
@@ -291,13 +309,20 @@ export class ShipmentsService {
       if (current.status === 'created') return 'created';
       if (current.status === 'failed') return 'failed';
       if (current.status === 'cancelled') return 'cancelled';
+      if (current.status === 'needs_check') return 'needs_check';
       return 'busy';
     }
+    // Set just above; the `shipments_claim_while_creating` check keeps it so.
+    if (claimed.claimedUntil === null)
+      throw new Error(`Shipment ${shipmentId} claimed without time`);
+    const claim: Claim = { shipment: claimed, until: claimed.claimedUntil };
     const order = await this.orders.orderForShipment(claimed.orderId);
     const point = await this.point(claimed.pickupPointId);
     if (order === undefined || point === undefined) {
       throw new Error(`Shipment ${shipmentId} lost its order or pickup point`);
     }
+    let step: 'recipient' | 'waybill' = 'recipient';
+    let waybill: CreatedWaybill;
     try {
       let recipient =
         claimed.recipientRef !== null && claimed.recipientContactRef !== null
@@ -311,12 +336,15 @@ export class ShipmentsService {
           phone: order.phone,
         });
         // Kept at once: a retry after a waybill failure must not register the person again.
-        await this.db
+        const kept = await this.db
           .update(shipments)
           .set({ recipientRef: recipient.recipientRef, recipientContactRef: recipient.contactRef })
-          .where(eq(shipments.id, shipmentId));
+          .where(held(claim))
+          .returning({ id: shipments.id });
+        if (kept.length === 0) return this.claimLost(claim, 'before creating the waybill');
       }
-      const waybill = await provider.createWaybill({
+      step = 'waybill';
+      waybill = await provider.createWaybill({
         recipient,
         recipientPhone: order.phone,
         cityRef: point.cityRef,
@@ -331,40 +359,113 @@ export class ShipmentsService {
         heightCm: claimed.heightCm,
         sendDate: new Date(),
       });
-      await this.db
-        .update(shipments)
-        .set({
-          status: 'created',
-          claimedUntil: null,
-          waybillRef: waybill.ref,
-          waybillNumber: waybill.number,
-          deliveryCostAmount: waybill.deliveryCost,
-          estimatedDeliveryDate: waybill.estimatedDeliveryDate,
-          errorCodes: [],
-        })
-        .where(eq(shipments.id, shipmentId));
-      this.logger.log({ shipmentId, orderId: claimed.orderId }, 'Waybill created');
-      return 'created';
     } catch (error) {
-      if (error instanceof ShippingProviderError && !error.retryable) {
-        await this.db
-          .update(shipments)
-          .set({ status: 'failed', claimedUntil: null, errorCodes: [...error.codes] })
-          .where(eq(shipments.id, shipmentId));
-        this.logger.error(
-          { shipmentId, orderId: claimed.orderId, errorCodes: error.codes },
-          'Nova Poshta refused a waybill',
-        );
-        return 'failed';
-      }
-      // Unreachable or overloaded: hand it back for the job.
-      await this.db
-        .update(shipments)
-        .set({ status: 'queued', claimedUntil: null })
-        .where(eq(shipments.id, shipmentId));
-      this.logger.warn({ shipmentId, err: error }, 'Waybill queued: Nova Poshta did not answer');
-      return 'queued';
+      return this.recordFailure(claim, step, error);
     }
+    return this.recordCreated(claim, waybill);
+  }
+
+  private async recordCreated(claim: Claim, waybill: CreatedWaybill): Promise<ShipmentOutcome> {
+    const { id: shipmentId, orderId } = claim.shipment;
+    const [row] = await this.db
+      .update(shipments)
+      .set({
+        status: 'created',
+        claimedUntil: null,
+        waybillRef: waybill.ref,
+        waybillNumber: waybill.number,
+        deliveryCostAmount: waybill.deliveryCost,
+        estimatedDeliveryDate: waybill.estimatedDeliveryDate,
+        errorCodes: [],
+      })
+      .where(held(claim))
+      .returning({ id: shipments.id });
+    if (row !== undefined) {
+      this.logger.log({ shipmentId, orderId }, 'Waybill created');
+      return 'created';
+    }
+    // The claim ran out while Nova Poshta worked, and another attempt took the row over: it may
+    // be creating a second waybill now. This one exists at Nova Poshta, so it is never dropped
+    // silently: it is logged with its number and staff are alerted to compare and delete one.
+    await this.outbox.write(
+      shipmentNeedsCheck,
+      {
+        aggregateType: 'shipment',
+        aggregateId: shipmentId,
+        payload: { shipmentId, orderId, reason: 'claim_lost', waybillNumber: waybill.number },
+      },
+      this.db,
+    );
+    this.logger.error(
+      { shipmentId, orderId, waybillNumber: waybill.number },
+      'Waybill created after the claim ran out; staff alerted',
+    );
+    return 'busy';
+  }
+
+  private async recordFailure(
+    claim: Claim,
+    step: 'recipient' | 'waybill',
+    error: unknown,
+  ): Promise<ShipmentOutcome> {
+    const { id: shipmentId, orderId } = claim.shipment;
+    if (error instanceof ShippingProviderError && !error.retryable) {
+      const [row] = await this.db
+        .update(shipments)
+        .set({ status: 'failed', claimedUntil: null, errorCodes: [...error.codes] })
+        .where(held(claim))
+        .returning({ id: shipments.id });
+      if (row === undefined) return this.claimLost(claim, 'after Nova Poshta refused');
+      this.logger.error(
+        { shipmentId, orderId, errorCodes: error.codes },
+        'Nova Poshta refused a waybill',
+      );
+      return 'failed';
+    }
+    if (error instanceof ShippingProviderError && error.outcomeUnknown && step === 'waybill') {
+      // Nova Poshta may have created the waybill (ADR 0020): its docs give no way to find it by a
+      // reference of ours, so nothing calls it again; staff check the cabinet.
+      const row = await this.db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(shipments)
+          .set({ status: 'needs_check', claimedUntil: null })
+          .where(held(claim))
+          .returning({ id: shipments.id });
+        await this.outbox.write(
+          shipmentNeedsCheck,
+          {
+            aggregateType: 'shipment',
+            aggregateId: shipmentId,
+            payload: { shipmentId, orderId, reason: 'outcome_unknown', waybillNumber: null },
+          },
+          tx,
+        );
+        return updated;
+      });
+      this.logger.error(
+        { shipmentId, orderId, err: error, claimHeld: row !== undefined },
+        'Waybill outcome unknown: Nova Poshta did not answer the create call; staff alerted',
+      );
+      return row === undefined ? 'busy' : 'needs_check';
+    }
+    // Unreachable or overloaded, and surely nothing created: hand it back for the job.
+    const [row] = await this.db
+      .update(shipments)
+      .set({ status: 'queued', claimedUntil: null })
+      .where(held(claim))
+      .returning({ id: shipments.id });
+    if (row === undefined) return this.claimLost(claim, 'after Nova Poshta did not answer');
+    this.logger.warn({ shipmentId, err: error }, 'Waybill queued: Nova Poshta did not answer');
+    return 'queued';
+  }
+
+  /** Another attempt holds the row now: this one records nothing and leaves it to that one. */
+  private claimLost(claim: Claim, when: string): ShipmentOutcome {
+    this.logger.warn(
+      { shipmentId: claim.shipment.id, orderId: claim.shipment.orderId },
+      `Waybill claim ran out ${when}; left to the attempt that holds it`,
+    );
+    return 'busy';
   }
 
   /** The order's latest shipment, for the staff order view; null before any. */
@@ -433,6 +534,15 @@ export class ShipmentsService {
           : 'This order has no pickup point (placed before they were required).',
     });
   }
+}
+
+/** The row is still `creating` under this caller's claim. */
+function held(claim: Claim) {
+  return and(
+    eq(shipments.id, claim.shipment.id),
+    eq(shipments.status, 'creating'),
+    eq(shipments.claimedUntil, claim.until),
+  );
 }
 
 /** Nova Poshta's locker limits, before anything is sent (400). */

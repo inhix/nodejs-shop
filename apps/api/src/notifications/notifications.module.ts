@@ -26,6 +26,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ShipmentNeedsCheckAlertJob,
 } from './staff-alerts.job.js';
 import { StaffAlerts } from './staff-alerts.service.js';
 import { SesEmailSender } from './senders/ses-email-sender.js';
@@ -72,6 +73,7 @@ export class NotificationsJobsModule {
         ManualRefundAlertJob,
         RefundFailedAlertJob,
         FiscalReceiptFailedAlertJob,
+        ShipmentNeedsCheckAlertJob,
         { provide: EMAIL_SENDER, useValue: emailSender(config) },
         { provide: EMAIL_SETTINGS, useValue: emailSettings(config) },
         {
@@ -90,6 +92,7 @@ export class NotificationsJobsModule {
         ManualRefundAlertJob,
         RefundFailedAlertJob,
         FiscalReceiptFailedAlertJob,
+        ShipmentNeedsCheckAlertJob,
         EmailVerificationJob,
       ],
     };

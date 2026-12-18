@@ -10,8 +10,8 @@ import type { ShipmentEventPayload } from './shipping.events.js';
 /**
  * Creates a requested waybill the request itself could not (#249, ADR 0020: queue fallback when
  * Nova Poshta is down). Consumes `shipment.requested`, which every request writes, so it also
- * covers a request that crashed before calling. Idempotent: a created or refused shipment is left
- * alone; one the request is still working on is tried again later.
+ * covers a request that crashed before calling. Idempotent: a created, refused or unconfirmed
+ * shipment is left alone; one the request is still working on is tried again later.
  */
 @Injectable()
 export class CreateWaybillJob implements JobHandler<EventEnvelope<ShipmentEventPayload>> {
@@ -32,6 +32,10 @@ export class CreateWaybillJob implements JobHandler<EventEnvelope<ShipmentEventP
     }
     if (outcome === 'failed') {
       this.logger.warn({ shipmentId: data.payload.shipmentId }, 'Waybill refused; staff decide');
+    }
+    if (outcome === 'needs_check') {
+      // Never retried: Nova Poshta may already hold the waybill (ADR 0020).
+      this.logger.warn({ shipmentId: data.payload.shipmentId }, 'Waybill unconfirmed; staff check');
     }
   }
 }

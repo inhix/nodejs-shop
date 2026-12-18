@@ -122,7 +122,8 @@ export const pickupPoints = pgTable(
  * called directly, and the `shipping.create_waybill` job retries while it is unreachable. Whoever
  * calls Nova Poshta first claims the row (`creating` until `claimed_until`), so the request and
  * the job never create two waybills at once. A `failed` row stays as a record; staff request a
- * new one.
+ * new one. A `needs_check` row (Nova Poshta may have created the waybill, ADR 0020) blocks a new
+ * request until staff have checked the cabinet and deleted it.
  */
 export const shipments = pgTable(
   'shipments',
@@ -190,7 +191,7 @@ export const shipments = pgTable(
     // still queued). Before that it has none (#251, #253).
     check(
       'shipments_created_has_waybill',
-      sql`${table.status} IN ('queued', 'creating', 'failed', 'cancelled') OR ${table.waybillNumber} IS NOT NULL`,
+      sql`${table.status} IN ('queued', 'creating', 'needs_check', 'failed', 'cancelled') OR ${table.waybillNumber} IS NOT NULL`,
     ),
     check(
       'shipments_waybill_only_when_created',

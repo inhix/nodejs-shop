@@ -26,6 +26,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ShipmentNeedsCheckAlertJob,
 } from '../../src/notifications/staff-alerts.job.js';
 import { StaffAlerts } from '../../src/notifications/staff-alerts.service.js';
 import { formatMoney } from '../../src/notifications/templates/format.js';
@@ -556,6 +557,23 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain('Відповідь провайдера: cash_register.receipts_limit');
       expect(sender.sent[1]?.text).toContain('Чек: чек продажу');
       expect(sender.sent[1]?.text).toContain('Причина: total_mismatch');
+    });
+
+    it('alerts staff to a waybill Nova Poshta may hold (ADR 0020)', async () => {
+      const order = await placed();
+      const shipmentId = randomUUID();
+
+      await new ShipmentNeedsCheckAlertJob(alerts()).handle(
+        envelope('shipment.needs_check', shipmentId, {
+          shipmentId,
+          orderId: order.orderId,
+          reason: 'claim_lost' as const,
+          waybillNumber: '20600000000123',
+        }),
+      );
+
+      expect(sender.sent[0]?.subject).toContain('Перевірте накладну в кабінеті Нової пошти');
+      expect(sender.sent[0]?.text).toContain('Зайва накладна: 20600000000123');
     });
 
     it('sends no alert without STAFF_ALERT_EMAIL', async () => {

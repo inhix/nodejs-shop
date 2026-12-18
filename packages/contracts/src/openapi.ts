@@ -1254,7 +1254,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '201': {
           description:
-            'The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta.',
+            'The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta, or `needs_check` when Nova Poshta did not answer the create call in time: it may hold the waybill, so nothing is retried until staff check its cabinet and delete the shipment.',
           content: { 'application/json': { schema: adminShipmentSchema } },
         },
         '400': badRequest(
