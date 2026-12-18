@@ -5,6 +5,7 @@ import type {
   ChangePasswordRequest,
   LoginRequest,
   RegisterRequest,
+  Role,
   Session,
   User,
 } from '@shop/contracts';
@@ -147,12 +148,18 @@ export class AuthService {
 
     let account: (User & { passwordHash: string }) | undefined;
     let signedIn: Session | undefined;
+    /** The staff account whose cross-IP window this attempt took a slot in, if any. */
+    let staffKey: string | undefined;
     try {
       [account] = await this.db
         .select({ ...USER_COLUMNS, passwordHash: users.passwordHash })
         .from(users)
         .where(eq(users.email, request.email))
         .limit(1);
+      if (account !== undefined && account.role !== 'customer') {
+        await this.consumeStaffAttempt(account.id, account.role, client);
+        staffKey = account.id;
+      }
       const valid =
         account === undefined
           ? await verifyAgainstDummy(request.password).then(() => false)
@@ -160,10 +167,13 @@ export class AuthService {
       signedIn =
         valid && account !== undefined ? await this.signIn(account, request, client) : undefined;
     } catch (error) {
-      // Not a wrong password (the database was busy, say): only failures count, so both slots
-      // go back, as changePassword does (ADR 0016, #139).
+      // Not a wrong password (the database was busy, or the staff limit refused it): only
+      // failures count, so the slots go back, as changePassword does (ADR 0016, #139).
       await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, ipKey);
       await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+      if (staffKey !== undefined) {
+        await this.rateLimiter.release(RATE_LIMITS.staffLoginFailuresPerAccount, staffKey);
+      }
       throw error;
     }
     if (signedIn === undefined) {
@@ -172,8 +182,36 @@ export class AuthService {
     }
     await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, ipKey);
     await this.rateLimiter.reset(RATE_LIMITS.loginFailuresPerAccount, accountKey);
+    if (staffKey !== undefined) {
+      // Given back, never reset: an attack under way keeps its count (ADR 0014).
+      await this.rateLimiter.release(RATE_LIMITS.staffLoginFailuresPerAccount, staffKey);
+    }
     this.logger.log({ userId: signedIn.user.id, ip: client.ip }, 'Sign-in succeeded');
     return signedIn;
+  }
+
+  /**
+   * Takes a slot in a staff or admin account's window of failed logins from all IPs, before the
+   * password is checked (ADR 0016); 429 once it is full. Customers have no such window: anyone
+   * could lock them out with it (ADR 0014). Reaching the limit is logged as a warning (about once
+   * per window) for staff to look at: it means guessing on the account from many IPs.
+   */
+  private async consumeStaffAttempt(userId: string, role: Role, client: ClientInfo): Promise<void> {
+    const policy = RATE_LIMITS.staffLoginFailuresPerAccount;
+    const window = await this.rateLimiter.consume(policy, userId);
+    if (window?.count === policy.limit) {
+      this.logger.warn(
+        {
+          event: 'staff_login_failures_across_ips',
+          userId,
+          role,
+          failures: policy.limit,
+          windowMinutes: policy.windowMs / 60_000,
+          ip: client.ip,
+        },
+        'Staff sign-in limit reached: failed logins on one staff account from many IPs',
+      );
+    }
   }
 
   /**

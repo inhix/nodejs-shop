@@ -37,6 +37,12 @@ of the HTTP layer (#97) found three ways this failed in practice:
 
 Everything else in ADRs 0014 and 0016 stands.
 
+Later limits follow the same rules: the guest card order and order action limits (ADR 0014)
+use the normalised client key and let requests through when Redis is down; the staff
+cross-IP login limit is keyed by user ID, not by client, and counts in memory while Redis is
+down, like the other sign-in limits. Its windows exist only for staff accounts, so they add
+little to the in-memory fallback's 100,000 windows.
+
 ## Consequences
 
 - A stalled Redis adds at most 200 ms to a request, then the API carries on without it.

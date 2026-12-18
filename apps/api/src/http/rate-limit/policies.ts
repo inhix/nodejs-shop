@@ -34,6 +34,20 @@ export const RATE_LIMITS = {
     windowMs: 15 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /**
+   * Failed logins on one staff or admin account from all IPs together (ADR 0014). Customers
+   * have no such limit, so nobody can lock them out; staff accounts hold every order and
+   * customer, have no second factor yet, and are few, so for them distributed guessing is the
+   * bigger risk. Set high (NIST SP 800-63B allows up to 100), with a warning logged when it is
+   * reached. A success gives its own slot back but never clears the window: an attack under
+   * way must not get a fresh budget because the real person signed in meanwhile.
+   */
+  staffLoginFailuresPerAccount: {
+    scope: 'login-staff',
+    limit: 50,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
   /** Sign-ups from one IP. */
   registrationsPerIp: {
     scope: 'register-ip',
@@ -44,6 +58,31 @@ export const RATE_LIMITS = {
   /** Checkouts from one IP (#182 H4): each can reserve stock for 30 minutes. */
   checkoutsPerIp: {
     scope: 'checkout-ip',
+    limit: 10,
+    windowMs: MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
+  /**
+   * Guest card orders placed from one IP. Each holds stock for 30 minutes, and the 3 unpaid
+   * orders a guest may have are counted per cart (#182 H4), so a script with fresh carts
+   * would otherwise be bounded only by `checkoutsPerIp`. Counted before the checkout runs and
+   * given back unless it places a new guest card order (ADR 0016): refused checkouts and
+   * repeats of a placed one do not count. Not keyed on the phone: the caller types it, so a
+   * script varies it freely, and keying holds on it would let anyone block a real customer.
+   */
+  guestCardOrdersPerIp: {
+    scope: 'guest-card-order-ip',
+    limit: 10,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
+  /**
+   * Cancels and switches to cash on delivery from one IP (`POST /store/orders/:id/...`). Each
+   * locks the order and its payments and may queue an invoice removal at the provider; a
+   * person needs a few, not dozens.
+   */
+  orderActionsPerIp: {
+    scope: 'order-action-ip',
     limit: 10,
     windowMs: MINUTE_MS,
     whenRedisIsDown: 'allow',

@@ -2,7 +2,8 @@
 
 - Status: Accepted; how failures are counted, and the password-change limit during Redis
   outages, superseded by 0016; client keys and Redis failure handling refined by 0017; client
-  IP forwarding and production `TRUST_PROXY` settled by 0024
+  IP forwarding and production `TRUST_PROXY` settled by 0024; staff cross-IP login limit, guest
+  card order and order action limits added later (see below)
 - Date: 2026-12-02
 
 ## Context
@@ -40,16 +41,41 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Every route except `/health/*` | client IP | 600 per minute |
 | Failed logins | client IP | 100 per 15 minutes |
 | Failed logins | email + client IP (hashed) | 10 per 15 minutes |
+| Failed logins on a staff or admin account | user, all IPs together | 50 per hour |
 | Sign-ups | client IP | 10 per hour |
 | Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
+| Guest card orders placed | client IP | 10 per hour |
+| Cancels and switches to COD (`POST /store/orders/:id/...`) | client IP | 10 per minute |
 | New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
 
 - Login and password limits count failures only: the API checks the window before the
   attempt and counts it only if it fails. A successful login clears the email + IP window.
-- There is deliberately **no limit per email across IPs**: anyone could then lock a customer
-  out of their account by failing logins on their email (OWASP). Distributed guessing on one
-  account is left to the per-IP limits and, later, the WAF.
+- There is deliberately **no limit per email across IPs for customers**: anyone could then
+  lock a customer out of their account by failing logins on their email (OWASP). Distributed
+  guessing on one customer account is left to the per-IP limits and, later, the WAF.
+- **Staff and admin accounts do have one**, keyed by user ID, counted first like every
+  sign-in limit (ADR 0016). The trade-off is the other way round for them: they reach every
+  order and customer, have no second factor yet, and are few, so many IPs guessing one staff
+  password is the bigger risk, and an hour without a new sign-in (existing sessions keep
+  working) is the smaller cost. Hence a high threshold (NIST SP 800-63B allows up to 100
+  consecutive failures), a window that clears itself, and a structured warning
+  (`event: staff_login_failures_across_ips`, user ID and role, no email) when an account
+  reaches it, for staff to act on (block at the WAF, change the password). A success gives its
+  own slot back but never clears the window, so an attack does not get a fresh budget when the
+  real person signs in. Only accounts that exist and are staff get a window; unknown emails and
+  customers never do. A refusal (429 instead of 401) tells an attacker who has already failed
+  50 times that the email is a staff account; accepted. A second factor (planned) replaces
+  this as the main defence.
+- **Guest card orders are limited per IP**, not only per cart (#182 H4 counts at most 3 unpaid
+  card orders per guest cart, but a fresh cart token starts again at zero). The slot is taken
+  before the checkout runs and given back unless it places a new guest card order, so refused
+  checkouts and repeats of a placed one do not count (ADR 0016). Not keyed on the phone: the
+  caller types it, so a script varies it freely, and keying holds on it would let anyone block
+  a real customer's number. Cash on delivery keeps its limit per phone (#167); customers keep
+  theirs per account. Fails open when Redis is down, like every other non-sign-in limit:
+  checkout must keep working, and the per-cart limit still holds.
+- **Cancel and switch to COD** share one per-IP limit, counted before the order is looked up.
 - The per-IP limit runs in a Fastify `onRequest` hook, before routing, so unknown URLs count
   too. Health probes are exempt: the load balancer sends them at a fixed rate.
 - The values live in `RATE_LIMITS` (`policies.ts`).
