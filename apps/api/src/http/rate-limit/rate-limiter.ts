@@ -74,6 +74,11 @@ export function loginAccountKey(email: string, ip: string): string {
   return createHash('sha256').update(`${email}|${ip}`).digest('hex').slice(0, 32);
 }
 
+/** The key for "this email", from any IP. Hashed, so Redis holds no email addresses. */
+export function emailKey(email: string): string {
+  return createHash('sha256').update(email).digest('hex').slice(0, 32);
+}
+
 /** 429 `rate_limited` with `Retry-After` in whole seconds (ADR 0014). */
 export function rateLimited(remainingMs: number): ProblemException {
   return new ProblemException(HttpStatus.TOO_MANY_REQUESTS, {

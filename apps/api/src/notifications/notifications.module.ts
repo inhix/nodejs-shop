@@ -7,6 +7,7 @@ import { OrdersJobsModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { EmailVerificationJob } from './email-verification.job.js';
+import { PasswordResetEmailJob } from './password-reset-email.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 import { EMAIL_SETTINGS, EmailService } from './email.service.js';
@@ -68,6 +69,7 @@ export class NotificationsJobsModule {
         OrderRefundedEmailJob,
         StaffAlerts,
         EmailVerificationJob,
+        PasswordResetEmailJob,
         ExcessPaymentAlertJob,
         ManualRefundAlertJob,
         RefundFailedAlertJob,
@@ -91,6 +93,7 @@ export class NotificationsJobsModule {
         RefundFailedAlertJob,
         FiscalReceiptFailedAlertJob,
         EmailVerificationJob,
+        PasswordResetEmailJob,
       ],
     };
   }

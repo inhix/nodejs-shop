@@ -43,12 +43,18 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
 | New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
+| Password reset emails (`POST /auth/password-reset/request`) | client IP | 20 per hour |
+| Password reset emails (`POST /auth/password-reset/request`) | email (hashed) | 3 per hour |
 
 - Login and password limits count failures only: the API checks the window before the
   attempt and counts it only if it fails. A successful login clears the email + IP window.
 - There is deliberately **no limit per email across IPs**: anyone could then lock a customer
   out of their account by failing logins on their email (OWASP). Distributed guessing on one
-  account is left to the per-IP limits and, later, the WAF.
+  account is left to the per-IP limits and, later, the WAF. The password reset limit per
+  email is the exception: it limits only reset emails, never signing in, so the most it does
+  to a customer is delay a reset by an hour, and it stops anyone flooding their inbox.
+- Password reset requests count every attempt, whether or not the email has an account, so
+  the limits reveal nothing about which emails exist.
 - The per-IP limit runs in a Fastify `onRequest` hook, before routing, so unknown URLs count
   too. Health probes are exempt: the load balancer sends them at a fixed rate.
 - The values live in `RATE_LIMITS` (`policies.ts`).
@@ -66,7 +72,9 @@ We limit requests in the API with our own fixed-window counters in Redis
 
 - Every limit lets requests through (ADR 0006), except the two failed-login limits, which
   count in a bounded in-memory map in each instance (ADR 0012). With N instances, an attacker
-  gets up to N times the login limit during an outage.
+  gets up to N times the login limit during an outage. The wrong-current-password and the two
+  password reset limits count in memory too, so an outage does not turn the reset form into
+  an open mail relay.
 - The limiter logs a warning at most once a minute while Redis is down.
 
 ## Consequences

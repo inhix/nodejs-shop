@@ -4,6 +4,7 @@ import type { Database } from '../database/drizzle.js';
 import type { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { AuthService } from './auth.service.js';
 import type { EmailVerificationService } from './email-verification.service.js';
+import type { PasswordResetService } from './password-reset.service.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
 import { verifyAgainstDummy, verifyPassword } from './password.js';
 import type * as PasswordModule from './password.js';
@@ -33,6 +34,7 @@ function service(db: Database): AuthService {
     {} as BreachedPasswordChecker,
     limiter,
     {} as unknown as EmailVerificationService,
+    {} as unknown as PasswordResetService,
   );
 }
 
@@ -87,6 +89,7 @@ describe('AuthService.login rate-limit slots (ADR 0016)', () => {
       {} as BreachedPasswordChecker,
       limiter,
       {} as unknown as EmailVerificationService,
+      {} as unknown as PasswordResetService,
     );
   }
 

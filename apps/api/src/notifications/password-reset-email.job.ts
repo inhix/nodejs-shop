@@ -1,0 +1,51 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import { envelopeSchema } from '../platform/outbox/outbox-event.js';
+import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
+import type { JobHandler } from '../platform/queue/job-handler.js';
+import { PasswordResetService } from '../users/password-reset.service.js';
+import { userPasswordResetRequested } from '../users/users.events.js';
+import { EmailService } from './email.service.js';
+import { renderPasswordReset } from './templates/password-reset.js';
+
+/**
+ * The password reset email. As with verification (#267), the token is made only as the email
+ * is sent, so it is stored nowhere but as a hash, and a repeat of an email already sent leaves
+ * the link in it working.
+ */
+@Injectable()
+export class PasswordResetEmailJob implements JobHandler<EventEnvelope<{ userId: string }>> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.password_reset';
+  readonly consumes = userPasswordResetRequested;
+  readonly schema = envelopeSchema(userPasswordResetRequested);
+
+  constructor(
+    @Inject(EmailService) private readonly emails: EmailService,
+    @Inject(PasswordResetService) private readonly passwordReset: PasswordResetService,
+  ) {}
+
+  async handle(data: EventEnvelope<{ userId: string }>): Promise<void> {
+    const storefront = this.emails.storefrontUrl;
+    if (storefront === undefined) return;
+    const { userId } = data.payload;
+    const recipient = await this.passwordReset.recipient(userId);
+    // The account was deleted meanwhile: nothing to send.
+    if (recipient === undefined) return;
+    await this.emails.sendOnce({
+      dedupKey: `${data.eventId}.password_reset`,
+      template: 'password_reset',
+      locale: recipient.locale,
+      to: recipient.email,
+      render: async () => {
+        const issued = await this.passwordReset.issueToken(userId);
+        if (issued === undefined) throw new Error(`User ${userId} no longer exists`);
+        return renderPasswordReset({
+          locale: issued.locale,
+          firstName: issued.firstName,
+          resetUrl: `${storefront}/reset-password#token=${encodeURIComponent(issued.token)}`,
+        });
+      },
+    });
+  }
+}

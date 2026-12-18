@@ -4,6 +4,7 @@ import type {
   ActiveSessionList,
   ChangePasswordRequest,
   LoginRequest,
+  PasswordResetConfirmRequest,
   RegisterRequest,
   Session,
   User,
@@ -17,12 +18,13 @@ import type { ClientInfo } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { clientKey } from '../http/rate-limit/client-key.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
-import { loginAccountKey, RateLimiter } from '../http/rate-limit/rate-limiter.js';
+import { emailKey, loginAccountKey, RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { BREACHED_PASSWORD_CHECKER } from './breached-passwords.js';
 import { EmailVerificationService } from './email-verification.service.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from './password.js';
+import { invalidPasswordResetToken, PasswordResetService } from './password-reset.service.js';
 import { SESSION_STORE } from './session.store.js';
 import type { CreatedSession, SessionStore } from './session.store.js';
 import { users } from './users.schema.js';
@@ -72,6 +74,7 @@ export class AuthService {
     @Inject(BREACHED_PASSWORD_CHECKER) private readonly breachedPasswords: BreachedPasswordChecker,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
     @Inject(EmailVerificationService) private readonly verification: EmailVerificationService,
+    @Inject(PasswordResetService) private readonly passwordReset: PasswordResetService,
   ) {}
 
   /** Creates a customer account and its first session, in one transaction. */
@@ -125,6 +128,40 @@ export class AuthService {
   /** The token from a verification link (#267). */
   verifyEmail(token: string): Promise<void> {
     return this.verification.verify(token);
+  }
+
+  /**
+   * Emails a reset link if an account has this email. The caller learns nothing either way:
+   * both limits count every request, and the answer is the same. The two paths differ by one
+   * small insert; registration reveals a taken email anyway (ADR 0012).
+   */
+  async requestPasswordReset(email: string, client: ClientInfo): Promise<void> {
+    await this.rateLimiter.consume(RATE_LIMITS.passwordResetsPerIp, clientKey(client.ip));
+    await this.rateLimiter.consume(RATE_LIMITS.passwordResetsPerEmail, emailKey(email));
+    const userId = await this.passwordReset.findUserId(email);
+    if (userId === undefined) return;
+    await this.passwordReset.request(userId);
+    this.logger.log({ userId, ip: client.ip }, 'Password reset requested');
+  }
+
+  /**
+   * Sets a new password from a reset link (ADR 0012): the token is used once, and every session
+   * of the user ends in the same transaction; the user signs in again. The token is checked
+   * before the breached-password check and the hash, so a dead link costs no Argon2 work, and
+   * a breached password does not use the link up.
+   */
+  async confirmPasswordReset(request: PasswordResetConfirmRequest): Promise<void> {
+    if (!(await this.passwordReset.isLive(request.token))) throw invalidPasswordResetToken();
+    await this.rejectIfBreached(request.newPassword, '/newPassword');
+    const passwordHash = await hashPassword(request.newPassword);
+    const userId = await this.db.transaction(async (tx) => {
+      const consumed = await this.passwordReset.consume(request.token, passwordHash, tx);
+      if (consumed !== undefined) await this.sessions.revokeAllForUser(consumed, tx);
+      return consumed;
+    });
+    // Used or expired while the password was being hashed.
+    if (userId === undefined) throw invalidPasswordResetToken();
+    this.logger.log({ userId }, 'Password reset');
   }
 
   /**
@@ -250,7 +287,8 @@ export class AuthService {
         // overwrite each other, and the role is the user's current one (#91).
         const [updated] = await tx
           .update(users)
-          .set({ passwordHash })
+          // A reset link asked for earlier stops working: the user knows their password.
+          .set({ passwordHash, passwordResetTokenHash: null, passwordResetExpiresAt: null })
           .where(and(eq(users.id, user.id), eq(users.passwordHash, account.passwordHash)))
           .returning(USER_COLUMNS);
         if (updated === undefined) return undefined;

@@ -78,4 +78,24 @@ export const RATE_LIMITS = {
     windowMs: 24 * 60 * MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
+  /**
+   * Password reset emails asked for from one IP, whatever the email: stops one machine mailing
+   * many customers. Counted in memory while Redis is down, so an outage is no open mail relay.
+   */
+  passwordResetsPerIp: {
+    scope: 'password-reset-ip',
+    limit: 20,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /**
+   * Password reset emails for one email, from any IP: stops anyone flooding a customer's inbox.
+   * The worst it does to the customer is delay a reset by an hour; signing in is not limited.
+   */
+  passwordResetsPerEmail: {
+    scope: 'password-reset-email',
+    limit: 3,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
 } as const satisfies Record<string, RateLimitPolicy>;

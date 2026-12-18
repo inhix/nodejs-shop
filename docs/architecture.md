@@ -124,6 +124,8 @@ erDiagram
         timestamptz email_verified_at "null until verified; staff roles need it"
         text email_verification_token_hash UK "SHA-256 of the live token, nullable"
         timestamptz email_verification_expires_at "24 h after the token was issued"
+        text password_reset_token_hash UK "SHA-256 of the live reset token, nullable"
+        timestamptz password_reset_expires_at "1 h after the reset email was sent"
     }
     sessions {
         uuid id PK
@@ -661,6 +663,7 @@ must be empty before launch (ADR 0018, #184).
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
+| `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.
