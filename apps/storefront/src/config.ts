@@ -5,6 +5,8 @@ import { z } from 'zod';
 /** Server-only settings. Never prefix these with NEXT_PUBLIC_: they must not reach the browser. */
 export const configSchema = z.object({
   API_URL: z.url({ protocol: /^https?$/ }),
+  /** The API's image URL prefix (ADR 0015); its origin is allowed in the CSP's img-src. */
+  ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }),
 });
 
 export type StorefrontConfig = z.infer<typeof configSchema>;

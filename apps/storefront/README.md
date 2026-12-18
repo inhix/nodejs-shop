@@ -23,7 +23,15 @@ process prints the variable names (never the values) and exits with code 1.
 | Variable          | Required | Notes                                                                            |
 | ----------------- | -------- | -------------------------------------------------------------------------------- |
 | `API_URL`         | yes      | `http(s)://` URL of the API, used on the server only                             |
+| `ASSETS_BASE_URL` | yes      | Image URL prefix, the API's value (ADR 0015); its origin is allowed in `img-src` |
 | `STOREFRONT_PORT` | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run |
+
+## Security headers
+
+`src/security-headers.ts` builds them. `next.config.ts` sends them on every response, with a
+default CSP; `src/proxy.ts` replaces the CSP on pages with one built from runtime config, so one
+image fits every environment (ADR 0008, Amendments). Show product images with `ProductImage`
+(`src/catalog/`): a plain `<img>` of the API's URL, no Next image optimizer.
 
 ## Calling the API
 

@@ -5,42 +5,12 @@ import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 import createNextIntlPlugin from 'next-intl/plugin';
 
+import { securityHeaders } from './src/security-headers';
+
 // The monorepo root: standalone output must trace files outside this app (workspace packages).
 const repoRoot = join(import.meta.dirname, '../..');
 
 const withNextIntl = createNextIntlPlugin();
-
-/**
- * Browser security headers on every response (#128, F4; Q1). A static policy, as in the Next.js
- * guide ("Without Nonces"): no page may frame this app (clickjacking), scripts and styles come
- * from this origin, and nothing loads plugins or posts forms elsewhere. Next's own inline
- * scripts need 'unsafe-inline' without nonces; revisit with nonces when a third-party script
- * (the payment widget) arrives. Development adds 'unsafe-eval' for fast refresh and drops the
- * upgrade to https, which would break http://127.0.0.1.
- */
-export function securityHeaders(development: boolean) {
-  const policy = [
-    "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ''}`,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' blob: data:",
-    "font-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-    ...(development ? [] : ['upgrade-insecure-requests']),
-  ].join('; ');
-  return [
-    { key: 'Content-Security-Policy', value: policy },
-    // Two years, the usual value; browsers ignore it over plain http.
-    { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
-    { key: 'X-Content-Type-Options', value: 'nosniff' },
-    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-    // For browsers without frame-ancestors.
-    { key: 'X-Frame-Options', value: 'DENY' },
-  ];
-}
 
 export default function config(phase: string): NextConfig {
   // Local development shares the repo root .env with the API and Docker Compose. Next only
@@ -60,9 +30,15 @@ export default function config(phase: string): NextConfig {
     poweredByHeader: false,
     // Agent rules live in the repo's CLAUDE.md; stop `next dev` from writing AGENTS.md.
     agentRules: false,
+    // Every response, including those the proxy skips (Next's files, health checks). The CSP
+    // depends on runtime config (the assets origin), so the proxy replaces it on pages; this
+    // one is the safe default for the rest (src/security-headers.ts).
     headers: () =>
       Promise.resolve([
-        { source: '/:path*', headers: securityHeaders(phase === PHASE_DEVELOPMENT_SERVER) },
+        {
+          source: '/:path*',
+          headers: securityHeaders({ development: phase === PHASE_DEVELOPMENT_SERVER }),
+        },
       ]),
   });
 }

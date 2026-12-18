@@ -1,11 +1,8 @@
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_SERVER } from 'next/constants';
 import { describe, expect, it } from 'vitest';
 
-import config, { securityHeaders } from '../next.config';
-
-function header(headers: readonly { key: string; value: string }[], key: string) {
-  return headers.find((candidate) => candidate.key === key)?.value;
-}
+import config from '../next.config';
+import { securityHeaders } from './security-headers';
 
 describe('next.config', () => {
   it('builds the standalone server the Docker image runs, without X-Powered-By', () => {
@@ -14,29 +11,16 @@ describe('next.config', () => {
     expect(production.poweredByHeader).toBe(false);
   });
 
-  // #128, F4: nothing may frame the storefront, and scripts come from this origin only.
-  it('sends the security headers on every path', async () => {
+  // #128, F4. Also on the paths the proxy skips: Next's files, health checks, favicon.ico.
+  it('sends the security headers, with the default CSP, on every path', async () => {
     const rules = await config(PHASE_PRODUCTION_SERVER).headers?.();
-    expect(rules).toEqual([{ source: '/:path*', headers: securityHeaders(false) }]);
-    const headers = securityHeaders(false);
-    expect(header(headers, 'Content-Security-Policy')).toBe(
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' blob: data:; font-src 'self'; object-src 'none'; base-uri 'self'; " +
-        "form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests",
-    );
-    expect(header(headers, 'Strict-Transport-Security')).toBe(
-      'max-age=63072000; includeSubDomains',
-    );
-    expect(header(headers, 'X-Content-Type-Options')).toBe('nosniff');
-    expect(header(headers, 'Referrer-Policy')).toBe('strict-origin-when-cross-origin');
-    expect(header(headers, 'X-Frame-Options')).toBe('DENY');
+    expect(rules).toEqual([
+      { source: '/:path*', headers: securityHeaders({ development: false }) },
+    ]);
   });
 
-  it('allows eval and plain http only for the development server', async () => {
+  it('uses the development policy only for the development server', async () => {
     const rules = await config(PHASE_DEVELOPMENT_SERVER).headers?.();
-    const policy = header(rules?.[0]?.headers ?? [], 'Content-Security-Policy');
-    expect(policy).toContain("'unsafe-eval'");
-    expect(policy).not.toContain('upgrade-insecure-requests');
-    expect(header(securityHeaders(false), 'Content-Security-Policy')).not.toContain('unsafe-eval');
+    expect(rules).toEqual([{ source: '/:path*', headers: securityHeaders({ development: true }) }]);
   });
 });
