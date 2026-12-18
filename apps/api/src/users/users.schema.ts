@@ -36,6 +36,10 @@ export const users = pgTable(
     emailVerificationTokenHash: text(),
     /** The token works until then: 24 hours after it was issued (#236 decision 11). */
     emailVerificationExpiresAt: timestamp({ withTimezone: true }),
+    /** SHA-256 of the live password reset token (one per user; a new one replaces it). */
+    passwordResetTokenHash: text(),
+    /** The reset token works until then: an hour after it was emailed. */
+    passwordResetExpiresAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (table) => [
@@ -53,6 +57,14 @@ export const users = pgTable(
     check(
       'users_email_verification_token_complete',
       sql`(${table.emailVerificationTokenHash} IS NULL) = (${table.emailVerificationExpiresAt} IS NULL)`,
+    ),
+    // A reset token is found by its hash, like a verification token.
+    uniqueIndex('users_password_reset_token_hash_key')
+      .on(table.passwordResetTokenHash)
+      .where(sql`${table.passwordResetTokenHash} IS NOT NULL`),
+    check(
+      'users_password_reset_token_complete',
+      sql`(${table.passwordResetTokenHash} IS NULL) = (${table.passwordResetExpiresAt} IS NULL)`,
     ),
   ],
 );

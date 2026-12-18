@@ -44,6 +44,8 @@ describe('rate limits and ADR 0014', () => {
       RATE_LIMITS.orderActionsPerIp,
       RATE_LIMITS.guestCartsPerIp,
       RATE_LIMITS.passwordChangeFailuresPerUser,
+      RATE_LIMITS.passwordResetsPerIp,
+      RATE_LIMITS.passwordResetsPerEmail,
     ];
     expect(policies.map(({ limit, windowMs }) => ({ limit, windowMs }))).toEqual(adrLimits());
   });
