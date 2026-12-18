@@ -85,6 +85,21 @@ describe('S3ObjectStorage (real SeaweedFS)', () => {
     expect(await storage.head(target)).toBeUndefined();
   });
 
+  it('copies an object with its type; a later upload to the source leaves the copy as it was', async () => {
+    const source = key();
+    const target = key();
+    const form = await storage.presignUpload(source, POLICY);
+    await postUpload(form, bytes(30));
+    await storage.copy(source, target);
+    expect(await storage.head(target)).toMatchObject({ size: 30, contentType: 'image/png' });
+    expect(await storage.readStart(target, 100)).toEqual(bytes(30));
+
+    // The same form, still valid, replaces the source only.
+    expect((await postUpload(form, bytes(40))).status).toBe(204);
+    expect(await storage.readStart(target, 100)).toEqual(bytes(30));
+    await expect(storage.copy('tests/missing.png', key())).rejects.toThrow();
+  });
+
   it('deletes objects, and deleting a missing one succeeds', async () => {
     const target = key();
     await postUpload(await storage.presignUpload(target, POLICY), bytes(10));

@@ -248,6 +248,7 @@ function bound(storage: ObjectStorage): ObjectStorage {
     head: storage.head.bind(storage),
     readStart: storage.readStart.bind(storage),
     list: storage.list.bind(storage),
+    copy: storage.copy.bind(storage),
     delete: storage.delete.bind(storage),
     publicUrl: storage.publicUrl.bind(storage),
   };

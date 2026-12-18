@@ -1105,7 +1105,7 @@ export interface components {
             /** @default null */
             variantId?: string | null;
         };
-        /** @description The `key` from `createImageUpload`, unchanged. */
+        /** @description Chosen by the server: an upload's `key` from `createImageUpload`, or an added image's own copy. */
         ImageKey: string;
         UpdateImageRequest: {
             version: components["schemas"]["Version"];
