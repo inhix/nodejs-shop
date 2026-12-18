@@ -5,6 +5,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { eq } from 'drizzle-orm';
+import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -641,6 +642,149 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       expect(checkbox.sells).toBe(sells);
     });
 
+    it('never issues the return twice: a lost answer is read back (receipt.already_exists)', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const sale = await receiptOf(order.paymentId);
+      const refundId = await refunded(order);
+      // Created at Checkbox, but our row never heard back.
+      await database.db.insert(fiscalReceipts).values({
+        orderId: order.orderId,
+        kind: 'return',
+        refundId,
+        amount: TOTAL,
+        relatedReceiptId: sale?.id ?? '',
+      });
+      const row = await returnOf(refundId);
+      checkbox.preload(row?.id ?? '');
+      const sells = checkbox.sells;
+
+      expect(await service().issueReturn(refundId)).toBe('issued');
+
+      // The create was answered `receipt.already_exists`; nothing new at Checkbox.
+      expect(checkbox.sells).toBe(sells + 1);
+      expect(checkbox.receipts.size).toBe(2);
+      expect(await returnOf(refundId)).toMatchObject({
+        id: row?.id,
+        status: 'issued',
+        fiscalCode: expect.stringMatching(/^FC-/) as unknown,
+      });
+    });
+
+    it('retries a Checkbox outage, then issues one return with the same ID', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      checkbox.sellFailure = { status: 503 };
+
+      const error: unknown = await service()
+        .issueReturn(refundId)
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(FiscalProviderError);
+      expect((error as FiscalProviderError).retryable).toBe(true);
+      const pending = await returnOf(refundId);
+      expect(pending?.status).toBe('pending');
+
+      checkbox.sellFailure = undefined;
+      expect(await service().issueReturn(refundId)).toBe('issued');
+      expect(await returnOf(refundId)).toMatchObject({ id: pending?.id, status: 'issued' });
+      // The sale and one return.
+      expect(checkbox.receipts.size).toBe(2);
+    });
+
+    it('waits on a return still being created; the retry finishes it without a second one', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      checkbox.plan = 'stuck';
+
+      await expect(service().issueReturn(refundId)).rejects.toMatchObject({ retryable: true });
+      expect((await returnOf(refundId))?.status).toBe('pending');
+
+      checkbox.finishStuck();
+      expect(await service().issueReturn(refundId)).toBe('issued');
+      expect(checkbox.receipts.size).toBe(2);
+    });
+
+    it('marks the return failed on a Checkbox error and alerts staff; a repeat sends nothing', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      checkbox.plan = 'error';
+
+      expect(await service().issueReturn(refundId)).toBe('failed');
+
+      const row = await returnOf(refundId);
+      expect(row).toMatchObject({ status: 'failed', failureReason: 'ERROR' });
+      const [event] = await database.db
+        .select({ type: outboxEvents.eventType, payload: outboxEvents.payload })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, row?.id ?? ''));
+      expect(event).toEqual({
+        type: 'fiscal_receipt.failed',
+        payload: { receiptId: row?.id, orderId: order.orderId, kind: 'return', reason: 'ERROR' },
+      });
+      const sells = checkbox.sells;
+      expect(await service().issueReturn(refundId)).toBe('failed');
+      expect(checkbox.sells).toBe(sells);
+    });
+
+    it('fails a refused return for good (e.g. the test register limit)', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      checkbox.sellFailure = { status: 403, code: 'cash_register.receipts_limit' };
+
+      expect(await service().issueReturn(refundId)).toBe('failed');
+
+      expect(await returnOf(refundId)).toMatchObject({
+        status: 'failed',
+        failureReason: 'cash_register.receipts_limit',
+      });
+    });
+
+    it('skips a refund that has not succeeded, and does nothing without a register', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      await database.db
+        .update(refunds)
+        .set({ status: 'processing' })
+        .where(eq(refunds.id, refundId));
+      const sells = checkbox.sells;
+
+      expect(await service().issueReturn(refundId)).toBe('skipped');
+      expect(await service({}, false).issueReturn(refundId)).toBe('not_configured');
+
+      expect(await returnOf(refundId)).toBeUndefined();
+      expect(checkbox.sells).toBe(sells);
+    });
+
+    it('issues the return from the refund.succeeded job', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      const job = new ReturnReceiptJob(service());
+
+      await job.handle(
+        job.schema.parse({
+          eventId: randomUUID(),
+          type: 'refund.succeeded',
+          aggregateType: 'refund',
+          aggregateId: refundId,
+          occurredAt: new Date().toISOString(),
+          payload: {
+            refundId,
+            orderId: order.orderId,
+            paymentId: order.paymentId,
+            reason: 'order',
+          },
+        }),
+      );
+
+      expect((await returnOf(refundId))?.status).toBe('issued');
+    });
+
     it('runs in the fiscalization queue on refund.succeeded, with 12 attempts', () => {
       const job = new ReturnReceiptJob(service());
       expect(job).toMatchObject({ queue: 'fiscalization', attempts: 12 });
@@ -754,6 +898,63 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         code: 'cash_register.is_not_ready',
       });
       expect(await service().closeShift({ waitMs: 30, pollMs: 10 })).toBe('closed');
+    });
+
+    it('retries a Checkbox outage on close, leaving the shift open, then closes it', async () => {
+      checkbox.openShift();
+      server.use(
+        http.post(`${FAKE_CHECKBOX_URL}/api/v1/shifts/close`, () => HttpResponse.error(), {
+          once: true,
+        }),
+      );
+
+      await expect(service().closeShift({ waitMs: 0 })).rejects.toMatchObject({
+        retryable: true,
+      });
+      expect(checkbox.shiftStatus).toBe('OPENED');
+
+      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+      expect(checkbox.closes).toBe(1);
+      expect(checkbox.shiftStatus).toBe('CLOSED');
+    });
+
+    it('retries a 5xx on close', async () => {
+      checkbox.openShift();
+      server.use(
+        http.post(
+          `${FAKE_CHECKBOX_URL}/api/v1/shifts/close`,
+          () => HttpResponse.json({ message: 'down' }, { status: 502 }),
+          { once: true },
+        ),
+      );
+
+      await expect(service().closeShift({ waitMs: 0 })).rejects.toMatchObject({
+        retryable: true,
+      });
+      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+    });
+
+    it('signs in again when the cached token is revoked before the close', async () => {
+      checkbox.openShift();
+      // A token from an earlier sign-in, no longer accepted.
+      await redis.set('checkbox:token', 'token-revoked', { EX: 60 });
+
+      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+
+      expect(checkbox.signIns).toBe(1);
+      expect(checkbox.shiftStatus).toBe('CLOSED');
+    });
+
+    it('does nothing without a configured register', async () => {
+      checkbox.openShift();
+      expect(await service({}, false).closeShift({ waitMs: 0 })).toBe('not_configured');
+      expect(checkbox.closes).toBe(0);
+    });
+
+    it('closes from the scheduled job', async () => {
+      checkbox.openShift();
+      await new CloseShiftJob(service()).handle();
+      expect(checkbox.shiftStatus).toBe('CLOSED');
     });
 
     it('runs at 23:45 Kyiv time with 6 attempts', () => {

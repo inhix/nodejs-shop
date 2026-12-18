@@ -96,7 +96,9 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
     return variantId;
   }
 
-  async function customer(): Promise<{ id: string; session: string }> {
+  async function customer(
+    role: 'customer' | 'staff' | 'admin' = 'customer',
+  ): Promise<{ id: string; session: string }> {
     const email = `buyer-${randomUUID()}@example.com`;
     const [user] = await database.db
       .insert(users)
@@ -105,7 +107,7 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
         passwordHash: await hashPassword(PASSWORD),
         firstName: 'Buyer',
         lastName: 'Test',
-        role: 'customer',
+        role,
       })
       .returning({ id: users.id });
     const login = await app.inject({
@@ -491,6 +493,33 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
         expect(
           (await act(action, guest.id, { orderToken: guest.accessToken ?? '' })).statusCode,
         ).toBe(200);
+      },
+    );
+
+    it.each(['cancel', 'switch-to-cod'] as const)(
+      '%s: staff sessions are not the customer either (404, nothing changes)',
+      async (action) => {
+        const owner = await customer();
+        const mine = await place('card', { userId: owner.id, phone: '+380675555558' });
+        const guest = await place('card', { phone: '+380675555559' });
+
+        for (const role of ['staff', 'admin'] as const) {
+          const { session } = await customer(role);
+          for (const order of [mine, guest]) {
+            const refused = await act(action, order.id, { session });
+            expect(refused.statusCode, `${role} ${order.id}`).toBe(404);
+            expect(code(refused)).toBe('not_found');
+          }
+        }
+        for (const order of [mine, guest]) {
+          const [row] = await database.db
+            .select({ status: orders.status, paymentMethod: orders.paymentMethod })
+            .from(orders)
+            .where(eq(orders.id, order.id));
+          expect(row).toEqual({ status: 'pending_payment', paymentMethod: 'card' });
+          expect(await stock(order.variantId)).toBe(1);
+          expect(await paymentsOf(order.id)).toEqual([]);
+        }
       },
     );
   });

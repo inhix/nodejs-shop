@@ -317,6 +317,56 @@ describe('carts (real Postgres)', () => {
       expect(cartSchema.parse(response.json()).lines).toEqual([]);
     });
 
+    it('never change a guest’s cart through its token: the session’s cart is used', async () => {
+      const guestVariant = firstVariant(await product());
+      const other = firstVariant(await product());
+      const guest = await newGuest(guestVariant, 3);
+      const mia = await signIn('customer');
+      const both = { authorization: `Bearer ${mia}`, 'x-cart-token': guest };
+
+      const changed = await app.inject({
+        method: 'PATCH',
+        url: `/store/cart/items/${guestVariant}`,
+        headers: both,
+        payload: { quantity: 1 },
+      });
+      const removed = await app.inject({
+        method: 'DELETE',
+        url: `/store/cart/items/${guestVariant}`,
+        headers: both,
+      });
+      const added = await app.inject({
+        method: 'POST',
+        url: '/store/cart/items',
+        headers: both,
+        payload: { variantId: other, quantity: 1 },
+      });
+
+      expect(changed.statusCode).toBe(404);
+      expect(removed.statusCode).toBe(404);
+      expect(added.statusCode).toBe(200);
+      expect((await cartOf({ token: mia })).lines.map((line) => line.variantId)).toEqual([other]);
+      expect(
+        (await cartOf({ cart: guest })).lines.map((line) => [line.variantId, line.quantity]),
+      ).toEqual([[guestVariant, 3]]);
+    });
+
+    it('keep their cart out of a guest’s reach, with or without a guest token', async () => {
+      const variantId = firstVariant(await product());
+      const nina = await signIn('customer');
+      await add({ token: nina }, variantId, 2);
+      const guest = await newGuest(firstVariant(await product()));
+
+      const callers: Who[] = [{}, { cart: guest }];
+      for (const who of callers) {
+        expect(
+          (await call(who, 'PATCH', `/store/cart/items/${variantId}`, { quantity: 1 })).statusCode,
+        ).toBe(404);
+        expect((await call(who, 'DELETE', `/store/cart/items/${variantId}`)).statusCode).toBe(404);
+      }
+      expect((await cartOf({ token: nina })).lines.map((line) => line.quantity)).toEqual([2]);
+    });
+
     it('get one cart when their first two adds arrive at once', async () => {
       const a = firstVariant(await product());
       const dave = await signIn('customer');
@@ -657,6 +707,22 @@ describe('carts (real Postgres)', () => {
           .from(carts)
           .where(eq(carts.userId, await userIdOf(jack))),
       ).toEqual([]);
+    });
+
+    it('gives a guest cart to one customer only; another with the same token gets nothing', async () => {
+      const guestVariant = firstVariant(await product());
+      const ownVariant = firstVariant(await product());
+      const guest = await newGuest(guestVariant, 2);
+      const olga = await signIn('customer');
+      const pavlo = await signIn('customer');
+      await add({ token: pavlo }, ownVariant, 1);
+
+      expect(quantities(await merged(olga, guest))).toEqual({ [guestVariant]: 2 });
+      // The token is spent: replayed by another customer it neither moves Olga's lines nor
+      // touches Pavlo's own cart.
+      expect(quantities(await merged(pavlo, guest))).toEqual({ [ownVariant]: 1 });
+      expect(quantities(await cartOf({ token: olga }))).toEqual({ [guestVariant]: 2 });
+      expect(quantities(await cartOf({ token: pavlo }))).toEqual({ [ownVariant]: 1 });
     });
 
     it('needs a session', async () => {

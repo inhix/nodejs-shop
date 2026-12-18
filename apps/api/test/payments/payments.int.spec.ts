@@ -129,7 +129,9 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
     return row?.id ?? '';
   }
 
-  async function customer(): Promise<{ id: string; token: string }> {
+  async function customer(
+    role: 'customer' | 'staff' | 'admin' = 'customer',
+  ): Promise<{ id: string; token: string }> {
     const email = `buyer-${randomUUID()}@example.com`;
     const [user] = await database.db
       .insert(users)
@@ -138,7 +140,7 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
         passwordHash: await hashPassword(PASSWORD),
         firstName: 'Buyer',
         lastName: 'Test',
-        role: 'customer',
+        role,
       })
       .returning({ id: users.id });
     const login = await app.inject({
@@ -1002,6 +1004,28 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       expect((await pay(mine.id, { orderToken: theirs.accessToken })).statusCode).toBe(404);
       expect((await pay(mine.id, { orderToken: 'not-a-token' })).statusCode).toBe(404);
       expect((await pay(mine.id, { orderToken: mine.accessToken })).statusCode).toBe(201);
+    });
+
+    it('refuses staff sessions and strangers without creating an attempt or calling monobank', async () => {
+      const owner = await customer();
+      const order = await place('card', { userId: owner.id });
+      const guest = await place('card');
+      const callsBefore = calls.length;
+
+      for (const role of ['customer', 'staff', 'admin'] as const) {
+        const { token } = await customer(role);
+        for (const orderId of [order.id, guest.id]) {
+          const refused = await pay(orderId, { session: token });
+          expect(refused.statusCode, `${role} ${orderId}`).toBe(404);
+          expect(code(refused)).toBe('not_found');
+        }
+      }
+      // A customer's order has no token: a guest order's token does not open it.
+      expect((await pay(order.id, { orderToken: guest.accessToken })).statusCode).toBe(404);
+
+      expect(calls.length).toBe(callsBefore);
+      expect(await paymentsOf(order.id)).toEqual([]);
+      expect(await paymentsOf(guest.id)).toEqual([]);
     });
   });
 });
