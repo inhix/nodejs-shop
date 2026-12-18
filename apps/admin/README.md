@@ -33,9 +33,16 @@ process prints the variable names (never the values) and exits with code 1.
 Every response carries `X-Robots-Tag: noindex, nofollow`, and pages also have a `robots`
 noindex meta tag.
 
+## UI
+
+Ukrainian only, without locale routing (ADR 0025); text lives in the components. Components and
+the theme come from `@shop/ui` (shadcn/ui, see its README): `src/app/globals.css` imports
+Tailwind and then `@shop/ui/styles.css`.
+
 ## Endpoints
 
-- `/`: placeholder home page showing whether the API is reachable (rendered per request).
+- `/`: placeholder overview page in the admin layout, showing whether the API is reachable
+  (rendered per request).
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker
