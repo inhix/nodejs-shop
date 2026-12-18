@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev --port ${ADMIN_PORT:-3002}",
     "build": "next build",
-    "lint": "eslint --max-warnings=0 .",
+    "lint": "next typegen && eslint --max-warnings=0 .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
