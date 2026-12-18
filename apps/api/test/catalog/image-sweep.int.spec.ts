@@ -9,7 +9,7 @@ import { categories, productImages, products } from '../../src/catalog/catalog.s
 import { ImageSweepJob } from '../../src/catalog/image-sweep.job.js';
 import type { ObjectStorage } from '../../src/platform/storage/object-storage.js';
 import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { startStorage } from '../support/storage.js';
 import type { TestStorage } from '../support/storage.js';
@@ -24,7 +24,7 @@ describe('image sweep (real Postgres, real S3 emulator)', () => {
   let categoryId: string;
 
   beforeAll(async () => {
-    [database, storage] = await Promise.all([startMigratedDatabase(), startStorage()]);
+    [database, storage] = await Promise.all([createTestDatabase(), startStorage()]);
     objects = new S3ObjectStorage(storage.settings);
     job = new ImageSweepJob(database.db, objects);
     const [category] = await database.db

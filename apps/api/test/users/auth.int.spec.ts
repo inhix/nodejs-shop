@@ -17,7 +17,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { hashSessionToken } from '../../src/users/session-policy.js';
 import { sessions, users } from '../../src/users/users.schema.js';
 import { hibpRange, hibpUnreachable, startHibpMock } from '../support/hibp.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -32,7 +32,7 @@ describe('accounts and sessions (real Postgres)', () => {
   let emailCounter = 0;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     hibp = startHibpMock();
     app = await createApp(
       parseConfig({

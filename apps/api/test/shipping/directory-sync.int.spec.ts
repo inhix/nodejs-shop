@@ -15,7 +15,7 @@ import type {
   TrackedParcel,
 } from '../../src/shipping/shipping-provider.js';
 import { gate } from '../support/locks.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 /** Small pages, so every test crosses page boundaries. */
@@ -96,7 +96,7 @@ describe('directory sync (real Postgres, fake carrier)', () => {
   let job: DirectorySyncJob;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
   });
 
   afterAll(async () => {

@@ -21,7 +21,7 @@ import { paymentEvents, payments, refunds } from '../../src/payments/payments.sc
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const PUBLIC_KEY = 'sandbox_fake_public';
@@ -47,7 +47,7 @@ describe('fake payment providers with the real API (real Postgres)', () => {
   let variantId: string;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     fake = createServer();
     await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
     fakeUrl = `http://127.0.0.1:${String((fake.address() as AddressInfo).port)}`;

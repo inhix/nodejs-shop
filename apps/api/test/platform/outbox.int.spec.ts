@@ -21,7 +21,7 @@ import { JobRunner } from '../../src/platform/queue/job-runner.js';
 import { users } from '../../src/users/users.schema.js';
 import { composeImage } from '../support/images.js';
 import { whileRowsLocked } from '../support/locks.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { cuttableProxy } from '../support/tcp-proxy.js';
 import type { CuttableProxy } from '../support/tcp-proxy.js';
@@ -71,7 +71,7 @@ describe('transactional outbox (real Postgres and Redis)', () => {
 
   beforeAll(async () => {
     [database, redis] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     proxy = cuttableProxy({ host: redis.getHost(), port: redis.getFirstMappedPort() });

@@ -11,7 +11,7 @@ import {
   CHECK_VIOLATION,
   rejection,
   RESTRICT_VIOLATION,
-  startMigratedDatabase,
+  createTestDatabase,
 } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -24,7 +24,7 @@ describe('audit log (real Postgres)', () => {
   let userCounter = 0;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     audit = new AuditService(database.db);
   });
 

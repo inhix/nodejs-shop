@@ -23,7 +23,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { whileRowsLocked } from '../support/locks.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const PASSWORD = 'correct horse battery staple';
@@ -38,7 +38,7 @@ describe('carts (real Postgres)', () => {
   let counter = 0;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,

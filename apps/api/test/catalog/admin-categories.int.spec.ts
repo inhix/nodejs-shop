@@ -19,7 +19,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
-import { startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
+import { createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -52,7 +52,7 @@ describe('admin categories (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     [app, otherInstance] = await Promise.all([startApp(), startApp()]);
     staffToken = await tokenFor('staff');
   });

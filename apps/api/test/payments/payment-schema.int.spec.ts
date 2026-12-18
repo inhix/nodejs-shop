@@ -10,7 +10,7 @@ import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import {
   CHECK_VIOLATION,
   rejection,
-  startMigratedDatabase,
+  createTestDatabase,
   UNIQUE_VIOLATION,
 } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -24,7 +24,7 @@ describe('payment rows the database refuses (real Postgres)', () => {
   let orderId: string;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     const [category] = await database.db
       .insert(categories)
       .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })

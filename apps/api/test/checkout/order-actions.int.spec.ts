@@ -23,7 +23,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const MONOBANK = 'https://monobank.test';
@@ -38,7 +38,7 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
   const removed: string[] = [];
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     monobank = setupServer(
       http.post(`${MONOBANK}/api/merchant/invoice/remove`, async ({ request }) => {
         removed.push(((await request.json()) as { invoiceId: string }).invoiceId);

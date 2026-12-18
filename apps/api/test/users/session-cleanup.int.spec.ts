@@ -6,7 +6,7 @@ import { SESSION_CLEANUP_BATCH, SessionCleanupJob } from '../../src/users/sessio
 import { PostgresSessionStore } from '../../src/users/session.store.js';
 import { sessions, users } from '../../src/users/users.schema.js';
 import { whileRowsLocked } from '../support/locks.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -19,7 +19,7 @@ describe('expired session cleanup (real Postgres)', () => {
   let staffId: string;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     store = new PostgresSessionStore(database.db);
     job = new SessionCleanupJob(store);
     const inserted = await database.db

@@ -13,6 +13,9 @@ pnpm --filter @shop/api build && pnpm --filter @shop/api start
 `pnpm dev` needs Postgres and Redis from `pnpm infra:up` (repo root) and the variables from `.env`.
 Integration tests (`test/*.int.spec.ts`) start their own containers with Testcontainers, so they
 need a running Docker daemon but not `infra:up`. Image tags are read from `docker-compose.yml`.
+A run starts one Postgres and migrates a template database once (`test/support/global-setup.ts`);
+each test file gets its own copy of it from `createTestDatabase()`. Tests that stop the server,
+run migrations themselves or need Redis start dedicated containers. Unit tests need no Docker.
 
 ## Configuration
 

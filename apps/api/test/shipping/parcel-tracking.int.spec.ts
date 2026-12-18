@@ -25,7 +25,7 @@ import { ParcelTrackingJob } from '../../src/shipping/parcel-tracking.job.js';
 import { shipments } from '../../src/shipping/shipping.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
@@ -49,7 +49,7 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
   let counter = 0;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     novaPoshta = setupServer(
       http.post(`${NOVA_POSHTA}/v2.0/json/`, async ({ request }) => {
         const body = (await request.json()) as {

@@ -24,7 +24,7 @@ import {
   pgError,
   rejection,
   RESTRICT_VIOLATION,
-  startMigratedDatabase,
+  createTestDatabase,
   UNIQUE_VIOLATION,
 } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -132,7 +132,7 @@ describe('order status rules (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
   });
 
   afterAll(async () => {

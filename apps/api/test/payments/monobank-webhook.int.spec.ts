@@ -18,7 +18,7 @@ import type { PlacedOrder } from '../../src/orders/orders.service.js';
 import { paymentEvents, payments, refunds } from '../../src/payments/payments.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const MONOBANK = 'https://monobank.test';
@@ -44,7 +44,7 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
   const otherKey = keyPair();
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     // After the container, before the app: the key is fetched when the API starts.
     monobank = setupServer(
       http.post(`${MONOBANK}/api/merchant/invoice/create`, () =>
