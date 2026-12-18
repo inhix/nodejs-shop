@@ -34,6 +34,8 @@ import {
   loginRequestSchema,
   registerRequestSchema,
   verifyEmailRequestSchema,
+  passwordResetConfirmRequestSchema,
+  passwordResetRequestSchema,
   sessionSchema,
   userSchema,
 } from './users/users.js';
@@ -270,6 +272,38 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '204': { description: 'A new link is on its way.' },
         '401': unauthenticated,
         '409': problem('The email is already verified (`email_already_verified`).'),
+      },
+    },
+  },
+  '/auth/password-reset/request': {
+    post: {
+      operationId: 'requestPasswordReset',
+      tags: ['auth'],
+      summary: 'Email a password reset link',
+      description:
+        'Answers 204 whether or not an account has this email, so the answer reveals nothing. When one does, a link valid for an hour is emailed; a new link replaces any earlier one. Rate limited per client IP and per email (429 with `Retry-After`).',
+      requestBody: { content: { 'application/json': { schema: passwordResetRequestSchema } } },
+      responses: {
+        '204': { description: 'If an account has this email, a link is on its way.' },
+        '400': badRequest('The request is invalid (`validation_error`, `bad_request`).'),
+      },
+    },
+  },
+  '/auth/password-reset/confirm': {
+    post: {
+      operationId: 'confirmPasswordReset',
+      tags: ['auth'],
+      summary: 'Set a new password with the token from the reset link',
+      description:
+        'The token is usable once, for an hour after the email was sent. The new password follows the registration rules (including the breached-password check), and every session of the user ends; the user signs in again.',
+      requestBody: {
+        content: { 'application/json': { schema: passwordResetConfirmRequestSchema } },
+      },
+      responses: {
+        '204': { description: 'The password is changed and every session ended.' },
+        '400': badRequest(
+          'The request is invalid (`validation_error`, with `password_breached` at `/newPassword`), or the token is unknown, used or expired (`invalid_password_reset_token`).',
+        ),
       },
     },
   },

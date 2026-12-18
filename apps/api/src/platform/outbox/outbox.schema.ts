@@ -30,12 +30,25 @@ export const outboxEvents = pgTable(
      * fill its batches (#230). Null for every row that was never refused.
      */
     nextAttemptAt: timestamp({ withTimezone: true }),
+    /**
+     * The HTTP request that wrote the event, or the one behind the job that did; null for work
+     * no request started (schedules, commands). Copied into the jobs' logs (ADR 0018).
+     */
+    requestId: text(),
+    /** The W3C `traceparent` that request arrived with from a trusted proxy; null otherwise. */
+    traceparent: text(),
     ...timestamps(),
   },
   (table) => [
     check('outbox_events_type_format', sql`${table.eventType} ~ '^[a-z][a-z_]*\\.[a-z][a-z_]*$'`),
     check('outbox_events_aggregate_type_format', sql`${table.aggregateType} ~ '^[a-z][a-z_]*$'`),
     check('outbox_events_payload_object', sql`jsonb_typeof(${table.payload}) = 'object'`),
+    // The formats `trace-context.ts` accepts; a trace without a request ID means nothing.
+    check('outbox_events_request_id_format', sql`${table.requestId} ~ '^[A-Za-z0-9._-]{1,128}$'`),
+    check(
+      'outbox_events_traceparent_format',
+      sql`${table.traceparent} IS NULL OR (${table.traceparent} ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$' AND ${table.requestId} IS NOT NULL)`,
+    ),
     // The relay's query: unpublished rows, oldest first. Rows set aside (`next_attempt_at` ahead)
     // are rare, so the query filters them here rather than in another index (#230, Q2).
     index('outbox_events_unpublished_idx')

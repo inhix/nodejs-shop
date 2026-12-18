@@ -132,3 +132,23 @@ export const verifyEmailRequestSchema = z
   .meta({ id: 'VerifyEmailRequest' });
 
 export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;
+
+/** `POST /auth/password-reset/request`: the account's email. */
+export const passwordResetRequestSchema = z
+  .strictObject({ email: emailSchema })
+  .meta({ id: 'PasswordResetRequest' });
+
+export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
+
+/** `POST /auth/password-reset/confirm`: the token from the reset link and the new password. */
+export const passwordResetConfirmRequestSchema = z
+  .strictObject({
+    token: z.string().trim().min(16).max(128),
+    newPassword: newPasswordSchema,
+  })
+  .meta({
+    id: 'PasswordResetConfirmRequest',
+    description: 'Sets a new password and ends every session of the user.',
+  });
+
+export type PasswordResetConfirmRequest = z.infer<typeof passwordResetConfirmRequestSchema>;

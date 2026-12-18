@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
-import { LoggerModule } from 'nestjs-pino';
+import { LoggerModule, PinoLogger } from 'nestjs-pino';
 import type { DestinationStream } from 'pino';
 import type { Pool } from 'pg';
 
@@ -15,6 +15,7 @@ import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.mod
 import type { Database } from '../database/drizzle.js';
 import { InventoryJobsModule } from '../inventory/inventory.module.js';
 import { ReservedCheckJob } from '../inventory/reserved-check.job.js';
+import { jobLogContext } from '../logging/job-log-context.js';
 import { pinoOptions } from '../logging/pino-options.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
@@ -42,6 +43,7 @@ import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.mod
 import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.js';
 import { NotificationsJobsModule } from '../notifications/notifications.module.js';
 import { EmailVerificationJob } from '../notifications/email-verification.job.js';
+import { PasswordResetEmailJob } from '../notifications/password-reset-email.job.js';
 import { OrderPlacedEmailJob } from '../notifications/order-placed-email.job.js';
 import {
   OrderCancelledEmailJob,
@@ -148,16 +150,18 @@ export class WorkerModule {
             FiscalReceiptFailedAlertJob,
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
+            PasswordResetEmailJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
         {
           provide: JobRunner,
-          inject: [JOB_HANDLERS],
-          useFactory: (handlers: JobHandler[]) =>
+          inject: [JOB_HANDLERS, PinoLogger],
+          useFactory: (handlers: JobHandler[], pino: PinoLogger) =>
             new JobRunner(handlers, {
               redisUrl: config.REDIS_URL,
               drainDelaySeconds: options.drainDelaySeconds,
+              logContext: jobLogContext(pino),
             }),
         },
         {

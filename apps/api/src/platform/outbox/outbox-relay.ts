@@ -245,6 +245,9 @@ export class OutboxRelay {
         aggregateId: row.aggregateId,
         occurredAt: row.createdAt.toISOString(),
         payload: row.payload,
+        // Only when there is one: a scheduled job's events carry no request (ADR 0018).
+        ...(row.requestId !== null && { requestId: row.requestId }),
+        ...(row.traceparent !== null && { traceparent: row.traceparent }),
       };
       for (const route of this.routes.get(row.eventType) ?? []) {
         const jobs = byQueue.get(route.queue) ?? [];

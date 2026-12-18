@@ -8,6 +8,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { BREACHED_PASSWORD_CHECKER, HibpPasswordChecker } from './breached-passwords.js';
 import { EmailVerificationService } from './email-verification.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 import { SessionGuard } from './session.guard.js';
 import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
 
@@ -21,6 +22,7 @@ import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
     AuthService,
     AdminUsersService,
     EmailVerificationService,
+    PasswordResetService,
     { provide: SESSION_STORE, useClass: PostgresSessionStore },
     { provide: BREACHED_PASSWORD_CHECKER, useFactory: () => new HibpPasswordChecker() },
     { provide: APP_GUARD, useClass: SessionGuard },
