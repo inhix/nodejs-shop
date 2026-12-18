@@ -188,3 +188,34 @@ then is decided in the rate-limiting ADR.
   `127.0.0.1` is checked in a browser before this is final. Safari refuses `Secure` cookies on
   plain-HTTP loopback hosts (WebKit bugs 232088, 281149, still open), so signing in there needs
   HTTPS (`next dev --experimental-https`). No fallback cookie name.
+
+### Sliding expiry in the session cookie (2026-12-18)
+
+The cookie's Max-Age was set once, from the `expiresAt` login returned, but the API slides
+`expires_at` without telling the client, so the cookie ended at login + idle window however
+active the user was: 30 days for customers, 2 hours for staff.
+
+- **`GET /me` reports the session:** `session: { expiresAt, absoluteExpiresAt }`, as that very
+  request left it (it extends the session like any other), so the expiry is never above the
+  absolute limit.
+- **The Next.js proxy keeps the cookie in step.** Server components cannot write cookies; the
+  proxy runs before every page and can. A second cookie, `__Host-session-check` (Unix
+  seconds, same attributes and Max-Age as the session cookie), says when the expiry may have
+  moved: half-way between when it was set and `expiresAt`, since the API extends once less
+  than half of the idle window is left. Before then the proxy reads two cookies and nothing
+  else; after it, one `GET /me` sets both cookies again. A check that comes too early costs
+  one call and sets the next check half-way again. A session capped at its absolute limit
+  never moves again, so its next check is its end. So a customer costs one call per 15 days
+  of use and staff one per hour, never a call per page view.
+- **Failures never block a page:** `session_expired` clears both cookies; the API unreachable,
+  slower than 2 seconds, or answering anything else moves the check a minute later.
+- **Tampering with the check cookie** only hurts the client: a far-off value lets its own
+  cookie end early (it signs in again), a past one costs its own page views a call each
+  (rate-limited per IP like any other).
+- **Alternatives considered:** a `Session-Expires` header on every authenticated response is
+  free to read, but most API calls happen while a server component renders, where the value
+  cannot be written; only server actions and route handlers could use it, and pages that use
+  neither would still lose the session. Asking the API from the proxy on every request is
+  correct but costs a call per page view and prefetch. A cookie Max-Age of the absolute
+  limit (or a fixed long one) with the API deciding alone would leave a dead cookie, and one
+  extra API call per render, for every session that ended while idle.
