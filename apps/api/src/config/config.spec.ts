@@ -27,6 +27,9 @@ const EMAIL = {
   STAFF_ALERT_EMAIL: 'staff@shop.example.ua',
 };
 
+/** The Next.js and ALB subnets (ADR 0024): production needs them as ranges, not a hop count. */
+const PROXIES = { TRUST_PROXY: '10.0.0.0/16' };
+
 const CHECKBOX = {
   CHECKBOX_LICENSE_KEY: 'live-license-secret',
   CHECKBOX_CASHIER_PIN: 'live-pin-secret',
@@ -41,7 +44,7 @@ const REQUIRED = {
   ASSETS_BASE_URL: 'https://media.example.com',
 };
 
-function validationErrorFor(env: Record<string, string>): ConfigValidationError {
+function validationErrorFor(env: Record<string, string | undefined>): ConfigValidationError {
   try {
     parseConfig(env);
   } catch (error) {
@@ -119,6 +122,7 @@ describe('production guards (#185 J2)', () => {
   const PRODUCTION = {
     ...REQUIRED,
     ...EMAIL,
+    ...PROXIES,
     NODE_ENV: 'production',
     ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
     CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
@@ -318,6 +322,15 @@ describe('production guards (#185 J2)', () => {
     },
   );
 
+  it.each([
+    ['unset', undefined],
+    ['a hop count', '2'],
+  ])('refuses to start in production with TRUST_PROXY %s (#136)', (_case, value) => {
+    expect(validationErrorFor({ ...PRODUCTION, TRUST_PROXY: value }).issues).toEqual([
+      'TRUST_PROXY: custom',
+    ]);
+  });
+
   it('needs no Nova Poshta API key outside production', () => {
     expect(parseConfig({ ...REQUIRED, NODE_ENV: 'test' }).NOVA_POSHTA_API_KEY).toBeUndefined();
   });
@@ -332,6 +345,7 @@ describe('production guards (#185 J2)', () => {
         ...SENDER,
         ...CHECKBOX,
         ...EMAIL,
+        ...PROXIES,
         CARD_PAYMENT_PROVIDERS: '',
       }),
     ).not.toThrow();
@@ -402,6 +416,7 @@ describe('parseConfig', () => {
         ...SENDER,
         ...CHECKBOX,
         ...EMAIL,
+        ...PROXIES,
       }).API_DOCS_ENABLED,
     ).toBe(false);
   });
@@ -415,6 +430,7 @@ describe('parseConfig', () => {
       ...SENDER,
       ...CHECKBOX,
       ...EMAIL,
+      ...PROXIES,
     };
     expect(parseConfig({ ...production, API_DOCS_ENABLED: 'true' }).API_DOCS_ENABLED).toBe(true);
     expect(parseConfig({ ...production, API_DOCS_ENABLED: '1' }).API_DOCS_ENABLED).toBe(true);

@@ -23,6 +23,10 @@ import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
 const PASSWORD = 'correct horse battery staple';
+const NEXT_JS_SUBNET = '10.0.0.0/24';
+const NEXT_JS_SERVER = '10.0.0.5';
+const ALB_SUBNET = '10.0.2.0/24';
+const ALB = '10.0.2.7';
 const WRONG = 'not the right password';
 
 // The tests run in order and share containers; the last one stops Redis.
@@ -32,6 +36,7 @@ describe('rate limits (real Redis and Postgres)', () => {
   let hibp: SetupServer;
   let app: NestFastifyApplication;
   let proxiedApp: NestFastifyApplication;
+  let frontendApp: NestFastifyApplication;
   let counter = 0;
 
   async function startApp(env: Record<string, string> = {}) {
@@ -67,10 +72,12 @@ describe('rate limits (real Redis and Postgres)', () => {
     app = await startApp();
     // Behind one trusted proxy at 127.0.0.1, as the API will be behind Next.js and the ALB.
     proxiedApp = await startApp({ TRUST_PROXY: '127.0.0.1' });
+    // As in production (ADR 0024): the Next.js servers' and the ALB's subnets.
+    frontendApp = await startApp({ TRUST_PROXY: `${NEXT_JS_SUBNET},${ALB_SUBNET}` });
   });
 
   afterAll(async () => {
-    await Promise.all([app.close(), proxiedApp.close()]);
+    await Promise.all([app.close(), proxiedApp.close(), frontendApp.close()]);
     hibp.close();
     await Promise.allSettled([database.stop(), redis.stop()]);
   });
@@ -436,6 +443,71 @@ describe('rate limits (real Redis and Postgres)', () => {
     expectRateLimited(await login(proxiedApp, '127.0.0.1', email, WRONG, first));
     const other = { 'x-forwarded-for': '198.51.100.2' };
     expect((await login(proxiedApp, '127.0.0.1', email, WRONG, other)).statusCode).toBe(401);
+  });
+
+  describe('behind the Next.js servers (#136, ADR 0024)', () => {
+    /** Whether the per-IP limit has counted anything for this key. */
+    async function perIpCounted(key: string): Promise<boolean> {
+      const client = frontendApp.get<RedisClient>(REDIS_CLIENT);
+      return (await client.exists(`ratelimit:${RATE_LIMITS.perIp.scope}:${key}`)) === 1;
+    }
+
+    /** A call from the peer, with the X-Forwarded-For it sends. */
+    function call(peer: string, forwardedFor: string) {
+      return frontendApp.inject({
+        method: 'GET',
+        url: '/me',
+        remoteAddress: peer,
+        headers: { 'x-forwarded-for': forwardedFor },
+      });
+    }
+
+    it('gives two customers behind the same Next.js server separate limits', async () => {
+      const [first, second] = [nextIp(), nextIp()];
+      const signUp = (browser: string) =>
+        frontendApp.inject({
+          method: 'POST',
+          url: '/auth/register',
+          remoteAddress: NEXT_JS_SERVER,
+          // What clientIpHeaders passes on: the ALB appended the browser after a forged entry.
+          headers: { 'x-forwarded-for': `203.0.113.66, ${browser}` },
+          payload: {
+            email: nextEmail(),
+            password: PASSWORD,
+            firstName: 'Ліна',
+            lastName: 'Мельник',
+          },
+        });
+      for (let attempt = 0; attempt < RATE_LIMITS.registrationsPerIp.limit; attempt += 1) {
+        expect((await signUp(first)).statusCode).toBe(201);
+      }
+      expectRateLimited(await signUp(first));
+      expect((await signUp(second)).statusCode).toBe(201);
+
+      expect(await perIpCounted(first)).toBe(true);
+      expect(await perIpCounted(second)).toBe(true);
+      // Neither the Next.js server nor what the browser wrote is ever the key.
+      expect(await perIpCounted(NEXT_JS_SERVER)).toBe(false);
+      expect(await perIpCounted('203.0.113.66')).toBe(false);
+    });
+
+    it('also finds the browser when an internal ALB sits between Next.js and the API', async () => {
+      const browser = nextIp();
+      expect((await call(ALB, `${browser}, ${NEXT_JS_SERVER}`)).statusCode).toBe(401);
+      expect(await perIpCounted(browser)).toBe(true);
+      expect(await perIpCounted(NEXT_JS_SERVER)).toBe(false);
+    });
+
+    it('lets no caller outside those subnets choose its IP', async () => {
+      const victim = nextIp();
+      const attacker = nextIp();
+      // Straight to the API, as webhooks come: the header is ignored.
+      expect((await call(attacker, victim)).statusCode).toBe(401);
+      // Through the public ALB: the ALB appends the attacker after the forged entry.
+      expect((await call(ALB, `${victim}, ${attacker}`)).statusCode).toBe(401);
+      expect(await perIpCounted(victim)).toBe(false);
+      expect(await perIpCounted(attacker)).toBe(true);
+    });
   });
 
   describe('with Redis down', () => {

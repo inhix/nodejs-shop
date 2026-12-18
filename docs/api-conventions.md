@@ -146,7 +146,9 @@ filter in `src/http/problem-details.filter.ts`:
   (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over
   the limit. To limit only failures, call `release()` when the attempt does not fail; never
   check first and count afterwards, which lets parallel attempts through (ADR 0016). Key
-  per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017).
+  per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017). `request.ip`
+  is the browser's address: the Next.js servers forward it, and the API believes it only from
+  the `TRUST_PROXY` ranges (ADR 0024).
 - Errors Fastify answers before routing (a malformed URL) are Problem Details too, with the
   request ID (400 `bad_request`). So are its refusals of a body: 413 `payload_too_large` and
   415 `unsupported_media_type`, documented on every operation with a body (#185 J15).
