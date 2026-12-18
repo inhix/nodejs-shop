@@ -170,3 +170,21 @@ then is decided in the rate-limiting ADR.
 - **Not audited:** a reset is the customer's own action on their account, which
   `docs/api-conventions.md` (Auditing) leaves to structured logs. Request and reset are logged
   with the user ID (and the IP for a request), never the email or the token.
+
+### Storefront session (2026-12-18)
+
+- **`session_expired` in the Next.js apps.** The API client's `fetch` sends the bearer token
+  and, on 401 `session_expired`, repeats the request once without it; the session guard
+  refuses before any handler runs, so the repeat cannot apply a change twice. The rest of the
+  request then goes on as a guest. The cookie is cleared where Next.js allows writing cookies
+  (server actions, route handlers); a server component cannot, so there the stale cookie stays
+  until the next server action or its Max-Age, at the cost of one extra API call per render.
+- **Clearing the cookie** sets it empty with `Max-Age=0` and the same attributes. Next.js's
+  `cookies().delete()` sends no `Secure`, and browsers refuse that for a `__Host-` cookie.
+- **Route handlers refuse a state change with no `Origin`**, unlike server actions: browsers
+  send `Origin` on every non-GET/HEAD request, so only non-browser clients lack it.
+- **`__Host-` on `http://` in development:** Firefox (75+) and Chrome accept `Secure` and
+  `__Host-` cookies on `http://localhost` (Chromium's `SendPrefixedCookiesLocalhost` test);
+  `127.0.0.1` is checked in a browser before this is final. Safari refuses `Secure` cookies on
+  plain-HTTP loopback hosts (WebKit bugs 232088, 281149, still open), so signing in there needs
+  HTTPS (`next dev --experimental-https`). No fallback cookie name.
