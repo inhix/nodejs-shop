@@ -66,8 +66,22 @@ Nothing queues jobs yet: there is no worker process and no scheduler.
 ### Queues
 
 One queue per consuming module: `notifications`, `fiscalization`, `payments`, `orders`,
-`inventory`, `housekeeping`. A slow or failing provider then fills only its own queue: a
-Checkbox outage never delays order emails. Concurrency is set per queue.
+`inventory`, `shipping`, `housekeeping`. A slow or failing provider then fills only its own
+queue: a Checkbox outage never delays order emails.
+
+Concurrency is set per queue, in `QUEUE_CONCURRENCY` next to the queue names in `queues.ts`: the
+number of jobs one worker process runs at once from that queue (with several workers, multiply).
+Every queue must be listed, so a new one makes the choice explicitly. BullMQ gives a job to one
+worker at a time, so a value above 1 only runs different jobs side by side; it is raised only
+where those jobs cannot get in each other's way.
+
+- `notifications`: 5. Each job sends one email under its own dedup key, unique in
+  `email_messages` (ADR 0023), so parallel jobs never share a row; SES throttling is retried.
+- `fiscalization`: 1. Checkbox blocks a register for 5 s above 2 receipts a second, and the shift
+  lock covers only opening and closing the shift (ADR 0021).
+- `payments`: 1. Refunds are not yet safe to run side by side.
+- `shipping`: 1. Nova Poshta rate-limits its API (ADR 0020).
+- `orders`, `inventory`, `housekeeping`: 1. Scheduled catch-up jobs; parallelism gains nothing.
 
 ### Outbox
 
