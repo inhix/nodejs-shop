@@ -17,7 +17,7 @@ import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { CHECK_VIOLATION, pgError, rejection, startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
-const MIGRATION = new URL('../../migrations/0049_payments_status_trigger.sql', import.meta.url);
+const MIGRATION = new URL('../../migrations/0051_payments_status_trigger.sql', import.meta.url);
 
 // The payment status rules the database keeps even for writes that skip the code, like the
 // orders' trigger (orders-status-rules.int.spec.ts). The table is PAYMENT_STATUS_TRANSITIONS.

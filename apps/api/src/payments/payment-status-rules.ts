@@ -10,7 +10,7 @@ import type { PaymentStatus } from '@shop/contracts';
  *   all (#185 J4, #149).
  * - `succeeded` is final; money goes back as a refund, never as a status change.
  *
- * The database refuses every other change, whatever writes it (trigger in migration 0049);
+ * The database refuses every other change, whatever writes it (trigger in migration 0051);
  * `payment-status-rules.int.spec.ts` tries every pair against this table, so the two cannot
  * drift. A change here needs a new migration replacing the trigger's list.
  */
