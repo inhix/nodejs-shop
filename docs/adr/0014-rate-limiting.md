@@ -1,7 +1,8 @@
 # 0014. Rate limiting
 
 - Status: Accepted; how failures are counted, and the password-change limit during Redis
-  outages, superseded by 0016; client keys and Redis failure handling refined by 0017
+  outages, superseded by 0016; client keys and Redis failure handling refined by 0017; client
+  IP forwarding and production `TRUST_PROXY` settled by 0024
 - Date: 2026-12-02
 
 ## Context
