@@ -8,6 +8,7 @@ catalog:
   '@types/node': 26.6.6
   '@types/react': 19.3.0
   '@types/react-dom': 19.3.0
+  '@vitest/coverage-v8': 5.1.0
   eslint: 10.15.0
   next: 16.4.6
   react: 19.3.1
@@ -15,6 +16,7 @@ catalog:
   server-only: 0.0.1
   tailwindcss: 4.3.5
   typescript: 6.0.3
+  # Keep equal to @vitest/coverage-v8, which peers on this exact version.
   vitest: 5.1.0
   zod: 4.6.7
 

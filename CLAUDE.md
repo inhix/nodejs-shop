@@ -199,6 +199,7 @@ pnpm build                        # build all packages and apps
 pnpm lint                         # ESLint in every package, then root-level files
 pnpm typecheck                    # tsc --noEmit in every package, then root-level files
 pnpm test                         # tests in every package
+pnpm test:coverage                # the same tests with V8 coverage (summary + coverage/lcov.info per package)
 pnpm format / pnpm format:check   # Prettier write / check (docs/ is excluded)
 pnpm generate                     # rebuild openapi.json and the api-client types after a contract change
 pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @shop/config-eslint lint

@@ -5,6 +5,14 @@ const INTEGRATION = ['src/**/*.int.spec.ts', 'test/**/*.int.spec.ts'];
 export default defineConfig({
   test: {
     environment: 'node',
+    // Only with `pnpm test:coverage` (`--coverage`); plain `pnpm test` does not measure.
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'lcov'],
+      reportsDirectory: 'coverage',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.spec.ts'],
+    },
     // Some integration tests still start containers of their own; the first run also pulls
     // images.
     hookTimeout: 120_000,

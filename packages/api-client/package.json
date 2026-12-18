@@ -18,13 +18,15 @@
     "generate": "openapi-typescript node_modules/@shop/contracts/openapi.json --default-non-nullable=false --output src/generated/schema.ts",
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@shop/config-eslint": "workspace:*",
     "@shop/config-ts": "workspace:*",
     "@shop/contracts": "workspace:*",
     "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "openapi-typescript": "7.13.0",
     "typescript": "catalog:",
