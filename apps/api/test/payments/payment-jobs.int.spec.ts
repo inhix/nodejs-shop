@@ -2,7 +2,7 @@ import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
@@ -673,14 +673,18 @@ describe('order expiry and payment reconciliation (real Postgres, fake monobank)
 
         expect((await payment(newer.id))?.status).toBe('succeeded');
       } finally {
-        // Keep later tests' passes short.
+        // Keep later tests' passes short. Only the ones still open: a finished attempt cannot
+        // become expired (payment-status-rules.ts, enforced by the database).
         await database.db
           .update(payments)
           .set({ status: 'expired' })
           .where(
-            inArray(
-              payments.id,
-              stuck.map((row) => row.id),
+            and(
+              inArray(
+                payments.id,
+                stuck.map((row) => row.id),
+              ),
+              inArray(payments.status, ['created', 'processing']),
             ),
           );
       }
