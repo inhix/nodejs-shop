@@ -2,11 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { BlockList, isIPv6 } from 'node:net';
 
 import type { AppConfig } from '../config/config.js';
+import { REQUEST_ID_PATTERN, TRACEPARENT_PATTERN } from '../platform/trace-context.js';
 
 export const REQUEST_ID_HEADER = 'x-request-id';
-
-// Restricts what a proxy can inject into our logs via the header.
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+export const TRACEPARENT_HEADER = 'traceparent';
 
 /**
  * Reuses a well-formed incoming request ID when it comes from a trusted proxy (`fromProxy`),
@@ -20,6 +19,20 @@ export function resolveRequestId(
 ): string {
   const value = Array.isArray(header) ? header[0] : header;
   return fromProxy && value !== undefined && REQUEST_ID_PATTERN.test(value) ? value : randomUUID();
+}
+
+/**
+ * The W3C `traceparent` a request arrived with, under the same rule as its ID: only from a
+ * trusted proxy, and only when well formed (version 00); otherwise undefined. A client choosing
+ * it could tie its requests to someone else's trace.
+ */
+export function resolveTraceparent(
+  header: string | string[] | undefined,
+  fromProxy: boolean,
+): string | undefined {
+  // The spec allows one `traceparent`; with several, none is trusted.
+  if (!fromProxy || typeof header !== 'string') return undefined;
+  return TRACEPARENT_PATTERN.test(header) ? header : undefined;
 }
 
 /**

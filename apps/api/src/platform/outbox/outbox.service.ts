@@ -3,6 +3,7 @@ import { and, inArray, isNotNull, lt } from 'drizzle-orm';
 
 import { DRIZZLE } from '../../database/database.module.js';
 import type { Database, DbExecutor } from '../../database/drizzle.js';
+import { currentTrace } from '../trace-context.js';
 import type { OutboxEvent } from './outbox-event.js';
 import { outboxEvents } from './outbox.schema.js';
 
@@ -38,6 +39,8 @@ export class OutboxService {
       const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.code}`);
       throw new Error(`Invalid payload for event ${event.type}: ${issues.join('; ')}`);
     }
+    // The request (or the job a request led to) writing it, if any: its jobs log the same ID.
+    const trace = currentTrace();
     const [row] = await executor
       .insert(outboxEvents)
       .values({
@@ -45,6 +48,8 @@ export class OutboxService {
         aggregateType: entry.aggregateType,
         aggregateId: entry.aggregateId,
         payload: parsed.data,
+        requestId: trace?.requestId ?? null,
+        traceparent: trace?.traceparent ?? null,
       })
       .returning({ id: outboxEvents.id });
     if (row === undefined) throw new Error('Outbox insert returned no row');

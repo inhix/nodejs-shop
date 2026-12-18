@@ -408,6 +408,8 @@ erDiagram
         uuid aggregate_id
         jsonb payload "IDs and small facts, no personal data"
         timestamptz published_at "null until the relay publishes it"
+        text request_id "the request that caused it; null for scheduled work"
+        text traceparent "W3C, from a trusted proxy only; nullable"
     }
     audit_log {
         uuid id PK

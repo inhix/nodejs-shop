@@ -183,3 +183,33 @@ where those jobs cannot get in each other's way.
   other job type.
 - **One job per event that calls every consumer:** fewer jobs, but one consumer's failure
   re-runs all the others, so every consumer must tolerate repeats caused by its neighbours.
+
+## Amendments
+
+### The request ID in queued jobs
+
+A job's logs said what failed but not which request caused it, so tracing a customer's report
+from the API's logs to the email or receipt job meant matching times by hand.
+
+- **Recorded where the event is written.** `outbox_events` has `request_id` and `traceparent`
+  (both nullable, with CHECKs on their formats). `OutboxService.write` fills them from the
+  current trace context (`src/platform/trace-context.ts`, async-local storage), so no caller
+  passes them. The API sets the context for each request in `TraceContextInterceptor`: the
+  request's ID (`X-Request-Id`, the API's own unless a trusted proxy sent it, #100) and the W3C
+  `traceparent`, under the same rule: only from a trusted proxy (`TRUST_PROXY`), only version
+  `00` and well formed; anything else is dropped. Code outside a request (scheduled jobs,
+  `create-admin`) has no context and writes nulls.
+- **Carried in the envelope.** The relay adds `requestId` and `traceparent` to a job's envelope
+  when the row has them; `envelopeSchema` accepts both as optional.
+- **Bound in the job.** The job runner runs each job in a pino child logger
+  (`jobLogContext`, nestjs-pino's `runInContext`) bound to `job`, `jobId` and, for a job a
+  request led to, `requestId` and `traceparent`; every `Logger` call in the job carries them.
+  The job also runs in that trace context, so an event it writes keeps the original request ID
+  (request → event → job → event → job). Failure logs, which BullMQ fires outside the job,
+  name the request ID too. Scheduled jobs carry none.
+- **Not done:** no tracing library or span export (OpenTelemetry). The stored `traceparent` is
+  what one would continue from; the job does not start a span of its own.
+- **Rolling deploys:** `envelopeSchema` stays strict, so a worker older than this change would
+  refuse (as unrecoverable) a job whose envelope carries the new fields. Nothing runs in
+  production yet, so this costs nothing today; it is the rule for any later envelope field:
+  ship the reading side before the writing side.
