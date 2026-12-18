@@ -7,7 +7,7 @@ import type { Database, Transaction } from '../database/drizzle.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { PAYMENT_PROVIDERS, PaymentProviderError } from './payment-provider.js';
-import type { PaymentProviders } from './payment-provider.js';
+import type { PaymentProvider, PaymentProviders, RefundResult } from './payment-provider.js';
 import { refundFailed, refundRequested, refundSucceeded } from './payments.events.js';
 import { payments, refunds } from './payments.schema.js';
 
@@ -24,6 +24,11 @@ const RECONCILE_BATCH = 100;
 const CATCH_UP_BATCH = 200;
 /** After a refusal, the catch-up asks the provider again only this much later (#257, Q5). */
 const AFTER_FAILURE_MS = 24 * 60 * 60 * 1000;
+/**
+ * How long one run holds a pending refund while it talks to the provider: well over its two or
+ * three calls at the 10 s timeout. A run that died frees it after this.
+ */
+const CLAIM_MS = 2 * 60 * 1000;
 
 type Refund = typeof refunds.$inferSelect;
 
@@ -41,8 +46,11 @@ export interface RefundForReceipt {
 /** What recording a bank transfer came to (#257). */
 export type RecordOutcome = 'recorded' | 'already_recorded' | 'nothing_to_record';
 
-/** What one attempt at the provider came to. */
-export type RefundOutcome = 'succeeded' | 'processing' | 'failed' | 'done' | 'retry';
+/**
+ * What one attempt at the provider came to. `in_flight`: another run is sending this refund
+ * right now, so this one leaves it alone.
+ */
+export type RefundOutcome = 'succeeded' | 'processing' | 'failed' | 'done' | 'retry' | 'in_flight';
 
 /**
  * Refunds (ADR 0022, #255). A refund is always the full payment. Creating one writes
@@ -268,21 +276,25 @@ export class RefundsService {
       this.logger.error({ refundId, provider: payment.provider }, 'No credentials to refund with');
       return 'retry';
     }
+    // Only one run at a time may go to the provider for a pending refund: a stalled job's re-run
+    // or the hourly catch-up could otherwise send it twice, and the second one's refusal would
+    // fail a refund the first got through. The claim is a conditional update, not a row lock
+    // held across the HTTP calls; it lapses after `CLAIM_MS` if its run dies.
+    if (refund.status === 'pending' && !(await this.claim(refund.id))) {
+      this.logger.log({ refundId }, 'Refund already being sent by another run');
+      return 'in_flight';
+    }
+    const status = { providerRef: payment.providerRef, expiresAt: payment.expiresAt };
+    let refusal: string;
     try {
       // Already reversed (an earlier attempt whose answer was lost, or by hand): just settle.
-      const current = await client.fetchStatus({
-        providerRef: payment.providerRef,
-        expiresAt: payment.expiresAt,
-      });
+      const current = await client.fetchStatus(status);
       if (current?.status === 'reversed') {
         await this.db.transaction((tx) => this.settle(refund.id, current.modifiedAt, tx));
         return 'succeeded';
       }
       if (refund.status === 'processing') return 'processing';
-      const result = await client.refund(
-        { providerRef: payment.providerRef, amount: refund.amount },
-        refund.id,
-      );
+      const result = await this.sendRefund(client, payment.providerRef, refund);
       if (result.status === 'succeeded') {
         await this.db.transaction((tx) => this.settle(refund.id, result.modifiedAt, tx));
         return 'succeeded';
@@ -298,24 +310,85 @@ export class RefundsService {
           .where(and(eq(refunds.id, refund.id), eq(refunds.status, 'pending')));
         return 'processing';
       }
-      await this.fail(refund, result.failureReason);
-      return 'failed';
+      refusal = result.failureReason ?? 'refused';
+      // The provider may refuse because the payment is already reversed (by an earlier run of
+      // this refund, or by hand): then the money went back, and the refund is settled, not failed.
+      const after = await client.fetchStatus(status);
+      if (after?.status === 'reversed') {
+        await this.db.transaction((tx) => this.settle(refund.id, after.modifiedAt, tx));
+        return 'succeeded';
+      }
+    } catch (error) {
+      if (refund.status === 'pending') await this.release(refund.id);
+      if (error instanceof PaymentProviderError && !error.retryable) {
+        // A status check the provider refused says nothing about the refund: ask again later.
+        this.logger.error({ refundId, err: error }, 'Provider refused a refund status check');
+      } else {
+        this.logger.warn(
+          { refundId, err: error },
+          'Refund not sent yet: the provider did not answer',
+        );
+      }
+      return 'retry';
+    }
+    await this.fail(refund, refusal);
+    return 'failed';
+  }
+
+  /**
+   * Calls the provider's refund. A refusal (a non-retryable error) comes back as a `failed`
+   * result, so the caller re-checks the payment before failing the refund.
+   */
+  private async sendRefund(
+    client: PaymentProvider,
+    providerRef: string,
+    refund: Refund,
+  ): Promise<RefundResult> {
+    try {
+      return await client.refund({ providerRef, amount: refund.amount }, refund.id);
     } catch (error) {
       if (error instanceof PaymentProviderError && !error.retryable) {
-        await this.fail(refund, error.message);
-        return 'failed';
+        return { status: 'failed', modifiedAt: null, failureReason: error.message };
       }
-      this.logger.warn(
-        { refundId, err: error },
-        'Refund not sent yet: the provider did not answer',
-      );
-      return 'retry';
+      throw error;
     }
   }
 
   /**
+   * Takes a pending refund for one run at the provider: true when this run got it. Stored in
+   * `last_checked_at` (when we last went to the provider about the refund), so no other run
+   * sends it until the claim is released or lapses.
+   */
+  private async claim(refundId: string): Promise<boolean> {
+    const [claimed] = await this.db
+      .update(refunds)
+      .set({ lastCheckedAt: sql`now()` })
+      .where(
+        and(
+          eq(refunds.id, refundId),
+          eq(refunds.status, 'pending'),
+          or(
+            isNull(refunds.lastCheckedAt),
+            lt(refunds.lastCheckedAt, sql`now() - make_interval(secs => ${CLAIM_MS / 1000})`),
+          ),
+        ),
+      )
+      .returning({ id: refunds.id });
+    return claimed !== undefined;
+  }
+
+  /** Frees a pending refund's claim when the provider did not answer, so a retry can send it. */
+  private async release(refundId: string): Promise<void> {
+    await this.db
+      .update(refunds)
+      .set({ lastCheckedAt: null })
+      .where(and(eq(refunds.id, refundId), eq(refunds.status, 'pending')));
+  }
+
+  /**
    * A `reversed` update for a payment (`PaymentsService.applyUpdate`, in its transaction): it
-   * confirms our open refund, or records one made outside the shop (`manual`, staff alerted).
+   * confirms our open refund, or our latest refund if the provider refused it, or records one
+   * made outside the shop (`manual`, staff alerted).
    */
   async onReversed(
     payment: { id: string; orderId: string; amount: number; currency: string },
@@ -338,6 +411,25 @@ export class RefundsService {
       .from(refunds)
       .where(and(eq(refunds.paymentId, payment.id), eq(refunds.status, 'succeeded')));
     if (done !== undefined) return;
+    // Our latest refund of this payment was refused, yet the money went back (the refusal came
+    // while an earlier send was still going through, or staff refunded it by hand after it): that
+    // refund is settled, so an order refund completes the order. A `manual` row instead would
+    // leave the order in `refund_pending` for good, since it blocks any new refund.
+    const [latest] = await tx
+      .select()
+      .from(refunds)
+      .where(and(eq(refunds.paymentId, payment.id), eq(refunds.method, 'provider')))
+      .orderBy(desc(refunds.createdAt), desc(refunds.id))
+      .limit(1)
+      .for('update');
+    if (latest?.status === 'failed') {
+      this.logger.warn(
+        { refundId: latest.id, orderId: latest.orderId, failureReason: latest.failureReason },
+        'Refused refund confirmed by a reversal',
+      );
+      await this.settle(latest.id, modifiedAt, tx, ['failed']);
+      return;
+    }
     const [manual] = await tx
       .insert(refunds)
       .values({
@@ -432,7 +524,8 @@ export class RefundsService {
       .limit(CATCH_UP_BATCH);
     let resent = 0;
     for (const { id } of stuck) {
-      if ((await this.process(id)) !== 'retry') resent += 1;
+      const outcome = await this.process(id);
+      if (outcome !== 'retry' && outcome !== 'in_flight') resent += 1;
     }
     return { created, resent };
   }
@@ -450,12 +543,20 @@ export class RefundsService {
     );
   }
 
-  /** `succeeded`, with the order's `refund_completed` and `refund.succeeded`, once. */
-  private async settle(refundId: string, modifiedAt: Date | null, tx: Transaction): Promise<void> {
+  /**
+   * `succeeded`, with the order's `refund_completed` and `refund.succeeded`, once. `from` is the
+   * statuses it may leave: an open refund's, or `failed` when a reversal confirms a refused one.
+   */
+  private async settle(
+    refundId: string,
+    modifiedAt: Date | null,
+    tx: Transaction,
+    from: readonly RefundStatus[] = ['pending', 'processing'],
+  ): Promise<void> {
     const [refund] = await tx
       .update(refunds)
       .set({ status: 'succeeded', providerModifiedAt: modifiedAt, failureReason: null })
-      .where(and(eq(refunds.id, refundId), inArray(refunds.status, ['pending', 'processing'])))
+      .where(and(eq(refunds.id, refundId), inArray(refunds.status, [...from])))
       .returning();
     if (refund === undefined) return;
     if (refund.reason === 'order') {

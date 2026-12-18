@@ -16,6 +16,7 @@ import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { PlacedOrder } from '../../src/orders/orders.service.js';
 import { paymentEvents, payments, refunds } from '../../src/payments/payments.schema.js';
+import { RefundsService } from '../../src/payments/refunds.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { createTestDatabase } from '../support/postgres.js';
@@ -412,6 +413,55 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     expect(reversed?.outcome).toBe('applied');
     const [refundEvent] = await outboxOf(recorded[0]?.id ?? '');
     expect(refundEvent?.type).toBe('refund.succeeded');
+  });
+
+  it('a reversal after a refused refund settles that refund and completes the order', async () => {
+    const { placed, invoiceId } = await orderWithInvoice();
+    await deliver(update(invoiceId, 'success'));
+    await database.db.transaction(async (tx) => {
+      const cancelled = await app
+        .get(OrdersService)
+        .applyEvent(placed.id, { type: 'cancel_requested', actor: 'staff' }, null, tx);
+      if (!cancelled.ok) throw new Error('setup: cancel refused');
+    });
+    const refundsService = app.get(RefundsService);
+    expect(await refundsService.requestForOrder(placed.id)).toBe(true);
+    // monobank still reports the payment as paid and refuses the cancellation.
+    const paid = update(invoiceId, 'success');
+    monobank.use(
+      http.get(`${MONOBANK}/api/merchant/invoice/status`, () =>
+        HttpResponse.json(JSON.parse(paid) as Record<string, unknown>),
+      ),
+      http.post(`${MONOBANK}/api/merchant/invoice/cancel`, () =>
+        HttpResponse.json({ errCode: 'BAD_REQUEST', errText: 'refused' }, { status: 400 }),
+      ),
+    );
+    const payment = await paymentOf(invoiceId);
+    const [refund] = await database.db
+      .select()
+      .from(refunds)
+      .where(eq(refunds.paymentId, payment.id));
+    try {
+      expect(await refundsService.process(refund?.id ?? '')).toBe('failed');
+    } finally {
+      monobank.resetHandlers();
+    }
+    expect(await orderStatus(placed.id)).toBe('refund_pending');
+
+    // Yet the money went back (the refusal raced an earlier send, or staff refunded by hand).
+    expect((await deliver(update(invoiceId, 'reversed'))).statusCode).toBe(200);
+
+    expect(
+      await database.db.select().from(refunds).where(eq(refunds.paymentId, payment.id)),
+    ).toMatchObject([
+      { id: refund?.id, reason: 'order', status: 'succeeded', failureReason: null },
+    ]);
+    expect(await orderStatus(placed.id)).toBe('refunded');
+    expect((await outboxOf(refund?.id ?? '')).map((row) => row.type)).toEqual([
+      'refund.requested',
+      'refund.failed',
+      'refund.succeeded',
+    ]);
   });
 
   it('ignores a reversal of a payment that never succeeded', async () => {

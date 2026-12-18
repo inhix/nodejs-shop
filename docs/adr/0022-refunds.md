@@ -163,3 +163,19 @@ changed: staff decide whether the order should be cancelled.
 - **Refused refunds** are retried by the hourly catch-up at most once a day per order.
 - The staff order view lists the order's refunds, failed ones included.
 
+
+### Refund claims (fix, 2026-12-18)
+
+- **One run at the provider.** Before a pending refund goes to the provider, `payments.refund`
+  claims it with a conditional update of `last_checked_at` (only a pending refund with no claim,
+  or one older than 2 minutes). A run that gets nothing back stops (`in_flight`): a stalled job's
+  re-run or the hourly catch-up can no longer send it a second time and fail it on the second
+  answer. No row lock is held across the HTTP calls; a run whose provider does not answer frees
+  its claim so the job's retry can send it, and a run that dies frees it when the claim lapses.
+- **A refusal is checked first.** When the provider refuses a refund, the payment's status is
+  asked again: a payment already `reversed` settles the refund instead of failing it. A refused
+  status check never fails a refund; it is asked again later.
+- **A reversal after a refusal.** A `reversed` update for a payment whose latest refund `failed`
+  settles that refund (and so completes the order) instead of recording a `manual` one, which
+  would block any new refund and leave the order in `refund_pending`. A `manual` refund is still
+  recorded for a payment we never tried to refund.
