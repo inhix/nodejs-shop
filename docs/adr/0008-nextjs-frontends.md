@@ -1,6 +1,7 @@
 # 0008. Next.js App Router for the storefront and admin
 
-- Status: Accepted; storefront languages and routing settled by 0025
+- Status: Accepted; storefront languages and routing settled by 0025; cached public reads
+  added (Amendments)
 - Date: 2026-11-25
 
 ## Context
@@ -53,3 +54,44 @@ Two Next.js apps, `apps/storefront` (customers) and `apps/admin` (staff), on the
   and the most familiarity among reviewers, and the brief already chose it.
 - **Business logic in Next.js server actions or route handlers:** would split rules between
   two backends and break the single source of truth in the API.
+
+## Amendments
+
+### Cached public reads for catalog pages (2026-12-18)
+
+ADR 0024 made `getApiClient()` read the request's headers to forward the browser's IP, which
+renders every page that uses it per request. Catalog data is the same for every visitor, so
+those pages use a second client instead.
+
+- **`getPublicApiClient()`** (`apps/storefront/src/public-api-client.ts`) reads no headers or
+  cookies, sends no session and no `X-Forwarded-For`, and passes `next: { revalidate: 300 }` to
+  `fetch`, so Next.js keeps each answer for five minutes. Only 200 answers are cached. It is for
+  data that does not depend on who asks; anything per customer keeps `getApiClient()`.
+- **Pages:** the product page (`/product/[slug]`) exports `revalidate = 300` and a
+  `generateStaticParams` that returns `[]`: nothing is rendered at build time (the Docker build
+  has neither `API_URL` nor an API), each page renders on its first visit, is served from the
+  cache after that, and is regenerated in the background at most every five minutes. If
+  regenerating fails, the last good page keeps being served. Unknown slugs are a cached 404 for
+  the same time.
+- **Five minutes** because a price or stock change should reach the page quickly, while a page
+  viewed by many customers should cost the API one request per language per five minutes.
+  Checkout always reads current prices and stock from the API, so a stale page cannot charge an
+  old price; at worst it shows "in stock" for a variant that sold out minutes ago.
+- **The selected variant is `?variant=<id>`, read in the browser** (`useSearchParams` under
+  `<Suspense>`), because reading `searchParams` on the server would render the page per request.
+  The cached HTML shows the default variant (the first in stock); the browser switches to the
+  linked one after loading.
+- No Cache Components (`cacheComponents`, `'use cache'`): the app does not enable them yet, and
+  `fetch` caching is the documented model without them.
+
+**Rate limits (ADR 0014, 0024).** These requests carry no browser IP, so the API counts them
+against the Next.js server's own address, in the same 600-a-minute window per server. Cached
+pages cost nothing; only first visits, regenerations and 404s do. Ordinary traffic stays far
+below the limit (a full crawl of 1,000 products in two languages is 2,000 requests, spread over
+the crawl). The risk is someone requesting many made-up but well-formed slugs: each is a cache
+miss, and at 600 a minute the server's window fills, so other uncached product pages answer
+with the error page for the rest of that minute, while cached pages keep being served. Slugs
+the API would reject are a 404 without a request. Accepted for now, because the damage is
+bounded to uncached pages for a minute and the WAF rate rule planned for Phase 7 limits one
+client's requests to the storefront itself. If it shows up in practice: give the Next.js
+servers' subnets their own, higher limit for `GET /store/*` in the API.

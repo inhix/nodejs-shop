@@ -24,7 +24,7 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0005](0005-drizzle-over-prisma.md) | Drizzle ORM over Prisma | Accepted |
 | [0006](0006-redis-and-node-redis.md) | Redis 7.2 OSS with the node-redis client | Accepted |
 | [0007](0007-contracts-pipeline.md) | Contracts pipeline: Zod -> OpenAPI -> generated client | Accepted |
-| [0008](0008-nextjs-frontends.md) | Next.js App Router for the storefront and admin | Accepted (languages settled by 0025) |
+| [0008](0008-nextjs-frontends.md) | Next.js App Router for the storefront and admin | Accepted (languages settled by 0025; cached public reads amended) |
 | [0009](0009-terraform.md) | Terraform for AWS infrastructure | Accepted |
 | [0010](0010-aws-access-model.md) | AWS access model: one account, short-lived credentials only | Accepted |
 | [0011](0011-order-state-machine.md) | Order state machine | Accepted |
