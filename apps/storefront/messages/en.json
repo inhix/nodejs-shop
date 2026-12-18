@@ -23,5 +23,52 @@
     "title": "Something went wrong",
     "description": "The page could not be shown. Please try again in a minute.",
     "retry": "Try again"
+  },
+  "Catalog": {
+    "title": "Catalog",
+    "searchTitle": "Search: {q}",
+    "categories": "Categories",
+    "allProducts": "All products",
+    "search": {
+      "label": "Search products",
+      "placeholder": "Name or SKU",
+      "submit": "Search"
+    },
+    "filters": {
+      "title": "Filters",
+      "minPrice": "Price from, UAH",
+      "maxPrice": "Price to, UAH",
+      "invalidPrice": "Enter a whole number of hryvnias",
+      "inStock": "In stock only",
+      "sort": "Sort by",
+      "apply": "Apply",
+      "clear": "Clear filters"
+    },
+    "sort": {
+      "relevance": "Relevance",
+      "newest": "Newest first",
+      "price_asc": "Price: low to high",
+      "price_desc": "Price: high to low"
+    },
+    "product": {
+      "priceFrom": "from {price}",
+      "inStock": "In stock",
+      "outOfStock": "Out of stock"
+    },
+    "empty": {
+      "title": "Nothing found",
+      "description": "Try another search or change the filters."
+    },
+    "pagination": {
+      "label": "Catalog pages",
+      "next": "Next page",
+      "first": "Back to the first page"
+    },
+    "errors": {
+      "unavailable": "The catalog is temporarily unavailable. Please try again in a minute.",
+      "rateLimited": "Too many requests. Please wait a moment and reload the page.",
+      "invalidCursor": "This page link has expired. Start from the first page.",
+      "generic": "The products could not be loaded. Please try again."
+    }
   }
 }
