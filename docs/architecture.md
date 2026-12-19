@@ -395,7 +395,7 @@ erDiagram
         uuid id PK
         uuid order_id FK
         text kind "sale | return"
-        uuid payment_id FK, UK "sale receipts"
+        uuid payment_id FK, UK "sale receipts: card or COD payment"
         uuid refund_id FK, UK "return receipts"
         text status "pending | issued | failed"
         int amount
@@ -404,6 +404,9 @@ erDiagram
         text tax_url
         timestamptz issued_at
         text failure_reason "Checkbox's status or error code; staff decide"
+        text waybill_number "COD sale receipts: the waybill its draft is under"
+        text draft_ref "COD: the draft's ID at Checkbox"
+        uuid provider_receipt_id "COD: the receipt Checkbox made from the draft"
     }
     email_messages {
         uuid id PK

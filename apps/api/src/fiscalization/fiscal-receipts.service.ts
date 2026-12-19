@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, gt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -22,6 +22,8 @@ export interface FiscalSettings {
   readonly taxCodes: readonly number[];
   /** Outside production a test register is required; in production a real one. */
   readonly requireTestRegister: boolean;
+  /** COD receipts through the provider's Nova Poshta waybill flow (#303). */
+  readonly codReceipts: boolean;
 }
 
 export const FISCAL_SETTINGS = Symbol('FISCAL_SETTINGS');
@@ -182,7 +184,8 @@ export class FiscalReceiptsService {
         email: contents.email,
         paid: refund.amount,
         taxCodes: this.settings.taxCodes,
-        relatedReceiptId: sale.id,
+        // A COD receipt has Checkbox's own ID (#303).
+        relatedReceiptId: sale.providerReceiptId ?? sale.id,
       });
     } catch (error) {
       if (!(error instanceof ReceiptTotalMismatch)) throw error;
@@ -264,6 +267,8 @@ export class FiscalReceiptsService {
         .where(
           and(
             eq(fiscalReceipts.status, 'pending'),
+            // A COD draft waits for its parcel, not for this shift (#303).
+            isNull(fiscalReceipts.waybillNumber),
             gt(fiscalReceipts.createdAt, sql`now() - interval '1 hour'`),
           ),
         )
@@ -285,7 +290,7 @@ export class FiscalReceiptsService {
   }
 
   /** Test register outside production, real one in it; checked once per process. */
-  private async checkRegister(provider: FiscalProvider): Promise<void> {
+  async checkRegister(provider: FiscalProvider): Promise<void> {
     if (this.registerChecked) return;
     const register = await provider.registerInfo();
     if (register.isTest !== this.settings.requireTestRegister) {
@@ -298,11 +303,8 @@ export class FiscalReceiptsService {
     this.registerChecked = true;
   }
 
-  private async fail(
-    receiptId: string,
-    reason: string,
-    context: Record<string, unknown>,
-  ): Promise<void> {
+  /** Marks a receipt failed and alerts staff (`fiscal_receipt.failed`, #265). */
+  async fail(receiptId: string, reason: string, context: Record<string, unknown>): Promise<void> {
     const failureReason = reason.slice(0, 200);
     await this.db.transaction(async (tx) => {
       const [row] = await tx

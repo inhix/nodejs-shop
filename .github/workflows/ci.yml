@@ -99,6 +99,7 @@ jobs:
               --env CHECKBOX_LICENSE_KEY=ci-unused
               --env CHECKBOX_CASHIER_PIN=ci-unused
               --env CHECKBOX_TAX_CODES=
+              --env CHECKBOX_COD_RECEIPTS=false
               --env EMAIL_SENDER=ses
               --env EMAIL_FROM=no-reply@example.com
               --env STOREFRONT_URL=https://shop.example.com
@@ -218,6 +219,7 @@ jobs:
             --env CHECKBOX_LICENSE_KEY=ci-unused \
             --env CHECKBOX_CASHIER_PIN=ci-unused \
             --env CHECKBOX_TAX_CODES= \
+            --env CHECKBOX_COD_RECEIPTS=false \
             --env EMAIL_SENDER=ses \
             --env EMAIL_FROM=no-reply@example.com \
             --env STOREFRONT_URL=https://shop.example.com \
