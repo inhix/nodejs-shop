@@ -14,6 +14,7 @@ import { FISCAL_SETTINGS, FiscalReceiptsService } from './fiscal-receipts.servic
 import type { FiscalSettings } from './fiscal-receipts.service.js';
 import { CloseShiftJob } from './close-shift.job.js';
 import { ReturnReceiptJob } from './return-receipt.job.js';
+import { ExcessSaleReceiptJob } from './excess-sale-receipt.job.js';
 import { SaleReceiptJob } from './sale-receipt.job.js';
 
 /** The register, or undefined without credentials (development, tests): no receipts then. */
@@ -53,6 +54,7 @@ export class FiscalizationJobsModule {
       providers: [
         FiscalReceiptsService,
         SaleReceiptJob,
+        ExcessSaleReceiptJob,
         ReturnReceiptJob,
         CloseShiftJob,
         {
@@ -62,7 +64,7 @@ export class FiscalizationJobsModule {
         },
         { provide: FISCAL_SETTINGS, useValue: fiscalSettings(config) },
       ],
-      exports: [SaleReceiptJob, ReturnReceiptJob, CloseShiftJob],
+      exports: [SaleReceiptJob, ExcessSaleReceiptJob, ReturnReceiptJob, CloseShiftJob],
     };
   }
 }

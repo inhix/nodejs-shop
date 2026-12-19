@@ -141,8 +141,6 @@ export interface PaymentForReceipt {
   /** Kopiykas. */
   readonly amount: number;
   readonly excessReason: string | null;
-  /** The provider's time on the payment: when the bank transaction happened (5-minute rule). */
-  readonly takenAt: Date | null;
 }
 
 export const PAYMENT_URLS = Symbol('PAYMENT_URLS');
@@ -800,7 +798,6 @@ export class PaymentsService {
         status: payments.status,
         amount: payments.amount,
         excessReason: payments.excessReason,
-        takenAt: payments.providerModifiedAt,
       })
       .from(payments)
       .where(eq(payments.id, paymentId));

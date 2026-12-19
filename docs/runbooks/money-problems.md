@@ -25,8 +25,8 @@ goes ahead as normal.
 2. If it is `failed`, see "Повернення коштів не вдалося" below.
 3. If the order was cancelled and the customer still wants the goods, ask them to order again:
    the refunded payment cannot be moved to a new order.
-4. Fiscal receipts for excess payments are an open question for the accountant (#236): note the
-   case for them until it is answered.
+4. Receipts are automatic: the excess payment gets a sale receipt, and the refund a return
+   receipt (#301). If either fails, see "Фіскальний чек не видано" below.
 
 ## "Кошти повернено поза магазином" (refunded outside the shop)
 
@@ -59,7 +59,7 @@ monthly limit), or the shop refused to send it because its total did not match t
 fine; the receipt is missing.
 
 **What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
-there by hand if the law requires it for this payment (ask the accountant). Write the fiscal code
+there by hand (every card payment needs one, excess payments included). Write the fiscal code
 on the order's note. A `total_mismatch` is a bug: report it to a developer with the order number.
 
 ## "Розбіжність виплат" (payouts differ)

@@ -253,13 +253,75 @@ or cashier for testing): the tax service receives everything a real register sen
 
 - `POST /api/v1/receipts/service` (cash in/out), currency exchange, pawnshop, cash withdrawal:
   the shop takes no cash in Phase 4 (COD cash is collected by Nova Poshta).
-- Prepayment/after-payment chains (`/api/v1/prepayment-receipts/...`) and Checkbox's Nova
-  Poshta express-waybill integration: "дані методи API checkbox - не створюють саму ТТН"
-  (these methods do not create the waybill itself); relevant only if COD needs our own receipt
-  (accountant question in #236).
+- Prepayment/after-payment chains (`/api/v1/prepayment-receipts/...`): for an order paid partly
+  in advance and partly on delivery; the shop takes either a card payment or COD, never both.
+- Checkbox's Nova Poshta waybill flow: will be used for COD receipts, see the next section.
 - Checkbox's own payment invoices, goods catalogue, orders (couriers only) and reports.
 - monobank's built-in fiscalization (`items` on `invoice/create` and `invoice/cancel`, see
   `monobank/acquiring.md`): one receipt path for both providers is simpler.
+
+## Nova Poshta waybill receipts (ETTN), for COD (read 2026-12-19, #301)
+
+Sources: the wiki page https://wiki.checkbox.ua/uk/api/np ("Специфікація API: Інтеграція з
+провайдерами ЕТТН (Нова Пошта, Укрпошта, тощо)") and the OpenAPI document, version
+`2.114.0+c7617f39`. The accountant confirmed that COD orders need our own receipt; this is how
+Checkbox issues one.
+
+"Експрес-накладні в системі checkbox - це проект фіскального чека, який повʼязаний із накладною
+Нової Пошти, Укрпошти, тощо та буде фіскалізовано автоматично після отримання покупцем посилки"
+(an express waybill in Checkbox is a draft fiscal receipt tied to a Nova Poshta, Ukrposhta, etc.
+waybill, fiscalized automatically once the customer collects the parcel).
+
+Preconditions, quoted:
+
+- "спершу активуйте її у вашому особистому кабінеті checkbox" (first switch the option on in the
+  Checkbox cabinet).
+- "дані методи API checkbox - не створюють саму ТТН ... Продавцю необхідно створити окремо ... саму
+  ТТН (ІЗ КОНТРОЛЕМ ОПЛАТИ В ОБОХ ВИПАДКАХ)" (these methods do not create the waybill; the seller
+  creates it separately, WITH PAYMENT CONTROL). Our COD waybills already use payment control
+  (`AfterpaymentOnGoodsCost`, ADR 0020).
+- "ТЕСТОВИХ ДАНИХ - НЕ ІСНУЄ. ПІДКЛЮЧИТИ ТОКЕН НОВОЇ ПОШТИ МОЖЛИВО ТІЛЬКИ НА БОЙОВУ (РЕАЛЬНУ)
+  ФІСКАЛЬНУ КАСУ. ТЕСТУВАННЯ МОЖЛИВЕ ТІЛЬКИ НА РЕАЛЬНІЙ ФІСКАЛЬНІЙ КАСІ ІЗ РЕАЛЬНОЮ НАКЛАДНОЮ НОВОЇ
+  ПОШТИ." (there is no test data; the Nova Poshta token can only be connected to a real register;
+  testing is only possible on a real register with a real waybill.)
+
+Operations (headers as for other register calls: `Authorization`, `X-License-Key`, and
+`X-Client-Name`/`X-Client-Version`, marked required on this page). `/api/v1/np/ettn/...` is the
+deprecated spelling of the same paths.
+
+| Operation | Notes |
+|---|---|
+| `POST /api/v1/ettn` | Body `ETTNCreateReceiptSchema`: `receipt_body` with `goods[]` (as in a sale receipt), `payments[]` of one `{ type: "ETTN", label: "Експрес-накладна", value, ettn }` ("сума оплати у копійках - має відповідти сумі експрес-накладної НП": kopiykas, must equal the waybill's amount), optional `discounts`, `footer`, `rounding_mode`, `delivery` (`emails`, `phone`); and `senderPhone`. "Додавання проекту експрес-накладної дозволено у закритій касовій зміні" (adding a draft is allowed while the shift is closed). Answers `BaseEttnResponse` |
+| `GET /api/v1/ettn/{order_id}` | The draft: `status`, `receiptId` ("UUID v4 створеного чека після отримання покупцем експрес-накладної": the receipt created once the parcel is collected), `returnReceiptId`, `rawError`, `lastCheckDate`, `totalSum`, `ettnNumber`, `id` (the `order_id`) |
+| `GET /api/v1/ettn` | List of drafts |
+| `PUT /api/v1/ettn/{order_id}` | Adds `delivery_phone` / `delivery_email` for sending the receipt |
+| `DELETE /api/v1/ettn/{order_id}` | Deletes the draft; "ЕТТН має бути у статусі 'скасовано' (cancelled) або 'створено' (created)" (only while `cancelled` or `created`) |
+| `PUT /api/v1/ettn/fiscalize-manually/{order_id}` | In the OpenAPI document only, with no description |
+
+Statuses: "created - створено, done - отримано та фіскалізовано, receipt_error - помилка видачі
+фіскального чека, cancelled - покупець відмовився від отримання експрес-накладної, returned -
+чек повернуто" (created; done: collected and fiscalized; receipt_error: issuing the receipt
+failed, see `rawError`; cancelled: the customer refused the parcel; returned: the receipt was
+returned). The OpenAPI enum spells them in capitals (`CREATED`, `DONE`, `DONE_WITHOUT_SMS`,
+`RECEIPT_ERROR`, `CANCELLED`, `RETURNED`); the wiki's examples use lower case.
+
+Behaviour, quoted:
+
+- "У разі, якщо покупець забрав посилку - касову зміну буде відкрито (якщо вона закрита), а
+  фіскальний чек - видано автоматично." (When the customer collects the parcel, the shift is
+  opened if closed and the receipt issued automatically.)
+- "Якщо покупець відмовився від посилки - статус буде змінено на cancelled (скасовано). В такому
+  випадку рекомендуємо видалити її із системи checkbox." (A refused parcel becomes `cancelled`;
+  deleting the draft is recommended.)
+- "Якщо покупець забрав посилку, але через деякий час вирішив відмовитись від товару - необхідно
+  виконати повернення звичайним методом api/v1/receipts/sell, при цьому обовʼязково передавши
+  змінну "related_receipt_id" (UUID фіскального чека продажу). Після цього статус
+  експрес-накладної буде змінено на returned" (a later return is an ordinary return receipt with
+  `related_receipt_id` = the sale receipt; the draft then becomes `returned`).
+
+Unclear here: how often Checkbox checks a waybill (`lastCheckDate`), whether a webhook reports the
+change (`hasWebhook` exists, no schema), what `fiscalize-manually` does, and whether `DONE` vs
+`DONE_WITHOUT_SMS` matters to us. To be read from real drafts at launch (#184).
 
 ## Checked against a test register (2026-12-16, #259)
 
@@ -290,12 +352,12 @@ Still open: the token limit (below), and whether a receipt can be created with n
 
 To be checked with a test cashier in PR 4i, or with the accountant:
 
-- **The 5-minute rule:** whether it applies to every card receipt or only to National Cashback,
-  where the wiki states it. Ask Checkbox support and the accountant.
-- **Which payment label** to use for monobank and LiqPay payments ("Інтернет еквайринг" or
-  "Платіж через інтегратора …"), and whether `rrn`/`auth_code` must be printed.
-- **When the receipt is legally due** for internet acquiring (at payment or at delivery). The
-  Checkbox docs do not say; this is law, for the accountant (decision 6 in #236).
+- ~~**The 5-minute rule**~~: answered by the accountant (2026-12-19): offline mode is not
+  needed (ADR 0021, "Accountant's answers").
+- ~~**Which payment label**~~: "Інтернет еквайринг" (accountant, 2026-12-19). Whether
+  `rrn`/`auth_code` must be printed: not asked; they are not sent.
+- ~~**When the receipt is legally due**~~: no later than the moment the customer receives the
+  order (accountant, 2026-12-19).
 - **Tokens:** the sign-in page says both "1 активний касир може мати не більше 3 діючих токенів.
   Після отримання нового токену, старі - видаляються автоматично" (a cashier has at most 3 live
   tokens; old ones are deleted automatically) and "старі токени залишаються активними" (old
@@ -306,5 +368,4 @@ To be checked with a test cashier in PR 4i, or with the accountant:
   (the workflow implies the latter).
 - **Webhook body schema:** the webhook page refers to "указаною в документації схемою" (the
   schema in the documentation) but shows none.
-- **Tax codes** for the shop's goods (ПДВ or "без ПДВ") depend on the legal entity (FOP or LLC):
-  open question in PROJECT_BRIEF §12.
+- ~~**Tax codes**~~: the shop is a ФОП (accountant, 2026-12-19); without VAT, no tax codes.
