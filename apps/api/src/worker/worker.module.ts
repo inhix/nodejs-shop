@@ -67,6 +67,7 @@ import {
 } from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
 import { ReturnReceiptJob } from '../fiscalization/return-receipt.job.js';
+import { ExcessSaleReceiptJob } from '../fiscalization/excess-sale-receipt.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
@@ -144,6 +145,7 @@ export class WorkerModule {
             ParcelTrackingJob,
             CompleteDeliveredJob,
             SaleReceiptJob,
+            ExcessSaleReceiptJob,
             ReturnReceiptJob,
             CloseShiftJob,
             OrderPlacedEmailJob,

@@ -26,8 +26,6 @@ export interface FiscalSettings {
 
 export const FISCAL_SETTINGS = Symbol('FISCAL_SETTINGS');
 
-/** Checkbox's 5-minute rule (ADR 0021): later than this after the bank transaction is logged. */
-const LATE_RECEIPT_MS = 5 * 60 * 1000;
 /** How long the nightly close waits for receipts still being issued (#261, decision 3). */
 const CLOSE_WAIT_MS = 5 * 60 * 1000;
 
@@ -68,20 +66,15 @@ export class FiscalReceiptsService {
   ) {}
 
   /**
-   * The sale receipt for a succeeded card payment. Throws when trying again later may work (the
+   * The sale receipt for a succeeded card payment, an excess one included (the accountant, #301:
+   * paid twice or after the order was cancelled gets a sale receipt, then a return one). Throws when trying again later may work (the
    * register did not answer, the receipt is still being created); the job retries then.
    */
   async issueSale(paymentId: string): Promise<SaleOutcome> {
     if (this.provider === undefined) return 'not_configured';
     const payment = await this.payments.paymentForReceipt(paymentId);
-    // COD payments get no receipt in Phase 4; excess payments wait for the accountant (ADR 0021).
-    if (
-      payment?.method !== 'card' ||
-      payment.status !== 'succeeded' ||
-      payment.excessReason !== null
-    ) {
-      return 'skipped';
-    }
+    // COD receipts come from Checkbox's Nova Poshta waybill flow, not from here (#301).
+    if (payment?.method !== 'card' || payment.status !== 'succeeded') return 'skipped';
     await this.db
       .insert(fiscalReceipts)
       .values({ orderId: payment.orderId, kind: 'sale', paymentId, amount: payment.amount })
@@ -119,15 +112,15 @@ export class FiscalReceiptsService {
       return 'failed';
     }
     return this.send(this.provider, row.id, receipt, {
-      context: { paymentId, orderId: payment.orderId },
-      transactionAt: payment.takenAt,
+      paymentId,
+      orderId: payment.orderId,
     });
   }
 
   /**
    * The return receipt for a succeeded refund (ADR 0021, #261), linked to the sale receipt of the
    * refunded payment. Waits (throws, so the job retries) while that sale receipt is not issued
-   * yet; a payment that never gets a sale receipt (excess, COD) gets no return receipt either.
+   * yet; a payment that never gets a sale receipt here (COD) gets no return receipt either.
    */
   async issueReturn(refundId: string): Promise<SaleOutcome> {
     if (this.provider === undefined) return 'not_configured';
@@ -140,7 +133,7 @@ export class FiscalReceiptsService {
     if (sale === undefined) {
       const payment = await this.payments.paymentForReceipt(refund.paymentId);
       // Would it get a sale receipt? Then its job has not run yet: wait for it.
-      if (payment?.method === 'card' && payment.excessReason === null) {
+      if (payment?.method === 'card') {
         throw new FiscalProviderError(`Refund ${refundId} waits for its sale receipt`, {
           retryable: true,
         });
@@ -200,10 +193,7 @@ export class FiscalReceiptsService {
       });
       return 'failed';
     }
-    return this.send(this.provider, row.id, receipt, {
-      context: { refundId, orderId: refund.orderId },
-      transactionAt: refund.settledAt,
-    });
+    return this.send(this.provider, row.id, receipt, { refundId, orderId: refund.orderId });
   }
 
   /**
@@ -215,26 +205,16 @@ export class FiscalReceiptsService {
     provider: FiscalProvider,
     receiptId: string,
     receipt: FiscalReceiptRequest,
-    meta: { context: Record<string, string>; transactionAt: Date | null },
+    context: Record<string, string>,
   ): Promise<SaleOutcome> {
     try {
       await withShiftLock(this.redis, () => provider.ensureShiftOpen());
-      // The 5-minute rule (ADR 0021): online receipts only until it is answered; a late one is
-      // logged so the accountant's answer can be checked against real cases.
-      if (
-        meta.transactionAt !== null &&
-        Date.now() - meta.transactionAt.getTime() > LATE_RECEIPT_MS
-      ) {
-        this.logger.warn(
-          { receiptId, kind: receipt.kind, ...meta.context, transactionAt: meta.transactionAt },
-          'Fiscal receipt created more than 5 minutes after its bank transaction',
-        );
-      }
+      // No 5-minute check: offline mode is not needed (the accountant, #301; ADR 0021).
       await provider.createReceipt(receipt);
     } catch (error) {
       if (error instanceof FiscalProviderError && !error.retryable) {
         await this.fail(receiptId, error.code ?? 'refused', {
-          ...meta.context,
+          ...context,
           error: error.message,
         });
         return 'failed';
@@ -248,7 +228,7 @@ export class FiscalReceiptsService {
       });
     }
     if (outcome.status === 'failed') {
-      await this.fail(receiptId, outcome.reason, meta.context);
+      await this.fail(receiptId, outcome.reason, context);
       return 'failed';
     }
     await this.db
@@ -261,7 +241,7 @@ export class FiscalReceiptsService {
       })
       .where(eq(fiscalReceipts.id, receiptId));
     this.logger.log(
-      { receiptId, kind: receipt.kind, ...meta.context },
+      { receiptId, kind: receipt.kind, ...context },
       receipt.kind === 'sale' ? 'Sale receipt issued' : 'Return receipt issued',
     );
     return 'issued';

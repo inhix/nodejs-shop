@@ -209,3 +209,24 @@ instead, so development never reaches the tax service.
 - Renewal and release are Lua scripts that act only while the lock still holds the owner's
   token, so a holder never extends or deletes a lock another worker took (release used to be a
   `GET` then a `DEL`).
+
+### Accountant's answers (#301, 2026-12-19)
+
+The open questions (decision 7, "Unclear" in `docs/vendor/checkbox/api.md`) were answered by the
+accountant on 2026-12-19:
+
+1. **COD orders need our own receipt**; Nova Poshta's payment control does not cover it. They get
+   it through Checkbox's Nova Poshta waybill flow (`/api/v1/ettn`): a draft receipt registered
+   under the waybill number, which Checkbox fiscalizes when the customer collects the parcel. That
+   is the next PR; the research is in the vendor doc.
+2. **Excess payments** (paid twice, or after the order was cancelled) get a sale receipt and then a
+   return receipt. `ExcessSaleReceiptJob` (`fiscalization.issue_excess_sale_receipt`) consumes
+   `payment.excess` and issues the sale receipt the same way as for a normal payment (the order's
+   lines, for the amount paid); the refund's return receipt waits for it.
+3. **Offline mode is not needed:** the 5-minute rule does not apply to the shop. The late-receipt
+   warning is removed, and the offline path ("Open item" above) is not built.
+4. **Payment label:** "Інтернет еквайринг", as already sent.
+5. **Legal form:** a ФОП. A ФОП that does not pay VAT sends no tax codes (`CHECKBOX_TAX_CODES`
+   empty); if it registers for VAT, the codes are a setting change.
+6. **When the receipt is due:** no later than the moment the customer receives the order. Card
+   receipts, issued at payment, are earlier; a COD receipt is issued at collection.
