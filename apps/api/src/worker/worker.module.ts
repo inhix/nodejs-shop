@@ -33,6 +33,9 @@ import { OutboxRetentionJob } from '../platform/outbox/outbox-retention.job.js';
 import { PlatformModule } from '../platform/platform.module.js';
 import { StorageModule } from '../platform/storage/storage.module.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
+import { jobFailureReporter } from '../platform/queue/job-failure-reporter.js';
+import { JobFailedAlertJob } from '../notifications/job-failed-alert.job.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
@@ -153,17 +156,25 @@ export class WorkerModule {
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
             PasswordResetEmailJob,
+            JobFailedAlertJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
         {
           provide: JobRunner,
-          inject: [JOB_HANDLERS, PinoLogger],
-          useFactory: (handlers: JobHandler[], pino: PinoLogger) =>
+          inject: [JOB_HANDLERS, PinoLogger, DRIZZLE, OutboxService],
+          useFactory: (
+            handlers: JobHandler[],
+            pino: PinoLogger,
+            db: Database,
+            outbox: OutboxService,
+          ) =>
             new JobRunner(handlers, {
               redisUrl: config.REDIS_URL,
               drainDelaySeconds: options.drainDelaySeconds,
               logContext: jobLogContext(pino),
+              // Staff hear about jobs that ran out of retries (#295).
+              onFinalFailure: jobFailureReporter(db, outbox),
             }),
         },
         {

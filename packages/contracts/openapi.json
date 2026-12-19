@@ -10449,6 +10449,9 @@
               }
             ]
           },
+          "payment": {
+            "$ref": "#/components/schemas/OrderPayment"
+          },
           "timeline": {
             "minItems": 1,
             "type": "array",
@@ -10470,6 +10473,7 @@
           "shipping",
           "total",
           "delivery",
+          "payment",
           "timeline"
         ],
         "additionalProperties": false
@@ -10555,6 +10559,25 @@
         "enum": [
           "nova_poshta"
         ]
+      },
+      "OrderPayment": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "in_progress",
+              "declined",
+              "paid",
+              "cash_on_delivery"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false
       },
       "OrderTimelineEntry": {
         "type": "object",
@@ -12084,6 +12107,9 @@
               }
             ]
           },
+          "payment": {
+            "$ref": "#/components/schemas/OrderPayment"
+          },
           "locale": {
             "$ref": "#/components/schemas/Locale"
           },
@@ -12145,6 +12171,7 @@
           "shipping",
           "total",
           "delivery",
+          "payment",
           "locale",
           "customer",
           "payments",

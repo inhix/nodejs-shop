@@ -43,6 +43,7 @@ const order: Order = {
     city: 'Київ',
     region: 'Київська',
   },
+  payment: { state: 'paid' },
   timeline: [{ status: 'paid', at: '2026-12-16T10:00:00.000Z' }],
 };
 
