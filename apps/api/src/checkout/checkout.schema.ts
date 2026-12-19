@@ -118,3 +118,45 @@ export const discountRedemptions = pgTable(
     emailCheck('discount_redemptions_email_format', table.customerEmail),
   ],
 );
+
+/**
+ * Cash on delivery blocked for a phone or an account (#299, #236 decision 13). A block stays until
+ * staff lift it; lifting keeps the row (who and when), so the history stays.
+ */
+export const codBlocks = pgTable(
+  'cod_blocks',
+  {
+    id: id(),
+    /** E.164; or null for an account block. */
+    phone: text(),
+    userId: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    reason: text().notNull(),
+    createdBy: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    liftedAt: timestamp({ withTimezone: true }),
+    liftedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    ...timestamps(),
+  },
+  (table) => [
+    // One active block per phone and per account; checkout looks them up by these.
+    uniqueIndex('cod_blocks_active_phone_key')
+      .on(table.phone)
+      .where(sql`${table.liftedAt} IS NULL AND ${table.phone} IS NOT NULL`),
+    uniqueIndex('cod_blocks_active_user_key')
+      .on(table.userId)
+      .where(sql`${table.liftedAt} IS NULL AND ${table.userId} IS NOT NULL`),
+    index('cod_blocks_user_id_idx').on(table.userId),
+    index('cod_blocks_created_by_idx').on(table.createdBy),
+    index('cod_blocks_lifted_by_idx').on(table.liftedBy),
+    check('cod_blocks_phone_or_user', sql`(${table.phone} IS NULL) <> (${table.userId} IS NULL)`),
+    check(
+      'cod_blocks_phone_e164',
+      sql`${table.phone} IS NULL OR ${table.phone} ~ '^\\+380\\d{9}$'`,
+    ),
+    check(
+      'cod_blocks_lifted_together',
+      sql`(${table.liftedAt} IS NULL) = (${table.liftedBy} IS NULL)`,
+    ),
+  ],
+);

@@ -8,6 +8,8 @@ import { FiscalizationModule } from '../fiscalization/fiscalization.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { AdminCodBlocksController } from './admin-cod-blocks.controller.js';
+import { CodBlocksService } from './cod-blocks.service.js';
 import { AdminDiscountCodesController } from './admin-discount-codes.controller.js';
 import { AdminDiscountCodesService } from './admin-discount-codes.service.js';
 import { AdminOrdersController } from './admin-orders.controller.js';
@@ -39,6 +41,7 @@ export class CheckoutModule {
         AdminOrdersController,
         AdminDiscountCodesController,
         StoreDiscountCodesController,
+        AdminCodBlocksController,
       ],
       providers: [
         CheckoutService,
@@ -46,6 +49,7 @@ export class CheckoutModule {
         AdminOrdersService,
         AdminDiscountCodesService,
         DiscountsService,
+        CodBlocksService,
         // Guest order tokens kept for repeated checkouts (#182 H3).
         {
           provide: ORDER_TOKEN_SEALER,

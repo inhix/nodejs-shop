@@ -109,6 +109,12 @@ import {
   updateDiscountCodeRequestSchema,
 } from './checkout/discount-codes.js';
 import {
+  adminCodBlockListQuerySchema,
+  adminCodBlockListSchema,
+  adminCodBlockSchema,
+  createCodBlockRequestSchema,
+} from './checkout/cod-blocks.js';
+import {
   createPaymentRequestSchema,
   paymentAttemptSchema,
   paymentIdempotencyKeyHeaderSchema,
@@ -650,7 +656,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '404': problem('No such order, or not the caller’s (`not_found`).'),
         '409': problem(
-          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), or the phone already has the most cash-on-delivery orders on their way (`cod_limit`).',
+          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), or cash on delivery is not available for this phone or account (`cod_blocked`).',
         ),
       },
     },
@@ -783,7 +789,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), cash on delivery to a parcel locker (`cod_not_available_at_locker`), or an order above 29,000 UAH to a locker (`order_too_valuable_for_locker`).',
         ),
         '409': cartProblem(
-          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).',
+          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).',
         ),
         '422': problem(
           'This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key.',
@@ -885,6 +891,64 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           'Changed since `version` was read (`stale_version`), or it still has subcategories or products (`category_not_empty`).',
         ),
+      },
+    },
+  },
+  '/admin/cod-blocks': {
+    get: {
+      operationId: 'listCodBlocks',
+      tags: ['admin'],
+      summary: 'Cash-on-delivery blocks, newest first (permission `orders:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminCodBlockListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of blocks; `phone` in any Ukrainian spelling, `active` filters.',
+          content: { 'application/json': { schema: adminCodBlockListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createCodBlock',
+      tags: ['admin'],
+      summary: 'Block cash on delivery for a phone or an account (permission `orders:write`)',
+      description:
+        'Checkout and switching an order to cash on delivery then answer 409 `cod_blocked` for that phone or account; card payment still works. Orders already open are left as they are.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: createCodBlockRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The block.',
+          content: { 'application/json': { schema: adminCodBlockSchema } },
+        },
+        '400': badRequest(
+          'The request is invalid (`validation_error`, with `invalid_phone` or `unknown_user`), or neither or both of `phone` and `userId` were given.',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('This phone or account is already blocked (`cod_block_exists`).'),
+      },
+    },
+  },
+  '/admin/cod-blocks/{id}': {
+    delete: {
+      operationId: 'liftCodBlock',
+      tags: ['admin'],
+      summary: 'Lift a cash-on-delivery block, keeping its record (permission `orders:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The block, lifted. Lifting it again changes nothing.',
+          content: { 'application/json': { schema: adminCodBlockSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such block (`not_found`).'),
       },
     },
   },

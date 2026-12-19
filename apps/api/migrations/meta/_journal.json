@@ -372,6 +372,13 @@
       "when": 1797670278863,
       "tag": "0052_discount_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797687425692,
+      "tag": "0053_cod_blocks",
+      "breakpoints": true
     }
   ]
 }

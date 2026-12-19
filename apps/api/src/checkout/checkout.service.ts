@@ -21,6 +21,7 @@ import { TokenSealer } from '../platform/sealed-token.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
 import { LOCKER_LIMITS } from '../shipping/locker-limits.js';
 import { ShippingService } from '../shipping/shipping.service.js';
+import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
 import { ukrainianPhone } from './phone.js';
 import { recipientName } from './recipient-name.js';
@@ -70,6 +71,7 @@ export class CheckoutService {
     @Inject(ORDER_TOKEN_SEALER) private readonly sealer: TokenSealer,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
     @Inject(DiscountsService) private readonly discounts: DiscountsService,
+    @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
   ) {}
 
   async checkout(
@@ -224,6 +226,10 @@ export class CheckoutService {
         }
 
         if (request.paymentMethod === 'cod') {
+          // #299: staff blocked cash on delivery for this phone or account; card still works.
+          if (await this.codBlocks.isBlocked({ phone, userId: owner.userId }, tx)) {
+            throw codBlocked();
+          }
           const open = await this.orders.lockAndCountOpenCodOrders(phone, tx);
           if (open >= MAX_OPEN_COD_ORDERS_PER_PHONE) {
             throw new ProblemException(HttpStatus.CONFLICT, {

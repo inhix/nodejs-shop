@@ -34,7 +34,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | catalog | `categories`, `products`, `product_variants`, `product_images` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
-| checkout | `discount_codes`, `discount_redemptions` |
+| checkout | `discount_codes`, `discount_redemptions`, `cod_blocks` |
 | orders | `orders`, `order_items`, `order_status_history` |
 | payments | `payments`, `payment_events`, `refunds` |
 | shipping | `shipments`, `delivery_cities`, `pickup_points` |
@@ -47,7 +47,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 - **Stock** belongs to inventory, not to `product_variants`, so checkout can lock and change
   it without writing catalog tables.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
-  are for discount codes.
+  are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
   calling module's transaction.
 
@@ -237,6 +237,15 @@ erDiagram
         text customer_email "once per customer"
         int amount
         text status "active | released"
+    }
+    cod_blocks {
+        uuid id PK
+        text phone "E.164, or null for an account block"
+        uuid user_id FK "or null for a phone block"
+        text reason
+        uuid created_by FK
+        timestamptz lifted_at "null while active; the record stays"
+        uuid lifted_by FK
     }
 ```
 
