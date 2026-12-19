@@ -4,6 +4,7 @@ import type { User } from '@shop/contracts';
 import type { FastifyRequest } from 'fastify';
 
 import type { Permission } from '../users/permissions.js';
+import type { SessionExpiry } from '../users/session-policy.js';
 
 /**
  * Who may call a route (ADR 0013). Every route is marked, on the method or the controller;
@@ -45,6 +46,8 @@ export function RequirePermission(permission: Permission): CustomDecorator {
 export interface RequestAuth {
   readonly user: User;
   readonly sessionId: string;
+  /** The session's expiry after this request extended it, if it did (ADR 0012). */
+  readonly expiry: SessionExpiry;
 }
 
 declare module 'fastify' {
@@ -70,6 +73,11 @@ export const CurrentUser = createParamDecorator(
 /** The ID of the current session, e.g. to end it on logout. */
 export const CurrentSessionId = createParamDecorator(
   (_data: unknown, context: ExecutionContext) => requireAuth(context).sessionId,
+);
+
+/** When the current session ends, as of this request (it may have just been extended). */
+export const CurrentSessionExpiry = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) => requireAuth(context).expiry,
 );
 
 /** Who is calling: the client IP (ADR 0014, `TRUST_PROXY`) and the browser's user agent. */

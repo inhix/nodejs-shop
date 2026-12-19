@@ -15,8 +15,8 @@ vi.mock('next/headers', () => ({
         name === '__Host-session' && incoming.session !== undefined
           ? { name, value: incoming.session }
           : undefined,
-      set: () => {
-        incoming.cleared += 1;
+      set: (name: string) => {
+        if (name === '__Host-session') incoming.cleared += 1;
       },
     }),
 }));

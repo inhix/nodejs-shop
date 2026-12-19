@@ -37,18 +37,21 @@ describe('session cookie', () => {
     jar.readOnly = false;
   });
 
-  it('sets __Host-session with Max-Age ending with the session, rounded down', async () => {
+  it('sets __Host-session with Max-Age ending with the session, and when to check it again', async () => {
     await setSession(
       { token: TOKEN, expiresAt: '2026-12-31T00:00:00.000Z' },
-      new Date('2026-12-30T23:59:58.500Z'),
+      new Date('2026-12-30T00:00:00.000Z'),
     );
 
+    // The API extends the session once half of it is left: check again at noon.
+    const checkAt = String(Date.parse('2026-12-30T12:00:00.000Z') / 1000);
     expect(jar.sets).toEqual([
-      { name: '__Host-session', value: TOKEN, options: { ...attributes, maxAge: 1 } },
+      { name: '__Host-session', value: TOKEN, options: { ...attributes, maxAge: 86_400 } },
+      { name: '__Host-session-check', value: checkAt, options: { ...attributes, maxAge: 86_400 } },
     ]);
   });
 
-  it('clears the cookie instead of setting an already expired session', async () => {
+  it('clears the cookies instead of setting an already expired session', async () => {
     await setSession(
       { token: TOKEN, expiresAt: '2026-12-31T00:00:00.000Z' },
       new Date('2026-12-31T00:00:00.000Z'),
@@ -56,6 +59,7 @@ describe('session cookie', () => {
 
     expect(jar.sets).toEqual([
       { name: '__Host-session', value: '', options: { ...attributes, maxAge: 0 } },
+      { name: '__Host-session-check', value: '', options: { ...attributes, maxAge: 0 } },
     ]);
   });
 

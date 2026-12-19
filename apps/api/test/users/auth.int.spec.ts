@@ -1,6 +1,7 @@
 import { hash } from '@node-rs/argon2';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+  currentUserSchema,
   problemDetailsSchema,
   sessionSchema,
   userSchema,
@@ -116,7 +117,7 @@ describe('accounts and sessions (real Postgres)', () => {
         locale: 'uk',
       });
       expect(response.body).not.toContain('argon2');
-      expect((await me(session.token)).json()).toEqual(session.user);
+      expect((await me(session.token)).json()).toMatchObject(session.user);
     });
 
     it('stores only the token hash and an Argon2id password hash', async () => {
@@ -357,6 +358,47 @@ describe('accounts and sessions (real Postgres)', () => {
       const extended = (await sessionRow(session.token))?.expiresAt.getTime() ?? 0;
       expect(extended).toBeGreaterThan(Date.now() + 2 * HOUR - 60_000);
       expect(extended).toBeLessThanOrEqual(Date.now() + 2 * HOUR);
+    });
+
+    it('report the expiry on GET /me, as extended by that request', async () => {
+      const session = await registered();
+      const reported = currentUserSchema.parse((await me(session.token)).json()).session;
+      expect(reported).toEqual({ expiresAt: session.expiresAt, absoluteExpiresAt: null });
+
+      await database.db
+        .update(sessions)
+        .set({ expiresAt: new Date(Date.now() + DAY) })
+        .where(eq(sessions.tokenHash, hashSessionToken(session.token)));
+      const extended = currentUserSchema.parse((await me(session.token)).json()).session;
+      const stored = await sessionRow(session.token);
+      expect(Date.parse(extended.expiresAt)).toBe(stored?.expiresAt.getTime());
+      expect(Date.parse(extended.expiresAt)).toBeGreaterThan(Date.now() + 29 * DAY);
+    });
+
+    it('never report a staff session ending after its absolute limit', async () => {
+      const email = uniqueEmail();
+      await database.db.insert(users).values({
+        email,
+        passwordHash: await hashPassword(PASSWORD),
+        firstName: 'Staff',
+        lastName: 'Member',
+        role: 'staff',
+      });
+      const session = sessionSchema.parse((await login(email, PASSWORD)).json());
+      // 11h40m into the 12 hours: 10 idle minutes left, so this request extends the session,
+      // but only up to the limit 20 minutes away, not by the 2-hour idle window.
+      const absoluteExpiresAt = new Date(Date.now() + 20 * 60_000);
+      await database.db
+        .update(sessions)
+        .set({ expiresAt: new Date(Date.now() + 10 * 60_000), absoluteExpiresAt })
+        .where(eq(sessions.tokenHash, hashSessionToken(session.token)));
+
+      const reported = currentUserSchema.parse((await me(session.token)).json()).session;
+      expect(reported).toEqual({
+        expiresAt: absoluteExpiresAt.toISOString(),
+        absoluteExpiresAt: absoluteExpiresAt.toISOString(),
+      });
+      expect((await sessionRow(session.token))?.expiresAt).toEqual(absoluteExpiresAt);
     });
 
     it('record when a session was last used, to within an hour', async () => {
