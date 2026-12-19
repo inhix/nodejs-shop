@@ -286,3 +286,66 @@ describe('LiqPay refunds (#255)', () => {
     });
   });
 });
+
+describe('LiqPay payment archive (#297)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const client = () => provider('sandbox_public', 'sandbox_private');
+  const sentParams = (spy: MockInstance<typeof fetch>) => {
+    const body = spy.mock.calls[0]?.[1]?.body;
+    const data = new URLSearchParams(typeof body === 'string' ? body : '').get('data') ?? '';
+    return JSON.parse(Buffer.from(data, 'base64').toString()) as Record<string, unknown>;
+  };
+
+  it('asks for the period in milliseconds and reads the sandbox answer shape', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        result: 'success',
+        data: [
+          {
+            order_id: 'pay-1',
+            status: 'success',
+            amount: 450.5,
+            currency: 'UAH',
+            create_date: 1_766_131_200_000,
+            end_date: 1_766_131_260_000,
+            sender_first_name: 'Тест',
+            sender_card_mask2: '424242*42',
+            ip: '203.0.113.7',
+          },
+          { order_id: 'pay-2', status: 'reversed', amount: 100, create_date: 1_766_131_200_000 },
+          { order_id: 'pay-3', status: 'failure', amount: 5, create_date: 1_766_131_200_000 },
+        ],
+      }),
+    );
+
+    const settled = await client().settledPayments(new Date(1_000), new Date(2_000));
+
+    expect(sentParams(spy)).toMatchObject({
+      action: 'reports',
+      version: 7,
+      date_from: '1000',
+      date_to: '2000',
+    });
+    expect(settled).toEqual([
+      { paymentId: 'pay-1', amount: 45_050, at: new Date(1_766_131_260_000), refunded: false },
+      { paymentId: 'pay-2', amount: 10_000, at: new Date(1_766_131_200_000), refunded: true },
+    ]);
+    expect(JSON.stringify(settled)).not.toMatch(/Тест|424242|203\.0/);
+  });
+
+  it('fails a refusal for good and retries nonsense', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ result: 'error', err_code: 'invalid_signature' }),
+    );
+    await expect(client().settledPayments(new Date(0), new Date(1))).rejects.toMatchObject({
+      retryable: false,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ result: 'ok' }));
+    await expect(client().settledPayments(new Date(0), new Date(1))).rejects.toMatchObject({
+      retryable: true,
+    });
+  });
+});

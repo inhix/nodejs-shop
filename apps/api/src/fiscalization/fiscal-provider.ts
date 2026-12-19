@@ -19,7 +19,27 @@ export interface FiscalProvider {
    * `no_shift` when none is open. Throws (retryable) when the register is not ready yet.
    */
   closeShift(): Promise<'closed' | 'no_shift'>;
+  /**
+   * COD (#303): a draft receipt registered under a Nova Poshta waybill (payment control), which
+   * the provider fiscalizes itself when the customer collects the parcel. Returns the draft's ID.
+   * The provider takes no ID of ours, so call `findCodDraft` first: never two drafts per waybill.
+   */
+  createCodDraft(receipt: FiscalReceiptRequest, waybillNumber: string): Promise<string>;
+  /** The draft registered under this waybill since `since`, or null. */
+  findCodDraft(waybillNumber: string, since: Date): Promise<string | null>;
+  codDraft(draftId: string): Promise<CodDraftState>;
+  /** Deletes a draft not fiscalized; a draft already gone counts as deleted. */
+  deleteCodDraft(draftId: string): Promise<void>;
 }
+
+/** Where a COD draft stands at the provider. */
+export type CodDraftState =
+  /** Waiting for the parcel to be collected. */
+  | { readonly status: 'waiting' }
+  /** Collected and fiscalized: the receipt's ID at the provider. */
+  | { readonly status: 'fiscalized'; readonly receiptId: string }
+  /** The receipt failed (`receipt_error`), or the customer refused the parcel (`cancelled`). */
+  | { readonly status: 'failed'; readonly reason: string };
 
 export interface RegisterInfo {
   readonly isTest: boolean;
@@ -43,7 +63,10 @@ export interface FiscalReceiptRequest {
   readonly lines: readonly FiscalReceiptLine[];
   /** Kopiykas off the whole receipt (the order discount). */
   readonly discount: number;
-  /** Kopiykas paid by card: must equal the lines minus the discount. */
+  /**
+   * Kopiykas paid: by card, or on a COD draft collected by Nova Poshta. Must equal the lines minus
+   * the discount.
+   */
   readonly cardPayment: number;
   /** Tax rate codes for every line and the discount; empty when the goods are not taxable. */
   readonly taxCodes: readonly number[];

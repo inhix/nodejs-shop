@@ -34,7 +34,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | catalog | `categories`, `products`, `product_variants`, `product_images` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
-| checkout | `discount_codes`, `discount_redemptions` |
+| checkout | `discount_codes`, `discount_redemptions`, `cod_blocks` |
 | orders | `orders`, `order_items`, `order_status_history` |
 | payments | `payments`, `payment_events`, `refunds` |
 | shipping | `shipments`, `delivery_cities`, `pickup_points` |
@@ -47,7 +47,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 - **Stock** belongs to inventory, not to `product_variants`, so checkout can lock and change
   it without writing catalog tables.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
-  are for discount codes.
+  are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
   calling module's transaction.
 
@@ -217,20 +217,35 @@ erDiagram
     }
     discount_codes {
         uuid id PK
-        text code UK "upper-cased"
+        text code UK "upper-cased, A-Z 0-9 -"
         text kind "percent | fixed"
         int value "percent 1-100 or minor units"
         int min_order_amount
-        timestamptz starts_at
-        timestamptz ends_at
+        timestamptz starts_at "nullable"
+        timestamptz ends_at "nullable"
         int max_redemptions "nullable"
-        int max_per_customer "nullable"
+        int redemption_count "kept under the code's lock"
+        boolean active
+        int version
     }
     discount_redemptions {
         uuid id PK
         uuid discount_code_id FK
         uuid order_id FK, UK
-        text customer_phone "E.164, for per-customer limits"
+        uuid user_id FK "nullable"
+        text customer_phone "E.164, once per customer"
+        text customer_email "once per customer"
+        int amount
+        text status "active | released"
+    }
+    cod_blocks {
+        uuid id PK
+        text phone "E.164, or null for an account block"
+        uuid user_id FK "or null for a phone block"
+        text reason
+        uuid created_by FK
+        timestamptz lifted_at "null while active; the record stays"
+        uuid lifted_by FK
     }
 ```
 
@@ -380,7 +395,7 @@ erDiagram
         uuid id PK
         uuid order_id FK
         text kind "sale | return"
-        uuid payment_id FK, UK "sale receipts"
+        uuid payment_id FK, UK "sale receipts: card or COD payment"
         uuid refund_id FK, UK "return receipts"
         text status "pending | issued | failed"
         int amount
@@ -389,6 +404,9 @@ erDiagram
         text tax_url
         timestamptz issued_at
         text failure_reason "Checkbox's status or error code; staff decide"
+        text waybill_number "COD sale receipts: the waybill its draft is under"
+        text draft_ref "COD: the draft's ID at Checkbox"
+        uuid provider_receipt_id "COD: the receipt Checkbox made from the draft"
     }
     email_messages {
         uuid id PK
@@ -654,7 +672,7 @@ must be empty before launch (ADR 0018, #184).
 | `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
 | `order.paid` | orders | **today:** `notifications.order_paid` emails "payment received" (#265) |
 | `order.fulfilling` | orders | none planned yet |
-| `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265) |
+| `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265); `checkout.release_discount` gives its discount code back (#293) |
 | `order.shipped` | orders | **today:** `notifications.order_shipped` emails the waybill number (#265) |
 | `order.delivered`, `order.returned` | orders | none yet (Nova Poshta texts on arrival; returned goods are restocked by hand) |
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
@@ -667,6 +685,8 @@ must be empty before launch (ADR 0018, #184).
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
+| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295) |
+| `payment.payout_mismatch` | payments (the daily payout check, 06:00 Kyiv) | **today:** `notifications.alert_payout_mismatch` alerts staff (#297) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
 | `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |

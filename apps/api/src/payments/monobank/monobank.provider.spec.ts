@@ -61,3 +61,62 @@ describe('monobank refunds (#255)', () => {
     );
   });
 });
+
+describe('monobank statement (#297)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('asks for the period in seconds and keeps only successes, marking refunded ones', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        list: [
+          {
+            invoiceId: 'inv-1',
+            reference: 'pay-1',
+            status: 'success',
+            amount: 45_000,
+            date: '2026-12-19T10:00:00+02:00',
+            maskedPan: '444403******1902',
+          },
+          {
+            invoiceId: 'inv-2',
+            reference: 'pay-2',
+            status: 'success',
+            amount: 10_000,
+            date: '2026-12-19T11:00:00+02:00',
+            cancelList: [{ amount: 10_000 }],
+          },
+          {
+            invoiceId: 'inv-3',
+            reference: 'pay-3',
+            status: 'failure',
+            amount: 500,
+            date: '2026-12-19T12:00:00Z',
+          },
+        ],
+      }),
+    );
+
+    const settled = await provider().settledPayments(
+      new Date('2026-12-18T22:00:00Z'),
+      new Date('2026-12-19T22:00:00Z'),
+    );
+
+    expect(spy.mock.calls[0]?.[0]).toBe(
+      'https://monobank.test/api/merchant/statement?from=1797631200&to=1797717600',
+    );
+    expect(settled).toEqual([
+      { paymentId: 'pay-1', amount: 45_000, at: new Date('2026-12-19T08:00:00Z'), refunded: false },
+      { paymentId: 'pay-2', amount: 10_000, at: new Date('2026-12-19T09:00:00Z'), refunded: true },
+    ]);
+    expect(JSON.stringify(settled)).not.toContain('444403');
+  });
+
+  it('retries an answer it cannot read', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ items: [] }));
+    await expect(provider().settledPayments(new Date(0), new Date(1000))).rejects.toMatchObject({
+      retryable: true,
+    });
+  });
+});

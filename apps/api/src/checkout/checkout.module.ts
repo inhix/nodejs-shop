@@ -8,11 +8,18 @@ import { FiscalizationModule } from '../fiscalization/fiscalization.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { AdminCodBlocksController } from './admin-cod-blocks.controller.js';
+import { CodBlocksService } from './cod-blocks.service.js';
+import { AdminDiscountCodesController } from './admin-discount-codes.controller.js';
+import { AdminDiscountCodesService } from './admin-discount-codes.service.js';
 import { AdminOrdersController } from './admin-orders.controller.js';
+import { DiscountsService } from './discounts.service.js';
+import { StoreDiscountCodesController } from './store-discount-codes.controller.js';
 import { AdminOrdersService } from './admin-orders.service.js';
 import { CheckoutService, ORDER_TOKEN_SEALER } from './checkout.service.js';
 import { OrderActionsService } from './order-actions.service.js';
 import { OrderExpiryJob } from './order-expiry.job.js';
+import { ReleaseDiscountJob } from './release-discount.job.js';
 import { StoreOrderActionsController } from './store-order-actions.controller.js';
 import { StoreCheckoutController } from './store-checkout.controller.js';
 
@@ -28,11 +35,21 @@ export class CheckoutModule {
     return {
       module: CheckoutModule,
       imports: [CartModule, CatalogModule, InventoryModule, OrdersModule, FiscalizationModule],
-      controllers: [StoreCheckoutController, StoreOrderActionsController, AdminOrdersController],
+      controllers: [
+        StoreCheckoutController,
+        StoreOrderActionsController,
+        AdminOrdersController,
+        AdminDiscountCodesController,
+        StoreDiscountCodesController,
+        AdminCodBlocksController,
+      ],
       providers: [
         CheckoutService,
         OrderActionsService,
         AdminOrdersService,
+        AdminDiscountCodesService,
+        DiscountsService,
+        CodBlocksService,
         // Guest order tokens kept for repeated checkouts (#182 H3).
         {
           provide: ORDER_TOKEN_SEALER,
@@ -49,7 +66,7 @@ export class CheckoutModule {
  */
 @Module({
   imports: [InventoryModule, OrdersJobsModule],
-  providers: [OrderExpiryJob],
-  exports: [OrderExpiryJob],
+  providers: [OrderExpiryJob, DiscountsService, ReleaseDiscountJob],
+  exports: [OrderExpiryJob, ReleaseDiscountJob],
 })
 export class CheckoutJobsModule {}

@@ -79,7 +79,8 @@ docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
   an order.
 - Every card payment produces a Checkbox fiscal receipt; every refund produces a return receipt.
   A payment recorded as excess (paid twice, or after the order was cancelled) has no
-  `order.paid`; whether it needs receipts is an open question for the accountant (#150).
+  `order.paid`, but gets a sale receipt and then, when the money goes back, a return receipt.
+  COD orders get a receipt through Checkbox's Nova Poshta waybill flow (ADR 0021, #301).
 - Products are soft-deleted. IDs are UUIDv7. Every table has created_at and updated_at.
 - Phone numbers are stored in E.164 (`+380...`). Default locale is `uk`, second is `en`.
 
