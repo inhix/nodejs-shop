@@ -64,6 +64,17 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
 
 - `/` and `/en`: placeholder home page with the site header and footer, showing whether the API
   is reachable (rendered per request). Unknown paths render the localized 404 page.
+- `/catalog` and `/catalog/[categorySlug]` (and `/en/...`): the product list, rendered per
+  request from `GET /store/categories` and `GET /store/products` (`src/catalog/`). The URL query
+  holds the search and filters: `q`, `minPrice`/`maxPrice` in whole hryvnias (sent to the API in
+  kopiykas), `inStock=true`, `sort` (`relevance` only with `q`) and the page's `cursor`. Invalid
+  values are dropped, never a 500; an invalid price shows a message by its field. Pagination
+  only goes forward (the API's cursors do), with a link back to the first page. An unknown
+  category is a 404, checked in its layout before `loading.tsx` starts streaming. If the
+  categories fail to load, the menu keeps "All products" and says the categories are
+  unavailable; the products still show. Product cards
+  link to `/product/[slug]` and show no photo yet: images come from another origin (S3 or
+  CloudFront), which the CSP's `img-src` does not allow.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 
