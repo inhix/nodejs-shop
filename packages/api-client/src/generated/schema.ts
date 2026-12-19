@@ -518,6 +518,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/discount-codes/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a discount code takes off the caller’s cart
+         * @description For the cart of the session or `X-Cart-Token`. With `email` or `phone`, "once per customer" is checked too; checkout checks every rule again. At most 20 checks a minute per IP.
+         */
+        post: operations["checkDiscountCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/checkout": {
         parameters: {
             query?: never;
@@ -1092,6 +1112,12 @@ export interface components {
         };
         /** @description monobank’s invoice update (docs/vendor/monobank), read only after `X-Sign` verifies. */
         MonobankWebhookBody: unknown;
+        DiscountCheckRequest: {
+            code: string;
+            /** Format: email */
+            email?: string;
+            phone?: string;
+        };
         CheckoutRequest: {
             paymentMethod: components["schemas"]["PaymentMethod"];
             customer: {
@@ -1111,6 +1137,7 @@ export interface components {
                 /** Format: uuid */
                 pickupPointId: string;
             };
+            discountCode?: string;
             /** @description The total the customer was shown, in minor units. */
             expectedTotal: {
                 amount: number;
@@ -1561,6 +1588,12 @@ export interface components {
             /** @constant */
             received: true;
         };
+        DiscountCheck: {
+            code: string;
+            subtotal: components["schemas"]["Money"];
+            discount: components["schemas"]["Money"];
+            total: components["schemas"]["Money"];
+        };
         PlacedOrder: {
             /** Format: uuid */
             orderId: string;
@@ -1762,6 +1795,7 @@ export interface components {
             customer: components["schemas"]["AdminOrderCustomer"];
             payments: components["schemas"]["AdminPayment"][];
             refunds: components["schemas"]["AdminRefund"][];
+            discountCode: string | null;
             receipts: components["schemas"]["AdminFiscalReceipt"][];
             shipment: components["schemas"]["AdminShipment"] | null;
             timeline: components["schemas"]["AdminOrderTimelineEntry"][];
@@ -3923,6 +3957,88 @@ export interface operations {
             };
         };
     };
+    checkDiscountCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description The code applies: subtotal, discount and the total to confirm at checkout. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscountCheck"];
+                };
+            };
+            /** @description The request is invalid (`validation_error`, `bad_request`), or the cart is empty (`cart_empty`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The code cannot be used: unknown or inactive (`discount_code_invalid`), not started (`discount_code_not_started`), expired (`discount_code_expired`), below its minimum (`discount_code_minimum`, with `minOrder`), used up (`discount_code_exhausted`), already used by this customer (`discount_code_already_used`), or takes nothing off this cart (`discount_code_not_applicable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     checkout: {
         parameters: {
             query?: never;
@@ -3959,7 +4075,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`). */
+            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`). */
             409: {
                 headers: {
                     [name: string]: unknown;

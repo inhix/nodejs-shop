@@ -87,6 +87,13 @@ export const RATE_LIMITS = {
     windowMs: MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
+  /** Discount code checks from one IP (#293): enough to type a few, too few to guess codes. */
+  discountChecksPerIp: {
+    scope: 'discount-check-ip',
+    limit: 20,
+    windowMs: MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
   /** New guest carts from one IP (#198 L14): each is a row kept for 30 days. */
   guestCartsPerIp: {
     scope: 'guest-cart-ip',

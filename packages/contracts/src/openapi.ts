@@ -104,6 +104,8 @@ import {
   adminDiscountCodeListSchema,
   adminDiscountCodeSchema,
   createDiscountCodeRequestSchema,
+  discountCheckRequestSchema,
+  discountCheckSchema,
   updateDiscountCodeRequestSchema,
 } from './checkout/discount-codes.js';
 import {
@@ -738,6 +740,28 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/store/discount-codes/check': {
+    post: {
+      operationId: 'checkDiscountCode',
+      tags: ['checkout'],
+      summary: 'What a discount code takes off the caller’s cart',
+      description:
+        'For the cart of the session or `X-Cart-Token`. With `email` or `phone`, "once per customer" is checked too; checkout checks every rule again. At most 20 checks a minute per IP.',
+      requestBody: { content: { 'application/json': { schema: discountCheckRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The code applies: subtotal, discount and the total to confirm at checkout.',
+          content: { 'application/json': { schema: discountCheckSchema } },
+        },
+        '400': badRequest(
+          'The request is invalid (`validation_error`, `bad_request`), or the cart is empty (`cart_empty`).',
+        ),
+        '409': problem(
+          'The code cannot be used: unknown or inactive (`discount_code_invalid`), not started (`discount_code_not_started`), expired (`discount_code_expired`), below its minimum (`discount_code_minimum`, with `minOrder`), used up (`discount_code_exhausted`), already used by this customer (`discount_code_already_used`), or takes nothing off this cart (`discount_code_not_applicable`).',
+        ),
+      },
+    },
+  },
   '/store/checkout': {
     post: {
       operationId: 'checkout',
@@ -759,7 +783,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), cash on delivery to a parcel locker (`cod_not_available_at_locker`), or an order above 29,000 UAH to a locker (`order_too_valuable_for_locker`).',
         ),
         '409': cartProblem(
-          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).',
+          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).',
         ),
         '422': problem(
           'This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key.',

@@ -660,7 +660,7 @@ must be empty before launch (ADR 0018, #184).
 | `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
 | `order.paid` | orders | **today:** `notifications.order_paid` emails "payment received" (#265) |
 | `order.fulfilling` | orders | none planned yet |
-| `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265) |
+| `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265); `checkout.release_discount` gives its discount code back (#293) |
 | `order.shipped` | orders | **today:** `notifications.order_shipped` emails the waybill number (#265) |
 | `order.delivered`, `order.returned` | orders | none yet (Nova Poshta texts on arrival; returned goods are restocked by hand) |
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |

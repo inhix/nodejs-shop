@@ -70,3 +70,22 @@ change; a used code cannot be deleted, only deactivated. Every change is audit-l
   leaves room to add a target later.
 - **Codes in the cart (applied to the cart, not the order):** the cart would have to keep a code
   that may expire while it sits; checking at preview and checkout keeps one source of truth.
+
+## Amendments
+
+### #293 (PR 4l-2)
+
+- **The check** takes optional `email` and `phone` besides `code`: with them, "once per
+  customer" is checked before checkout too; without them only the account (if signed in) is.
+  Checkout checks every rule again with the code row locked.
+- **Refusals** are 409 Problem Details, the same from the check and from checkout:
+  `discount_code_invalid` (unknown or inactive), `discount_code_not_started`,
+  `discount_code_expired`, `discount_code_minimum` (with `minOrder`), `discount_code_exhausted`,
+  `discount_code_already_used`, `discount_code_not_applicable` (it would take nothing off, e.g.
+  1 % of a few kopiykas, or anything off an order of 1 UAH).
+- **Released** by `checkout.release_discount`, a consumer of `order.cancelled`: only unpaid orders
+  reach `cancelled` (a paid cancel goes to `refund_pending`, ADR 0011), so the event is exactly
+  "cancelled or expired before payment". A COD parcel refused at the branch (`returned`) keeps
+  its code used, like a refund.
+- **Staff** see the code an order used in the order view (`discountCode`).
+
