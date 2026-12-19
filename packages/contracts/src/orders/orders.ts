@@ -54,6 +54,24 @@ export const orderTimelineEntrySchema = z
   .object({ status: orderStatusSchema, at: z.iso.datetime({ offset: true }) })
   .meta({ id: 'OrderTimelineEntry' });
 
+/**
+ * Where the customer's payment stands (#295, Phase 3 review C2): the latest attempt only, never a
+ * provider's own codes. `declined`: they may try again or switch to cash on delivery.
+ */
+export const ORDER_PAYMENT_STATES = [
+  'not_started',
+  'in_progress',
+  'declined',
+  'paid',
+  'cash_on_delivery',
+] as const;
+
+export type OrderPaymentState = (typeof ORDER_PAYMENT_STATES)[number];
+
+export const orderPaymentSchema = z
+  .object({ state: z.enum(ORDER_PAYMENT_STATES) })
+  .meta({ id: 'OrderPayment' });
+
 export const orderSchema = z
   .object({
     id: z.uuid(),
@@ -74,6 +92,8 @@ export const orderSchema = z
     total: moneySchema,
     /** Where the parcel goes, as when the order was placed; null for orders from before #245. */
     delivery: deliverySnapshotSchema.nullable(),
+    /** The customer's payment, for the order page (#295). */
+    payment: orderPaymentSchema,
     /** Oldest first; the first entry is the order being placed. */
     timeline: z.array(orderTimelineEntrySchema).min(1),
   })

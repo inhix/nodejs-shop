@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { TERMINAL_ORDER_STATUSES } from '@shop/contracts';
 import type {
   AdminOrder,
@@ -8,6 +8,7 @@ import type {
   LocalizedText,
   Order,
   OrderList,
+  OrderPaymentState,
   OrderListQuery,
   OrderStatus,
   PaymentMethod,
@@ -22,6 +23,8 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { PENDING_PAYMENT_STATES } from './order-payment-state.js';
+import type { PendingPaymentStates } from './order-payment-state.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
 import { initialStatus, transition } from './order-state-machine.js';
@@ -265,6 +268,10 @@ export class OrdersService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    // Provided by the payments module (#295); without it a pending order shows `not_started`.
+    @Optional()
+    @Inject(PENDING_PAYMENT_STATES)
+    private readonly pendingPayments?: PendingPaymentStates,
   ) {}
 
   /**
@@ -947,8 +954,25 @@ export class OrdersService {
       shipping: money(order.shippingAmount),
       total: money(order.totalAmount),
       delivery: order.deliverySnapshot,
+      payment: { state: await this.paymentState(order, history) },
       timeline: history.map((step) => ({ status: step.status, at: step.at.toISOString() })),
     };
+  }
+
+  /**
+   * Where the customer's payment stands (#295): paid once the order reached `paid` (card) or
+   * `delivered` (cash on delivery); otherwise, for a card order waiting for payment, its latest
+   * attempt; never a provider's own codes.
+   */
+  private async paymentState(
+    order: { id: string; status: OrderStatus; paymentMethod: PaymentMethod },
+    history: readonly { status: OrderStatus }[],
+  ): Promise<OrderPaymentState> {
+    const reached = (status: OrderStatus) => history.some((step) => step.status === status);
+    if (order.paymentMethod === 'cod') return reached('delivered') ? 'paid' : 'cash_on_delivery';
+    if (reached('paid')) return 'paid';
+    if (order.status !== 'pending_payment') return 'not_started';
+    return (await this.pendingPayments?.stateOf(order.id)) ?? 'not_started';
   }
 
   private async writeEvent(

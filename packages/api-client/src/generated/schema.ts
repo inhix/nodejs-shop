@@ -1409,6 +1409,7 @@ export interface components {
             shipping: components["schemas"]["Money"];
             total: components["schemas"]["Money"];
             delivery: components["schemas"]["DeliverySnapshot"] | null;
+            payment: components["schemas"]["OrderPayment"];
             timeline: components["schemas"]["OrderTimelineEntry"][];
         };
         OrderItem: {
@@ -1432,6 +1433,10 @@ export interface components {
         };
         /** @enum {string} */
         Carrier: "nova_poshta";
+        OrderPayment: {
+            /** @enum {string} */
+            state: "not_started" | "in_progress" | "declined" | "paid" | "cash_on_delivery";
+        };
         OrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -1791,6 +1796,7 @@ export interface components {
             shipping: components["schemas"]["Money"];
             total: components["schemas"]["Money"];
             delivery: components["schemas"]["DeliverySnapshot"] | null;
+            payment: components["schemas"]["OrderPayment"];
             locale: components["schemas"]["Locale"];
             customer: components["schemas"]["AdminOrderCustomer"];
             payments: components["schemas"]["AdminPayment"][];

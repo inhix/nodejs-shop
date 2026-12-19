@@ -9,6 +9,7 @@ import { withoutQueryValues } from '../../logging/error-serializer.js';
 import { runWithTrace, traceFrom } from '../trace-context.js';
 import { createQueueRedisClient, queueConnection } from './queue-redis.js';
 import type { QueueRedisClient } from './queue-redis.js';
+import type { JobFailedPayload } from './queue.events.js';
 import { DEFAULT_JOB_OPTIONS, QUEUE_CONCURRENCY, QUEUE_NAMES, QUEUE_PREFIX } from './queues.js';
 import type { QueueName } from './queues.js';
 
@@ -49,6 +50,11 @@ export interface JobRunnerOptions {
    * without it, jobs log unbound.
    */
   readonly logContext?: JobLogContext;
+  /**
+   * Told about a job that ran out of retries (#295), e.g. to alert staff. Errors it throws are
+   * logged and never affect the job. Names and counts only: never the job's data.
+   */
+  readonly onFinalFailure?: (failure: JobFailedPayload) => Promise<void>;
 }
 
 export type JobLogContext = <T>(bindings: Readonly<Record<string, unknown>>, fn: () => T) => T;
@@ -329,8 +335,22 @@ export class JobRunner {
       attempts,
       ...(requestId !== undefined && { requestId }),
     };
-    if (final) this.logger.error(context, 'Job failed; kept as failed for 30 days');
-    else this.logger.warn(context, 'Job attempt failed; it will be retried');
+    if (!final) {
+      this.logger.warn(context, 'Job attempt failed; it will be retried');
+      return;
+    }
+    this.logger.error(context, 'Job failed; kept as failed for 30 days');
+    const report = this.options.onFinalFailure;
+    if (report === undefined) return;
+    report({
+      queue,
+      jobName: (job?.name ?? 'unknown').slice(0, 100),
+      jobId: job?.id === undefined ? null : job.id.slice(0, 200),
+      attempts: Math.max(1, attempt),
+      errorClass: error.name.slice(0, 100),
+    }).catch((reportError: unknown) => {
+      this.logger.error({ err: reportError, job: job?.name }, 'Could not report a failed job');
+    });
   }
 
   /**
