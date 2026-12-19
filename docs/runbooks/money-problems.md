@@ -62,6 +62,25 @@ fine; the receipt is missing.
 there by hand if the law requires it for this payment (ask the accountant). Write the fiscal code
 on the order's note. A `total_mismatch` is a bug: report it to a developer with the order number.
 
+## "Розбіжність виплат" (payouts differ)
+
+**What happened.** The daily payout check (06:00 Kyiv, for the previous day) compared a
+provider's successful payments with the ones the shop marked paid, and they differ. Refunded
+payments are left out on both sides. Up to 50 differences are listed; the rest are in the logs.
+
+- *"оплачено у провайдера, у магазині не зараховано"*: the provider took money the shop did not
+  record. Look the payment up in the provider's cabinet: if it belongs to an order, the webhook
+  and reconciliation missed it (ask a developer); if the shop refunded it, the refund never
+  reached the provider (see "Повернення коштів не вдалося").
+- *"у магазині оплачено, у провайдера немає"*: the shop marked a payment paid that the provider
+  does not list. **Do not ship the order until this is explained.** The usual cause is a test
+  token or sandbox keys in production; a fake provider URL is another.
+- *"різні суми"*: both list it with different amounts. Ask a developer: amounts are checked on
+  every webhook, so this is a bug.
+
+If a provider does not answer, the check is retried; out of retries, a "Фонова задача не
+виконалася" alert names `payments.check_payouts`.
+
 ## "Фонова задача не виконалася" (a job ran out of retries)
 
 **What happened.** A background job (a receipt, a refund, a waybill, reconciliation…) failed on

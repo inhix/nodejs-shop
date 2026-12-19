@@ -22,6 +22,7 @@ import { OrdersJobsModule } from '../orders/orders.module.js';
 import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
 import { PaymentRetiredInvoiceJob } from '../payments/payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
+import { PayoutCheckJob } from '../payments/payout-check.job.js';
 import { PaymentsJobsModule } from '../payments/payments.module.js';
 import { RefundExcessJob } from '../payments/refund-excess.job.js';
 import { RefundMissingJob } from '../payments/refund-missing.job.js';
@@ -35,6 +36,7 @@ import { StorageModule } from '../platform/storage/storage.module.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { jobFailureReporter } from '../platform/queue/job-failure-reporter.js';
 import { JobFailedAlertJob } from '../notifications/job-failed-alert.job.js';
+import { PayoutMismatchAlertJob } from '../notifications/payout-mismatch-alert.job.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
@@ -128,6 +130,7 @@ export class WorkerModule {
             OrderExpiryJob,
             ReleaseDiscountJob,
             PaymentReconciliationJob,
+            PayoutCheckJob,
             PaymentRetiredInvoiceJob,
             RequestRefundJob,
             RefundJob,
@@ -157,6 +160,7 @@ export class WorkerModule {
             EmailVerificationJob,
             PasswordResetEmailJob,
             JobFailedAlertJob,
+            PayoutMismatchAlertJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },

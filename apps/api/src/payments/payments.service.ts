@@ -29,7 +29,7 @@ import {
   paymentSucceeded,
 } from './payments.events.js';
 import { canChangePaymentStatus } from './payment-status-rules.js';
-import { paymentEvents, payments, RETIRE_REASONS } from './payments.schema.js';
+import { paymentEvents, payments, refunds, RETIRE_REASONS } from './payments.schema.js';
 import { RefundsService } from './refunds.service.js';
 
 /**
@@ -755,6 +755,42 @@ export class PaymentsService {
 
   /** An order's payments, oldest first, as staff see them (#247). */
   /** What a fiscal receipt needs from a payment (ADR 0021, #259); undefined if there is none. */
+  /**
+   * Our side of the daily payout check (#297): the provider's payments we marked succeeded and
+   * have not refunded, timed by the provider's own time (our record's time when it gave none).
+   */
+  async settledForPayout(
+    provider: CardPaymentProvider,
+    from: Date,
+    to: Date,
+  ): Promise<{ paymentId: string; orderId: string; amount: number; at: Date }[]> {
+    const at = sql<Date>`coalesce(${payments.providerModifiedAt}, ${payments.updatedAt})`;
+    const rows = await this.db
+      .select({ paymentId: payments.id, orderId: payments.orderId, amount: payments.amount, at })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.provider, provider),
+          eq(payments.status, 'succeeded'),
+          sql`${at} >= ${from}`,
+          sql`${at} < ${to}`,
+          sql`NOT EXISTS (SELECT 1 FROM ${refunds} WHERE ${refunds.paymentId} = ${payments.id} AND ${refunds.status} = 'succeeded')`,
+        ),
+      );
+    return rows.map((row) => ({ ...row, at: new Date(row.at) }));
+  }
+
+  /** The order of each payment ID we know, for the payout alert (#297). */
+  async ordersOfPayments(paymentIds: readonly string[]): Promise<Map<string, string>> {
+    const ids = paymentIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (ids.length === 0) return new Map();
+    const rows = await this.db
+      .select({ id: payments.id, orderId: payments.orderId })
+      .from(payments)
+      .where(inArray(payments.id, ids));
+    return new Map(rows.map((row) => [row.id, row.orderId]));
+  }
+
   async paymentForReceipt(paymentId: string): Promise<PaymentForReceipt | undefined> {
     const [row] = await this.db
       .select({
