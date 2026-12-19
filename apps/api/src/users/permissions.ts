@@ -21,6 +21,8 @@ export const PERMISSIONS = [
   'orders:read',
   /** Act on orders: start fulfilment, cancel (#247). */
   'orders:write',
+  /** See, create, edit and retire discount codes (#271). */
+  'discounts:write',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -37,6 +39,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'inventory:write',
     'orders:read',
     'orders:write',
+    // Running promotions is part of running the shop (#271, decision 7).
+    'discounts:write',
   ],
   admin: PERMISSIONS,
 };

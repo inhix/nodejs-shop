@@ -365,6 +365,13 @@
       "when": 1797605328586,
       "tag": "0051_payments_status_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797670278863,
+      "tag": "0052_discount_codes",
+      "breakpoints": true
     }
   ]
 }

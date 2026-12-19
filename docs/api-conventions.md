@@ -163,7 +163,8 @@ filter in `src/http/problem-details.filter.ts`:
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
   `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
-  `stale_version`, `email_not_verified`, `email_already_verified`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
+  `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
+  `discount_code_used`, `invalid_discount_window`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
   gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
   `Retry-After` on every operation but the health probes, 413 and 415 on every operation with

@@ -16,4 +16,5 @@ export { outboxEvents } from '../platform/outbox/outbox.schema.js';
 export { deliveryCities, pickupPoints, shipments } from '../shipping/shipping.schema.js';
 export { fiscalReceipts } from '../fiscalization/fiscalization.schema.js';
 export { emailMessages } from '../notifications/notifications.schema.js';
+export { discountCodes, discountRedemptions } from '../checkout/checkout.schema.js';
 export { sessions, users } from '../users/users.schema.js';
