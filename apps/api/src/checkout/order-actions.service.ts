@@ -8,6 +8,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { OrderCaller, PayableOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
 import { MAX_OPEN_COD_ORDERS_PER_PHONE } from './checkout.service.js';
 
 /** Statuses a customer may cancel from (ADR 0011); later ones go through staff and refunds. */
@@ -33,6 +34,7 @@ export class OrderActionsService {
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(PaymentsService) private readonly payments: PaymentsService,
+    @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
   ) {}
 
   /** `pending_payment` and `confirmed` orders: cancelled, stock released, attempts retired. */
@@ -75,6 +77,12 @@ export class OrderActionsService {
         await this.payments.lockOrderPayments(order.id, tx);
         // Their invoices are removed by a queued job after commit, not here (#228, V1).
         await this.payments.retireOpenAttempts(order.id, 'switched_to_cod', tx);
+        // #299: the same block as checkout; card payment still works.
+        if (
+          await this.codBlocks.isBlocked({ phone: order.customerPhone, userId: caller.userId }, tx)
+        ) {
+          throw codBlocked();
+        }
         await this.checkCodLimit(order.customerPhone, tx);
         const result = await this.orders.applyEvent(
           order.id,

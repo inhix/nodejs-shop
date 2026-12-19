@@ -33,3 +33,18 @@ export function isDatabaseBusy(error: unknown): boolean {
     BUSY_CODES.has(cause.code)
   );
 }
+
+const FOREIGN_KEY_VIOLATION = '23503';
+
+/** True when a query failed on the named foreign key: the row it points to does not exist. */
+export function isForeignKeyViolation(error: unknown, constraint: string): boolean {
+  const cause: unknown = error instanceof Error && error.cause !== undefined ? error.cause : error;
+  return (
+    cause !== null &&
+    typeof cause === 'object' &&
+    'code' in cause &&
+    cause.code === FOREIGN_KEY_VIOLATION &&
+    'constraint' in cause &&
+    cause.constraint === constraint
+  );
+}

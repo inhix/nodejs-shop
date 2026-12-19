@@ -121,7 +121,7 @@ export interface AdminOrderFilter {
 /** `AdminOrder` without payments and shipment, which checkout adds (#247, #249). */
 export type AdminOrderView = Omit<
   AdminOrder,
-  'payments' | 'refunds' | 'receipts' | 'shipment' | 'discountCode'
+  'payments' | 'refunds' | 'receipts' | 'shipment' | 'discountCode' | 'codBlocked'
 >;
 
 export interface OrderForEmail {
