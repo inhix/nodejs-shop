@@ -21,6 +21,8 @@ import { TokenSealer } from '../platform/sealed-token.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
 import { LOCKER_LIMITS } from '../shipping/locker-limits.js';
 import { ShippingService } from '../shipping/shipping.service.js';
+import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
+import { DiscountsService } from './discounts.service.js';
 import { ukrainianPhone } from './phone.js';
 import { recipientName } from './recipient-name.js';
 
@@ -68,6 +70,8 @@ export class CheckoutService {
     @Inject(ShippingService) private readonly shipping: ShippingService,
     @Inject(ORDER_TOKEN_SEALER) private readonly sealer: TokenSealer,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
+    @Inject(DiscountsService) private readonly discounts: DiscountsService,
+    @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
   ) {}
 
   async checkout(
@@ -176,8 +180,19 @@ export class CheckoutService {
             detail: 'This order is too large to place at once. Split it into smaller orders.',
           });
         }
+        // #293, ADR 0026: one code per order, checked again here with its row locked, so the
+        // total limit and "once per customer" hold while checkouts run at the same time.
+        const discount =
+          request.discountCode === undefined
+            ? undefined
+            : await this.discounts.evaluate(
+                request.discountCode,
+                subtotal,
+                { userId: owner.userId, phone, email: request.customer.email },
+                { tx, lock: true },
+              );
         // #245 (C5): the customer must see the total they agree to. Never priced from theirs.
-        const total = subtotal;
+        const total = subtotal - (discount?.amount ?? 0);
         // #249: Nova Poshta takes a locker parcel worth up to 29,000 UAH.
         if (point.kind === 'locker' && total > LOCKER_LIMITS.declaredValue) {
           throw new ProblemException(HttpStatus.BAD_REQUEST, {
@@ -211,6 +226,10 @@ export class CheckoutService {
         }
 
         if (request.paymentMethod === 'cod') {
+          // #299: staff blocked cash on delivery for this phone or account; card still works.
+          if (await this.codBlocks.isBlocked({ phone, userId: owner.userId }, tx)) {
+            throw codBlocked();
+          }
           const open = await this.orders.lockAndCountOpenCodOrders(phone, tx);
           if (open >= MAX_OPEN_COD_ORDERS_PER_PHONE) {
             throw new ProblemException(HttpStatus.CONFLICT, {
@@ -228,7 +247,7 @@ export class CheckoutService {
             delivery: { pickupPointId: point.id, snapshot: point.snapshot },
             locale: request.locale,
             lines,
-            discountAmount: 0,
+            discountAmount: discount?.amount ?? 0,
             // #149, decision 12: the customer pays Nova Poshta on collection.
             shippingAmount: 0,
             paymentDueAt:
@@ -248,6 +267,14 @@ export class CheckoutService {
           tx,
         );
         await this.inventory.reserve(order.id, lines, tx);
+        if (discount !== undefined) {
+          await this.discounts.redeem(
+            discount,
+            { id: order.id, userId: owner.userId ?? null },
+            { phone, email: request.customer.email },
+            tx,
+          );
+        }
         // Every order has a payment record (docs/architecture.md, "Cash on delivery"); a card
         // order gets its attempts when the customer pays (#169).
         if (request.paymentMethod === 'cod') {
@@ -379,6 +406,7 @@ function requestFingerprint(request: CheckoutRequest): string {
       phone,
       request.locale,
       request.delivery.pickupPointId,
+      request.discountCode ?? null,
     ]),
   );
 }

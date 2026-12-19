@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
@@ -8,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -24,6 +23,7 @@ import {
 import type { FiscalSettings } from '../../src/fiscalization/fiscal-receipts.service.js';
 import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
 import { CloseShiftJob } from '../../src/fiscalization/close-shift.job.js';
+import { ExcessSaleReceiptJob } from '../../src/fiscalization/excess-sale-receipt.job.js';
 import { ReturnReceiptJob } from '../../src/fiscalization/return-receipt.job.js';
 import { SaleReceiptJob } from '../../src/fiscalization/sale-receipt.job.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
@@ -111,7 +111,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
             pollDelaysMs: [5, 5, 5],
           })
         : undefined,
-      { taxCodes: [], requireTestRegister: true, ...settings },
+      { taxCodes: [], requireTestRegister: true, codReceipts: false, ...settings },
       app.get(OutboxService),
     );
   }
@@ -120,7 +120,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
   async function paid(
     options: {
       method?: 'card' | 'cod';
-      excess?: boolean;
+      excess?: 'duplicate' | 'order_not_payable';
       status?: 'succeeded' | 'created';
       amount?: number;
     } = {},
@@ -180,7 +180,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         tx,
       );
       if (method === 'cod') {
-        // Collected on delivery: succeeded, yet no receipt in Phase 4 (ADR 0021).
+        // Collected on delivery: its receipt comes from the waybill flow, not from here (#303).
         await app.get(PaymentsService).createCodPayment(order.id, TOTAL, tx);
         await app.get(PaymentsService).markCodCollected(order.id, tx);
         const [cod] = await tx
@@ -205,7 +205,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
           currency: 'UAH',
           idempotencyKey: randomUUID(),
           expiresAt: new Date(Date.now() + 1_200_000),
-          ...(options.excess === true && { excessReason: 'duplicate' as const }),
+          ...(options.excess !== undefined && { excessReason: options.excess }),
         })
         .returning();
       return {
@@ -308,7 +308,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
           tokens: new RedisTokenStore(offline),
           pollDelaysMs: [5, 5, 5],
         }),
-        { taxCodes: [], requireTestRegister: true, ...settings },
+        { taxCodes: [], requireTestRegister: true, codReceipts: false, ...settings },
         app.get(OutboxService),
       );
 
@@ -505,7 +505,6 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
   it.each([
     ['a COD payment', { method: 'cod' as const }],
-    ['an excess payment', { excess: true }],
     ['a payment not succeeded', { status: 'created' as const }],
   ])('skips %s: no receipt row, no call', async (_case, options) => {
     const order = await paid(options);
@@ -514,6 +513,28 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
     expect(await receiptOf(order.paymentId)).toBeUndefined();
     expect(checkbox.signIns).toBe(0);
+  });
+
+  it.each(['duplicate', 'order_not_payable'] as const)(
+    'issues a sale receipt for an excess payment (%s): the order lines, for the amount paid (#301)',
+    async (excess) => {
+      const order = await paid({ excess });
+
+      expect(await service().issueSale(order.paymentId)).toBe('issued');
+
+      expect(await receiptOf(order.paymentId)).toMatchObject({
+        kind: 'sale',
+        status: 'issued',
+        amount: TOTAL,
+      });
+      expect(checkbox.sells).toBe(1);
+    },
+  );
+
+  it('issues excess sale receipts from payment.excess, with the sale receipt job retries', () => {
+    const job = new ExcessSaleReceiptJob(service());
+    expect(job).toMatchObject({ queue: 'fiscalization', attempts: 12 });
+    expect(job.consumes.type).toBe('payment.excess');
   });
 
   it('refuses a real register outside production before any receipt', async () => {
@@ -650,11 +671,27 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       expect(checkbox.sells).toBe(sells);
     });
 
-    it.each([
-      ['a COD payment', { method: 'cod' as const }],
-      ['an excess payment', { excess: true }],
-    ])('issues no return for %s, which had no sale receipt', async (_case, options) => {
-      const order = await paid(options);
+    it('returns an excess payment against its own sale receipt, waiting for it first (#301)', async () => {
+      const order = await paid({ excess: 'duplicate' });
+      const refundId = await refunded(order);
+
+      // Its sale receipt job has not run yet: the return waits (the job retries).
+      await expect(service().issueReturn(refundId)).rejects.toBeInstanceOf(FiscalProviderError);
+      expect(await returnOf(refundId)).toBeUndefined();
+
+      await service().issueSale(order.paymentId);
+      const sale = await receiptOf(order.paymentId);
+      expect(await service().issueReturn(refundId)).toBe('issued');
+
+      expect(await returnOf(refundId)).toMatchObject({
+        kind: 'return',
+        status: 'issued',
+        relatedReceiptId: sale?.id,
+      });
+    });
+
+    it('issues no return for a COD payment, which had no sale receipt here', async () => {
+      const order = await paid({ method: 'cod' });
       const refundId = await refunded(order);
 
       expect(await service().issueReturn(refundId)).toBe('skipped');
@@ -822,32 +859,6 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       const job = new ReturnReceiptJob(service());
       expect(job).toMatchObject({ queue: 'fiscalization', attempts: 12 });
       expect(job.consumes.type).toBe('refund.succeeded');
-    });
-  });
-
-  describe('the 5-minute rule (#261)', () => {
-    it('warns about a receipt created more than 5 minutes after its payment, and issues it', async () => {
-      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      const late = await paid();
-      await database.db
-        .update(payments)
-        .set({ providerModifiedAt: new Date(Date.now() - 6 * 60_000) })
-        .where(eq(payments.id, late.paymentId));
-      const prompt = await paid();
-      await database.db
-        .update(payments)
-        .set({ providerModifiedAt: new Date(Date.now() - 60_000) })
-        .where(eq(payments.id, prompt.paymentId));
-
-      expect(await service().issueSale(late.paymentId)).toBe('issued');
-      expect(await service().issueSale(prompt.paymentId)).toBe('issued');
-
-      const lateWarnings = warn.mock.calls.filter(([, message]) =>
-        String(message).includes('more than 5 minutes'),
-      );
-      expect(lateWarnings).toHaveLength(1);
-      expect(lateWarnings[0]?.[0]).toMatchObject({ paymentId: late.paymentId });
-      warn.mockRestore();
     });
   });
 

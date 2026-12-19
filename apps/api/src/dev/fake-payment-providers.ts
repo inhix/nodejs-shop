@@ -6,12 +6,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
  * `MONOBANK_API_URL` and `LIQPAY_API_URL` point here, and a payment page here sends correctly
  * signed webhooks to the API. Never imported by the app; `docs/runbooks/payment-sandbox.md`.
  *
- * - monobank (`/monobank`): `invoice/create`, `invoice/remove`, `invoice/status`,
- *   `invoice/cancel` (a full refund, #255) and `pubkey` as in docs/vendor/monobank/acquiring.md. Webhooks are signed with a key pair made at
- *   startup; the API fetches its public half from `pubkey`, as from monobank.
- * - LiqPay (`/liqpay`): the `api/3/checkout` form and `api/request` status and refund, as in
- *   docs/vendor/liqpay/checkout.md. Callbacks are signed with the same private key as the API
- *   uses, so both must read the same `LIQPAY_PRIVATE_KEY`.
+ * - monobank (`/monobank`): `invoice/create`, `invoice/remove`, `invoice/status`, `statement`
+ *   (#297), `invoice/cancel` (a full refund, #255) and `pubkey` as in
+ *   docs/vendor/monobank/acquiring.md. Webhooks are signed with a key pair made at startup; the
+ *   API fetches its public half from `pubkey`, as from monobank.
+ * - LiqPay (`/liqpay`): the `api/3/checkout` form and `api/request` status, refund and reports
+ *   (#297), as in docs/vendor/liqpay/checkout.md. Callbacks are signed with the same private
+ *   key as the API uses, so both must read the same `LIQPAY_PRIVATE_KEY`.
  *
  * State is in memory: restarting forgets every invoice.
  */
@@ -219,6 +220,32 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
         modifiedDate: invoice.modifiedDate,
       });
     }
+    if (request.method === 'GET' && url.pathname === '/api/merchant/statement') {
+      // Paid and refunded invoices in the period, newest first, as monobank lists them (#297).
+      const from = Number(url.searchParams.get('from')) * 1000;
+      const to = Number(url.searchParams.get('to') ?? Date.now() / 1000) * 1000;
+      const list = [...invoices.values()]
+        .filter((invoice) => invoice.status === 'success' || invoice.status === 'reversed')
+        .filter((invoice) => {
+          const at = Date.parse(invoice.modifiedDate);
+          return at >= from && at <= to;
+        })
+        .sort((a, b) => Date.parse(b.modifiedDate) - Date.parse(a.modifiedDate))
+        .map((invoice) => ({
+          invoiceId: invoice.invoiceId,
+          reference: invoice.reference,
+          status: 'success',
+          amount: invoice.amount,
+          profitAmount: invoice.amount,
+          ccy: invoice.ccy,
+          date: invoice.modifiedDate,
+          paymentScheme: 'full',
+          ...(invoice.status === 'reversed' && {
+            cancelList: [{ amount: invoice.amount, ccy: invoice.ccy, date: invoice.modifiedDate }],
+          }),
+        }));
+      return json(response, 200, { list });
+    }
     if (request.method === 'GET' && url.pathname === '/api/merchant/invoice/status') {
       const invoice = invoices.get(url.searchParams.get('invoiceId') ?? '');
       if (invoice === undefined) return json(response, 404, { errCode: 'NOT_FOUND' });
@@ -363,6 +390,16 @@ export function createFakePaymentProviders(options: FakeProvidersOptions): Handl
           status: 'reversed',
           wait_amount: false,
         });
+      }
+      if (params.action === 'reports') {
+        // The payment archive, as the sandbox answers it (#297): `{ result: 'success', data }`.
+        const from = Number(params.date_from ?? 0);
+        const to = Number(params.date_to ?? Date.now());
+        const data = [...liqpayPayments.values()]
+          .filter((entry) => entry.status !== undefined)
+          .filter((entry) => entry.endDate >= from && entry.endDate <= to)
+          .map((entry) => liqpayData(entry));
+        return json(response, 200, { result: 'success', data });
       }
       if (params.action !== 'status' || payment?.status === undefined) {
         return json(response, 200, {

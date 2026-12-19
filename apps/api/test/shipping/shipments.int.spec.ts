@@ -328,6 +328,19 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     expect(
       events.some((event) => (event.payload as { orderId: string }).orderId === placed.id),
     ).toBe(true);
+    // With the waybill row: a COD order's receipt draft is registered from it (#303).
+    const created = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.eventType, 'shipment.waybill_created'),
+          eq(outboxEvents.aggregateId, adminShipmentSchema.parse(response.json()).id),
+        ),
+      );
+    expect(created.map((event) => event.payload)).toEqual([
+      { shipmentId: adminShipmentSchema.parse(response.json()).id, orderId: placed.id },
+    ]);
   });
 
   it('asks payment control for the order total on a COD waybill', async () => {
@@ -659,6 +672,19 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
         .from(auditLog)
         .where(and(eq(auditLog.entityId, placed.id), eq(auditLog.action, 'shipment.cancelled')));
       expect(audit?.changes).toEqual({ shipment: { from: 'created', to: 'cancelled' } });
+      // A COD order's receipt draft under this waybill is dropped from it (#303).
+      const cancelled = await database.db
+        .select()
+        .from(outboxEvents)
+        .where(
+          and(
+            eq(outboxEvents.eventType, 'shipment.cancelled'),
+            eq(outboxEvents.aggregateId, created.id),
+          ),
+        );
+      expect(cancelled.map((event) => event.payload)).toEqual([
+        { shipmentId: created.id, orderId: placed.id },
+      ]);
       const again = await ship(placed.id);
       expect(adminShipmentSchema.parse(again.json())).toMatchObject({ status: 'created' });
       expect(adminShipmentSchema.parse(again.json()).id).not.toBe(created.id);

@@ -32,6 +32,18 @@ export interface RefundResult {
   readonly failureReason: string | null;
 }
 
+/** One successful payment as the provider's statement shows it (#297). */
+export interface SettledPayment {
+  /** Our payment ID (monobank `reference`, LiqPay `order_id`). */
+  readonly paymentId: string;
+  /** Kopiykas taken. */
+  readonly amount: number;
+  /** When the provider took the money. */
+  readonly at: Date;
+  /** Refunded since: such a payment no longer counts as money received. */
+  readonly refunded: boolean;
+}
+
 export interface CreatedPayment {
   /** The provider's ID for it (monobank `invoiceId`), if it has one at this point. */
   readonly providerRef: string | null;
@@ -68,6 +80,12 @@ export interface PaymentProvider {
    * when the provider did not answer).
    */
   refund(payment: RefundablePayment, refundId: string): Promise<RefundResult>;
+  /**
+   * The provider's successful payments between `from` and `to`, for the daily payout check
+   * (#297): monobank's statement, LiqPay's payment archive. Only what the check needs is read;
+   * payers' names, card masks and IPs never leave the client. Throws `PaymentProviderError`.
+   */
+  settledPayments(from: Date, to: Date): Promise<SettledPayment[]>;
   /** Loads what verifying needs (e.g. a public key) when the API starts; failures only log. */
   warmUp?(): Promise<void>;
 }

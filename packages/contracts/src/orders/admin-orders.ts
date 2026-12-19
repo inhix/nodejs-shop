@@ -178,6 +178,10 @@ export const adminOrderSchema = orderSchema
     payments: z.array(adminPaymentSchema),
     /** Oldest first, failed ones included (#257). */
     refunds: z.array(adminRefundSchema),
+    /** The discount code the order used, if any (#293). */
+    discountCode: z.string().nullable(),
+    /** Cash on delivery is blocked for the order's phone or account (#299). */
+    codBlocked: z.boolean(),
     /** Fiscal receipts, oldest first (#261). */
     receipts: z.array(adminFiscalReceiptSchema),
     /** The latest waybill (#249); null before one is requested. */

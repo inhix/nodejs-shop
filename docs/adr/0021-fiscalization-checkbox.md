@@ -209,3 +209,57 @@ instead, so development never reaches the tax service.
 - Renewal and release are Lua scripts that act only while the lock still holds the owner's
   token, so a holder never extends or deletes a lock another worker took (release used to be a
   `GET` then a `DEL`).
+
+### Accountant's answers (#301, 2026-12-19)
+
+The open questions (decision 7, "Unclear" in `docs/vendor/checkbox/api.md`) were answered by the
+accountant on 2026-12-19:
+
+1. **COD orders need our own receipt**; Nova Poshta's payment control does not cover it. They get
+   it through Checkbox's Nova Poshta waybill flow (`/api/v1/ettn`): a draft receipt registered
+   under the waybill number, which Checkbox fiscalizes when the customer collects the parcel. That
+   is the next PR; the research is in the vendor doc.
+2. **Excess payments** (paid twice, or after the order was cancelled) get a sale receipt and then a
+   return receipt. `ExcessSaleReceiptJob` (`fiscalization.issue_excess_sale_receipt`) consumes
+   `payment.excess` and issues the sale receipt the same way as for a normal payment (the order's
+   lines, for the amount paid); the refund's return receipt waits for it.
+3. **Offline mode is not needed:** the 5-minute rule does not apply to the shop. The late-receipt
+   warning is removed, and the offline path ("Open item" above) is not built.
+4. **Payment label:** "Інтернет еквайринг", as already sent.
+5. **Legal form:** a ФОП. A ФОП that does not pay VAT sends no tax codes (`CHECKBOX_TAX_CODES`
+   empty); if it registers for VAT, the codes are a setting change.
+6. **When the receipt is due:** no later than the moment the customer receives the order. Card
+   receipts, issued at payment, are earlier; a COD receipt is issued at collection.
+
+### COD receipts (#303, 2026-12-19)
+
+The accountant's answer 1, built on Checkbox's Nova Poshta waybill flow (vendor doc, "Nova Poshta
+waybill receipts"). The shop never issues a COD sale receipt itself: Checkbox fiscalizes the draft
+when the customer collects the parcel, opening a shift if needed.
+
+- **Draft:** shipping writes `shipment.waybill_created` with the waybill row (in one transaction);
+  `fiscalization.register_cod_draft` registers a draft for a COD waybill (`POST /api/v1/ettn`: the
+  sale receipt's lines and discount, one `ETTN` payment "Експрес-накладна" = the waybill's COD
+  amount, `provider: novapost`). Our `fiscal_receipts` row (kind `sale`, the COD payment) stays
+  `pending` with `waybill_number` and `draft_ref`.
+- **No duplicates:** the create call takes no ID of ours, so every registration first lists the
+  drafts from a day before the waybill and matches the waybill number; it creates one only if none.
+  The fiscalization queue runs one job at a time, so two registrations never race.
+- **Collected:** tracking marks the COD payment succeeded (`payment.succeeded`);
+  `fiscalization.record_cod_receipt` reads the draft. `done` (or `returned`): the receipt
+  Checkbox made is read for its fiscal code and stored with `provider_receipt_id`. Still `created`:
+  the job retries, 14 attempts, about 23 hours; then the job-failure alert and the runbook.
+  `receipt_error` / `cancelled`: the receipt fails and staff are alerted (`cod_receipt_error`,
+  `cod_cancelled`).
+- **Not collected:** staff cancelling the shipment (`shipment.cancelled`, new) or the parcel
+  coming back (`shipment.returned`) delete the draft at Checkbox and our pending row. A new waybill
+  for the order moves the row to it, deleting the old draft first.
+- **Returns:** a COD refund's return receipt links to `provider_receipt_id` (Checkbox's ID), not
+  to our row's ID; Checkbox then marks the draft `returned`.
+- **Nightly close:** does not wait for COD drafts (they wait for parcels, not for the shift).
+- **Switch:** `CHECKBOX_COD_RECEIPTS`, which production must set: the flow works only on a real
+  register with the option on and a Nova Poshta key added in the Checkbox cabinet, and Checkbox has
+  no test data for it. Off (the default outside production), COD orders get no receipt, as before.
+- **Unverified until launch:** the flow is tested against a fake built from the docs; how often
+  Checkbox checks parcels, its webhook, and the exact status spelling are checked on the first real
+  COD parcel (#184).

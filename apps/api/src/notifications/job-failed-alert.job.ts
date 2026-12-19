@@ -1,0 +1,49 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import { envelopeSchema } from '../platform/outbox/outbox-event.js';
+import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
+import type { JobHandler } from '../platform/queue/job-handler.js';
+import { jobFailed } from '../platform/queue/queue.events.js';
+import type { JobFailedPayload } from '../platform/queue/queue.events.js';
+import { REDIS_CLIENT } from '../redis/redis.module.js';
+import type { RedisClient } from '../redis/redis.module.js';
+import { StaffAlerts } from './staff-alerts.service.js';
+
+/** One alert per job type per hour: an outage fails many jobs, and one email says enough. */
+const ALERT_EVERY_S = 60 * 60;
+
+/** Staff alert for a job that ran out of retries (#295): a receipt, refund or waybill, say. */
+@Injectable()
+export class JobFailedAlertJob implements JobHandler<EventEnvelope<JobFailedPayload>> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_job_failed';
+  readonly consumes = jobFailed;
+  readonly schema = envelopeSchema(jobFailed);
+
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(REDIS_CLIENT) private readonly redis: RedisClient,
+  ) {}
+
+  async handle(data: EventEnvelope<JobFailedPayload>): Promise<void> {
+    const failure = data.payload;
+    // `alert:job-failed:{name}` (CLAUDE.md key naming), with a TTL. Without Redis, alert anyway.
+    const first = await this.redis
+      .set(`alert:job-failed:${failure.jobName}`, data.eventId, { NX: true, EX: ALERT_EVERY_S })
+      .then((answer) => answer === 'OK')
+      .catch(() => true);
+    if (!first) return;
+    await this.alerts.send(data.eventId, null, {
+      title: 'Фонова задача не виконалася',
+      facts: [
+        ['Задача', failure.jobName],
+        ['Черга', failure.queue],
+        ['Спроб', String(failure.attempts)],
+        ['Помилка', failure.errorClass],
+        ...(failure.jobId === null ? [] : ([['ID задачі', failure.jobId]] as const)),
+      ],
+      action:
+        'Задача більше не повторюватиметься. Перевірте логи за ID задачі; інструкція: docs/runbooks/money-problems.md. Наступна така задача протягом години окремого листа не надішле.',
+    });
+  }
+}

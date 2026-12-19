@@ -175,6 +175,9 @@ export const configSchema = z.object({
       }
       return [...new Set(codes.map(Number))];
     }),
+  // COD receipts through Checkbox's Nova Poshta waybill flow (#303). Works only on a real register
+  // with the option on and a Nova Poshta key in the Checkbox cabinet; production must say (below).
+  CHECKBOX_COD_RECEIPTS: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0'] }).optional(),
   // Tests point this at a fake server; production must keep the default (below).
   CHECKBOX_API_URL: z
     .url({ protocol: /^https?$/ })
@@ -299,6 +302,14 @@ export const appConfigSchema = configSchema
   .refine(
     (config) => config.NODE_ENV !== 'production' || config.CHECKBOX_LICENSE_KEY !== undefined,
     { path: ['CHECKBOX_LICENSE_KEY'], message: 'Production needs a Checkbox cash register' },
+  )
+  .refine(
+    (config) => config.NODE_ENV !== 'production' || config.CHECKBOX_COD_RECEIPTS !== undefined,
+    {
+      path: ['CHECKBOX_COD_RECEIPTS'],
+      message:
+        'Production must set CHECKBOX_COD_RECEIPTS (true once the Checkbox cabinet is set up)',
+    },
   )
   .refine((config) => config.NODE_ENV !== 'production' || config.CHECKBOX_TAX_CODES !== undefined, {
     path: ['CHECKBOX_TAX_CODES'],

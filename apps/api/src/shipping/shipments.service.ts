@@ -5,6 +5,7 @@ import type {
   BulkShipmentResponse,
   CreateShipmentRequest,
   User,
+  ShipmentStatus,
 } from '@shop/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
@@ -16,7 +17,12 @@ import type { OrderForShipment } from '../orders/orders.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { LOCKER_LIMITS } from './locker-limits.js';
-import { shipmentNeedsCheck, shipmentRequested } from './shipping.events.js';
+import {
+  shipmentCancelled,
+  shipmentNeedsCheck,
+  shipmentRequested,
+  shipmentWaybillCreated,
+} from './shipping.events.js';
 import { deliveryCities, pickupPoints, shipments } from './shipping.schema.js';
 import {
   CARRIER_CALL_LIMIT_MS,
@@ -190,6 +196,15 @@ export class ShipmentsService {
           changes: { shipment: { from: live.status, to: 'cancelled' } },
         },
         { actorId: actor.id, requestId },
+        tx,
+      );
+      await this.outbox.write(
+        shipmentCancelled,
+        {
+          aggregateType: 'shipment',
+          aggregateId: row.id,
+          payload: { shipmentId: row.id, orderId },
+        },
         tx,
       );
       return row;
@@ -367,19 +382,29 @@ export class ShipmentsService {
 
   private async recordCreated(claim: Claim, waybill: CreatedWaybill): Promise<ShipmentOutcome> {
     const { id: shipmentId, orderId } = claim.shipment;
-    const [row] = await this.db
-      .update(shipments)
-      .set({
-        status: 'created',
-        claimedUntil: null,
-        waybillRef: waybill.ref,
-        waybillNumber: waybill.number,
-        deliveryCostAmount: waybill.deliveryCost,
-        estimatedDeliveryDate: waybill.estimatedDeliveryDate,
-        errorCodes: [],
-      })
-      .where(held(claim))
-      .returning({ id: shipments.id });
+    const row = await this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(shipments)
+        .set({
+          status: 'created',
+          claimedUntil: null,
+          waybillRef: waybill.ref,
+          waybillNumber: waybill.number,
+          deliveryCostAmount: waybill.deliveryCost,
+          estimatedDeliveryDate: waybill.estimatedDeliveryDate,
+          errorCodes: [],
+        })
+        .where(held(claim))
+        .returning({ id: shipments.id });
+      if (updated !== undefined) {
+        await this.outbox.write(
+          shipmentWaybillCreated,
+          { aggregateType: 'shipment', aggregateId: shipmentId, payload: { shipmentId, orderId } },
+          tx,
+        );
+      }
+      return updated;
+    });
     if (row !== undefined) {
       this.logger.log({ shipmentId, orderId }, 'Waybill created');
       return 'created';
@@ -466,6 +491,22 @@ export class ShipmentsService {
       `Waybill claim ran out ${when}; left to the attempt that holds it`,
     );
     return 'busy';
+  }
+
+  /** A waybill's number and COD amount, for its COD receipt draft (#303); undefined if none. */
+  async waybillForReceipt(shipmentId: string): Promise<WaybillForReceipt | undefined> {
+    const [row] = await this.db
+      .select({
+        orderId: shipments.orderId,
+        status: shipments.status,
+        waybillNumber: shipments.waybillNumber,
+        codAmount: shipments.codAmount,
+        createdAt: shipments.createdAt,
+      })
+      .from(shipments)
+      .where(eq(shipments.id, shipmentId));
+    if (row?.waybillNumber == null) return undefined;
+    return { ...row, waybillNumber: row.waybillNumber };
   }
 
   /** The order's latest shipment, for the staff order view; null before any. */
@@ -567,6 +608,16 @@ function checkLockerLimits(
       detail: 'A locker parcel may be worth up to 29,000 UAH.',
     });
   }
+}
+
+export interface WaybillForReceipt {
+  readonly orderId: string;
+  readonly status: ShipmentStatus;
+  readonly waybillNumber: string;
+  /** Kopiykas Nova Poshta collects (payment control); null for a card order. */
+  readonly codAmount: number | null;
+  /** When the waybill was asked for: COD drafts are looked up from then. */
+  readonly createdAt: Date;
 }
 
 export function toAdmin(row: Shipment): AdminShipment {
