@@ -16,7 +16,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { searchKey } from '../../src/shipping/search-key.js';
 import { deliveryCities, pickupPoints } from '../../src/shipping/shipping.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 describe('storefront delivery picker (real Postgres)', () => {
@@ -76,7 +76,7 @@ describe('storefront delivery picker (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,

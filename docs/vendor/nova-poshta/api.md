@@ -333,6 +333,9 @@ logged.
   warehouse ref. Checked with the first real waybill (owner's approval).
 - **`AfterpaymentOnGoodsCost`**: whole hryvnias or with kopiykas, and whether the service needs a
   contract with Nova Poshta. Checked with the first real COD waybill.
+- **`InternetDocument.save` idempotency**: the saved pages name no client-supplied reference to
+  send with a waybill and no method to list or search waybills by one, so a save whose answer was
+  lost cannot be checked through the API (ADR 0020: staff check the cabinet).
 - **`Counterparty.save` duplicates**: whether repeated calls with the same person return the same
   contact or add another ("Рекомендовано проводити оновлення довідника один раз на місяць").
 - The documented rate limit and the largest allowed `Limit` per method (5,000 cities in one

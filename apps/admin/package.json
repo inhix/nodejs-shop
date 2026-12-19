@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "next dev --port ${ADMIN_PORT:-3002}",
     "build": "next build",
-    "lint": "eslint --max-warnings=0 .",
+    "lint": "next typegen && eslint --max-warnings=0 .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@shop/api-client": "workspace:*",
     "@shop/contracts": "workspace:*",
+    "@shop/ui": "workspace:*",
+    "lucide-react": "catalog:",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
@@ -26,6 +29,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",

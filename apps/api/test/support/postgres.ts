@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
+import { inject } from 'vitest';
 
 import { DB_CASING } from '../../src/database/casing.js';
 import { runMigrations } from '../../src/database/migrator.js';
@@ -27,27 +29,75 @@ export interface MigratedDatabase {
   stop(): Promise<void>;
 }
 
-/** Postgres from docker-compose.yml's image, with every committed migration applied. */
+/**
+ * A fresh, fully migrated database of its own, cloned from the template that the integration
+ * project's globalSetup migrated once (support/global-setup.ts), on the Postgres shared by the
+ * whole run. Use it unless a test needs a server of its own (see `startMigratedDatabase`).
+ */
+export async function createTestDatabase(): Promise<MigratedDatabase> {
+  const shared = inject('sharedPostgres');
+  // Only the integration project's globalSetup provides it (vitest.config.ts).
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- undefined outside it
+  if (shared === undefined) throw new Error('No shared Postgres: name the file *.int.spec.ts');
+  const name = `test_${randomUUID().replaceAll('-', '')}`;
+  await adminQuery(shared.adminUrl, `CREATE DATABASE ${name} TEMPLATE ${shared.template}`);
+  const url = new URL(shared.adminUrl);
+  url.pathname = `/${name}`;
+  const connection = connect(withLockTimeout(url.toString()));
+  return {
+    ...connection,
+    async stop() {
+      await connection.pool.end();
+      // FORCE closes whatever a test left open, as stopping its container used to.
+      await adminQuery(shared.adminUrl, `DROP DATABASE ${name} WITH (FORCE)`);
+    },
+  };
+}
+
+/**
+ * Postgres from docker-compose.yml's image in a container of its own, with every committed
+ * migration applied. Slower than `createTestDatabase`: only for tests that must not share the
+ * server, such as ones that need a server-wide view of it.
+ */
 export async function startMigratedDatabase(): Promise<MigratedDatabase> {
   const container = await new PostgreSqlContainer(composeImage('postgres')).start();
-  // A query waiting on a lock for more than 10 s fails, so a locking mistake fails its test
-  // quickly instead of hanging the run (#95). Deliberate waits in tests last well under that.
-  const url = `${container.getConnectionUri()}?options=${encodeURIComponent('-c lock_timeout=10000')}`;
+  const url = withLockTimeout(container.getConnectionUri());
   await runMigrations({ databaseUrl: url, migrationsFolder: MIGRATIONS });
-  const pool = new Pool({ connectionString: url });
-  // An idle connection the server drops (e.g. FATAL 57P01 while the container shuts down) is
-  // reported here. Without a listener it becomes an unhandled error that fails the run. A
-  // failing query still rejects its own promise, so nothing a test checks is hidden.
-  pool.on('error', () => undefined);
+  const connection = connect(url);
   return {
-    db: drizzle({ client: pool, schema, casing: DB_CASING }),
-    pool,
-    url,
+    ...connection,
     async stop() {
-      await pool.end();
+      await connection.pool.end();
       await container.stop();
     },
   };
+}
+
+/**
+ * A query waiting on a lock for more than 10 s fails, so a locking mistake fails its test
+ * quickly instead of hanging the run (#95). Deliberate waits in tests last well under that.
+ */
+function withLockTimeout(url: string): string {
+  return `${url}?options=${encodeURIComponent('-c lock_timeout=10000')}`;
+}
+
+function connect(url: string): Omit<MigratedDatabase, 'stop'> {
+  const pool = new Pool({ connectionString: url });
+  // An idle connection the server drops (e.g. FATAL 57P01 while a database is dropped) is
+  // reported here. Without a listener it becomes an unhandled error that fails the run. A
+  // failing query still rejects its own promise, so nothing a test checks is hidden.
+  pool.on('error', () => undefined);
+  return { db: drizzle({ client: pool, schema, casing: DB_CASING }), pool, url };
+}
+
+async function adminQuery(url: string, sql: string): Promise<void> {
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
 }
 
 export interface PgError {
@@ -96,7 +146,10 @@ export async function waitForLockWait(pool: Pool, queries = 1): Promise<void> {
   const deadline = Date.now() + 5_000;
   for (;;) {
     const { rows } = await pool.query<{ waiting: number }>(
-      'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
+      // Only this database's sessions: other test files share the server.
+      `SELECT count(DISTINCT l.pid)::int AS waiting
+       FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+       WHERE NOT l.granted AND a.datname = current_database()`,
     );
     if ((rows[0]?.waiting ?? 0) >= queries) return;
     if (Date.now() > deadline) throw new Error('No query waited for a lock');

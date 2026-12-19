@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { migrateCommand } from './migrate-command.js';
-import { MigrationsAppliedError } from './migrator.js';
+import { MigrationFailedError, MigrationsAppliedError } from './migrator.js';
 import type * as Migrator from './migrator.js';
 
 const runMigrations = vi.hoisted(() => vi.fn());
@@ -37,5 +37,15 @@ describe('migrateCommand', () => {
     const result = await run();
     expect(result.code).toBe(1);
     expect(result.log).toContain('"msg":"Migration failed; no changes were applied"');
+  });
+
+  it('says so when a migration outside a transaction left changes behind', async () => {
+    runMigrations.mockRejectedValueOnce(
+      new MigrationFailedError('0050_index', 2, true, new Error('deadlock detected')),
+    );
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.log).toContain('changes committed before it stay applied');
+    expect(result.log).not.toContain('no changes were applied');
   });
 });

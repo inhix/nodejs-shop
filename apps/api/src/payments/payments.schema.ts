@@ -39,9 +39,9 @@ export const RETIRE_REASONS = [
  * may have several (a failed one, then another; or one per provider). A COD order has one,
  * created at checkout, that succeeds when Nova Poshta collects the money (Phase 4).
  *
- * There is deliberately no "one succeeded payment per order" index: a customer who pays at both
- * providers, or after the order was cancelled, must still be recorded; such a payment gets an
- * `excess_reason` and its money goes back (ADR 0019).
+ * An order has at most one counted payment: a succeeded one without an `excess_reason`. A
+ * customer who pays at both providers, or after the order was cancelled, must still be recorded;
+ * such a payment gets an `excess_reason` and its money goes back (ADR 0019).
  */
 export const payments = pgTable(
   'payments',
@@ -118,6 +118,10 @@ export const payments = pgTable(
     uniqueIndex('payments_one_cod_per_order')
       .on(table.orderId)
       .where(sql`${table.method} = 'cod'`),
+    // One payment counted towards an order: any other succeeded one is excess, to give back.
+    uniqueIndex('payments_one_counted_per_order')
+      .on(table.orderId)
+      .where(sql`${table.status} = 'succeeded' AND ${table.excessReason} IS NULL`),
     // Reconciliation pages through open card attempts by ID (#181 G5). Card only: COD rows stay
     // `created` for their whole life in Phase 3 and would fill it (#185, J6).
     index('payments_open_idx')
@@ -195,7 +199,10 @@ export const refunds = pgTable(
     providerModifiedAt: timestamp({ withTimezone: true }),
     /** The provider's error code when it refused. */
     failureReason: text(),
-    /** When reconciliation last asked the provider about a processing refund. */
+    /**
+     * When we last went to the provider about this refund: a run's claim while a pending one is
+     * sent (it blocks other runs), then reconciliation's checks of a processing one.
+     */
     lastCheckedAt: timestamp({ withTimezone: true }),
     /** The bank's payment number staff gave for a bank transfer (#257). */
     reference: text(),

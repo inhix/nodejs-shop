@@ -10,7 +10,7 @@ import { inventoryReservations, stockLevels } from '../../src/inventory/inventor
 import { orders } from '../../src/orders/orders.schema.js';
 import { AuditService } from '../../src/platform/audit/audit.service.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
-import { LOCK_NOT_AVAILABLE, rejection, startMigratedDatabase } from '../support/postgres.js';
+import { LOCK_NOT_AVAILABLE, rejection, createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 describe('stock reservations (real Postgres)', () => {
@@ -20,7 +20,7 @@ describe('stock reservations (real Postgres)', () => {
   const unique = (prefix: string) => `${prefix}-${String((counter += 1))}`;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     inventory = new InventoryService(database.db, new AuditService(database.db));
   });
 

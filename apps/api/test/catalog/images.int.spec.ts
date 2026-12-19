@@ -25,7 +25,7 @@ import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { postUpload, startStorage } from '../support/storage.js';
 import type { TestStorage } from '../support/storage.js';
@@ -73,7 +73,7 @@ describe('product images (real Postgres and SeaweedFS)', () => {
   }
 
   beforeAll(async () => {
-    [database, storage] = await Promise.all([startMigratedDatabase(), startStorage()]);
+    [database, storage] = await Promise.all([createTestDatabase(), startStorage()]);
     app = await start({ ...storage.settings });
     offline = await start({ ...UNUSED_STORAGE });
     staffToken = await tokenFor('staff');
@@ -195,11 +195,14 @@ describe('product images (real Postgres and SeaweedFS)', () => {
     expect(image).toMatchObject({
       productId: product.id,
       variantId: null,
-      key: form.key,
-      url: `${storage.settings.ASSETS_BASE_URL}/${form.key}`,
+      url: `${storage.settings.ASSETS_BASE_URL}/${image.key}`,
       sortOrder: 0,
       version: 1,
     });
+    // The image is a copy at its own key; the upload is used up.
+    expect(image.key).toMatch(new RegExp(`^products/${product.id}/[0-9a-f-]{36}\\.png$`));
+    expect(image.key).not.toBe(form.key);
+    expect(await stored(form.key)).toBe(false);
 
     // Anyone can load it, as customers will from CloudFront.
     const served = await fetch(image.url);
@@ -232,7 +235,7 @@ describe('product images (real Postgres and SeaweedFS)', () => {
     expect(entry).toMatchObject({
       entityType: 'product_image',
       requestId: 'req-images',
-      changes: { key: { from: null, to: form.key }, productId: { from: null, to: product.id } },
+      changes: { key: { from: null, to: image.key }, productId: { from: null, to: product.id } },
     });
   });
 
@@ -360,9 +363,16 @@ describe('product images (real Postgres and SeaweedFS)', () => {
     await postUpload(jpeg, JPEG);
     const added = await call('POST', `/admin/products/${product.id}/images`, { key: jpeg.key });
     expect(added.statusCode).toBe(201);
+    const addedKey = adminProductImageSchema.parse(added.json()).key;
+    // Adding uses the upload up.
     const twice = await call('POST', `/admin/products/${product.id}/images`, { key: jpeg.key });
-    expect(twice.statusCode).toBe(409);
-    expect(code(twice)).toBe('image_exists');
+    expect(twice.statusCode).toBe(400);
+    expect(fieldCodes(twice)).toEqual(['upload_missing']);
+    // An image's own file is never taken as an upload (adding would delete it afterwards).
+    const own = await call('POST', `/admin/products/${product.id}/images`, { key: addedKey });
+    expect(own.statusCode).toBe(409);
+    expect(code(own)).toBe('image_exists');
+    expect(await stored(addedKey)).toBe(true);
 
     const garbage = await call('POST', `/admin/products/${product.id}/images`, {
       key: '../../etc/passwd',
@@ -373,7 +383,27 @@ describe('product images (real Postgres and SeaweedFS)', () => {
       .select()
       .from(productImages)
       .where(eq(productImages.productId, product.id));
-    expect(rows.map((row) => row.s3Key)).toEqual([jpeg.key]);
+    expect(rows.map((row) => row.s3Key)).toEqual([addedKey]);
+  });
+
+  it('keeps an added image as checked when its still-valid form uploads other bytes', async () => {
+    const product = await newProduct();
+    const form = await uploadForm(product.id);
+    await postUpload(form, PNG);
+    const added = await call('POST', `/admin/products/${product.id}/images`, { key: form.key });
+    expect(added.statusCode).toBe(201);
+    const image = adminProductImageSchema.parse(added.json());
+
+    // Within the form's 10 minutes: the same form writes HTML claiming to be a PNG.
+    expect((await postUpload(form, HTML)).status).toBe(204);
+
+    const served = await fetch(image.url);
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);
+    // And the replacement, added as an upload of its own, is checked like any other.
+    const again = await call('POST', `/admin/products/${product.id}/images`, { key: form.key });
+    expect(again.statusCode).toBe(400);
+    expect(fieldCodes(again)).toEqual(['not_an_image']);
+    expect(await stored(form.key)).toBe(false);
   });
 
   it('links an image to a variant of its own product only', async () => {

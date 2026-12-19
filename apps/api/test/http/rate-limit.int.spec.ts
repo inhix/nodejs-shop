@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { problemDetailsSchema, sessionSchema } from '@shop/contracts';
+import { cartSchema, problemDetailsSchema, sessionSchema } from '@shop/contracts';
+import type { PaymentMethod } from '@shop/contracts';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import type { SetupServer } from 'msw/node';
+import { eq } from 'drizzle-orm';
 import { createClient } from 'redis';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -16,13 +19,20 @@ import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { loginAccountKey, RateLimiter } from '../../src/http/rate-limit/rate-limiter.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
 import { startHibpMock } from '../support/hibp.js';
 import { composeImage } from '../support/images.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { addPickupPoint } from '../support/pickup-points.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
 const PASSWORD = 'correct horse battery staple';
+const NEXT_JS_SUBNET = '10.0.0.0/24';
+const NEXT_JS_SERVER = '10.0.0.5';
+const ALB_SUBNET = '10.0.2.0/24';
+const ALB = '10.0.2.7';
 const WRONG = 'not the right password';
 
 // The tests run in order and share containers; the last one stops Redis.
@@ -32,6 +42,7 @@ describe('rate limits (real Redis and Postgres)', () => {
   let hibp: SetupServer;
   let app: NestFastifyApplication;
   let proxiedApp: NestFastifyApplication;
+  let frontendApp: NestFastifyApplication;
   let counter = 0;
 
   async function startApp(env: Record<string, string> = {}) {
@@ -60,17 +71,19 @@ describe('rate limits (real Redis and Postgres)', () => {
 
   beforeAll(async () => {
     [database, redis] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     hibp = startHibpMock();
     app = await startApp();
     // Behind one trusted proxy at 127.0.0.1, as the API will be behind Next.js and the ALB.
     proxiedApp = await startApp({ TRUST_PROXY: '127.0.0.1' });
+    // As in production (ADR 0024): the Next.js servers' and the ALB's subnets.
+    frontendApp = await startApp({ TRUST_PROXY: `${NEXT_JS_SUBNET},${ALB_SUBNET}` });
   });
 
   afterAll(async () => {
-    await Promise.all([app.close(), proxiedApp.close()]);
+    await Promise.all([app.close(), proxiedApp.close(), frontendApp.close()]);
     hibp.close();
     await Promise.allSettled([database.stop(), redis.stop()]);
   });
@@ -200,6 +213,104 @@ describe('rate limits (real Redis and Postgres)', () => {
     expect((await add(token)).statusCode).toBe(200);
   });
 
+  /** An active variant with plenty of stock, at 100 kopiykas. */
+  async function stockedVariant(): Promise<string> {
+    const [category] = await database.db
+      .insert(categories)
+      .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
+      .returning();
+    const [product] = await database.db
+      .insert(products)
+      .values({
+        categoryId: category?.id ?? '',
+        slug: `p-${randomUUID()}`,
+        name: { uk: 'Кеди' },
+        status: 'active',
+      })
+      .returning();
+    const [variant] = await database.db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: `SKU-${randomUUID()}`, priceAmount: 100 })
+      .returning();
+    const variantId = variant?.id ?? '';
+    await database.db.insert(stockLevels).values({ variantId, onHand: 500 });
+    return variantId;
+  }
+
+  it('refuses the 11th guest card order from one IP within the hour, whatever the cart', async () => {
+    const variantId = await stockedVariant();
+    const point = await addPickupPoint(database.db);
+    const limiter = app.get(RateLimiter);
+    const ip = nextIp();
+    /** A fresh guest cart (made from another IP, so the cart limit stays out of the way). */
+    const newCart = async () => {
+      const added = await app.inject({
+        method: 'POST',
+        url: '/store/cart/items',
+        remoteAddress: nextIp(),
+        payload: { variantId, quantity: 1 },
+      });
+      return cartSchema.parse(added.json()).cartToken ?? '';
+    };
+    const checkout = async (
+      cartToken: string,
+      options: { paymentMethod?: PaymentMethod; shownTotal?: number; from?: string } = {},
+    ) => {
+      const from = options.from ?? ip;
+      // Only the limit under test: the per-IP checkout limit (10 a minute) would refuse first.
+      await limiter.reset(RATE_LIMITS.checkoutsPerIp, from);
+      return app.inject({
+        method: 'POST',
+        url: '/store/checkout',
+        remoteAddress: from,
+        headers: { 'idempotency-key': randomUUID(), 'x-cart-token': cartToken },
+        payload: {
+          paymentMethod: options.paymentMethod ?? 'card',
+          customer: {
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            email: 'olena@example.com',
+            phone: `050 ${String(1_000_000 + counter).slice(-7)}`,
+          },
+          locale: 'uk',
+          delivery: { pickupPointId: point.id },
+          expectedTotal: { amount: options.shownTotal ?? 100, currency: 'UAH' },
+        },
+      });
+    };
+
+    // Refused checkouts give their slot back: they hold no stock.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect((await checkout(await newCart(), { shownTotal: 99 })).statusCode).toBe(409);
+    }
+    for (let order = 0; order < RATE_LIMITS.guestCardOrdersPerIp.limit; order += 1) {
+      expect((await checkout(await newCart())).statusCode).toBe(201);
+    }
+    // A fresh cart token no longer starts the count again.
+    expectRateLimited(await checkout(await newCart()));
+    // Cash on delivery holds no payment window (it has its own limit per phone).
+    expect((await checkout(await newCart(), { paymentMethod: 'cod' })).statusCode).toBe(201);
+    // Another IP is another client.
+    expect((await checkout(await newCart(), { from: nextIp() })).statusCode).toBe(201);
+  }, 30_000);
+
+  it('refuses the 11th cancel or switch to COD from one IP within a minute', async () => {
+    const ip = nextIp();
+    const action = (path: 'cancel' | 'switch-to-cod') =>
+      app.inject({
+        method: 'POST',
+        url: `/store/orders/${randomUUID()}/${path}`,
+        remoteAddress: ip,
+        headers: { 'x-order-token': 'not-a-real-token' },
+      });
+    // Unknown orders: each is 404, after the limit counted it. Both routes share the limit.
+    for (let attempt = 0; attempt < RATE_LIMITS.orderActionsPerIp.limit; attempt += 1) {
+      expect((await action(attempt % 2 === 0 ? 'cancel' : 'switch-to-cod')).statusCode).toBe(404);
+    }
+    expectRateLimited(await action('cancel'));
+    expectRateLimited(await action('switch-to-cod'));
+  });
+
   it('stores every counter with a TTL', async () => {
     const client = createClient({ url: redis.getConnectionUrl() });
     await client.connect();
@@ -292,6 +403,86 @@ describe('rate limits (real Redis and Postgres)', () => {
     }
     // 101 deliberately slow Argon2 checks; slower still when test files run in parallel.
   }, 30_000);
+
+  async function userWithRole(role: 'customer' | 'staff' | 'admin'): Promise<string> {
+    const email = nextEmail();
+    await database.db.insert(users).values({
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      firstName: 'Test',
+      lastName: 'User',
+      role,
+    });
+    return email;
+  }
+
+  it('refuses a staff account after 50 failed logins from many IPs, and warns once', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const email = await userWithRole('staff');
+      // One failure per IP: no email + IP or IP limit comes near.
+      for (
+        let attempt = 0;
+        attempt < RATE_LIMITS.staffLoginFailuresPerAccount.limit;
+        attempt += 1
+      ) {
+        expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+      }
+      // From a fresh IP, even with the right password.
+      expectRateLimited(await login(app, nextIp(), email, PASSWORD));
+      expectRateLimited(await login(app, nextIp(), email, PASSWORD));
+      const alerts = warn.mock.calls.filter(
+        ([fields]) =>
+          (fields as { event?: string } | undefined)?.event === 'staff_login_failures_across_ips',
+      );
+      expect(alerts).toHaveLength(1);
+      // IDs only: never the email (#88, D3).
+      expect(JSON.stringify(alerts)).not.toContain(email);
+    } finally {
+      warn.mockRestore();
+    }
+  }, 60_000);
+
+  it('limits admins across IPs too, and gives back the slot of a successful login', async () => {
+    const email = await userWithRole('admin');
+    const limit = RATE_LIMITS.staffLoginFailuresPerAccount.limit;
+    for (let attempt = 0; attempt < limit - 1; attempt += 1) {
+      expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+    }
+    // Successes do not count, nor do they clear the failures already counted.
+    expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
+    expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
+    expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+    expectRateLimited(await login(app, nextIp(), email, PASSWORD));
+  }, 60_000);
+
+  it('never locks a customer out across IPs, however many logins failed', async () => {
+    const email = await userWithRole('customer');
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMITS.staffLoginFailuresPerAccount.limit + 10;
+      attempt += 1
+    ) {
+      expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+    }
+    expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
+    const client = createClient({ url: redis.getConnectionUrl() });
+    await client.connect();
+    try {
+      // Their account has no cross-IP window at all.
+      const [row] = await database.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, email));
+      expect(
+        await client.exists(
+          `ratelimit:${RATE_LIMITS.staffLoginFailuresPerAccount.scope}:${row?.id ?? ''}`,
+        ),
+      ).toBe(0);
+    } finally {
+      client.destroy();
+    }
+  }, 60_000);
 
   it('limits wrong current passwords per user', async () => {
     const session = sessionSchema.parse((await register(nextIp())).json());
@@ -436,6 +627,71 @@ describe('rate limits (real Redis and Postgres)', () => {
     expectRateLimited(await login(proxiedApp, '127.0.0.1', email, WRONG, first));
     const other = { 'x-forwarded-for': '198.51.100.2' };
     expect((await login(proxiedApp, '127.0.0.1', email, WRONG, other)).statusCode).toBe(401);
+  });
+
+  describe('behind the Next.js servers (#136, ADR 0024)', () => {
+    /** Whether the per-IP limit has counted anything for this key. */
+    async function perIpCounted(key: string): Promise<boolean> {
+      const client = frontendApp.get<RedisClient>(REDIS_CLIENT);
+      return (await client.exists(`ratelimit:${RATE_LIMITS.perIp.scope}:${key}`)) === 1;
+    }
+
+    /** A call from the peer, with the X-Forwarded-For it sends. */
+    function call(peer: string, forwardedFor: string) {
+      return frontendApp.inject({
+        method: 'GET',
+        url: '/me',
+        remoteAddress: peer,
+        headers: { 'x-forwarded-for': forwardedFor },
+      });
+    }
+
+    it('gives two customers behind the same Next.js server separate limits', async () => {
+      const [first, second] = [nextIp(), nextIp()];
+      const signUp = (browser: string) =>
+        frontendApp.inject({
+          method: 'POST',
+          url: '/auth/register',
+          remoteAddress: NEXT_JS_SERVER,
+          // What clientIpHeaders passes on: the ALB appended the browser after a forged entry.
+          headers: { 'x-forwarded-for': `203.0.113.66, ${browser}` },
+          payload: {
+            email: nextEmail(),
+            password: PASSWORD,
+            firstName: 'Ліна',
+            lastName: 'Мельник',
+          },
+        });
+      for (let attempt = 0; attempt < RATE_LIMITS.registrationsPerIp.limit; attempt += 1) {
+        expect((await signUp(first)).statusCode).toBe(201);
+      }
+      expectRateLimited(await signUp(first));
+      expect((await signUp(second)).statusCode).toBe(201);
+
+      expect(await perIpCounted(first)).toBe(true);
+      expect(await perIpCounted(second)).toBe(true);
+      // Neither the Next.js server nor what the browser wrote is ever the key.
+      expect(await perIpCounted(NEXT_JS_SERVER)).toBe(false);
+      expect(await perIpCounted('203.0.113.66')).toBe(false);
+    });
+
+    it('also finds the browser when an internal ALB sits between Next.js and the API', async () => {
+      const browser = nextIp();
+      expect((await call(ALB, `${browser}, ${NEXT_JS_SERVER}`)).statusCode).toBe(401);
+      expect(await perIpCounted(browser)).toBe(true);
+      expect(await perIpCounted(NEXT_JS_SERVER)).toBe(false);
+    });
+
+    it('lets no caller outside those subnets choose its IP', async () => {
+      const victim = nextIp();
+      const attacker = nextIp();
+      // Straight to the API, as webhooks come: the header is ignored.
+      expect((await call(attacker, victim)).statusCode).toBe(401);
+      // Through the public ALB: the ALB appends the attacker after the forged entry.
+      expect((await call(ALB, `${victim}, ${attacker}`)).statusCode).toBe(401);
+      expect(await perIpCounted(victim)).toBe(false);
+      expect(await perIpCounted(attacker)).toBe(true);
+    });
   });
 
   describe('with Redis down', () => {

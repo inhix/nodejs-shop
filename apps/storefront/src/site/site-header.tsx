@@ -1,0 +1,21 @@
+import { useTranslations } from 'next-intl';
+
+import { Link } from '../i18n/navigation';
+import { LanguageSwitcher } from './language-switcher';
+
+export function SiteHeader() {
+  const t = useTranslations();
+  return (
+    <header className="border-b">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
+        <Link href="/" className="text-lg font-semibold">
+          {t('Shop.name')}
+        </Link>
+        <div className="flex items-center gap-2">
+          {/* The cart and account links go here, with their pages. */}
+          <LanguageSwitcher />
+        </div>
+      </div>
+    </header>
+  );
+}

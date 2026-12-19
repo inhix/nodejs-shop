@@ -124,6 +124,8 @@ erDiagram
         timestamptz email_verified_at "null until verified; staff roles need it"
         text email_verification_token_hash UK "SHA-256 of the live token, nullable"
         timestamptz email_verification_expires_at "24 h after the token was issued"
+        text password_reset_token_hash UK "SHA-256 of the live reset token, nullable"
+        timestamptz password_reset_expires_at "1 h after the reset email was sent"
     }
     sessions {
         uuid id PK
@@ -412,6 +414,8 @@ erDiagram
         uuid aggregate_id
         jsonb payload "IDs and small facts, no personal data"
         timestamptz published_at "null until the relay publishes it"
+        text request_id "the request that caused it; null for scheduled work"
+        text traceparent "W3C, from a trusted proxy only; nullable"
     }
     audit_log {
         uuid id PK
@@ -474,7 +478,11 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   `succeeded` payments: a customer can pay at both providers, or after the order was
   cancelled. Every one is recorded, and the extra ones carry `excess_reason` so their money
   goes back (ADR 0019). A unique index here would reject the second payment, and the money
-  would go unrecorded.
+  would go unrecorded. A trigger (migration `0051`) accepts a status change only if it is in
+  `PAYMENT_STATUS_TRANSITIONS` (`src/payments/payment-status-rules.ts`): an open attempt may
+  end any way, a failed or expired one only becomes `succeeded`, and `succeeded` is final; a
+  test tries every pair against the code. New rows are not checked (the code inserts
+  `created`; test fixtures insert finished payments).
 - **Webhooks:** `UNIQUE (provider, dedup_key)` on `payment_events`, so a duplicate webhook
   fails the insert and is skipped.
 - **Refunds:** full refunds only in v1, so a partial unique index allows one refund per
@@ -667,6 +675,7 @@ must be empty before launch (ADR 0018, #184).
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
+| `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.

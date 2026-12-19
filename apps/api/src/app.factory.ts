@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 
+import fastifyHelmet from '@fastify/helmet';
 import { HttpStatus } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
@@ -21,6 +22,8 @@ import { RATE_LIMITS } from './http/rate-limit/policies.js';
 import { RateLimiter } from './http/rate-limit/rate-limiter.js';
 import { isTrustedProxy, REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
 import { ResponseSchemaInterceptor } from './http/response-schema.js';
+import { SECURITY_HEADERS } from './http/security-headers.js';
+import { TraceContextInterceptor } from './http/trace-context.interceptor.js';
 
 /**
  * Fastify's `trustProxy` option. A hop count becomes "trust the nearest N hops", which is
@@ -82,6 +85,8 @@ export async function createApp(
     { bufferLogs: true, rawBody: true },
   );
   app.useLogger(app.get(Logger));
+  // Before the rate limiter's hook, so every answer carries the headers, 429s included.
+  await app.register(fastifyHelmet, SECURITY_HEADERS);
 
   // Before routing, so unknown URLs (scanners) count too. The load balancer's health probes
   // (these exact URLs) are never limited; anything else under /health/ is (#98).
@@ -91,7 +96,10 @@ export async function createApp(
     await rateLimiter.consume(RATE_LIMITS.perIp, clientKey(request.ip));
   });
   app.useGlobalFilters(new ProblemDetailsFilter());
-  app.useGlobalInterceptors(new ResponseSchemaInterceptor(app.get(Reflector)));
+  app.useGlobalInterceptors(
+    new TraceContextInterceptor(fromProxy),
+    new ResponseSchemaInterceptor(app.get(Reflector)),
+  );
   if (config.API_DOCS_ENABLED) await registerApiDocs(app);
   // Lets ECS stop the task gracefully: in-flight requests finish on SIGTERM.
   app.enableShutdownHooks();

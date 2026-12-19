@@ -23,7 +23,7 @@ import { RefundsService } from '../../src/payments/refunds.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const TOTAL = 90_000;
@@ -39,6 +39,8 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
     modifiedAt: new Date('2026-12-16T10:00:00Z'),
     failureReason: null,
   };
+  /** The payment is reversed by the time the provider refuses (an earlier send got through). */
+  reversedOnRefusal = false;
   refundCalls: { providerRef: string; amount: number; refundId: string }[] = [];
   /** Runs while a status check is in flight: lets a test deliver a webhook at that moment. */
   duringStatusCheck: (() => Promise<unknown>) | undefined;
@@ -70,6 +72,7 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
       return Promise.reject(new PaymentProviderError('monobank', 'down', { retryable: true }));
     }
     if (this.answer === 'refused') {
+      if (this.reversedOnRefusal) this.status = 'reversed';
       return Promise.reject(new PaymentProviderError('monobank', 'HTTP 400 BAD_REQUEST'));
     }
     return Promise.resolve(this.answer);
@@ -83,7 +86,7 @@ describe('refunds (real Postgres, fake provider)', () => {
   let service: RefundsService;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,
@@ -298,6 +301,64 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     expect(monobank.refundCalls).toEqual([]);
     expect(await orderStatus(order.orderId)).toBe('refunded');
+  });
+
+  it('sends a refund once when two runs process it at the same time', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    const refundId = refund?.id ?? '';
+    // A second run (a stalled job's re-run, or the hourly catch-up) starts while the first is
+    // asking monobank; a second `invoice/cancel` would be refused.
+    let second: Promise<string> | undefined;
+    monobank.duringStatusCheck = async () => {
+      if (second !== undefined) return;
+      second = service.process(refundId);
+      await second;
+    };
+
+    const first = await service.process(refundId);
+
+    expect([first, await second]).toEqual(['succeeded', 'in_flight']);
+    expect(monobank.refundCalls).toHaveLength(1);
+    expect(await refundsOf(order.orderId)).toMatchObject([{ status: 'succeeded' }]);
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+    expect(await eventsOf(refundId)).toEqual(['refund.requested', 'refund.succeeded']);
+  });
+
+  it('lets another run send a refund whose claim lapsed (its run died)', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    await database.db
+      .update(refunds)
+      .set({ lastCheckedAt: sql`now() - interval '1 minute'` })
+      .where(eq(refunds.id, refund?.id ?? ''));
+    expect(await service.process(refund?.id ?? '')).toBe('in_flight');
+
+    await database.db
+      .update(refunds)
+      .set({ lastCheckedAt: sql`now() - interval '3 minutes'` })
+      .where(eq(refunds.id, refund?.id ?? ''));
+
+    expect(await service.process(refund?.id ?? '')).toBe('succeeded');
+    expect(monobank.refundCalls).toHaveLength(1);
+  });
+
+  it('settles, not fails, a refund the provider refuses because the payment is already reversed', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    monobank.answer = 'refused';
+    monobank.reversedOnRefusal = true;
+
+    expect(await service.process(refund?.id ?? '')).toBe('succeeded');
+
+    expect(await refundsOf(order.orderId)).toMatchObject([
+      { status: 'succeeded', failureReason: null },
+    ]);
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+    expect(await eventsOf(refund?.id ?? '')).toEqual(['refund.requested', 'refund.succeeded']);
   });
 
   it('settles once when the webhook and the job confirm the same refund together', async () => {

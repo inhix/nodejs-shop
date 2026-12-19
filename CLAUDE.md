@@ -27,7 +27,7 @@ correctness, clarity, and consistency over speed.
 apps/api          NestJS API and BullMQ worker
 apps/storefront   Next.js customer app
 apps/admin        Next.js staff app
-packages/contracts, api-client, ui, config-eslint, config-ts
+packages/contracts, api-client, config-eslint, config-ts; ui (planned)
 infra/            Terraform
 docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
 ```
@@ -122,6 +122,9 @@ it on a BullMQ queue.
 - After a schema change run `pnpm db:generate` and commit the migration; a test fails otherwise.
 - Never edit a migration that has been merged. Create a new one.
 - Migrations never run on app startup; they run as a separate deploy step.
+- Pending migrations apply in one transaction. One that cannot (`CREATE INDEX CONCURRENTLY`)
+  starts with `-- migrate:no-transaction` and must be safe to rerun from its first statement;
+  see `NO_TRANSACTION_MARKER` in `src/database/migrator.ts`.
 - Add indexes for every foreign key and for query patterns you introduce.
 
 ## Docker and versions
@@ -199,6 +202,7 @@ pnpm build                        # build all packages and apps
 pnpm lint                         # ESLint in every package, then root-level files
 pnpm typecheck                    # tsc --noEmit in every package, then root-level files
 pnpm test                         # tests in every package
+pnpm test:coverage                # the same tests with V8 coverage (summary + coverage/lcov.info per package)
 pnpm format / pnpm format:check   # Prettier write / check (docs/ is excluded)
 pnpm generate                     # rebuild openapi.json and the api-client types after a contract change
 pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @shop/config-eslint lint

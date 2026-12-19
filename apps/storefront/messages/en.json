@@ -1,0 +1,27 @@
+{
+  "Shop": {
+    "name": "Shop"
+  },
+  "Header": {
+    "language": "Site language"
+  },
+  "Footer": {
+    "copyright": "© {year} Shop"
+  },
+  "ApiStatus": {
+    "ok": "The API is up",
+    "degraded": "The API is up with limited features",
+    "database-down": "The API is up, but its database is unavailable",
+    "unavailable": "The API is unavailable"
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "description": "It may have been removed, or the address may contain a typo.",
+    "home": "Back to the home page"
+  },
+  "Error": {
+    "title": "Something went wrong",
+    "description": "The page could not be shown. Please try again in a minute.",
+    "retry": "Try again"
+  }
+}

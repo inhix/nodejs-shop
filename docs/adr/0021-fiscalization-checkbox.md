@@ -199,3 +199,13 @@ instead, so development never reaches the tax service.
 - **The 5-minute rule:** a receipt created more than 5 minutes after the payment's (or refund's)
   provider time is logged as a warning; it is still issued online.
 
+
+### Shift lock renewal (2026-12-18)
+
+- `lock:checkbox-shift` had a fixed 60 s TTL, but opening or closing a shift can hold it for
+  minutes (about 30 s of polling, and up to 30 s per Checkbox call), so it could expire under a
+  live holder and let a second worker in. The holder now renews it every 10 s while it works
+  (TTL 30 s); a crashed holder's lock expires within 30 s.
+- Renewal and release are Lua scripts that act only while the lock still holds the owner's
+  token, so a holder never extends or deletes a lock another worker took (release used to be a
+  `GET` then a `DEL`).

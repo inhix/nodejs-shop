@@ -7,6 +7,7 @@ import { OrdersJobsModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { EmailVerificationJob } from './email-verification.job.js';
+import { PasswordResetEmailJob } from './password-reset-email.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 import { EMAIL_SETTINGS, EmailService } from './email.service.js';
@@ -26,6 +27,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ShipmentNeedsCheckAlertJob,
 } from './staff-alerts.job.js';
 import { StaffAlerts } from './staff-alerts.service.js';
 import { SesEmailSender } from './senders/ses-email-sender.js';
@@ -35,7 +37,13 @@ export function emailSender(config: AppConfig): EmailSender | undefined {
   if (config.EMAIL_SENDER === 'mailpit') return new MailpitEmailSender(config.MAILPIT_URL);
   if (config.EMAIL_SENDER === 'ses') {
     // One attempt per job run: BullMQ retries with backoff (ADR 0018), so the SDK does not too.
-    const client = new SESv2Client({ region: config.SES_REGION, maxAttempts: 1 });
+    // Bounded, so a send always ends well inside the email's claim (`SEND_LEASE_MS`); the SDK's
+    // default has no timeout.
+    const client = new SESv2Client({
+      region: config.SES_REGION,
+      maxAttempts: 1,
+      requestHandler: { connectionTimeout: 2_000, requestTimeout: 10_000 },
+    });
     return new SesEmailSender(client, config.SES_CONFIGURATION_SET);
   }
   return undefined;
@@ -68,10 +76,12 @@ export class NotificationsJobsModule {
         OrderRefundedEmailJob,
         StaffAlerts,
         EmailVerificationJob,
+        PasswordResetEmailJob,
         ExcessPaymentAlertJob,
         ManualRefundAlertJob,
         RefundFailedAlertJob,
         FiscalReceiptFailedAlertJob,
+        ShipmentNeedsCheckAlertJob,
         { provide: EMAIL_SENDER, useValue: emailSender(config) },
         { provide: EMAIL_SETTINGS, useValue: emailSettings(config) },
         {
@@ -90,7 +100,9 @@ export class NotificationsJobsModule {
         ManualRefundAlertJob,
         RefundFailedAlertJob,
         FiscalReceiptFailedAlertJob,
+        ShipmentNeedsCheckAlertJob,
         EmailVerificationJob,
+        PasswordResetEmailJob,
       ],
     };
   }

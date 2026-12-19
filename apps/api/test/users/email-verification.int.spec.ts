@@ -19,7 +19,7 @@ import { EmailVerificationService } from '../../src/users/email-verification.ser
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { composeImage } from '../support/images.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const STOREFRONT = 'https://shop.example.ua';
@@ -42,7 +42,7 @@ describe('email verification (real Postgres and Redis)', () => {
 
   beforeAll(async () => {
     [database, redis] = await Promise.all([
-      startMigratedDatabase(),
+      createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
     app = await createApp(

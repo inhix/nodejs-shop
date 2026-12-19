@@ -33,7 +33,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
@@ -76,13 +76,20 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
   let waybillCounter = 0;
   /** What the fake answers next, by method; a Response for outages. */
   let answers: Record<string, (Record<string, unknown> | Response)[]> = {};
+  /** Runs once while the next waybill call is in flight, before it is answered. */
+  let duringWaybill: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     novaPoshta = setupServer(
       http.post(`${NOVA_POSHTA}/v2.0/json/`, async ({ request }) => {
         const body = (await request.json()) as Sent;
         sent.push(body);
+        if (body.modelName === 'InternetDocumentGeneral' && body.calledMethod === 'save') {
+          const hook = duringWaybill;
+          duringWaybill = undefined;
+          await hook?.();
+        }
         const next = (
           answers[`${body.modelName}.${body.calledMethod}`] ?? answers[body.modelName]
         )?.shift();
@@ -131,6 +138,7 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
   afterEach(() => {
     sent.length = 0;
     answers = {};
+    duringWaybill = undefined;
   });
 
   afterAll(async () => {
@@ -432,6 +440,140 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       .set({ claimedUntil: sql`now() - interval '1 second'` })
       .where(eq(shipments.id, queued.id));
     expect(await service.process(queued.id)).toBe('created');
+  });
+
+  describe('when Nova Poshta may have created the waybill without answering', () => {
+    const checkEvents = (shipmentId: string) =>
+      database.db
+        .select()
+        .from(outboxEvents)
+        .where(
+          and(
+            eq(outboxEvents.eventType, 'shipment.needs_check'),
+            eq(outboxEvents.aggregateId, shipmentId),
+          ),
+        );
+
+    it.each([
+      ['a gateway timeout (504)', () => new HttpResponse('timeout', { status: 504 })],
+      ['a dropped connection', () => HttpResponse.error()],
+      ['an unreadable answer', () => new HttpResponse('<html>oops</html>', { status: 200 })],
+    ])('after %s, marks it for staff and never calls save again', async (_, answer) => {
+      const placed = await order('card');
+      answers['InternetDocumentGeneral.save'] = [answer()];
+
+      const response = await ship(placed.id);
+
+      expect(response.statusCode).toBe(201);
+      const shipment = adminShipmentSchema.parse(response.json());
+      expect(shipment).toMatchObject({ status: 'needs_check', waybillNumber: null });
+      expect((await checkEvents(shipment.id)).map((event) => event.payload)).toEqual([
+        {
+          shipmentId: shipment.id,
+          orderId: placed.id,
+          reason: 'outcome_unknown',
+          waybillNumber: null,
+        },
+      ]);
+
+      // Neither the job, nor the service, nor a repeated request calls save again.
+      await job().handle({
+        eventId: randomUUID(),
+        type: 'shipment.requested',
+        occurredAt: new Date().toISOString(),
+        payload: { shipmentId: shipment.id, orderId: placed.id },
+      } as never);
+      expect(await app.get(ShipmentsService).process(shipment.id)).toBe('needs_check');
+      const repeat = await ship(placed.id);
+      expect(adminShipmentSchema.parse(repeat.json())).toMatchObject({
+        id: shipment.id,
+        status: 'needs_check',
+      });
+      expect(waybillCalls()).toHaveLength(1);
+    });
+
+    it('lets staff delete it after checking the cabinet, then request a new one', async () => {
+      const placed = await order('card');
+      answers['InternetDocumentGeneral.save'] = [new HttpResponse('timeout', { status: 504 })];
+      await ship(placed.id);
+
+      const removed = await remove(placed.id);
+
+      expect(removed.statusCode).toBe(200);
+      expect(adminShipmentSchema.parse(removed.json()).status).toBe('cancelled');
+      expect(deleteCalls()).toEqual([]);
+      expect(adminShipmentSchema.parse((await ship(placed.id)).json()).status).toBe('created');
+    });
+
+    it('still retries when the request surely never reached Nova Poshta (503)', async () => {
+      const placed = await order('card');
+      answers['InternetDocumentGeneral.save'] = [new HttpResponse('busy', { status: 503 })];
+
+      const shipment = adminShipmentSchema.parse((await ship(placed.id)).json());
+
+      expect(shipment.status).toBe('queued');
+      expect(await checkEvents(shipment.id)).toEqual([]);
+    });
+  });
+
+  it('keeps a stale caller from overwriting the row, and alerts staff to its waybill', async () => {
+    const placed = await order('card');
+    const service = app.get(ShipmentsService);
+    let takeover: string | undefined;
+    // While the first caller waits on Nova Poshta, its claim runs out and the job takes over,
+    // creating a waybill of its own.
+    duringWaybill = async () => {
+      const [row] = await database.db
+        .update(shipments)
+        .set({ claimedUntil: sql`now() - interval '1 second'` })
+        .where(eq(shipments.orderId, placed.id))
+        .returning();
+      takeover = await service.process(row?.id ?? '');
+    };
+
+    const response = await ship(placed.id);
+
+    expect(takeover).toBe('created');
+    expect(waybillCalls()).toHaveLength(2);
+    const [row] = await shipmentRows(placed.id);
+    // The job's waybill (numbered first) stands; the stale caller's answer changed nothing.
+    expect(row).toMatchObject({
+      status: 'created',
+      waybillNumber: String(20_600_000_000_000 + waybillCounter - 1),
+      claimedUntil: null,
+    });
+    expect(adminShipmentSchema.parse(response.json()).waybillNumber).toBe(row?.waybillNumber);
+    const [alert] = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.eventType, 'shipment.needs_check'),
+          eq(outboxEvents.aggregateId, row?.id ?? ''),
+        ),
+      );
+    expect(alert?.payload).toEqual({
+      shipmentId: row?.id,
+      orderId: placed.id,
+      reason: 'claim_lost',
+      waybillNumber: String(20_600_000_000_000 + waybillCounter),
+    });
+  });
+
+  it('keeps a stale caller from putting the row back in the queue', async () => {
+    const placed = await order('card');
+    answers['InternetDocumentGeneral.save'] = [new HttpResponse('busy', { status: 503 })];
+    // Another attempt took the row over meanwhile (a later claim of its own).
+    duringWaybill = async () => {
+      await database.db
+        .update(shipments)
+        .set({ claimedUntil: sql`now() + interval '5 minutes'` })
+        .where(eq(shipments.orderId, placed.id));
+    };
+
+    const shipment = adminShipmentSchema.parse((await ship(placed.id)).json());
+
+    expect(shipment.status).toBe('creating');
   });
 
   it('sends a locker parcel as a seat, within the locker limits', async () => {

@@ -94,7 +94,7 @@ shop/
 ├── packages/
 │   ├── contracts/        # Zod schemas, OpenAPI generation
 │   ├── api-client/       # Generated typed client
-│   ├── ui/               # Shared components
+│   ├── ui/               # Shared components (planned)
 │   ├── config-eslint/
 │   └── config-ts/
 ├── infra/                # Terraform (optional k8s/ bonus later)
@@ -104,7 +104,7 @@ shop/
 │   ├── vendor/           # Official API docs: monobank, LiqPay, Checkbox, Nova Poshta
 │   ├── runbooks/
 │   └── architecture.md
-├── .github/              # workflows, PR template, CODEOWNERS
+├── .github/              # workflows, PR template (CODEOWNERS planned)
 ├── .claude/              # Claude Code settings and hooks
 ├── docker-compose.yml
 ├── CLAUDE.md
@@ -283,14 +283,17 @@ inventory), not chased to 100% everywhere.
 - **Git:** trunk-based, short-lived branches, protected `main`, squash merges, signed commits.
 - **Commits:** Conventional Commits enforced by commitlint.
 - **PRs:** every change via PR with template (what, why, how tested, screenshots); CI must
-  pass; CODEOWNERS.
+  pass. CODEOWNERS is planned, not yet in place.
 - **Planning:** GitHub Projects; epics per phase; issues with acceptance criteria; PRs close
   issues.
-- **Releases:** semantic-release or Changesets; generated CHANGELOG and tags.
+- **Releases (planned, not yet in place):** semantic-release or Changesets; generated
+  CHANGELOG and tags.
 - **Quality tooling:** ESLint (flat config, typescript-eslint), Prettier, Husky + lint-staged.
-- **CI/CD (GitHub Actions):** install -> lint -> typecheck -> unit -> integration -> build ->
-  Docker build + Trivy scan; `terraform plan` on PRs; on merge deploy to staging with
-  migrations as a one-off ECS task; production on tagged releases.
+- **CI/CD (GitHub Actions):** in place: install -> format check -> lint -> typecheck -> tests
+  (unit and integration) -> build -> Docker build + Trivy scan; static Terraform checks (fmt,
+  validate, mock-provider tests, tflint, Trivy) without AWS credentials. Planned, not yet in
+  place: `terraform plan` on PRs once the bootstrap stack is applied; on merge deploy to
+  staging with migrations as a one-off ECS task; production on tagged releases (Phase 8).
 - **Security scanning:** CodeQL, Renovate, Trivy.
 - **Local development:** Docker Compose with Postgres, Redis 7.x and SeaweedFS as local S3
   (ADR 0015); Cloudflare Tunnel for receiving real sandbox webhooks. Local SES emulation is
@@ -308,8 +311,11 @@ schema changed; docs or ADR updated if behavior or decisions changed; CI green.
 - Plan mode for every non-trivial task; one issue per branch per PR; every diff reviewed by
   a human before merging.
 - Official vendor docs in `docs/vendor/` so integrations are built from specs, not memory.
-- Hooks run lint, typecheck, and tests after edits; permissions block `terraform apply`,
-  `terraform destroy`, and destructive AWS commands.
+- A PreToolUse hook (`.claude/hooks/guard-bash.mjs`) and the permissions in
+  `.claude/settings.json` block `terraform apply`/`destroy`, force-pushes, pushes to `main`,
+  mutating AWS commands, and other dangerous shell commands. Lint, typecheck, and tests are not run by Claude Code
+  hooks; they run in the git `pre-commit` hook (lint-staged) and in CI. Post-edit hooks for
+  them are planned, not yet in place.
 - Orca is used for parallel worktrees once work splits into independent issues (from
   Phase 2 onward); foundation work is sequential.
 
@@ -332,19 +338,21 @@ foundation is in place.
 
 ### Phases
 
-| Phase | Focus | Key deliverables |
-|---|---|---|
-| 0. Foundations | Tooling and pipeline | Monorepo, TS/ESLint/Prettier/Husky/commitlint, Docker Compose, CI, branch protection, Renovate/CodeQL, AWS account with MFA and budgets, Terraform state bootstrap, GitHub OIDC, initial ADRs |
-| 1. Domain modeling | Data and contracts | ERD, order state machine, Drizzle schema and first migrations, Zod contracts, OpenAPI + Scalar |
-| 2. Backend core | Auth and catalog | Sessions, RBAC, rate limiting, catalog CRUD, search, S3 presigned uploads, Problem Details errors, request IDs, config from Secrets Manager |
-| 3. Checkout and payments | The hard part | Guest/user carts and merge, stock reservation with locking, mono adapter, LiqPay adapter, idempotent webhooks, outbox, reservation expiry, payment reconciliation job, signed webhook simulator |
-| 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email (with email verification, then required to promote an account to staff or admin, #88) |
-| 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility |
-| 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts |
-| 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, OWASP review, WAF rules, IAM review, k6 load tests, index tuning, measured Redis caching |
-| 8. Deployment | Production | Full Terraform stack, ECS services, migration pipeline, staging and production, alarms, graceful shutdown, health checks |
-| 9. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations |
-| Bonus | Optional | Helm chart and local Kubernetes setup |
+Status as of December 2026, from the merged PRs in `git log`.
+
+| Phase | Focus | Key deliverables | Status |
+|---|---|---|---|
+| 0. Foundations | Tooling and pipeline | Monorepo, TS/ESLint/Prettier/Husky/commitlint, Docker Compose, CI, branch protection, Renovate/CodeQL, AWS account with MFA and budgets, Terraform state bootstrap, GitHub OIDC, initial ADRs | Done |
+| 1. Domain modeling | Data and contracts | ERD, order state machine, Drizzle schema and first migrations, Zod contracts, OpenAPI + Scalar | Done |
+| 2. Backend core | Auth and catalog | Sessions, RBAC, rate limiting, catalog CRUD, search, S3 presigned uploads, Problem Details errors, request IDs, config from Secrets Manager | Done (config from Secrets Manager waits for deployment, Phase 8) |
+| 3. Checkout and payments | The hard part | Guest/user carts and merge, stock reservation with locking, mono adapter, LiqPay adapter, idempotent webhooks, outbox, reservation expiry, payment reconciliation job, signed webhook simulator | Done |
+| 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email (with email verification, then required to promote an account to staff or admin, #88) | In progress: discount codes, the remaining money safety nets and COD limits (#150) remain |
+| 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility | Not started (skeleton app with an API status page only) |
+| 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | Not started (skeleton app with an API status page only) |
+| 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, OWASP review, WAF rules, IAM review, k6 load tests, index tuning, measured Redis caching | Not started |
+| 8. Deployment | Production | Full Terraform stack, ECS services, migration pipeline, staging and production, alarms, graceful shutdown, health checks | Not started (only the Terraform bootstrap stack exists) |
+| 9. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations | Not started |
+| Bonus | Optional | Helm chart and local Kubernetes setup | Not started |
 
 ## 11. Planned ADRs
 
@@ -355,7 +363,7 @@ Terraform, AWS access model, order state machine, session authentication, permis
 authorization, rate limiting, object storage with SeaweedFS as local S3, sign-in attempt
 counting, rate-limit keys and failure modes, background jobs and the outbox, card payments
 (mono + LiqPay, in-house clients), shipping with Nova Poshta, fiscal receipts with Checkbox,
-refunds, email and notifications (SES, Mailpit locally).
+refunds, email and notifications (SES, Mailpit locally), storefront languages with next-intl.
 
 Planned topics (unordered): local AWS emulation (beyond SeaweedFS and Mailpit) ·
 AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy

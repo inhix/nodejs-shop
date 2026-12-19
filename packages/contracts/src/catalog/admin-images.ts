@@ -20,13 +20,20 @@ export type ImageContentType = z.infer<typeof imageContentTypeSchema>;
 /** 10 MiB: enough for a sharp product photo, small enough to keep the bucket cheap. */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-/** Where an upload goes: chosen by the server, under the product it belongs to. */
+/**
+ * An object's key, chosen by the server under the product it belongs to: an upload's (from
+ * `createImageUpload`), or, once added, the image's own copy of it (ADR 0015).
+ */
 export const imageKeySchema = z
   .string()
   .regex(
     /^products\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(jpg|png|webp)$/,
   )
-  .meta({ id: 'ImageKey', description: 'The `key` from `createImageUpload`, unchanged.' });
+  .meta({
+    id: 'ImageKey',
+    description:
+      "Chosen by the server: an upload's `key` from `createImageUpload`, or an added image's own copy.",
+  });
 
 /** `POST /admin/products/{id}/images/uploads`: the type of the file about to be sent. */
 export const imageUploadRequestSchema = z

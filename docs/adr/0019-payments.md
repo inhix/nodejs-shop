@@ -75,6 +75,12 @@ LiqPay's card form come from there), with LiqPay `sandbox_` keys, or with a `PUB
 
 `payments.status` keeps its values: `created | processing | succeeded | failed | expired`.
 
+Allowed changes (`PAYMENT_STATUS_TRANSITIONS` in `src/payments/payment-status-rules.ts`, which
+`applyUpdate` checks, and which a database trigger enforces for every write, migration 0051):
+`created` → any other status; `processing` → `succeeded`, `failed`, `expired`; `failed` and
+`expired` → `succeeded` only (money taken after all, #185 J4); `succeeded` → nothing (money goes
+back as a refund, ADR 0022). Writing the same status again is always allowed.
+
 | Ours | monobank | LiqPay |
 |---|---|---|
 | `processing` | `processing` | `processing`, `invoice_wait`, every `*_verify`, `wait_qr`, `wait_sender`; also `wait_accept` and `wait_secure` (logged as warnings for staff when reconciliation finds them; a webhook with them is recorded like any other) |
@@ -178,7 +184,9 @@ the raw body. They verify the signature first, then do the rest in one transacti
    - on the first success, set `settled_at` to the provider's time of it (#185 J5). The database
      holds the payment shapes the code relies on as CHECKs (a card attempt has its key and
      deadline, a COD row neither; a payment page implies an invoice; only a succeeded payment is
-     settled; one COD payment per order), so a bug surfaces as a constraint error (#185 J16);
+     settled; one COD payment per order; one counted payment per order, i.e. succeeded without an
+     `excess_reason`, written together with its status), so a bug surfaces as a constraint error
+     (#185 J16);
    - when that pays the order, close the order's other `created` attempts (`failed`, reason
      `order_paid`), locked before the order row. Their invoices are removed after commit by the
      job `payments.remove_retired_invoice`, which consumes their `payment.failed` (#198 L2,

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import { createDatabase } from '../../src/database/drizzle.js';
+import { encodeCursor } from '../../src/http/cursor.js';
 import type { Database } from '../../src/database/drizzle.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
@@ -14,7 +15,7 @@ import { PaymentsService } from '../../src/payments/payments.service.js';
 import { OutboxRelay } from '../../src/platform/outbox/outbox-relay.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import type { JobRunner } from '../../src/platform/queue/job-runner.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 interface Statement {
@@ -44,7 +45,7 @@ describe('hot queries use their indexes (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     pool = new Pool({ connectionString: database.url });
     // Every new connection's `query` is recorded; the pool's own methods stay untouched.
     pool.on('connect', (client: PoolClient) => {
@@ -115,6 +116,18 @@ describe('hot queries use their indexes (real Postgres)', () => {
          customer_email, customer_phone, customer_last_name, customer_first_name, currency, subtotal_amount, discount_amount,
          shipping_amount, total_amount, payment_due_at + (g || ' seconds')::interval, locale
        FROM orders, generate_series(1, 20000) AS g
+       WHERE orders.id = $1`,
+      [seed.id],
+    );
+    // And 200 COD orders, so one status is rare, as most are among a real shop's orders.
+    await database.pool.query(
+      `INSERT INTO orders (access_token_hash, status, payment_method, customer_email,
+         customer_phone, customer_last_name, customer_first_name, currency, subtotal_amount,
+         discount_amount, shipping_amount, total_amount, locale)
+       SELECT md5('cod-token' || g), 'confirmed', 'cod', customer_email, '+380671234567',
+         customer_last_name, customer_first_name, currency, subtotal_amount, discount_amount,
+         shipping_amount, total_amount, locale
+       FROM orders, generate_series(1, 200) AS g
        WHERE orders.id = $1`,
       [seed.id],
     );
@@ -205,6 +218,24 @@ describe('hot queries use their indexes (real Postgres)', () => {
     );
     expect(guest.flat()).toContain('orders_guest_cart_unpaid_idx');
     expect(customer.flat()).toContain('orders_user_id_idx');
+  });
+
+  // Both indexes on (…, created_at, id) are needed (#247): neither serves the other's query.
+  it('staff’s order list pages by orders_created_at_id_idx, or by status', async () => {
+    const all = await plansFor('orders', () => orders().adminList({ limit: 50 }));
+    const byStatus = await plansFor('orders', () =>
+      orders().adminList({ statuses: ['confirmed'], limit: 50 }),
+    );
+    const nextPage = await plansFor('orders', () =>
+      orders().adminList({
+        statuses: ['confirmed'],
+        limit: 50,
+        cursor: encodeCursor({ placedAt: new Date().toISOString(), id: randomUUID() }),
+      }),
+    );
+    expect(all.flat()).toContain('orders_created_at_id_idx');
+    expect(byStatus.flat()).toContain('orders_status_created_at_id_idx');
+    expect(nextPage.flat()).toContain('orders_status_created_at_id_idx');
   });
 
   it('sealed-token clean-up finds its rows by orders_sealed_token_idx', async () => {

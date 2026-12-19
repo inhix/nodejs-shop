@@ -21,7 +21,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { whileRowsLocked } from '../support/locks.js';
-import { pgError, startMigratedDatabase } from '../support/postgres.js';
+import { pgError, createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const PASSWORD = 'correct horse battery staple';
@@ -36,7 +36,7 @@ describe('orders service and order pages (real Postgres)', () => {
   const unique = (prefix: string) => `${prefix}-${String((counter += 1))}`;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,

@@ -13,6 +13,25 @@ export type ShipmentEventPayload = z.infer<typeof shipmentPayloadSchema>;
  */
 export const shipmentRequested = defineEvent('shipment.requested', shipmentPayloadSchema);
 
+/**
+ * A waybill may exist at Nova Poshta that the shop has no record of, so staff must look in the
+ * Nova Poshta cabinet (ADR 0020): `outcome_unknown` when the create call timed out or its answer
+ * could not be read; `claim_lost` when a waybill was created by a caller whose claim had expired,
+ * so the row belongs to another attempt and that waybill (`waybillNumber`) may be a duplicate.
+ */
+const shipmentCheckPayloadSchema = z
+  .object({
+    shipmentId: z.uuid(),
+    orderId: z.uuid(),
+    reason: z.enum(['outcome_unknown', 'claim_lost']),
+    waybillNumber: z.string().max(40).nullable(),
+  })
+  .strict();
+
+export type ShipmentCheckEventPayload = z.infer<typeof shipmentCheckPayloadSchema>;
+
+export const shipmentNeedsCheck = defineEvent('shipment.needs_check', shipmentCheckPayloadSchema);
+
 /** Payload of the parcel's events (#253): the order too, for consumers like emails (4j). */
 const parcelPayloadSchema = z
   .object({ shipmentId: z.uuid(), orderId: z.uuid(), carrierStatusCode: z.string().max(10) })

@@ -102,7 +102,7 @@ sending. Logs carry the template, the row ID and the hashed recipient, never the
 | `order.shipped` | Parcel on its way, waybill number |
 | `order.cancelled` | Order cancelled |
 | `order.refunded` | Money returned |
-| `payment.excess`, unrequested `reversed`, receipts or refunds failed for good | Staff alert to `STAFF_ALERT_EMAIL` |
+| `payment.excess`, unrequested `reversed`, receipts or refunds failed for good, `shipment.needs_check` (ADR 0020) | Staff alert to `STAFF_ALERT_EMAIL` |
 | `user.verification_requested` (4k) | Verification link. The event carries the user ID only; the job asks `UsersService` for a fresh token when it sends, so no raw token is ever stored in the outbox or Redis |
 
 ### Bounces and complaints
@@ -193,3 +193,18 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   roles. The admin created or promoted by the bootstrap command is marked verified.
 - **An email change** (no such feature yet) must clear `email_verified_at` and send a new link.
 
+
+### Claiming an email before sending it (2026-12-18)
+
+- Step 1 above inserted the row and read its status, but nothing stopped two runs of the same job
+  (BullMQ re-running a job it thinks stalled, or more than one notifications worker) both
+  sending a `pending` email. A run now **claims** the row first, with one conditional `UPDATE`
+  that moves `updated_at` past `created_at`; it succeeds only while the row is `pending` and free
+  (`updated_at` still equals `created_at`) or its claim is older than `SEND_LEASE_MS` (2 minutes).
+  A run that finds the email claimed throws, so its job retries after the backoff and then finds
+  it `sent`.
+- A retryable failure (throttling, 5xx, no answer, a render that throws) releases the claim, so
+  the retry sends at once. A run that dies mid-send leaves its claim to expire; the job's
+  fifth attempt (about 2.5 minutes after the first, ADR 0018 backoff) is past it.
+- The lease must outlast a send: Mailpit's request is cut at 10 s, and the SES client now has a
+  10 s request timeout (it had none). No new column: `updated_at` holds the claim.

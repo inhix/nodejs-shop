@@ -1,4 +1,4 @@
-# 0024. Discount codes
+# 0026. Discount codes
 
 - Status: Accepted
 - Date: 2026-12-16

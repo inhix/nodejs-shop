@@ -11,3 +11,12 @@ export const userVerificationRequested = defineEvent(
   'user.verification_requested',
   z.object({ userId: z.uuid() }).strict(),
 );
+
+/**
+ * A password reset email is due: someone asked for one with this account's email. The user ID
+ * only, as for verification: the token is made when the email is sent and stored as a hash.
+ */
+export const userPasswordResetRequested = defineEvent(
+  'user.password_reset_requested',
+  z.object({ userId: z.uuid() }).strict(),
+);

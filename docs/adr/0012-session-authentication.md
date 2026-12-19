@@ -115,7 +115,8 @@ then is decided in the rate-limiting ADR.
 - The API's authentication is a bearer token, so the API itself needs no CSRF protection;
   the Next.js apps carry that responsibility, under the rules above.
 - **Known limitation:** staff have no second factor. TOTP for staff is planned for Phase 7.
-- **Known limitation:** no email verification or password reset until SES (Phase 4).
+- **Known limitation:** no email verification or password reset until SES (Phase 4). Both
+  have since shipped: verification in ADR 0023 (#267), password reset in the amendment below.
 - Revisit if k6 load tests (Phase 7) show session lookups matter: add a Redis cache behind
   the same `SessionStore` interface, with a short TTL so a revocation missed during a Redis
   outage expires quickly.
@@ -136,3 +137,54 @@ then is decided in the rate-limiting ADR.
   lifetimes with refresh tokens, which brings back server-side state.
 - **Rails-style encrypted cookie holding the session itself:** no server-side state, but
   no revocation before the cookie expires.
+
+## Amendments
+
+### Password reset (Phase 4)
+
+- **Routes:** `POST /auth/password-reset/request` (`{ email }`) and
+  `POST /auth/password-reset/confirm` (`{ token, newPassword }`), both public and both answering
+  204. Confirm does not sign the user in (OWASP Forgot Password Cheat Sheet): they sign in with
+  the new password, on every device.
+- **No account enumeration:** request answers 204 whether or not an account has the email, and
+  writes `user.password_reset_requested` only when one does. Its two rate limits (per client IP
+  and per hashed email, ADR 0014) count every request, known email or not. The two paths differ
+  by one small insert, which reveals less than registration already does (`email_taken`).
+- **Token:** the machinery of email verification (ADR 0023, #267), not a new one. 32 random
+  bytes (`newSecretToken`), only its SHA-256 stored on `users` (`password_reset_token_hash`,
+  partial unique index; `password_reset_expires_at`), one live token per user, a new one
+  replacing the old. The token is made when the worker sends the email
+  (`notifications.password_reset`), so it is never kept in the outbox or Redis, and a retried
+  job never replaces a link already delivered. It lives an hour from the moment it is
+  emailed. The link is `{STOREFRONT_URL}/reset-password#token=…`: in the fragment, so it never
+  reaches a server log. A sealed token (`TokenSealer`) is not needed: the token is never handed
+  out twice.
+- **Confirm:** the token must be live; then the new password passes the registration rules
+  (length, Have I Been Pwned) and is hashed with Argon2id; then one transaction sets the hash,
+  clears the token only if it is still live (so two confirms cannot both succeed), and deletes
+  every session of the user. The token is checked before the slow work, so a dead link costs
+  no Argon2 time, and a breached password does not use the link up. A used, expired or unknown
+  token answers 400 `invalid_password_reset_token`.
+- **A password change** (`POST /me/password`) also clears a pending reset token: the user
+  plainly knows their password, and an old reset email should not outlive that.
+- **Not audited:** a reset is the customer's own action on their account, which
+  `docs/api-conventions.md` (Auditing) leaves to structured logs. Request and reset are logged
+  with the user ID (and the IP for a request), never the email or the token.
+
+### Storefront session (2026-12-18)
+
+- **`session_expired` in the Next.js apps.** The API client's `fetch` sends the bearer token
+  and, on 401 `session_expired`, repeats the request once without it; the session guard
+  refuses before any handler runs, so the repeat cannot apply a change twice. The rest of the
+  request then goes on as a guest. The cookie is cleared where Next.js allows writing cookies
+  (server actions, route handlers); a server component cannot, so there the stale cookie stays
+  until the next server action or its Max-Age, at the cost of one extra API call per render.
+- **Clearing the cookie** sets it empty with `Max-Age=0` and the same attributes. Next.js's
+  `cookies().delete()` sends no `Secure`, and browsers refuse that for a `__Host-` cookie.
+- **Route handlers refuse a state change with no `Origin`**, unlike server actions: browsers
+  send `Origin` on every non-GET/HEAD request, so only non-browser clients lack it.
+- **`__Host-` on `http://` in development:** Firefox (75+) and Chrome accept `Secure` and
+  `__Host-` cookies on `http://localhost` (Chromium's `SendPrefixedCookiesLocalhost` test);
+  `127.0.0.1` is checked in a browser before this is final. Safari refuses `Secure` cookies on
+  plain-HTTP loopback hosts (WebKit bugs 232088, 281149, still open), so signing in there needs
+  HTTPS (`next dev --experimental-https`). No fallback cookie name.

@@ -8,13 +8,16 @@ catalog:
   '@types/node': 26.6.6
   '@types/react': 19.3.0
   '@types/react-dom': 19.3.0
+  '@vitest/coverage-v8': 5.1.0
   eslint: 10.15.0
+  lucide-react: 1.90.0
   next: 16.4.6
   react: 19.3.1
   react-dom: 19.3.1
   server-only: 0.0.1
   tailwindcss: 4.3.5
   typescript: 6.0.3
+  # Keep equal to @vitest/coverage-v8, which peers on this exact version.
   vitest: 5.1.0
   zod: 4.6.7
 
@@ -41,7 +44,12 @@ overrides:
 # binary that its optional dependency already installs (esbuild is used by drizzle-kit and Vite).
 # msgpackr-extract is an optional native speedup for msgpackr (BullMQ); msgpackr falls back to
 # plain JavaScript without it.
+# @swc/core and @parcel/watcher come with next-intl for its experimental message extraction,
+# which the storefront does not use; their scripts only check or rebuild the native binary
+# that their platform-specific optional dependencies already install.
 allowBuilds:
+  '@parcel/watcher': false
+  '@swc/core': false
   cpu-features: false
   esbuild: false
   msgpackr-extract: false

@@ -13,7 +13,7 @@ import { hashSecretToken, newSecretToken } from '../../src/platform/secret-token
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 describe('nightly reserved-stock check (real Postgres)', () => {
@@ -23,7 +23,7 @@ describe('nightly reserved-stock check (real Postgres)', () => {
   let categoryId: string;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     inventory = new InventoryService(database.db, new AuditService(database.db));
     job = new ReservedCheckJob(
       database.db,

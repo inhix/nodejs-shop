@@ -16,7 +16,7 @@ import { PG_POOL } from '../../src/database/database.module.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { startMigratedDatabase, waitForLockWait } from '../support/postgres.js';
+import { createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const PASSWORD = 'correct horse battery staple';
@@ -45,7 +45,7 @@ describe('IDs, category loops and database timeouts (#105)', () => {
   let counter = 0;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,

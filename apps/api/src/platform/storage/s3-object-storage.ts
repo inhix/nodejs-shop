@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -114,6 +115,19 @@ export class S3ObjectStorage implements ObjectStorage {
       );
       token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
     } while (token !== undefined);
+  }
+
+  async copy(sourceKey: string, targetKey: string): Promise<void> {
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket,
+        Key: targetKey,
+        // `bucket/key`, URL-encoded per segment as S3 expects.
+        CopySource: [this.bucket, ...sourceKey.split('/')].map(encodeURIComponent).join('/'),
+        // The source's Content-Type and metadata come along.
+        MetadataDirective: 'COPY',
+      }),
+    );
   }
 
   async delete(key: string): Promise<void> {

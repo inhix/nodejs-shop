@@ -12,5 +12,16 @@ export default defineConfig({
   test: {
     include: ['src/**/*.spec.ts'],
     environment: 'node',
+    // Only with `pnpm test:coverage` (`--coverage`); plain `pnpm test` does not measure.
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'lcov'],
+      reportsDirectory: 'coverage',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.spec.ts'],
+    },
+    // next-intl imports `next/server` without a file extension, which Node's ESM loader cannot
+    // resolve; bundling it through Vite resolves it as Next's bundler does.
+    server: { deps: { inline: ['next-intl'] } },
   },
 });

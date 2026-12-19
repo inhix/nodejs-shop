@@ -18,7 +18,10 @@ export async function waitForLockWaiters(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const result = await db.execute<{ waiting: number }>(
-      sql`SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted`,
+      // Only this database's sessions: other test files share the server.
+      sql`SELECT count(*)::int AS waiting
+          FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+          WHERE NOT l.granted AND a.datname = current_database()`,
     );
     if ((result.rows[0]?.waiting ?? 0) >= count) return;
     await new Promise((resolve) => setTimeout(resolve, 20));

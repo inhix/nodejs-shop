@@ -18,7 +18,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { hashSessionToken, newSessionToken } from '../../src/users/session-policy.js';
 import { sessions } from '../../src/users/users.schema.js';
 import { hibpRange, startHibpMock } from '../support/hibp.js';
-import { failInsertsInto, startMigratedDatabase } from '../support/postgres.js';
+import { failInsertsInto, createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
@@ -32,7 +32,7 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
   let emailCounter = 0;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     hibp = startHibpMock();
     app = await createApp(
       parseConfig({
@@ -271,6 +271,44 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
       expect(response.statusCode).toBe(404);
       expect(problemDetailsSchema.parse(response.json()).code).toBe('not_found');
       expect(await statusOfMe(bob.token)).toBe(200);
+    });
+
+    it('needs a live session: none, or one already ended, can list or end nothing', async () => {
+      const alice = await registered();
+      const ended = await signedInAgain(alice);
+      const aliceSession = await sessionIdOf(alice.token);
+      expect((await revoke(alice.token, await sessionIdOf(ended.token))).statusCode).toBe(204);
+
+      const anonymousList = await app.inject({ method: 'GET', url: '/me/sessions' });
+      const anonymousRevoke = await app.inject({
+        method: 'DELETE',
+        url: `/me/sessions/${aliceSession}`,
+      });
+      const endedList = await app.inject({
+        method: 'GET',
+        url: '/me/sessions',
+        headers: bearer(ended.token),
+      });
+      const endedRevoke = await revoke(ended.token, aliceSession);
+
+      for (const response of [anonymousList, anonymousRevoke, endedList, endedRevoke]) {
+        expect(response.statusCode).toBe(401);
+      }
+      expect(await statusOfMe(alice.token)).toBe(200);
+    });
+
+    it("never lists another user's sessions, nor lets them end one by its listed ID", async () => {
+      const alice = await registered();
+      const bob = await registered();
+      const aliceIds = (await listSessions(alice.token)).map((item) => item.id);
+      const bobIds = (await listSessions(bob.token)).map((item) => item.id);
+
+      expect(aliceIds.some((id) => bobIds.includes(id))).toBe(false);
+      for (const id of aliceIds) {
+        expect((await revoke(bob.token, id)).statusCode).toBe(404);
+      }
+      expect(await statusOfMe(alice.token)).toBe(200);
+      expect((await listSessions(alice.token)).map((item) => item.id)).toEqual(aliceIds);
     });
 
     it('answers 404 for an unknown session and 400 for a malformed ID', async () => {

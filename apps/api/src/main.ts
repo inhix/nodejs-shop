@@ -1,13 +1,12 @@
 import { bootstrap } from './bootstrap.js';
-import { ConfigValidationError } from './config/config.js';
+import { createFatalLogger, exitOnFatal, handleFatalErrors } from './logging/fatal.js';
+
+const fatalLogger = createFatalLogger();
+handleFatalErrors(fatalLogger);
 
 try {
   await bootstrap(process.env);
 } catch (error) {
-  if (error instanceof ConfigValidationError) {
-    // The logger is not configured yet; write the reason and refuse to boot.
-    process.stderr.write(`${error.message}\n`);
-    process.exit(1);
-  }
-  throw error;
+  // Invalid config included: its message lists variable names and reasons, never values.
+  exitOnFatal(fatalLogger, 'bootstrap_failed', error);
 }

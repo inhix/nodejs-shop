@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Locale, OrderStatus } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -10,7 +10,12 @@ import { categories, products, productVariants } from '../../src/catalog/catalog
 import { parseConfig } from '../../src/config/config.js';
 import { EmailSendError } from '../../src/notifications/email-sender.js';
 import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
-import { EmailService, recipientHash } from '../../src/notifications/email.service.js';
+import {
+  EmailInProgressError,
+  EmailService,
+  recipientHash,
+  SEND_LEASE_MS,
+} from '../../src/notifications/email.service.js';
 import { emailMessages } from '../../src/notifications/notifications.schema.js';
 import { OrderEmails } from '../../src/notifications/order-emails.service.js';
 import { OrderPlacedEmailJob } from '../../src/notifications/order-placed-email.job.js';
@@ -26,6 +31,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ShipmentNeedsCheckAlertJob,
 } from '../../src/notifications/staff-alerts.job.js';
 import { StaffAlerts } from '../../src/notifications/staff-alerts.service.js';
 import { formatMoney } from '../../src/notifications/templates/format.js';
@@ -42,8 +48,9 @@ import { TokenSealer } from '../../src/platform/sealed-token.js';
 import { newSecretToken } from '../../src/platform/secret-token.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { gate } from '../support/locks.js';
 import { addPickupPoint } from '../support/pickup-points.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const STOREFRONT = 'https://shop.example.ua';
@@ -68,7 +75,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
   const sealer = new TokenSealer(Buffer.alloc(32, 7));
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,
@@ -200,6 +207,19 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     return row;
   }
 
+  /** Polls until a run has claimed the event's email (`updated_at` moved past `created_at`). */
+  async function claimed(eventId: string): Promise<void> {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const [row] = await database.db
+        .select({ held: sql<boolean>`${emailMessages.updatedAt} > ${emailMessages.createdAt}` })
+        .from(emailMessages)
+        .where(eq(emailMessages.dedupKey, `${eventId}.order_placed`));
+      if (row?.held === true) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error('The email was never claimed');
+  }
+
   it('emails a guest their order with the order link, its token in the fragment', async () => {
     const order = await placed();
     const envelope = event(order.orderId);
@@ -238,6 +258,49 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     await jobWith(sender).handle(envelope);
 
     expect(sender.sent).toHaveLength(1);
+  });
+
+  it('sends once when two runs of the job overlap: the second finds the email claimed', async () => {
+    const order = await placed();
+    const envelope = event(order.orderId);
+    const sending = gate();
+    const slow: EmailSender = {
+      send: async (message) => {
+        await sending.opened;
+        return sender.send(message);
+      },
+    };
+
+    const first = jobWith(slow).handle(envelope);
+    await claimed(envelope.eventId);
+    // E.g. BullMQ re-running a job it thinks stalled, while the first run is still sending.
+    await expect(jobWith(sender).handle(envelope)).rejects.toBeInstanceOf(EmailInProgressError);
+    sending.open();
+    await first;
+    // The retry of the second run finds it sent.
+    await jobWith(sender).handle(envelope);
+
+    expect(sender.sent).toHaveLength(1);
+    expect((await rowFor(envelope.eventId))?.status).toBe('sent');
+  });
+
+  it('lets a retry send an email whose run died holding it, once the claim runs out', async () => {
+    const order = await placed();
+    const envelope = event(order.orderId);
+    const hung: EmailSender = { send: () => new Promise(() => undefined) };
+    // A run that claimed the email, then died mid-send (its promise never settles).
+    void jobWith(hung).handle(envelope);
+    await claimed(envelope.eventId);
+    await expect(job.handle(envelope)).rejects.toBeInstanceOf(EmailInProgressError);
+
+    await database.db
+      .update(emailMessages)
+      .set({ updatedAt: sql`now() - ${SEND_LEASE_MS + 1_000} * interval '1 millisecond'` })
+      .where(eq(emailMessages.dedupKey, `${envelope.eventId}.order_placed`));
+    await job.handle(envelope);
+
+    expect(sender.sent).toHaveLength(1);
+    expect((await rowFor(envelope.eventId))?.status).toBe('sent');
   });
 
   it('links a customer to the order without a token, in English for an English order', async () => {
@@ -556,6 +619,23 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain('Відповідь провайдера: cash_register.receipts_limit');
       expect(sender.sent[1]?.text).toContain('Чек: чек продажу');
       expect(sender.sent[1]?.text).toContain('Причина: total_mismatch');
+    });
+
+    it('alerts staff to a waybill Nova Poshta may hold (ADR 0020)', async () => {
+      const order = await placed();
+      const shipmentId = randomUUID();
+
+      await new ShipmentNeedsCheckAlertJob(alerts()).handle(
+        envelope('shipment.needs_check', shipmentId, {
+          shipmentId,
+          orderId: order.orderId,
+          reason: 'claim_lost' as const,
+          waybillNumber: '20600000000123',
+        }),
+      );
+
+      expect(sender.sent[0]?.subject).toContain('Перевірте накладну в кабінеті Нової пошти');
+      expect(sender.sent[0]?.text).toContain('Зайва накладна: 20600000000123');
     });
 
     it('sends no alert without STAFF_ALERT_EMAIL', async () => {

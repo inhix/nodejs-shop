@@ -10,7 +10,7 @@ import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import {
   CHECK_VIOLATION,
   rejection,
-  startMigratedDatabase,
+  createTestDatabase,
   UNIQUE_VIOLATION,
 } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -24,7 +24,7 @@ describe('payment rows the database refuses (real Postgres)', () => {
   let orderId: string;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     const [category] = await database.db
       .insert(categories)
       .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
@@ -145,6 +145,19 @@ describe('payment rows the database refuses (real Postgres)', () => {
     expect(await rejection(database.db.insert(payments).values(cod()))).toMatchObject({
       code: UNIQUE_VIOLATION,
       constraint: 'payments_one_cod_per_order',
+    });
+  });
+
+  it('counts one succeeded payment per order; any other must be excess', async () => {
+    const succeeded = () => card({ providerRef: `inv-${randomUUID()}`, status: 'succeeded' });
+    await database.db.insert(payments).values(succeeded());
+    // Paid twice, or after the order was cancelled: still recorded, as money to give back.
+    await database.db.insert(payments).values({ ...succeeded(), excessReason: 'duplicate' });
+    await database.db.insert(payments).values({ ...succeeded(), excessReason: 'duplicate' });
+
+    expect(await rejection(database.db.insert(payments).values(succeeded()))).toMatchObject({
+      code: UNIQUE_VIOLATION,
+      constraint: 'payments_one_counted_per_order',
     });
   });
 

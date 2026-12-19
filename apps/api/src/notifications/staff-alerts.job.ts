@@ -9,6 +9,8 @@ import { RefundsService } from '../payments/refunds.service.js';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
+import { shipmentNeedsCheck } from '../shipping/shipping.events.js';
+import type { ShipmentCheckEventPayload } from '../shipping/shipping.events.js';
 import { StaffAlerts } from './staff-alerts.service.js';
 import { formatMoney } from './templates/format.js';
 
@@ -135,6 +137,43 @@ export class FiscalReceiptFailedAlertJob implements JobHandler<
         ['Запис', data.payload.receiptId],
       ],
       action: 'Перевірте касу в кабінеті Checkbox і видайте чек вручну, якщо потрібно.',
+    });
+  }
+}
+
+/**
+ * Nova Poshta may hold a waybill the shop has no record of (`shipment.needs_check`, ADR 0020):
+ * staff look in the cabinet so the parcel does not go out on two waybills.
+ */
+@Injectable()
+export class ShipmentNeedsCheckAlertJob implements JobHandler<
+  EventEnvelope<ShipmentCheckEventPayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_shipment_needs_check';
+  readonly consumes = shipmentNeedsCheck;
+  readonly schema = envelopeSchema(shipmentNeedsCheck);
+
+  constructor(@Inject(StaffAlerts) private readonly alerts: StaffAlerts) {}
+
+  async handle(data: EventEnvelope<ShipmentCheckEventPayload>): Promise<void> {
+    const { reason, waybillNumber } = data.payload;
+    await this.alerts.send(data.eventId, data.payload.orderId, {
+      title: 'Перевірте накладну в кабінеті Нової пошти',
+      facts: [
+        [
+          'Причина',
+          reason === 'outcome_unknown'
+            ? 'Нова пошта не відповіла вчасно на створення накладної'
+            : 'накладну створено двічі',
+        ],
+        ['Зайва накладна', waybillNumber ?? '?'],
+        ['Відправлення', data.payload.shipmentId],
+      ],
+      action:
+        reason === 'outcome_unknown'
+          ? 'Знайдіть накладні цього замовлення в кабінеті Нової пошти і видаліть їх, потім видаліть відправлення в адмінці та створіть нове.'
+          : 'Видаліть зайву накладну в кабінеті Нової пошти; відправлення в адмінці має свою.',
     });
   }
 }

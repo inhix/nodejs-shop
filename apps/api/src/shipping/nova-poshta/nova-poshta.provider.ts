@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { z } from 'zod';
 
+import { CARRIER_CALL_LIMIT_MS } from '../shipping-provider.js';
 import type {
   CarrierRecipient,
   CreatedWaybill,
@@ -31,8 +32,14 @@ import {
 /** "Document already deleted": a repeated delete is done, not an error (#251). */
 export const ALREADY_DELETED = '20002102170';
 
-/** A directory page is large; past this a call counts as failed. */
+/** A directory page is large; past this one request counts as failed. */
 const TIMEOUT_MS = 30_000;
+
+/**
+ * Network errors raised before the request left this machine: Nova Poshta surely did nothing.
+ * Anything else (a timeout, a reset) may come after it got the request.
+ */
+const NOT_SENT_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 /** Rate limiting: "To many requests", with "Try again after 0.5 seconds" in `info`. */
 export const RATE_LIMITED = '20000401501';
@@ -257,18 +264,33 @@ export class NovaPoshtaProvider implements ShippingProvider {
     return this.options.sender;
   }
 
-  /** One API call; retries rate limiting after the wait Nova Poshta names. */
+  /**
+   * One API call; retries rate limiting after the wait Nova Poshta names. Settles within
+   * `CARRIER_CALL_LIMIT_MS` all told: a wait that would pass it is not taken, and the last request
+   * gets only the time left.
+   */
   async call(
     modelName: string,
     calledMethod: string,
     methodProperties: Record<string, unknown>,
   ): Promise<Answer> {
     const method = `${modelName}.${calledMethod}`;
+    const deadline = Date.now() + CARRIER_CALL_LIMIT_MS;
     for (let attempt = 0; ; attempt += 1) {
-      const answer = await this.post(method, { modelName, calledMethod, methodProperties });
+      const timeoutMs = Math.min(TIMEOUT_MS, deadline - Date.now());
+      const answer = await this.post(
+        method,
+        { modelName, calledMethod, methodProperties },
+        timeoutMs,
+      );
       if (answer.success) return answer;
-      if (answer.errorCodes.includes(RATE_LIMITED) && attempt < RATE_LIMIT_RETRIES) {
-        await this.wait(rateLimitWaitMs(answer.info));
+      const waitMs = rateLimitWaitMs(answer.info);
+      if (
+        answer.errorCodes.includes(RATE_LIMITED) &&
+        attempt < RATE_LIMIT_RETRIES &&
+        Date.now() + waitMs < deadline
+      ) {
+        await this.wait(waitMs);
         continue;
       }
       const codes = answer.errorCodes.join(', ') || 'no code';
@@ -280,7 +302,16 @@ export class NovaPoshtaProvider implements ShippingProvider {
     }
   }
 
-  private async post(method: string, request: Record<string, unknown>): Promise<Answer> {
+  private async post(
+    method: string,
+    request: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<Answer> {
+    if (timeoutMs <= 0) {
+      throw new ShippingProviderError('nova_poshta', `No time left to call ${method}`, {
+        retryable: true,
+      });
+    }
     let response: Response;
     let text: string;
     try {
@@ -288,42 +319,53 @@ export class NovaPoshtaProvider implements ShippingProvider {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ apiKey: this.options.apiKey, ...request }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       text = await response.text();
     } catch (error) {
       throw new ShippingProviderError('nova_poshta', `Nova Poshta did not answer ${method}`, {
         cause: error,
         retryable: true,
+        outcomeUnknown: !neverSent(error),
       });
     }
     if (!response.ok) {
+      // Nova Poshta itself always answers 200: other codes come from what stands in front of it.
+      // 429 and 503 turn the request away; a 500, 502 or 504 may come after it was carried out.
+      const turnedAway = response.status === 429 || response.status === 503;
       throw new ShippingProviderError(
         'nova_poshta',
         `Nova Poshta answered ${method} with HTTP ${String(response.status)}`,
-        { retryable: response.status >= 500 || response.status === 429 },
-      );
-    }
-    const answer = envelopeSchema.safeParse(safeJson(text));
-    if (!answer.success) {
-      throw new ShippingProviderError(
-        'nova_poshta',
-        `Nova Poshta answered ${method} with nonsense`,
         {
-          retryable: true,
+          retryable: response.status >= 500 || response.status === 429,
+          outcomeUnknown: response.status >= 500 && !turnedAway,
         },
       );
     }
+    const answer = envelopeSchema.safeParse(safeJson(text));
+    if (!answer.success) throw nonsense(method);
     return answer.data;
   }
 }
 
 type Answer = z.infer<typeof envelopeSchema>;
 
+/** An answer we cannot read: Nova Poshta may well have done the work. */
 const nonsense = (method: string) =>
   new ShippingProviderError('nova_poshta', `Nova Poshta answered ${method} with nonsense`, {
     retryable: true,
+    outcomeUnknown: true,
   });
+
+/** Whether a failed `fetch` never sent the request (DNS failure, connection refused). */
+function neverSent(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if ('code' in cause && typeof cause.code === 'string' && NOT_SENT_CODES.has(cause.code)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Grams as kilograms for Nova Poshta: `500` → `"0.5"`. */
 export function kilograms(grams: number): string {

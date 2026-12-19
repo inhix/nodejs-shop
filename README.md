@@ -6,6 +6,20 @@ A production-grade e-commerce shop for the Ukrainian market: a NestJS modular mo
 Next.js storefront and admin apps, in a pnpm + Turborepo monorepo.
 See [`docs/PROJECT_BRIEF.md`](docs/PROJECT_BRIEF.md) for scope, stack, and roadmap.
 
+## Status
+
+- **Done:** foundations, domain model, and the API's backend core and checkout/payments
+  (roadmap Phases 0–3): auth, catalog, carts, stock reservation, monobank and LiqPay payments,
+  outbox and BullMQ worker.
+- **In progress:** Phase 4 in the API. Order management, refunds, Checkbox fiscal receipts,
+  Nova Poshta waybills and tracking, and email are in; discount codes, the remaining money
+  safety nets, and COD limits (#150) are not.
+- **Not started:** the storefront and admin UIs. Both apps are skeletons with a single page
+  that shows whether the API is reachable. Nothing is deployed: `infra/` holds only the
+  bootstrap stack (state bucket, cost alerts, GitHub OIDC).
+
+Phase-by-phase status is in the roadmap, [`docs/PROJECT_BRIEF.md`](docs/PROJECT_BRIEF.md) §10.
+
 ## Getting started
 
 New machine with nothing installed? Follow [`docs/getting-started.md`](docs/getting-started.md):
@@ -25,6 +39,9 @@ pnpm typecheck
 pnpm dev           # API :3000, storefront :3001, admin :3002, worker :3003 (or the next free slot)
 ```
 
+The storefront and admin are skeletons for now: each serves one page showing the API status.
+Use the API directly (`/docs` on the API port) to try the shop's flows.
+
 `pnpm dev` picks free ports: if any of 3000-3003 is taken by another checkout or program, it uses
 3100-3103, then 3200-3203, and prints the links in the console. `pnpm dev:urls` shows them again.
 On a moved slot, `PUBLIC_API_URL` and `STOREFRONT_URL` move with it, so payment webhooks and
@@ -43,7 +60,7 @@ separately and returns 503 when Postgres is unreachable.
 
 ```
 apps/        api (NestJS), storefront and admin (Next.js)
-packages/    contracts (Zod + OpenAPI), api-client (generated), config-ts, config-eslint; ui to follow
+packages/    contracts (Zod + OpenAPI), api-client (generated), ui (shadcn/ui), config-ts, config-eslint
 infra/       Terraform: bootstrap stack (state, cost alerts, GitHub OIDC); see infra/README.md
 docs/        project brief, ADRs, vendor API docs, runbooks
 ```

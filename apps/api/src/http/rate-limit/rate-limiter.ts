@@ -74,6 +74,11 @@ export function loginAccountKey(email: string, ip: string): string {
   return createHash('sha256').update(`${email}|${ip}`).digest('hex').slice(0, 32);
 }
 
+/** The key for "this email", from any IP. Hashed, so Redis holds no email addresses. */
+export function emailKey(email: string): string {
+  return createHash('sha256').update(email).digest('hex').slice(0, 32);
+}
+
 /** 429 `rate_limited` with `Retry-After` in whole seconds (ADR 0014). */
 export function rateLimited(remainingMs: number): ProblemException {
   return new ProblemException(HttpStatus.TOO_MANY_REQUESTS, {
@@ -100,10 +105,12 @@ export class RateLimiter {
    * Counts this attempt, and refuses it once the limit is exceeded. It counts before the
    * attempt runs, so parallel attempts each take a slot and a burst cannot pass the limit.
    * To limit only failures, `release()` the slot when the attempt turns out fine (ADR 0016).
+   * Returns the window as counted, or `undefined` when Redis is down and the policy allows.
    */
-  async consume(policy: RateLimitPolicy, key: string): Promise<void> {
+  async consume(policy: RateLimitPolicy, key: string): Promise<WindowCount | undefined> {
     const window = await this.increment(policy, key);
     if (window !== undefined && window.count > policy.limit) throw rateLimited(window.remainingMs);
+    return window;
   }
 
   /** Gives back a slot taken by `consume()`, for an attempt that did not fail. */

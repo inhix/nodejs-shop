@@ -78,6 +78,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/password-reset/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email a password reset link
+         * @description Answers 204 whether or not an account has this email, so the answer reveals nothing. When one does, a link valid for an hour is emailed; a new link replaces any earlier one. Rate limited per client IP and per email (429 with `Retry-After`).
+         */
+        post: operations["requestPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a new password with the token from the reset link
+         * @description The token is usable once, for an hour after the email was sent. The new password follows the registration rules (including the breached-password check), and every session of the user ends; the user signs in again.
+         */
+        post: operations["confirmPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -1014,6 +1054,15 @@ export interface components {
         VerifyEmailRequest: {
             token: string;
         };
+        PasswordResetRequest: {
+            /** Format: email */
+            email: string;
+        };
+        /** @description Sets a new password and ends every session of the user. */
+        PasswordResetConfirmRequest: {
+            token: string;
+            newPassword: string;
+        };
         /** @description Ends every session of the user and returns a new one for this device. */
         ChangePasswordRequest: {
             currentPassword: string;
@@ -1183,7 +1232,7 @@ export interface components {
             /** @default null */
             variantId?: string | null;
         };
-        /** @description The `key` from `createImageUpload`, unchanged. */
+        /** @description Chosen by the server: an upload's `key` from `createImageUpload`, or an added image's own copy. */
         ImageKey: string;
         UpdateImageRequest: {
             version: components["schemas"]["Version"];
@@ -1800,7 +1849,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        ShipmentStatus: "queued" | "creating" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
+        ShipmentStatus: "queued" | "creating" | "needs_check" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -2143,6 +2192,148 @@ export interface operations {
             };
             /** @description The email is already verified (`email_already_verified`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    requestPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description If an account has this email, a link is on its way. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid (`validation_error`, `bad_request`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    confirmPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description The password is changed and every session ended. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid (`validation_error`, with `password_breached` at `/newPassword`), or the token is unknown, used or expired (`invalid_password_reset_token`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6673,7 +6864,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta. */
+            /** @description The shipment: `created` with its waybill number, or `queued` / `creating` while it waits for Nova Poshta, or `needs_check` when Nova Poshta did not answer the create call in time: it may hold the waybill, so nothing is retried until staff check its cabinet and delete the shipment. */
             201: {
                 headers: {
                     [name: string]: unknown;

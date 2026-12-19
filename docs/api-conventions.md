@@ -146,14 +146,17 @@ filter in `src/http/problem-details.filter.ts`:
   (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over
   the limit. To limit only failures, call `release()` when the attempt does not fail; never
   check first and count afterwards, which lets parallel attempts through (ADR 0016). Key
-  per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017).
+  per-client limits with `clientKey(ip)`, which counts IPv6 clients by their /64 (ADR 0017). `request.ip`
+  is the browser's address: the Next.js servers forward it, and the API believes it only from
+  the `TRUST_PROXY` ranges (ADR 0024).
 - Errors Fastify answers before routing (a malformed URL) are Problem Details too, with the
   request ID (400 `bad_request`). So are its refusals of a body: 413 `payload_too_large` and
   415 `unsupported_media_type`, documented on every operation with a body (#185 J15).
 - 400 or 409 for a refused request: **400** when what the request asks for cannot be done as
   asked (`cart_empty`, `zero_total`, `order_too_large`, `cod_not_available_at_locker`,
   `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`,
-  `invalid_verification_token`, the cart's line and quantity limits);
+  `invalid_verification_token`, `invalid_password_reset_token`, the cart's line and quantity
+  limits);
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_unpaid_orders`, `payment_in_progress`, `order_not_fulfillable`,

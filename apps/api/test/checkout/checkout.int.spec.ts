@@ -37,7 +37,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import type { TestPickupPoint } from '../support/pickup-points.js';
-import { startMigratedDatabase } from '../support/postgres.js';
+import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
 const PASSWORD = 'correct horse battery staple';
@@ -55,7 +55,7 @@ describe('checkout (real Postgres)', () => {
   const unique = (prefix: string) => `${prefix}-${String((counter += 1))}`;
 
   beforeAll(async () => {
-    database = await startMigratedDatabase();
+    database = await createTestDatabase();
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,
