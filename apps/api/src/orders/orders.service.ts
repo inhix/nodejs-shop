@@ -697,6 +697,16 @@ export class OrdersService {
   }
 
   /** IDs of orders in a status, oldest change first, at most `limit` (catch-up jobs, #255). */
+  /** Order numbers by ID, for staff alerts (#297); unknown IDs are left out. */
+  async numbersFor(orderIds: readonly string[]): Promise<Map<string, number>> {
+    if (orderIds.length === 0) return new Map();
+    const rows = await this.db
+      .select({ id: orders.id, number: orders.number })
+      .from(orders)
+      .where(inArray(orders.id, [...orderIds]));
+    return new Map(rows.map((row) => [row.id, row.number]));
+  }
+
   async idsInStatus(status: OrderStatus, limit: number): Promise<string[]> {
     const rows = await this.db
       .select({ id: orders.id })

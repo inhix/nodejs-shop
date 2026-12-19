@@ -11,6 +11,7 @@ import type {
   ProviderUpdate,
   RefundablePayment,
   RefundResult,
+  SettledPayment,
   StatusQuery,
 } from '../payment-provider.js';
 import { PaymentProviderError } from '../payment-provider.js';
@@ -40,6 +41,19 @@ const KEY_REFRESH_INTERVAL_MS = 60_000;
 const cancelSchema = z.object({
   status: z.enum(['processing', 'success', 'failure']),
   modifiedDate: z.iso.datetime({ offset: true }).optional(),
+});
+
+/** `statement`: only the fields the payout check reads (#297). */
+const statementSchema = z.object({
+  list: z.array(
+    z.looseObject({
+      reference: z.string().optional(),
+      status: z.string(),
+      amount: z.int().min(0),
+      date: z.iso.datetime({ offset: true }),
+      cancelList: z.array(z.unknown()).optional(),
+    }),
+  ),
 });
 
 /** monobank's error body; `errText` is informational only, per its docs. */
@@ -166,6 +180,30 @@ export class MonobankProvider implements PaymentProvider {
           ? 'failed'
           : 'processing';
     return { status, modifiedAt, failureReason: status === 'failed' ? 'failure' : null };
+  }
+
+  /**
+   * `GET /api/merchant/statement` (docs/vendor/monobank/acquiring.md, "Statement"): payments by
+   * `date`; a `success` with a non-empty `cancelList` was refunded. Card data is never read.
+   */
+  async settledPayments(from: Date, to: Date): Promise<SettledPayment[]> {
+    const seconds = (date: Date) => String(Math.floor(date.getTime() / 1000));
+    const body = statementSchema.safeParse(
+      await this.request('GET', `/api/merchant/statement?from=${seconds(from)}&to=${seconds(to)}`),
+    );
+    if (!body.success) {
+      throw new PaymentProviderError('monobank', 'monobank answered statement with nonsense', {
+        retryable: true,
+      });
+    }
+    return body.data.list
+      .filter((item) => item.status === 'success' && item.reference !== undefined)
+      .map((item) => ({
+        paymentId: item.reference ?? '',
+        amount: item.amount,
+        at: new Date(item.date),
+        refunded: (item.cancelList?.length ?? 0) > 0,
+      }));
   }
 
   private post(path: string, payload: unknown): Promise<unknown> {

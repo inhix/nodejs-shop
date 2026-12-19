@@ -13,6 +13,7 @@ import { PaymentReconciliationJob } from './payment-reconciliation.job.js';
 import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS } from './payment-provider.js';
 import type { OfferedProviders, PaymentProvider, PaymentProviders } from './payment-provider.js';
 import { PAYMENT_URLS, PaymentsService } from './payments.service.js';
+import { PayoutCheckJob } from './payout-check.job.js';
 import { PaymentStatesReader } from './pending-payment-states.js';
 import { PENDING_PAYMENT_STATES } from '../orders/order-payment-state.js';
 import { RefundExcessJob } from './refund-excess.job.js';
@@ -104,6 +105,7 @@ export class PaymentsJobsModule {
         RefundsService,
         { provide: PENDING_PAYMENT_STATES, useClass: PaymentStatesReader },
         PaymentReconciliationJob,
+        PayoutCheckJob,
         PaymentRetiredInvoiceJob,
         RequestRefundJob,
         RefundJob,
@@ -119,6 +121,7 @@ export class PaymentsJobsModule {
         PENDING_PAYMENT_STATES,
         RefundExcessJob,
         PaymentReconciliationJob,
+        PayoutCheckJob,
         PaymentRetiredInvoiceJob,
         RequestRefundJob,
         RefundJob,

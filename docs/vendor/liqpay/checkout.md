@@ -227,6 +227,14 @@ The page's shell example sends `version: 3` and signs with SHA-1, unlike the tab
 of the API (version 7, SHA3-256, which the sandbox requires for other actions). We use version 7
 and SHA3-256, and check `reports` in the sandbox.
 
+**Checked on the sandbox** (2026-12-19, #297, one read-only call with the owner's go-ahead):
+version 7 with SHA3-256 works. The answer is `{ "result": "success", "data": [ ... ] }` (note
+`success`, where other actions answer `ok`); sandbox payments are included. `amount` is a number in
+hryvnias, `create_date` and `end_date` are numbers in milliseconds, `order_id` is a string. Each
+payment also carries `sender_first_name`, `sender_last_name`, `sender_card_mask2`,
+`sender_card_bank`, `ip` and more, which the payout check never reads. A refunded payment's status
+is `reversed`.
+
 **Register** (`action: reports_compensation` and related) holds only financial transactions and
 the payout total, but "Реєстр можуть використовувати компанії, для яких активована опція
 повернення безпосередньо з рахунку компанії" (only companies with refunds directly from their
