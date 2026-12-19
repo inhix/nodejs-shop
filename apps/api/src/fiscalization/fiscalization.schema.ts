@@ -9,9 +9,11 @@ import { orders } from '../orders/orders.schema.js';
 import { payments, refunds } from '../payments/payments.schema.js';
 
 /**
- * Fiscal receipts issued through Checkbox (ADR 0021): one sale receipt per card payment, one
- * return receipt per refund. Our `id` is also the Checkbox receipt ID, so a repeated create is
- * recognized (`receipt.already_exists`) and never issues a second receipt.
+ * Fiscal receipts issued through Checkbox (ADR 0021): one sale receipt per card or COD payment,
+ * one return receipt per refund. For card payments and returns our `id` is also the Checkbox
+ * receipt ID, so a repeated create is recognized (`receipt.already_exists`) and never issues a
+ * second receipt. A COD sale receipt is a draft at Checkbox under the waybill number, which
+ * Checkbox fiscalizes itself when the parcel is collected (#303); it gets its own receipt ID.
  */
 export const fiscalReceipts = pgTable(
   'fiscal_receipts',
@@ -23,7 +25,7 @@ export const fiscalReceipts = pgTable(
       .notNull()
       .references(() => orders.id, { onDelete: 'restrict' }),
     kind: text().$type<FiscalReceiptKind>().notNull(),
-    /** Sale receipts: the card payment. */
+    /** Sale receipts: the card or COD payment. */
     paymentId: uuid().references(() => payments.id, { onDelete: 'restrict' }),
     /** Return receipts: the refund (4i-2). */
     refundId: uuid().references(() => refunds.id, { onDelete: 'restrict' }),
@@ -36,6 +38,15 @@ export const fiscalReceipts = pgTable(
     issuedAt: timestamp({ withTimezone: true }),
     /** Checkbox's reason when the receipt ended in `ERROR` or `CANCELLED`. */
     failureReason: text(),
+    /** COD sale receipts (#303): the Nova Poshta waybill the draft is registered under. */
+    waybillNumber: text(),
+    /** COD sale receipts: the draft's ID at Checkbox, once registered. */
+    draftRef: text(),
+    /**
+     * The receipt's ID at Checkbox when it is not our `id`: a COD receipt, which Checkbox creates
+     * from the draft. Returns link to it.
+     */
+    providerReceiptId: uuid(),
     /** On a return receipt: the sale receipt it returns. */
     relatedReceiptId: uuid().references((): AnyPgColumn => fiscalReceipts.id, {
       onDelete: 'restrict',
@@ -59,6 +70,15 @@ export const fiscalReceipts = pgTable(
       'fiscal_receipts_kind_matches_source',
       sql`(${table.kind} = 'sale' AND ${table.paymentId} IS NOT NULL AND ${table.refundId} IS NULL)
         OR (${table.kind} = 'return' AND ${table.refundId} IS NOT NULL AND ${table.paymentId} IS NULL)`,
+    ),
+    // Only sale receipts come from a waybill draft.
+    check(
+      'fiscal_receipts_draft_is_sale',
+      sql`${table.waybillNumber} IS NULL OR ${table.kind} = 'sale'`,
+    ),
+    check(
+      'fiscal_receipts_draft_has_waybill',
+      sql`${table.draftRef} IS NULL OR ${table.waybillNumber} IS NOT NULL`,
     ),
     check(
       'fiscal_receipts_issued_has_fiscal_code',

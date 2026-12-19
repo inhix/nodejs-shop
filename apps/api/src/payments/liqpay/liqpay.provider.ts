@@ -11,6 +11,7 @@ import type {
   StatusQuery,
   RefundablePayment,
   RefundResult,
+  SettledPayment,
 } from '../payment-provider.js';
 import { PaymentProviderError } from '../payment-provider.js';
 import {
@@ -20,6 +21,7 @@ import {
   liqpayPaymentSchema,
   liqpayUpdate,
   toHryvnias,
+  toKopiykas,
 } from './liqpay-update.js';
 
 /**
@@ -36,6 +38,20 @@ const API_VERSION = 7;
 
 /** A request the API refused, or a payment it does not know. */
 const errorSchema = z.object({ result: z.literal('error'), err_code: z.string().optional() });
+
+/** `action: reports`: only the fields the payout check reads (#297). */
+const reportsSchema = z.object({
+  result: z.literal('success'),
+  data: z.array(
+    z.looseObject({
+      order_id: z.string(),
+      status: z.string(),
+      amount: z.union([z.number(), z.string()]),
+      create_date: z.union([z.number(), z.string()]),
+      end_date: z.union([z.number(), z.string()]).optional(),
+    }),
+  ),
+});
 
 /** `action: refund`'s answer (docs/vendor/liqpay/checkout.md, "Refund"). */
 const refundAnswerSchema = z.object({
@@ -179,6 +195,46 @@ export class LiqpayProvider implements PaymentProvider {
       modifiedAt: null,
       failureReason: null,
     };
+  }
+
+  /**
+   * `action: reports` (docs/vendor/liqpay/checkout.md, "Payment archive"): checked on the
+   * sandbox (#297): version 7 with SHA3-256 works and the answer is `{ result: 'success', data }`.
+   * `reversed` payments were refunded. Payers' names, phones, card masks and IPs in the archive
+   * are never read.
+   */
+  async settledPayments(from: Date, to: Date): Promise<SettledPayment[]> {
+    const body = await this.request({
+      action: 'reports',
+      date_from: String(from.getTime()),
+      date_to: String(to.getTime()),
+    });
+    const refused = errorSchema.safeParse(body);
+    if (refused.success) {
+      throw new PaymentProviderError(
+        'liqpay',
+        `LiqPay refused the payment archive: ${refused.data.err_code ?? 'error'}`,
+      );
+    }
+    const archive = reportsSchema.safeParse(body);
+    if (!archive.success) {
+      throw new PaymentProviderError('liqpay', 'LiqPay answered reports with nonsense', {
+        retryable: true,
+      });
+    }
+    return archive.data.data.flatMap((item) => {
+      if (item.status !== 'success' && item.status !== 'reversed') return [];
+      const amount = toKopiykas(item.amount);
+      if (amount === undefined) return [];
+      return [
+        {
+          paymentId: item.order_id,
+          amount,
+          at: new Date(Number(item.end_date ?? item.create_date)),
+          refunded: item.status === 'reversed',
+        },
+      ];
+    });
   }
 
   private sign(params: Record<string, string>): { data: string; signature: string } {

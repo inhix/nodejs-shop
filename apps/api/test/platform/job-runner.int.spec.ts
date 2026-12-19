@@ -145,6 +145,58 @@ describe('JobRunner (real Redis)', () => {
     expect(JSON.stringify([...error.mock.calls, ...warn.mock.calls])).not.toContain('"b"');
   });
 
+  it('reports a job that ran out of retries once, by name and error class only (#295)', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    class ProviderDownError extends Error {
+      override name = 'ProviderDownError';
+    }
+    const { handler } = recordingHandler('test.reported', () =>
+      Promise.reject(new ProviderDownError('secret-in-message')),
+    );
+    const reports: unknown[] = [];
+    const runner = await startRunner([handler], url, {
+      onFinalFailure: (failure) => {
+        reports.push(failure);
+        return Promise.resolve();
+      },
+    });
+
+    const job = await runner
+      .queue('housekeeping')
+      .add('test.reported', { value: 'personal' }, QUICK_RETRIES);
+
+    await expect.poll(() => reports.length, { timeout: 10_000 }).toBe(1);
+    expect(reports[0]).toEqual({
+      queue: 'housekeeping',
+      jobName: 'test.reported',
+      jobId: job.id,
+      attempts: 3,
+      errorClass: 'ProviderDownError',
+    });
+    expect(JSON.stringify(reports)).not.toMatch(/personal|secret-in-message/);
+  });
+
+  it('keeps the job failed even when reporting it fails', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { handler } = recordingHandler('test.unreported', () => Promise.reject(new Error('x')));
+    const runner = await startRunner([handler], url, {
+      onFinalFailure: () => Promise.reject(new Error('outbox down')),
+    });
+
+    const job = await runner
+      .queue('housekeeping')
+      .add('test.unreported', { value: 'c' }, QUICK_RETRIES);
+
+    await expect.poll(() => stateOf(runner, job.id ?? ''), { timeout: 10_000 }).toBe('failed');
+    await expect
+      .poll(() =>
+        error.mock.calls.some(([, message]) => message === 'Could not report a failed job'),
+      )
+      .toBe(true);
+  });
+
   it('fails invalid job data at once, without retries or echoing the data', async () => {
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const { handler, runs } = recordingHandler('test.record');

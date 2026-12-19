@@ -56,3 +56,34 @@ export const refundFailed = defineEvent('refund.failed', refundPayloadSchema);
 
 /** The money is back with the customer: the return receipt (4i) consumes it. */
 export const refundSucceeded = defineEvent('refund.succeeded', refundPayloadSchema);
+
+/**
+ * The daily payout check found differences (#297): one event per provider and day, with at most
+ * 50 differences listed (`total` counts them all). Payment IDs and order numbers only.
+ */
+export const payoutMismatch = defineEvent(
+  'payment.payout_mismatch',
+  z
+    .object({
+      provider: z.enum(PAYMENT_PROVIDERS),
+      /** The Kyiv calendar day checked, `YYYY-MM-DD`. */
+      day: z.iso.date(),
+      total: z.int().min(1),
+      mismatches: z
+        .array(
+          z
+            .object({
+              kind: z.enum(['missing_here', 'missing_there', 'amount']),
+              paymentId: z.string().max(100),
+              orderNumber: z.int().nullable(),
+              providerAmount: z.int().nullable(),
+              ourAmount: z.int().nullable(),
+            })
+            .strict(),
+        )
+        .max(50),
+    })
+    .strict(),
+);
+
+export type PayoutMismatchPayload = z.infer<typeof payoutMismatch.schema>;

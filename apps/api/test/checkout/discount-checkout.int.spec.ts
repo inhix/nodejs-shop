@@ -1,0 +1,410 @@
+import { randomUUID } from 'node:crypto';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  adminCategorySchema,
+  adminOrderSchema,
+  adminProductSchema,
+  cartSchema,
+  discountCheckSchema,
+  placedOrderSchema,
+  problemDetailsSchema,
+  sessionSchema,
+} from '@shop/contracts';
+import type { AdminProduct } from '@shop/contracts';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createApp } from '../../src/app.factory.js';
+import { discountCodes, discountRedemptions } from '../../src/checkout/checkout.schema.js';
+import { DiscountsService } from '../../src/checkout/discounts.service.js';
+import { ReleaseDiscountJob } from '../../src/checkout/release-discount.job.js';
+import { parseConfig } from '../../src/config/config.js';
+import { orders } from '../../src/orders/orders.schema.js';
+import { hashPassword } from '../../src/users/password.js';
+import { users } from '../../src/users/users.schema.js';
+import { UNUSED_STORAGE } from '../support/config.js';
+import { addPickupPoint } from '../support/pickup-points.js';
+import type { TestPickupPoint } from '../support/pickup-points.js';
+import { createTestDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+const PASSWORD = 'correct horse battery staple';
+const PRICE = 10_000;
+
+describe('discount codes at checkout (real Postgres)', () => {
+  let database: MigratedDatabase;
+  let app: NestFastifyApplication;
+  let staff: string;
+  let categoryId: string;
+  let branch: TestPickupPoint;
+  let counter = 0;
+  const unique = (prefix: string) => `${prefix}-${String((counter += 1))}`;
+
+  beforeAll(async () => {
+    database = await createTestDatabase();
+    app = await createApp(
+      parseConfig({
+        ...UNUSED_STORAGE,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: database.url,
+        REDIS_URL: 'redis://127.0.0.1:1',
+      }),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    staff = await signIn('staff');
+    const category = await admin('POST', '/admin/categories', {
+      name: { uk: 'Знижки', en: 'Discounts' },
+      slug: `discount-tests-${randomUUID().slice(0, 8)}`,
+      parentId: null,
+    });
+    categoryId = adminCategorySchema.parse(category.json()).id;
+    branch = await addPickupPoint(database.db);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await database.stop();
+  });
+
+  async function signIn(role: 'customer' | 'staff'): Promise<string> {
+    const email = `${unique(role)}@example.com`;
+    await database.db.insert(users).values({
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      firstName: 'Test',
+      lastName: 'User',
+      role,
+      emailVerifiedAt: new Date(),
+    });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email, password: PASSWORD },
+    });
+    return sessionSchema.parse(login.json()).token;
+  }
+
+  function admin(method: 'POST' | 'PUT' | 'GET', url: string, payload?: object) {
+    const headers = { authorization: `Bearer ${staff}` };
+    return payload === undefined
+      ? app.inject({ method, url, headers })
+      : app.inject({ method, url, headers, payload });
+  }
+
+  /** A guest cart holding one product at `price` (×`quantity`). */
+  async function cartWith(price = PRICE, quantity = 1): Promise<string> {
+    const created = adminProductSchema.parse(
+      (
+        await admin('POST', '/admin/products', {
+          categoryId,
+          name: { uk: unique('Товар'), en: unique('Product') },
+          status: 'active',
+          variants: [
+            { sku: unique('SKU'), price: { amount: price, currency: 'UAH' }, attributes: {} },
+          ],
+        })
+      ).json(),
+    ) satisfies AdminProduct;
+    const variantId = created.variants[0]?.id ?? '';
+    await admin('PUT', `/admin/variants/${variantId}/stock`, {
+      onHand: 50,
+      expectedOnHand: 0,
+      reason: 'received',
+    });
+    const added = await app.inject({
+      method: 'POST',
+      url: '/store/cart/items',
+      payload: { variantId, quantity },
+    });
+    const token = cartSchema.parse(added.json()).cartToken;
+    if (token === undefined) throw new Error('No cart token');
+    return token;
+  }
+
+  async function code(body: Record<string, unknown> = {}): Promise<string> {
+    const text = unique('SALE').toUpperCase();
+    const response = await admin('POST', '/admin/discount-codes', {
+      code: text,
+      value: { kind: 'percent', percent: 10 },
+      ...body,
+    });
+    expect(response.statusCode).toBe(201);
+    return text;
+  }
+
+  function check(cart: string, body: Record<string, unknown>) {
+    return app.inject({
+      method: 'POST',
+      url: '/store/discount-codes/check',
+      headers: { 'x-cart-token': cart },
+      payload: body,
+    });
+  }
+
+  let phone = 2_700_000;
+  /** A guest checkout; a phone and email of its own unless given. */
+  function checkout(
+    cart: string,
+    options: { discountCode?: string; expectedTotal: number; email?: string; phone?: string },
+  ) {
+    phone += 1;
+    return app.inject({
+      method: 'POST',
+      url: '/store/checkout',
+      headers: { 'x-cart-token': cart, 'idempotency-key': randomUUID() },
+      payload: {
+        paymentMethod: 'card',
+        customer: {
+          lastName: 'Коваль',
+          firstName: 'Олена',
+          email: options.email ?? `${unique('buyer')}@example.com`,
+          phone: options.phone ?? `+38050${String(phone)}`,
+        },
+        locale: 'uk',
+        delivery: { pickupPointId: branch.id },
+        ...(options.discountCode !== undefined && { discountCode: options.discountCode }),
+        expectedTotal: { amount: options.expectedTotal, currency: 'UAH' },
+      },
+    });
+  }
+
+  const problemCode = (response: { json: () => unknown }) =>
+    problemDetailsSchema.parse(response.json()).code;
+
+  async function codeRow(text: string) {
+    const [row] = await database.db
+      .select()
+      .from(discountCodes)
+      .where(eq(discountCodes.code, text));
+    return row;
+  }
+
+  describe('POST /store/discount-codes/check', () => {
+    it('shows what a code takes off the cart, in any case', async () => {
+      const text = await code();
+      const cart = await cartWith(PRICE, 2);
+
+      const response = await check(cart, { code: text.toLowerCase() });
+
+      expect(response.statusCode).toBe(200);
+      expect(discountCheckSchema.parse(response.json())).toEqual({
+        code: text,
+        subtotal: { amount: 20_000, currency: 'UAH' },
+        discount: { amount: 2_000, currency: 'UAH' },
+        total: { amount: 18_000, currency: 'UAH' },
+      });
+    });
+
+    it.each([
+      ['an unknown code', null, 'discount_code_invalid'],
+      ['an inactive code', { active: false }, 'discount_code_invalid'],
+      ['a code not started', { startsAt: '2099-01-01T00:00:00Z' }, 'discount_code_not_started'],
+      [
+        'an expired code',
+        { startsAt: '2020-01-01T00:00:00Z', endsAt: '2020-02-01T00:00:00Z' },
+        'discount_code_expired',
+      ],
+      ['a cart below the minimum', { minOrderAmount: 50_000 }, 'discount_code_minimum'],
+    ])('refuses %s with 409', async (_case, body, expected) => {
+      const text = body === null ? 'NO-SUCH-CODE' : await code(body);
+      const response = await check(await cartWith(), { code: text });
+      expect(response.statusCode).toBe(409);
+      expect(problemCode(response)).toBe(expected);
+      if (expected === 'discount_code_minimum') {
+        expect(problemDetailsSchema.parse(response.json())).toMatchObject({
+          minOrder: { amount: 50_000, currency: 'UAH' },
+        });
+      }
+    });
+
+    it('refuses a code that would take nothing off with 409 discount_code_not_applicable', async () => {
+      const text = await code({ value: { kind: 'fixed', amount: 500 } });
+      // An order of 1 UAH cannot get cheaper: it must still cost 1 UAH.
+      const response = await check(await cartWith(100), { code: text });
+      expect(response.statusCode).toBe(409);
+      expect(problemCode(response)).toBe('discount_code_not_applicable');
+    });
+
+    it('answers 400 for an empty cart and for a malformed code', async () => {
+      const text = await code();
+      const empty = await app.inject({
+        method: 'POST',
+        url: '/store/discount-codes/check',
+        payload: { code: text },
+      });
+      expect(empty.statusCode).toBe(400);
+      expect(problemCode(empty)).toBe('cart_empty');
+      expect((await check(await cartWith(), { code: 'no spaces' })).statusCode).toBe(400);
+    });
+  });
+
+  describe('checkout with a code', () => {
+    it('takes the discount off the order, records the use and shows the code to staff', async () => {
+      const text = await code({ value: { kind: 'fixed', amount: 2_500 } });
+      const cart = await cartWith(PRICE, 3);
+
+      const response = await checkout(cart, { discountCode: text, expectedTotal: 27_500 });
+
+      expect(response.statusCode).toBe(201);
+      const placed = placedOrderSchema.parse(response.json());
+      expect(placed.total).toEqual({ amount: 27_500, currency: 'UAH' });
+      const [order] = await database.db.select().from(orders).where(eq(orders.id, placed.orderId));
+      expect(order).toMatchObject({
+        subtotalAmount: 30_000,
+        discountAmount: 2_500,
+        totalAmount: 27_500,
+      });
+      const [redemption] = await database.db
+        .select()
+        .from(discountRedemptions)
+        .where(eq(discountRedemptions.orderId, placed.orderId));
+      expect(redemption).toMatchObject({ amount: 2_500, status: 'active', userId: null });
+      expect((await codeRow(text))?.redemptionCount).toBe(1);
+      const staffView = adminOrderSchema.parse(
+        (await admin('GET', `/admin/orders/${placed.orderId}`)).json(),
+      );
+      expect(staffView.discountCode).toBe(text);
+    });
+
+    it('refuses a total shown without the discount with 409 price_changed', async () => {
+      const text = await code();
+      const cart = await cartWith();
+
+      const response = await checkout(cart, { discountCode: text, expectedTotal: PRICE });
+
+      expect(response.statusCode).toBe(409);
+      expect(problemCode(response)).toBe('price_changed');
+      expect((await codeRow(text))?.redemptionCount).toBe(0);
+    });
+
+    it('caps a fixed amount so the order still costs 1 UAH', async () => {
+      const text = await code({ value: { kind: 'fixed', amount: 1_000_000 } });
+      const response = await checkout(await cartWith(), { discountCode: text, expectedTotal: 100 });
+      expect(response.statusCode).toBe(201);
+      expect(placedOrderSchema.parse(response.json()).total.amount).toBe(100);
+    });
+
+    it('lets each customer use a code once: the same phone or email counts', async () => {
+      const text = await code();
+      const email = `${unique('once')}@example.com`;
+      const samePhone = '+380502222222';
+      expect(
+        (
+          await checkout(await cartWith(), {
+            discountCode: text,
+            expectedTotal: 9_000,
+            email,
+            phone: samePhone,
+          })
+        ).statusCode,
+      ).toBe(201);
+
+      const byEmail = await checkout(await cartWith(), {
+        discountCode: text,
+        expectedTotal: 9_000,
+        email,
+      });
+      expect(byEmail.statusCode).toBe(409);
+      expect(problemCode(byEmail)).toBe('discount_code_already_used');
+      const byPhone = await checkout(await cartWith(), {
+        discountCode: text,
+        expectedTotal: 9_000,
+        phone: samePhone,
+      });
+      expect(problemCode(byPhone)).toBe('discount_code_already_used');
+      // The check says so too, given the email.
+      expect(problemCode(await check(await cartWith(), { code: text, email }))).toBe(
+        'discount_code_already_used',
+      );
+      // Someone else may.
+      expect(
+        (await checkout(await cartWith(), { discountCode: text, expectedTotal: 9_000 })).statusCode,
+      ).toBe(201);
+    });
+
+    it('stops at the total limit, even when two checkouts race for the last use', async () => {
+      const text = await code({ maxRedemptions: 1 });
+      const [first, second] = await Promise.all([cartWith(), cartWith()]);
+
+      const results = await Promise.all([
+        checkout(first, { discountCode: text, expectedTotal: 9_000 }),
+        checkout(second, { discountCode: text, expectedTotal: 9_000 }),
+      ]);
+
+      expect(results.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+      const refused = results.find((response) => response.statusCode === 409);
+      expect(refused === undefined ? undefined : problemCode(refused)).toBe(
+        'discount_code_exhausted',
+      );
+      expect((await codeRow(text))?.redemptionCount).toBe(1);
+    });
+  });
+
+  describe('giving a code back (#271, decision 3)', () => {
+    it('frees the code of an order cancelled before payment, for the same customer too', async () => {
+      const text = await code({ maxRedemptions: 1 });
+      const email = `${unique('back')}@example.com`;
+      const placed = placedOrderSchema.parse(
+        (
+          await checkout(await cartWith(), { discountCode: text, expectedTotal: 9_000, email })
+        ).json(),
+      );
+      const cancel = await app.inject({
+        method: 'POST',
+        url: `/store/orders/${placed.orderId}/cancel`,
+        headers: { 'x-order-token': placed.accessToken ?? '' },
+      });
+      expect(cancel.statusCode).toBe(200);
+
+      const job = new ReleaseDiscountJob(app.get(DiscountsService));
+      const event = {
+        eventId: randomUUID(),
+        type: 'order.cancelled',
+        aggregateType: 'order',
+        aggregateId: placed.orderId,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          orderId: placed.orderId,
+          status: 'cancelled' as const,
+          previousStatus: 'pending_payment' as const,
+          paymentMethod: 'card' as const,
+        },
+      };
+      await job.handle(event);
+      await job.handle(event);
+
+      expect((await codeRow(text))?.redemptionCount).toBe(0);
+      const [redemption] = await database.db
+        .select()
+        .from(discountRedemptions)
+        .where(eq(discountRedemptions.orderId, placed.orderId));
+      expect(redemption?.status).toBe('released');
+      const again = await checkout(await cartWith(), {
+        discountCode: text,
+        expectedTotal: 9_000,
+        email,
+      });
+      expect(again.statusCode).toBe(201);
+    });
+
+    it('gives a code back once when two releases run at the same moment', async () => {
+      const text = await code();
+      const placed = placedOrderSchema.parse(
+        (await checkout(await cartWith(), { discountCode: text, expectedTotal: 9_000 })).json(),
+      );
+      expect((await codeRow(text))?.redemptionCount).toBe(1);
+
+      const discounts = app.get(DiscountsService);
+      const released = await Promise.all([
+        discounts.release(placed.orderId),
+        discounts.release(placed.orderId),
+      ]);
+
+      expect(released.filter(Boolean)).toHaveLength(1);
+      expect((await codeRow(text))?.redemptionCount).toBe(0);
+    });
+  });
+});

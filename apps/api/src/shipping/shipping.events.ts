@@ -13,6 +13,15 @@ export type ShipmentEventPayload = z.infer<typeof shipmentPayloadSchema>;
  */
 export const shipmentRequested = defineEvent('shipment.requested', shipmentPayloadSchema);
 
+/** Nova Poshta created the waybill (#303): a COD order's receipt draft is registered under it. */
+export const shipmentWaybillCreated = defineEvent(
+  'shipment.waybill_created',
+  shipmentPayloadSchema,
+);
+
+/** Staff cancelled the shipment (#303): a COD receipt draft under its waybill is dropped. */
+export const shipmentCancelled = defineEvent('shipment.cancelled', shipmentPayloadSchema);
+
 /**
  * A waybill may exist at Nova Poshta that the shop has no record of, so staff must look in the
  * Nova Poshta cabinet (ADR 0020): `outcome_unknown` when the create call timed out or its answer

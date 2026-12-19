@@ -100,6 +100,21 @@ import {
   placedOrderSchema,
 } from './checkout/checkout.js';
 import {
+  adminDiscountCodeListQuerySchema,
+  adminDiscountCodeListSchema,
+  adminDiscountCodeSchema,
+  createDiscountCodeRequestSchema,
+  discountCheckRequestSchema,
+  discountCheckSchema,
+  updateDiscountCodeRequestSchema,
+} from './checkout/discount-codes.js';
+import {
+  adminCodBlockListQuerySchema,
+  adminCodBlockListSchema,
+  adminCodBlockSchema,
+  createCodBlockRequestSchema,
+} from './checkout/cod-blocks.js';
+import {
   createPaymentRequestSchema,
   paymentAttemptSchema,
   paymentIdempotencyKeyHeaderSchema,
@@ -642,7 +657,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '404': problem('No such order, or not the caller’s (`not_found`).'),
         '409': problem(
-          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), or the phone already has the most cash-on-delivery orders on their way (`cod_limit`).',
+          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), or cash on delivery is not available for this phone or account (`cod_blocked`).',
         ),
       },
     },
@@ -732,6 +747,28 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/store/discount-codes/check': {
+    post: {
+      operationId: 'checkDiscountCode',
+      tags: ['checkout'],
+      summary: 'What a discount code takes off the caller’s cart',
+      description:
+        'For the cart of the session or `X-Cart-Token`. With `email` or `phone`, "once per customer" is checked too; checkout checks every rule again. At most 20 checks a minute per IP.',
+      requestBody: { content: { 'application/json': { schema: discountCheckRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The code applies: subtotal, discount and the total to confirm at checkout.',
+          content: { 'application/json': { schema: discountCheckSchema } },
+        },
+        '400': badRequest(
+          'The request is invalid (`validation_error`, `bad_request`), or the cart is empty (`cart_empty`).',
+        ),
+        '409': problem(
+          'The code cannot be used: unknown or inactive (`discount_code_invalid`), not started (`discount_code_not_started`), expired (`discount_code_expired`), below its minimum (`discount_code_minimum`, with `minOrder`), used up (`discount_code_exhausted`), already used by this customer (`discount_code_already_used`), or takes nothing off this cart (`discount_code_not_applicable`).',
+        ),
+      },
+    },
+  },
   '/store/checkout': {
     post: {
       operationId: 'checkout',
@@ -753,7 +790,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), cash on delivery to a parcel locker (`cod_not_available_at_locker`), or an order above 29,000 UAH to a locker (`order_too_valuable_for_locker`).',
         ),
         '409': cartProblem(
-          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`).',
+          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).',
         ),
         '422': problem(
           'This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key.',
@@ -854,6 +891,165 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such category (`not_found`).'),
         '409': problem(
           'Changed since `version` was read (`stale_version`), or it still has subcategories or products (`category_not_empty`).',
+        ),
+      },
+    },
+  },
+  '/admin/cod-blocks': {
+    get: {
+      operationId: 'listCodBlocks',
+      tags: ['admin'],
+      summary: 'Cash-on-delivery blocks, newest first (permission `orders:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminCodBlockListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of blocks; `phone` in any Ukrainian spelling, `active` filters.',
+          content: { 'application/json': { schema: adminCodBlockListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createCodBlock',
+      tags: ['admin'],
+      summary: 'Block cash on delivery for a phone or an account (permission `orders:write`)',
+      description:
+        'Checkout and switching an order to cash on delivery then answer 409 `cod_blocked` for that phone or account; card payment still works. Orders already open are left as they are.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: createCodBlockRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The block.',
+          content: { 'application/json': { schema: adminCodBlockSchema } },
+        },
+        '400': badRequest(
+          'The request is invalid (`validation_error`, with `invalid_phone` or `unknown_user`), or neither or both of `phone` and `userId` were given.',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('This phone or account is already blocked (`cod_block_exists`).'),
+      },
+    },
+  },
+  '/admin/cod-blocks/{id}': {
+    delete: {
+      operationId: 'liftCodBlock',
+      tags: ['admin'],
+      summary: 'Lift a cash-on-delivery block, keeping its record (permission `orders:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The block, lifted. Lifting it again changes nothing.',
+          content: { 'application/json': { schema: adminCodBlockSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such block (`not_found`).'),
+      },
+    },
+  },
+  '/admin/discount-codes': {
+    get: {
+      operationId: 'listDiscountCodes',
+      tags: ['admin'],
+      summary: 'Discount codes, newest first (permission `discounts:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: adminDiscountCodeListQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of codes; `q` matches part of the code, `active` filters.',
+          content: { 'application/json': { schema: adminDiscountCodeListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createDiscountCode',
+      tags: ['admin'],
+      summary: 'Create a discount code (permission `discounts:write`)',
+      description:
+        'A fixed amount or a percent off the subtotal; the code is case-insensitive and stored upper-cased.',
+      security: SESSION_SECURITY,
+      requestBody: {
+        content: { 'application/json': { schema: createDiscountCodeRequestSchema } },
+      },
+      responses: {
+        '201': {
+          description: 'The new code.',
+          content: { 'application/json': { schema: adminDiscountCodeSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('A code with this text already exists (`discount_code_taken`).'),
+      },
+    },
+  },
+  '/admin/discount-codes/{id}': {
+    get: {
+      operationId: 'getDiscountCode',
+      tags: ['admin'],
+      summary: 'One discount code (permission `discounts:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The code, with its uses so far.',
+          content: { 'application/json': { schema: adminDiscountCodeSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such code (`not_found`).'),
+      },
+    },
+    patch: {
+      operationId: 'updateDiscountCode',
+      tags: ['admin'],
+      summary:
+        'Change a discount code’s rules, or activate or deactivate it (permission `discounts:write`)',
+      description:
+        'Dates, limits, the note and `active` can always change; the value only before the first use.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: {
+        content: { 'application/json': { schema: updateDiscountCodeRequestSchema } },
+      },
+      responses: {
+        '200': {
+          description: 'The code with its new version.',
+          content: { 'application/json': { schema: adminDiscountCodeSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such code (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), the value of a used code (`discount_code_used`), or an end before the start (`invalid_discount_window`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteDiscountCode',
+      tags: ['admin'],
+      summary: 'Delete a discount code never used (permission `discounts:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'The code is deleted.' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such code (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), or it has been used (`discount_code_used`): deactivate it instead.',
         ),
       },
     },

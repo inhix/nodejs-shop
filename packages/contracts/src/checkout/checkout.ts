@@ -6,6 +6,7 @@ import { lineTextSchema } from '../common/text.js';
 import { orderStatusSchema, paymentMethodSchema } from '../orders/order-status.js';
 import { emailSchema } from '../users/users.js';
 import { idempotencyKeySchema } from '../common/tokens.js';
+import { discountCodeTextSchema } from './discount-codes.js';
 
 /**
  * Checkout (#167): `POST /store/checkout` turns the caller's cart into an order. Prices,
@@ -49,6 +50,8 @@ export const checkoutRequestSchema = z
     locale: localeSchema.default('uk'),
     /** An active pickup point from `GET /store/delivery/points`; cash on delivery: a branch. */
     delivery: z.strictObject({ pickupPointId: z.uuid() }),
+    /** A discount code (#293): one per order; the shown total must include its discount. */
+    discountCode: discountCodeTextSchema.optional(),
     /**
      * The total the customer was shown. Never used to price the order: if the server's total
      * differs, checkout answers 409 `price_changed` with the current one (#245).

@@ -13,7 +13,13 @@ import { FiscalReceiptsReader } from './fiscal-receipts.reader.js';
 import { FISCAL_SETTINGS, FiscalReceiptsService } from './fiscal-receipts.service.js';
 import type { FiscalSettings } from './fiscal-receipts.service.js';
 import { CloseShiftJob } from './close-shift.job.js';
+import { CodReceiptsService } from './cod-receipts.service.js';
+import { CodSaleReceiptJob } from './cod-sale-receipt.job.js';
+import { DropCodDraftOnCancelJob } from './drop-cod-draft-on-cancel.job.js';
+import { DropCodDraftOnReturnJob } from './drop-cod-draft-on-return.job.js';
+import { RegisterCodDraftJob } from './register-cod-draft.job.js';
 import { ReturnReceiptJob } from './return-receipt.job.js';
+import { ExcessSaleReceiptJob } from './excess-sale-receipt.job.js';
 import { SaleReceiptJob } from './sale-receipt.job.js';
 
 /** The register, or undefined without credentials (development, tests): no receipts then. */
@@ -32,6 +38,7 @@ export function fiscalProvider(config: AppConfig, redis: RedisClient): FiscalPro
 export function fiscalSettings(config: AppConfig): FiscalSettings {
   return {
     taxCodes: config.CHECKBOX_TAX_CODES ?? [],
+    codReceipts: config.CHECKBOX_COD_RECEIPTS ?? false,
     requireTestRegister: config.NODE_ENV !== 'production',
   };
 }
@@ -52,7 +59,13 @@ export class FiscalizationJobsModule {
       imports: [OrdersJobsModule],
       providers: [
         FiscalReceiptsService,
+        CodReceiptsService,
         SaleReceiptJob,
+        RegisterCodDraftJob,
+        CodSaleReceiptJob,
+        DropCodDraftOnCancelJob,
+        DropCodDraftOnReturnJob,
+        ExcessSaleReceiptJob,
         ReturnReceiptJob,
         CloseShiftJob,
         {
@@ -62,7 +75,16 @@ export class FiscalizationJobsModule {
         },
         { provide: FISCAL_SETTINGS, useValue: fiscalSettings(config) },
       ],
-      exports: [SaleReceiptJob, ReturnReceiptJob, CloseShiftJob],
+      exports: [
+        SaleReceiptJob,
+        ExcessSaleReceiptJob,
+        RegisterCodDraftJob,
+        CodSaleReceiptJob,
+        DropCodDraftOnCancelJob,
+        DropCodDraftOnReturnJob,
+        ReturnReceiptJob,
+        CloseShiftJob,
+      ],
     };
   }
 }
