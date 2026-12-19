@@ -23,5 +23,14 @@
     "title": "Something went wrong",
     "description": "The page could not be shown. Please try again in a minute.",
     "retry": "Try again"
+  },
+  "Product": {
+    "variants": "Options",
+    "sku": "SKU {sku}",
+    "inStock": "In stock",
+    "outOfStock": "Out of stock",
+    "addToCart": "Add to cart",
+    "cartSoon": "Online ordering is coming soon.",
+    "delivery": "Delivery by Nova Poshta to a branch or parcel locker, at the carrier's rates."
   }
 }
