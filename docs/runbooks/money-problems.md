@@ -55,11 +55,14 @@ money is still with the shop. The alert shows the provider's answer.
 
 **What happened.** Checkbox reported the receipt as `ERROR`, refused it (e.g. the test register's
 monthly limit), or the shop refused to send it because its total did not match the payment
-(`total_mismatch`) or its sale receipt had failed (`sale_receipt_failed`). The payment itself is
-fine; the receipt is missing.
+(`total_mismatch`) or its sale receipt had failed (`sale_receipt_failed`). For a COD order (#303),
+Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`), or marked the
+parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
+the receipt is missing.
 
 **What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
-there by hand (every card payment needs one, excess payments included). Write the fiscal code
+there by hand (every card and COD payment needs one, excess payments included). For a COD order,
+Checkbox's "Експрес-накладні" list shows the draft and its error. Write the fiscal code
 on the order's note. A `total_mismatch` is a bug: report it to a developer with the order number.
 
 ## "Розбіжність виплат" (payouts differ)
@@ -95,6 +98,14 @@ together (a provider outage), one email stands for all of them.
 3. Job names and what they affect:
    - `fiscalization.issue_sale_receipt`, `fiscalization.issue_return_receipt`: a receipt is
      missing; see the receipt section above.
+   - `fiscalization.register_cod_draft`: a COD order's waybill has no receipt draft at Checkbox,
+     so no receipt will come when the parcel is collected. Ask a developer to retry the job; if
+     the parcel is already collected, issue the receipt by hand (receipt section above).
+   - `fiscalization.record_cod_receipt`: a COD parcel was collected a day ago and Checkbox has not
+     issued its receipt. Check the draft in Checkbox's "Експрес-накладні" list: if it is still
+     "створено", issue the receipt by hand and delete the draft there.
+   - `fiscalization.drop_cod_draft_cancelled`, `fiscalization.drop_cod_draft_returned`: a draft for
+     a cancelled or returned parcel is still at Checkbox; delete it in the cabinet.
    - `payments.refund`: a refund is waiting; the daily catch-up also picks it up.
    - `shipping.create_waybill`: a waybill was not created; create it from the admin.
    - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.

@@ -111,7 +111,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
             pollDelaysMs: [5, 5, 5],
           })
         : undefined,
-      { taxCodes: [], requireTestRegister: true, ...settings },
+      { taxCodes: [], requireTestRegister: true, codReceipts: false, ...settings },
       app.get(OutboxService),
     );
   }
@@ -180,7 +180,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         tx,
       );
       if (method === 'cod') {
-        // Collected on delivery: succeeded, yet no receipt in Phase 4 (ADR 0021).
+        // Collected on delivery: its receipt comes from the waybill flow, not from here (#303).
         await app.get(PaymentsService).createCodPayment(order.id, TOTAL, tx);
         await app.get(PaymentsService).markCodCollected(order.id, tx);
         const [cod] = await tx
@@ -308,7 +308,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
           tokens: new RedisTokenStore(offline),
           pollDelaysMs: [5, 5, 5],
         }),
-        { taxCodes: [], requireTestRegister: true, ...settings },
+        { taxCodes: [], requireTestRegister: true, codReceipts: false, ...settings },
         app.get(OutboxService),
       );
 

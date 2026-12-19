@@ -67,7 +67,11 @@ import {
 } from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
 import { ReturnReceiptJob } from '../fiscalization/return-receipt.job.js';
+import { CodSaleReceiptJob } from '../fiscalization/cod-sale-receipt.job.js';
+import { DropCodDraftOnCancelJob } from '../fiscalization/drop-cod-draft-on-cancel.job.js';
+import { DropCodDraftOnReturnJob } from '../fiscalization/drop-cod-draft-on-return.job.js';
 import { ExcessSaleReceiptJob } from '../fiscalization/excess-sale-receipt.job.js';
+import { RegisterCodDraftJob } from '../fiscalization/register-cod-draft.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
@@ -146,6 +150,10 @@ export class WorkerModule {
             CompleteDeliveredJob,
             SaleReceiptJob,
             ExcessSaleReceiptJob,
+            RegisterCodDraftJob,
+            CodSaleReceiptJob,
+            DropCodDraftOnCancelJob,
+            DropCodDraftOnReturnJob,
             ReturnReceiptJob,
             CloseShiftJob,
             OrderPlacedEmailJob,

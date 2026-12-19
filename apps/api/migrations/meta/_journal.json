@@ -379,6 +379,13 @@
       "when": 1797687425692,
       "tag": "0053_cod_blocks",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797694428169,
+      "tag": "0054_cod_receipt_drafts",
+      "breakpoints": true
     }
   ]
 }

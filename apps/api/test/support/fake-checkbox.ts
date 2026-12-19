@@ -9,6 +9,15 @@ export const FAKE_CASHIER_PIN = '1234';
 
 type ReceiptPlan = 'done' | 'error' | 'stuck' | 'busy-once';
 
+/** A Nova Poshta waybill draft (#303); statuses in lower case, as the wiki shows them. */
+export interface FakeCodDraft {
+  readonly id: string;
+  readonly ettnNumber: string;
+  readonly body: Record<string, unknown>;
+  status: 'created' | 'done' | 'receipt_error' | 'cancelled' | 'returned';
+  receiptId: string | null;
+}
+
 interface FakeReceipt {
   readonly id: string;
   readonly payload: Record<string, unknown>;
@@ -39,6 +48,11 @@ export class FakeCheckbox {
   signIns = 0;
   shiftOpens = 0;
   sells = 0;
+  readonly drafts = new Map<string, FakeCodDraft>();
+  draftCreates = 0;
+  draftDeletes = 0;
+  /** The next draft is created, but its answer is lost (a 503), as on a timeout. */
+  loseNextDraftAnswer = false;
   private shift: { id: string; status: 'CREATED' | 'OPENED' | 'CLOSING' | 'CLOSED' } | undefined;
 
   /** The current shift's status, for assertions. */
@@ -59,6 +73,29 @@ export class FakeCheckbox {
   /** A receipt Checkbox already has, as after a create whose answer was lost. */
   preload(id: string, payload: Record<string, unknown> = {}): void {
     this.receipts.set(id, { id, payload, status: 'DONE', reads: 0, plan: 'done' });
+  }
+
+  /** The draft registered under this waybill, if any. */
+  draftFor(waybillNumber: string): FakeCodDraft | undefined {
+    return [...this.drafts.values()].find((draft) => draft.ettnNumber === waybillNumber);
+  }
+
+  /** The customer collected the parcel: Checkbox fiscalizes the draft under its own receipt ID. */
+  collect(waybillNumber: string): string {
+    const draft = this.draftFor(waybillNumber);
+    if (draft === undefined) throw new Error(`No draft for ${waybillNumber}`);
+    const receiptId = randomUUID();
+    draft.status = 'done';
+    draft.receiptId = receiptId;
+    this.preload(receiptId, draft.body);
+    return receiptId;
+  }
+
+  /** The customer refused the parcel, or Checkbox failed to issue the receipt. */
+  settleDraft(waybillNumber: string, status: 'cancelled' | 'receipt_error'): void {
+    const draft = this.draftFor(waybillNumber);
+    if (draft === undefined) throw new Error(`No draft for ${waybillNumber}`);
+    draft.status = status;
   }
 
   /** Makes stuck receipts finish. */
@@ -173,6 +210,12 @@ export class FakeCheckbox {
         }
         const payload = (await request.json()) as Record<string, unknown>;
         const id = String(payload.id);
+        // A return of a COD receipt turns its draft `returned` (wiki, #303).
+        for (const draft of this.drafts.values()) {
+          if (draft.receiptId !== null && draft.receiptId === payload.related_receipt_id) {
+            draft.status = 'returned';
+          }
+        }
         // A return must point at a sale Checkbox knows (`receipt.related_not_found`).
         const related = payload.related_receipt_id;
         if (typeof related === 'string' && !this.receipts.has(related)) {
@@ -189,6 +232,64 @@ export class FakeCheckbox {
         }
         this.receipts.set(id, { id, payload, status: 'CREATED', reads: 0, plan: this.plan });
         return HttpResponse.json({ id, status: 'CREATED' }, { status: 201 });
+      }),
+      http.post(`${base}/ettn`, async ({ request }) => {
+        const refused = this.auth(request) ?? this.license(request);
+        if (refused) return refused;
+        const body = (await request.json()) as {
+          receipt_body?: { payments?: { type?: string; ettn?: string; value?: number }[] };
+        };
+        const payment = body.receipt_body?.payments?.[0];
+        if (payment?.type !== 'ETTN' || !payment.ettn) {
+          return HttpResponse.json({ message: 'payments[0] must be ETTN' }, { status: 422 });
+        }
+        this.draftCreates += 1;
+        const draft: FakeCodDraft = {
+          id: randomUUID(),
+          ettnNumber: payment.ettn,
+          body,
+          status: 'created',
+          receiptId: null,
+        };
+        this.drafts.set(draft.id, draft);
+        if (this.loseNextDraftAnswer) {
+          this.loseNextDraftAnswer = false;
+          return HttpResponse.json({ message: 'unavailable' }, { status: 503 });
+        }
+        return HttpResponse.json(this.draftView(draft));
+      }),
+      http.get(`${base}/ettn`, ({ request }) => {
+        const refused = this.auth(request) ?? this.license(request);
+        if (refused) return refused;
+        const query = new URL(request.url).searchParams;
+        if (!query.get('date_from')) {
+          return HttpResponse.json({ message: 'test expects date_from' }, { status: 422 });
+        }
+        const offset = Number(query.get('offset') ?? 0);
+        const limit = Number(query.get('limit') ?? 25);
+        return HttpResponse.json(
+          [...this.drafts.values()].slice(offset, offset + limit).map((d) => this.draftView(d)),
+        );
+      }),
+      http.get(`${base}/ettn/:id`, ({ request, params }) => {
+        const refused = this.auth(request) ?? this.license(request);
+        if (refused) return refused;
+        const draft = this.drafts.get(String(params.id));
+        if (draft === undefined) return HttpResponse.json({ message: 'no' }, { status: 404 });
+        return HttpResponse.json(this.draftView(draft));
+      }),
+      http.delete(`${base}/ettn/:id`, ({ request, params }) => {
+        const refused = this.auth(request) ?? this.license(request);
+        if (refused) return refused;
+        const draft = this.drafts.get(String(params.id));
+        if (draft === undefined) return HttpResponse.json({ message: 'no' }, { status: 404 });
+        // "ЕТТН має бути у статусі 'скасовано' (cancelled) або 'створено' (created)".
+        if (draft.status !== 'created' && draft.status !== 'cancelled') {
+          return HttpResponse.json({ message: 'not deletable' }, { status: 400 });
+        }
+        this.drafts.delete(draft.id);
+        this.draftDeletes += 1;
+        return new HttpResponse('""', { status: 200 });
       }),
       http.get(`${base}/receipts/:id`, ({ request, params }) => {
         const refused = this.auth(request);
@@ -213,6 +314,20 @@ export class FakeCheckbox {
         });
       }),
     ];
+  }
+
+  private draftView(draft: FakeCodDraft): Record<string, unknown> {
+    return {
+      id: draft.id,
+      ettnNumber: draft.ettnNumber,
+      status: draft.status,
+      receiptId: draft.receiptId,
+      returnReceiptId: null,
+      rawError: draft.status === 'receipt_error' ? 'Помилка' : null,
+      totalSum: (draft.body.receipt_body as { payments: { value: number }[] }).payments[0]?.value,
+      lastCheckDate: '2026-12-19T10:00:00+02:00',
+      dateCreated: '2026-12-19T10:00:00+02:00',
+    };
   }
 
   private clientHeaders(request: Request): Response | undefined {

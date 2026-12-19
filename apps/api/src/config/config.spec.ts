@@ -34,6 +34,7 @@ const CHECKBOX = {
   CHECKBOX_LICENSE_KEY: 'live-license-secret',
   CHECKBOX_CASHIER_PIN: 'live-pin-secret',
   CHECKBOX_TAX_CODES: '',
+  CHECKBOX_COD_RECEIPTS: 'false',
 };
 
 const REQUIRED = {
@@ -304,8 +305,8 @@ describe('production guards (#185 J2)', () => {
     );
   });
 
-  it.each(['CHECKBOX_LICENSE_KEY', 'CHECKBOX_TAX_CODES'])(
-    'refuses to start in production without %s (#259)',
+  it.each(['CHECKBOX_LICENSE_KEY', 'CHECKBOX_TAX_CODES', 'CHECKBOX_COD_RECEIPTS'])(
+    'refuses to start in production without %s (#259, #303)',
     (name) => {
       const without = Object.fromEntries(
         Object.entries(PRODUCTION).filter(([key]) => key !== name),

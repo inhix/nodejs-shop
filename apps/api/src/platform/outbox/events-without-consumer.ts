@@ -20,6 +20,5 @@ export const EVENTS_WITHOUT_CONSUMER: ReadonlySet<string> = new Set([
   'shipment.arrived',
   'shipment.delivered',
   'shipment.returning',
-  'shipment.returned',
   'shipment.lost',
 ]);

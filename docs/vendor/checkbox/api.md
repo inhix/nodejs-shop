@@ -255,7 +255,7 @@ or cashier for testing): the tax service receives everything a real register sen
   the shop takes no cash in Phase 4 (COD cash is collected by Nova Poshta).
 - Prepayment/after-payment chains (`/api/v1/prepayment-receipts/...`): for an order paid partly
   in advance and partly on delivery; the shop takes either a card payment or COD, never both.
-- Checkbox's Nova Poshta waybill flow: will be used for COD receipts, see the next section.
+- Checkbox's Nova Poshta waybill flow: used for COD receipts since #303, see the next section.
 - Checkbox's own payment invoices, goods catalogue, orders (couriers only) and reports.
 - monobank's built-in fiscalization (`items` on `invoice/create` and `invoice/cancel`, see
   `monobank/acquiring.md`): one receipt path for both providers is simpler.

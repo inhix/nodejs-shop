@@ -1,0 +1,222 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
+
+import { DRIZZLE } from '../database/database.module.js';
+import type { Database } from '../database/drizzle.js';
+import { OrdersService } from '../orders/orders.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
+import { ShipmentsService } from '../shipping/shipments.service.js';
+import { FISCAL_PROVIDER, FiscalProviderError } from './fiscal-provider.js';
+import type { FiscalProvider, FiscalReceiptRequest } from './fiscal-provider.js';
+import { FISCAL_SETTINGS, FiscalReceiptsService } from './fiscal-receipts.service.js';
+import type { FiscalSettings } from './fiscal-receipts.service.js';
+import { fiscalReceipts } from './fiscalization.schema.js';
+import { ReceiptTotalMismatch, saleReceipt } from './receipt.js';
+
+export type CodDraftOutcome =
+  'registered' | 'already_registered' | 'failed' | 'skipped' | 'not_configured';
+
+export type CodReceiptOutcome =
+  'issued' | 'already_issued' | 'failed' | 'skipped' | 'not_configured';
+
+/**
+ * COD receipts through the provider's Nova Poshta waybill flow (#303, ADR 0021): a draft
+ * registered under the COD waybill, which the provider fiscalizes itself when the customer
+ * collects the parcel; then read back and recorded, so a later refund's return links to it.
+ * Methods that may work if tried later throw, so their job retries.
+ */
+@Injectable()
+export class CodReceiptsService {
+  private readonly logger = new Logger(CodReceiptsService.name);
+
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider | undefined,
+    @Inject(FISCAL_SETTINGS) private readonly settings: FiscalSettings,
+    @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+    @Inject(ShipmentsService) private readonly shipments: ShipmentsService,
+    @Inject(FiscalReceiptsService) private readonly receipts: FiscalReceiptsService,
+  ) {}
+
+  /** Registers the draft for a new COD waybill (`shipment.waybill_created`). */
+  async registerDraft(shipmentId: string): Promise<CodDraftOutcome> {
+    const provider = this.configured();
+    if (provider === undefined) return 'not_configured';
+    const waybill = await this.shipments.waybillForReceipt(shipmentId);
+    // A card order's waybill, or one staff cancelled before this ran.
+    if (waybill?.codAmount == null || waybill.status === 'cancelled') return 'skipped';
+    const payment = (await this.payments.paymentsForOrder(waybill.orderId)).find(
+      (candidate) =>
+        candidate.method === 'cod' &&
+        (candidate.status === 'created' || candidate.status === 'succeeded'),
+    );
+    if (payment === undefined) return 'skipped';
+
+    await this.db
+      .insert(fiscalReceipts)
+      .values({
+        orderId: waybill.orderId,
+        kind: 'sale',
+        paymentId: payment.id,
+        amount: waybill.codAmount,
+        waybillNumber: waybill.waybillNumber,
+      })
+      .onConflictDoNothing();
+    const [row] = await this.db
+      .select()
+      .from(fiscalReceipts)
+      .where(eq(fiscalReceipts.paymentId, payment.id));
+    if (row === undefined) throw new Error(`No receipt row for payment ${payment.id}`);
+    if (row.status === 'issued') return 'already_registered';
+    if (row.status === 'failed') return 'failed';
+    if (row.waybillNumber === waybill.waybillNumber && row.draftRef !== null) {
+      return 'already_registered';
+    }
+    if (row.waybillNumber !== waybill.waybillNumber) {
+      // A new waybill for the order (the old one cancelled): its draft goes, if it is still there.
+      if (row.draftRef !== null) await provider.deleteCodDraft(row.draftRef);
+      await this.db
+        .update(fiscalReceipts)
+        .set({ waybillNumber: waybill.waybillNumber, draftRef: null, amount: waybill.codAmount })
+        .where(eq(fiscalReceipts.id, row.id));
+    }
+
+    await this.receipts.checkRegister(provider);
+    const contents = await this.orders.receiptContents(waybill.orderId);
+    if (contents === undefined) throw new Error(`No order ${waybill.orderId}`);
+    const context = { shipmentId, orderId: waybill.orderId, paymentId: payment.id };
+    let receipt: FiscalReceiptRequest;
+    try {
+      receipt = saleReceipt({
+        receiptId: row.id,
+        lines: contents.lines,
+        discount: contents.discount,
+        shipping: contents.shipping,
+        email: contents.email,
+        paid: waybill.codAmount,
+        taxCodes: this.settings.taxCodes,
+      });
+    } catch (error) {
+      if (!(error instanceof ReceiptTotalMismatch)) throw error;
+      await this.receipts.fail(row.id, 'total_mismatch', {
+        ...context,
+        total: error.receiptTotal,
+        paid: error.paid,
+      });
+      return 'failed';
+    }
+    let draftRef: string;
+    try {
+      // The provider takes no ID of ours: a retry after a lost answer finds the first draft.
+      draftRef =
+        (await provider.findCodDraft(waybill.waybillNumber, waybill.createdAt)) ??
+        (await provider.createCodDraft(receipt, waybill.waybillNumber));
+    } catch (error) {
+      if (error instanceof FiscalProviderError && !error.retryable) {
+        await this.receipts.fail(row.id, error.code ?? 'refused', {
+          ...context,
+          error: error.message,
+        });
+        return 'failed';
+      }
+      throw error;
+    }
+    await this.db
+      .update(fiscalReceipts)
+      .set({ draftRef })
+      .where(
+        and(eq(fiscalReceipts.id, row.id), eq(fiscalReceipts.waybillNumber, waybill.waybillNumber)),
+      );
+    this.logger.log(context, 'COD receipt draft registered');
+    return 'registered';
+  }
+
+  /**
+   * The parcel was collected (`payment.succeeded` for a COD payment): records the receipt the
+   * provider issued from the draft. Throws while it has not yet (the job retries for about a day).
+   */
+  async recordCollected(paymentId: string): Promise<CodReceiptOutcome> {
+    const provider = this.configured();
+    if (provider === undefined) return 'not_configured';
+    const payment = await this.payments.paymentForReceipt(paymentId);
+    if (payment?.method !== 'cod' || payment.status !== 'succeeded') return 'skipped';
+    const [row] = await this.db
+      .select()
+      .from(fiscalReceipts)
+      .where(eq(fiscalReceipts.paymentId, paymentId));
+    if (row?.status === 'issued') return 'already_issued';
+    if (row?.status === 'failed') return 'failed';
+    if (row?.draftRef == null) {
+      throw new FiscalProviderError(`COD payment ${paymentId} has no receipt draft yet`, {
+        retryable: true,
+      });
+    }
+    const context = { paymentId, orderId: payment.orderId };
+    const draft = await provider.codDraft(row.draftRef);
+    if (draft.status === 'waiting') {
+      throw new FiscalProviderError(`COD receipt for payment ${paymentId} is not issued yet`, {
+        retryable: true,
+      });
+    }
+    if (draft.status === 'failed') {
+      await this.receipts.fail(row.id, draft.reason, context);
+      return 'failed';
+    }
+    const outcome = await provider.receiptOutcome(draft.receiptId);
+    if (outcome.status === 'pending') {
+      throw new FiscalProviderError(`COD receipt ${draft.receiptId} is still being fiscalized`, {
+        retryable: true,
+      });
+    }
+    if (outcome.status === 'failed') {
+      await this.receipts.fail(row.id, outcome.reason, context);
+      return 'failed';
+    }
+    await this.db
+      .update(fiscalReceipts)
+      .set({
+        status: 'issued',
+        providerReceiptId: draft.receiptId,
+        fiscalCode: outcome.fiscalCode,
+        taxUrl: outcome.taxUrl,
+        issuedAt: outcome.issuedAt,
+      })
+      .where(and(eq(fiscalReceipts.id, row.id), eq(fiscalReceipts.status, 'pending')));
+    this.logger.log({ ...context, receiptId: row.id }, 'COD fiscal receipt recorded');
+    return 'issued';
+  }
+
+  /**
+   * The waybill will not be collected (staff cancelled it, or the parcel came back): its draft is
+   * deleted at the provider, and our pending receipt with it.
+   */
+  async dropDraft(shipmentId: string): Promise<'dropped' | 'none' | 'not_configured'> {
+    // Not the setting: a draft registered before it was switched off is still cleaned up.
+    const provider = this.provider;
+    if (provider === undefined) return 'not_configured';
+    const waybill = await this.shipments.waybillForReceipt(shipmentId);
+    if (waybill === undefined) return 'none';
+    const [row] = await this.db
+      .select()
+      .from(fiscalReceipts)
+      .where(
+        and(
+          eq(fiscalReceipts.orderId, waybill.orderId),
+          eq(fiscalReceipts.waybillNumber, waybill.waybillNumber),
+          eq(fiscalReceipts.status, 'pending'),
+        ),
+      );
+    if (row === undefined) return 'none';
+    if (row.draftRef !== null) await provider.deleteCodDraft(row.draftRef);
+    await this.db
+      .delete(fiscalReceipts)
+      .where(and(eq(fiscalReceipts.id, row.id), eq(fiscalReceipts.status, 'pending')));
+    this.logger.log({ shipmentId, orderId: waybill.orderId }, 'COD receipt draft dropped');
+    return 'dropped';
+  }
+
+  private configured(): FiscalProvider | undefined {
+    return this.settings.codReceipts ? this.provider : undefined;
+  }
+}
