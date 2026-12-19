@@ -40,21 +40,40 @@ function me(session: { expiresAt: string; absoluteExpiresAt: string | null }): R
   return Response.json({ ...user, session });
 }
 
-function request(cookies: Record<string, string>): NextRequest {
+function request(cookies: Record<string, string>, method: string): NextRequest {
   const cookie = Object.entries(cookies)
     .map(([name, value]) => `${name}=${value}`)
     .join('; ');
   return new NextRequest('http://shop.test/catalog', {
+    method,
     headers: { cookie, 'x-forwarded-for': '203.0.113.7' },
   });
 }
 
+/** Runs the refresh and returns the response it changed. */
+async function refreshResponse(cookies: Record<string, string>, method = 'GET') {
+  const response = NextResponse.next();
+  await refreshSession(request(cookies, method), response, NOW);
+  return response;
+}
+
 /** Runs the refresh and returns the cookies it set, by name. */
 async function refresh(cookies: Record<string, string>) {
-  const response = NextResponse.next();
-  await refreshSession(request(cookies), response, NOW);
+  const response = await refreshResponse(cookies);
   return Object.fromEntries(response.cookies.getAll().map((cookie) => [cookie.name, cookie]));
 }
+
+const expiredProblem = () =>
+  Response.json(
+    {
+      type: 'about:blank',
+      title: 'Unauthorized',
+      status: 401,
+      code: 'session_expired',
+      instance: '/me',
+    },
+    { status: 401, headers: { 'content-type': 'application/problem+json' } },
+  );
 
 const attributes = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' };
 
@@ -133,18 +152,7 @@ describe('refreshSession (proxy)', () => {
   });
 
   it('clears both cookies when the API answers session_expired', async () => {
-    stubApi(
-      Response.json(
-        {
-          type: 'about:blank',
-          title: 'Unauthorized',
-          status: 401,
-          code: 'session_expired',
-          instance: '/me',
-        },
-        { status: 401, headers: { 'content-type': 'application/problem+json' } },
-      ),
-    );
+    stubApi(expiredProblem());
 
     const set = await refresh({ '__Host-session': TOKEN });
 
@@ -167,4 +175,59 @@ describe('refreshSession (proxy)', () => {
       maxAge: 60,
     });
   });
+
+  // A response that writes the cookie carries the token (or ends the session): a shared cache
+  // that stored it would hand that session to the next visitor.
+  it.each([
+    [
+      'moves the cookies',
+      () => me({ expiresAt: '2026-12-18T12:00:00.000Z', absoluteExpiresAt: null }),
+    ],
+    ['clears the cookies', expiredProblem],
+    ['checks later', () => new Response(null, { status: 503 })],
+  ])('keeps every shared cache off a response that %s', async (_, answer) => {
+    stubApi(answer());
+
+    const response = await refreshResponse({ '__Host-session': TOKEN });
+
+    expect(response.cookies.getAll()).not.toEqual([]);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+  });
+
+  it('leaves caching alone when it writes nothing', async () => {
+    stubApi(new Error('not called'));
+
+    const guest = await refreshResponse({});
+    const notDue = await refreshResponse({
+      '__Host-session': TOKEN,
+      '__Host-session-check': seconds('2026-12-18T10:00:01.000Z'),
+    });
+
+    expect(guest.headers.get('cache-control')).toBeNull();
+    expect(notDue.headers.get('cache-control')).toBeNull();
+  });
+
+  it('checks a HEAD request like a GET', async () => {
+    const sent = stubApi(me({ expiresAt: '2026-12-18T12:00:00.000Z', absoluteExpiresAt: null }));
+
+    const response = await refreshResponse({ '__Host-session': TOKEN }, 'HEAD');
+
+    expect(sent).toHaveLength(1);
+    expect(response.cookies.get('__Host-session')).toMatchObject({ value: TOKEN });
+  });
+
+  // A server action may sign in or out and write the cookie itself; re-setting the token this
+  // request started with could overwrite that write.
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
+    'never checks or writes cookies on %s, even when the check is due',
+    async (method) => {
+      const sent = stubApi(new Error('not called'));
+
+      const response = await refreshResponse({ '__Host-session': TOKEN }, method);
+
+      expect(sent).toEqual([]);
+      expect(response.cookies.getAll()).toEqual([]);
+      expect(response.headers.get('cache-control')).toBeNull();
+    },
+  );
 });

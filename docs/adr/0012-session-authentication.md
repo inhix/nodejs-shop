@@ -212,6 +212,13 @@ active the user was: 30 days for customers, 2 hours for staff.
 - **Tampering with the check cookie** only hurts the client: a far-off value lets its own
   cookie end early (it signs in again), a past one costs its own page views a call each
   (rate-limited per IP like any other).
+- **A refreshing response is never shared.** It carries the token in `Set-Cookie`, even on a page
+  Next.js would send as cacheable (prerendered or ISR), so the proxy sets
+  `Cache-Control: private, no-store` on it; a CDN that stored it would sign the next visitor in
+  as this customer. Responses that write no cookie keep the page's own caching.
+- **Only GET and HEAD are checked.** A server action (POST) may sign in or out and write the
+  session cookie itself; re-setting the token the request started with in the same response
+  could undo that write.
 - **Alternatives considered:** a `Session-Expires` header on every authenticated response is
   free to read, but most API calls happen while a server component renders, where the value
   cannot be written; only server actions and route handlers could use it, and pages that use
