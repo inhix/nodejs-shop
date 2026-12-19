@@ -370,9 +370,8 @@ AWS with ECS Fargate · no Kubernetes in production · NAT and networking strate
 
 ## 12. Open questions
 
-- Legal entity (FOP or LLC) and resulting fiscal obligations: confirm with an accountant.
-- Whether COD orders need our own fiscal receipt, or Nova Poshta's cash collection covers it:
-  confirm with an accountant.
+- ~~Legal entity and fiscal obligations; COD receipts~~: answered 2026-12-19 (a ФОП; COD orders
+  need our own receipt), see ADR 0021 "Accountant's answers".
 - Exact product categories and attributes for the seed catalog.
 - Whether staging runs continuously or on demand.
 - Final domain name (needed for SES verification and acquirer onboarding).

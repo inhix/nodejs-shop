@@ -58,7 +58,8 @@ default):
   (`@IgnoresStaleSession()`), so a client still holding one can sign in again.
 - `@Authenticated()`: a valid session (`Authorization: Bearer <token>`, ADR 0012); otherwise
   401 `unauthenticated` with `WWW-Authenticate: Bearer`. Handlers read the user with
-  `@CurrentUser()` and the session with `@CurrentSessionId()`.
+  `@CurrentUser()`, the session with `@CurrentSessionId()` and its expiry, as this request
+  left it, with `@CurrentSessionExpiry()`.
 - `@RequirePermission('users:manage')`: a session whose role grants the permission
   (`src/users/permissions.ts`); otherwise 401 without a session, 403 `forbidden` without the
   permission. Guards check permissions, never roles. Add a permission in the PR whose route
@@ -159,11 +160,15 @@ filter in `src/http/problem-details.filter.ts`:
   limits);
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
-  `too_many_unpaid_orders`, `payment_in_progress`, `order_not_fulfillable`,
+  `too_many_unpaid_orders`, `cod_blocked`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
   `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
-  `stale_version`, `email_not_verified`, `email_already_verified`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
+  `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
+  `discount_code_used`, `invalid_discount_window`, the discount code refusals
+  `discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`,
+  `discount_code_minimum`, `discount_code_exhausted`, `discount_code_already_used`,
+  `discount_code_not_applicable`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
   gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
   `Retry-After` on every operation but the health probes, 413 and 415 on every operation with

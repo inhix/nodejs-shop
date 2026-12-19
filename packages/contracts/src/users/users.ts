@@ -44,6 +44,26 @@ export const userSchema = z
 
 export type User = z.infer<typeof userSchema>;
 
+/**
+ * The session a request was made with. `expiresAt` slides with use (ADR 0012), so the Next.js
+ * apps read it here to keep their session cookie from ending before the session does.
+ */
+export const currentSessionSchema = z
+  .object({
+    expiresAt: z.iso.datetime(),
+    /** When the session ends however active it is (staff roles); `null`: no such limit. */
+    absoluteExpiresAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: 'CurrentSession' });
+
+export type CurrentSession = z.infer<typeof currentSessionSchema>;
+
+export const currentUserSchema = userSchema
+  .extend({ session: currentSessionSchema })
+  .meta({ id: 'CurrentUser', description: 'The signed-in user and the session of this request.' });
+
+export type CurrentUser = z.infer<typeof currentUserSchema>;
+
 export const registerRequestSchema = z
   .strictObject({
     email: emailSchema,

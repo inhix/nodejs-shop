@@ -1,3 +1,4 @@
+import { buttonVariants } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
@@ -12,6 +13,9 @@ export function SiteHeader() {
           {t('Shop.name')}
         </Link>
         <div className="flex items-center gap-2">
+          <Link href="/catalog" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+            {t('Catalog.title')}
+          </Link>
           {/* The cart and account links go here, with their pages. */}
           <LanguageSwitcher />
         </div>

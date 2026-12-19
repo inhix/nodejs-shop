@@ -10,6 +10,7 @@ import { CatalogJobsModule } from '../catalog/catalog.module.js';
 import { ImageSweepJob } from '../catalog/image-sweep.job.js';
 import { CheckoutJobsModule } from '../checkout/checkout.module.js';
 import { OrderExpiryJob } from '../checkout/order-expiry.job.js';
+import { ReleaseDiscountJob } from '../checkout/release-discount.job.js';
 import type { AppConfig } from '../config/config.js';
 import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -21,6 +22,7 @@ import { OrdersJobsModule } from '../orders/orders.module.js';
 import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
 import { PaymentRetiredInvoiceJob } from '../payments/payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
+import { PayoutCheckJob } from '../payments/payout-check.job.js';
 import { PaymentsJobsModule } from '../payments/payments.module.js';
 import { RefundExcessJob } from '../payments/refund-excess.job.js';
 import { RefundMissingJob } from '../payments/refund-missing.job.js';
@@ -32,6 +34,10 @@ import { OutboxRetentionJob } from '../platform/outbox/outbox-retention.job.js';
 import { PlatformModule } from '../platform/platform.module.js';
 import { StorageModule } from '../platform/storage/storage.module.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
+import { jobFailureReporter } from '../platform/queue/job-failure-reporter.js';
+import { JobFailedAlertJob } from '../notifications/job-failed-alert.job.js';
+import { PayoutMismatchAlertJob } from '../notifications/payout-mismatch-alert.job.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
@@ -61,6 +67,11 @@ import {
 } from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
 import { ReturnReceiptJob } from '../fiscalization/return-receipt.job.js';
+import { CodSaleReceiptJob } from '../fiscalization/cod-sale-receipt.job.js';
+import { DropCodDraftOnCancelJob } from '../fiscalization/drop-cod-draft-on-cancel.job.js';
+import { DropCodDraftOnReturnJob } from '../fiscalization/drop-cod-draft-on-return.job.js';
+import { ExcessSaleReceiptJob } from '../fiscalization/excess-sale-receipt.job.js';
+import { RegisterCodDraftJob } from '../fiscalization/register-cod-draft.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
@@ -122,7 +133,9 @@ export class WorkerModule {
             OutboxRetentionJob,
             CartCleanupJob,
             OrderExpiryJob,
+            ReleaseDiscountJob,
             PaymentReconciliationJob,
+            PayoutCheckJob,
             PaymentRetiredInvoiceJob,
             RequestRefundJob,
             RefundJob,
@@ -136,6 +149,11 @@ export class WorkerModule {
             ParcelTrackingJob,
             CompleteDeliveredJob,
             SaleReceiptJob,
+            ExcessSaleReceiptJob,
+            RegisterCodDraftJob,
+            CodSaleReceiptJob,
+            DropCodDraftOnCancelJob,
+            DropCodDraftOnReturnJob,
             ReturnReceiptJob,
             CloseShiftJob,
             OrderPlacedEmailJob,
@@ -151,17 +169,26 @@ export class WorkerModule {
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
             PasswordResetEmailJob,
+            JobFailedAlertJob,
+            PayoutMismatchAlertJob,
           ],
           useFactory: (...handlers: JobHandler[]): JobHandler[] => handlers,
         },
         {
           provide: JobRunner,
-          inject: [JOB_HANDLERS, PinoLogger],
-          useFactory: (handlers: JobHandler[], pino: PinoLogger) =>
+          inject: [JOB_HANDLERS, PinoLogger, DRIZZLE, OutboxService],
+          useFactory: (
+            handlers: JobHandler[],
+            pino: PinoLogger,
+            db: Database,
+            outbox: OutboxService,
+          ) =>
             new JobRunner(handlers, {
               redisUrl: config.REDIS_URL,
               drainDelaySeconds: options.drainDelaySeconds,
               logContext: jobLogContext(pino),
+              // Staff hear about jobs that ran out of retries (#295).
+              onFinalFailure: jobFailureReporter(db, outbox),
             }),
         },
         {

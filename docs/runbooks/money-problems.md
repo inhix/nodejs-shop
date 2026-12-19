@@ -1,0 +1,114 @@
+# Money problems: what a staff alert means and what to do
+
+Every alert below arrives by email at `STAFF_ALERT_EMAIL`, in Ukrainian, with the order number
+and record IDs, never the customer's contact details (look the order up in the admin by its
+number). Each one is also an error line in the logs. The shop never moves money on its own
+beyond what is described here; anything else is a person's decision.
+
+## "Зайва оплата" (excess payment)
+
+**What happened.** A provider took money the order could not use (ADR 0019):
+
+- *Paid twice* (`duplicate`): the customer completed two payment pages for one order, e.g. in two
+  tabs, or monobank and then LiqPay.
+- *Paid after the order closed* (`order_not_payable`): the payment landed after the order was
+  cancelled or had expired.
+
+**What the shop already does.** The extra payment is refunded in full automatically
+(`payments.refund_excess`, ADR 0022). The order itself is not changed: if it was paid once, it
+goes ahead as normal.
+
+**What to do.**
+
+1. Open the order in the admin and check its refunds: the `excess` refund should reach
+   `succeeded` within minutes (LiqPay can take longer if it pays the refund from incoming money).
+2. If it is `failed`, see "Повернення коштів не вдалося" below.
+3. If the order was cancelled and the customer still wants the goods, ask them to order again:
+   the refunded payment cannot be moved to a new order.
+4. Receipts are automatic: the excess payment gets a sale receipt, and the refund a return
+   receipt (#301). If either fails, see "Фіскальний чек не видано" below.
+
+## "Кошти повернено поза магазином" (refunded outside the shop)
+
+**What happened.** Someone refunded a payment in the monobank or LiqPay cabinet. The shop
+recorded it as a `manual` refund and issues the return receipt, but did not change the order
+(ADR 0022).
+
+**What to do.** Find out who refunded it and why. If the order should not go ahead, cancel it in
+the admin. If it was a mistake and the goods were already sent, contact the customer: the shop
+cannot take the money again.
+
+## "Повернення коштів не вдалося" (refund refused)
+
+**What happened.** The provider refused a refund for good (not an outage: those are retried). The
+money is still with the shop. The alert shows the provider's answer.
+
+**What to do.**
+
+1. Look the payment up in the provider's cabinet by the payment ID in the alert.
+2. Common causes: the payment is already refunded there (then the next webhook or reconciliation
+   records it), the merchant balance cannot cover the refund, or the card was closed.
+3. The shop tries again once a day (`payments.refund_missing`). If the cause will not go away,
+   refund by bank transfer and ask a developer to record it.
+
+## "Фіскальний чек не видано" (fiscal receipt failed)
+
+**What happened.** Checkbox reported the receipt as `ERROR`, refused it (e.g. the test register's
+monthly limit), or the shop refused to send it because its total did not match the payment
+(`total_mismatch`) or its sale receipt had failed (`sale_receipt_failed`). For a COD order (#303),
+Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`), or marked the
+parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
+the receipt is missing.
+
+**What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
+there by hand (every card and COD payment needs one, excess payments included). For a COD order,
+Checkbox's "Експрес-накладні" list shows the draft and its error. Write the fiscal code
+on the order's note. A `total_mismatch` is a bug: report it to a developer with the order number.
+
+## "Розбіжність виплат" (payouts differ)
+
+**What happened.** The daily payout check (06:00 Kyiv, for the previous day) compared a
+provider's successful payments with the ones the shop marked paid, and they differ. Refunded
+payments are left out on both sides. Up to 50 differences are listed; the rest are in the logs.
+
+- *"оплачено у провайдера, у магазині не зараховано"*: the provider took money the shop did not
+  record. Look the payment up in the provider's cabinet: if it belongs to an order, the webhook
+  and reconciliation missed it (ask a developer); if the shop refunded it, the refund never
+  reached the provider (see "Повернення коштів не вдалося").
+- *"у магазині оплачено, у провайдера немає"*: the shop marked a payment paid that the provider
+  does not list. **Do not ship the order until this is explained.** The usual cause is a test
+  token or sandbox keys in production; a fake provider URL is another.
+- *"різні суми"*: both list it with different amounts. Ask a developer: amounts are checked on
+  every webhook, so this is a bug.
+
+If a provider does not answer, the check is retried; out of retries, a "Фонова задача не
+виконалася" alert names `payments.check_payouts`.
+
+## "Фонова задача не виконалася" (a job ran out of retries)
+
+**What happened.** A background job (a receipt, a refund, a waybill, reconciliation…) failed on
+every attempt and will not run again. At most one such email per job type per hour: if many fail
+together (a provider outage), one email stands for all of them.
+
+**What to do.**
+
+1. Note the job name and ID from the alert, and ask a developer to look at the logs by job ID.
+2. Most failures are a provider being down for hours. Once it is back, a developer can retry the
+   failed jobs (BullMQ keeps them for 30 days).
+3. Job names and what they affect:
+   - `fiscalization.issue_sale_receipt`, `fiscalization.issue_return_receipt`: a receipt is
+     missing; see the receipt section above.
+   - `fiscalization.register_cod_draft`: a COD order's waybill has no receipt draft at Checkbox,
+     so no receipt will come when the parcel is collected. Ask a developer to retry the job; if
+     the parcel is already collected, issue the receipt by hand (receipt section above).
+   - `fiscalization.record_cod_receipt`: a COD parcel was collected a day ago and Checkbox has not
+     issued its receipt. Check the draft in Checkbox's "Експрес-накладні" list: if it is still
+     "створено", issue the receipt by hand and delete the draft there.
+   - `fiscalization.drop_cod_draft_cancelled`, `fiscalization.drop_cod_draft_returned`: a draft for
+     a cancelled or returned parcel is still at Checkbox; delete it in the cabinet.
+   - `payments.refund`: a refund is waiting; the daily catch-up also picks it up.
+   - `shipping.create_waybill`: a waybill was not created; create it from the admin.
+   - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.
+
+Emails that fail for good (`notifications` jobs) only leave an error in the logs: if email itself
+is failing, an alert email would fail too.

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { FiscalProviderError } from '../fiscal-provider.js';
 import type {
+  CodDraftState,
   FiscalProvider,
   FiscalReceiptRequest,
   ReceiptOutcome,
@@ -16,6 +17,10 @@ const CLIENT_NAME = 'shop-api';
 const CLIENT_VERSION = '1';
 /** "Інтернет еквайринг": the payment label for both providers until the accountant says (#259, Q4). */
 export const CARD_PAYMENT_LABEL = 'Інтернет еквайринг';
+/** A COD draft's payment: "завжди має значення" (always) `ETTN` / "Експрес-накладна" (#303). */
+export const COD_PAYMENT_LABEL = 'Експрес-накладна';
+/** Drafts listed per page when looking for one by waybill (the maximum is 1000). */
+const DRAFT_PAGE = 500;
 
 export interface CheckboxOptions {
   readonly baseUrl: string;
@@ -44,6 +49,15 @@ const receiptSchema = z.looseObject({
   fiscal_code: z.string().nullish(),
   fiscal_date: z.string().nullish(),
   tax_url: z.string().nullish(),
+});
+
+// The wiki shows the statuses in lower case, the OpenAPI document in capitals (vendor doc).
+const draftSchema = z.looseObject({
+  id: z.string().min(1),
+  ettnNumber: z.string().nullish(),
+  status: z.string().transform((status) => status.toLowerCase()),
+  receiptId: z.string().nullish(),
+  rawError: z.string().nullish(),
 });
 
 interface Answer {
@@ -159,6 +173,76 @@ export class CheckboxProvider implements FiscalProvider {
     throw new FiscalProviderError('The Checkbox shift is not closed yet', { retryable: true });
   }
 
+  async createCodDraft(receipt: FiscalReceiptRequest, waybillNumber: string): Promise<string> {
+    const answer = await this.call(
+      'POST',
+      '/api/v1/ettn',
+      codDraftPayload(receipt, waybillNumber),
+      {
+        license: true,
+      },
+    );
+    const draft = draftSchema.safeParse(this.expectOk(answer, 'register a COD draft'));
+    if (!draft.success) throw new FiscalProviderError('Checkbox COD draft is unreadable');
+    return draft.data.id;
+  }
+
+  async findCodDraft(waybillNumber: string, since: Date): Promise<string | null> {
+    // A day earlier: the docs do not say which time zone `date_from` is in.
+    const from = new Date(since.getTime() - 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 19)
+      .replace('T', ' ');
+    for (let offset = 0; ; offset += DRAFT_PAGE) {
+      const query = new URLSearchParams({
+        date_from: from,
+        provider: 'novapost',
+        limit: String(DRAFT_PAGE),
+        offset: String(offset),
+      });
+      const answer = await this.call('GET', `/api/v1/ettn?${query.toString()}`, undefined, {
+        license: true,
+      });
+      const page = z.array(draftSchema).safeParse(this.expectOk(answer, 'list COD drafts'));
+      if (!page.success) throw new FiscalProviderError('Checkbox COD drafts are unreadable');
+      const found = page.data.find((draft) => draft.ettnNumber === waybillNumber);
+      if (found !== undefined) return found.id;
+      if (page.data.length < DRAFT_PAGE) return null;
+    }
+  }
+
+  async codDraft(draftId: string): Promise<CodDraftState> {
+    const answer = await this.call(
+      'GET',
+      `/api/v1/ettn/${encodeURIComponent(draftId)}`,
+      undefined,
+      { license: true },
+    );
+    const draft = draftSchema.safeParse(this.expectOk(answer, 'read a COD draft'));
+    if (!draft.success) throw new FiscalProviderError('Checkbox COD draft is unreadable');
+    const { status, receiptId } = draft.data;
+    // `returned`: fiscalized, then returned by our own return receipt.
+    if (['done', 'done_without_sms', 'returned'].includes(status) && receiptId) {
+      return { status: 'fiscalized', receiptId };
+    }
+    if (status === 'receipt_error' || status === 'cancelled') {
+      // Not `rawError`: it may quote the receipt (the customer's email).
+      return { status: 'failed', reason: `cod_${status}` };
+    }
+    return { status: 'waiting' };
+  }
+
+  async deleteCodDraft(draftId: string): Promise<void> {
+    const answer = await this.call(
+      'DELETE',
+      `/api/v1/ettn/${encodeURIComponent(draftId)}`,
+      undefined,
+      { license: true },
+    );
+    if (answer.status === 404) return;
+    this.expectOk(answer, 'delete a COD draft');
+  }
+
   /** The cashier's current shift; undefined when there is none (Checkbox answers `null`). */
   private async currentShift(): Promise<z.infer<typeof shiftSchema> | undefined> {
     const answer = await this.call('GET', '/api/v1/cashier/shift');
@@ -187,7 +271,7 @@ export class CheckboxProvider implements FiscalProvider {
 
   /** A signed-in call; signs in again once if Checkbox says the token is no longer valid. */
   private async call(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: unknown,
     options: { license?: boolean } = {},
@@ -220,7 +304,7 @@ export class CheckboxProvider implements FiscalProvider {
   }
 
   private async send(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body: unknown,
     auth: { token?: string; license?: boolean | undefined },
@@ -272,9 +356,39 @@ export class CheckboxProvider implements FiscalProvider {
 
 /** `POST /api/v1/receipts/sell` (docs/vendor/checkbox/api.md, "Sale and return"). */
 export function sellPayload(receipt: FiscalReceiptRequest): Record<string, unknown> {
-  const tax = receipt.taxCodes.length === 0 ? {} : { tax: [...receipt.taxCodes] };
   return {
     id: receipt.id,
+    ...goodsAndDiscount(receipt),
+    payments: [{ type: 'CASHLESS', value: receipt.cardPayment, label: CARD_PAYMENT_LABEL }],
+    ...(receipt.email !== null && { delivery: { email: receipt.email } }),
+    ...(receipt.relatedReceiptId !== null && { related_receipt_id: receipt.relatedReceiptId }),
+  };
+}
+
+/**
+ * `POST /api/v1/ettn` (docs/vendor/checkbox/api.md, "Nova Poshta waybill receipts"): the sale
+ * receipt's goods and discount, paid by one `ETTN` payment equal to the waybill's COD amount.
+ */
+export function codDraftPayload(
+  receipt: FiscalReceiptRequest,
+  waybillNumber: string,
+): Record<string, unknown> {
+  return {
+    receipt_body: {
+      ...goodsAndDiscount(receipt),
+      payments: [
+        { type: 'ETTN', label: COD_PAYMENT_LABEL, value: receipt.cardPayment, ettn: waybillNumber },
+      ],
+      ...(receipt.email !== null && { delivery: { emails: [receipt.email] } }),
+    },
+    provider: 'novapost',
+  };
+}
+
+/** The lines and the receipt-wide discount, the same on a receipt and on a COD draft. */
+function goodsAndDiscount(receipt: FiscalReceiptRequest): Record<string, unknown> {
+  const tax = receipt.taxCodes.length === 0 ? {} : { tax: [...receipt.taxCodes] };
+  return {
     goods: receipt.lines.map((line) => ({
       good: { code: line.code, name: line.name, price: line.unitPrice, ...tax },
       // Thousandths: 1 unit = 1000.
@@ -292,9 +406,6 @@ export function sellPayload(receipt: FiscalReceiptRequest): Record<string, unkno
         },
       ],
     }),
-    payments: [{ type: 'CASHLESS', value: receipt.cardPayment, label: CARD_PAYMENT_LABEL }],
-    ...(receipt.email !== null && { delivery: { email: receipt.email } }),
-    ...(receipt.relatedReceiptId !== null && { related_receipt_id: receipt.relatedReceiptId }),
   };
 }
 

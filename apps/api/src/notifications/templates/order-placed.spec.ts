@@ -35,6 +35,7 @@ const order: Order = {
     city: 'Київ',
     region: 'Київська',
   },
+  payment: { state: 'not_started' },
   timeline: [{ status: 'pending_payment', at: '2026-12-16T10:00:00.000Z' }],
 };
 

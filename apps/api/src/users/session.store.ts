@@ -44,7 +44,8 @@ export interface SessionStore {
   create(session: NewSession, executor?: DbExecutor): Promise<CreatedSession>;
   /**
    * The user and session behind a token, or `undefined` when it is unknown, expired, or past
-   * its absolute limit. Extends the session when less than half of its idle window is left.
+   * its absolute limit. Extends the session when less than half of its idle window is left,
+   * and returns the expiry as it is after that.
    */
   authenticate(token: string): Promise<RequestAuth | undefined>;
   revoke(sessionId: string): Promise<void>;
@@ -122,7 +123,11 @@ export class PostgresSessionStore implements SessionStore {
         .set({ ...(expiresAt !== undefined && { expiresAt }), lastSeenAt: now })
         .where(eq(sessions.id, row.sessionId));
     }
-    return { user: row.user, sessionId: row.sessionId };
+    return {
+      user: row.user,
+      sessionId: row.sessionId,
+      expiry: { expiresAt: expiresAt ?? row.expiresAt, absoluteExpiresAt: row.absoluteExpiresAt },
+    };
   }
 
   async revoke(sessionId: string): Promise<void> {

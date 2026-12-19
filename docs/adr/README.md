@@ -42,5 +42,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0023](0023-email-and-notifications.md) | Email and notifications: SES in production, Mailpit locally | Accepted |
 | [0024](0024-client-ip-behind-nextjs.md) | The client IP behind the Next.js servers, and shared IPs | Accepted |
 | [0025](0025-storefront-i18n-routing.md) | Storefront languages: next-intl, Ukrainian without a URL prefix | Accepted |
+| [0026](0026-discount-codes.md) | Discount codes | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.
