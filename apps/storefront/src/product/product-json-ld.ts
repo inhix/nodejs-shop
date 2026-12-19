@@ -1,0 +1,37 @@
+import type { ProductDetail } from '@shop/contracts';
+import { moneyToDecimal } from '@shop/ui';
+
+/**
+ * schema.org `Product` for search engines: one `Offer` per variant, with the API's price as a
+ * decimal string in hryvnias (from integer kopiykas, never a float) and its availability.
+ */
+export function productJsonLd(product: ProductDetail): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name,
+    ...(product.description === null ? {} : { description: product.description }),
+    ...(product.images.length === 0 ? {} : { image: product.images.map((image) => image.url) }),
+    offers: product.variants.map((variant) => ({
+      '@type': 'Offer',
+      sku: variant.sku,
+      price: moneyToDecimal(variant.price),
+      priceCurrency: variant.price.currency,
+      availability: variant.inStock
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+    })),
+  };
+}
+
+/**
+ * JSON for an inline `<script type="application/ld+json">`. `<`, `>` and `&` are written as
+ * `\u` escapes, which JSON readers decode back, so text from the catalog (`</script>`) can
+ * never close the tag or open another one (the Next.js JSON-LD guide).
+ */
+export function serializeJsonLd(data: Record<string, unknown>): string {
+  return JSON.stringify(data)
+    .replaceAll('<', '\\u003c')
+    .replaceAll('>', '\\u003e')
+    .replaceAll('&', '\\u0026');
+}

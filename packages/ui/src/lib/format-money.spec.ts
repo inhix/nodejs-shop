@@ -1,7 +1,7 @@
 import { MAX_KOPIYKAS } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { formatMoney } from './format-money.js';
+import { formatMoney, moneyToDecimal } from './format-money.js';
 
 // Intl separates groups, and the amount from the sign, with a no-break space (U+00A0).
 const NBSP = String.fromCodePoint(0xa0);
@@ -50,5 +50,18 @@ describe('formatMoney', () => {
 
   it('rejects an invalid currency code', () => {
     expect(() => formatMoney({ amount: 100, currency: 'hryvnia' }, 'uk')).toThrow(RangeError);
+  });
+});
+
+describe('moneyToDecimal', () => {
+  it('writes minor units as a decimal string without floats', () => {
+    expect(moneyToDecimal(uah(12_550))).toBe('125.50');
+    expect(moneyToDecimal(uah(5))).toBe('0.05');
+    expect(moneyToDecimal(uah(Number.MAX_SAFE_INTEGER))).toBe('90071992547409.91');
+    expect(moneyToDecimal({ amount: 500, currency: 'JPY' })).toBe('500');
+  });
+
+  it('rejects an amount that is not an integer', () => {
+    expect(() => moneyToDecimal(uah(0.1))).toThrow(RangeError);
   });
 });

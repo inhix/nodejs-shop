@@ -71,5 +71,14 @@
       "invalidCursor": "This page link has expired. Start from the first page.",
       "generic": "The products could not be loaded. Please try again."
     }
+  },
+  "Product": {
+    "variants": "Options",
+    "sku": "SKU {sku}",
+    "inStock": "In stock",
+    "outOfStock": "Out of stock",
+    "addToCart": "Add to cart",
+    "cartSoon": "Online ordering is coming soon.",
+    "delivery": "Delivery by Nova Poshta to a branch or parcel locker, at the carrier's rates."
   }
 }

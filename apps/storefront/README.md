@@ -27,10 +27,15 @@ process prints the variable names (never the values) and exits with code 1.
 
 ## Calling the API
 
-- `getApiClient()` (`src/api-client.ts`): the only way to call the API. It forwards the
-  browser's IP and sends the session as a bearer token. On `session_expired` it repeats the
-  request once as a guest and clears the cookie where cookies are writable (ADR 0012,
-  Amendments).
+- `getApiClient()` (`src/api-client.ts`): the client for everything that depends on the
+  visitor. It forwards the browser's IP and sends the session as a bearer token. On
+  `session_expired` it repeats the request once as a guest and clears the cookie where cookies
+  are writable (ADR 0012, Amendments). It reads the request's headers, so its pages render per
+  request.
+- `getPublicApiClient()` (`src/public-api-client.ts`): for public data that is the same for
+  everyone (catalog, products). It reads no headers or cookies and Next.js caches its answers
+  for five minutes, so its pages can be static and regenerated (ISR). The API counts these
+  calls against this server's IP, not the visitor's (ADR 0008, Amendments).
 - `src/session/`: the `__Host-session` cookie (httpOnly, Secure, SameSite=Lax, Max-Age from the
   API's `expiresAt`). Set and clear it only in server actions or route handlers.
 - `toApiError(error, response)` (`src/api-error/`): Problem Details to
@@ -75,6 +80,11 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   unavailable; the products still show. Product cards
   link to `/product/[slug]` and show no photo yet: images come from another origin (S3 or
   CloudFront), which the CSP's `img-src` does not allow.
+- `/product/[slug]` and `/en/product/[slug]`: a product page with its variants (`?variant=<id>`
+  picks one), price, availability and the delivery note; an unknown slug is the 404 page.
+  Rendered on first visit, then cached and regenerated at most every five minutes (ISR); the
+  build renders none and needs no API. Images are not shown yet (open question: they come
+  from the media origin, which the CSP does not allow).
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

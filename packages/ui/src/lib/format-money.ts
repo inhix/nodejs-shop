@@ -15,11 +15,7 @@ const INTL_LOCALES: Record<Locale, string> = { uk: 'uk-UA', en: 'en-GB' };
  * Throws a `RangeError` on an amount that is not a safe integer, or an invalid currency code.
  */
 export function formatMoney(money: Money, locale: Locale): string {
-  if (!Number.isSafeInteger(money.amount)) {
-    throw new RangeError(
-      `Money amount must be an integer in minor units, got ${String(money.amount)}`,
-    );
-  }
+  assertMinorUnits(money.amount);
   const format = new Intl.NumberFormat(INTL_LOCALES[locale], {
     style: 'currency',
     currency: money.currency,
@@ -28,6 +24,25 @@ export function formatMoney(money: Money, locale: Locale): string {
   // Minor units per major unit for this currency: 2 for UAH, 0 for JPY.
   const digits = format.resolvedOptions().maximumFractionDigits ?? 0;
   return format.format(toDecimalString(money.amount, digits));
+}
+
+/**
+ * Money as a plain decimal string in major units, for machine-readable output such as
+ * schema.org prices: `{ amount: 12550, currency: 'UAH' }` is "125.50". Built from the integer
+ * digits, never through a float. Throws a `RangeError` like `formatMoney`.
+ */
+export function moneyToDecimal(money: Money): `${number}` {
+  assertMinorUnits(money.amount);
+  const digits =
+    new Intl.NumberFormat('en', { style: 'currency', currency: money.currency }).resolvedOptions()
+      .maximumFractionDigits ?? 0;
+  return toDecimalString(money.amount, digits);
+}
+
+function assertMinorUnits(amount: number): void {
+  if (!Number.isSafeInteger(amount)) {
+    throw new RangeError(`Money amount must be an integer in minor units, got ${String(amount)}`);
+  }
 }
 
 /** `toDecimalString(-1205, 2)` is "-12.05". */
