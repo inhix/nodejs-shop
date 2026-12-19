@@ -40,12 +40,28 @@ function Level({ nodes, activeSlug }: { nodes: CategoryNode[]; activeSlug?: stri
   );
 }
 
-export function CategoryMenu({ tree, activeSlug }: { tree: CategoryNode[]; activeSlug?: string }) {
+/**
+ * The category menu. `tree` is `null` when the categories could not be loaded: "All products"
+ * still works, and a short note says the rest is missing instead of the menu vanishing.
+ */
+export function CategoryMenu({
+  tree,
+  activeSlug,
+}: {
+  tree: CategoryNode[] | null;
+  activeSlug?: string;
+}) {
   const t = useTranslations('Catalog');
   return (
     <nav aria-label={t('categories')} className="flex flex-col gap-0.5 text-sm">
       <MenuLink href="/catalog" active={activeSlug === undefined} label={t('allProducts')} />
-      <Level nodes={tree} activeSlug={activeSlug} />
+      {tree === null ? (
+        <p role="status" className="px-2 py-1 text-muted-foreground">
+          {t('categoriesUnavailable')}
+        </p>
+      ) : (
+        <Level nodes={tree} activeSlug={activeSlug} />
+      )}
     </nav>
   );
 }

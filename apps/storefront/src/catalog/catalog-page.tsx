@@ -74,9 +74,10 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
       <SearchForm action={action} filters={filters} />
       <div className="grid gap-8 md:grid-cols-[14rem_1fr]">
         <aside className="flex flex-col gap-6">
-          {categories.ok && (
-            <CategoryMenu tree={categoryTree(categories.data)} activeSlug={categorySlug} />
-          )}
+          <CategoryMenu
+            tree={categories.ok ? categoryTree(categories.data) : null}
+            activeSlug={categorySlug}
+          />
           <FiltersForm action={action} filters={filters} invalid={invalid} />
         </aside>
         <section aria-label={heading}>

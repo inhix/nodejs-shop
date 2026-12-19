@@ -29,6 +29,7 @@
     "searchTitle": "Search: {q}",
     "categories": "Categories",
     "allProducts": "All products",
+    "categoriesUnavailable": "Categories couldn't be loaded. Try refreshing the page.",
     "search": {
       "label": "Search products",
       "placeholder": "Name or SKU",

@@ -29,6 +29,7 @@
     "searchTitle": "Пошук: {q}",
     "categories": "Категорії",
     "allProducts": "Усі товари",
+    "categoriesUnavailable": "Не вдалося завантажити категорії. Спробуйте оновити сторінку.",
     "search": {
       "label": "Пошук товарів",
       "placeholder": "Назва або артикул",
