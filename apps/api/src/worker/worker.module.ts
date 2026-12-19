@@ -10,6 +10,7 @@ import { CatalogJobsModule } from '../catalog/catalog.module.js';
 import { ImageSweepJob } from '../catalog/image-sweep.job.js';
 import { CheckoutJobsModule } from '../checkout/checkout.module.js';
 import { OrderExpiryJob } from '../checkout/order-expiry.job.js';
+import { ReleaseDiscountJob } from '../checkout/release-discount.job.js';
 import type { AppConfig } from '../config/config.js';
 import { DatabaseModule, DRIZZLE, PG_PROBE_POOL } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -122,6 +123,7 @@ export class WorkerModule {
             OutboxRetentionJob,
             CartCleanupJob,
             OrderExpiryJob,
+            ReleaseDiscountJob,
             PaymentReconciliationJob,
             PaymentRetiredInvoiceJob,
             RequestRefundJob,

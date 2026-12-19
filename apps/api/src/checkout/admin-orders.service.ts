@@ -15,6 +15,7 @@ import { OrdersService } from '../orders/orders.service.js';
 import type { AdminOrderFilter } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { FiscalReceiptsReader } from '../fiscalization/fiscal-receipts.reader.js';
+import { DiscountsService } from './discounts.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
@@ -65,6 +66,7 @@ export class AdminOrdersService {
     @Inject(ShipmentsService) private readonly shipments: ShipmentsService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
     @Inject(FiscalReceiptsReader) private readonly receipts: FiscalReceiptsReader,
+    @Inject(DiscountsService) private readonly discounts: DiscountsService,
   ) {}
 
   list(query: AdminOrderListQuery): Promise<AdminOrderList> {
@@ -82,13 +84,14 @@ export class AdminOrdersService {
   async get(orderId: string): Promise<AdminOrder> {
     const order = await this.orders.adminView(orderId);
     if (order === undefined) throw notFound();
-    const [payments, refunds, receipts, shipment] = await Promise.all([
+    const [payments, refunds, receipts, shipment, discountCode] = await Promise.all([
       this.payments.paymentsForOrder(orderId),
       this.refunds.refundsForOrder(orderId),
       this.receipts.receiptsForOrder(orderId),
       this.shipments.shipmentForOrder(orderId),
+      this.discounts.codeForOrder(orderId),
     ]);
-    return { ...order, payments, refunds, receipts, shipment };
+    return { ...order, payments, refunds, receipts, shipment, discountCode };
   }
 
   /** `paid` or `confirmed` → `fulfilling`. Repeating it on a `fulfilling` order is a no-op. */

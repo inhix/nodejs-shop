@@ -139,3 +139,31 @@ export const updateDiscountCodeRequestSchema = z
   .meta({ id: 'UpdateDiscountCodeRequest' });
 
 export type UpdateDiscountCodeRequest = z.infer<typeof updateDiscountCodeRequestSchema>;
+
+/**
+ * `POST /store/discount-codes/check` (#293): what a code would take off the current cart. With
+ * the customer's email or phone, "once per customer" is checked too; checkout checks it anyway.
+ */
+export const discountCheckRequestSchema = z
+  .strictObject({
+    code: discountCodeTextSchema,
+    email: z.email().trim().toLowerCase().max(254).optional(),
+    /** As the customer typed it; normalized to +380… like checkout's. */
+    phone: z.string().trim().min(1).max(40).optional(),
+  })
+  .meta({ id: 'DiscountCheckRequest' });
+
+export type DiscountCheckRequest = z.infer<typeof discountCheckRequestSchema>;
+
+/** The code applies: the amounts to show before checkout. */
+export const discountCheckSchema = z
+  .object({
+    code: z.string(),
+    subtotal: moneySchema,
+    discount: moneySchema,
+    /** What checkout's `expectedTotal` must be (with no shipping charge). */
+    total: moneySchema,
+  })
+  .meta({ id: 'DiscountCheck' });
+
+export type DiscountCheck = z.infer<typeof discountCheckSchema>;
