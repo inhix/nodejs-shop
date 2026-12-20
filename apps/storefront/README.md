@@ -23,6 +23,7 @@ process prints the variable names (never the values) and exits with code 1.
 | Variable          | Required | Notes                                                                            |
 | ----------------- | -------- | -------------------------------------------------------------------------------- |
 | `API_URL`         | yes      | `http(s)://` URL of the API, used on the server only                             |
+| `ASSETS_BASE_URL` | yes      | Same value as the API's; pages may load images from its origin (ADR 0027)        |
 | `STOREFRONT_PORT` | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run |
 
 ## Calling the API
@@ -78,13 +79,12 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   category is a 404, checked in its layout before `loading.tsx` starts streaming. If the
   categories fail to load, the menu keeps "All products" and says the categories are
   unavailable; the products still show. Product cards
-  link to `/product/[slug]` and show no photo yet: images come from another origin (S3 or
-  CloudFront), which the CSP's `img-src` does not allow.
-- `/product/[slug]` and `/en/product/[slug]`: a product page with its variants (`?variant=<id>`
-  picks one), price, availability and the delivery note; an unknown slug is the 404 page.
+  link to `/product/[slug]` and show the product's first photo in a 4:5 frame (ADR 0027).
+- `/product/[slug]` and `/en/product/[slug]`: a product page with a photo gallery (the chosen
+  variant's own photos first), its variants (`?variant=<id>` picks one), price, availability
+  and the delivery note; an unknown slug is the 404 page.
   Rendered on first visit, then cached and regenerated at most every five minutes (ISR); the
-  build renders none and needs no API. Images are not shown yet (open question: they come
-  from the media origin, which the CSP does not allow).
+  build renders none and needs no API.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

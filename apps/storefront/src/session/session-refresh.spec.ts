@@ -80,6 +80,7 @@ const attributes = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' };
 describe('refreshSession (proxy)', () => {
   beforeEach(() => {
     vi.stubEnv('API_URL', 'http://api.test');
+    vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
   });
 
   afterEach(() => {

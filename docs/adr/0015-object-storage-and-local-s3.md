@@ -1,6 +1,6 @@
 # 0015. Object storage for product images, SeaweedFS for local S3
 
-- Status: Accepted
+- Status: Accepted (shown on the storefront per 0027)
 - Date: 2026-12-03
 
 ## Context

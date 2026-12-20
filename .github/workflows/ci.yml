@@ -106,7 +106,7 @@ jobs:
               --env STAFF_ALERT_EMAIL=staff@example.com
               --env TRUST_PROXY=10.0.0.0/16
           - app: storefront
-            env: --env API_URL=http://127.0.0.1:1
+            env: --env API_URL=http://127.0.0.1:1 --env ASSETS_BASE_URL=https://media.example.com
           - app: admin
             env: --env API_URL=http://127.0.0.1:1
     env:

@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+
+import { contentSecurityPolicy } from './content-security-policy';
+
+describe('contentSecurityPolicy', () => {
+  it('allows images from this origin only, by default', () => {
+    expect(contentSecurityPolicy({ development: false })).toBe(
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' blob: data:; font-src 'self'; object-src 'none'; base-uri 'self'; " +
+        "form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests",
+    );
+  });
+
+  it('adds the given image origins to img-src and nowhere else', () => {
+    const policy = contentSecurityPolicy({
+      development: false,
+      imageOrigins: ['https://media.example.com'],
+    });
+    expect(policy).toContain("img-src 'self' blob: data: https://media.example.com;");
+    expect(policy.match(/media\.example\.com/g)).toHaveLength(1);
+    expect(policy).toContain("default-src 'self';");
+  });
+
+  it('allows eval and plain http only in development', () => {
+    const development = contentSecurityPolicy({ development: true });
+    expect(development).toContain("'unsafe-eval'");
+    expect(development).not.toContain('upgrade-insecure-requests');
+  });
+});

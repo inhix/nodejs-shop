@@ -15,6 +15,7 @@ vi.mock('next/headers', () => ({
 describe('getPublicApiClient', () => {
   beforeEach(() => {
     vi.stubEnv('API_URL', 'http://api.test');
+    vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
   });
 
   afterEach(() => {
