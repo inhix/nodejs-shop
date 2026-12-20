@@ -4,9 +4,16 @@ import {
   unstable_doesMiddlewareMatch,
 } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { contentSecurityPolicy } from './security/content-security-policy';
 import { config, proxy } from './proxy';
+
+// The config is parsed once per process (and file), so every test shares these values.
+beforeEach(() => {
+  vi.stubEnv('API_URL', 'http://api.test');
+  vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
+});
 
 function request(path: string, headers: Record<string, string> = {}) {
   return new NextRequest(`http://shop.test${path}`, { headers });
@@ -54,7 +61,6 @@ describe('proxy (session cookie)', () => {
   });
 
   it('refreshes a due session cookie, on a locale redirect too', async () => {
-    vi.stubEnv('API_URL', 'http://api.test');
     const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     const user = {
       id: '01937a5e-0000-7000-8000-000000000001',
@@ -76,5 +82,29 @@ describe('proxy (session cookie)', () => {
     expect(getRedirectUrl(response)).toBe('http://shop.test/catalog');
     expect(response.cookies.get('__Host-session')?.maxAge).toBeGreaterThan(7190);
     expect(response.cookies.get('__Host-session-check')).toBeDefined();
+  });
+});
+
+// ADR 0027: pages may load images from the media origin, which is only known at run time.
+describe('proxy (Content-Security-Policy)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('sends the baseline policy plus the media origin, by origin only', async () => {
+    const policy = (await proxy(request('/catalog'))).headers.get('content-security-policy');
+    expect(policy).toBe(
+      contentSecurityPolicy({ development: false, imageOrigins: ['https://media.example.com'] }),
+    );
+    expect(policy).toContain("img-src 'self' blob: data: https://media.example.com;");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain('shop-media');
+  });
+
+  it('sends it on locale redirects and English pages too', async () => {
+    for (const path of ['/uk/catalog', '/en/product/chair']) {
+      const policy = (await proxy(request(path))).headers.get('content-security-policy');
+      expect(policy).toContain('https://media.example.com');
+    }
   });
 });

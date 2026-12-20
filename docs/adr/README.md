@@ -31,7 +31,7 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0012](0012-session-authentication.md) | Session authentication with tokens stored in Postgres | Accepted |
 | [0013](0013-permission-based-authorization.md) | Permission-based authorization | Accepted |
 | [0014](0014-rate-limiting.md) | Rate limiting | Accepted (partly superseded by 0016, 0017, 0024) |
-| [0015](0015-object-storage-and-local-s3.md) | Object storage for product images, SeaweedFS for local S3 | Accepted |
+| [0015](0015-object-storage-and-local-s3.md) | Object storage for product images, SeaweedFS for local S3 | Accepted (storefront display: 0027) |
 | [0016](0016-count-attempts-before-checking.md) | Count sign-in attempts before checking them | Accepted |
 | [0017](0017-rate-limit-keys-and-failure-modes.md) | Rate-limit keys and failure modes | Accepted |
 | [0018](0018-background-jobs-and-outbox.md) | Background jobs with BullMQ and a transactional outbox | Accepted |
@@ -43,5 +43,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0024](0024-client-ip-behind-nextjs.md) | The client IP behind the Next.js servers, and shared IPs | Accepted |
 | [0025](0025-storefront-i18n-routing.md) | Storefront languages: next-intl, Ukrainian without a URL prefix | Accepted |
 | [0026](0026-discount-codes.md) | Discount codes | Accepted |
+| [0027](0027-storefront-product-images.md) | Product images on the storefront: originals now, resizing later | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

@@ -1,0 +1,82 @@
+# 0027. Product images on the storefront: originals now, resizing later
+
+- Status: Accepted
+- Date: 2026-12-20
+
+## Context
+
+Staff upload product photos to object storage (ADR 0015). Each image's URL is
+`ASSETS_BASE_URL` + key: SeaweedFS (`http://127.0.0.1:8333/shop-media`) locally, CloudFront in
+AWS. The storefront showed a placeholder instead (#305), for two reasons:
+
+- **The CSP allowed images from the storefront's own origin only** (`img-src 'self'`). The
+  media origin is another origin, and it differs per environment. The CSP was set in
+  `next.config.ts`, which Next.js evaluates at build time, while one Docker image runs in every
+  environment (ADR 0008).
+- **Nothing resizes images yet** (ADR 0015). An original may be up to 10 MiB; a catalog card
+  needs a few hundred pixels.
+
+How others serve product photos:
+
+- Shopify serves them from its own CDN and resizes on request through the URL (a width
+  parameter).
+- Next.js on Vercel uses the built-in optimizer at `/_next/image`, on the site's own origin.
+- On AWS the usual setup is CloudFront with AWS's Dynamic Image Transformation for Amazon
+  CloudFront solution (formerly Serverless Image Handler): resizing through URL parameters,
+  with a custom `next/image` loader on the site's side.
+
+## Decision
+
+Show the originals now, and keep resizing a one-place change for later.
+
+- **The CSP for pages is set at run time.** The proxy (`src/proxy.ts`) sends the
+  Content-Security-Policy on every page, built by `contentSecurityPolicy()`
+  (`src/security/content-security-policy.ts`). It is the baseline policy plus the media origin
+  in `img-src`. The origin comes from the storefront's own `ASSETS_BASE_URL` (the same value as
+  the API's), validated at startup; only its origin is used, never a path or wildcard.
+- **`next.config.ts` keeps the strict baseline** (`img-src 'self' blob: data:`) on every path,
+  built by the same function, so the two cannot drift apart. Paths the proxy does not run on
+  (Next's own files, health checks, files with an extension) keep it. A header the proxy sets
+  replaces the `next.config.ts` one rather than adding a second policy; this was checked
+  against a production build (`next start`), and the proxy tests pin the header.
+- **Every product photo goes through `ProductImage`** (`src/images/product-image.tsx`): a
+  `next/image` that fills a frame set by its parent and crops to it (`object-cover`), with
+  `sizes` per use. Until the media origin can resize, it is `unoptimized`, so the original is
+  shown as stored.
+- **Catalog cards** show the product's first image in a 4:5 portrait frame (common for
+  clothing), lazily loaded, with empty alt text: the card's link already reads the product's
+  name. A product without images keeps the placeholder.
+- **The product page** shows a gallery: one image in a 4:5 frame, loaded eagerly with high
+  fetch priority (the page's largest element), and thumbnails to switch it. The selected
+  variant's own images (`variantId`) come first. The variant is read from `?variant=` in the
+  browser, as the purchase panel does, so the page stays one cached render (ADR 0008,
+  Amendments).
+
+## Consequences
+
+- One image serves every environment; the media origin is configuration, like `API_URL`.
+- **Until resizing exists, cards load originals.** Acceptable for development and the demo
+  catalog (100–550 KB at 1200 px), not for launch: resizing must land with the AWS
+  infrastructure (Phase 8). Then `ProductImage` drops `unoptimized` and gets a loader that
+  asks the media origin for a width; nothing else changes, because every image already passes
+  `sizes`.
+- The proxy now runs `getConfig()` on every page. Config is validated at startup
+  (`src/instrumentation.ts`), so a missing or invalid `ASSETS_BASE_URL` stops the server
+  before it serves anything; CI's image smoke test passes one.
+- Images from any other origin stay blocked on pages, as before.
+
+## Alternatives considered
+
+- **Next.js's built-in optimizer (`/_next/image`).** Keeps `img-src 'self'` and resizes
+  today. But `images.remotePatterns` is read at build time, so the media host would have to be
+  baked into the build (one image per environment) or allowed by a wildcard broad enough to
+  turn the storefront into an image proxy for other hosts. Locally it also needs
+  `dangerouslyAllowLocalIP`, because SeaweedFS runs on 127.0.0.1. And it puts resizing work on
+  the storefront's containers.
+- **Resizing at upload in the API.** A queued job makes fixed widths (for example 400, 800
+  and 1600 px WebP) with `sharp`. Works without new AWS services, but needs a schema change
+  for the renditions, a new dependency, and a backfill of existing images. Can still be chosen
+  over the CloudFront solution when resizing is decided; the storefront side is the same loader
+  either way.
+- **`img-src https:` (any https origin).** No configuration, but allows images from anywhere,
+  which a specific origin does not need.

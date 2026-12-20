@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 
 import { routing } from '../../../../i18n/routing';
 import { getProduct } from '../../../../product/get-product';
+import { ProductGallery, SelectedVariantGallery } from '../../../../product/product-gallery';
 import { productJsonLd, serializeJsonLd } from '../../../../product/product-json-ld';
 import { PurchasePanel } from '../../../../product/purchase-panel';
 import { SelectedVariantPanel } from '../../../../product/selected-variant-panel';
@@ -56,23 +57,27 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
   if (product === null) notFound();
 
   const panel = { productPath: `/product/${product.slug}`, variants: product.variants, locale };
-  // Images are not shown yet: they are served from the media origin (ADR 0015), which the
-  // Content-Security-Policy does not allow. Open Graph and JSON-LD still name them.
+  const gallery = { images: product.images, variants: product.variants, productName: product.name };
   return (
     <article className="grid gap-8 md:grid-cols-2">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(productJsonLd(product)) }}
       />
-      <div className="flex flex-col gap-4">
-        <h1 className="text-3xl font-semibold">{product.name}</h1>
-        {product.description !== null && (
-          <p className="whitespace-pre-line text-muted-foreground">{product.description}</p>
-        )}
-      </div>
-      <Suspense fallback={<PurchasePanel {...panel} requestedVariantId={null} />}>
-        <SelectedVariantPanel {...panel} />
+      <Suspense fallback={<ProductGallery {...gallery} requestedVariantId={null} />}>
+        <SelectedVariantGallery {...gallery} />
       </Suspense>
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4">
+          <h1 className="text-3xl font-semibold">{product.name}</h1>
+          {product.description !== null && (
+            <p className="whitespace-pre-line text-muted-foreground">{product.description}</p>
+          )}
+        </div>
+        <Suspense fallback={<PurchasePanel {...panel} requestedVariantId={null} />}>
+          <SelectedVariantPanel {...panel} />
+        </Suspense>
+      </div>
     </article>
   );
 }

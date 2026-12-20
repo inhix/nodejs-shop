@@ -79,6 +79,10 @@
     "outOfStock": "Out of stock",
     "addToCart": "Add to cart",
     "cartSoon": "Online ordering is coming soon.",
-    "delivery": "Delivery by Nova Poshta to a branch or parcel locker, at the carrier's rates."
+    "delivery": "Delivery by Nova Poshta to a branch or parcel locker, at the carrier's rates.",
+    "gallery": {
+      "label": "Product photos",
+      "show": "Show photo {index} of {count}"
+    }
   }
 }
