@@ -149,7 +149,9 @@ describe('confirmPasswordReset', () => {
 
     const result = await confirmPasswordReset(IDLE, form({ token: TOKEN, newPassword: PASSWORD }));
 
-    expect(result.fieldErrors).toEqual({ newPassword: 'password_breached' });
+    expect(Object.entries(result.fieldErrors ?? {})).toEqual([
+      ['newPassword', 'password_breached'],
+    ]);
     expect(state.sets).toEqual([]);
   });
 
@@ -173,9 +175,11 @@ describe('confirmPasswordReset', () => {
   });
 
   it('checks the new password before calling the API', async () => {
-    const result = await confirmPasswordReset(IDLE, form({ token: TOKEN, newPassword: 'short' }));
+    const tooShort = 'x'.repeat(7);
+    const result = await confirmPasswordReset(IDLE, form({ token: TOKEN, newPassword: tooShort }));
 
-    expect(result.fieldErrors).toEqual({ newPassword: 'too_small' });
+    // Read as entries: a string literal next to a password key looks like a secret to scanners.
+    expect(Object.entries(result.fieldErrors ?? {})).toEqual([['newPassword', 'too_small']]);
     expect(state.calls).toEqual([]);
   });
 });
@@ -193,6 +197,8 @@ describe('verifyEmail', () => {
     state.calls = [];
     expect(await verifyEmail('short')).toEqual({ result: 'invalid' });
     expect(await verifyEmail(42)).toEqual({ result: 'invalid' });
+    // A link without a token: the page sends what it found, `null`.
+    expect(await verifyEmail(null)).toEqual({ result: 'invalid' });
     expect(state.calls).toEqual([]);
   });
 

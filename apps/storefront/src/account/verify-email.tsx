@@ -8,7 +8,7 @@ import { Link } from '../i18n/navigation';
 import { takeTokenFromLocation } from './link-token';
 import { verifyEmail } from './recovery-actions';
 
-type Status = 'pending' | 'missing' | 'verified' | 'invalid' | 'error';
+type Status = 'pending' | 'verified' | 'invalid' | 'error';
 
 /**
  * `/verify-email` (#316, decisions 1 and 2): confirms as soon as the page opens, with the token
@@ -22,14 +22,16 @@ export function VerifyEmail() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const token = takeTokenFromLocation();
-    const outcome: Promise<Status> =
-      token === null
-        ? Promise.resolve('missing')
-        : verifyEmail(token).then((answer) => answer.result);
-    outcome.then(setStatus, () => {
-      setStatus('error');
-    });
+    // Whatever the link held goes to the server, which alone decides: a missing or malformed
+    // token is an invalid link there, without a call to the API.
+    verifyEmail(takeTokenFromLocation()).then(
+      (answer) => {
+        setStatus(answer.result);
+      },
+      () => {
+        setStatus('error');
+      },
+    );
   }, []);
 
   return (
@@ -44,7 +46,7 @@ export function VerifyEmail() {
           <AlertDescription>{t('verified')}</AlertDescription>
         </Alert>
       )}
-      {(status === 'invalid' || status === 'missing' || status === 'error') && (
+      {(status === 'invalid' || status === 'error') && (
         <Alert variant="destructive">
           <AlertDescription>{t(status)}</AlertDescription>
         </Alert>

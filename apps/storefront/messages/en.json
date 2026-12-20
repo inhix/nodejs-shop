@@ -193,7 +193,6 @@
     "title": "Confirm your email",
     "verified": "Your email is confirmed. Thank you!",
     "invalid": "This link is invalid or has expired. Sign in and send a new email from My account.",
-    "missing": "The link has no confirmation code. Open the link from the email again.",
     "error": "Your email could not be confirmed. Try again in a minute.",
     "toAccount": "Go to your account",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
