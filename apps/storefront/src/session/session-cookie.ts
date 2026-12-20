@@ -22,7 +22,14 @@ type ReportedExpiry = Pick<CurrentSession, 'expiresAt'> &
 export interface CookieWrite {
   readonly name: string;
   readonly value: string;
-  readonly options: typeof cookieAttributes & { readonly maxAge: number };
+  readonly options: {
+    /** `false` only for a cookie page scripts must read (the cart count, ADR 0028). */
+    readonly httpOnly: boolean;
+    readonly secure: true;
+    readonly sameSite: 'lax';
+    readonly path: '/';
+    readonly maxAge: number;
+  };
 }
 
 /**

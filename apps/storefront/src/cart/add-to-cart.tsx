@@ -1,0 +1,54 @@
+'use client';
+
+import { Button } from '@shop/ui';
+import { useTranslations } from 'next-intl';
+import { useActionState, useEffect } from 'react';
+
+import { Link } from '../i18n/navigation';
+import { addToCart } from './cart-actions';
+import type { CartActionState } from './cart-actions';
+import { announceCartChange } from './cart-count-store';
+import { cartErrorKey } from './cart-error';
+
+interface AddToCartProps {
+  variantId: string;
+  inStock: boolean;
+}
+
+const IDLE: CartActionState = { result: 'idle' };
+
+/**
+ * Adds one of the selected variant (#312, decisions 3 and 4) and says so on the page. A plain
+ * form posting to a server action, so it works before the page's scripts load, too. Disabled
+ * for a variant out of stock; the API refuses one anyway if this page is stale.
+ */
+export function AddToCart({ variantId, inStock }: AddToCartProps) {
+  const t = useTranslations();
+  const [state, action, pending] = useActionState(addToCart, IDLE);
+  const doneAt = state.result === 'done' ? state.at : null;
+  useEffect(() => {
+    if (doneAt !== null) announceCartChange();
+  }, [doneAt]);
+
+  return (
+    <form action={action} className="flex flex-col items-start gap-2">
+      <input type="hidden" name="variantId" value={variantId} />
+      <Button type="submit" disabled={!inStock || pending} aria-describedby="add-to-cart-status">
+        {pending ? t('Product.adding') : t('Product.addToCart')}
+      </Button>
+      <p id="add-to-cart-status" role="status" className="text-sm">
+        {state.result === 'done' && (
+          <>
+            {t('Product.added')}{' '}
+            <Link href="/cart" className="font-medium underline underline-offset-4">
+              {t('Product.goToCart')}
+            </Link>
+          </>
+        )}
+        {state.result === 'error' && (
+          <span className="text-destructive">{t(`Cart.errors.${cartErrorKey(state)}`)}</span>
+        )}
+      </p>
+    </form>
+  );
+}

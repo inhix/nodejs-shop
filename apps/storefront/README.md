@@ -42,6 +42,9 @@ process prints the variable names (never the values) and exits with code 1.
 - `toApiError(error, response)` (`src/api-error/`): Problem Details to
   `{ status, code, requestId, fieldErrors }`; field paths fit React Hook Form's `setError`.
   Codes only; the UI translates them.
+- `src/cart/`: the guest cart's token in the httpOnly `__Host-cart` cookie (30 days, renewed by
+  every change, sent as `X-Cart-Token`), and the item count in a readable `cart-count` cookie
+  that the header's cart link reads in the browser, so cached pages stay cached (ADR 0028).
 - State changes go through server actions. A route handler that changes state calls
   `assertSameOrigin(request)` (`src/csrf/`) first and answers `CrossOriginRequestError` with 403.
 - Safari keeps no `Secure` cookie on plain `http://` loopback, so to sign in there run the dev
@@ -85,6 +88,13 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   and the delivery note; an unknown slug is the 404 page.
   Rendered on first visit, then cached and regenerated at most every five minutes (ISR); the
   build renders none and needs no API.
+  "Додати в кошик" adds one of the chosen variant through a server action and says so on the
+  page; it is disabled for a variant out of stock.
+- `/cart` and `/en/cart`: the visitor's cart from `GET /store/cart` (`src/cart/`), rendered per
+  request and `noindex`. − / + / remove are small forms posting to server actions, so they work
+  without JavaScript; prices, line totals and the subtotal are the API's. A line with fewer
+  available, or no longer on sale, says so and is never changed silently. The checkout button
+  stays disabled until checkout exists.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

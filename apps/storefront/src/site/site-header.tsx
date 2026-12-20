@@ -1,6 +1,7 @@
 import { buttonVariants } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
+import { CartLink } from '../cart/cart-link';
 import { Link } from '../i18n/navigation';
 import { LanguageSwitcher } from './language-switcher';
 
@@ -16,7 +17,8 @@ export function SiteHeader() {
           <Link href="/catalog" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
             {t('Catalog.title')}
           </Link>
-          {/* The cart and account links go here, with their pages. */}
+          {/* The account link goes here, with its pages. */}
+          <CartLink />
           <LanguageSwitcher />
         </div>
       </div>

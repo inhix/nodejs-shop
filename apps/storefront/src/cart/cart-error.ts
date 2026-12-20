@@ -1,0 +1,20 @@
+import type { ApiError } from '../api-error/api-error';
+import { UNAVAILABLE_CODE } from '../api-error/api-error';
+
+/** The keys under `Cart.errors` in the messages. */
+export type CartErrorKey =
+  'unavailable' | 'rateLimited' | 'insufficientStock' | 'cartLimit' | 'notFound' | 'generic';
+
+const KEYS: Readonly<Record<string, CartErrorKey>> = {
+  [UNAVAILABLE_CODE]: 'unavailable',
+  rate_limited: 'rateLimited',
+  database_busy: 'unavailable',
+  insufficient_stock: 'insufficientStock',
+  cart_limit: 'cartLimit',
+  not_found: 'notFound',
+};
+
+/** Which message a refused cart change shows; codes the customer cannot act on get the generic one. */
+export function cartErrorKey(error: Pick<ApiError, 'code'>): CartErrorKey {
+  return KEYS[error.code] ?? 'generic';
+}
