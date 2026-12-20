@@ -101,3 +101,28 @@ URL is server-only (`API_URL`, ADR 0008); the browser never calls the API direct
 - **Calling the API from the browser** with a public API URL and CORS: removes a hop, but the
   tokens would have to be readable by scripts, and the API would need CORS and cookie handling
   for a second origin.
+
+## Amendments
+
+### The header's cart count (2026-12-20, #312)
+
+The header shows how many items the cart holds on every page, cached ones included. Reading
+`__Host-cart` while the shared layout renders would render every page per request and end the
+product pages' ISR (ADR 0008, Amendments), so:
+
+- **The cart actions also write a `cart-count` cookie** holding only the total quantity (2 + 1
+  shows 3). Same attributes as `__Host-cart` except that it is not httpOnly, and the same 30
+  days. A signed-in customer's actions write only this cookie: their cart follows the session.
+- **The header's cart link is a client component** that reads it from `document.cookie`
+  (`useSyncExternalStore`). The server renders the link without a number, so a cached page is
+  the same for everyone. The count is read again after a cart form's change and when the page
+  comes back into view. This is the "read the data on the client" option of Next's guide on
+  keeping pages static (`keeping-pages-static.md`), whose example is this cart count.
+- **It is a display hint, never data:** a script can read or change it, and nothing reads it on
+  the server. It can lag when the cart changes elsewhere (another device of a signed-in
+  customer, a line going off sale) until the next cart action writes it again. The cart page
+  always shows the API's cart.
+- **Alternatives:** Next 16's Cache Components (partial prerendering) would render the count
+  per request inside a cached page, but it removes the `revalidate` segment config the product
+  page uses, so it would mean moving the product page's caching to `use cache` first; a request
+  to the server for the count on every page view costs one API call per view.

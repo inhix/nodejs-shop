@@ -1,0 +1,121 @@
+'use server';
+
+import {
+  addCartItemRequestSchema,
+  CART_TOKEN_HEADER,
+  cartItemParamsSchema,
+  cartSchema,
+  secretTokenSchema,
+  updateCartItemRequestSchema,
+} from '@shop/contracts';
+import type { Cart } from '@shop/contracts';
+import type { ApiClient } from '@shop/api-client';
+import { cookies } from 'next/headers';
+
+import { getApiClient } from '../api-client';
+import { load } from '../api-error/api-result';
+import { getSessionToken } from '../session/session';
+import { cartCookies } from './cart-cookie';
+import { getCartToken } from './cart-token';
+
+/**
+ * What a cart form shows after its action ran (ADR 0028): `done`, or `error` with the API's
+ * code, translated by the page. `at` tells two results apart, and the newest of a line's forms.
+ */
+export type CartActionState =
+  | { readonly result: 'idle' }
+  | { readonly result: 'done'; readonly at: number }
+  | { readonly result: 'error'; readonly code: string; readonly at: number };
+
+interface CartHeader {
+  [CART_TOKEN_HEADER]?: string;
+}
+type CartCall = (
+  client: ApiClient,
+  header: CartHeader,
+) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
+
+/** Adds one of a variant (#312, decision 3): the product page's button. */
+export async function addToCart(
+  _previous: CartActionState,
+  form: FormData,
+): Promise<CartActionState> {
+  const body = addCartItemRequestSchema.safeParse({
+    variantId: form.get('variantId'),
+    quantity: 1,
+  });
+  if (!body.success) return failed('validation_error');
+  return changeCart((client, header) =>
+    client.POST('/store/cart/items', { params: { header }, body: body.data }),
+  );
+}
+
+/** Sets a line's quantity: the cart page's − and + buttons. */
+export async function changeQuantity(
+  _previous: CartActionState,
+  form: FormData,
+): Promise<CartActionState> {
+  const path = cartItemParamsSchema.safeParse({ variantId: form.get('variantId') });
+  const body = updateCartItemRequestSchema.safeParse({ quantity: Number(form.get('quantity')) });
+  if (!path.success || !body.success) return failed('validation_error');
+  return changeCart((client, header) =>
+    client.PATCH('/store/cart/items/{variantId}', {
+      params: { path: path.data, header },
+      body: body.data,
+    }),
+  );
+}
+
+/** Removes a line. */
+export async function removeFromCart(
+  _previous: CartActionState,
+  form: FormData,
+): Promise<CartActionState> {
+  const path = cartItemParamsSchema.safeParse({ variantId: form.get('variantId') });
+  if (!path.success) return failed('validation_error');
+  return changeCart((client, header) =>
+    client.DELETE('/store/cart/items/{variantId}', { params: { path: path.data, header } }),
+  );
+}
+
+/**
+ * Sends one change with the guest cart's token, then keeps the cart's cookies: the token the API
+ * returned for a new cart (a cookie pointing at a cart the API no longer knows is replaced this
+ * way), else the current one, renewed for another 30 days; and the item count for the header.
+ * A signed-in customer's cart follows the session, so only the count is written. Setting a
+ * cookie also makes Next.js render the page again with fresh data (the cart page's totals).
+ */
+async function changeCart(call: CartCall): Promise<CartActionState> {
+  const token = await getCartToken();
+  const client = await getApiClient();
+  const header: CartHeader = token === undefined ? {} : { [CART_TOKEN_HEADER]: token };
+  const loaded = await load(cartSchema, () => call(client, header));
+  if (!loaded.ok) return failed(loaded.error.code);
+  const kept = await tokenToKeep(token, loaded.data);
+  if (kept === null) return failed('unknown_error');
+  const jar = await cookies();
+  for (const { name, value, options } of cartCookies(kept, loaded.data)) {
+    jar.set(name, value, options);
+  }
+  return { result: 'done', at: Date.now() };
+}
+
+/**
+ * The guest token to keep: a new cart's, else the current one for a guest; `undefined` for a
+ * signed-in customer (read after the call: a session the API refused leaves us a guest). `null`
+ * when the API returned a token in an unexpected format, which is never stored.
+ */
+async function tokenToKeep(
+  current: string | undefined,
+  cart: Cart,
+): Promise<string | undefined | null> {
+  if (cart.cartToken !== undefined) {
+    return secretTokenSchema.safeParse(cart.cartToken).success ? cart.cartToken : null;
+  }
+  if ((await getSessionToken()) !== undefined) return undefined;
+  return current;
+}
+
+function failed(code: string): CartActionState {
+  return { result: 'error', code, at: Date.now() };
+}

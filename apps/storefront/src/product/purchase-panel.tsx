@@ -1,7 +1,8 @@
 import type { Locale, ProductVariant } from '@shop/contracts';
-import { Badge, Button, buttonVariants, formatMoney } from '@shop/ui';
+import { Badge, buttonVariants, formatMoney } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
+import { AddToCart } from '../cart/add-to-cart';
 import { Link } from '../i18n/navigation';
 import { selectVariant, VARIANT_PARAM } from './select-variant';
 
@@ -22,7 +23,7 @@ function variantLabel(variant: ProductVariant): string {
 
 /**
  * The selected variant's price, availability and attributes, the variant picker, and the
- * (not yet available) add-to-cart button. Prices and availability are shown as the API sent
+ * add-to-cart button. Prices and availability are shown as the API sent
  * them. Renders on the server too: the page shows it with the default variant until the
  * browser reads `?variant=`.
  */
@@ -77,15 +78,8 @@ export function PurchasePanel({
           ))}
         </dl>
       )}
-      <div className="flex flex-col items-start gap-1">
-        {/* The cart arrives in its own pull request; until then the button does nothing. */}
-        <Button disabled aria-describedby="add-to-cart-note">
-          {t('addToCart')}
-        </Button>
-        <p id="add-to-cart-note" className="text-sm text-muted-foreground">
-          {t('cartSoon')}
-        </p>
-      </div>
+      {/* Keyed by variant: choosing another one starts without the last one's message. */}
+      <AddToCart key={selected.id} variantId={selected.id} inStock={selected.inStock} />
       <p className="text-sm">{t('delivery')}</p>
     </div>
   );
