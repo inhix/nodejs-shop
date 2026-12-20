@@ -26,7 +26,7 @@ import { composeImage } from '../support/images.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
-import { UNUSED_STORAGE } from '../support/config.js';
+import { UNUSED_CARD_PAYMENTS, UNUSED_STORAGE } from '../support/config.js';
 
 const PASSWORD = 'correct horse battery staple';
 const NEXT_JS_SUBNET = '10.0.0.0/24';
@@ -49,6 +49,7 @@ describe('rate limits (real Redis and Postgres)', () => {
     const instance = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,
+        ...UNUSED_CARD_PAYMENTS,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: database.url,

@@ -99,6 +99,7 @@ import {
   idempotencyKeyHeaderSchema,
   placedOrderSchema,
 } from './checkout/checkout.js';
+import { checkoutOptionsSchema } from './checkout/checkout-options.js';
 import {
   adminDiscountCodeListQuerySchema,
   adminDiscountCodeListSchema,
@@ -769,6 +770,21 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/store/checkout/options': {
+    get: {
+      operationId: 'getCheckoutOptions',
+      tags: ['store'],
+      summary: 'What checkout can offer: card providers and cash on delivery',
+      description:
+        'The card providers switched on, in the shop’s order, and whether cash on delivery is offered. The same for every caller, so the storefront may cache it for a few minutes.',
+      responses: {
+        '200': {
+          description: 'The payment options.',
+          content: { 'application/json': { schema: checkoutOptionsSchema } },
+        },
+      },
+    },
+  },
   '/store/checkout': {
     post: {
       operationId: 'checkout',
@@ -790,7 +806,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Invalid request (`validation_error`, e.g. a phone that is not Ukrainian, or a name not in Ukrainian letters: field code `cyrillic_required`), a missing or malformed `Idempotency-Key` (`idempotency_key_required`), an empty cart (`cart_empty`), a total of zero (`zero_total`), a total too large for one order (`order_too_large`), cash on delivery to a parcel locker (`cod_not_available_at_locker`), or an order above 29,000 UAH to a locker (`order_too_valuable_for_locker`).',
         ),
         '409': cartProblem(
-          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).',
+          'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), card payments are off (`card_payments_unavailable`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).',
         ),
         '422': problem(
           'This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key.',

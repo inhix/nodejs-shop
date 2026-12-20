@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
+import { storefrontLink } from '../platform/storefront-link.js';
 import { EmailVerificationService } from '../users/email-verification.service.js';
 import { userVerificationRequested } from '../users/users.events.js';
 import { EmailService } from './email.service.js';
@@ -43,7 +44,11 @@ export class EmailVerificationJob implements JobHandler<EventEnvelope<{ userId: 
         return renderEmailVerification({
           locale: issued.locale,
           firstName: issued.firstName,
-          verifyUrl: `${storefront}/verify-email#token=${encodeURIComponent(issued.token)}`,
+          verifyUrl: storefrontLink(
+            storefront,
+            issued.locale,
+            `/verify-email#token=${encodeURIComponent(issued.token)}`,
+          ),
         });
       },
     });

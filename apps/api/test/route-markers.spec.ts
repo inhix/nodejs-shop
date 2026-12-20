@@ -268,6 +268,7 @@ describe('route markers', () => {
       'StoreCatalogController.categories': 'public',
       // Guests check out too; it reaches only the caller's own cart (#167).
       'StoreCheckoutController.checkout': 'public',
+      'StoreCheckoutController.options': 'public',
       // The provider has no session; its signature proves it (#171).
       'WebhooksController.monobank': 'public',
       'WebhooksController.liqpay': 'public',

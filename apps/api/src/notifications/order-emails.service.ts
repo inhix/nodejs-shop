@@ -3,6 +3,7 @@ import type { Locale, Order } from '@shop/contracts';
 
 import { OrdersService } from '../orders/orders.service.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { storefrontLink } from '../platform/storefront-link.js';
 import { EmailService } from './email.service.js';
 import type { SendOutcome } from './email.service.js';
 import type { RenderedEmail } from './templates/format.js';
@@ -48,7 +49,7 @@ export class OrderEmails {
       found.sealedToken === null
         ? undefined
         : this.sealer.open(found.sealedToken.sealed, found.sealedToken.context);
-    const base = `${storefront}/orders/${found.order.id}`;
+    const base = storefrontLink(storefront, found.locale, `/orders/${found.order.id}`);
     const context: OrderEmailContext = {
       order: found.order,
       locale: found.locale,

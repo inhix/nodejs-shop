@@ -5,6 +5,9 @@ import { lineTextSchema, longTextSchema } from './text.js';
 /** Supported languages. `uk` is the default and is always present. */
 export const LOCALES = ['uk', 'en'] as const;
 
+/** The default language: the storefront serves it without a URL prefix (ADR 0025). */
+export const DEFAULT_LOCALE = 'uk' satisfies (typeof LOCALES)[number];
+
 export const localeSchema = z.enum(LOCALES).meta({ id: 'Locale' });
 
 export type Locale = z.infer<typeof localeSchema>;

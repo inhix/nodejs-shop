@@ -1,4 +1,4 @@
-import { LOCALES } from '@shop/contracts';
+import { DEFAULT_LOCALE, LOCALES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { MESSAGES } from './messages';
@@ -14,9 +14,10 @@ function keyPaths(messages: object, prefix = ''): string[] {
 }
 
 describe('locales and messages', () => {
-  it('routes exactly the locales the API supports, Ukrainian by default', () => {
+  // The API builds links without a prefix for DEFAULT_LOCALE (#310): both must agree.
+  it('routes exactly the locales the API supports, with the same default', () => {
     expect(routing.locales).toEqual(LOCALES);
-    expect(routing.defaultLocale).toBe('uk');
+    expect(routing.defaultLocale).toBe(DEFAULT_LOCALE);
   });
 
   // A key missing from en.json is a type error (messages.ts); this also catches extra keys.

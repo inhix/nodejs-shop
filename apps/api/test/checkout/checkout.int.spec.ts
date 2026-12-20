@@ -33,7 +33,7 @@ import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { hashSecretToken } from '../../src/platform/secret-token.js';
-import { UNUSED_STORAGE } from '../support/config.js';
+import { UNUSED_CARD_PAYMENTS, UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import type { TestPickupPoint } from '../support/pickup-points.js';
@@ -59,6 +59,7 @@ describe('checkout (real Postgres)', () => {
     app = await createApp(
       parseConfig({
         ...UNUSED_STORAGE,
+        ...UNUSED_CARD_PAYMENTS,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         DATABASE_URL: database.url,

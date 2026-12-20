@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { problemDetailsSchema, sessionSchema, validationProblemSchema } from '@shop/contracts';
+import type { Locale } from '@shop/contracts';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { and, eq, sql } from 'drizzle-orm';
@@ -92,14 +93,16 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     return `10.8.${String(Math.floor(ipCounter / 250))}.${String(ipCounter % 250)}`;
   }
 
-  async function register(): Promise<{ id: string; email: string; token: string }> {
+  async function register(
+    locale: Locale = 'uk',
+  ): Promise<{ id: string; email: string; token: string }> {
     const email = `user-${randomUUID()}@example.com`;
     const response = await app.inject({
       method: 'POST',
       url: '/auth/register',
       remoteAddress: nextIp(),
       headers: { 'user-agent': 'vitest' },
-      payload: { email, password: PASSWORD, firstName: 'Олена', lastName: 'Коваль' },
+      payload: { email, password: PASSWORD, firstName: 'Олена', lastName: 'Коваль', locale },
     });
     const session = sessionSchema.parse(response.json());
     return { id: session.user.id, email, token: session.token };
@@ -214,6 +217,15 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     const used = await confirm(token, 'yet another long passphrase');
     expect(used.statusCode).toBe(400);
     expect(problemDetailsSchema.parse(used.json()).code).toBe('invalid_password_reset_token');
+  });
+
+  it('links an English account to the English page, and that link works (#310)', async () => {
+    const user = await register('en');
+
+    const token = await emailedToken(user);
+
+    expect(sender.sent.at(-1)?.text).toContain(`${STOREFRONT}/en/reset-password#token=`);
+    expect((await confirm(token)).statusCode).toBe(204);
   });
 
   it('answers the same for an unknown email, and writes nothing', async () => {

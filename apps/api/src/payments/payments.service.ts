@@ -15,6 +15,7 @@ import { ProblemException } from '../http/problem-details.filter.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken } from '../platform/secret-token.js';
+import { storefrontLink } from '../platform/storefront-link.js';
 import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS, PaymentProviderError } from './payment-provider.js';
 import type {
   CreatedPayment,
@@ -228,6 +229,16 @@ export class PaymentsService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
   ) {}
+
+  /**
+   * The card providers a customer can pay with now (#310), in `CARD_PAYMENT_PROVIDERS` order:
+   * offered, with credentials, and with the URLs a payment needs. The same test as
+   * `startCardPayment`'s, so checkout never places a card order that no attempt could pay.
+   */
+  offeredProviders(): CardPaymentProvider[] {
+    if (this.urls === undefined) return [];
+    return [...this.offered].filter((provider) => this.providers.has(provider));
+  }
 
   /**
    * A provider's webhook (ADR 0019, #171): verified over the raw bytes, then applied. A bad
@@ -599,7 +610,7 @@ export class PaymentsService {
         orderNumber: order.number,
         amount: payment.amount,
         expiresAt,
-        returnUrl: `${this.urls.storefrontUrl}/orders/${order.id}`,
+        returnUrl: storefrontLink(this.urls.storefrontUrl, order.locale, `/orders/${order.id}`),
         webhookUrl: `${this.urls.publicApiUrl}/webhooks/${provider}`,
         locale: order.locale,
       });
