@@ -44,5 +44,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0025](0025-storefront-i18n-routing.md) | Storefront languages: next-intl, Ukrainian without a URL prefix | Accepted |
 | [0026](0026-discount-codes.md) | Discount codes | Accepted |
 | [0027](0027-storefront-product-images.md) | Product images on the storefront: originals now, resizing later | Accepted |
+| [0028](0028-storefront-state.md) | Storefront state: cookies, server actions and route handlers | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.
