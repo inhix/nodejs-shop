@@ -47,6 +47,23 @@ export function cartCookies(token: string | undefined, cart: Pick<Cart, 'lines'>
 }
 
 /**
+ * The guest token removed once its cart was merged into a customer's (#314): the API deleted
+ * that cart. Same attributes, or browsers ignore the removal of a `__Host-` cookie.
+ */
+export function clearedCartTokenCookie(): CookieWrite {
+  return { name: CART_COOKIE, value: '', options: { ...tokenAttributes, maxAge: 0 } };
+}
+
+/** The header's count removed at sign-out: the cart stays with the account. */
+export function clearedCartCountCookie(): CookieWrite {
+  return {
+    name: CART_COUNT_COOKIE,
+    value: '',
+    options: { ...tokenAttributes, httpOnly: false, maxAge: 0 },
+  };
+}
+
+/**
  * The count from the `cart-count` cookie in a `document.cookie` string, or `null` when there is
  * none or it is not a plain non-negative number.
  */

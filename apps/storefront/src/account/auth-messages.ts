@@ -1,0 +1,44 @@
+import { UNAVAILABLE_CODE } from '../api-error/api-error';
+
+/** The keys under `Auth.formErrors` in the messages. */
+export type FormErrorKey = 'invalidCredentials' | 'rateLimited' | 'unavailable' | 'generic';
+
+/** Which message a refused sign-in or registration shows above the form. */
+export function formErrorKey(code: string): FormErrorKey {
+  if (code === 'invalid_credentials') return 'invalidCredentials';
+  if (code === 'rate_limited') return 'rateLimited';
+  if (code === UNAVAILABLE_CODE || code === 'database_busy') return 'unavailable';
+  return 'generic';
+}
+
+/** The keys under `Auth.fieldErrors` in the messages. */
+export type FieldErrorKey =
+  | 'emailTaken'
+  | 'emailInvalid'
+  | 'passwordShort'
+  | 'passwordLong'
+  | 'passwordBreached'
+  | 'nameMissing'
+  | 'nameLong'
+  | 'nameCharacters'
+  | 'checkField';
+
+/** The fields with messages of their own: field → error code → message key. */
+const FIELD_MESSAGES: Readonly<Record<string, Readonly<Record<string, FieldErrorKey>>>> = {
+  email: { email_taken: 'emailTaken', too_big: 'emailInvalid', invalid_format: 'emailInvalid' },
+  password: {
+    too_small: 'passwordShort',
+    too_big: 'passwordLong',
+    password_breached: 'passwordBreached',
+  },
+  firstName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },
+  lastName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },
+};
+
+/**
+ * The message key for a field's error code, the same whether the contract refused the input in
+ * the action or the API did. Unknown codes get a generic "check this field".
+ */
+export function fieldErrorKey(field: string, code: string): FieldErrorKey {
+  return FIELD_MESSAGES[field]?.[code] ?? 'checkField';
+}

@@ -13,12 +13,21 @@ import { sessionFetch } from './session/session-fetch';
  * server, and the session cookie's token as a bearer token (ADR 0012). Reading the request's
  * headers and cookies makes the caller render per request.
  */
-export async function getApiClient(): Promise<ApiClient> {
+export async function getApiClient(options: ApiClientOptions = {}): Promise<ApiClient> {
   // First: it marks the page as rendered per request, so the build never reads the config.
   const incoming = await headers();
+  const token = options.sessionToken ?? (await getSessionToken());
   return createApiClient({
     baseUrl: getConfig().API_URL,
     headers: clientIpHeaders(incoming),
-    fetch: sessionFetch(await getSessionToken(), dropExpiredSession),
+    fetch: sessionFetch(token, dropExpiredSession),
   });
+}
+
+export interface ApiClientOptions {
+  /**
+   * The session to act in, instead of the request's cookie: a sign-in action uses the session
+   * it just received, which the request's cookies do not hold yet.
+   */
+  sessionToken?: string;
 }

@@ -5,7 +5,10 @@
   "Header": {
     "language": "Site language",
     "cart": "Cart",
-    "cartWithCount": "Cart: {count, plural, one {# item} other {# items}}"
+    "cartWithCount": "Cart: {count, plural, one {# item} other {# items}}",
+    "signIn": "Sign in",
+    "account": "My account",
+    "signOut": "Sign out"
   },
   "Footer": {
     "copyright": "© {year} Shop"
@@ -121,5 +124,47 @@
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
       "generic": "The cart could not be loaded. Reload the page."
     }
+  },
+  "Auth": {
+    "signInTitle": "Sign in",
+    "registerTitle": "Create an account",
+    "email": "Email",
+    "password": "Password",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "passwordRules": "{min} to {max} characters. Passwords that have appeared in data breaches are not accepted.",
+    "signIn": "Sign in",
+    "signingIn": "Signing in…",
+    "register": "Create account",
+    "registering": "Creating…",
+    "noAccount": "No account yet?",
+    "haveAccount": "Already have an account?",
+    "signInInstead": "Sign in with this email",
+    "alreadySignedIn": "You are already signed in.",
+    "toAccount": "Go to your account",
+    "consent": "By creating an account you agree to the shop's terms of use and privacy policy.",
+    "formErrors": {
+      "invalidCredentials": "Wrong email or password.",
+      "rateLimited": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "unavailable": "The service is temporarily unavailable. Try again in a minute.",
+      "generic": "Something went wrong. Try again."
+    },
+    "fieldErrors": {
+      "emailTaken": "This email is already registered.",
+      "emailInvalid": "Check the email address.",
+      "passwordShort": "The password is too short.",
+      "passwordLong": "The password is too long.",
+      "passwordBreached": "This password appears in lists of breached passwords. Choose another one.",
+      "nameMissing": "Fill in this field.",
+      "nameLong": "Too long.",
+      "nameCharacters": "Contains characters that are not allowed.",
+      "checkField": "Check this field."
+    }
+  },
+  "Account": {
+    "title": "My account",
+    "greeting": "Welcome, {name}!",
+    "signOut": "Sign out",
+    "unavailable": "Your account details could not be loaded. Reload the page."
   }
 }
