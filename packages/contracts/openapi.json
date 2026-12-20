@@ -3486,6 +3486,70 @@
         }
       }
     },
+    "/store/checkout/options": {
+      "get": {
+        "operationId": "getCheckoutOptions",
+        "tags": [
+          "store"
+        ],
+        "summary": "What checkout can offer: card providers and cash on delivery",
+        "description": "The card providers switched on, in the shop’s order, and whether cash on delivery is offered. The same for every caller, so the storefront may cache it for a few minutes.",
+        "responses": {
+          "200": {
+            "description": "The payment options.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutOptions"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/store/checkout": {
       "post": {
         "operationId": "checkout",
@@ -3562,7 +3626,7 @@
             }
           },
           "409": {
-            "description": "A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).",
+            "description": "A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), card payments are off (`card_payments_unavailable`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11777,6 +11841,27 @@
           "subtotal",
           "discount",
           "total"
+        ],
+        "additionalProperties": false
+      },
+      "CheckoutOptions": {
+        "type": "object",
+        "properties": {
+          "cardProviders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardPaymentProvider"
+            },
+            "description": "The card providers a customer can pay with now, in the shop’s order of preference. Empty: card payments are off, and checkout refuses `paymentMethod: card`."
+          },
+          "cashOnDelivery": {
+            "type": "boolean",
+            "description": "Whether cash on delivery is offered. Checkout may still refuse it for a phone or account (`cod_blocked`, `cod_limit`) or a parcel locker."
+          }
+        },
+        "required": [
+          "cardProviders",
+          "cashOnDelivery"
         ],
         "additionalProperties": false
       },

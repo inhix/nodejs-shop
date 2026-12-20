@@ -160,7 +160,7 @@ filter in `src/http/problem-details.filter.ts`:
   limits);
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
-  `too_many_unpaid_orders`, `cod_blocked`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
+  `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_blocked`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
   `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,

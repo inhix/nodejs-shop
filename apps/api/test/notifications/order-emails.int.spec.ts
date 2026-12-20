@@ -303,14 +303,15 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     expect((await rowFor(envelope.eventId))?.status).toBe('sent');
   });
 
-  it('links a customer to the order without a token, in English for an English order', async () => {
+  it('links a customer to the order without a token, on the English page for an English order', async () => {
     const order = await placed({ guest: false, locale: 'en' });
 
     await job.handle(event(order.orderId));
 
     const [email] = sender.sent;
     expect(email?.subject).toMatch(/^Order No\. \d+ received$/);
-    expect(email?.text).toContain(`${STOREFRONT}/orders/${order.orderId}\n`);
+    // #310: the storefront serves English under /en (ADR 0025).
+    expect(email?.text).toContain(`${STOREFRONT}/en/orders/${order.orderId}\n`);
     expect(email?.text).not.toContain('#token=');
     expect(email?.text).toContain('Sneakers × 1');
   });

@@ -8,6 +8,7 @@ export * from './orders/order-status.js';
 export * from './orders/orders.js';
 export * from './orders/admin-orders.js';
 export * from './checkout/checkout.js';
+export * from './checkout/checkout-options.js';
 export * from './checkout/discount-codes.js';
 export * from './checkout/cod-blocks.js';
 export * from './payments/payments.js';

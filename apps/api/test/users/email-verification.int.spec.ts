@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { problemDetailsSchema, sessionSchema, userSchema } from '@shop/contracts';
+import type { Locale } from '@shop/contracts';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { eq, sql } from 'drizzle-orm';
@@ -75,13 +76,15 @@ describe('email verification (real Postgres and Redis)', () => {
     await Promise.all([database.stop(), redis.stop()]);
   });
 
-  async function register(): Promise<{ id: string; email: string; token: string }> {
+  async function register(
+    locale: Locale = 'uk',
+  ): Promise<{ id: string; email: string; token: string }> {
     const email = `user-${randomUUID()}@example.com`;
     const response = await app.inject({
       method: 'POST',
       url: '/auth/register',
       headers: { 'user-agent': 'vitest' },
-      payload: { email, password: PASSWORD, firstName: 'Олена', lastName: 'Коваль' },
+      payload: { email, password: PASSWORD, firstName: 'Олена', lastName: 'Коваль', locale },
     });
     const session = sessionSchema.parse(response.json());
     return { id: session.user.id, email, token: session.token };
@@ -156,6 +159,17 @@ describe('email verification (real Postgres and Redis)', () => {
       emailVerificationExpiresAt: null,
     });
     expect(after?.emailVerifiedAt).toBeInstanceOf(Date);
+  });
+
+  it('links an English account to the English page, and that link verifies (#310)', async () => {
+    const user = await register('en');
+    const [request] = await requests(user.id);
+
+    await job.handle(request as EventEnvelope<{ userId: string }>);
+
+    const [email] = sender.sent;
+    expect(email?.text).toContain(`${STOREFRONT}/en/verify-email#token=`);
+    expect((await verify(tokenFrom(email))).statusCode).toBe(204);
   });
 
   it('refuses an expired token and an unknown one', async () => {

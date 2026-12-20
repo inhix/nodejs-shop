@@ -69,3 +69,16 @@ it. The product data already carries both languages (`localizedTextSchema` in
   lingui and paraglide need a compile step for messages. next-intl is a widely used App Router
   option, supports server components, Next 16's `proxy.ts` and React 19, and the brief already
   chose it.
+
+## Amendments
+
+### Links from the API carry the language (2026-12-20, #310)
+
+The API builds links to storefront pages: the bank's return URL and the order emails
+(`/orders/{id}`), the email verification and password reset links (`/verify-email`,
+`/reset-password`). They now use the same rule as the storefront: no prefix for
+`DEFAULT_LOCALE` (`uk`, now exported by `@shop/contracts`), `/{locale}` for any other, through
+one helper (`storefrontLink` in `apps/api/src/platform/`). The language is the order's for
+order links and the user's for account links, the same one the email is written in. The
+storefront's locale test checks its `defaultLocale` against `DEFAULT_LOCALE`, so the two cannot
+drift. Links sent before this change have no prefix and open the Ukrainian page, as before.

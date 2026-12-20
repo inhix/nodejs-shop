@@ -297,3 +297,21 @@ receipt and a return receipt is a question for the accountant, listed in #150.
   confirm.
 - **Third-party SDKs (`liqpay` on npm, community monobank clients):** forbidden by CLAUDE.md.
   LiqPay's own samples also still show the outdated SHA-1 signature.
+
+## Amendments
+
+### What checkout offers, and no card orders without a provider (2026-12-20, #310)
+
+- **`GET /store/checkout/options`** answers `{ cardProviders, cashOnDelivery }` for the
+  storefront's payment choice. `cardProviders` are the providers a new attempt could use now
+  (`PaymentsService.offeredProviders()`: in `CARD_PAYMENT_PROVIDERS`, with credentials, and with
+  `PUBLIC_API_URL` and `STOREFRONT_URL`), in the configured order, so the shop decides which is
+  listed first. `cashOnDelivery` is always `true` for now; per-customer refusals (`cod_blocked`,
+  `cod_limit`, lockers) still come from checkout. The answer is the same for everyone and sets
+  no `Cache-Control`; the storefront caches it for five minutes (ADR 0008, Amendments).
+- **Checkout refuses a card order while no provider is offered:** 409
+  `card_payments_unavailable`, after the repeat check (a retried checkout still gets its order)
+  and before any rate-limit slot, lock or reservation. Before this, such an order held its stock
+  for 30 minutes and every payment attempt answered `provider_not_enabled`.
+- **The return URL** follows the order's language: `/en/orders/{id}` for an English order
+  (ADR 0025, Amendments).

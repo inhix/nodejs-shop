@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
+import { storefrontLink } from '../platform/storefront-link.js';
 import { PasswordResetService } from '../users/password-reset.service.js';
 import { userPasswordResetRequested } from '../users/users.events.js';
 import { EmailService } from './email.service.js';
@@ -43,7 +44,11 @@ export class PasswordResetEmailJob implements JobHandler<EventEnvelope<{ userId:
         return renderPasswordReset({
           locale: issued.locale,
           firstName: issued.firstName,
-          resetUrl: `${storefront}/reset-password#token=${encodeURIComponent(issued.token)}`,
+          resetUrl: storefrontLink(
+            storefront,
+            issued.locale,
+            `/reset-password#token=${encodeURIComponent(issued.token)}`,
+          ),
         });
       },
     });

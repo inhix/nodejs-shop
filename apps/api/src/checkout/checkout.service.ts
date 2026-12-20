@@ -1,5 +1,10 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type { CheckoutRequest, FieldError, PlacedOrderResponse } from '@shop/contracts';
+import type {
+  CheckoutOptions,
+  CheckoutRequest,
+  FieldError,
+  PlacedOrderResponse,
+} from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 
 import { CartService } from '../cart/cart.service.js';
@@ -74,6 +79,14 @@ export class CheckoutService {
     @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
   ) {}
 
+  /**
+   * What the storefront may offer at checkout (#310): the same for every caller. Cash on
+   * delivery has no switch yet; per-customer limits still answer at checkout.
+   */
+  options(): CheckoutOptions {
+    return { cardProviders: this.payments.offeredProviders(), cashOnDelivery: true };
+  }
+
   async checkout(
     owner: CartOwner,
     idempotencyKey: string,
@@ -91,6 +104,14 @@ export class CheckoutService {
     if (earlier !== undefined) return this.replay(earlier, checkoutKey, fingerprint);
 
     const { phone, names } = validCustomer(request);
+    // #310: with no card provider to pay through, a card order would hold stock for 30 minutes
+    // and never be paid. Refused before any limit, lock or reservation is taken.
+    if (request.paymentMethod === 'card' && this.payments.offeredProviders().length === 0) {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'card_payments_unavailable',
+        detail: 'Card payments are not available right now. Choose cash on delivery.',
+      });
+    }
 
     // A guest's unpaid card orders are counted per cart below; a fresh cart would start again
     // at zero, so guest card orders are also limited per client IP. The slot is taken first

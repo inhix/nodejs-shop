@@ -1,11 +1,12 @@
-import { Controller, Headers, HttpCode, HttpStatus, Inject, Post, Req } from '@nestjs/common';
+import { Controller, Get, Headers, HttpCode, HttpStatus, Inject, Post, Req } from '@nestjs/common';
 import {
+  checkoutOptionsSchema,
   checkoutRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeySchema,
   placedOrderSchema,
 } from '@shop/contracts';
-import type { CheckoutRequest, PlacedOrderResponse } from '@shop/contracts';
+import type { CheckoutOptions, CheckoutRequest, PlacedOrderResponse } from '@shop/contracts';
 
 import type { FastifyRequest } from 'fastify';
 
@@ -31,6 +32,13 @@ export class StoreCheckoutController {
     @Inject(CheckoutService) private readonly service: CheckoutService,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
   ) {}
+
+  /** What checkout can offer (#310), for the storefront's payment choice. */
+  @Get('options')
+  @ResponseSchema(checkoutOptionsSchema)
+  options(): CheckoutOptions {
+    return this.service.options();
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
