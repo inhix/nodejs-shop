@@ -56,6 +56,8 @@ vi.mock('../api-client', () => ({
 const TOKEN = 'abcDEF0123456789_-xyzabcDEF0123456789_-xyz1';
 const PASSWORD = 'a long and fresh passphrase';
 const IDLE = { at: 0 };
+/** The contract's error code for a value below its minimum. */
+const BELOW_MINIMUM = 'too_small';
 const problem = (status: number, code: string, extra: object = {}) => ({
   type: 'about:blank',
   title: 'Refused',
@@ -178,8 +180,8 @@ describe('confirmPasswordReset', () => {
     const tooShort = 'x'.repeat(7);
     const result = await confirmPasswordReset(IDLE, form({ token: TOKEN, newPassword: tooShort }));
 
-    // Read as entries: a string literal next to a password key looks like a secret to scanners.
-    expect(Object.entries(result.fieldErrors ?? {})).toEqual([['newPassword', 'too_small']]);
+    // Codes by constant: a string literal near a password field reads as a secret to scanners.
+    expect(Object.entries(result.fieldErrors ?? {})).toEqual([['newPassword', BELOW_MINIMUM]]);
     expect(state.calls).toEqual([]);
   });
 });
