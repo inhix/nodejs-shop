@@ -17,7 +17,8 @@ describe('contentSecurityPolicy', () => {
       imageOrigins: ['https://media.example.com'],
     });
     expect(policy).toContain("img-src 'self' blob: data: https://media.example.com;");
-    expect(policy.match(/media\.example\.com/g)).toHaveLength(1);
+    // Counted as a plain string: the origin appears once, in img-src.
+    expect(policy.split('https://media.example.com')).toHaveLength(2);
     expect(policy).toContain("default-src 'self';");
   });
 
