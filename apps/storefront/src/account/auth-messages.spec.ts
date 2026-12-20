@@ -8,6 +8,9 @@ describe('formErrorKey', () => {
     ['rate_limited', 'rateLimited'],
     ['unavailable', 'unavailable'],
     ['database_busy', 'unavailable'],
+    ['invalid_password_reset_token', 'resetLinkInvalid'],
+    ['email_already_verified', 'alreadyVerified'],
+    ['unauthenticated', 'signedOut'],
     ['unknown_error', 'generic'],
   ])('%s → %s', (code, key) => {
     expect(formErrorKey(code)).toBe(key);
@@ -21,6 +24,8 @@ describe('fieldErrorKey', () => {
     ['password', 'too_small', 'passwordShort'],
     ['password', 'too_big', 'passwordLong'],
     ['password', 'password_breached', 'passwordBreached'],
+    ['newPassword', 'password_breached', 'passwordBreached'],
+    ['newPassword', 'too_small', 'passwordShort'],
     ['firstName', 'too_small', 'nameMissing'],
     ['lastName', 'custom', 'nameCharacters'],
     ['password', 'invalid_type', 'checkField'],

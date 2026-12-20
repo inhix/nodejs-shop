@@ -103,8 +103,14 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   plain forms posting to server actions, `noindex`. On success the guest cart is merged into the
   customer's and the browser goes to `?next=` (a path on this site only) or `/account`. Errors
   are shown by their field; a wrong email or password always gets one message.
-- `/account`: a greeting, the email and sign-out for now (orders and settings come later). A
-  guest is sent to `/login?next=/account`.
+- `/account`: a greeting, the email and sign-out for now (orders and settings come later), and
+  "confirm your email" with a resend button until it is confirmed. A guest is sent to
+  `/login?next=/account`.
+- `/reset-password` (and `/en/...`): without a token, an email form that always answers "if an
+  account exists, a link is on its way" (works without JavaScript); opened from the emailed
+  `#token=…` link, a new-password form. On success the browser is signed out too and goes to
+  `/login?reset=1`. `/verify-email#token=…` confirms the email as it opens. Both read the token
+  in the browser and remove it from the address (ADR 0028, Amendments).
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

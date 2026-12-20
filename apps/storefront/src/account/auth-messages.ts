@@ -1,13 +1,23 @@
 import { UNAVAILABLE_CODE } from '../api-error/api-error';
 
 /** The keys under `Auth.formErrors` in the messages. */
-export type FormErrorKey = 'invalidCredentials' | 'rateLimited' | 'unavailable' | 'generic';
+export type FormErrorKey =
+  | 'invalidCredentials'
+  | 'rateLimited'
+  | 'unavailable'
+  | 'resetLinkInvalid'
+  | 'alreadyVerified'
+  | 'signedOut'
+  | 'generic';
 
 /** Which message a refused sign-in or registration shows above the form. */
 export function formErrorKey(code: string): FormErrorKey {
   if (code === 'invalid_credentials') return 'invalidCredentials';
   if (code === 'rate_limited') return 'rateLimited';
   if (code === UNAVAILABLE_CODE || code === 'database_busy') return 'unavailable';
+  if (code === 'invalid_password_reset_token') return 'resetLinkInvalid';
+  if (code === 'email_already_verified') return 'alreadyVerified';
+  if (code === 'unauthenticated') return 'signedOut';
   return 'generic';
 }
 
@@ -27,6 +37,12 @@ export type FieldErrorKey =
 const FIELD_MESSAGES: Readonly<Record<string, Readonly<Record<string, FieldErrorKey>>>> = {
   email: { email_taken: 'emailTaken', too_big: 'emailInvalid', invalid_format: 'emailInvalid' },
   password: {
+    too_small: 'passwordShort',
+    too_big: 'passwordLong',
+    password_breached: 'passwordBreached',
+  },
+  // The reset form's field (#316): the same rules as at registration.
+  newPassword: {
     too_small: 'passwordShort',
     too_big: 'passwordLong',
     password_breached: 'passwordBreached',

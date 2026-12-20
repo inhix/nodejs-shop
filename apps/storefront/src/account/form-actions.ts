@@ -1,0 +1,109 @@
+import 'server-only';
+import { localeSchema } from '@shop/contracts';
+import { cookies } from 'next/headers';
+import type { z } from 'zod';
+
+import type { ApiError } from '../api-error/api-error';
+import { toApiError } from '../api-error/api-error';
+import type { CookieWrite } from '../session/session-cookie';
+
+/**
+ * Shared by the account forms' server actions (#314, #316): a `'use server'` module may export
+ * only actions, so their helpers live here.
+ */
+
+/**
+ * What the sign-in and register forms show after a failed attempt (#314). Codes only; the page
+ * translates them. `values` refills the form when it was sent without JavaScript; the password
+ * is never sent back.
+ */
+export interface AuthFormState {
+  /** A new value per attempt, so the form can tell two results apart. 0 before the first. */
+  readonly at: number;
+  /** About the whole form: `invalid_credentials`, `rate_limited`, `unavailable`, … */
+  readonly formError?: string;
+  /** With `rate_limited`: whole minutes to wait, from the API's `Retry-After`. */
+  readonly retryAfterMinutes?: number;
+  /** Field name → the API's or the contract's code, e.g. `email_taken`, `password_breached`. */
+  readonly fieldErrors?: Readonly<Record<string, string>>;
+  readonly values?: Readonly<Record<string, string>>;
+  /** The request went through and the form says so (a reset link or a verification email sent). */
+  readonly done?: boolean;
+}
+
+/** The fields sent back to refill a form; never the password. */
+export const REFILLED = ['email', 'firstName', 'lastName'] as const;
+
+export interface ApiAnswer {
+  data?: unknown;
+  error?: unknown;
+  response: Response;
+}
+
+/**
+ * The page's language, sent by the form: Next.js does not let a server action read the route's
+ * locale (`next/root-params`). Anything else counts as Ukrainian, the default.
+ */
+const formLocaleSchema = localeSchema.catch('uk');
+
+export function localeOf(form: FormData) {
+  return formLocaleSchema.parse(form.get('locale'));
+}
+
+export async function send(call: () => Promise<ApiAnswer>): Promise<ApiAnswer | ApiError> {
+  try {
+    return await call();
+  } catch (thrown) {
+    return toApiError(thrown);
+  }
+}
+
+export function refused(
+  error: ApiError,
+  response: Response,
+  values: Record<string, string>,
+): AuthFormState {
+  const at = Date.now();
+  if (error.code === 'email_taken') return { at, fieldErrors: { email: 'email_taken' }, values };
+  if (error.fieldErrors !== undefined && error.fieldErrors.length > 0) {
+    return { at, fieldErrors: byField(error.fieldErrors), values };
+  }
+  if (error.code === 'rate_limited') {
+    const seconds = Number(response.headers.get('retry-after'));
+    const minutes = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds / 60) : 1;
+    return { at, formError: error.code, retryAfterMinutes: minutes, values };
+  }
+  return { at, formError: error.code, values };
+}
+
+/** The contract refused the input before any call: the same codes the API would answer. */
+export function invalid(error: z.ZodError, values: Record<string, string>): AuthFormState {
+  return {
+    at: Date.now(),
+    fieldErrors: byField(
+      error.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })),
+    ),
+    values,
+  };
+}
+
+/** The first code for each field. */
+export function byField(errors: readonly { path: string; code: string }[]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const { path, code } of errors) fields[path] ??= code;
+  return fields;
+}
+
+export function refill(form: FormData): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const name of REFILLED) {
+    const value = form.get(name);
+    if (typeof value === 'string') values[name] = value.slice(0, 254);
+  }
+  return values;
+}
+
+export async function write(writes: readonly CookieWrite[]): Promise<void> {
+  const jar = await cookies();
+  for (const { name, value, options } of writes) jar.set(name, value, options);
+}

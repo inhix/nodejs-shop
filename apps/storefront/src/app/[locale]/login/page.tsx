@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from '@shop/ui';
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 
@@ -18,12 +19,20 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function SignInPage({ searchParams }: PageProps<'/[locale]/login'>) {
   const t = await getTranslations('Auth');
-  const next = safeNextPath((await searchParams).next);
+  const query = await searchParams;
+  const next = safeNextPath(query.next);
+  // After a password reset (#316): every session ended, sign in with the new password.
+  const afterReset = query.reset === '1';
   const hasSession = (await getSessionToken()) !== undefined;
   return (
     <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
       <h1 className="text-3xl font-semibold">{t('signInTitle')}</h1>
-      {hasSession && (
+      {afterReset && (
+        <Alert role="status">
+          <AlertDescription>{t('resetDone')}</AlertDescription>
+        </Alert>
+      )}
+      {hasSession && !afterReset && (
         <p className="text-sm">
           {t('alreadySignedIn')}{' '}
           <Link href="/account" className="font-medium underline underline-offset-4">

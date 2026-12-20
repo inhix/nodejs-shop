@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 
 import { signOut } from '../../../account/auth-actions';
+import { VerificationNotice } from '../../../account/verification-notice';
 import { getApiClient } from '../../../api-client';
 import { load } from '../../../api-error/api-result';
 import { redirect } from '../../../i18n/navigation';
@@ -34,7 +35,9 @@ export default async function AccountPage() {
           <p className="text-lg">{t('greeting', { name: me.data.firstName })}</p>
           <p className="text-muted-foreground">{me.data.email}</p>
         </div>
-      ) : (
+      ) : null}
+      {me.ok && !me.data.emailVerified && <VerificationNotice email={me.data.email} />}
+      {me.ok ? null : (
         <Alert variant="destructive">
           <AlertDescription>{t('unavailable')}</AlertDescription>
         </Alert>
