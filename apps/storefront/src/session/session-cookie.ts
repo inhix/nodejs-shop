@@ -10,6 +10,14 @@ export const SESSION_COOKIE = '__Host-session';
  */
 export const SESSION_CHECK_COOKIE = '__Host-session-check';
 
+/**
+ * Whether this browser is signed in, for the header (#314, ADR 0028 Amendments). Readable by
+ * page scripts on purpose, so cached pages stay cached; only `1`, no name or ID, and never
+ * trusted: who is signed in is always the session cookie's business. Written and cleared with
+ * the session cookies, so it ends when they do.
+ */
+export const SIGNED_IN_COOKIE = 'signed-in';
+
 // `__Host-`: Secure, Path=/ and no Domain, or browsers refuse the cookie. Deleting it needs the
 // same attributes, so `cookies().delete()` (which sends no `Secure`) would be refused too.
 const cookieAttributes = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
@@ -47,16 +55,28 @@ export function sessionCookies(token: string, session: ReportedExpiry, now: Date
       value: String(checkAt),
       options: { ...cookieAttributes, maxAge },
     },
+    {
+      name: SIGNED_IN_COOKIE,
+      value: '1',
+      options: { ...cookieAttributes, httpOnly: false, maxAge },
+    },
   ];
 }
 
-/** Both cookies removed: sign-out, or a session the API no longer accepts. */
+/** All three removed: sign-out, or a session the API no longer accepts. */
 export function clearedSessionCookies(): CookieWrite[] {
-  return [SESSION_COOKIE, SESSION_CHECK_COOKIE].map((name) => ({
-    name,
-    value: '',
-    options: { ...cookieAttributes, maxAge: 0 },
-  }));
+  return [
+    ...[SESSION_COOKIE, SESSION_CHECK_COOKIE].map((name) => ({
+      name,
+      value: '',
+      options: { ...cookieAttributes, maxAge: 0 },
+    })),
+    {
+      name: SIGNED_IN_COOKIE,
+      value: '',
+      options: { ...cookieAttributes, httpOnly: false, maxAge: 0 },
+    },
+  ];
 }
 
 /** Try again this much later when the API could not say (down, slow, or an unexpected answer). */
@@ -83,4 +103,12 @@ export function nextCheckAt(session: ReportedExpiry, now: Date): number {
   const limit = session.absoluteExpiresAt == null ? null : Date.parse(session.absoluteExpiresAt);
   if (limit !== null && expiresAt >= limit) return expiresAt;
   return now.getTime() + (expiresAt - now.getTime()) / 2;
+}
+
+/**
+ * Whether a `document.cookie` string says this browser is signed in: `true` for `signed-in=1`,
+ * otherwise `false`. A hint for the header only.
+ */
+export function signedInFromCookieHeader(header: string): boolean {
+  return header.split(';').some((part) => part.trim() === `${SIGNED_IN_COOKIE}=1`);
 }

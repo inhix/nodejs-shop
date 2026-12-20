@@ -45,6 +45,10 @@ process prints the variable names (never the values) and exits with code 1.
 - `src/cart/`: the guest cart's token in the httpOnly `__Host-cart` cookie (30 days, renewed by
   every change, sent as `X-Cart-Token`), and the item count in a readable `cart-count` cookie
   that the header's cart link reads in the browser, so cached pages stay cached (ADR 0028).
+- `signed-in`: a readable `1`, written and cleared with the session cookies, so the header can
+  show the account links on cached pages (ADR 0028). Never trusted on the server.
+- Server actions cannot read the route's locale (`next/root-params`): forms send it in a hidden
+  `locale` field.
 - State changes go through server actions. A route handler that changes state calls
   `assertSameOrigin(request)` (`src/csrf/`) first and answers `CrossOriginRequestError` with 403.
 - Safari keeps no `Secure` cookie on plain `http://` loopback, so to sign in there run the dev
@@ -95,6 +99,12 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   without JavaScript; prices, line totals and the subtotal are the API's. A line with fewer
   available, or no longer on sale, says so and is never changed silently. The checkout button
   stays disabled until checkout exists.
+- `/login` and `/register` (and `/en/...`): sign in and create an account (`src/account/`),
+  plain forms posting to server actions, `noindex`. On success the guest cart is merged into the
+  customer's and the browser goes to `?next=` (a path on this site only) or `/account`. Errors
+  are shown by their field; a wrong email or password always gets one message.
+- `/account`: a greeting, the email and sign-out for now (orders and settings come later). A
+  guest is sent to `/login?next=/account`.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

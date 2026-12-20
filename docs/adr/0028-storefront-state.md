@@ -126,3 +126,25 @@ product pages' ISR (ADR 0008, Amendments), so:
   per request inside a cached page, but it removes the `revalidate` segment config the product
   page uses, so it would mean moving the product page's caching to `use cache` first; a request
   to the server for the count on every page view costs one API call per view.
+
+### Signing in, and the header's signed-in hint (2026-12-20, #314)
+
+- **A readable `signed-in=1` cookie** tells the header to show "Мій кабінет" and "Вийти"
+  instead of "Увійти", by the same reasoning as `cart-count`. It holds no name or ID. It is
+  written and cleared with the session cookies (`sessionCookies()` / `clearedSessionCookies()`),
+  so sign-in, the proxy's sliding refresh and an expired session all keep it in step. The name
+  is shown only on `/account`, which renders per request. Without scripts, the header shows one
+  link to `/account`, which sends a guest on to sign in.
+- **The header reads both hints again on every navigation** and on the Cookie Store API's
+  `change` event where the browser has it: sign-in and sign-out redirect inside the app, without
+  a page load.
+- **Sign-in merges the guest cart** with the new session (`POST /me/cart/merge`), then removes
+  `__Host-cart`; without a guest cart it reads the account's cart for the count. A failed merge
+  never blocks signing in: the guest cookie stays, and the next sign-in merges it (the API makes
+  a repeat safe). Sign-out clears the session cookies, the hint and the count, even when the API
+  cannot be reached; the cart stays with the account.
+- **`?next=`** is followed only when it is a path whose URL keeps this site's origin, so the
+  sign-in link cannot redirect to another site; otherwise `/account`.
+- **The page's language travels in the form** (`locale`, checked with `localeSchema`, `uk`
+  otherwise): Next.js does not let a server action read the route's locale (`next/root-params`),
+  and the redirect after sign-in or sign-out must keep it.

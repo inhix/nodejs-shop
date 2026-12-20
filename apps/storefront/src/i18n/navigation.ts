@@ -7,4 +7,4 @@ import { routing } from './routing';
  * of `next/link` and `next/navigation`. `createNavigation` also has `redirect` and `useRouter`:
  * export them when a page needs them.
  */
-export const { Link, getPathname, usePathname } = createNavigation(routing);
+export const { Link, getPathname, redirect, usePathname } = createNavigation(routing);

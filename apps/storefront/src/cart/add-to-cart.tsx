@@ -7,7 +7,7 @@ import { useActionState, useEffect } from 'react';
 import { Link } from '../i18n/navigation';
 import { addToCart } from './cart-actions';
 import type { CartActionState } from './cart-actions';
-import { announceCartChange } from './cart-count-store';
+import { announceCartChange } from '../site/cookie-hints';
 import { cartErrorKey } from './cart-error';
 
 interface AddToCartProps {

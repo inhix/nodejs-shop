@@ -7,7 +7,7 @@ import { useActionState, useEffect } from 'react';
 
 import { changeQuantity, removeFromCart } from './cart-actions';
 import type { CartActionState } from './cart-actions';
-import { announceCartChange } from './cart-count-store';
+import { announceCartChange } from '../site/cookie-hints';
 import { cartErrorKey } from './cart-error';
 import type { LineRules } from './cart-line-rules';
 

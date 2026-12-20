@@ -5,8 +5,8 @@ import { ShoppingCart } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useSyncExternalStore } from 'react';
 
-import { Link } from '../i18n/navigation';
-import { readCartCount, serverCartCount, subscribeToCartCount } from './cart-count-store';
+import { Link, usePathname } from '../i18n/navigation';
+import { readCartCount, subscribeToCookieHints, unknownOnServer } from '../site/cookie-hints';
 
 /**
  * The header's link to the cart with the number of items, read from the `cart-count` cookie in
@@ -15,7 +15,9 @@ import { readCartCount, serverCartCount, subscribeToCartCount } from './cart-cou
  */
 export function CartLink() {
   const t = useTranslations('Header');
-  const count = useSyncExternalStore(subscribeToCartCount, readCartCount, serverCartCount);
+  // Read on every navigation too: sign-in merges the cart and redirects without a reload.
+  usePathname();
+  const count = useSyncExternalStore(subscribeToCookieHints, readCartCount, unknownOnServer);
   const shown = count !== null && count > 0 ? count : null;
   return (
     <Link

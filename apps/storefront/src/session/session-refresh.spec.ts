@@ -152,13 +152,15 @@ describe('refreshSession (proxy)', () => {
     expect(set['__Host-session-check']).toMatchObject({ value: seconds(end), maxAge: 1200 });
   });
 
-  it('clears both cookies when the API answers session_expired', async () => {
+  it('clears the cookies and the signed-in hint when the API answers session_expired', async () => {
     stubApi(expiredProblem());
 
     const set = await refresh({ '__Host-session': TOKEN });
 
     expect(set['__Host-session']).toMatchObject({ value: '', ...attributes, maxAge: 0 });
     expect(set['__Host-session-check']).toMatchObject({ value: '', ...attributes, maxAge: 0 });
+    // The header must stop saying "signed in" with the session (#314).
+    expect(set['signed-in']).toMatchObject({ value: '', httpOnly: false, maxAge: 0 });
   });
 
   it.each([
