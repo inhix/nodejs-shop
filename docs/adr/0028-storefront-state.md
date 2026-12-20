@@ -1,0 +1,103 @@
+# 0028. Storefront state: cookies, server actions and route handlers
+
+- Status: Accepted
+- Date: 2026-12-20
+
+## Context
+
+The storefront so far only reads public data (catalog, product pages) and keeps one piece of
+state, the API session in an httpOnly `__Host-session` cookie (ADR 0012, #287). Phase 5 adds
+pages that hold state for a visitor and change things in the API (#307):
+
+- **The guest cart.** The API answers a new guest cart's token once, as `cartToken`, and wants
+  it back as `X-Cart-Token` on every cart call and on checkout. A guest cart lives 30 days after
+  its last change (`GUEST_CART_LIFETIME_MS`).
+- **Guest orders.** Checkout answers a guest order's token once, as `accessToken`; the order is
+  read, cancelled, switched to cash on delivery or paid again with it as `X-Order-Token`
+  (`docs/api-conventions.md`). The API's own links to the order (the order emails) carry it in
+  the fragment, `/orders/{id}#token=…`, so it never reaches a server log. The bank's return URL
+  is `/orders/{id}` without it.
+- **Changes:** adding to the cart, signing in, placing an order, starting a payment, cancelling.
+- **Search as you type** for Nova Poshta cities and branches at checkout, read many times per
+  visit.
+
+All of these tokens are bearer secrets: whoever has one can act on the cart or order. The API's
+URL is server-only (`API_URL`, ADR 0008); the browser never calls the API directly.
+
+## Decision
+
+### Tokens live in httpOnly cookies set by the storefront server
+
+- **Guest cart:** `__Host-cart` holds the cart token. httpOnly, Secure, SameSite=Lax, path `/`,
+  Max-Age 30 days, set again by every cart change so it lives as long as the API's cart. Sent as
+  `X-Cart-Token` by `getApiClient()`. Cleared when the API no longer knows the cart (it answers
+  as for no token) and after the cart is merged into a customer's on sign-in.
+- **Guest orders:** `__Host-orders` holds the last 10 guest orders' `orderId` and token pairs
+  (UUIDs and base64url tokens need no escaping; about 850 bytes at most). Same attributes,
+  Max-Age 30 days from the last write; the oldest pair is dropped when an eleventh is added. It
+  is written:
+  - by the place-order server action, from checkout's `accessToken`;
+  - by the order page, when it opens with `#token=`: a client component reads the fragment,
+    hands it to a server action, which keeps it only if the API opens the order with it, and
+    the page then replaces the URL without the fragment, so the token leaves the address bar
+    and the browser history.
+
+  The order page sends the pair's token as `X-Order-Token`. Without one (another browser, an
+  expired cookie) a guest sees "open the link in your order email" (#236, C3). Signed-in
+  customers read their orders through the session (`/me/orders/{id}`) and need no pair.
+- **Validation:** a cookie is read through the contracts' schemas (`secretTokenSchema`, UUIDs);
+  a malformed cookie counts as none, as the API does with malformed tokens.
+- **Set and cleared only in server actions and route handlers**, as for the session cookie.
+
+### Every change is a server action
+
+- Adding to the cart, changing a quantity, signing in and out, placing an order, starting a
+  payment, cancelling, switching to cash on delivery and "order again" are server actions.
+  Next.js checks a server action's `Origin` against the host itself; route handlers that change
+  state keep calling `assertSameOrigin` (#287).
+- Forms that can work without JavaScript do: add to cart, quantities, sign in, register. They
+  are plain `<form action={serverAction}>`, enhanced on the client where it helps.
+- Each action returns the API's error as `toApiError` gives it (codes and field paths), and the
+  page translates the code.
+
+### Route handlers only for search as you type
+
+- The city and branch search at checkout calls two `GET` route handlers, outside the `[locale]`
+  pages and excluded from locale routing as `/health` is. They take the query, validate it with
+  the contracts' schemas, call the API with `getApiClient()` (so the API rate-limits the visitor's
+  IP, not the storefront's, ADR 0024) and answer with `Cache-Control: private, max-age=300`: the
+  directory changes once a night, and a visitor's repeated keystrokes are answered by the
+  browser.
+- No other route handlers for page data: pages are server components that read the API
+  themselves.
+
+## Consequences
+
+- No token is ever readable by the page's scripts, so cross-site scripting cannot steal a cart
+  or an order. The same rule as the session cookie: one pattern for reviewers to check.
+- Pages that read these cookies render per request. The cached pages (catalog, product,
+  ADR 0008 Amendments) do not read them: the cart badge and the "add to cart" result are their
+  own per-request parts.
+- A guest who checks out on a phone and opens the bank's return page on another device sees
+  "use the link in your email"; the email link stores the token in that browser too.
+- The order cookie forgets the eleventh-oldest guest order on that browser; its email link
+  still opens it.
+- The checkout and cart work with JavaScript off where it is cheap; the city and branch picker
+  needs JavaScript, with the order email and the cart preserved if it fails.
+
+## Alternatives considered
+
+- **`localStorage` for the tokens:** simple and per-browser, but any script on the page can read
+  it, and pages that need the token could only render in the browser, after a second round trip.
+- **Tokens in the URL (`/orders/{id}?token=`):** survives a change of device, but the token ends
+  up in server and proxy logs, the browser history and the `Referer` header. The API chose
+  the fragment to avoid that (ADR 0023).
+- **One signed cookie with all guest state (cart and orders together):** fewer cookies, but a
+  signing key to manage in the storefront and a larger cookie on every request; the tokens are
+  already unguessable secrets, so signing adds nothing.
+- **Route handlers and browser `fetch` for every change:** a familiar SPA style, but every form
+  needs JavaScript, and each handler must repeat the Origin check that server actions get from
+  Next.js.
+- **Calling the API from the browser** with a public API URL and CORS: removes a hop, but the
+  tokens would have to be readable by scripts, and the API would need CORS and cookie handling
+  for a second origin.

@@ -1,6 +1,6 @@
 # Project Brief
 
-Living document. Last updated: November 2026.
+Living document. Last updated: December 2026.
 Rules for day-to-day work are in `CLAUDE.md`. Individual decisions are recorded in `docs/adr/`.
 
 ## 1. Purpose
@@ -346,8 +346,8 @@ Status as of December 2026, from the merged PRs in `git log`.
 | 1. Domain modeling | Data and contracts | ERD, order state machine, Drizzle schema and first migrations, Zod contracts, OpenAPI + Scalar | Done |
 | 2. Backend core | Auth and catalog | Sessions, RBAC, rate limiting, catalog CRUD, search, S3 presigned uploads, Problem Details errors, request IDs, config from Secrets Manager | Done (config from Secrets Manager waits for deployment, Phase 8) |
 | 3. Checkout and payments | The hard part | Guest/user carts and merge, stock reservation with locking, mono adapter, LiqPay adapter, idempotent webhooks, outbox, reservation expiry, payment reconciliation job, signed webhook simulator | Done |
-| 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email (with email verification, then required to promote an account to staff or admin, #88) | In progress: discount codes, the remaining money safety nets and COD limits (#150) remain |
-| 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility | Not started (skeleton app with an API status page only) |
+| 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email (with email verification, then required to promote an account to staff or admin, #88) | Done (phone verification and a time limit on COD stock holds wait for an SMS vendor decision, #307) |
+| 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility | In progress (#307): session cookie, uk/en routing, layout, catalog listing, product page and images done; cart, sign-in, checkout, order page, account, home page and SEO, legal pages, Playwright smoke tests remain |
 | 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | Not started (skeleton app with an API status page only) |
 | 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, OWASP review, WAF rules, IAM review, k6 load tests, index tuning, measured Redis caching | Not started |
 | 8. Deployment | Production | Full Terraform stack, ECS services, migration pipeline, staging and production, alarms, graceful shutdown, health checks | Not started (only the Terraform bootstrap stack exists) |
@@ -363,7 +363,9 @@ Terraform, AWS access model, order state machine, session authentication, permis
 authorization, rate limiting, object storage with SeaweedFS as local S3, sign-in attempt
 counting, rate-limit keys and failure modes, background jobs and the outbox, card payments
 (mono + LiqPay, in-house clients), shipping with Nova Poshta, fiscal receipts with Checkbox,
-refunds, email and notifications (SES, Mailpit locally), storefront languages with next-intl.
+refunds, email and notifications (SES, Mailpit locally), the client IP behind the Next.js
+servers, storefront languages with next-intl, discount codes, storefront product images, and
+storefront state (cookies, server actions, route handlers).
 
 Planned topics (unordered): local AWS emulation (beyond SeaweedFS and Mailpit) ·
 AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy
