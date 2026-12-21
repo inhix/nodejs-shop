@@ -287,7 +287,8 @@
       "phone": "A Ukrainian mobile number, e.g. +380 67 123 45 67.",
       "point": "Choose a branch or parcel locker.",
       "payment": "Choose a payment method."
-    }
+    },
+    "fixFields": "Check the fields marked in red."
   },
   "Order": {
     "title": "Order",

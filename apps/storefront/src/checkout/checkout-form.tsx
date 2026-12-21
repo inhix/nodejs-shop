@@ -3,7 +3,7 @@
 import type { CheckoutOptions, Money } from '@shop/contracts';
 import { Alert, AlertDescription, Button, formatMoney } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 
 import { AuthField } from '../account/auth-field';
 import { Link, useRouter } from '../i18n/navigation';
@@ -47,6 +47,18 @@ export function CheckoutForm({
   const t = useTranslations('Checkout');
   const locale = useLocale();
   const [state, action, pending] = useActionState(placeOrder, { at: 0, key: initialKey });
+  const form = useRef<HTMLFormElement>(null);
+  const fieldErrorCount = Object.keys(state.fieldErrors ?? {}).length;
+  // After a refusal by field, the button is far below the fields: take the customer to the
+  // first one marked, or to the first error message when no input is (payment, point).
+  useEffect(() => {
+    if (state.at === 0 || fieldErrorCount === 0) return;
+    const target =
+      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      form.current?.querySelector<HTMLElement>('.text-destructive');
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  }, [state.at, fieldErrorCount]);
   const [locker, setLocker] = useState(false);
   const [payment, setPayment] = useState('');
   // Cash on delivery cannot go to a locker: a choice made before picking one is dropped.
@@ -72,7 +84,7 @@ export function CheckoutForm({
   }
   if (blocked) return <BackToCart />;
   return (
-    <form action={action} className="flex flex-col gap-8" noValidate>
+    <form ref={form} action={action} className="flex flex-col gap-8" noValidate>
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="idempotencyKey" value={state.key} />
       <input type="hidden" name="expectedAmount" value={expected.amount} />
@@ -155,6 +167,11 @@ export function CheckoutForm({
         error={field('payment')}
       />
       <div className="flex flex-col items-start gap-2">
+        {fieldErrorCount > 0 && refusal === undefined && (
+          <Alert variant="destructive" role="alert" className="w-full">
+            <AlertDescription>{t('fixFields')}</AlertDescription>
+          </Alert>
+        )}
         {refusal?.place === 'form' && (
           <Alert variant="destructive" role="alert" className="w-full">
             <AlertDescription className="flex flex-col items-start gap-1">
