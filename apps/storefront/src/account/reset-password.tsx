@@ -2,7 +2,7 @@
 
 import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
 import { AuthField } from './auth-field';
@@ -26,10 +26,15 @@ interface ResetPasswordProps {
 export function ResetPassword({ passwordLength }: ResetPasswordProps) {
   const t = useTranslations('Recovery');
   const [token, setToken] = useState<string | null>(null);
+  // Reading the token also removes it from the address, so it must happen once: React runs
+  // effects twice in development, and a second read would find no token and put the email
+  // form back (#317: the reset link led back to the email form).
+  const taken = useRef(false);
   useEffect(() => {
+    if (taken.current) return;
+    taken.current = true;
     // The fragment exists only in the browser, so the server renders the email form and this
-    // reads the link's token once after hydration: the one extra render is the point.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of the URL fragment
+    // reads the link's token after hydration.
     setToken(takeTokenFromLocation());
   }, []);
 
