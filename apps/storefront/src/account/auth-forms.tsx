@@ -65,6 +65,12 @@ export function SignInForm({ next }: AuthFormProps) {
         label={t('password')}
         error={errors.field('password')}
       />
+      <Link
+        href="/reset-password"
+        className="-mt-2 self-start text-sm font-medium underline underline-offset-4"
+      >
+        {t('forgotPassword')}
+      </Link>
       <Button type="submit" disabled={pending}>
         {pending ? t('signingIn') : t('signIn')}
       </Button>

@@ -148,3 +148,25 @@ product pages' ISR (ADR 0008, Amendments), so:
 - **The page's language travels in the form** (`locale`, checked with `localeSchema`, `uk`
   otherwise): Next.js does not let a server action read the route's locale (`next/root-params`),
   and the redirect after sign-in or sign-out must keep it.
+
+### Tokens in emailed links: reset and verification (2026-12-20, #316)
+
+The API emails `/reset-password#token=…` and `/verify-email#token=…` (ADR 0012 Amendments,
+ADR 0023): the token sits in the fragment, which browsers never send, so it reaches no server
+log, and no server can read it either.
+
+- **The page reads it in the browser** after hydration and removes the fragment at once
+  (`history.replaceState`), so the token is not left in the address bar or the history. It goes
+  to a server action as an argument or a hidden field, and the action checks it with the
+  contract before calling the API. Nothing stores it: it is used once.
+- **The verification link confirms on its own** once the page has the token, with no extra click.
+  A mail scanner that runs scripts could confirm it first, which proves only what the click would.
+  Run once per page even in development, where React runs effects twice.
+- **Without JavaScript** the token never reaches the server, so these pages say JavaScript is
+  needed. The reset request form (email only) still works without it. This is the price of
+  keeping tokens out of server logs; putting them in the query string was rejected in ADR 0023.
+- **After a reset** the API has ended every session of the user and signs no one in (OWASP), so
+  the action also clears this browser's session cookies, the hint and the cart count, then goes
+  to `/login?reset=1` with a note.
+- **The "confirm your email" notice** is only on `/account`, which renders per request: customers
+  may order unconfirmed, so a banner on every page would need another hint cookie for little use.

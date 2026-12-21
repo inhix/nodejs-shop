@@ -147,7 +147,10 @@
       "invalidCredentials": "Wrong email or password.",
       "rateLimited": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "unavailable": "The service is temporarily unavailable. Try again in a minute.",
-      "generic": "Something went wrong. Try again."
+      "generic": "Something went wrong. Try again.",
+      "resetLinkInvalid": "This link is invalid or has expired. Request a new one below.",
+      "alreadyVerified": "Your email is already confirmed.",
+      "signedOut": "Your session has ended. Sign in again."
     },
     "fieldErrors": {
       "emailTaken": "This email is already registered.",
@@ -159,12 +162,39 @@
       "nameLong": "Too long.",
       "nameCharacters": "Contains characters that are not allowed.",
       "checkField": "Check this field."
-    }
+    },
+    "forgotPassword": "Forgot your password?",
+    "resetDone": "Your password has been changed. Sign in with the new password."
   },
   "Account": {
     "title": "My account",
     "greeting": "Welcome, {name}!",
     "signOut": "Sign out",
-    "unavailable": "Your account details could not be loaded. Reload the page."
+    "unavailable": "Your account details could not be loaded. Reload the page.",
+    "verifyNotice": "Confirm your email: we sent a link to {email}. It is valid for 24 hours.",
+    "resend": "Send the email again",
+    "resending": "Sending…",
+    "resent": "Email sent. Check your inbox."
+  },
+  "Recovery": {
+    "title": "Reset your password",
+    "requestIntro": "Enter the email you registered with. We will send you a link to set a new password.",
+    "send": "Send link",
+    "sending": "Sending…",
+    "sent": "If an account with this email exists, we have sent a link. It is valid for an hour.",
+    "newIntro": "Choose a new password. After the change you will need to sign in again on every device.",
+    "newPassword": "New password",
+    "save": "Save password",
+    "saving": "Saving…",
+    "backToSignIn": "Back to sign in",
+    "needsScript": "To open the link from the email, turn on JavaScript in your browser."
+  },
+  "Verify": {
+    "title": "Confirm your email",
+    "verified": "Your email is confirmed. Thank you!",
+    "invalid": "This link is invalid or has expired. Sign in and send a new email from My account.",
+    "error": "Your email could not be confirmed. Try again in a minute.",
+    "toAccount": "Go to your account",
+    "needsScript": "To confirm your email, turn on JavaScript in your browser."
   }
 }
