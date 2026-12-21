@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Alert, AlertDescription } from '@shop/ui';
 import { getLocale, getTranslations } from 'next-intl/server';
 
 import { UNAVAILABLE_CODE } from '../../../api-error/api-error';
@@ -12,13 +13,20 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** The visitor's cart (#312). Rendered per request: it reads the cart and session cookies. */
-export default async function CartPage() {
+export default async function CartPage({ searchParams }: PageProps<'/[locale]/cart'>) {
   const locale = await getLocale();
   const t = await getTranslations({ locale, namespace: 'Cart' });
   const loaded = await getCart(locale);
+  // Sent back from checkout (#326): the cart was empty or had lines that cannot be ordered.
+  const fromCheckout = (await searchParams).from === 'checkout';
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-3xl font-semibold">{t('title')}</h1>
+      {fromCheckout && (
+        <Alert role="status">
+          <AlertDescription>{t('backFromCheckout')}</AlertDescription>
+        </Alert>
+      )}
       {loaded.ok ? (
         <CartView cart={loaded.data} locale={locale} />
       ) : (

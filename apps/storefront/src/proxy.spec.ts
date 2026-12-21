@@ -49,6 +49,8 @@ describe('proxy (locale routing)', () => {
     expect(matches('/en/catalog')).toBe(true);
     expect(matches('/healthy-snacks')).toBe(true);
     expect(matches('/health/live')).toBe(false);
+    // The checkout's search route handlers (#326) answer without locale handling.
+    expect(matches('/api/delivery/cities')).toBe(false);
     expect(matches('/_next/static/chunk.js')).toBe(false);
     expect(matches('/favicon.ico')).toBe(false);
   });

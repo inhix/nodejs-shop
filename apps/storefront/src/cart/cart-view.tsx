@@ -34,6 +34,7 @@ export function CartView({ cart, locale }: CartViewProps) {
       </div>
     );
   }
+  const orderable = cart.lines.every((line) => line.status === 'ok');
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
       <ul className="flex flex-col divide-y" aria-label={t('lines')}>
@@ -103,13 +104,21 @@ export function CartView({ cart, locale }: CartViewProps) {
           <span className="font-semibold tabular-nums">{formatMoney(cart.subtotal, locale)}</span>
         </div>
         <p className="text-sm text-muted-foreground">{t('delivery')}</p>
-        {/* Checkout arrives in its own pull request (#307, 5e); until then the button is off. */}
-        <Button disabled aria-describedby="checkout-note">
-          {t('checkout')}
-        </Button>
-        <p id="checkout-note" className="text-sm text-muted-foreground">
-          {t('checkoutSoon')}
-        </p>
+        {/* Checkout only when every line can be ordered as it is (#326, decision 6). */}
+        {orderable ? (
+          <Link href="/checkout" className={buttonVariants()}>
+            {t('checkout')}
+          </Link>
+        ) : (
+          <>
+            <Button disabled aria-describedby="checkout-note">
+              {t('checkout')}
+            </Button>
+            <p id="checkout-note" className="text-sm text-muted-foreground">
+              {t('fixLinesFirst')}
+            </p>
+          </>
+        )}
       </section>
     </div>
   );

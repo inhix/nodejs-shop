@@ -111,7 +111,6 @@
     "subtotal": "Items",
     "delivery": "Delivery by Nova Poshta at the carrier's rates, paid on collection.",
     "checkout": "Check out",
-    "checkoutSoon": "Online ordering is coming soon.",
     "errors": {
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
       "rateLimited": "Too many requests. Wait a moment and try again.",
@@ -123,7 +122,9 @@
     "loadErrors": {
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
       "generic": "The cart could not be loaded. Reload the page."
-    }
+    },
+    "fixLinesFirst": "First change or remove the items that cannot be ordered.",
+    "backFromCheckout": "To check out, the cart must not be empty and every item must be in stock."
   },
   "Auth": {
     "signInTitle": "Sign in",
@@ -198,5 +199,47 @@
     "error": "Your email could not be confirmed. Try again in a minute.",
     "toAccount": "Go to your account",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
+  },
+  "Checkout": {
+    "title": "Checkout",
+    "haveAccount": "Have an account?",
+    "signIn": "Sign in",
+    "cartUnavailable": "The cart could not be loaded. Reload the page.",
+    "contacts": "Contact details",
+    "namesHint": "Your name as on your ID, in Ukrainian letters: Nova Poshta checks it at pickup.",
+    "lastName": "Surname",
+    "firstName": "First name",
+    "paternalName": "Patronymic (optional)",
+    "email": "Email",
+    "phone": "Phone",
+    "delivery": "Nova Poshta delivery",
+    "needsScript": "To choose a branch, turn on JavaScript in your browser.",
+    "city": "City",
+    "cityPlaceholder": "Start typing the city's name",
+    "cityFirst": "Choose a city first, then a branch or parcel locker.",
+    "searchFailed": "The list could not be loaded. Try again.",
+    "noCities": "No such city found.",
+    "region": "{region} region",
+    "point": "Branch or parcel locker in {city}",
+    "pointFilter": "Number or street",
+    "kindLabel": "Point type",
+    "kinds": {
+      "all": "All",
+      "branch": "Branches",
+      "locker": "Parcel lockers"
+    },
+    "noPoints": "Nothing found. Change the search.",
+    "pointName": {
+      "branch": "Branch No. {number}",
+      "locker": "Parcel locker No. {number}"
+    },
+    "morePoints": "Show more",
+    "chosen": "Chosen: {name}",
+    "closed": "closed",
+    "placeOrder": "Place order",
+    "placeOrderSoon": "Payment and placing the order are coming soon.",
+    "summary": "Your order",
+    "subtotal": "Total",
+    "deliveryNote": "Delivery at Nova Poshta's rates, paid on collection."
   }
 }
