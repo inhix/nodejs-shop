@@ -18,6 +18,7 @@ export function pageContentSecurityPolicy(): string {
   pagePolicy ??= contentSecurityPolicy({
     development: process.env.NODE_ENV === 'development',
     imageOrigins: [mediaOrigin(getConfig())],
+    formActionOrigins: getConfig().PAYMENT_FORM_ORIGINS,
   });
   return pagePolicy;
 }

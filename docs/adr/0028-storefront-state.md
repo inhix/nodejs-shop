@@ -180,3 +180,27 @@ routing like `/health`. They pass the contract's query on unchanged, answer the 
 API's status for a refusal, 503 when it cannot be reached, 502 when its answer breaks the
 contract (never a 2xx carrying an error). The browser asks after a 250 ms pause, from two
 letters for cities.
+
+### Placing an order (2026-12-21, #328)
+
+- **`__Host-orders` in practice:** the place-order action keeps checkout's `accessToken` for a
+  guest (`id.token` pairs, comma-separated, the newest 10, 30 days from the last write); the
+  order page sends it as `X-Order-Token`. Signed-in customers' orders are read through the
+  session (`/me/orders/{id}`); a guest order placed before signing in still opens with the
+  cookie. Reading the fragment of the email's link comes with the full order page (5f).
+- **LiqPay's checkout is a posted form** (docs/vendor/liqpay), so the action returns its fields
+  and the page posts them at once. The pages' `form-action` allows the origins in the new
+  storefront setting `PAYMENT_FORM_ORIGINS` (LiqPay's own by default; the fake providers' when
+  testing locally), built at run time like the image origins (ADR 0027). monobank's page is a
+  plain redirect from the action.
+- **Checkout does not redirect on the server when the cart is empty.** Placing an order empties
+  the cart and writes cookies, and Next.js then renders the current page again in the same
+  answer. A server redirect there sent the browser to the cart before LiqPay's form could be
+  posted (found in the browser run). The form component now stays mounted, posts a pending
+  provider form first, and otherwise sends a visitor with an empty or unready cart to the cart
+  from the browser. When the action itself redirects (monobank, cash on delivery), Next.js
+  navigates without rendering the page again.
+- **Radios are uncontrolled (`defaultChecked`).** React resets a form after its action; a
+  controlled radio came back unticked after a refusal, so the customer had to choose the
+  payment and point again. An uncontrolled radio is reset to the choice the page last
+  rendered. Text fields keep their values the same way, from the values the action returns.

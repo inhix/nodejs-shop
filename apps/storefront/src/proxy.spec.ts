@@ -93,11 +93,17 @@ describe('proxy (Content-Security-Policy)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('sends the baseline policy plus the media origin, by origin only', async () => {
+  it('sends the baseline policy plus the media origin and payment form origin', async () => {
     const policy = (await proxy(request('/catalog'))).headers.get('content-security-policy');
     expect(policy).toBe(
-      contentSecurityPolicy({ development: false, imageOrigins: ['https://media.example.com'] }),
+      contentSecurityPolicy({
+        development: false,
+        imageOrigins: ['https://media.example.com'],
+        // #328: LiqPay's checkout, the default of PAYMENT_FORM_ORIGINS.
+        formActionOrigins: ['https://www.liqpay.ua'],
+      }),
     );
+    expect(policy).toContain("form-action 'self' https://www.liqpay.ua;");
     expect(policy).toContain("img-src 'self' blob: data: https://media.example.com;");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).not.toContain('shop-media');

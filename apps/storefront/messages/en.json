@@ -237,9 +237,89 @@
     "chosen": "Chosen: {name}",
     "closed": "closed",
     "placeOrder": "Place order",
-    "placeOrderSoon": "Payment and placing the order are coming soon.",
     "summary": "Your order",
     "subtotal": "Total",
-    "deliveryNote": "Delivery at Nova Poshta's rates, paid on collection."
+    "deliveryNote": "Delivery at Nova Poshta's rates, paid on collection.",
+    "payment": "Payment method",
+    "pay": {
+      "monobank": "Card online — monobank",
+      "liqpay": "Card online — LiqPay",
+      "cod": "Pay on collection (cash on delivery)"
+    },
+    "payNote": {
+      "monobank": "Visa, Mastercard, Apple Pay, Google Pay.",
+      "liqpay": "Visa, Mastercard, Apple Pay, Google Pay, Privat24.",
+      "cod": "In cash or by card at the branch. Nova Poshta charges its own fee for the money transfer.",
+      "codLocker": "Not available for a parcel locker: lockers do not take cash on delivery. Choose a branch."
+    },
+    "placing": "Placing the order…",
+    "payButton": "Pay",
+    "offer": "By placing the order you accept the terms of the public offer.",
+    "toCart": "Go to cart",
+    "toProvider": "Taking you to the payment page…",
+    "toProviderButton": "Go to payment",
+    "errors": {
+      "cartChanged": "Your cart has changed: some items are no longer available in that quantity. Check your cart.",
+      "pointUnavailable": "This pickup point is closed or no longer works. Choose another one.",
+      "codAtLocker": "Parcel lockers do not take cash on delivery. Choose a branch or pay by card.",
+      "tooValuableForLocker": "An order above 29,000 ₴ cannot go to a parcel locker. Choose a branch.",
+      "codLimit": "Two cash-on-delivery orders are already on their way to this phone. Pay by card or wait for one of them.",
+      "codBlocked": "Cash on delivery is not available for this order. Pay by card.",
+      "tooManyUnpaid": "You already have three unpaid orders. Pay or cancel one of them.",
+      "cardsOff": "Card payment is not available right now. Choose pay on collection.",
+      "priceChanged": "The total has changed: it is now {total}. Check your order and confirm again.",
+      "orderTooLarge": "The total is too large for one order. Split it into several.",
+      "providerUnavailable": "The payment service is not responding. Try again or choose another payment method.",
+      "paymentInProgress": "A payment is already being processed. Wait a few minutes and reload the page.",
+      "notPayable": "This order is no longer waiting for payment. Reload the page.",
+      "windowClosing": "The time to pay is almost over. Place the order again.",
+      "tooManyAttempts": "Too many payment attempts for this order. Place it again or choose pay on collection.",
+      "rateLimited": "Too many requests. Wait a moment and try again.",
+      "unavailable": "The service is temporarily unavailable. Try again in a minute.",
+      "generic": "The order could not be placed. Try again."
+    },
+    "fieldErrors": {
+      "required": "Fill in this field.",
+      "cyrillic": "In Ukrainian letters, as on your ID.",
+      "tooLong": "Too long.",
+      "characters": "Contains characters that are not allowed.",
+      "email": "Check the email address.",
+      "phone": "A Ukrainian mobile number, e.g. +380 67 123 45 67.",
+      "point": "Choose a branch or parcel locker.",
+      "payment": "Choose a payment method."
+    },
+    "fixFields": "Check the fields marked in red."
+  },
+  "Order": {
+    "title": "Order",
+    "number": "Order No. {number}",
+    "noAccess": "This browser has no access to the order. Open the link in your order email, or sign in.",
+    "unavailable": "The order could not be loaded. Reload the page.",
+    "status": {
+      "pending_payment": "Waiting for payment",
+      "confirmed": "Accepted, pay on collection",
+      "paid": "Paid",
+      "fulfilling": "Being packed",
+      "shipped": "Shipped",
+      "delivered": "At the pickup point",
+      "completed": "Completed",
+      "refund_pending": "Refund in progress",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded",
+      "returned": "Returned"
+    },
+    "payment": {
+      "not_started": "Payment has not started yet.",
+      "in_progress": "The payment is being processed. We will email you as soon as the bank confirms it.",
+      "declined": "The bank declined the payment. Try again or use another card.",
+      "paid": "Payment received.",
+      "cash_on_delivery": "Pay on collection at the branch."
+    },
+    "paymentFailed": "Could not go to payment: the payment service did not respond. The order is saved; pay for it below.",
+    "payTitle": "Payment",
+    "payBefore": "Pay before {time}, or the order will be cancelled.",
+    "items": "Items",
+    "total": "Total",
+    "delivery": "Delivery"
   }
 }

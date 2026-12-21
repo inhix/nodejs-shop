@@ -37,7 +37,14 @@ async function fetchJson<T>(path: string, signal: AbortSignal): Promise<T | null
  * Poshta branches and lockers. The chosen point travels with the form as `pickupPointId`. Search
  * needs JavaScript; the checkout page says so without it.
  */
-export function DeliveryPicker({ error }: { error?: string }) {
+export function DeliveryPicker({
+  error,
+  onPointChange,
+}: {
+  error?: string;
+  /** The chosen point, or `null` when none is (a new city clears it). */
+  onPointChange?: (point: PickupPoint | null) => void;
+}) {
   const t = useTranslations('Checkout');
   const [city, setCity] = useState<DeliveryCity | null>(null);
   const [point, setPoint] = useState<PickupPoint | null>(null);
@@ -48,10 +55,19 @@ export function DeliveryPicker({ error }: { error?: string }) {
         onPick={(picked) => {
           setCity(picked);
           setPoint(null);
+          onPointChange?.(null);
         }}
       />
       {city !== null && (
-        <PointList key={city.id} city={city} selected={point} onSelect={setPoint} />
+        <PointList
+          key={city.id}
+          city={city}
+          selected={point}
+          onSelect={(chosen) => {
+            setPoint(chosen);
+            onPointChange?.(chosen);
+          }}
+        />
       )}
       <input type="hidden" name="pickupPointId" value={point?.id ?? ''} />
       {point !== null && <ChosenPoint point={point} />}
@@ -282,7 +298,8 @@ function PointList({
                     type="radio"
                     name={`${id}-point`}
                     value={option.id}
-                    checked={selected?.id === option.id}
+                    // Uncontrolled, as the payment choice: a form reset keeps the tick.
+                    defaultChecked={selected?.id === option.id}
                     onChange={() => {
                       onSelect(option);
                     }}
