@@ -1,7 +1,7 @@
 import { createApiClient } from '@shop/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { pointerToPath, toApiError } from './api-error';
+import { pointerToPath, retryAfterMinutes, toApiError } from './api-error.js';
 
 const base = { type: 'about:blank', title: 'Conflict', instance: '/store/checkout' };
 
@@ -81,5 +81,22 @@ describe('toApiError', () => {
 describe('pointerToPath', () => {
   it('unescapes RFC 6901 tokens', () => {
     expect(pointerToPath('/name/a~1b/c~0d')).toBe('name.a/b.c~d');
+  });
+});
+
+describe('retryAfterMinutes', () => {
+  const after = (value?: string) =>
+    retryAfterMinutes(
+      new Response(null, {
+        status: 429,
+        headers: value === undefined ? {} : { 'retry-after': value },
+      }),
+    );
+
+  it('rounds Retry-After seconds up to whole minutes, 1 when absent or unusable', () => {
+    expect(after('61')).toBe(2);
+    expect(after('30')).toBe(1);
+    expect(after()).toBe(1);
+    expect(after('soon')).toBe(1);
   });
 });

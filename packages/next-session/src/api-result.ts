@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
-import type { ApiError } from './api-error';
-import { toApiError, UNKNOWN_ERROR_CODE } from './api-error';
+import type { ApiError } from './api-error.js';
+import { toApiError, UNKNOWN_ERROR_CODE } from './api-error.js';
 
 export type Loaded<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 

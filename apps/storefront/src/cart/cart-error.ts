@@ -1,5 +1,5 @@
-import type { ApiError } from '../api-error/api-error';
-import { UNAVAILABLE_CODE } from '../api-error/api-error';
+import type { ApiError } from '@shop/next-session/api-error';
+import { UNAVAILABLE_CODE } from '@shop/next-session/api-error';
 
 /** The keys under `Cart.errors` in the messages. */
 export type CartErrorKey =

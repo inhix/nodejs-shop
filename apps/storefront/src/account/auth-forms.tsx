@@ -1,13 +1,12 @@
 'use client';
 
-import { Alert, AlertDescription, Button } from '@shop/ui';
+import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { Link } from '../i18n/navigation';
 import { register, signIn } from './auth-actions';
 import type { AuthFormState } from './auth-actions';
-import { AuthField } from './auth-field';
 import { fieldErrorKey, formErrorKey } from './auth-messages';
 
 const INITIAL: AuthFormState = { at: 0 };
@@ -48,7 +47,7 @@ export function SignInForm({ next }: AuthFormProps) {
           <AlertDescription>{errors.form}</AlertDescription>
         </Alert>
       )}
-      <AuthField
+      <FormField
         name="email"
         type="email"
         autoComplete="email"
@@ -57,7 +56,7 @@ export function SignInForm({ next }: AuthFormProps) {
         defaultValue={state.values?.email}
         error={errors.field('email')}
       />
-      <AuthField
+      <FormField
         name="password"
         type="password"
         autoComplete="current-password"
@@ -112,7 +111,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
         </Alert>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <AuthField
+        <FormField
           name="firstName"
           autoComplete="given-name"
           required
@@ -120,7 +119,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
           defaultValue={state.values?.firstName}
           error={errors.field('firstName')}
         />
-        <AuthField
+        <FormField
           name="lastName"
           autoComplete="family-name"
           required
@@ -129,7 +128,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
           error={errors.field('lastName')}
         />
       </div>
-      <AuthField
+      <FormField
         name="email"
         type="email"
         autoComplete="email"
@@ -148,7 +147,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
           </Link>
         </p>
       )}
-      <AuthField
+      <FormField
         name="password"
         type="password"
         autoComplete="new-password"

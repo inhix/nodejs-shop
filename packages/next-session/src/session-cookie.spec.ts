@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { nextCheckAt } from './session-cookie';
+import { nextCheckAt } from './session-cookie.js';
 
 const NOW = new Date('2026-12-18T10:00:00.000Z');
 

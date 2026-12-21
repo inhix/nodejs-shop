@@ -226,3 +226,22 @@ active the user was: 30 days for customers, 2 hours for staff.
   correct but costs a call per page view and prefetch. A cookie Max-Age of the absolute
   limit (or a fixed long one) with the API deciding alone would leave a dead cookie, and one
   extra API call per render, for every session that ended while idle.
+
+### Admin sign-in (2026-12-21)
+
+- **One implementation.** The cookie, bearer `fetch`, sliding refresh, Problem Details mapping
+  and `Origin` check moved from the storefront into `packages/next-session` (#324); both apps use
+  it, with the same cookie names and attributes. Each app passes its own `API_URL`.
+- **Staff only, checked twice.** The admin's proxy sends a request without a session cookie to
+  `/login?next=…` (a cookie check, no API call). Every staff page then asks `GET /me` once per
+  request and lets only `staff` and `admin` through; layouts are not rendered again on
+  client-side navigation, so the pages ask too. The API stays the authority (403 `forbidden`).
+- **Customers are signed out at once.** Login answers the role with the session; for a
+  customer the admin ends that session (`POST /auth/logout`), keeps no cookie, and shows
+  "no access".
+- **"Session ended" after the cookie is gone.** When a staff session reaches its idle or
+  absolute limit, the browser drops `__Host-session` (its Max-Age ends with the session), so
+  the next request looks like a first visit. A `__Host-had-session` cookie (`1`, httpOnly,
+  30 days, set at sign-in and cleared at sign-out) lets the proxy add `expired=1`, and the
+  login page says the session ended. It carries no identity; changing it only changes that
+  message.

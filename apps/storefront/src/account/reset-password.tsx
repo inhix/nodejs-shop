@@ -1,11 +1,10 @@
 'use client';
 
-import { Alert, AlertDescription, Button } from '@shop/ui';
+import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState, useEffect, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
-import { AuthField } from './auth-field';
 import type { AuthFormState } from './form-actions';
 import { fieldErrorKey, formErrorKey } from './auth-messages';
 import { takeTokenFromLocation } from './link-token';
@@ -74,7 +73,7 @@ function RequestResetForm() {
           </AlertDescription>
         </Alert>
       )}
-      <AuthField
+      <FormField
         name="email"
         type="email"
         autoComplete="email"
@@ -128,7 +127,7 @@ function NewPasswordForm({ token, passwordLength }: { token: string } & ResetPas
           </AlertDescription>
         </Alert>
       )}
-      <AuthField
+      <FormField
         name="newPassword"
         type="password"
         autoComplete="new-password"

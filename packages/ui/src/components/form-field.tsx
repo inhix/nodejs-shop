@@ -1,7 +1,9 @@
-import { Input, Label } from '@shop/ui';
 import type { ComponentProps } from 'react';
 
-interface AuthFieldProps extends Omit<ComponentProps<typeof Input>, 'id' | 'name'> {
+import { Input } from './input.js';
+import { Label } from './label.js';
+
+interface FormFieldProps extends Omit<ComponentProps<typeof Input>, 'id' | 'name'> {
   name: string;
   label: string;
   /** Shown under the field and tied to it for screen readers; `undefined` when it is valid. */
@@ -10,8 +12,8 @@ interface AuthFieldProps extends Omit<ComponentProps<typeof Input>, 'id' | 'name
   hint?: string;
 }
 
-/** One labelled input of the sign-in and register forms, with its error and hint. */
-export function AuthField({ name, label, error, hint, ...input }: AuthFieldProps) {
+/** One labelled input with its error and hint, both tied to it for screen readers. */
+export function FormField({ name, label, error, hint, ...input }: FormFieldProps) {
   const id = `field-${name}`;
   const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
   return (

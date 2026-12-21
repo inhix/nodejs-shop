@@ -1,11 +1,11 @@
 import 'server-only';
 import { secretTokenSchema } from '@shop/contracts';
 import type { Session } from '@shop/contracts';
-import { cookies } from 'next/headers';
+import { cookies } from 'next/headers.js';
 import { cache } from 'react';
 
-import { clearedSessionCookies, SESSION_COOKIE, sessionCookies } from './session-cookie';
-import type { CookieWrite } from './session-cookie';
+import { clearedSessionCookies, SESSION_COOKIE, sessionCookies } from './session-cookie.js';
+import type { CookieWrite } from './session-cookie.js';
 
 /** Set once the API answered `session_expired` in this request; React scopes it per request. */
 const requestSession = cache((): { expired: boolean } => ({ expired: false }));

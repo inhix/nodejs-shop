@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest, NextResponse } from 'next/server.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { refreshSession } from './session-refresh';
+import { refreshSession } from './session-refresh.js';
 
 const TOKEN = 'a'.repeat(43);
 const NOW = new Date('2026-12-18T10:00:00.000Z');
@@ -53,7 +53,7 @@ function request(cookies: Record<string, string>, method: string): NextRequest {
 /** Runs the refresh and returns the response it changed. */
 async function refreshResponse(cookies: Record<string, string>, method = 'GET') {
   const response = NextResponse.next();
-  await refreshSession(request(cookies, method), response, NOW);
+  await refreshSession(request(cookies, method), response, 'http://api.test', NOW);
   return response;
 }
 
@@ -78,14 +78,8 @@ const expiredProblem = () =>
 const attributes = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' };
 
 describe('refreshSession (proxy)', () => {
-  beforeEach(() => {
-    vi.stubEnv('API_URL', 'http://api.test');
-    vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
-  });
-
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
   });
 
   it('does nothing for a guest', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { assertSameOrigin, CrossOriginRequestError } from './same-origin';
+import { assertSameOrigin, CrossOriginRequestError } from './same-origin.js';
 
 function request(method: string, headers: Record<string, string>): Request {
   return new Request('http://127.0.0.1:3001/session', { method, headers });

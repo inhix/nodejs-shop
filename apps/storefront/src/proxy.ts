@@ -1,10 +1,10 @@
+import { refreshSession } from '@shop/next-session/session-refresh';
 import createMiddleware from 'next-intl/middleware';
 import type { NextRequest, NextResponse } from 'next/server';
 
 import { getConfig, mediaOrigin } from './config';
 import { routing } from './i18n/routing';
 import { contentSecurityPolicy } from './security/content-security-policy';
-import { refreshSession } from './session/session-refresh';
 
 const localeRouting = createMiddleware(routing);
 
@@ -31,7 +31,7 @@ export function pageContentSecurityPolicy(): string {
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const response = localeRouting(request);
-  await refreshSession(request, response);
+  await refreshSession(request, response, getConfig().API_URL);
   response.headers.set('content-security-policy', pageContentSecurityPolicy());
   return response;
 }

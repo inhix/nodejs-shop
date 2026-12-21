@@ -1,11 +1,11 @@
 import 'server-only';
 import { clientIpHeaders, createApiClient } from '@shop/api-client';
 import type { ApiClient } from '@shop/api-client';
+import { dropExpiredSession, getSessionToken } from '@shop/next-session/session';
+import { sessionFetch } from '@shop/next-session/session-fetch';
 import { headers } from 'next/headers';
 
 import { getConfig } from './config';
-import { dropExpiredSession, getSessionToken } from './session/session';
-import { sessionFetch } from './session/session-fetch';
 
 /**
  * The API client for the request being rendered. It sends the browser's IP on in

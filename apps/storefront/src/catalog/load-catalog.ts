@@ -1,11 +1,11 @@
 import 'server-only';
 import { storeCategoryListSchema, storeProductListSchema } from '@shop/contracts';
 import type { Category, Locale, StoreProductList } from '@shop/contracts';
+import { load } from '@shop/next-session/api-result';
+import type { Loaded } from '@shop/next-session/api-result';
 import { cache } from 'react';
 
 import { getApiClient } from '../api-client';
-import { load } from '../api-error/api-result';
-import type { Loaded } from '../api-error/api-result';
 import type { StoreProductsQuery } from './catalog-params';
 
 /**

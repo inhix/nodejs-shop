@@ -1,0 +1,72 @@
+{
+  "name": "@shop/next-session",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api-error": {
+      "types": "./dist/api-error.d.ts",
+      "default": "./dist/api-error.js"
+    },
+    "./api-result": {
+      "types": "./dist/api-result.d.ts",
+      "default": "./dist/api-result.js"
+    },
+    "./next-path": {
+      "types": "./dist/next-path.d.ts",
+      "default": "./dist/next-path.js"
+    },
+    "./same-origin": {
+      "types": "./dist/same-origin.d.ts",
+      "default": "./dist/same-origin.js"
+    },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "default": "./dist/session.js"
+    },
+    "./session-cookie": {
+      "types": "./dist/session-cookie.d.ts",
+      "default": "./dist/session-cookie.js"
+    },
+    "./session-fetch": {
+      "types": "./dist/session-fetch.d.ts",
+      "default": "./dist/session-fetch.js"
+    },
+    "./session-refresh": {
+      "types": "./dist/session-refresh.d.ts",
+      "default": "./dist/session-refresh.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint --max-warnings=0 .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "next": "^16.4.6",
+    "react": "^19.3.0"
+  },
+  "devDependencies": {
+    "@shop/config-eslint": "workspace:*",
+    "@shop/config-ts": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "eslint": "catalog:",
+    "next": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@shop/api-client": "workspace:*",
+    "@shop/contracts": "workspace:*",
+    "server-only": "catalog:",
+    "zod": "catalog:"
+  }
+}

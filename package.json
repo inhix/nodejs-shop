@@ -75,6 +75,7 @@
           "contracts",
           "api-client",
           "ui",
+          "next-session",
           "config",
           "infra",
           "ci",

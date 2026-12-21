@@ -11,10 +11,10 @@ import {
 import type { Cart } from '@shop/contracts';
 import type { ApiClient } from '@shop/api-client';
 import { cookies } from 'next/headers';
+import { load } from '@shop/next-session/api-result';
+import { getSessionToken } from '@shop/next-session/session';
 
 import { getApiClient } from '../api-client';
-import { load } from '../api-error/api-result';
-import { getSessionToken } from '../session/session';
 import { cartCookies } from './cart-cookie';
 import { getCartToken } from './cart-token';
 
