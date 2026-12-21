@@ -47,6 +47,10 @@ export default function config(phase: string): NextConfig {
     outputFileTracingRoot: repoRoot,
     turbopack: { root: repoRoot },
     poweredByHeader: false,
+    // Next's dev server trusts only `localhost` for its dev-only resources (the hot-reload
+    // WebSocket); the documented dev URLs use 127.0.0.1, where pages would never hydrate (#319).
+    // Development only: production builds have no such check.
+    allowedDevOrigins: ['127.0.0.1'],
     // Agent rules live in the repo's CLAUDE.md; stop `next dev` from writing AGENTS.md.
     agentRules: false,
     headers: () =>
