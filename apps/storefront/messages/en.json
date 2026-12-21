@@ -238,7 +238,6 @@
     "closed": "closed",
     "placeOrder": "Place order",
     "summary": "Your order",
-    "subtotal": "Total",
     "deliveryNote": "Delivery at Nova Poshta's rates, paid on collection.",
     "payment": "Payment method",
     "pay": {
@@ -276,7 +275,14 @@
       "tooManyAttempts": "Too many payment attempts for this order. Place it again or choose pay on collection.",
       "rateLimited": "Too many requests. Wait a moment and try again.",
       "unavailable": "The service is temporarily unavailable. Try again in a minute.",
-      "generic": "The order could not be placed. Try again."
+      "generic": "The order could not be placed. Try again.",
+      "discountInvalid": "No such discount code, or it is not active.",
+      "discountNotStarted": "This code is not active yet.",
+      "discountExpired": "This code has expired.",
+      "discountMinimum": "This code works for orders from {amount}.",
+      "discountExhausted": "This code has been used up.",
+      "discountAlreadyUsed": "You have already used this code.",
+      "discountNotApplicable": "This code takes nothing off these items."
     },
     "fieldErrors": {
       "required": "Fill in this field.",
@@ -288,7 +294,17 @@
       "point": "Choose a branch or parcel locker.",
       "payment": "Choose a payment method."
     },
-    "fixFields": "Check the fields marked in red."
+    "fixFields": "Check the fields marked in red.",
+    "discount": {
+      "label": "Have a discount code?",
+      "apply": "Apply",
+      "applying": "Checking…",
+      "applied": "Code {code} applied",
+      "remove": "Remove code {code}",
+      "line": "Discount"
+    },
+    "toPay": "To pay",
+    "itemsTotal": "Items"
   },
   "Order": {
     "title": "Order",

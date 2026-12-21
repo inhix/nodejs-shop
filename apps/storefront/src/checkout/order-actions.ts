@@ -94,6 +94,8 @@ export async function placeOrder(
     },
     locale,
     delivery: { pickupPointId: text(form, 'pickupPointId') },
+    // The code applied on the page (#330); the API checks every rule again.
+    ...(text(form, 'discountCode') === '' ? {} : { discountCode: text(form, 'discountCode') }),
     expectedTotal: { amount: Number(form.get('expectedAmount')), currency: text(form, 'currency') },
   });
   const values = Object.fromEntries(

@@ -2,14 +2,14 @@ import type { Cart, Locale } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
-/** The cart as the API priced it, beside the checkout form (#326): amounts are the API's. */
+/**
+ * The cart as the API priced it (#326): its lines and their subtotal. The checkout form adds the
+ * discount and the total to pay below it (#330). Amounts are the API's.
+ */
 export function OrderSummary({ cart, locale }: { cart: Cart; locale: Locale }) {
   const t = useTranslations('Checkout');
   return (
-    <section
-      aria-labelledby="checkout-summary"
-      className="flex flex-col gap-3 self-start rounded-lg border p-4"
-    >
+    <section aria-labelledby="checkout-summary" className="flex flex-col gap-3">
       <h2 id="checkout-summary" className="text-lg font-semibold">
         {t('summary')}
       </h2>
@@ -26,11 +26,10 @@ export function OrderSummary({ cart, locale }: { cart: Cart; locale: Locale }) {
           </li>
         ))}
       </ul>
-      <div className="flex justify-between gap-4 border-t pt-3 font-semibold">
-        <span>{t('subtotal')}</span>
+      <div className="flex justify-between gap-4 border-t pt-3">
+        <span>{t('itemsTotal')}</span>
         <span className="tabular-nums">{formatMoney(cart.subtotal, locale)}</span>
       </div>
-      <p className="text-sm text-muted-foreground">{t('deliveryNote')}</p>
     </section>
   );
 }

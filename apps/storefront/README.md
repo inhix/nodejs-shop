@@ -120,7 +120,10 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   attempt, a new one after any refusal): cash on delivery opens the order; a card order goes to
   the provider (monobank: redirect; LiqPay: a form posted at once, its origin allowed by
   `PAYMENT_FORM_ORIGINS`). Refusals show by their field or above the button; `price_changed`
-  shows the new total and refreshes the summary. A guest's order token goes into the httpOnly
+  shows the new total and refreshes the summary. A discount code (#330) is checked on
+  "Застосувати" (`applyDiscount`, with the email and phone when filled in) and shown in the
+  summary; the order is placed with it and the discounted total. A code refused at checkout is
+  dropped and shown at its field. A guest's order token goes into the httpOnly
   `__Host-orders` cookie (last 10, 30 days). Rendered per request and `noindex`; an empty cart,
   or one with lines that cannot be ordered, is sent back to `/cart?from=checkout` from the
   browser (a link without scripts).
