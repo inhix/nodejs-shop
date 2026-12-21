@@ -39,4 +39,10 @@ describe('next.config', () => {
     expect(policy).not.toContain('upgrade-insecure-requests');
     expect(header(securityHeaders(false), 'Content-Security-Policy')).not.toContain('unsafe-eval');
   });
+
+  // #319: the dev server trusts only `localhost` for its hot-reload WebSocket; the documented
+  // dev URLs use 127.0.0.1, where pages would otherwise never hydrate. A hostname, no port.
+  it('lets pages opened at 127.0.0.1 reach the development server', () => {
+    expect(config(PHASE_DEVELOPMENT_SERVER).allowedDevOrigins).toEqual(['127.0.0.1']);
+  });
 });
