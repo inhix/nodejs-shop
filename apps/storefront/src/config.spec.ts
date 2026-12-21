@@ -9,7 +9,31 @@ const valid = {
 
 describe('parseConfig', () => {
   it('accepts http(s) API_URL and ASSETS_BASE_URL', () => {
-    expect(parseConfig(valid)).toEqual(valid);
+    expect(parseConfig(valid)).toEqual({
+      ...valid,
+      PAYMENT_FORM_ORIGINS: ['https://www.liqpay.ua'],
+    });
+  });
+
+  // #328: where a payment form may be posted (LiqPay's checkout).
+  it('allows the listed payment form origins, LiqPay by default', () => {
+    expect(
+      parseConfig({
+        ...valid,
+        PAYMENT_FORM_ORIGINS: 'https://www.liqpay.ua, http://127.0.0.1:3009',
+      }).PAYMENT_FORM_ORIGINS,
+    ).toEqual(['https://www.liqpay.ua', 'http://127.0.0.1:3009']);
+  });
+
+  it.each([
+    ['a path', 'https://www.liqpay.ua/api/3/checkout'],
+    ['another scheme', 'javascript:alert(1)'],
+    ['a wildcard', 'https://*.liqpay.ua'],
+    ['a trailing slash', 'https://www.liqpay.ua/'],
+  ])('refuses %s in PAYMENT_FORM_ORIGINS', (_case, value) => {
+    expect(() => parseConfig({ ...valid, PAYMENT_FORM_ORIGINS: value })).toThrow(
+      'PAYMENT_FORM_ORIGINS',
+    );
   });
 
   it.each(['API_URL', 'ASSETS_BASE_URL'])('requires %s, naming it', (name) => {

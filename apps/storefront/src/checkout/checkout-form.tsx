@@ -1,10 +1,17 @@
 'use client';
 
-import { Button } from '@shop/ui';
+import type { CheckoutOptions, Money } from '@shop/contracts';
+import { Alert, AlertDescription, Button, formatMoney } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
+import { useActionState, useEffect, useState } from 'react';
 
 import { AuthField } from '../account/auth-field';
+import { Link, useRouter } from '../i18n/navigation';
+import { checkoutError, checkoutFieldError } from './checkout-errors';
 import { DeliveryPicker } from './delivery-picker';
+import { placeOrder } from './order-actions';
+import { PaymentChoice } from './payment-choice';
+import { ProviderForm } from './provider-form';
 
 export interface CheckoutPrefill {
   readonly firstName?: string;
@@ -12,17 +19,64 @@ export interface CheckoutPrefill {
   readonly email?: string;
 }
 
+interface CheckoutFormProps {
+  /**
+   * The cart is empty or has lines that cannot be ordered: back to the cart. Also the case right
+   * after placing an order, when a LiqPay form must still be posted from this component.
+   */
+  blocked: boolean;
+  prefill: CheckoutPrefill;
+  options: CheckoutOptions;
+  /** The total the customer is shown: checkout refuses another (`price_changed`, #245). */
+  expected: Money;
+  /** This attempt's `Idempotency-Key`, made by the server for the page. */
+  initialKey: string;
+}
+
 /**
- * The checkout's contacts and delivery (#326). Placing the order (payment, discount code, the
- * submit) comes in the next part (#307, 5e-2); until then the button is disabled. The names go
- * on the Nova Poshta waybill, which the recipient's ID must match.
+ * The checkout (#326, #328): contacts, the Nova Poshta pickup point, the payment choice and
+ * "Підтвердити замовлення". The names go on the waybill, which the recipient's ID must match.
  */
-export function CheckoutForm({ prefill }: { prefill: CheckoutPrefill }) {
+export function CheckoutForm({
+  blocked,
+  prefill,
+  options,
+  expected,
+  initialKey,
+}: CheckoutFormProps) {
   const t = useTranslations('Checkout');
   const locale = useLocale();
+  const [state, action, pending] = useActionState(placeOrder, { at: 0, key: initialKey });
+  const [locker, setLocker] = useState(false);
+  const [payment, setPayment] = useState('');
+  // Cash on delivery cannot go to a locker: a choice made before picking one is dropped.
+  const chosenPayment = locker && payment === 'cod' ? '' : payment;
+
+  const field = (name: string) => {
+    const code = state.fieldErrors?.[name];
+    return code === undefined ? undefined : t(`fieldErrors.${checkoutFieldError(name, code)}`);
+  };
+  const value = (name: 'lastName' | 'firstName' | 'paternalName' | 'email' | 'phone') =>
+    state.values?.[name] ??
+    (name === 'paternalName' || name === 'phone' ? undefined : prefill[name]);
+  const refusal = state.formError === undefined ? undefined : checkoutError(state.formError);
+  const refusalText =
+    refusal === undefined
+      ? undefined
+      : t(`errors.${refusal.key}`, {
+          total: state.newTotal === undefined ? '' : formatMoney(state.newTotal, locale),
+        });
+
+  if (state.providerForm !== undefined) {
+    return <ProviderForm action={state.providerForm.action} fields={state.providerForm.fields} />;
+  }
+  if (blocked) return <BackToCart />;
   return (
-    <form className="flex flex-col gap-8" noValidate>
+    <form action={action} className="flex flex-col gap-8" noValidate>
       <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="idempotencyKey" value={state.key} />
+      <input type="hidden" name="expectedAmount" value={expected.amount} />
+      <input type="hidden" name="currency" value={expected.currency} />
       <section aria-labelledby="checkout-contacts" className="flex flex-col gap-4">
         <h2 id="checkout-contacts" className="text-xl font-semibold">
           {t('contacts')}
@@ -34,16 +88,24 @@ export function CheckoutForm({ prefill }: { prefill: CheckoutPrefill }) {
             autoComplete="family-name"
             required
             label={t('lastName')}
-            defaultValue={prefill.lastName}
+            defaultValue={value('lastName')}
+            error={field('lastName')}
           />
           <AuthField
             name="firstName"
             autoComplete="given-name"
             required
             label={t('firstName')}
-            defaultValue={prefill.firstName}
+            defaultValue={value('firstName')}
+            error={field('firstName')}
           />
-          <AuthField name="paternalName" autoComplete="additional-name" label={t('paternalName')} />
+          <AuthField
+            name="paternalName"
+            autoComplete="additional-name"
+            label={t('paternalName')}
+            defaultValue={value('paternalName')}
+            error={field('paternalName')}
+          />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <AuthField
@@ -52,7 +114,8 @@ export function CheckoutForm({ prefill }: { prefill: CheckoutPrefill }) {
             autoComplete="email"
             required
             label={t('email')}
-            defaultValue={prefill.email}
+            defaultValue={value('email')}
+            error={field('email')}
           />
           <AuthField
             name="phone"
@@ -62,6 +125,8 @@ export function CheckoutForm({ prefill }: { prefill: CheckoutPrefill }) {
             required
             label={t('phone')}
             placeholder="+380 67 123 45 67"
+            defaultValue={value('phone')}
+            error={field('phone')}
           />
         </div>
       </section>
@@ -72,17 +137,62 @@ export function CheckoutForm({ prefill }: { prefill: CheckoutPrefill }) {
         <noscript>
           <p className="text-sm text-destructive">{t('needsScript')}</p>
         </noscript>
-        <DeliveryPicker />
+        <DeliveryPicker
+          error={
+            field('pickupPointId') ?? (refusal?.place === 'delivery' ? refusalText : undefined)
+          }
+          onPointChange={(point) => {
+            setLocker(point?.kind === 'locker');
+          }}
+        />
       </section>
-      <div className="flex flex-col items-start gap-1">
-        {/* Placing the order arrives in the next part (#307, 5e-2). */}
-        <Button type="submit" disabled aria-describedby="place-order-note">
-          {t('placeOrder')}
+      <PaymentChoice
+        providers={options.cardProviders}
+        cashOnDelivery={options.cashOnDelivery}
+        locker={locker}
+        value={chosenPayment}
+        onChange={setPayment}
+        error={field('payment')}
+      />
+      <div className="flex flex-col items-start gap-2">
+        {refusal?.place === 'form' && (
+          <Alert variant="destructive" role="alert" className="w-full">
+            <AlertDescription className="flex flex-col items-start gap-1">
+              {refusalText}
+              {refusal.key === 'cartChanged' && (
+                <Link href="/cart" className="font-medium underline underline-offset-4">
+                  {t('toCart')}
+                </Link>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+        <Button type="submit" disabled={pending}>
+          {pending ? t('placing') : t('placeOrder')}
         </Button>
-        <p id="place-order-note" className="text-sm text-muted-foreground">
-          {t('placeOrderSoon')}
-        </p>
+        {/* The offer's page and link come with the legal pages (#307, 5i). */}
+        <p className="text-sm text-muted-foreground">{t('offer')}</p>
       </div>
     </form>
+  );
+}
+
+/** An empty or unready cart: to the cart, with a note there; a link without scripts. */
+function BackToCart() {
+  const t = useTranslations('Cart');
+  const router = useRouter();
+  useEffect(() => {
+    router.replace({ pathname: '/cart', query: { from: 'checkout' } });
+  }, [router]);
+  return (
+    <p className="text-sm">
+      {t('backFromCheckout')}{' '}
+      <Link
+        href={{ pathname: '/cart', query: { from: 'checkout' } }}
+        className="font-medium underline underline-offset-4"
+      >
+        {t('title')}
+      </Link>
+    </p>
   );
 }

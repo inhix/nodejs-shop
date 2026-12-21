@@ -1,4 +1,7 @@
-import { userSchema } from '@shop/contracts';
+import { randomUUID } from 'node:crypto';
+
+import { checkoutOptionsSchema, userSchema } from '@shop/contracts';
+import type { CheckoutOptions } from '@shop/contracts';
 import { Alert, AlertDescription } from '@shop/ui';
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -9,7 +12,7 @@ import { getCart } from '../../../cart/load-cart';
 import { CheckoutForm } from '../../../checkout/checkout-form';
 import type { CheckoutPrefill } from '../../../checkout/checkout-form';
 import { OrderSummary } from '../../../checkout/order-summary';
-import { Link, redirect } from '../../../i18n/navigation';
+import { Link } from '../../../i18n/navigation';
 import { getSessionToken } from '../../../session/session';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -19,21 +22,22 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Checkout, part 1 (#326): contacts, the Nova Poshta pickup point and the summary. Rendered per
- * request: it reads the cart and the session. An empty cart, or one with lines that cannot be
- * ordered, goes back to the cart (decision 6).
+ * request: it reads the cart and the session.
  */
 export default async function CheckoutPage() {
   const locale = await getLocale();
   const t = await getTranslations('Checkout');
   const cart = await getCart(locale);
-  if (
+  // An empty cart, or one with lines that cannot be ordered, sends the visitor back to the cart
+  // (#326, decision 6). Not a server redirect: placing an order empties the cart and writes
+  // cookies, and Next.js then renders this page again in the action's answer; a redirect there
+  // would unmount the form before LiqPay's posted form can leave (#328). The form decides.
+  const blocked =
     cart.ok &&
-    (cart.data.lines.length === 0 || cart.data.lines.some((line) => line.status !== 'ok'))
-  ) {
-    redirect({ href: { pathname: '/cart', query: { from: 'checkout' } }, locale });
-  }
+    (cart.data.lines.length === 0 || cart.data.lines.some((line) => line.status !== 'ok'));
   const signedIn = (await getSessionToken()) !== undefined;
   const prefill = signedIn ? await prefillOf() : {};
+  const options = await checkoutOptions();
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-3xl font-semibold">{t('title')}</h1>
@@ -48,10 +52,17 @@ export default async function CheckoutPage() {
           </Link>
         </p>
       )}
-      {cart.ok ? (
+      {cart.ok && options !== null ? (
         <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-          <CheckoutForm prefill={prefill} />
-          <OrderSummary cart={cart.data} locale={locale} />
+          <CheckoutForm
+            blocked={blocked}
+            prefill={prefill}
+            options={options}
+            // Shipping is paid to the carrier (0) and discounts come later (#307, 5e-3).
+            expected={cart.data.subtotal}
+            initialKey={randomUUID()}
+          />
+          {!blocked && <OrderSummary cart={cart.data} locale={locale} />}
         </div>
       ) : (
         <Alert variant="destructive">
@@ -69,4 +80,11 @@ async function prefillOf(): Promise<CheckoutPrefill> {
   return me.ok
     ? { firstName: me.data.firstName, lastName: me.data.lastName, email: me.data.email }
     : {};
+}
+
+/** What checkout can offer (#310); `null` when the API cannot say. */
+async function checkoutOptions(): Promise<CheckoutOptions | null> {
+  const client = await getApiClient();
+  const options = await load(checkoutOptionsSchema, () => client.GET('/store/checkout/options'));
+  return options.ok ? options.data : null;
 }

@@ -20,11 +20,12 @@ a `.env` file.
 Validated with Zod when the server starts (`src/instrumentation.ts`). On invalid values the
 process prints the variable names (never the values) and exits with code 1.
 
-| Variable          | Required | Notes                                                                            |
-| ----------------- | -------- | -------------------------------------------------------------------------------- |
-| `API_URL`         | yes      | `http(s)://` URL of the API, used on the server only                             |
-| `ASSETS_BASE_URL` | yes      | Same value as the API's; pages may load images from its origin (ADR 0027)        |
-| `STOREFRONT_PORT` | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run |
+| Variable               | Required | Notes                                                                                             |
+| ---------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `API_URL`              | yes      | `http(s)://` URL of the API, used on the server only                                              |
+| `ASSETS_BASE_URL`      | yes      | Same value as the API's; pages may load images from its origin (ADR 0027)                         |
+| `PAYMENT_FORM_ORIGINS` | no       | Comma-separated origins a payment form may be posted to (LiqPay); default `https://www.liqpay.ua` |
+| `STOREFRONT_PORT`      | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run                  |
 
 ## Calling the API
 
@@ -112,10 +113,21 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   `#token=…` link, a new-password form. On success the browser is signed out too and goes to
   `/login?reset=1`. `/verify-email#token=…` confirms the email as it opens. Both read the token
   in the browser and remove it from the address (ADR 0028, Amendments).
-- `/checkout` (and `/en/checkout`), part 1 (#326): contacts (name and email filled in for a
-  signed-in customer), the Nova Poshta city and pickup point, and the cart's summary; placing
-  the order comes in the next part. Rendered per request and `noindex`; an empty cart, or one
-  with lines that cannot be ordered, goes back to `/cart?from=checkout`.
+- `/checkout` (and `/en/checkout`, #326, #328): contacts (name and email filled in for a
+  signed-in customer), the Nova Poshta city and pickup point, the payment choice from
+  `GET /store/checkout/options` (cash on delivery greyed out for a locker), and the cart's
+  summary. "Підтвердити замовлення" places the order (`placeOrder`, one `Idempotency-Key` per
+  attempt, a new one after any refusal): cash on delivery opens the order; a card order goes to
+  the provider (monobank: redirect; LiqPay: a form posted at once, its origin allowed by
+  `PAYMENT_FORM_ORIGINS`). Refusals show by their field or above the button; `price_changed`
+  shows the new total and refreshes the summary. A guest's order token goes into the httpOnly
+  `__Host-orders` cookie (last 10, 30 days). Rendered per request and `noindex`; an empty cart,
+  or one with lines that cannot be ordered, is sent back to `/cart?from=checkout` from the
+  browser (a link without scripts).
+- `/orders/[id]` (and `/en/...`, #328): the order's status, payment, items, total and pickup
+  point, for its customer (session) or the guest whose browser kept its token; "Оплатити" for
+  a card order still waiting for payment. Where the bank sends the customer back: the return
+  is never taken as payment.
 - `GET /api/delivery/cities?q=` and `GET /api/delivery/points?cityId=` (`src/checkout/`): the
   checkout's search as you type. Outside locale routing; the query is checked with the
   contracts, the API is asked with the visitor's IP, answers are `private, max-age=300`, errors
