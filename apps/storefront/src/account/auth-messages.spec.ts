@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fieldErrorKey, formErrorKey } from './auth-messages';
+import { fieldErrorKey, formErrorKey, formErrorMessage } from './auth-messages';
 
 describe('formErrorKey', () => {
   it.each([
@@ -32,5 +32,26 @@ describe('fieldErrorKey', () => {
     ['phone', 'too_small', 'checkField'],
   ])('%s %s → %s', (field, code, key) => {
     expect(fieldErrorKey(field, code)).toBe(key);
+  });
+});
+
+describe('formErrorMessage', () => {
+  it('says nothing without an error', () => {
+    expect(formErrorMessage({})).toBeNull();
+  });
+
+  it('gives a wait in minutes, or in hours when the API asked for a long one (#321)', () => {
+    expect(formErrorMessage({ formError: 'rate_limited', retryAfterMinutes: 3 })).toEqual({
+      key: 'rateLimited',
+      values: { minutes: 3, hours: 1 },
+    });
+    expect(formErrorMessage({ formError: 'rate_limited', retryAfterHours: 24 })).toEqual({
+      key: 'rateLimitedHours',
+      values: { minutes: 1, hours: 24 },
+    });
+  });
+
+  it('maps other codes as before', () => {
+    expect(formErrorMessage({ formError: 'invalid_credentials' })?.key).toBe('invalidCredentials');
   });
 });

@@ -146,6 +146,7 @@
     "formErrors": {
       "invalidCredentials": "Wrong email or password.",
       "rateLimited": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "rateLimitedHours": "Too many attempts. Try again in about {hours, plural, one {# hour} other {# hours}}.",
       "unavailable": "The service is temporarily unavailable. Try again in a minute.",
       "generic": "Something went wrong. Try again.",
       "resetLinkInvalid": "This link is invalid or has expired. Request a new one below.",
@@ -164,7 +165,8 @@
       "checkField": "Check this field."
     },
     "forgotPassword": "Forgot your password?",
-    "resetDone": "Your password has been changed. Sign in with the new password."
+    "resetDone": "Your password has been changed. Sign in with the new password.",
+    "showPassword": "Show password"
   },
   "Account": {
     "title": "My account",

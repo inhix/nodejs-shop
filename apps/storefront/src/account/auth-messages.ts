@@ -4,6 +4,7 @@ import { UNAVAILABLE_CODE } from '../api-error/api-error';
 export type FormErrorKey =
   | 'invalidCredentials'
   | 'rateLimited'
+  | 'rateLimitedHours'
   | 'unavailable'
   | 'resetLinkInvalid'
   | 'alreadyVerified'
@@ -57,4 +58,28 @@ const FIELD_MESSAGES: Readonly<Record<string, Readonly<Record<string, FieldError
  */
 export function fieldErrorKey(field: string, code: string): FieldErrorKey {
   return FIELD_MESSAGES[field]?.[code] ?? 'checkField';
+}
+
+/** What a form shows above its fields: the message key and the numbers it needs. */
+export interface FormErrorMessage {
+  readonly key: FormErrorKey;
+  readonly values: { minutes: number; hours: number };
+}
+
+/**
+ * The message for a form's error, waits included: minutes, or hours for a long wait such as
+ * the daily limit on verification emails (#321). `null` when the form has no error.
+ */
+export function formErrorMessage(state: {
+  formError?: string;
+  retryAfterMinutes?: number;
+  retryAfterHours?: number;
+}): FormErrorMessage | null {
+  if (state.formError === undefined) return null;
+  const values = { minutes: state.retryAfterMinutes ?? 1, hours: state.retryAfterHours ?? 1 };
+  const key = formErrorKey(state.formError);
+  return {
+    key: key === 'rateLimited' && state.retryAfterHours !== undefined ? 'rateLimitedHours' : key,
+    values,
+  };
 }

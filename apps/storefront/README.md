@@ -102,7 +102,8 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
 - `/login` and `/register` (and `/en/...`): sign in and create an account (`src/account/`),
   plain forms posting to server actions, `noindex`. On success the guest cart is merged into the
   customer's and the browser goes to `?next=` (a path on this site only) or `/account`. Errors
-  are shown by their field; a wrong email or password always gets one message.
+  are shown by their field; a wrong email or password always gets one message. Password fields
+  have a show/hide toggle (hidden again after a failed submit; absent without JavaScript).
 - `/account`: a greeting, the email and sign-out for now (orders and settings come later), and
   "confirm your email" with a resend button until it is confirmed. A guest is sent to
   `/login?next=/account`.
