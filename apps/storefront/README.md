@@ -98,7 +98,7 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   request and `noindex`. − / + / remove are small forms posting to server actions, so they work
   without JavaScript; prices, line totals and the subtotal are the API's. A line with fewer
   available, or no longer on sale, says so and is never changed silently. The checkout button
-  stays disabled until checkout exists.
+  links to `/checkout` once every line can be ordered.
 - `/login` and `/register` (and `/en/...`): sign in and create an account (`src/account/`),
   plain forms posting to server actions, `noindex`. On success the guest cart is merged into the
   customer's and the browser goes to `?next=` (a path on this site only) or `/account`. Errors
@@ -112,6 +112,14 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   `#token=…` link, a new-password form. On success the browser is signed out too and goes to
   `/login?reset=1`. `/verify-email#token=…` confirms the email as it opens. Both read the token
   in the browser and remove it from the address (ADR 0028, Amendments).
+- `/checkout` (and `/en/checkout`), part 1 (#326): contacts (name and email filled in for a
+  signed-in customer), the Nova Poshta city and pickup point, and the cart's summary; placing
+  the order comes in the next part. Rendered per request and `noindex`; an empty cart, or one
+  with lines that cannot be ordered, goes back to `/cart?from=checkout`.
+- `GET /api/delivery/cities?q=` and `GET /api/delivery/points?cityId=` (`src/checkout/`): the
+  checkout's search as you type. Outside locale routing; the query is checked with the
+  contracts, the API is asked with the visitor's IP, answers are `private, max-age=300`, errors
+  are `{ code }` and never cached.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

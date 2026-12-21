@@ -37,7 +37,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  // Everything except Next's own files, files with an extension (favicon.ico, robots.txt) and
-  // the health checks, which must answer without locale handling.
-  matcher: '/((?!_next/|_vercel/|health/|.*\\..*).*)',
+  // Everything except Next's own files, files with an extension (favicon.ico, robots.txt), the
+  // health checks and the route handlers under /api (the checkout's search, #326), which must
+  // answer without locale handling.
+  matcher: '/((?!_next/|_vercel/|health/|api/|.*\\..*).*)',
 };

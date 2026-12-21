@@ -170,3 +170,13 @@ log, and no server can read it either.
   to `/login?reset=1` with a note.
 - **The "confirm your email" notice** is only on `/account`, which renders per request: customers
   may order unconfirmed, so a banner on every page would need another hint cookie for little use.
+
+### The checkout's search endpoints (2026-12-21, #326)
+
+The route handlers for search as you type are `GET /api/delivery/cities` and
+`GET /api/delivery/points`, under `/api/`, which the proxy's matcher leaves out of locale
+routing like `/health`. They pass the contract's query on unchanged, answer the API's JSON with
+`Cache-Control: private, max-age=300`, and answer errors as `{ code }` with `no-store`: the
+API's status for a refusal, 503 when it cannot be reached, 502 when its answer breaks the
+contract (never a 2xx carrying an error). The browser asks after a 250 ms pause, from two
+letters for cities.
