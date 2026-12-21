@@ -8,7 +8,7 @@ import { Link } from '../i18n/navigation';
 import { register, signIn } from './auth-actions';
 import type { AuthFormState } from './auth-actions';
 import { AuthField } from './auth-field';
-import { fieldErrorKey, formErrorKey } from './auth-messages';
+import { fieldErrorKey, formErrorMessage } from './auth-messages';
 
 const INITIAL: AuthFormState = { at: 0 };
 
@@ -24,12 +24,8 @@ function useErrors(state: AuthFormState) {
     const code = state.fieldErrors?.[name];
     return code === undefined ? undefined : t(`fieldErrors.${fieldErrorKey(name, code)}`);
   };
-  const form =
-    state.formError === undefined
-      ? undefined
-      : t(`formErrors.${formErrorKey(state.formError)}`, {
-          minutes: state.retryAfterMinutes ?? 1,
-        });
+  const message = formErrorMessage(state);
+  const form = message === null ? undefined : t(`formErrors.${message.key}`, message.values);
   return { field, form };
 }
 
@@ -61,6 +57,7 @@ export function SignInForm({ next }: AuthFormProps) {
         name="password"
         type="password"
         autoComplete="current-password"
+        attempt={state.at}
         required
         label={t('password')}
         error={errors.field('password')}
@@ -152,6 +149,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
         name="password"
         type="password"
         autoComplete="new-password"
+        attempt={state.at}
         required
         minLength={passwordLength.min}
         maxLength={passwordLength.max}
