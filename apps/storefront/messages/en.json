@@ -112,7 +112,6 @@
     "adding": "Adding…",
     "added": "Added to cart.",
     "goToCart": "Go to cart",
-    "delivery": "Delivery by Nova Poshta to a branch or parcel locker, at the carrier's rates.",
     "gallery": {
       "label": "Product photos",
       "show": "Show photo {index} of {count}"

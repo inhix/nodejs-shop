@@ -1,9 +1,10 @@
 import type { Locale, ProductVariant } from '@shop/contracts';
-import { Badge, buttonVariants, formatMoney } from '@shop/ui';
+import { cn, formatMoney } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import { AddToCart } from '../cart/add-to-cart';
 import { Link } from '../i18n/navigation';
+import { ShopFactsList } from '../site/shop-facts';
 import { selectVariant, VARIANT_PARAM } from './select-variant';
 
 interface PurchasePanelProps {
@@ -22,8 +23,8 @@ function variantLabel(variant: ProductVariant): string {
 }
 
 /**
- * The selected variant's price, availability and attributes, the variant picker, and the
- * add-to-cart button. Prices and availability are shown as the API sent
+ * The selected variant's price, availability and SKU, the variant picker, the add-to-cart
+ * button and the shop's facts, in E1 (#361). Prices and availability are shown as the API sent
  * them. Renders on the server too: the page shows it with the default variant until the
  * browser reads `?variant=`.
  */
@@ -35,16 +36,19 @@ export function PurchasePanel({
 }: PurchasePanelProps) {
   const t = useTranslations('Product');
   const selected = selectVariant(variants, requestedVariantId);
-  const attributes = Object.entries(selected.attributes);
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-3xl font-semibold">{formatMoney(selected.price, locale)}</p>
-        <Badge variant={selected.inStock ? 'secondary' : 'outline'}>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <p className="text-3xl font-bold tabular-nums">{formatMoney(selected.price, locale)}</p>
+        <p
+          className={cn(
+            'text-sm font-semibold',
+            selected.inStock ? 'text-label' : 'text-muted-foreground',
+          )}
+        >
           {selected.inStock ? t('inStock') : t('outOfStock')}
-        </Badge>
+        </p>
       </div>
-      <p className="text-sm text-muted-foreground">{t('sku', { sku: selected.sku })}</p>
       {variants.length > 1 && (
         <nav aria-label={t('variants')}>
           <ul className="flex flex-wrap gap-2">
@@ -55,10 +59,13 @@ export function PurchasePanel({
                   replace
                   scroll={false}
                   aria-current={variant.id === selected.id ? 'true' : undefined}
-                  className={buttonVariants({
-                    variant: variant.id === selected.id ? 'default' : 'outline',
-                    size: 'sm',
-                  })}
+                  // The chosen one has an ink border and bold text: red is for actions (#361).
+                  className={cn(
+                    'inline-flex h-10 items-center border px-4 text-sm',
+                    variant.id === selected.id
+                      ? 'border-2 border-foreground font-semibold'
+                      : 'border-border hover:border-foreground',
+                  )}
                 >
                   {variantLabel(variant)}
                 </Link>
@@ -67,20 +74,11 @@ export function PurchasePanel({
           </ul>
         </nav>
       )}
-      {attributes.length > 0 && (
-        // Attribute names are shown as stored until the catalog has translated labels for them.
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          {attributes.map(([name, value]) => (
-            <div key={name} className="contents">
-              <dt className="text-muted-foreground">{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {/* The attribute names stay off the page until they have translated labels (#344). */}
       {/* Keyed by variant: choosing another one starts without the last one's message. */}
       <AddToCart key={selected.id} variantId={selected.id} inStock={selected.inStock} />
-      <p className="text-sm">{t('delivery')}</p>
+      <p className="font-mono text-xs text-muted-foreground">{t('sku', { sku: selected.sku })}</p>
+      <ShopFactsList />
     </div>
   );
 }

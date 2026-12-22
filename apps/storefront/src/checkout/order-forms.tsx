@@ -62,7 +62,7 @@ export function CancelOrderForm({ orderId }: { orderId: string }) {
           </div>
         </>
       ) : (
-        <Button type="submit" variant="outline" className="self-start" disabled={pending}>
+        <Button type="submit" variant="outline" className="h-11 self-start px-5" disabled={pending}>
           {t('cancel')}
         </Button>
       )}
@@ -79,7 +79,7 @@ export function SwitchToCodForm({ orderId }: { orderId: string }) {
       <OrderFields orderId={orderId} />
       <p className="text-sm text-muted-foreground">{t('switchHint')}</p>
       <Refusal code={state.error} />
-      <Button type="submit" variant="outline" className="self-start" disabled={pending}>
+      <Button type="submit" variant="outline" className="h-11 self-start px-5" disabled={pending}>
         {pending ? t('switching') : t('switch')}
       </Button>
     </form>
@@ -94,7 +94,7 @@ export function BuyAgainForm({ orderId }: { orderId: string }) {
     <form action={action} className="flex flex-col gap-2">
       <OrderFields orderId={orderId} />
       <Refusal code={state.error} />
-      <Button type="submit" className="self-start" disabled={pending}>
+      <Button type="submit" className="h-12 self-start px-6" disabled={pending}>
         {pending ? t('buyingAgain') : t('buyAgain')}
       </Button>
     </form>

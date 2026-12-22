@@ -57,13 +57,17 @@ export function CartLineControls({ variantId, name, quantity, rules }: CartLineC
               value={quantity - 1}
               variant="outline"
               size="icon"
+              className="size-10"
               disabled={!rules.canDecrease || busy}
               aria-label={t('decrease', { name })}
               aria-describedby={statusId}
             >
               <Minus aria-hidden="true" />
             </Button>
-            <output className="min-w-8 text-center tabular-nums" aria-label={t('quantity')}>
+            <output
+              className="min-w-10 text-center font-semibold tabular-nums"
+              aria-label={t('quantity')}
+            >
               {quantity}
             </output>
             <Button
@@ -72,6 +76,7 @@ export function CartLineControls({ variantId, name, quantity, rules }: CartLineC
               value={quantity + 1}
               variant="outline"
               size="icon"
+              className="size-10"
               disabled={!rules.canIncrease || busy}
               aria-label={t('increase', { name })}
               aria-describedby={statusId}
@@ -85,9 +90,9 @@ export function CartLineControls({ variantId, name, quantity, rules }: CartLineC
           <Button
             type="submit"
             variant="ghost"
-            size="sm"
             disabled={busy}
             aria-label={t('removeLine', { name })}
+            className="h-10 text-muted-foreground hover:text-foreground"
           >
             <Trash2 aria-hidden="true" />
             {t('remove')}

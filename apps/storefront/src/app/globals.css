@@ -1,3 +1,12 @@
 @import 'tailwindcss';
 /* The shared shadcn/ui theme; it also makes Tailwind scan @shop/ui's components. */
 @import '@shop/ui/styles.css';
+
+/*
+ * The storefront's fields are 44 px tall, easier to hit on a phone (#361, decision 7); the admin
+ * keeps the shared components' compact size. Outside any layer, so it wins over the component's
+ * own height utility.
+ */
+[data-slot='input'] {
+  height: 2.75rem;
+}

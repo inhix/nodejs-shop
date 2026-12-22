@@ -31,9 +31,14 @@ export function AddToCart({ variantId, inStock }: AddToCartProps) {
   }, [doneAt]);
 
   return (
-    <form action={action} className="flex flex-col items-start gap-2">
+    <form action={action} className="flex flex-col items-start gap-2 max-md:items-stretch">
       <input type="hidden" name="variantId" value={variantId} />
-      <Button type="submit" disabled={!inStock || pending} aria-describedby="add-to-cart-status">
+      <Button
+        type="submit"
+        disabled={!inStock || pending}
+        aria-describedby="add-to-cart-status"
+        className="h-12 px-8 text-[0.9375rem]"
+      >
         {pending ? t('Product.adding') : t('Product.addToCart')}
       </Button>
       <p id="add-to-cart-status" role="status" className="text-sm">
