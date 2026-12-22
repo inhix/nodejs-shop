@@ -16,7 +16,7 @@ test('a customer registers, signs out, signs back in and finds the order in the 
   page,
 }, testInfo) => {
   const email = `e2e-${randomBytes(4).toString('hex')}@example.com`;
-  const password = `e2e ${randomBytes(9).toString('base64url')}`;
+  const password = randomBytes(12).toString('base64url');
 
   await page.goto('/register');
   const register = page.getByRole('button', { name: 'Зареєструватися' });

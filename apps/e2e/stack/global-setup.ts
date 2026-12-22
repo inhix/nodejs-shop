@@ -7,7 +7,7 @@ import { answers, docker, start, waitFor } from './processes.js';
 import { seed } from './seed.js';
 import {
   API,
-  API_ENV,
+  apiEnv,
   CONTAINERS,
   PORTS,
   REPO,
@@ -42,6 +42,9 @@ export default async function globalSetup(): Promise<void> {
     if (!existsSync(built)) throw new Error(`Build ${what} first (pnpm e2e does).`);
   }
 
+  // Throwaway credentials for this run's containers, never written down.
+  const databasePassword = randomBytes(18).toString('base64url');
+  const apiSettings = apiEnv(databasePassword);
   for (const name of Object.values(CONTAINERS)) {
     try {
       docker(['rm', '-f', name]);
@@ -58,7 +61,7 @@ export default async function globalSetup(): Promise<void> {
     '-e',
     'POSTGRES_USER=shop',
     '-e',
-    'POSTGRES_PASSWORD=e2e-only',
+    `POSTGRES_PASSWORD=${databasePassword}`,
     '-e',
     'POSTGRES_DB=shop',
     '-p',
@@ -92,7 +95,7 @@ export default async function globalSetup(): Promise<void> {
     }),
   );
 
-  const env = { ...API_ENV, PATH: process.env.PATH ?? '' };
+  const env = { ...apiSettings, PATH: process.env.PATH ?? '' };
   execFileSync(process.execPath, [join(api, 'database', 'migrate.js')], { env, stdio: 'inherit' });
   // A throwaway staff account; its password lives only in this process.
   const adminPassword = randomBytes(24).toString('base64url');
@@ -127,17 +130,17 @@ export default async function globalSetup(): Promise<void> {
   if (existsSync(publicDir)) cpSync(publicDir, join(storefront, 'public'), { recursive: true });
 
   const pids = [
-    start('api', join(api, 'main.js'), { ...API_ENV, PORT: String(PORTS.api) }, REPO),
+    start('api', join(api, 'main.js'), { ...apiSettings, PORT: String(PORTS.api) }, REPO),
     start(
       'worker',
       join(api, 'worker.js'),
-      { ...API_ENV, PORT: String(PORTS.worker), WORKER_PORT: String(PORTS.worker) },
+      { ...apiSettings, PORT: String(PORTS.worker), WORKER_PORT: String(PORTS.worker) },
       REPO,
     ),
     start(
       'fake payment providers',
       join(api, 'dev', 'fake-payment-providers.main.js'),
-      API_ENV,
+      apiSettings,
       REPO,
     ),
     start('storefront', join(storefront, 'server.js'), STOREFRONT_ENV, storefront),

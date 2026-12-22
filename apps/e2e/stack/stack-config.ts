@@ -20,31 +20,35 @@ export const CONTAINERS = { postgres: 'shop-e2e-postgres', redis: 'shop-e2e-redi
 export const STOREFRONT = `http://localhost:${String(PORTS.storefront)}`;
 export const API = `http://127.0.0.1:${String(PORTS.api)}`;
 
-const DATABASE_URL = `postgres://shop:e2e-only@127.0.0.1:${String(PORTS.postgres)}/shop`;
 const FAKE_PAYMENTS = `http://127.0.0.1:${String(PORTS.fakePayments)}`;
 
-/** The API's and the worker's settings: fake card providers, no email, no storage. */
-export const API_ENV: Record<string, string> = {
-  NODE_ENV: 'test',
-  LOG_LEVEL: 'warn',
-  DATABASE_URL,
-  REDIS_URL: `redis://127.0.0.1:${String(PORTS.redis)}`,
-  S3_BUCKET: 'e2e-unused',
-  S3_REGION: 'eu-central-1',
-  S3_ENDPOINT: 'http://127.0.0.1:1',
-  S3_ACCESS_KEY_ID: 'e2e-unused',
-  S3_SECRET_ACCESS_KEY: 'e2e-unused',
-  ASSETS_BASE_URL: 'http://127.0.0.1:1/e2e-media',
-  CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
-  MONOBANK_TOKEN: 'e2e-fake',
-  MONOBANK_API_URL: `${FAKE_PAYMENTS}/monobank`,
-  LIQPAY_API_URL: `${FAKE_PAYMENTS}/liqpay`,
-  LIQPAY_PUBLIC_KEY: 'sandbox_e2e',
-  LIQPAY_PRIVATE_KEY: 'sandbox_e2e_private',
-  PUBLIC_API_URL: API,
-  STOREFRONT_URL: STOREFRONT,
-  FAKE_PAYMENTS_PORT: String(PORTS.fakePayments),
-};
+/**
+ * The API's and the worker's settings: fake card providers, no email, no storage. The database
+ * password is made up per run by the setup and never written down.
+ */
+export function apiEnv(databasePassword: string): Record<string, string> {
+  return {
+    DATABASE_URL: `postgres://shop:${databasePassword}@127.0.0.1:${String(PORTS.postgres)}/shop`,
+    NODE_ENV: 'test',
+    LOG_LEVEL: 'warn',
+    REDIS_URL: `redis://127.0.0.1:${String(PORTS.redis)}`,
+    S3_BUCKET: 'e2e-unused',
+    S3_REGION: 'eu-central-1',
+    S3_ENDPOINT: 'http://127.0.0.1:1',
+    S3_ACCESS_KEY_ID: 'e2e-unused',
+    S3_SECRET_ACCESS_KEY: 'e2e-unused',
+    ASSETS_BASE_URL: 'http://127.0.0.1:1/e2e-media',
+    CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
+    MONOBANK_TOKEN: 'e2e-fake',
+    MONOBANK_API_URL: `${FAKE_PAYMENTS}/monobank`,
+    LIQPAY_API_URL: `${FAKE_PAYMENTS}/liqpay`,
+    LIQPAY_PUBLIC_KEY: 'sandbox_e2e',
+    LIQPAY_PRIVATE_KEY: 'sandbox_e2e_private',
+    PUBLIC_API_URL: API,
+    STOREFRONT_URL: STOREFRONT,
+    FAKE_PAYMENTS_PORT: String(PORTS.fakePayments),
+  };
+}
 
 /** The storefront's settings: the API above, the fake banks' form origin, indexing off. */
 export const STOREFRONT_ENV: Record<string, string> = {
