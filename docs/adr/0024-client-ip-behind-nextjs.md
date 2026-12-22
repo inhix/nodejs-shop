@@ -88,3 +88,12 @@ This relies on the network, which Terraform sets up in Phase 8:
   session check (ADR 0012's planned cache).
 - **Raising every limit now:** no data yet on how many of our customers share an address;
   higher numbers also help guessing and sign-up probing.
+
+## Amendments
+
+- **2026-12-22 (#336): the browser's `User-Agent` goes on too.** The API records a new
+  session's User-Agent for the account's device list, and every session made through a Next.js
+  app recorded the Next.js server's own ("node"). `clientHeaders()` in `@shop/api-client` adds
+  the browser's User-Agent to `X-Forwarded-For`; the storefront and the admin send it with every
+  API call. Nothing trusts it: it is only shown to the account's owner, and the API caps its
+  length. The session check in `@shop/next-session` still sends the IP only (it starts no session).

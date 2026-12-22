@@ -1,5 +1,5 @@
 import 'server-only';
-import { clientIpHeaders, createApiClient } from '@shop/api-client';
+import { clientHeaders, createApiClient } from '@shop/api-client';
 import type { ApiClient } from '@shop/api-client';
 import { dropExpiredSession, getSessionToken } from '@shop/next-session/session';
 import { sessionFetch } from '@shop/next-session/session-fetch';
@@ -19,7 +19,7 @@ export async function getApiClient(options: ApiClientOptions = {}): Promise<ApiC
   const token = options.sessionToken ?? (await getSessionToken());
   return createApiClient({
     baseUrl: getConfig().API_URL,
-    headers: clientIpHeaders(incoming),
+    headers: clientHeaders(incoming),
     fetch: sessionFetch(token, dropExpiredSession),
   });
 }

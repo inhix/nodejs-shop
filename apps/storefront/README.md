@@ -105,9 +105,19 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   customer's and the browser goes to `?next=` (a path on this site only) or `/account`. Errors
   are shown by their field; a wrong email or password always gets one message. Password fields
   have a show/hide toggle (hidden again after a failed submit; absent without JavaScript).
-- `/account`: a greeting, the email and sign-out for now (orders and settings come later), and
-  "confirm your email" with a resend button until it is confirmed. A guest is sent to
-  `/login?next=/account`.
+- `/account` and its pages (#314, #336), with a side menu (`src/account/account-nav.tsx`); a
+  guest is sent to `/login?next=` the page asked for (`require-account.ts`):
+  - `/account`: greeting, email, "confirm your email" with a resend button until it is
+    confirmed, the last 3 orders and sign-out.
+  - `/account/orders`: the account's orders, 20 a page with a "Показати ще" link (the API's
+    cursor in `?cursor=`); each opens `/orders/{id}`. Until the email is verified, a note says
+    guest orders with it appear once it is.
+  - `/account/password`: current and new password; the API signs out every other device and
+    the action keeps the new session it answers for this browser.
+  - `/account/devices`: the account's sessions named "Chrome, macOS" from the User-Agent the
+    API recorded (`device-name.ts`, common browsers and systems only), "Вийти" on each other
+    one and "Вийти на всіх інших пристроях" (one `DELETE` each). The Next.js apps pass the
+    browser's User-Agent on to the API for this (`clientHeaders()`, ADR 0024 Amendments).
 - `/reset-password` (and `/en/...`): without a token, an email form that always answers "if an
   account exists, a link is on its way" (works without JavaScript); opened from the emailed
   `#token=…` link, a new-password form. On success the browser is signed out too and goes to

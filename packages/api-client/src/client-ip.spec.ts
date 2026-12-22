@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clientIpHeaders } from './client-ip.js';
+import { clientHeaders, clientIpHeaders } from './client-ip.js';
 
 function forwardedFor(...values: string[]): Headers {
   const headers = new Headers();
@@ -44,5 +44,24 @@ describe('clientIpHeaders', () => {
     expect(clientIpHeaders(new Headers())).toEqual({});
     expect(clientIpHeaders(forwardedFor(''))).toEqual({});
     expect(clientIpHeaders(forwardedFor('203.0.113.1, not-an-ip'))).toEqual({});
+  });
+});
+
+describe('clientHeaders', () => {
+  const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0 Safari/537.36';
+
+  it("passes the browser's User-Agent on with its IP", () => {
+    const incoming = new Headers({ 'x-forwarded-for': '198.51.100.7', 'user-agent': CHROME });
+    expect(clientHeaders(incoming)).toEqual({
+      'x-forwarded-for': '198.51.100.7',
+      'user-agent': CHROME,
+    });
+  });
+
+  it('sends no User-Agent of its own when the browser sent none', () => {
+    expect(clientHeaders(new Headers({ 'x-forwarded-for': '198.51.100.7' }))).toEqual({
+      'x-forwarded-for': '198.51.100.7',
+    });
+    expect(clientHeaders(new Headers())).toEqual({});
   });
 });

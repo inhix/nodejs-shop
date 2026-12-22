@@ -1,0 +1,91 @@
+'use server';
+
+import {
+  activeSessionListSchema,
+  changePasswordRequestSchema,
+  sessionSchema,
+} from '@shop/contracts';
+import { toApiError } from '@shop/next-session/api-error';
+import { load } from '@shop/next-session/api-result';
+import { setSession } from '@shop/next-session/session';
+import { refresh } from 'next/cache';
+import { z } from 'zod';
+
+import { getApiClient } from '../api-client';
+import type { AuthFormState } from './form-actions';
+import { invalid, refused, send } from './form-actions';
+
+/** What a device form shows after its action (#336): `done`, or the API's code. */
+export interface DeviceActionState {
+  readonly at: number;
+  readonly done?: boolean;
+  readonly error?: string;
+  /** "Вийти на всіх інших": how many devices could not be signed out. */
+  readonly failed?: number;
+}
+
+/**
+ * Changes the password (#336). The API ends every session of the account and answers a new one
+ * for this browser, which is kept, so the customer stays signed in here and is signed out
+ * everywhere else. A wrong current password and a breached new one come back as field errors.
+ */
+export async function changePassword(
+  _previous: AuthFormState,
+  form: FormData,
+): Promise<AuthFormState> {
+  const body = changePasswordRequestSchema.safeParse({
+    currentPassword: form.get('currentPassword'),
+    newPassword: form.get('newPassword'),
+  });
+  if (!body.success) return invalid(body.error, {});
+  const client = await getApiClient();
+  const answer = await send(() => client.POST('/me/password', { body: body.data }));
+  if (!('response' in answer)) return { at: Date.now(), formError: answer.code };
+  if (!answer.response.ok) {
+    return refused(toApiError(answer.error, answer.response), answer.response, {});
+  }
+  const session = sessionSchema.safeParse(answer.data);
+  // Changed, but the new session cannot be kept: this browser is signed out like the others.
+  if (!session.success) return { at: Date.now(), formError: 'unauthenticated' };
+  await setSession(session.data);
+  return { at: Date.now(), done: true };
+}
+
+/** Signs out one of the account's other devices (#336, decision 4). */
+export async function signOutDevice(
+  _previous: DeviceActionState,
+  form: FormData,
+): Promise<DeviceActionState> {
+  const id = z.uuid().safeParse(form.get('sessionId'));
+  if (!id.success) return { at: Date.now(), error: 'not_found' };
+  const error = await endSession(id.data);
+  if (error !== undefined) return { at: Date.now(), error };
+  refresh();
+  return { at: Date.now(), done: true };
+}
+
+/**
+ * "Вийти на всіх інших пристроях" (decision 4): the API has no single call, so each other
+ * session is ended in turn. One that is already gone counts as signed out.
+ */
+export async function signOutOtherDevices(): Promise<DeviceActionState> {
+  const client = await getApiClient();
+  const sessions = await load(activeSessionListSchema, () => client.GET('/me/sessions'));
+  if (!sessions.ok) return { at: Date.now(), error: sessions.error.code };
+  let failed = 0;
+  for (const session of sessions.data.items) {
+    if (session.current) continue;
+    if ((await endSession(session.id)) !== undefined) failed += 1;
+  }
+  refresh();
+  return failed === 0 ? { at: Date.now(), done: true } : { at: Date.now(), failed };
+}
+
+/** Ends one session; the API's code when it refused, `undefined` when it is gone. */
+async function endSession(id: string): Promise<string | undefined> {
+  const client = await getApiClient();
+  const answer = await send(() => client.DELETE('/me/sessions/{id}', { params: { path: { id } } }));
+  if (!('response' in answer)) return answer.code;
+  if (answer.response.ok || answer.response.status === 404) return undefined;
+  return toApiError(answer.error, answer.response).code;
+}

@@ -55,3 +55,11 @@ describe('formErrorMessage', () => {
     expect(formErrorMessage({ formError: 'invalid_credentials' })?.key).toBe('invalidCredentials');
   });
 });
+
+describe('the password change fields (#336)', () => {
+  it('names a wrong or missing current password', () => {
+    expect(fieldErrorKey('currentPassword', 'incorrect_password')).toBe('passwordIncorrect');
+    expect(fieldErrorKey('currentPassword', 'too_small')).toBe('required');
+    expect(fieldErrorKey('newPassword', 'password_breached')).toBe('passwordBreached');
+  });
+});
