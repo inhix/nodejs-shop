@@ -45,5 +45,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0026](0026-discount-codes.md) | Discount codes | Accepted |
 | [0027](0027-storefront-product-images.md) | Product images on the storefront: originals now, resizing later | Accepted |
 | [0028](0028-storefront-state.md) | Storefront state: cookies, server actions and route handlers | Accepted |
+| [0029](0029-demo-environment.md) | A demo environment on Railway, apart from the AWS plan | Proposed |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.
