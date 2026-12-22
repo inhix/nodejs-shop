@@ -24,7 +24,7 @@ export function AccountNav() {
   return (
     <div className="flex flex-col gap-4">
       <nav aria-label={t('nav.label')}>
-        <ul className="flex flex-wrap gap-x-4 gap-y-2 md:flex-col md:gap-1">
+        <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[0.9375rem] md:flex-col md:gap-0">
           {ITEMS.map(([href, key]) => {
             const current = pathname === href;
             return (
@@ -32,10 +32,11 @@ export function AccountNav() {
                 <Link
                   href={href}
                   aria-current={current ? 'page' : undefined}
+                  // As the catalog's categories (#363): the current page bold in red.
                   className={
                     current
-                      ? 'font-semibold underline underline-offset-4'
-                      : 'text-muted-foreground hover:text-foreground'
+                      ? 'block font-semibold text-primary md:py-1.5'
+                      : 'block underline-offset-4 hover:underline md:py-1.5'
                   }
                 >
                   {t(`nav.${key}`)}
@@ -47,7 +48,7 @@ export function AccountNav() {
       </nav>
       <form action={signOut}>
         <input type="hidden" name="locale" value={locale} />
-        <Button type="submit" variant="outline">
+        <Button type="submit" variant="outline" className="h-11 px-5">
           {t('signOut')}
         </Button>
       </form>

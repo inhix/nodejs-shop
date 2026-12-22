@@ -32,7 +32,9 @@ export default async function AccountDevicesPage() {
   const others = sessions.ok ? sessions.data.items.filter((session) => !session.current) : [];
   return (
     <div className="flex max-w-xl flex-col gap-6">
-      <h1 className="text-3xl font-semibold">{t('devicesTitle')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('devicesTitle')}
+      </h1>
       {!sessions.ok && (
         <Alert variant="destructive">
           <AlertDescription>{t('devicesUnavailable')}</AlertDescription>

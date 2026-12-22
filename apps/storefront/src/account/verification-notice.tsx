@@ -24,7 +24,7 @@ export function VerificationNotice({ email }: { email: string }) {
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{t('verifyNotice', { email })}</p>
         <form action={action}>
-          <Button type="submit" size="sm" variant="outline" disabled={pending}>
+          <Button type="submit" variant="outline" className="h-10 px-4" disabled={pending}>
             {pending ? t('resending') : t('resend')}
           </Button>
         </form>

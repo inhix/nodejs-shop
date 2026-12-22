@@ -68,7 +68,7 @@ export function SignInForm({ next }: AuthFormProps) {
       >
         {t('forgotPassword')}
       </Link>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} className="h-12 w-full text-[0.9375rem]">
         {pending ? t('signingIn') : t('signIn')}
       </Button>
       <p className="text-sm">
@@ -157,7 +157,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
         hint={t('passwordRules', passwordLength)}
         error={errors.field('password')}
       />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} className="h-12 w-full text-[0.9375rem]">
         {pending ? t('registering') : t('register')}
       </Button>
       {/* Links to the terms and privacy pages come with those pages (#307, 5i). */}

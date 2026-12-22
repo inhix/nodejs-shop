@@ -25,7 +25,9 @@ export default async function CartPage({ searchParams }: PageProps<'/[locale]/ca
   const skipped = Number(typeof query.skipped === 'string' ? query.skipped : 0);
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-semibold">{t('title')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('title')}
+      </h1>
       {fromCheckout && (
         <Alert role="status">
           <AlertDescription>{t('backFromCheckout')}</AlertDescription>
