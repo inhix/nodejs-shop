@@ -45,6 +45,8 @@ export default function config(phase: string): NextConfig {
     // Self-contained server in .next/standalone, used by the Docker image.
     output: 'standalone',
     outputFileTracingRoot: repoRoot,
+    // The legal pages' texts are read at request time (#340): ship them with the server.
+    outputFileTracingIncludes: { '/**': ['./content/legal/**/*.md'] },
     turbopack: { root: repoRoot },
     poweredByHeader: false,
     // Next's dev server trusts only `localhost` for its dev-only resources (the hot-reload

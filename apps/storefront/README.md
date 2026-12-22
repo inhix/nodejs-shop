@@ -157,6 +157,14 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   `__Host-orders` by a server action and removed from the address. The bank sends the customer
   back to `?from=bank`: the page re-checks every 3 s for a minute, actions hidden, then offers
   them again; the return is never taken as payment.
+- `/offer`, `/privacy`, `/delivery-payment`, `/returns`, `/contacts` (and `/en/...`, #340): the
+  information and legal pages, from Markdown in `content/legal/{uk,en}/` rendered with `marked`
+  per request (`src/legal/`). `{{sellerName}}` and the other placeholders are filled in, escaped,
+  from the `SELLER_*` settings (optional locally, required once `STOREFRONT_INDEXABLE=true`);
+  a missing one shows "[буде додано]". The Ukrainian texts are binding; English pages say so. The
+  texts are **drafts** to be reviewed by the owner or a lawyer before launch (#184). The
+  standalone build ships the folder through `outputFileTracingIncludes`. A test keeps each
+  English text's sections and placeholders in step with the Ukrainian one.
 - `GET /api/delivery/cities?q=` and `GET /api/delivery/points?cityId=` (`src/checkout/`): the
   checkout's search as you type. Outside locale routing; the query is checked with the
   contracts, the API is asked with the visitor's IP, answers are `private, max-age=300`, errors

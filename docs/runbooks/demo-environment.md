@@ -33,7 +33,7 @@ point at the other services.
 | Service | Variables |
 | --- | --- |
 | `api`, `worker` | `NODE_ENV=test`, `HOST=::`, `DATABASE_URL`, `REDIS_URL`, `TRUST_PROXY` (Railway's private ranges), `S3_*` and `ASSETS_BASE_URL` (SeaweedFS), `EMAIL_SENDER=mailpit`, `MAILPIT_URL`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `STAFF_ALERT_EMAIL`, `STOREFRONT_URL`, `ORDER_TOKEN_KEY` (the same random value in both), `RAILWAY_DOCKERFILE_PATH=apps/api/Dockerfile`; `PORT=3000` on the API, `WORKER_PORT=3003` on the worker |
-| `storefront`, `admin` | `API_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:3000`, `ASSETS_BASE_URL`, `HOSTNAME=0.0.0.0`, `PORT=3000`, `RAILWAY_DOCKERFILE_PATH=apps/<app>/Dockerfile`; on the storefront also `STOREFRONT_URL` (its public address, as on the API). Never `STOREFRONT_INDEXABLE`: the demo stays out of search results |
+| `storefront`, `admin` | `API_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:3000`, `ASSETS_BASE_URL`, `HOSTNAME=0.0.0.0`, `PORT=3000`, `RAILWAY_DOCKERFILE_PATH=apps/<app>/Dockerfile`; on the storefront also `STOREFRONT_URL` (its public address, as on the API). Never `STOREFRONT_INDEXABLE`: the demo stays out of search results. Optionally made-up `SELLER_*` details (never real ones); without them the legal pages show "[буде додано]" |
 | `postgres` | `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` |
 | `seaweedfs` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (its admin identity); the start command writes an `s3.json` like `docker/seaweedfs/s3.json` with that identity added |
 | `mailpit` | `MP_UI_AUTH` (`user:password` for its page), `MP_SEND_API_AUTH_ACCEPT_ANY=true` (the API sends over the private network) |

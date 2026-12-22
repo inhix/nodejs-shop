@@ -46,19 +46,23 @@ describe('robotsRules', () => {
 });
 
 describe('sitemapEntries', () => {
-  it('lists the home page, catalog, categories and products in both languages', () => {
+  it('lists the home page, catalog, legal pages, categories and products in both languages', () => {
     const entries = sitemapEntries(ORIGIN, [{ slug: 'vzuttia' }], [{ slug: 'kedy' }]);
     expect(entries.map((entry) => entry.url)).toEqual([
       `${ORIGIN}/`,
       `${ORIGIN}/en`,
       `${ORIGIN}/catalog`,
       `${ORIGIN}/en/catalog`,
+      ...['offer', 'privacy', 'delivery-payment', 'returns', 'contacts'].flatMap((page) => [
+        `${ORIGIN}/${page}`,
+        `${ORIGIN}/en/${page}`,
+      ]),
       `${ORIGIN}/catalog/vzuttia`,
       `${ORIGIN}/en/catalog/vzuttia`,
       `${ORIGIN}/product/kedy`,
       `${ORIGIN}/en/product/kedy`,
     ]);
-    expect(entries[7]?.alternates).toEqual({
+    expect(entries.at(-1)?.alternates).toEqual({
       languages: { uk: `${ORIGIN}/product/kedy`, en: `${ORIGIN}/en/product/kedy` },
     });
   });

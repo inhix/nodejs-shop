@@ -222,7 +222,15 @@ export function CheckoutForm({
             {pending ? t('placing') : t('placeOrder')}
           </Button>
           {/* The offer's page and link come with the legal pages (#307, 5i). */}
-          <p className="text-sm text-muted-foreground">{t('offer')}</p>
+          <p className="text-sm text-muted-foreground">
+            {t.rich('offer', {
+              link: (chunks) => (
+                <Link href="/offer" className="underline underline-offset-4">
+                  {chunks}
+                </Link>
+              ),
+            })}
+          </p>
         </div>
       </form>
       <aside className="flex flex-col gap-4 self-start rounded-lg border p-4">

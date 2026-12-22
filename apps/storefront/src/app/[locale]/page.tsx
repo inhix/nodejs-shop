@@ -5,7 +5,10 @@ import { getTranslations } from 'next-intl/server';
 import { ProductCard } from '../../catalog/product-card';
 import { Link } from '../../i18n/navigation';
 import { getNewestProducts, getPublicCategories } from '../../seo/public-catalog';
+import { sellerDetails } from '../../legal/seller';
+import { JsonLd } from '../../seo/json-ld';
 import { publicPageMetadata } from '../../seo/site-metadata';
+import { organizationData } from '../../seo/structured-data';
 
 // Rendered per request from the API's cached answers (5 minutes): the build has no API.
 export const dynamic = 'force-dynamic';
@@ -36,8 +39,10 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
         .filter((category) => category.parentId === null)
         .sort((a, b) => a.sortOrder - b.sortOrder)
     : [];
+  const seller = sellerDetails();
   return (
     <div className="flex flex-col gap-10">
+      <JsonLd data={organizationData(seller, tShop('name'))} />
       <section className="flex max-w-2xl flex-col gap-2">
         <h1 className="text-3xl font-semibold">{tShop('name')}</h1>
         <p className="text-lg text-muted-foreground">{t('intro')}</p>
@@ -85,9 +90,17 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
       )}
       <section aria-label={t('factsLabel')}>
         <ul className="grid gap-4 sm:grid-cols-3">
-          {(['delivery', 'payment', 'returns'] as const).map((fact) => (
+          {(
+            [
+              ['delivery', '/delivery-payment'],
+              ['payment', '/delivery-payment'],
+              ['returns', '/returns'],
+            ] as const
+          ).map(([fact, href]) => (
             <li key={fact} className="flex flex-col gap-1 rounded-md border p-4">
-              <span className="font-medium">{t(`facts.${fact}.title`)}</span>
+              <Link href={href} className="font-medium underline-offset-4 hover:underline">
+                {t(`facts.${fact}.title`)}
+              </Link>
               <span className="text-sm text-muted-foreground">{t(`facts.${fact}.text`)}</span>
             </li>
           ))}

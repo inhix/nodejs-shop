@@ -8,6 +8,16 @@ const valid = {
   STOREFRONT_URL: 'https://shop.example.com',
 };
 
+// #340: what an indexable (live) shop must have.
+const seller = {
+  SELLER_NAME: 'ФОП Іваненко Іван Іванович',
+  SELLER_TAX_ID: '1234567890',
+  SELLER_ADDRESS: 'м. Київ, вул. Тестова, 1',
+  SELLER_PHONE: '+380671234567',
+  SELLER_EMAIL: 'shop@example.com',
+  SELLER_HOURS: 'Пн–Пт 9:00–18:00',
+};
+
 describe('parseConfig', () => {
   it('accepts http(s) API_URL and ASSETS_BASE_URL', () => {
     expect(parseConfig(valid)).toEqual({
@@ -28,7 +38,9 @@ describe('parseConfig', () => {
   });
 
   it('is indexable only when STOREFRONT_INDEXABLE is exactly true', () => {
-    expect(parseConfig({ ...valid, STOREFRONT_INDEXABLE: 'true' }).STOREFRONT_INDEXABLE).toBe(true);
+    expect(
+      parseConfig({ ...valid, ...seller, STOREFRONT_INDEXABLE: 'true' }).STOREFRONT_INDEXABLE,
+    ).toBe(true);
     expect(parseConfig({ ...valid, STOREFRONT_INDEXABLE: 'false' }).STOREFRONT_INDEXABLE).toBe(
       false,
     );
@@ -75,6 +87,30 @@ describe('parseConfig', () => {
       }
     },
   );
+});
+
+describe('seller details (#340)', () => {
+  it('are optional while the shop is not indexable; empty counts as unset', () => {
+    const config = parseConfig({ ...valid, SELLER_NAME: '  ', SELLER_EMAIL: '' });
+    expect(config.SELLER_NAME).toBeUndefined();
+    expect(config.SELLER_EMAIL).toBeUndefined();
+  });
+
+  it('are kept trimmed', () => {
+    expect(parseConfig({ ...valid, SELLER_PHONE: ' +380671234567 ' }).SELLER_PHONE).toBe(
+      '+380671234567',
+    );
+  });
+
+  it.each(Object.keys(seller))('%s is required once the shop is indexable', (name) => {
+    expect(() =>
+      parseConfig({ ...valid, ...seller, [name]: undefined, STOREFRONT_INDEXABLE: 'true' }),
+    ).toThrow(name);
+  });
+
+  it('refuses a malformed SELLER_EMAIL', () => {
+    expect(() => parseConfig({ ...valid, SELLER_EMAIL: 'not-an-email' })).toThrow('SELLER_EMAIL');
+  });
 });
 
 describe('mediaOrigin', () => {

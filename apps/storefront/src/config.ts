@@ -6,54 +6,91 @@ import { z } from 'zod';
 export const LIQPAY_CHECKOUT_ORIGIN = 'https://www.liqpay.ua';
 
 /** Server-only settings. Never prefix these with NEXT_PUBLIC_: they must not reach the browser. */
-export const configSchema = z.object({
-  API_URL: z.url({ protocol: /^https?$/ }),
-  /**
-   * The shop's public address (#338), the same value the API's `STOREFRONT_URL` has: canonical
-   * addresses, language alternates, the sitemap and `robots.txt` are absolute. Never taken from
-   * a request's `Host`, which a client chooses. Kept as an origin, without a trailing slash.
-   */
-  STOREFRONT_URL: z
-    .url({ protocol: /^https?$/ })
-    .refine((value) => new URL(value).pathname === '/', 'Expected an origin, without a path')
-    .transform((value) => new URL(value).origin),
-  /**
-   * Whether search engines may index the shop (#338, decision 5). Off unless `true`: local
-   * development and the demo stay out of search results; production switches it on.
-   */
-  STOREFRONT_INDEXABLE: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((value) => value === 'true'),
-  /**
-   * Where product images are served from (ADR 0015): the same value the API has. Only its
-   * origin is used, to let pages load images from it (ADR 0027).
-   */
-  ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }),
-  /**
-   * Origins a payment form may be posted to (#328): LiqPay's checkout takes a posted form, and
-   * the pages' `form-action` must allow its origin. Comma-separated; LiqPay's own by default.
-   * Locally, with the fake providers (`pnpm --filter @shop/api fake:payments`), add theirs.
-   */
-  PAYMENT_FORM_ORIGINS: z
-    .string()
-    .default(LIQPAY_CHECKOUT_ORIGIN)
-    .transform((value, context) => {
-      const origins = value
-        .split(',')
-        .map((entry) => entry.trim())
-        .filter((entry) => entry !== '');
-      for (const origin of origins) {
-        const parsed = z.url({ protocol: /^https?$/ }).safeParse(origin);
-        // A bare origin: no path, no wildcard (URL parsing would take `*` as part of a host).
-        if (!parsed.success || origin.includes('*') || new URL(origin).origin !== origin) {
-          context.addIssue({ code: 'custom', message: 'Expected comma-separated origins' });
-          return z.NEVER;
+/** A seller detail: trimmed text, at most a line or two; empty counts as unset. */
+const sellerField = z
+  .string()
+  .trim()
+  .max(300)
+  .optional()
+  .transform((value) => (value === '' ? undefined : value));
+
+export const SELLER_SETTINGS = [
+  'SELLER_NAME',
+  'SELLER_TAX_ID',
+  'SELLER_ADDRESS',
+  'SELLER_PHONE',
+  'SELLER_EMAIL',
+  'SELLER_HOURS',
+] as const;
+
+export const configSchema = z
+  .object({
+    API_URL: z.url({ protocol: /^https?$/ }),
+    /**
+     * The shop's public address (#338), the same value the API's `STOREFRONT_URL` has: canonical
+     * addresses, language alternates, the sitemap and `robots.txt` are absolute. Never taken from
+     * a request's `Host`, which a client chooses. Kept as an origin, without a trailing slash.
+     */
+    STOREFRONT_URL: z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => new URL(value).pathname === '/', 'Expected an origin, without a path')
+      .transform((value) => new URL(value).origin),
+    /**
+     * Whether search engines may index the shop (#338, decision 5). Off unless `true`: local
+     * development and the demo stay out of search results; production switches it on.
+     */
+    STOREFRONT_INDEXABLE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    /**
+     * Where product images are served from (ADR 0015): the same value the API has. Only its
+     * origin is used, to let pages load images from it (ADR 0027).
+     */
+    ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }),
+    /**
+     * Origins a payment form may be posted to (#328): LiqPay's checkout takes a posted form, and
+     * the pages' `form-action` must allow its origin. Comma-separated; LiqPay's own by default.
+     * Locally, with the fake providers (`pnpm --filter @shop/api fake:payments`), add theirs.
+     */
+    PAYMENT_FORM_ORIGINS: z
+      .string()
+      .default(LIQPAY_CHECKOUT_ORIGIN)
+      .transform((value, context) => {
+        const origins = value
+          .split(',')
+          .map((entry) => entry.trim())
+          .filter((entry) => entry !== '');
+        for (const origin of origins) {
+          const parsed = z.url({ protocol: /^https?$/ }).safeParse(origin);
+          // A bare origin: no path, no wildcard (URL parsing would take `*` as part of a host).
+          if (!parsed.success || origin.includes('*') || new URL(origin).origin !== origin) {
+            context.addIssue({ code: 'custom', message: 'Expected comma-separated origins' });
+            return z.NEVER;
+          }
         }
+        return origins;
+      }),
+    /**
+     * The seller's details on the legal pages and in the shop's structured data (#340): never
+     * committed. Optional while the shop is not indexable (a placeholder shows instead), required
+     * once it is, so the live shop cannot start without them.
+     */
+    SELLER_NAME: sellerField,
+    SELLER_TAX_ID: sellerField,
+    SELLER_ADDRESS: sellerField,
+    SELLER_PHONE: sellerField,
+    SELLER_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
+    SELLER_HOURS: sellerField,
+  })
+  .superRefine((config, context) => {
+    if (!config.STOREFRONT_INDEXABLE) return;
+    for (const name of SELLER_SETTINGS) {
+      if (config[name] === undefined) {
+        context.addIssue({ code: 'custom', path: [name], message: 'Required when indexable' });
       }
-      return origins;
-    }),
-});
+    }
+  });
 
 export type StorefrontConfig = z.infer<typeof configSchema>;
 

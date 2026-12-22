@@ -1,5 +1,7 @@
 import type { Category } from '@shop/contracts';
 
+import type { SellerDetails } from '../legal/legal-text';
+
 /** One step of a breadcrumb trail; `path` is the page's unprefixed path. */
 export interface Crumb {
   readonly name: string;
@@ -33,5 +35,21 @@ export function breadcrumbList(items: readonly { name: string; url: string }[]) 
       name: item.name,
       item: item.url,
     })),
+  };
+}
+
+/**
+ * schema.org Organization for the home page (#340): the seller's name (the shop's while it is
+ * not set), the shop's address and whichever contacts are set.
+ */
+export function organizationData(seller: SellerDetails, shopName: string) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: seller.sellerName ?? shopName,
+    url: seller.shopUrl,
+    ...(seller.sellerEmail === undefined ? {} : { email: seller.sellerEmail }),
+    ...(seller.sellerPhone === undefined ? {} : { telephone: seller.sellerPhone }),
+    ...(seller.sellerAddress === undefined ? {} : { address: seller.sellerAddress }),
   };
 }

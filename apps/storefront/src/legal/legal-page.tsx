@@ -1,0 +1,40 @@
+import type { Locale } from '@shop/contracts';
+import type { Metadata } from 'next';
+import { getTranslations } from 'next-intl/server';
+
+import { publicPageMetadata } from '../seo/site-metadata';
+import { loadLegalText } from './load-legal';
+import { renderLegalText } from './legal-text';
+import type { LegalPage as Page } from './legal-text';
+import { sellerDetails } from './seller';
+
+export function legalLocale(locale: string): Locale {
+  return locale === 'en' ? 'en' : 'uk';
+}
+
+/** A legal page's title and addresses (#340). */
+export async function legalMetadata(page: Page, locale: Locale): Promise<Metadata> {
+  const t = await getTranslations({ locale, namespace: 'Legal' });
+  return { title: t(`titles.${page}`), ...publicPageMetadata(`/${page}`, locale) };
+}
+
+/**
+ * A legal or info page (#340): its Markdown text with the seller's details filled in. The
+ * Ukrainian text is the binding one; an English page says so first (decision 4).
+ */
+export async function LegalPage({ page, locale }: { page: Page; locale: Locale }) {
+  const t = await getTranslations({ locale, namespace: 'Legal' });
+  const html = renderLegalText(await loadLegalText(page, locale), sellerDetails(), t('missing'));
+  return (
+    <article className="flex max-w-3xl flex-col gap-4">
+      {locale === 'en' && (
+        <p className="rounded-md border bg-muted p-3 text-sm">{t('ukrainianPrevails')}</p>
+      )}
+      <div
+        className="legal-text flex flex-col gap-3 [&_a]:underline [&_a]:underline-offset-4 [&_h1]:text-3xl [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-semibold [&_li]:ml-6 [&_ol]:list-decimal [&_ul]:list-disc"
+        // Our own Markdown, rendered on the server; the seller's details in it are escaped.
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </article>
+  );
+}

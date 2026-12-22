@@ -139,7 +139,7 @@
     "signInInstead": "Sign in with this email",
     "alreadySignedIn": "You are already signed in.",
     "toAccount": "Go to your account",
-    "consent": "By creating an account you agree to the shop's terms of use and privacy policy.",
+    "consent": "By registering, you accept the shop's <offer>public offer</offer> and <privacy>privacy policy</privacy>.",
     "formErrors": {
       "invalidCredentials": "Wrong email or password.",
       "rateLimited": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
@@ -285,7 +285,7 @@
     },
     "placing": "Placing the order…",
     "payButton": "Pay",
-    "offer": "By placing the order you accept the terms of the public offer.",
+    "offer": "By confirming the order, you accept the <link>public offer</link>.",
     "toCart": "Go to cart",
     "toProvider": "Taking you to the payment page…",
     "toProviderButton": "Go to payment",
@@ -425,5 +425,17 @@
         "text": "If an item doesn't suit you, return it within 14 days."
       }
     }
+  },
+  "Legal": {
+    "titles": {
+      "offer": "Public offer",
+      "privacy": "Privacy policy",
+      "delivery-payment": "Delivery and payment",
+      "returns": "Returns and exchange",
+      "contacts": "Contacts"
+    },
+    "missing": "[to be added]",
+    "ukrainianPrevails": "This is a translation for your convenience. The Ukrainian version of this page is the binding one and prevails.",
+    "footerLabel": "Information for buyers"
   }
 }

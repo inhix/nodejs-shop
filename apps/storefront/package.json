@@ -17,6 +17,7 @@
     "@shop/next-session": "workspace:*",
     "@shop/ui": "workspace:*",
     "lucide-react": "catalog:",
+    "marked": "18.4.1",
     "next": "catalog:",
     "next-intl": "catalog:",
     "react": "catalog:",
