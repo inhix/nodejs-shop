@@ -53,17 +53,15 @@ export default async function CheckoutPage() {
         </p>
       )}
       {cart.ok && options !== null ? (
-        <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-          <CheckoutForm
-            blocked={blocked}
-            prefill={prefill}
-            options={options}
-            // Shipping is paid to the carrier (0) and discounts come later (#307, 5e-3).
-            expected={cart.data.subtotal}
-            initialKey={randomUUID()}
-          />
-          {!blocked && <OrderSummary cart={cart.data} locale={locale} />}
-        </div>
+        <CheckoutForm
+          blocked={blocked}
+          prefill={prefill}
+          options={options}
+          // Shipping is paid to the carrier (0); a discount code lowers it on the page (#330).
+          expected={cart.data.subtotal}
+          initialKey={randomUUID()}
+          summary={<OrderSummary cart={cart.data} locale={locale} />}
+        />
       ) : (
         <Alert variant="destructive">
           <AlertDescription>{t('cartUnavailable')}</AlertDescription>
