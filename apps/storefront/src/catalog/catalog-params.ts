@@ -204,3 +204,11 @@ export function sheetFilterCount(filters: CatalogFilters): number {
   const price = filters.minPrice !== undefined || filters.maxPrice !== undefined ? 1 : 0;
   return price + (filters.inStock ? 1 : 0);
 }
+
+/** The query for the same list in another order (#357): the filters stay, from the first page. */
+export function sortParams(
+  filters: CatalogFilters,
+  sort: StoreProductSort,
+): Record<string, string> {
+  return toSearchParams({ ...filters, sort, cursor: undefined });
+}

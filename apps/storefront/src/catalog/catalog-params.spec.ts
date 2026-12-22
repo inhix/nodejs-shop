@@ -11,6 +11,7 @@ import {
   nextPageParams,
   parseCatalogParams,
   sheetFilterCount,
+  sortParams,
   toProductsQuery,
   toSearchParams,
 } from './catalog-params';
@@ -237,5 +238,16 @@ describe('filter chips (#355)', () => {
     expect(sheetFilterCount(all)).toBe(2);
     expect(sheetFilterCount({ inStock: false, minPrice: 10 })).toBe(1);
     expect(sheetFilterCount({ inStock: false, q: 'льон' })).toBe(0);
+  });
+});
+
+describe('sortParams (#357)', () => {
+  it('keeps the search and filters, sets the sort and starts from the first page', () => {
+    expect(
+      sortParams(
+        { q: 'льон', minPrice: 50, inStock: true, sort: 'newest', cursor: 'c3' },
+        'price_asc',
+      ),
+    ).toEqual({ q: 'льон', minPrice: '50', inStock: 'true', sort: 'price_asc' });
   });
 });
