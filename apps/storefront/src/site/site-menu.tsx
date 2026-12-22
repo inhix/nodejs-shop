@@ -1,21 +1,18 @@
 'use client';
 
-import type { Category } from '@shop/contracts';
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@shop/ui';
 import { Menu } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import { signOut } from '../account/auth-actions';
 import { categoryTree } from '../catalog/category-tree';
-import type { CategoryNode } from '../catalog/category-tree';
 import { Link, usePathname } from '../i18n/navigation';
 import { readSignedIn, subscribeToCookieHints, unknownOnServer } from './cookie-hints';
 import { LanguageSwitcher } from './language-switcher';
 import { NAV_ITEMS } from './nav-items';
-
-type Categories =
-  { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; tree: CategoryNode[] };
+import type { CategoriesState } from './use-categories';
+import { useCategories } from './use-categories';
 
 const linkStyle = 'block py-2 underline-offset-4 hover:underline';
 
@@ -30,24 +27,7 @@ export function SiteMenu() {
   const locale = useLocale();
   const pathname = usePathname();
   const signedIn = useSyncExternalStore(subscribeToCookieHints, readSignedIn, unknownOnServer);
-  const [categories, setCategories] = useState<Categories>({ status: 'idle' });
-
-  function loadCategories() {
-    if (categories.status === 'loading' || categories.status === 'ready') return;
-    setCategories({ status: 'loading' });
-    fetch(`/api/categories?locale=${locale}`)
-      .then((response) => {
-        if (!response.ok) throw new Error(`categories: ${String(response.status)}`);
-        return response.json();
-      })
-      // Our own route handler checked the API's answer against the contract (category-list.ts).
-      .then((body: { items: Category[] }) => {
-        setCategories({ status: 'ready', tree: categoryTree(body.items) });
-      })
-      .catch(() => {
-        setCategories({ status: 'error' });
-      });
-  }
+  const { categories, load: loadCategories } = useCategories();
 
   return (
     <Dialog
@@ -119,7 +99,7 @@ export function SiteMenu() {
   );
 }
 
-function MenuCategories({ categories }: { categories: Categories }) {
+function MenuCategories({ categories }: { categories: CategoriesState }) {
   const t = useTranslations('Header');
   if (categories.status === 'error') {
     return (
@@ -138,7 +118,7 @@ function MenuCategories({ categories }: { categories: Categories }) {
   }
   return (
     <ul>
-      {categories.tree.map((category) => (
+      {categoryTree(categories.items).map((category) => (
         <li key={category.id}>
           <DialogClose asChild>
             <Link href={`/catalog/${category.slug}`} className={linkStyle}>

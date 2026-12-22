@@ -17,7 +17,14 @@
     "search": {
       "label": "Search products",
       "placeholder": "Search: name or SKU",
-      "submit": "Search"
+      "submit": "Search",
+      "panel": "Search suggestions",
+      "recent": "Recent searches",
+      "searchFor": "Search for “{query}”",
+      "allCatalog": "Whole catalog",
+      "remove": "Remove “{query}” from history",
+      "removeHint": "The Delete key removes the search from history.",
+      "cancel": "Cancel"
     },
     "openCatalog": "Open the catalog"
   },
