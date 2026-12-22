@@ -1,0 +1,60 @@
+import { checkAccessibility, expect, hydrated, test } from './shop.js';
+
+/** A query value, with an empty field counting as not set. */
+function param(url: URL, name: string): string | null {
+  const value = url.searchParams.get(name);
+  return value === '' ? null : value;
+}
+
+test('filters, a chip that removes one, and the sort on the catalog', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'the sidebar is for wide screens');
+  await page.goto('/catalog');
+  const sidebar = page.getByRole('complementary');
+  await sidebar.getByLabel('Ціна від, грн').fill('1000');
+  await sidebar.getByRole('button', { name: 'Застосувати' }).click();
+
+  // A GET form also sends the empty fields; the page reads them as not set.
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/catalog' && param(url, 'minPrice') === '1000',
+  );
+  const chip = page.getByRole('link', { name: 'від 1 000 ₴, прибрати' });
+  await expect(chip).toBeVisible();
+  await expect(page.getByRole('link', { name: /Кеди/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Шапка/ })).toHaveCount(0);
+  await checkAccessibility(page, testInfo, 'the filtered catalog');
+
+  const sort = page.getByLabel('Сортування');
+  await hydrated(sort);
+  await sort.selectOption({ label: 'Спочатку дешевші' });
+  await expect(page).toHaveURL(/minPrice=1000/);
+  await expect(page).toHaveURL(/sort=price_asc/);
+
+  await page.getByRole('link', { name: 'від 1 000 ₴, прибрати' }).click();
+  await expect(page).toHaveURL(
+    (url) => param(url, 'minPrice') === null && param(url, 'sort') === 'price_asc',
+  );
+  await expect(page.getByRole('link', { name: /Шапка/ })).toBeVisible();
+});
+
+test('on the phone the filters open as a sheet and apply together @phone', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'the sheet is for narrow screens');
+  await page.goto('/catalog');
+  const open = page.getByRole('button', { name: 'Фільтри' });
+  await hydrated(open);
+  await open.click();
+
+  const sheet = page.getByRole('dialog', { name: 'Фільтри' });
+  await expect(sheet.getByRole('link', { name: 'Взуття' })).toBeVisible();
+  await checkAccessibility(page, testInfo, 'the filter sheet');
+  await sheet.getByLabel('Лише в наявності').check();
+  await sheet.getByRole('button', { name: 'Показати товари' }).click();
+
+  await expect(page).toHaveURL((url) => param(url, 'inStock') === 'true');
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Фільтри · 1' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'В наявності, прибрати' })).toBeVisible();
+});

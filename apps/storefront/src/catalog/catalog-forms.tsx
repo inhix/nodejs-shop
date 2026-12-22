@@ -1,21 +1,27 @@
-import { STORE_PRODUCT_SORTS } from '@shop/contracts';
-import { Button, Input, Label } from '@shop/ui';
+import { Button, buttonVariants, cn, Input, Label } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import Form from 'next/form';
 
+import { Link } from '../i18n/navigation';
 import type { CatalogFilters, PriceField } from './catalog-params';
 
 /**
- * The filters: a GET form that puts them in the URL. Without JavaScript it is a plain form, with
- * it `next/form` navigates on the client. `action` is the listing's localized path. It sends no
- * cursor, so new filters start from the first page. The search box is the header's (#349).
+ * The filters (#355): a GET form that puts them in the URL. Without JavaScript it is a plain
+ * form, with it `next/form` navigates on the client. `action` is the listing's localized path.
+ * It sends no cursor, so new filters start from the first page, and it keeps the search and the
+ * sort as hidden values. The same form sits in the sidebar from 1024 px and in the phone sheet,
+ * with its own field ids in each (`idPrefix`).
  */
-interface FormProps {
+interface FiltersFormProps {
   action: string;
   filters: CatalogFilters;
+  invalid: PriceField[];
+  idPrefix: string;
+  /** The sheet's form ends with "Скинути" and "Показати товари" fixed at the bottom. */
+  sheet?: { resetHref: { pathname: string; query: Record<string, string> } };
 }
 
-/** The search query as a hidden value, so applying filters keeps the search. */
+/** The search query and the sort as hidden values, so applying filters keeps them. */
 function Hidden({ values }: { values: Record<string, string | number | undefined> }) {
   return Object.entries(values).map(([name, value]) =>
     value === undefined ? null : <input key={name} type="hidden" name={name} value={value} />,
@@ -26,22 +32,27 @@ function PriceInput({
   field,
   value,
   invalid,
+  idPrefix,
 }: {
   field: PriceField;
   value: number | undefined;
   invalid: boolean;
+  idPrefix: string;
 }) {
   const t = useTranslations('Catalog.filters');
-  const id = `catalog-${field}`;
+  const id = `${idPrefix}-${field}`;
   return (
     <div className="flex flex-col gap-1">
-      <Label htmlFor={id}>{t(field)}</Label>
+      <Label htmlFor={id} className="font-normal text-muted-foreground">
+        {t(field)}
+      </Label>
       <Input
         id={id}
         name={field}
         inputMode="numeric"
         pattern="[0-9]*"
         defaultValue={value}
+        className="h-10"
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? `${id}-error` : undefined}
       />
@@ -54,49 +65,57 @@ function PriceInput({
   );
 }
 
-export function FiltersForm({ action, filters, invalid }: FormProps & { invalid: PriceField[] }) {
-  const t = useTranslations('Catalog');
-  // Sorting by relevance needs a search query; the default is relevance with one, newest without.
-  const sorts = STORE_PRODUCT_SORTS.filter(
-    (sort) => sort !== 'relevance' || filters.q !== undefined,
-  );
-  const sort = filters.sort ?? (filters.q === undefined ? 'newest' : 'relevance');
+const groupTitle = 'text-[0.9375rem] font-semibold';
+
+export function FiltersForm({ action, filters, invalid, idPrefix, sheet }: FiltersFormProps) {
+  const t = useTranslations('Catalog.filters');
   return (
-    <Form action={action} className="flex flex-col gap-3 text-sm">
-      <h2 className="font-sans font-semibold">{t('filters.title')}</h2>
-      <Hidden values={{ q: filters.q }} />
-      <div className="grid grid-cols-2 gap-2">
-        {(['minPrice', 'maxPrice'] as const).map((field) => (
-          <PriceInput
-            key={field}
-            field={field}
-            value={filters[field]}
-            invalid={invalid.includes(field)}
-          />
-        ))}
-      </div>
-      <Label className="font-normal">
-        <input type="checkbox" name="inStock" value="true" defaultChecked={filters.inStock} />
-        {t('filters.inStock')}
-      </Label>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="catalog-sort">{t('filters.sort')}</Label>
-        <select
-          id="catalog-sort"
-          name="sort"
-          defaultValue={sort}
-          className="h-8 rounded-lg border border-input bg-transparent px-2"
-        >
-          {sorts.map((value) => (
-            <option key={value} value={value}>
-              {t(`sort.${value}`)}
-            </option>
+    <Form action={action} className={cn('flex flex-col gap-6 text-sm', sheet && 'flex-1')}>
+      <Hidden values={{ q: filters.q, sort: filters.sort }} />
+      <fieldset className="flex flex-col gap-2">
+        <legend className={`${groupTitle} mb-2`}>{t('price')}</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {(['minPrice', 'maxPrice'] as const).map((field) => (
+            <PriceInput
+              key={field}
+              field={field}
+              value={filters[field]}
+              invalid={invalid.includes(field)}
+              idPrefix={idPrefix}
+            />
           ))}
-        </select>
-      </div>
-      <Button type="submit" variant="secondary">
-        {t('filters.apply')}
-      </Button>
+        </div>
+      </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className={`${groupTitle} mb-2`}>{t('availability')}</legend>
+        <Label className="font-normal">
+          <input
+            type="checkbox"
+            name="inStock"
+            value="true"
+            defaultChecked={filters.inStock}
+            className="size-4 accent-primary"
+          />
+          {t('inStock')}
+        </Label>
+      </fieldset>
+      {sheet === undefined ? (
+        <Button type="submit" variant="outline" className="h-10">
+          {t('apply')}
+        </Button>
+      ) : (
+        <div className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[auto_1fr] gap-2 border-t bg-background px-4 py-3">
+          <Link
+            href={sheet.resetHref}
+            className={buttonVariants({ variant: 'outline', className: 'h-12 px-5' })}
+          >
+            {t('reset')}
+          </Link>
+          <Button type="submit" className="h-12">
+            {t('show')}
+          </Button>
+        </div>
+      )}
     </Form>
   );
 }

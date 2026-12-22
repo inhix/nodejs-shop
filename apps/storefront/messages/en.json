@@ -55,7 +55,15 @@
       "inStock": "In stock only",
       "sort": "Sort by",
       "apply": "Apply",
-      "clear": "Clear filters"
+      "clear": "Clear filters",
+      "price": "Price, ₴",
+      "availability": "Availability",
+      "show": "Show products",
+      "reset": "Reset",
+      "open": "Filters",
+      "openCount": "Filters · {count}",
+      "close": "Close filters",
+      "applySort": "Sort"
     },
     "sort": {
       "relevance": "Relevance",
@@ -81,6 +89,16 @@
       "rateLimited": "Too many requests. Please wait a moment and reload the page.",
       "invalidCursor": "This page link has expired. Start from the first page.",
       "generic": "The products could not be loaded. Please try again."
+    },
+    "chips": {
+      "label": "Selected filters",
+      "remove": "remove",
+      "q": "“{q}”",
+      "priceRange": "{min}–{max}",
+      "priceFrom": "from {min}",
+      "priceTo": "up to {max}",
+      "inStock": "In stock",
+      "clearAll": "Clear all"
     }
   },
   "Product": {
@@ -419,7 +437,7 @@
   "Home": {
     "description": "An online shop delivering by Nova Poshta across Ukraine. Pay by card online or on delivery.",
     "label": "Fabric · delivery across Ukraine",
-    "title": "Fabric for sewing and crafts",
+    "title": "Fabric by the metre and printing of your design",
     "intro": "Choose fabric in the catalog and collect it from Nova Poshta in your town.",
     "choose": "Choose fabric",
     "printSoon": "Fabric printing — soon",

@@ -25,7 +25,8 @@ export function CartLink() {
       href="/cart"
       className={buttonVariants({ variant: 'ghost', className: 'relative h-10 px-2 lg:px-2.5' })}
     >
-      {/* Below 1024 px an icon with a badge, from 1024 px "Кошик · 2" (#349). */}
+      {/* Below 1024 px an icon with a badge on it, from 1024 px "Кошик" with the badge after it
+          (#349, #355). */}
       <ShoppingBag aria-hidden="true" className="size-5 lg:hidden" />
       <span className="max-lg:sr-only">{t('cart')}</span>
       {/* The count for screen readers after the visible "Кошик", so the link's name starts with
@@ -33,8 +34,11 @@ export function CartLink() {
       {shown !== null && <span className="sr-only">{t('cartItems', { count: shown })}</span>}
       {badge !== null && (
         <>
-          <span aria-hidden="true" className="max-lg:hidden">
-            · {badge}
+          <span
+            aria-hidden="true"
+            className="min-w-5 rounded-full bg-primary px-1.5 text-center text-xs leading-5 font-bold text-primary-foreground max-lg:hidden"
+          >
+            {badge}
           </span>
           <span
             aria-hidden="true"
