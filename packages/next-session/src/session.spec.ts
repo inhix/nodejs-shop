@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { clearSession, dropExpiredSession, getSessionToken, setSession } from './session';
+import { clearSession, dropExpiredSession, getSessionToken, setSession } from './session.js';
 
 interface SetCall {
   name: string;
@@ -13,7 +13,7 @@ const jar = vi.hoisted(() => ({
   sets: [] as SetCall[],
   readOnly: false,
 }));
-vi.mock('next/headers', () => ({
+vi.mock('next/headers.js', () => ({
   cookies: () =>
     Promise.resolve({
       get: (name: string) =>

@@ -7,15 +7,15 @@ import {
   registerRequestSchema,
   sessionSchema,
 } from '@shop/contracts';
+import type { ApiError } from '@shop/next-session/api-error';
+import { toApiError, UNKNOWN_ERROR_CODE } from '@shop/next-session/api-error';
+import { load } from '@shop/next-session/api-result';
+import { clearSession, setSession } from '@shop/next-session/session';
 
 import { getApiClient } from '../api-client';
-import type { ApiError } from '../api-error/api-error';
-import { toApiError, UNKNOWN_ERROR_CODE } from '../api-error/api-error';
-import { load } from '../api-error/api-result';
 import { cartCookies, clearedCartCountCookie, clearedCartTokenCookie } from '../cart/cart-cookie';
 import { getCartToken } from '../cart/cart-token';
 import { redirect } from '../i18n/navigation';
-import { clearSession, setSession } from '../session/session';
 import type { ApiAnswer, AuthFormState } from './form-actions';
 import { invalid, localeOf, refill, refused, send, write } from './form-actions';
 import { safeNextPath } from './next-path';

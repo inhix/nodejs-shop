@@ -197,6 +197,9 @@ catalogs:
     next:
       specifier: 16.4.6
       version: 16.4.6
+    next-intl:
+      specifier: 4.17.2
+      version: 4.17.2
     react:
       specifier: 19.3.1
       version: 19.3.1
@@ -269,6 +272,9 @@ importers:
       '@shop/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@shop/next-session':
+        specifier: workspace:*
+        version: link:../../packages/next-session
       '@shop/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -278,6 +284,9 @@ importers:
       next:
         specifier: 'catalog:'
         version: 16.4.6(@babel/core@7.29.13(supports-color@10.2.2))(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next-intl:
+        specifier: 'catalog:'
+        version: 4.17.2(@swc/helpers@0.5.23)(@types/react@19.3.0)(next@16.4.6(@babel/core@7.29.13(supports-color@10.2.2))(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -451,6 +460,9 @@ importers:
       '@shop/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@shop/next-session':
+        specifier: workspace:*
+        version: link:../../packages/next-session
       '@shop/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -461,7 +473,7 @@ importers:
         specifier: 'catalog:'
         version: 16.4.6(@babel/core@7.29.13(supports-color@10.2.2))(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       next-intl:
-        specifier: 4.17.2
+        specifier: 'catalog:'
         version: 4.17.2(@swc/helpers@0.5.23)(@types/react@19.3.0)(next@16.4.6(@babel/core@7.29.13(supports-color@10.2.2))(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       react:
         specifier: 'catalog:'
@@ -607,6 +619,52 @@ importers:
       zod-openapi:
         specifier: 6.0.2
         version: 6.0.2(zod@4.6.7)
+
+  packages/next-session:
+    dependencies:
+      '@shop/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@shop/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      server-only:
+        specifier: 'catalog:'
+        version: 0.0.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@shop/config-eslint':
+        specifier: workspace:*
+        version: link:../config-eslint
+      '@shop/config-ts':
+        specifier: workspace:*
+        version: link:../config-ts
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.0
+      eslint:
+        specifier: 'catalog:'
+        version: 10.15.0(jiti@2.7.0)(supports-color@10.2.2)
+      next:
+        specifier: 'catalog:'
+        version: 16.4.6(@babel/core@7.29.13(supports-color@10.2.2))(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@3.0.7(@types/node@26.6.6)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/ui:
     dependencies:

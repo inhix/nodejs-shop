@@ -11,7 +11,7 @@ import type { DiscountCheck, Money } from '@shop/contracts';
 import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
-import { toApiError } from '../api-error/api-error';
+import { toApiError } from '@shop/next-session/api-error';
 import { getCartToken } from '../cart/cart-token';
 
 /**

@@ -26,7 +26,7 @@ vi.mock('next/headers', () => ({
           : undefined,
     }),
 }));
-vi.mock('../session/session', () => ({
+vi.mock('@shop/next-session/session', () => ({
   getSessionToken: () => Promise.resolve(state.session),
 }));
 vi.mock('../api-client', () => ({

@@ -1,5 +1,6 @@
+import { signedInFromCookieHeader } from '@shop/next-session/session-cookie';
+
 import { countFromCookieHeader } from '../cart/cart-cookie';
-import { signedInFromCookieHeader } from '../session/session-cookie';
 
 /**
  * The header's cookie hints (ADR 0028, Amendments): the cart count and whether this browser is

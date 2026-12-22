@@ -3,9 +3,12 @@ import { join } from 'node:path';
 
 import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
+import createNextIntlPlugin from 'next-intl/plugin';
 
 // The monorepo root: standalone output must trace files outside this app (workspace packages).
 const repoRoot = join(import.meta.dirname, '../..');
+
+const withNextIntl = createNextIntlPlugin();
 
 /** Staff-only app: search engines must not index any response, including non-HTML files. */
 export const NOINDEX_HEADER = { key: 'X-Robots-Tag', value: 'noindex, nofollow' };
@@ -51,7 +54,8 @@ export default function config(phase: string): NextConfig {
     process.loadEnvFile(rootEnv);
   }
 
-  return {
+  // next-intl's plugin points Next at src/i18n/request.ts.
+  return withNextIntl({
     // Self-contained server in .next/standalone, used by the Docker image.
     output: 'standalone',
     outputFileTracingRoot: repoRoot,
@@ -70,5 +74,5 @@ export default function config(phase: string): NextConfig {
           headers: [NOINDEX_HEADER, ...securityHeaders(phase === PHASE_DEVELOPMENT_SERVER)],
         },
       ]),
-  };
+  });
 }

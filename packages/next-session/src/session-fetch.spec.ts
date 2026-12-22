@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { sessionFetch } from './session-fetch';
+import { sessionFetch } from './session-fetch.js';
 
 const TOKEN = 'a'.repeat(43);
 

@@ -1,6 +1,5 @@
 import type { Cart } from '@shop/contracts';
-
-import type { CookieWrite } from '../session/session-cookie';
+import type { CookieWrite } from '@shop/next-session/session-cookie';
 
 /** The guest cart's token: kept by this server only, never readable by page scripts (ADR 0028). */
 export const CART_COOKIE = '__Host-cart';

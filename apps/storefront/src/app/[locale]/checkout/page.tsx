@@ -7,14 +7,14 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 
 import { getApiClient } from '../../../api-client';
-import { load } from '../../../api-error/api-result';
+import { load } from '@shop/next-session/api-result';
 import { getCart } from '../../../cart/load-cart';
 import { CheckoutForm } from '../../../checkout/checkout-form';
 import type { CheckoutPrefill } from '../../../checkout/checkout-form';
 import { latestAwaitingPayment } from '../../../checkout/order-access';
 import { OrderSummary } from '../../../checkout/order-summary';
 import { Link } from '../../../i18n/navigation';
-import { getSessionToken } from '../../../session/session';
+import { getSessionToken } from '@shop/next-session/session';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Checkout' });

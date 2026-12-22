@@ -1,11 +1,10 @@
 import 'server-only';
 import { localeSchema } from '@shop/contracts';
+import type { ApiError } from '@shop/next-session/api-error';
+import { retryAfterMinutes, toApiError } from '@shop/next-session/api-error';
+import type { CookieWrite } from '@shop/next-session/session-cookie';
 import { cookies } from 'next/headers';
 import type { z } from 'zod';
-
-import type { ApiError } from '../api-error/api-error';
-import { toApiError } from '../api-error/api-error';
-import type { CookieWrite } from '../session/session-cookie';
 
 /**
  * Shared by the account forms' server actions (#314, #316): a `'use server'` module may export
@@ -74,8 +73,7 @@ export function refused(
     return { at, fieldErrors: byField(error.fieldErrors), values };
   }
   if (error.code === 'rate_limited') {
-    const seconds = Number(response.headers.get('retry-after'));
-    const minutes = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds / 60) : 1;
+    const minutes = retryAfterMinutes(response);
     // #321: "через 1433 хвилини" reads badly; past an hour and a half, say hours.
     if (minutes > LONG_WAIT_MINUTES) {
       return { at, formError: error.code, retryAfterHours: Math.ceil(minutes / 60), values };

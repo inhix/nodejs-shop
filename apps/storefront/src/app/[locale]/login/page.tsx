@@ -1,3 +1,4 @@
+import { getSessionToken } from '@shop/next-session/session';
 import { Alert, AlertDescription } from '@shop/ui';
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -5,7 +6,6 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { SignInForm } from '../../../account/auth-forms';
 import { safeNextPath } from '../../../account/next-path';
 import { Link } from '../../../i18n/navigation';
-import { getSessionToken } from '../../../session/session';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Auth' });

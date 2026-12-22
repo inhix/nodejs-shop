@@ -7,7 +7,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { getApiClient } from '../../../../api-client';
-import { load } from '../../../../api-error/api-result';
+import { load } from '@shop/next-session/api-result';
 import { getOrder } from '../../../../checkout/order-access';
 import { OrderEmailLink } from '../../../../checkout/order-email-link';
 import { BuyAgainForm, CancelOrderForm, SwitchToCodForm } from '../../../../checkout/order-forms';

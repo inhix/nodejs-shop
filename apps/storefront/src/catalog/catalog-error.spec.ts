@@ -1,7 +1,7 @@
+import { toApiError } from '@shop/next-session/api-error';
 import { describe, expect, it } from 'vitest';
 
 import messages from '../../messages/uk.json';
-import { toApiError } from '../api-error/api-error';
 import { catalogErrorKey } from './catalog-error';
 
 function response(status: number): Response {

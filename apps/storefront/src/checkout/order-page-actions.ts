@@ -13,11 +13,11 @@ import { cookies } from 'next/headers';
 import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
-import { load } from '../api-error/api-result';
+import { load } from '@shop/next-session/api-result';
 import { cartCookies } from '../cart/cart-cookie';
 import { getCartToken } from '../cart/cart-token';
 import { redirect } from '../i18n/navigation';
-import { getSessionToken } from '../session/session';
+import { getSessionToken } from '@shop/next-session/session';
 import { getOrder, orderTokenFromCookie } from './order-access';
 import { ORDERS_COOKIE, rememberOrder } from './order-cookie';
 

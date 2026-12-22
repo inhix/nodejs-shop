@@ -1,11 +1,11 @@
 import 'server-only';
 import { CART_TOKEN_HEADER, cartSchema } from '@shop/contracts';
 import type { Cart, Locale } from '@shop/contracts';
+import { load } from '@shop/next-session/api-result';
+import type { Loaded } from '@shop/next-session/api-result';
+import { getSessionToken } from '@shop/next-session/session';
 
 import { getApiClient } from '../api-client';
-import { load } from '../api-error/api-result';
-import type { Loaded } from '../api-error/api-result';
-import { getSessionToken } from '../session/session';
 import { getCartToken } from './cart-token';
 
 const EMPTY: Cart = { lines: [], subtotal: { amount: 0, currency: 'UAH' } };

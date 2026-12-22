@@ -1,8 +1,8 @@
+import { UNAVAILABLE_CODE } from '@shop/next-session/api-error';
 import type { Metadata } from 'next';
 import { Alert, AlertDescription } from '@shop/ui';
 import { getLocale, getTranslations } from 'next-intl/server';
 
-import { UNAVAILABLE_CODE } from '../../../api-error/api-error';
 import { CartUnavailable, CartView } from '../../../cart/cart-view';
 import { getCart } from '../../../cart/load-cart';
 

@@ -4,9 +4,9 @@ import type { Locale, Order } from '@shop/contracts';
 import { cookies } from 'next/headers';
 
 import { getApiClient } from '../api-client';
-import { load } from '../api-error/api-result';
-import type { Loaded } from '../api-error/api-result';
-import { getSessionToken } from '../session/session';
+import { load } from '@shop/next-session/api-result';
+import type { Loaded } from '@shop/next-session/api-result';
+import { getSessionToken } from '@shop/next-session/session';
 import { ORDERS_COOKIE, parseOrdersCookie, tokenFor } from './order-cookie';
 
 /** The guest token this browser keeps for an order (ADR 0028), or `undefined`. */

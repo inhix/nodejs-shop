@@ -20,5 +20,8 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.spec.ts'],
     },
+    // next-intl imports `next/server` without a file extension, which Node's ESM loader cannot
+    // resolve; bundling it through Vite resolves it as Next's bundler does.
+    server: { deps: { inline: ['next-intl'] } },
   },
 });
