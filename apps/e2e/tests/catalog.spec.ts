@@ -75,3 +75,24 @@ test('on the phone the filters open as a sheet and apply together @phone', async
     (url) => param(url, 'inStock') === 'true' && param(url, 'sort') === 'price_desc',
   );
 });
+
+test('"Показати ще" adds the next page and moves the focus to it', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one width is enough for the list');
+  await page.goto('/catalog');
+  const products = page
+    .getByRole('main')
+    .getByRole('listitem')
+    .filter({ has: page.locator('h2') });
+  await expect(products).toHaveCount(24);
+
+  const more = page.getByRole('link', { name: 'Показати ще' });
+  await hydrated(more);
+  await more.click();
+
+  await expect(products).toHaveCount(26);
+  await expect(products.nth(24).getByRole('link')).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'Показано 26 товарів' })).toBeAttached();
+  await expect(more).toHaveCount(0);
+  await expect(page).toHaveURL(/\/catalog$/);
+  await checkAccessibility(page, testInfo, 'the catalog after "Показати ще"');
+});

@@ -20,7 +20,6 @@ import {
   firstPageParams,
   hasFilters,
   isPlainCatalog,
-  nextPageParams,
   parseCatalogParams,
   sheetFilterCount,
   sortParams,
@@ -31,7 +30,7 @@ import { FilterChips } from './filter-chips';
 import { FilterSheet } from './filter-sheet';
 import { categoryTree } from './category-tree';
 import { getCategories, getProducts } from './load-catalog';
-import { ProductCard } from './product-card';
+import { ProductGrid } from './product-grid';
 import { SortMenu } from './sort-menu';
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -141,7 +140,13 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
             <FilterChips path={path} filters={filters} />
           </div>
           {products.ok ? (
-            <Results path={path} filters={filters} list={products.data} />
+            <Results
+              path={path}
+              filters={filters}
+              list={products.data}
+              locale={locale}
+              categorySlug={categorySlug}
+            />
           ) : (
             <LoadError
               errorKey={catalogErrorKey(products.error)}
@@ -176,10 +181,14 @@ async function Results({
   path,
   filters,
   list,
+  locale,
+  categorySlug,
 }: {
   path: string;
   filters: CatalogFilters;
   list: StoreProductList;
+  locale: Locale;
+  categorySlug: string | undefined;
 }) {
   const t = await getTranslations('Catalog');
   if (list.items.length === 0) {
@@ -195,36 +204,31 @@ async function Results({
       </div>
     );
   }
-  const next = nextPageParams(filters, list.nextCursor);
+  const firstPage = firstPageParams(filters);
   return (
     <div className="flex flex-col gap-6">
-      <ul className="grid grid-cols-2 gap-4 max-md:gap-2.5 md:grid-cols-3">
-        {list.items.map((product) => (
-          <li key={product.id}>
-            <ProductCard product={product} />
-          </li>
-        ))}
-      </ul>
-      {(next !== null || filters.cursor !== undefined) && (
-        <nav aria-label={t('pagination.label')} className="flex justify-center gap-2">
-          {filters.cursor !== undefined && (
-            <Link
-              href={{ pathname: path, query: firstPageParams(filters) }}
-              className={buttonVariants({ variant: 'ghost' })}
-            >
-              {t('pagination.first')}
-            </Link>
-          )}
-          {next !== null && (
-            <Link
-              href={{ pathname: path, query: next }}
-              rel="next"
-              className={buttonVariants({ variant: 'outline' })}
-            >
-              {t('pagination.next')}
-            </Link>
-          )}
-        </nav>
+      {/* Keyed by the listing, so another filter or sort starts again from what the server sent. */}
+      <ProductGrid
+        key={JSON.stringify([categorySlug, filters])}
+        initial={list}
+        path={path}
+        query={{
+          url: firstPage,
+          api: {
+            ...firstPage,
+            locale,
+            ...(categorySlug !== undefined && { category: categorySlug }),
+          },
+        }}
+      />
+      {filters.cursor !== undefined && (
+        // A later page reached without JavaScript (the button's link): the way back to the start.
+        <Link
+          href={{ pathname: path, query: firstPage }}
+          className="self-center text-sm underline underline-offset-4"
+        >
+          {t('pagination.first')}
+        </Link>
       )}
     </div>
   );

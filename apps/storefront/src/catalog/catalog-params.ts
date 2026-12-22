@@ -118,14 +118,6 @@ export function toSearchParams(filters: CatalogFilters): Record<string, string> 
   };
 }
 
-/** The next page's query, or `null` on the last page. The contract has no previous page. */
-export function nextPageParams(
-  filters: CatalogFilters,
-  nextCursor: string | null,
-): Record<string, string> | null {
-  return nextCursor === null ? null : toSearchParams({ ...filters, cursor: nextCursor });
-}
-
 /** The first page's query: the same filters without the cursor. */
 export function firstPageParams(filters: CatalogFilters): Record<string, string> {
   return toSearchParams({ ...filters, cursor: undefined });

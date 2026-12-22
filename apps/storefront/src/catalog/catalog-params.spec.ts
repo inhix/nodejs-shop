@@ -8,7 +8,6 @@ import {
   firstPageParams,
   hasFilters,
   isPlainCatalog,
-  nextPageParams,
   parseCatalogParams,
   sheetFilterCount,
   sortParams,
@@ -138,20 +137,6 @@ describe('page links', () => {
       sort: 'price_desc',
       cursor: 'c1',
     });
-  });
-
-  it('links the next page with the same filters and the new cursor', () => {
-    expect(nextPageParams({ ...filters, cursor: 'c1' }, 'c2')).toEqual({
-      q: 'сукня',
-      minPrice: '100',
-      inStock: 'true',
-      sort: 'price_desc',
-      cursor: 'c2',
-    });
-  });
-
-  it('has no next page on the last page', () => {
-    expect(nextPageParams(filters, null)).toBeNull();
   });
 
   it('links the first page without the cursor', () => {

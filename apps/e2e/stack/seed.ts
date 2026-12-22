@@ -1,4 +1,7 @@
 import { docker } from './processes.js';
+
+/** The storefront's catalog page size (apps/storefront catalog-params.ts). */
+const CATALOG_PAGE_SIZE = 24;
 import { API, CONTAINERS } from './stack-config.js';
 import type { StackState } from './stack-config.js';
 
@@ -59,9 +62,9 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     slug: 'vzuttia',
     parentId: null,
   });
-  const product = (uk: string, en: string, variants: object[]) =>
+  const product = (uk: string, en: string, variants: object[], categoryId = shoes.id) =>
     call<Created>('POST', '/admin/products', {
-      categoryId: shoes.id,
+      categoryId,
       name: { uk, en },
       description: { uk: `${uk} для тестів.`, en: `${en} for tests.` },
       status: 'active',
@@ -80,6 +83,22 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       expectedOnHand: 0,
       reason: 'received',
     });
+  }
+  // A full page of fabric, so the whole catalog has a second page for "Показати ще" (#359): at
+  // 500 ₴ and with no stock they stay out of the tests that filter by price or stock.
+  const fabric = await call<{ id: string }>('POST', '/admin/categories', {
+    name: { uk: 'Тканини', en: 'Fabric' },
+    slug: 'tkanyny',
+    parentId: null,
+  });
+  for (let index = 1; index <= CATALOG_PAGE_SIZE; index += 1) {
+    const number = String(index).padStart(2, '0');
+    await product(
+      `Тканина ${number}`,
+      `Fabric ${number}`,
+      [{ sku: `E2E-FAB-${number}`, price: { amount: 50_000, currency: 'UAH' }, attributes: {} }],
+      fabric.id,
+    );
   }
   const hatVariant = hat.variants[0]?.id;
   if (hatVariant === undefined) throw new Error('The hat has no variant');
