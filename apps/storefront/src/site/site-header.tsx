@@ -1,31 +1,44 @@
-import { buttonVariants } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import { AccountLink } from '../account/account-link';
 import { CartLink } from '../cart/cart-link';
 import { Link } from '../i18n/navigation';
-import { LanguageSwitcher } from './language-switcher';
+import { HeaderSearch } from './header-search';
+import { NAV_ITEMS } from './nav-items';
+import { SiteMenu } from './site-menu';
 
 /**
- * The site header: the shop's name and its links. On a narrow phone the links wrap under the
- * name rather than widen the page, which made phones zoom every page out (found in #342).
+ * The site header in design E1 (#349, ADR 0030):
+ * - from 1024 px: the shop's name, the main sections, search, "Увійти" and "Кошик · 2";
+ * - 768–1023 px: the menu button, the name, search, and account and cart icons;
+ * - below 768 px: the same, with search on its own row, so the page never widens (#342).
  */
 export function SiteHeader() {
   const t = useTranslations();
   return (
-    <header className="border-b">
-      <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
-        <Link href="/" className="text-lg font-semibold">
+    <header className="border-b border-foreground">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1 gap-y-2 px-2 py-2 md:gap-x-3 md:px-4 lg:gap-x-6 lg:py-3">
+        <SiteMenu />
+        <Link
+          href="/"
+          className="font-heading text-2xl font-semibold max-md:mr-auto lg:text-[1.75rem]"
+        >
           {t('Shop.name')}
         </Link>
-        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-          <Link href="/catalog" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-            {t('Catalog.title')}
-          </Link>
-          <CartLink />
-          <AccountLink />
-          <LanguageSwitcher />
-        </div>
+        <nav aria-label={t('Header.nav')} className="hidden lg:block">
+          <ul className="flex gap-5 text-[0.9375rem] font-medium">
+            {NAV_ITEMS.map((item) => (
+              <li key={item.href}>
+                <Link href={item.href} className="underline-offset-4 hover:underline">
+                  {t(item.label)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <HeaderSearch className="order-last basis-full px-2 md:order-none md:min-w-0 md:flex-1 md:basis-auto md:px-0" />
+        <AccountLink />
+        <CartLink />
       </div>
     </header>
   );

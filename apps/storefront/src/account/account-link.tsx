@@ -1,31 +1,30 @@
 'use client';
 
-import { Button, buttonVariants } from '@shop/ui';
-import { LogOut, UserRound } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { buttonVariants } from '@shop/ui';
+import { UserRound } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useSyncExternalStore } from 'react';
 
 import { Link, usePathname } from '../i18n/navigation';
 import { readSignedIn, subscribeToCookieHints, unknownOnServer } from '../site/cookie-hints';
-import { signOut } from './auth-actions';
 
 /**
- * The header's account part (#314, decision 2), from the `signed-in` hint read in the browser so
- * cached pages stay cached. The server, and a browser without scripts, render one link to the
- * account page, which sends a guest on to sign in. Then guests get "Увійти", which returns
- * them to this page (`?next=`), and customers "Мій кабінет" and "Вийти".
+ * The header's account link (#314, decision 2), from the `signed-in` hint read in the browser so
+ * cached pages stay cached. The server, and a browser without scripts, render a link to the
+ * account page, which sends a guest on to sign in. Then guests get "Увійти", which returns them
+ * to this page (`?next=`), and customers "Мій кабінет". Below 1024 px only the icon shows; the
+ * text stays as the link's name. Signing out is in the account menu and the phone menu (#349).
  */
 export function AccountLink() {
   const t = useTranslations('Header');
-  const locale = useLocale();
   const pathname = usePathname();
   const signedIn = useSyncExternalStore(subscribeToCookieHints, readSignedIn, unknownOnServer);
-  const ghost = buttonVariants({ variant: 'ghost', size: 'sm' });
+  const style = buttonVariants({ variant: 'ghost', className: 'h-10 px-2 lg:px-2.5' });
 
   if (signedIn === null) {
     return (
-      <Link href="/account" className={ghost} aria-label={t('account')}>
-        <UserRound aria-hidden="true" />
+      <Link href="/account" className={style} aria-label={t('account')}>
+        <UserRound aria-hidden="true" className="size-5" />
       </Link>
     );
   }
@@ -34,25 +33,17 @@ export function AccountLink() {
     return (
       <Link
         href={{ pathname: '/login', query: next === undefined ? {} : { next } }}
-        className={ghost}
+        className={style}
       >
-        <UserRound aria-hidden="true" />
-        {t('signIn')}
+        <UserRound aria-hidden="true" className="size-5 lg:hidden" />
+        <span className="max-lg:sr-only">{t('signIn')}</span>
       </Link>
     );
   }
   return (
-    <>
-      <Link href="/account" className={ghost}>
-        <UserRound aria-hidden="true" />
-        {t('account')}
-      </Link>
-      <form action={signOut}>
-        <input type="hidden" name="locale" value={locale} />
-        <Button type="submit" variant="ghost" size="sm" aria-label={t('signOut')}>
-          <LogOut aria-hidden="true" />
-        </Button>
-      </form>
-    </>
+    <Link href="/account" className={style}>
+      <UserRound aria-hidden="true" className="size-5 lg:hidden" />
+      <span className="max-lg:sr-only">{t('account')}</span>
+    </Link>
   );
 }

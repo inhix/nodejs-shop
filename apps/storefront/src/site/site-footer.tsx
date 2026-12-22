@@ -2,26 +2,36 @@ import { useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
 import { LEGAL_PAGES } from '../legal/legal-text';
+import { LanguageSwitcher } from './language-switcher';
 
-/** The site footer (#340): the information and legal pages, and the copyright line. */
+/**
+ * The site footer (#340), on E1's cream (#349): the information and legal pages, the language
+ * (decision 3) and the copyright line.
+ */
 export function SiteFooter() {
   const t = useTranslations('Footer');
   const tLegal = useTranslations('Legal');
   return (
-    <footer className="border-t">
-      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-sm text-muted-foreground">
+    <footer className="bg-muted">
+      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-muted-foreground lg:flex-row lg:items-start lg:justify-between">
         <nav aria-label={tLegal('footerLabel')}>
-          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          <ul className="flex flex-wrap gap-x-5 gap-y-2">
             {LEGAL_PAGES.map((page) => (
               <li key={page}>
-                <Link href={`/${page}`} className="hover:text-foreground hover:underline">
+                <Link
+                  href={`/${page}`}
+                  className="underline underline-offset-4 hover:text-foreground"
+                >
                   {tLegal(`titles.${page}`)}
                 </Link>
               </li>
             ))}
           </ul>
         </nav>
-        <p>{t('copyright', { year: new Date().getFullYear() })}</p>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <LanguageSwitcher />
+          <p>{t('copyright', { year: new Date().getFullYear() })}</p>
+        </div>
       </div>
     </footer>
   );

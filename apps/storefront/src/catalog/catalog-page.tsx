@@ -12,7 +12,7 @@ import { publicPageMetadata } from '../seo/site-metadata';
 import { categoryTrail } from '../seo/structured-data';
 import type { CatalogErrorKey } from './catalog-error';
 import { catalogErrorKey } from './catalog-error';
-import { FiltersForm, SearchForm } from './catalog-forms';
+import { FiltersForm } from './catalog-forms';
 import type { CatalogFilters } from './catalog-params';
 import {
   firstPageParams,
@@ -93,7 +93,6 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
         />
       )}
       <h1 className="text-3xl font-semibold">{heading}</h1>
-      <SearchForm action={action} filters={filters} />
       <div className="grid gap-8 md:grid-cols-[14rem_1fr]">
         <aside className="flex flex-col gap-6">
           <CategoryMenu

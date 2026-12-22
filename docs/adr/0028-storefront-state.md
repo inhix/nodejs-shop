@@ -230,3 +230,16 @@ letters for cities.
   still leaves first.
 - **"Купити знову"** adds the order's lines one by one into the same cart (a new guest cart's
   token is used for the following lines) and writes the cart cookies as the cart actions do.
+
+### The header's categories (2026-12-22, #349)
+
+The phone menu lists the categories, and the header is on every page, static and cached ones
+included, so the layout cannot read them while it renders. A third read-only route handler,
+`GET /api/categories?locale=uk|en`, answers the API's category list, and the menu asks for it
+when it first opens. Unlike the checkout's search it uses the cached public client (the list is
+the same for everyone and depends on no visitor) and answers with
+`Cache-Control: public, max-age=300`. Errors are codes only and `no-store`, as in the checkout's
+handlers. The search dropdown (D2b, #346) will use the same handler.
+
+Signing out left the header in the same change: it is in the account pages' menu and the phone
+menu.
