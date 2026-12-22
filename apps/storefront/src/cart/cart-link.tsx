@@ -1,7 +1,7 @@
 'use client';
 
 import { buttonVariants } from '@shop/ui';
-import { ShoppingCart } from 'lucide-react';
+import { ShoppingBag } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useSyncExternalStore } from 'react';
 
@@ -19,20 +19,30 @@ export function CartLink() {
   usePathname();
   const count = useSyncExternalStore(subscribeToCookieHints, readCartCount, unknownOnServer);
   const shown = count !== null && count > 0 ? count : null;
+  const badge = shown === null ? null : shown > 99 ? '99+' : String(shown);
   return (
-    <Link href="/cart" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-      <ShoppingCart aria-hidden="true" />
-      <span>{t('cart')}</span>
+    <Link
+      href="/cart"
+      className={buttonVariants({ variant: 'ghost', className: 'relative h-10 px-2 lg:px-2.5' })}
+    >
+      {/* Below 1024 px an icon with a badge, from 1024 px "Кошик · 2" (#349). */}
+      <ShoppingBag aria-hidden="true" className="size-5 lg:hidden" />
+      <span className="max-lg:sr-only">{t('cart')}</span>
       {/* The count for screen readers after the visible "Кошик", so the link's name starts with
           its visible text (WCAG 2.5.3, found by axe in #342); the badge itself is hidden. */}
       {shown !== null && <span className="sr-only">{t('cartItems', { count: shown })}</span>}
-      {shown !== null && (
-        <span
-          aria-hidden="true"
-          className="min-w-5 rounded-full bg-primary px-1.5 text-center text-xs leading-5 text-primary-foreground"
-        >
-          {shown > 99 ? '99+' : shown}
-        </span>
+      {badge !== null && (
+        <>
+          <span aria-hidden="true" className="max-lg:hidden">
+            · {badge}
+          </span>
+          <span
+            aria-hidden="true"
+            className="absolute top-0.5 right-0 min-w-4.5 rounded-full bg-primary px-1 text-center text-[11px] leading-4.5 font-bold text-primary-foreground lg:hidden"
+          >
+            {badge}
+          </span>
+        </>
       )}
     </Link>
   );

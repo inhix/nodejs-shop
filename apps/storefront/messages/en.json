@@ -8,7 +8,18 @@
     "signIn": "Sign in",
     "account": "My account",
     "signOut": "Sign out",
-    "cartItems": ": {count, plural, one {# item} other {# items}}"
+    "cartItems": ": {count, plural, one {# item} other {# items}}",
+    "nav": "Main sections",
+    "menu": "Menu",
+    "closeMenu": "Close menu",
+    "categories": "Categories",
+    "categoriesError": "Could not load the categories.",
+    "search": {
+      "label": "Search products",
+      "placeholder": "Search: name or SKU",
+      "submit": "Search"
+    },
+    "openCatalog": "Open the catalog"
   },
   "Footer": {
     "copyright": "© {year} Shop"
@@ -29,11 +40,6 @@
     "categories": "Categories",
     "allProducts": "All products",
     "categoriesUnavailable": "Categories couldn't be loaded. Try refreshing the page.",
-    "search": {
-      "label": "Search products",
-      "placeholder": "Name or SKU",
-      "submit": "Search"
-    },
     "filters": {
       "title": "Filters",
       "minPrice": "Price from, UAH",

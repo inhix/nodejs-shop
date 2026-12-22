@@ -8,7 +8,18 @@
     "signIn": "Увійти",
     "account": "Мій кабінет",
     "signOut": "Вийти",
-    "cartItems": ": {count, plural, one {# товар} few {# товари} many {# товарів} other {# товару}}"
+    "cartItems": ": {count, plural, one {# товар} few {# товари} many {# товарів} other {# товару}}",
+    "nav": "Основні розділи",
+    "menu": "Меню",
+    "closeMenu": "Закрити меню",
+    "categories": "Категорії",
+    "categoriesError": "Не вдалося завантажити категорії.",
+    "search": {
+      "label": "Пошук товарів",
+      "placeholder": "Пошук: назва або артикул",
+      "submit": "Знайти"
+    },
+    "openCatalog": "Відкрити каталог"
   },
   "Footer": {
     "copyright": "© {year} Магазин"
@@ -29,11 +40,6 @@
     "categories": "Категорії",
     "allProducts": "Усі товари",
     "categoriesUnavailable": "Не вдалося завантажити категорії. Спробуйте оновити сторінку.",
-    "search": {
-      "label": "Пошук товарів",
-      "placeholder": "Назва або артикул",
-      "submit": "Знайти"
-    },
     "filters": {
       "title": "Фільтри",
       "minPrice": "Ціна від, грн",

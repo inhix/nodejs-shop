@@ -1,10 +1,9 @@
 import { orderListSchema } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
-import { Alert, AlertDescription, Button } from '@shop/ui';
+import { Alert, AlertDescription } from '@shop/ui';
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 
-import { signOut } from '../../../account/auth-actions';
 import { OrderList } from '../../../account/order-list';
 import { requireAccount } from '../../../account/require-account';
 import { VerificationNotice } from '../../../account/verification-notice';
@@ -63,12 +62,6 @@ export default async function AccountPage() {
           </>
         )}
       </section>
-      <form action={signOut}>
-        <input type="hidden" name="locale" value={locale} />
-        <Button type="submit" variant="outline">
-          {t('signOut')}
-        </Button>
-      </form>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { buttonVariants } from '@shop/ui';
+import { cn } from '@shop/ui';
 import type { Locale } from 'next-intl';
 import { useLocale, useTranslations } from 'next-intl';
 import NextLink from 'next/link';
@@ -12,19 +12,20 @@ import { routing } from '../i18n/routing';
 const NATIVE_NAMES: Record<Locale, string> = { uk: 'Українська', en: 'English' };
 
 /**
- * Links to the current page in each language. The query string is not kept yet.
+ * Links to the current page in each language, in the footer and the phone menu (#349). The
+ * query string is not kept yet.
  *
  * A plain `next/link` to the canonical URL: next-intl's `Link` with a `locale` always adds the
  * prefix (`/uk/...`) for its locale cookie, which this app does not use, and `/uk/...` would only
  * redirect to the unprefixed URL.
  */
-export function LanguageSwitcher() {
+export function LanguageSwitcher({ className }: { className?: string }) {
   const t = useTranslations('Header');
   const current = useLocale();
   const pathname = usePathname();
   return (
-    <nav aria-label={t('language')}>
-      <ul className="flex gap-1">
+    <nav aria-label={t('language')} className={className}>
+      <ul className="flex gap-4">
         {routing.locales.map((locale) => (
           <li key={locale}>
             <NextLink
@@ -32,10 +33,10 @@ export function LanguageSwitcher() {
               lang={locale}
               hrefLang={locale}
               aria-current={locale === current ? 'true' : undefined}
-              className={buttonVariants({
-                variant: locale === current ? 'secondary' : 'ghost',
-                size: 'sm',
-              })}
+              className={cn(
+                'underline-offset-4 hover:text-foreground hover:underline',
+                locale === current && 'font-semibold text-foreground underline',
+              )}
             >
               {NATIVE_NAMES[locale]}
             </NextLink>
