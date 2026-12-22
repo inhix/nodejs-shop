@@ -32,7 +32,9 @@ export default async function AccountPage() {
   );
   return (
     <div className="flex max-w-xl flex-col gap-6">
-      <h1 className="text-3xl font-semibold">{t('title')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('title')}
+      </h1>
       {me.ok ? (
         <div className="flex flex-col gap-1">
           <p className="text-lg">{t('greeting', { name: me.data.firstName })}</p>
@@ -45,7 +47,7 @@ export default async function AccountPage() {
       )}
       {me.ok && !me.data.emailVerified && <VerificationNotice email={me.data.email} />}
       <section aria-labelledby="recent-orders" className="flex flex-col gap-3">
-        <h2 id="recent-orders" className="text-xl font-semibold">
+        <h2 id="recent-orders" className="text-2xl font-semibold">
           {t('recentOrders')}
         </h2>
         {!recent.ok && <p className="text-sm">{t('ordersUnavailable')}</p>}

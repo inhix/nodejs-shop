@@ -16,7 +16,9 @@ export default async function RegisterPage({ searchParams }: PageProps<'/[locale
   const next = safeNextPath((await searchParams).next);
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-      <h1 className="text-3xl font-semibold">{t('registerTitle')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('registerTitle')}
+      </h1>
       <RegisterForm
         next={next}
         passwordLength={{ min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH }}

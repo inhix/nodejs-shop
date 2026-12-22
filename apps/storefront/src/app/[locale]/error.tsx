@@ -11,9 +11,13 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
   const t = useTranslations('Error');
   return (
     <div className="flex max-w-xl flex-col items-start gap-4">
-      <h1 className="text-2xl font-semibold">{t('title')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('title')}
+      </h1>
       <p className="text-muted-foreground">{t('description')}</p>
-      <Button onClick={retry}>{t('retry')}</Button>
+      <Button onClick={retry} className="h-12 px-6">
+        {t('retry')}
+      </Button>
     </div>
   );
 }

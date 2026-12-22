@@ -27,11 +27,9 @@ export async function LegalPage({ page, locale }: { page: Page; locale: Locale }
   const html = renderLegalText(await loadLegalText(page, locale), sellerDetails(), t('missing'));
   return (
     <article className="flex max-w-3xl flex-col gap-4">
-      {locale === 'en' && (
-        <p className="rounded-md border bg-muted p-3 text-sm">{t('ukrainianPrevails')}</p>
-      )}
+      {locale === 'en' && <p className="bg-muted p-4 text-sm">{t('ukrainianPrevails')}</p>}
       <div
-        className="legal-text flex flex-col gap-3 [&_a]:underline [&_a]:underline-offset-4 [&_h1]:text-3xl [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-semibold [&_li]:ml-6 [&_ol]:list-decimal [&_ul]:list-disc"
+        className="legal-text flex flex-col gap-3 [&_a]:underline [&_a]:underline-offset-4 [&_h1]:text-[2.75rem] [&_h1]:leading-tight max-md:[&_h1]:text-[2rem] [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-semibold [&_li]:ml-6 [&_ol]:list-decimal [&_ul]:list-disc"
         // Our own Markdown, rendered on the server; the seller's details in it are escaped.
         dangerouslySetInnerHTML={{ __html: html }}
       />

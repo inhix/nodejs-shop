@@ -44,7 +44,9 @@ export default async function CheckoutPage() {
   const options = await checkoutOptions();
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-semibold">{t('title')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('title')}
+      </h1>
       {!signedIn && (
         <p className="text-sm">
           {t('haveAccount')}{' '}

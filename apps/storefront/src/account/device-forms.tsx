@@ -37,7 +37,7 @@ export function SignOutOthersForm() {
   const [state, action, pending] = useActionState(signOutOtherDevices, IDLE);
   return (
     <form action={action} className="flex flex-col gap-2">
-      <Button type="submit" variant="outline" className="self-start" disabled={pending}>
+      <Button type="submit" variant="outline" className="h-11 self-start px-5" disabled={pending}>
         {pending ? t('signingOutDevice') : t('signOutOthers')}
       </Button>
       <DeviceError state={state} />

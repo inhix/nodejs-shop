@@ -64,7 +64,7 @@ export function ChangePasswordForm({
         hint={tAuth('passwordRules', passwordLength)}
         error={fieldError('newPassword')}
       />
-      <Button type="submit" className="self-start" disabled={pending}>
+      <Button type="submit" className="h-12 self-start px-6" disabled={pending}>
         {pending ? t('changingPassword') : t('changePassword')}
       </Button>
     </form>

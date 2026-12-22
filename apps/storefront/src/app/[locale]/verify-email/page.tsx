@@ -13,7 +13,9 @@ export default async function VerifyEmailPage() {
   const t = await getTranslations('Verify');
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-      <h1 className="text-3xl font-semibold">{t('title')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('title')}
+      </h1>
       <VerifyEmail />
     </div>
   );

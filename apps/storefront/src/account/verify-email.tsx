@@ -52,7 +52,10 @@ export function VerifyEmail() {
         </Alert>
       )}
       {status !== 'pending' && (
-        <Link href="/account" className={buttonVariants({ variant: 'outline' })}>
+        <Link
+          href="/account"
+          className={buttonVariants({ variant: 'outline', className: 'h-11 px-5' })}
+        >
           {t('toAccount')}
         </Link>
       )}

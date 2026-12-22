@@ -17,7 +17,9 @@ export default async function AccountPasswordPage() {
   await requireAccount(locale, '/account/password');
   return (
     <div className="flex max-w-md flex-col gap-6">
-      <h1 className="text-3xl font-semibold">{t('passwordTitle')}</h1>
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+        {t('passwordTitle')}
+      </h1>
       <ChangePasswordForm passwordLength={{ min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH }} />
     </div>
   );

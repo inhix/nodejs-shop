@@ -85,7 +85,7 @@ function RequestResetForm() {
             : tAuth(`fieldErrors.${fieldErrorKey('email', emailError)}`)
         }
       />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} className="h-12 w-full text-[0.9375rem]">
         {pending ? t('sending') : t('send')}
       </Button>
       <Link href="/login" className="text-sm font-medium underline underline-offset-4">
@@ -140,7 +140,7 @@ function NewPasswordForm({ token, passwordLength }: { token: string } & ResetPas
             : tAuth(`fieldErrors.${fieldErrorKey('newPassword', passwordError)}`)
         }
       />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} className="h-12 w-full text-[0.9375rem]">
         {pending ? t('saving') : t('save')}
       </Button>
     </form>
