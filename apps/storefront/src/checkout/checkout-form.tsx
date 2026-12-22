@@ -116,15 +116,15 @@ export function CheckoutForm({
     return awaitingPayment === null ? <BackToCart /> : <BackToOrder order={awaitingPayment} />;
   }
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-      <form ref={form} action={action} className="flex flex-col gap-8" noValidate>
+    <div className="grid gap-8 lg:grid-cols-[1fr_22rem] lg:gap-12">
+      <form ref={form} action={action} className="flex flex-col gap-10" noValidate>
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="idempotencyKey" value={state.key} />
         <input type="hidden" name="expectedAmount" value={toPay.amount} />
         <input type="hidden" name="currency" value={toPay.currency} />
         <input type="hidden" name="discountCode" value={discount?.code ?? ''} />
         <section aria-labelledby="checkout-contacts" className="flex flex-col gap-4">
-          <h2 id="checkout-contacts" className="text-xl font-semibold">
+          <h2 id="checkout-contacts" className="text-2xl font-semibold">
             {t('contacts')}
           </h2>
           <p className="text-sm text-muted-foreground">{t('namesHint')}</p>
@@ -177,7 +177,7 @@ export function CheckoutForm({
           </div>
         </section>
         <section aria-labelledby="checkout-delivery" className="flex flex-col gap-4">
-          <h2 id="checkout-delivery" className="text-xl font-semibold">
+          <h2 id="checkout-delivery" className="text-2xl font-semibold">
             {t('delivery')}
           </h2>
           <noscript>
@@ -218,7 +218,11 @@ export function CheckoutForm({
               </AlertDescription>
             </Alert>
           )}
-          <Button type="submit" disabled={pending}>
+          <Button
+            type="submit"
+            disabled={pending}
+            className="h-12 px-8 text-[0.9375rem] max-md:w-full"
+          >
             {pending ? t('placing') : t('placeOrder')}
           </Button>
           {/* The offer's page and link come with the legal pages (#307, 5i). */}
@@ -233,7 +237,8 @@ export function CheckoutForm({
           </p>
         </div>
       </form>
-      <aside className="flex flex-col gap-4 self-start rounded-lg border p-4">
+      {/* Cream, as E1 keeps for panels without fabric (#361, decision 6). */}
+      <aside className="flex flex-col gap-4 self-start bg-muted p-6">
         {summary}
         <DiscountBox
           appliedCode={discount?.code ?? null}
@@ -264,7 +269,7 @@ export function CheckoutForm({
             </span>
           </div>
         )}
-        <div className="flex justify-between gap-4 border-t pt-3 font-semibold">
+        <div className="flex justify-between gap-4 border-t border-foreground pt-3 text-lg font-bold">
           <span>{t('toPay')}</span>
           <span className="tabular-nums">{formatMoney(toPay, locale)}</span>
         </div>

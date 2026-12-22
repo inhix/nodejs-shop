@@ -51,7 +51,7 @@ export function DiscountBox({ appliedCode, error, pending, onCheck, onRemove }: 
           aria-invalid={error === undefined ? undefined : true}
           aria-describedby={error === undefined ? undefined : 'discount-error'}
         />
-        <Button type="submit" variant="outline" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending} className="h-11">
           {pending ? t('discount.applying') : t('discount.apply')}
         </Button>
       </div>

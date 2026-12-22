@@ -49,11 +49,11 @@ export function PaymentChoice({
       className="flex flex-col gap-2"
       aria-describedby={error === undefined ? undefined : 'payment-error'}
     >
-      <legend className="mb-1 text-xl font-semibold">{t('payment')}</legend>
+      <legend className="mb-2 font-heading text-2xl font-semibold">{t('payment')}</legend>
       {options.map((option) => (
         <label
           key={option.value}
-          className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm has-[:checked]:border-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
+          className="flex cursor-pointer items-start gap-3 border p-4 text-sm has-[:checked]:border-foreground has-[:checked]:shadow-[inset_0_0_0_1px_var(--foreground)] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
         >
           <input
             type="radio"
@@ -66,10 +66,10 @@ export function PaymentChoice({
             onChange={() => {
               onChange(option.value);
             }}
-            className="mt-1"
+            className="mt-0.5 size-4 accent-primary"
           />
           <span className="flex flex-col">
-            <span className="font-medium">{option.label}</span>
+            <span className="font-semibold">{option.label}</span>
             <span className="text-muted-foreground">{option.note}</span>
           </span>
         </label>

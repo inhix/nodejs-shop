@@ -158,7 +158,7 @@ function CitySearch({
           id={listId}
           role="listbox"
           aria-label={t('city')}
-          className="absolute top-full z-10 mt-1 max-h-72 w-full overflow-auto rounded-lg border bg-background py-1 shadow-md"
+          className="absolute top-full z-10 mt-1 max-h-72 w-full overflow-auto border border-foreground bg-background py-1 shadow-lg"
         >
           {cities.length === 0 ? (
             <li className="px-3 py-2 text-sm text-muted-foreground">
@@ -250,7 +250,7 @@ function PointList({
   const kinds: KindFilter[] = ['all', 'branch', 'locker'];
   return (
     <fieldset className="flex flex-col gap-3">
-      <legend className="mb-1.5 text-sm font-medium">{t('point', { city: city.name })}</legend>
+      <legend className="mb-1.5 text-sm font-semibold">{t('point', { city: city.name })}</legend>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-filter`} className="sr-only">
           {t('pointFilter')}
@@ -290,7 +290,7 @@ function PointList({
           <p className="text-sm text-muted-foreground">{t('noPoints')}</p>
         )}
         {pages !== null && pages.items.length > 0 && (
-          <ul className="flex max-h-96 flex-col divide-y overflow-auto rounded-lg border">
+          <ul className="flex max-h-96 flex-col divide-y overflow-auto border">
             {pages.items.map((option) => (
               <li key={option.id}>
                 <label className="group flex cursor-pointer items-start gap-3 px-3 py-2 text-sm has-[:checked]:bg-accent">
@@ -303,7 +303,7 @@ function PointList({
                     onChange={() => {
                       onSelect(option);
                     }}
-                    className="mt-1"
+                    className="mt-0.5 size-4 accent-primary"
                   />
                   <span className="flex flex-col">
                     <span className="font-medium">
@@ -358,7 +358,7 @@ function ChosenPoint({ point }: { point: PickupPoint }) {
   const locale = useLocale();
   const days = shortDayNames(locale);
   return (
-    <div className="flex flex-col gap-1 rounded-lg border p-3 text-sm" aria-live="polite">
+    <div className="flex flex-col gap-1 border border-foreground p-4 text-sm" aria-live="polite">
       <p className="font-medium">
         {t('chosen', { name: t(`pointName.${point.kind}`, { number: point.number }) })}
       </p>

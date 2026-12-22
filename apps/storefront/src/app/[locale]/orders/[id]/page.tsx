@@ -41,7 +41,9 @@ export default async function OrderPage({
   if (found === null || (!found.ok && found.error.status === 404)) {
     return (
       <div className="flex max-w-xl flex-col gap-4">
-        <h1 className="text-3xl font-semibold">{t('title')}</h1>
+        <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+          {t('title')}
+        </h1>
         <OrderEmailLink orderId={id} needed />
         <p>{t('noAccess')}</p>
       </div>
@@ -65,8 +67,10 @@ export default async function OrderPage({
     <div className="flex max-w-2xl flex-col gap-6">
       <OrderEmailLink orderId={order.id} needed={false} />
       <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-semibold">{t('number', { number: order.number })}</h1>
-        <p className="text-lg">{t(`status.${order.status}`)}</p>
+        <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+          {t('number', { number: order.number })}
+        </h1>
+        <p className="text-lg font-semibold">{t(`status.${order.status}`)}</p>
         <p className="text-sm text-muted-foreground">{t(`payment.${order.payment.state}`)}</p>
       </div>
       {paymentFailed && canPay && (
@@ -77,7 +81,7 @@ export default async function OrderPage({
       <PaymentWait waiting={can.waitForBank}>
         {canPay && order.paymentDueAt !== null && (
           <section aria-labelledby="order-pay" className="flex flex-col gap-3">
-            <h2 id="order-pay" className="text-xl font-semibold">
+            <h2 id="order-pay" className="text-2xl font-semibold">
               {t('payTitle')}
             </h2>
             <p className="text-sm">
@@ -97,12 +101,12 @@ export default async function OrderPage({
       </PaymentWait>
       {can.buyAgain && <BuyAgainForm orderId={order.id} />}
       <section aria-labelledby="order-items" className="flex flex-col gap-2">
-        <h2 id="order-items" className="text-xl font-semibold">
+        <h2 id="order-items" className="text-2xl font-semibold">
           {t('items')}
         </h2>
-        <ul className="flex flex-col gap-1 text-sm">
+        <ul className="flex flex-col divide-y border-y border-t-foreground text-sm">
           {order.items.map((item) => (
-            <li key={item.variantId} className="flex justify-between gap-4">
+            <li key={item.variantId} className="flex justify-between gap-4 py-3">
               <span>
                 {item.name}
                 {Object.values(item.attributes).length > 0 &&
@@ -113,20 +117,23 @@ export default async function OrderPage({
             </li>
           ))}
         </ul>
-        {order.discount.amount > 0 && (
-          <p className="flex justify-between gap-4 border-t pt-2 text-sm">
-            <span>{t('discount')}</span>
-            <span className="tabular-nums">−{formatMoney(order.discount, locale)}</span>
+        {/* Cream, as E1 keeps for panels without fabric (#361, decision 6). */}
+        <div className="flex flex-col gap-2 bg-muted px-5 py-4">
+          {order.discount.amount > 0 && (
+            <p className="flex justify-between gap-4 text-sm">
+              <span>{t('discount')}</span>
+              <span className="tabular-nums">−{formatMoney(order.discount, locale)}</span>
+            </p>
+          )}
+          <p className="flex justify-between gap-4 text-lg font-bold">
+            <span>{t('total')}</span>
+            <span className="tabular-nums">{formatMoney(order.total, locale)}</span>
           </p>
-        )}
-        <p className="flex justify-between gap-4 border-t pt-2 font-semibold">
-          <span>{t('total')}</span>
-          <span className="tabular-nums">{formatMoney(order.total, locale)}</span>
-        </p>
+        </div>
       </section>
       {order.delivery !== null && (
         <section aria-labelledby="order-delivery" className="flex flex-col gap-1 text-sm">
-          <h2 id="order-delivery" className="text-xl font-semibold">
+          <h2 id="order-delivery" className="text-2xl font-semibold">
             {t('delivery')}
           </h2>
           <p>{order.delivery.name}</p>
@@ -134,12 +141,12 @@ export default async function OrderPage({
         </section>
       )}
       <section aria-labelledby="order-history" className="flex flex-col gap-2 text-sm">
-        <h2 id="order-history" className="text-xl font-semibold">
+        <h2 id="order-history" className="text-2xl font-semibold">
           {t('history')}
         </h2>
-        <ol className="flex flex-col gap-1">
+        <ol className="flex flex-col divide-y border-y">
           {order.timeline.map((entry) => (
-            <li key={`${entry.status}-${entry.at}`} className="flex justify-between gap-4">
+            <li key={`${entry.status}-${entry.at}`} className="flex justify-between gap-4 py-2">
               <span>{t(`status.${entry.status}`)}</span>
               <time dateTime={entry.at} className="tabular-nums text-muted-foreground">
                 {time(entry.at)}

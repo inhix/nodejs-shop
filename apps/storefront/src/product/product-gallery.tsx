@@ -45,7 +45,7 @@ export function ProductGallery({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground">
+      <div className="relative flex aspect-square items-center justify-center overflow-hidden border bg-muted text-muted-foreground">
         {shown === undefined ? (
           <ImageIcon aria-hidden className="size-12" />
         ) : (
@@ -69,7 +69,7 @@ export function ProductGallery({
                 aria-pressed={image.url === shown?.url}
                 aria-label={t('show', { index: index + 1, count: ordered.length })}
                 className={cn(
-                  'relative block aspect-[4/5] w-16 overflow-hidden rounded-md bg-muted ring-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'relative block aspect-square w-16 overflow-hidden border bg-muted ring-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                   image.url === shown?.url
                     ? 'ring-2 ring-foreground'
                     : 'opacity-80 hover:opacity-100',

@@ -10,7 +10,7 @@ export function OrderSummary({ cart, locale }: { cart: Cart; locale: Locale }) {
   const t = useTranslations('Checkout');
   return (
     <section aria-labelledby="checkout-summary" className="flex flex-col gap-3">
-      <h2 id="checkout-summary" className="text-lg font-semibold">
+      <h2 id="checkout-summary" className="text-xl font-semibold">
         {t('summary')}
       </h2>
       <ul className="flex flex-col gap-2 text-sm">

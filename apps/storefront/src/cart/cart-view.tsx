@@ -14,8 +14,8 @@ interface CartViewProps {
   locale: Locale;
 }
 
-/** A line's picture is drawn 80 px wide. */
-const LINE_IMAGE_SIZES = '80px';
+/** A line's picture is drawn 80 px wide, 96 px from 768 px. */
+const LINE_IMAGE_SIZES = '96px';
 
 /**
  * The cart as the API returned it: prices, line totals and the subtotal are the API's, never
@@ -28,7 +28,7 @@ export function CartView({ cart, locale }: CartViewProps) {
     return (
       <div className="flex flex-col items-start gap-4">
         <p>{t('empty')}</p>
-        <Link href="/catalog" className={buttonVariants()}>
+        <Link href="/catalog" className={buttonVariants({ className: 'h-12 px-6' })}>
           {t('browse')}
         </Link>
       </div>
@@ -36,14 +36,17 @@ export function CartView({ cart, locale }: CartViewProps) {
   }
   const orderable = cart.lines.every((line) => line.status === 'ok');
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-      <ul className="flex flex-col divide-y" aria-label={t('lines')}>
+    <div className="grid gap-8 lg:grid-cols-[1fr_22rem] lg:gap-12">
+      <ul
+        className="flex flex-col divide-y self-start border-y border-t-foreground"
+        aria-label={t('lines')}
+      >
         {cart.lines.map((line) => {
           const rules = lineRules(line);
           const attributes = Object.values(line.attributes);
           return (
-            <li key={line.variantId} className="flex gap-4 py-4">
-              <div className="relative aspect-[4/5] w-20 shrink-0 overflow-hidden rounded-md bg-muted">
+            <li key={line.variantId} className="flex gap-4 py-5">
+              <div className="relative aspect-square w-20 shrink-0 overflow-hidden border bg-muted md:w-24">
                 {line.image === null ? (
                   <ImageIcon
                     aria-hidden="true"
@@ -61,7 +64,7 @@ export function CartView({ cart, locale }: CartViewProps) {
                         pathname: `/product/${line.productSlug}`,
                         query: { variant: line.variantId },
                       }}
-                      className="font-medium hover:underline"
+                      className="font-semibold underline-offset-4 hover:underline"
                     >
                       {line.name}
                     </Link>
@@ -72,7 +75,7 @@ export function CartView({ cart, locale }: CartViewProps) {
                       {t('unitPrice', { price: formatMoney(line.unitPrice, locale) })}
                     </p>
                   </div>
-                  <p className="font-semibold tabular-nums">
+                  <p className="text-lg font-bold tabular-nums">
                     {rules.removeOnly ? '—' : formatMoney(line.lineTotal, locale)}
                   </p>
                 </div>
@@ -94,24 +97,27 @@ export function CartView({ cart, locale }: CartViewProps) {
       </ul>
       <section
         aria-labelledby="cart-summary"
-        className="flex flex-col gap-4 self-start rounded-lg border p-4"
+        // Cream, as E1 keeps for panels without fabric (#361, decision 6).
+        className="flex flex-col gap-4 self-start bg-muted p-6"
       >
-        <h2 id="cart-summary" className="text-lg font-semibold">
+        <h2 id="cart-summary" className="text-xl font-semibold">
           {t('summary')}
         </h2>
         <div className="flex justify-between gap-4">
           <span>{t('subtotal')}</span>
-          <span className="font-semibold tabular-nums">{formatMoney(cart.subtotal, locale)}</span>
+          <span className="text-lg font-bold tabular-nums">
+            {formatMoney(cart.subtotal, locale)}
+          </span>
         </div>
         <p className="text-sm text-muted-foreground">{t('delivery')}</p>
         {/* Checkout only when every line can be ordered as it is (#326, decision 6). */}
         {orderable ? (
-          <Link href="/checkout" className={buttonVariants()}>
+          <Link href="/checkout" className={buttonVariants({ className: 'h-12' })}>
             {t('checkout')}
           </Link>
         ) : (
           <>
-            <Button disabled aria-describedby="checkout-note">
+            <Button disabled aria-describedby="checkout-note" className="h-12">
               {t('checkout')}
             </Button>
             <p id="checkout-note" className="text-sm text-muted-foreground">

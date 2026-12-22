@@ -74,7 +74,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
           { name: product.name, path: `/product/${product.slug}` },
         ]}
       />
-      <article className="grid gap-8 md:grid-cols-2">
+      <article className="grid gap-10 md:grid-cols-2 lg:gap-14">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(productJsonLd(product)) }}
@@ -84,7 +84,9 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
         </Suspense>
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-4">
-            <h1 className="text-3xl font-semibold">{product.name}</h1>
+            <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+              {product.name}
+            </h1>
             {product.description !== null && (
               <p className="whitespace-pre-line text-muted-foreground">{product.description}</p>
             )}

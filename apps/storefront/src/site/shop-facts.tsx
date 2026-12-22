@@ -1,0 +1,37 @@
+import { useTranslations } from 'next-intl';
+
+import { Link } from '../i18n/navigation';
+
+/** The shop's three promises and where each is explained (#353, decision 1). */
+export const SHOP_FACTS = [
+  ['delivery', '/delivery-payment'],
+  ['payment', '/delivery-payment'],
+  ['returns', '/returns'],
+] as const;
+
+/**
+ * The facts as a plain list under an ink rule, for the product page (#361, decision 5); the
+ * home page's hero lays the same facts out for its widths.
+ */
+export function ShopFactsList() {
+  const t = useTranslations('Home');
+  return (
+    <ul aria-label={t('factsLabel')} className="border-t border-foreground">
+      {SHOP_FACTS.map(([fact, href]) => (
+        <li
+          key={fact}
+          // Below 768 px every fact stacks the same way, never some on one row and some on two.
+          className="flex items-baseline justify-between gap-4 border-b py-3 max-md:flex-col max-md:gap-0.5"
+        >
+          <Link
+            href={href}
+            className="text-[0.9375rem] font-semibold underline-offset-4 hover:underline"
+          >
+            {t(`facts.${fact}.title`)}
+          </Link>
+          <span className="text-sm text-muted-foreground">{t(`facts.${fact}.text`)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

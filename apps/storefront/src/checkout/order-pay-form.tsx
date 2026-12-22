@@ -51,7 +51,7 @@ export function OrderPayForm({
           <AlertDescription>{t(`errors.${refusal.key}`, { total: '' })}</AlertDescription>
         </Alert>
       )}
-      <Button type="submit" className="self-start" disabled={pending || provider === ''}>
+      <Button type="submit" className="h-12 self-start px-6" disabled={pending || provider === ''}>
         {pending ? t('placing') : t('payButton')}
       </Button>
     </form>

@@ -3,13 +3,8 @@ import { buttonVariants, cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
+import { SHOP_FACTS } from '../site/shop-facts';
 import { CaptionCard } from './caption-card';
-
-const FACTS = [
-  ['delivery', '/delivery-payment'],
-  ['payment', '/delivery-payment'],
-  ['returns', '/returns'],
-] as const;
 
 const bigButton = 'h-12 px-5 text-[0.9375rem]';
 
@@ -58,7 +53,7 @@ export function HomeHero({ newest }: { newest: ProductSummary[] }) {
             aria-label={t('factsLabel')}
             className="border-t border-foreground max-md:order-5 max-md:grid max-md:grid-cols-3 max-md:gap-x-2.5 max-md:border-y max-md:border-t-border lg:max-xl:flex-1 xl:mt-auto"
           >
-            {FACTS.map(([fact, href]) => (
+            {SHOP_FACTS.map(([fact, href]) => (
               <li
                 key={fact}
                 className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b py-3 max-md:block max-md:border-0 max-md:py-2.5"
