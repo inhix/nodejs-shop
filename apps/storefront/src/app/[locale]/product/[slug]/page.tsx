@@ -4,6 +4,10 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { routing } from '../../../../i18n/routing';
+import { Breadcrumbs } from '../../../../seo/breadcrumbs';
+import { getPublicCategories } from '../../../../seo/public-catalog';
+import { publicPageMetadata } from '../../../../seo/site-metadata';
+import { categoryTrail } from '../../../../seo/structured-data';
 import { getProduct } from '../../../../product/get-product';
 import { ProductGallery, SelectedVariantGallery } from '../../../../product/product-gallery';
 import { productJsonLd, serializeJsonLd } from '../../../../product/product-json-ld';
@@ -39,6 +43,7 @@ export async function generateMetadata({
   return {
     title: product.name,
     description,
+    ...publicPageMetadata(`/product/${product.slug}`, locale),
     openGraph: {
       type: 'website',
       title: product.name,
@@ -56,28 +61,39 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
   const product = await getProduct(slug, locale);
   if (product === null) notFound();
 
+  const categories = await getPublicCategories(locale);
+  const trail = categories.ok ? categoryTrail(categories.data, product.category.slug) : [];
   const panel = { productPath: `/product/${product.slug}`, variants: product.variants, locale };
   const gallery = { images: product.images, variants: product.variants, productName: product.name };
   return (
-    <article className="grid gap-8 md:grid-cols-2">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: serializeJsonLd(productJsonLd(product)) }}
+    <div className="flex flex-col gap-6">
+      <Breadcrumbs
+        locale={locale}
+        trail={[
+          ...trail.map((c) => ({ name: c.name, path: `/catalog/${c.slug}` as const })),
+          { name: product.name, path: `/product/${product.slug}` },
+        ]}
       />
-      <Suspense fallback={<ProductGallery {...gallery} requestedVariantId={null} />}>
-        <SelectedVariantGallery {...gallery} />
-      </Suspense>
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-4">
-          <h1 className="text-3xl font-semibold">{product.name}</h1>
-          {product.description !== null && (
-            <p className="whitespace-pre-line text-muted-foreground">{product.description}</p>
-          )}
-        </div>
-        <Suspense fallback={<PurchasePanel {...panel} requestedVariantId={null} />}>
-          <SelectedVariantPanel {...panel} />
+      <article className="grid gap-8 md:grid-cols-2">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(productJsonLd(product)) }}
+        />
+        <Suspense fallback={<ProductGallery {...gallery} requestedVariantId={null} />}>
+          <SelectedVariantGallery {...gallery} />
         </Suspense>
-      </div>
-    </article>
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-4">
+            <h1 className="text-3xl font-semibold">{product.name}</h1>
+            {product.description !== null && (
+              <p className="whitespace-pre-line text-muted-foreground">{product.description}</p>
+            )}
+          </div>
+          <Suspense fallback={<PurchasePanel {...panel} requestedVariantId={null} />}>
+            <SelectedVariantPanel {...panel} />
+          </Suspense>
+        </div>
+      </article>
+    </div>
   );
 }

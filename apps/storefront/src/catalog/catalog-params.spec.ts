@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   firstPageParams,
   hasFilters,
+  isPlainCatalog,
   nextPageParams,
   parseCatalogParams,
   toProductsQuery,
@@ -166,5 +167,16 @@ describe('hasFilters', () => {
     expect(hasFilters({ inStock: false, sort: 'newest', cursor: 'c1' })).toBe(false);
     expect(hasFilters({ inStock: true })).toBe(true);
     expect(hasFilters({ inStock: false, maxPrice: 0 })).toBe(true);
+  });
+});
+
+describe('isPlainCatalog (#338)', () => {
+  it('is plain only without a search, filter, sort or later page', () => {
+    expect(isPlainCatalog({ inStock: false })).toBe(true);
+    expect(isPlainCatalog({ inStock: false, q: 'кеди' })).toBe(false);
+    expect(isPlainCatalog({ inStock: true })).toBe(false);
+    expect(isPlainCatalog({ inStock: false, minPrice: 100 })).toBe(false);
+    expect(isPlainCatalog({ inStock: false, sort: 'newest' })).toBe(false);
+    expect(isPlainCatalog({ inStock: false, cursor: 'abc' })).toBe(false);
   });
 });

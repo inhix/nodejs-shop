@@ -13,12 +13,6 @@
   "Footer": {
     "copyright": "© {year} Shop"
   },
-  "ApiStatus": {
-    "ok": "The API is up",
-    "degraded": "The API is up with limited features",
-    "database-down": "The API is up, but its database is unavailable",
-    "unavailable": "The API is unavailable"
-  },
   "NotFound": {
     "title": "Page not found",
     "description": "It may have been removed, or the address may contain a typo.",
@@ -404,6 +398,32 @@
       "tooMany": "Too many attempts. Wait a minute.",
       "busy": "The service is busy right now. Try again in a moment.",
       "generic": "Something went wrong. Reload the page and try again."
+    }
+  },
+  "Seo": {
+    "home": "Home",
+    "breadcrumbs": "You are here"
+  },
+  "Home": {
+    "description": "An online shop delivering by Nova Poshta across Ukraine. Pay by card online or on delivery.",
+    "intro": "Nova Poshta delivery across Ukraine; pay by card or on delivery.",
+    "categories": "Categories",
+    "newest": "New in",
+    "allNewest": "All new products",
+    "factsLabel": "Delivery, payment and returns",
+    "facts": {
+      "delivery": {
+        "title": "Nova Poshta delivery",
+        "text": "To a branch or a parcel locker in any city."
+      },
+      "payment": {
+        "title": "Pay your way",
+        "text": "By card online, or in cash or by card on delivery."
+      },
+      "returns": {
+        "title": "14 days to return",
+        "text": "If an item doesn't suit you, return it within 14 days."
+      }
     }
   }
 }

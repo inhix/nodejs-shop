@@ -131,3 +131,11 @@ export function firstPageParams(filters: CatalogFilters): Record<string, string>
 export function hasFilters({ q, minPrice, maxPrice, inStock }: CatalogFilters): boolean {
   return q !== undefined || minPrice !== undefined || maxPrice !== undefined || inStock;
 }
+
+/**
+ * A catalog page as search engines should index it (#338, decision 4): no search, filter, sort
+ * or later page. Any of those is a variant of the plain page, which is its canonical address.
+ */
+export function isPlainCatalog(filters: CatalogFilters): boolean {
+  return !hasFilters(filters) && filters.sort === undefined && filters.cursor === undefined;
+}

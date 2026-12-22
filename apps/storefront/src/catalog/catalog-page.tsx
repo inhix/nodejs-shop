@@ -1,4 +1,4 @@
-import type { StoreProductList } from '@shop/contracts';
+import type { Locale as SiteLocale, StoreProductList } from '@shop/contracts';
 import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
 import type { Metadata } from 'next';
 import type { Locale } from 'next-intl';
@@ -7,6 +7,9 @@ import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { getPathname, Link } from '../i18n/navigation';
+import { Breadcrumbs } from '../seo/breadcrumbs';
+import { publicPageMetadata } from '../seo/site-metadata';
+import { categoryTrail } from '../seo/structured-data';
 import type { CatalogErrorKey } from './catalog-error';
 import { catalogErrorKey } from './catalog-error';
 import { FiltersForm, SearchForm } from './catalog-forms';
@@ -14,6 +17,7 @@ import type { CatalogFilters } from './catalog-params';
 import {
   firstPageParams,
   hasFilters,
+  isPlainCatalog,
   nextPageParams,
   parseCatalogParams,
   toProductsQuery,
@@ -32,23 +36,32 @@ interface CatalogPageProps {
   searchParams: SearchParams;
 }
 
-/** The page title: the search, else the category, else the catalog. */
+/**
+ * The page title (the search, else the category, else the catalog), the canonical address and
+ * alternates (#338), and `noindex` for a searched, filtered, sorted or later page (decision 4).
+ */
 export async function catalogMetadata({
   locale,
   categorySlug,
   searchParams,
 }: CatalogPageProps): Promise<Metadata> {
   const t = await getTranslations({ locale, namespace: 'Catalog' });
-  const { q } = parseCatalogParams(searchParams).filters;
-  if (q !== undefined) return { title: t('searchTitle', { q }) };
+  const { filters } = parseCatalogParams(searchParams);
+  const path = categorySlug === undefined ? '/catalog' : (`/catalog/${categorySlug}` as const);
+  const seo = publicPageMetadata(path, siteLocale(locale), { indexable: isPlainCatalog(filters) });
+  if (filters.q !== undefined) return { title: t('searchTitle', { q: filters.q }), ...seo };
   if (categorySlug !== undefined) {
     const categories = await getCategories(locale);
     const category = categories.ok
       ? categories.data.find((c) => c.slug === categorySlug)
       : undefined;
-    if (category !== undefined) return { title: category.name };
+    if (category !== undefined) return { title: category.name, ...seo };
   }
-  return { title: t('title') };
+  return { title: t('title'), ...seo };
+}
+
+function siteLocale(locale: string): SiteLocale {
+  return locale === 'en' ? 'en' : 'uk';
 }
 
 /** `/catalog` and `/catalog/[categorySlug]`: the pages only pass their route values here. */
@@ -70,6 +83,15 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
 
   return (
     <div className="flex flex-col gap-6">
+      {category !== undefined && categories.ok && (
+        <Breadcrumbs
+          locale={siteLocale(locale)}
+          trail={categoryTrail(categories.data, category.slug).map((c) => ({
+            name: c.name,
+            path: `/catalog/${c.slug}` as const,
+          }))}
+        />
+      )}
       <h1 className="text-3xl font-semibold">{heading}</h1>
       <SearchForm action={action} filters={filters} />
       <div className="grid gap-8 md:grid-cols-[14rem_1fr]">
