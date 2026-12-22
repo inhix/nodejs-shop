@@ -5,10 +5,10 @@
   "Header": {
     "language": "Мова сайту",
     "cart": "Кошик",
-    "cartWithCount": "Кошик: {count, plural, one {# товар} few {# товари} many {# товарів} other {# товару}}",
     "signIn": "Увійти",
     "account": "Мій кабінет",
-    "signOut": "Вийти"
+    "signOut": "Вийти",
+    "cartItems": ": {count, plural, one {# товар} few {# товари} many {# товарів} other {# товару}}"
   },
   "Footer": {
     "copyright": "© {year} Магазин"

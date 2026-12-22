@@ -293,7 +293,7 @@ function PointList({
           <ul className="flex max-h-96 flex-col divide-y overflow-auto rounded-lg border">
             {pages.items.map((option) => (
               <li key={option.id}>
-                <label className="flex cursor-pointer items-start gap-3 px-3 py-2 text-sm has-[:checked]:bg-accent">
+                <label className="group flex cursor-pointer items-start gap-3 px-3 py-2 text-sm has-[:checked]:bg-accent">
                   <input
                     type="radio"
                     name={`${id}-point`}
@@ -309,7 +309,10 @@ function PointList({
                     <span className="font-medium">
                       {t(`pointName.${option.kind}`, { number: option.number })}
                     </span>
-                    <span className="text-muted-foreground">{option.shortAddress}</span>
+                    {/* Muted grey is too faint on the chosen row's background (WCAG AA, #342). */}
+                    <span className="text-muted-foreground group-has-[:checked]:text-accent-foreground">
+                      {option.shortAddress}
+                    </span>
                   </span>
                 </label>
               </li>

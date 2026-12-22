@@ -1,0 +1,87 @@
+import { docker } from './processes.js';
+import { API, CONTAINERS } from './stack-config.js';
+import type { StackState } from './stack-config.js';
+
+/** Made-up Nova Poshta data: the directory sync needs a key the tests never have. */
+const PICKUP_POINTS_SQL = `
+INSERT INTO delivery_cities (id, carrier, provider_ref, name, region, search_key, is_active, last_seen_at)
+VALUES ('0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-city', 'Тестоград', 'Київська', 'тестоград', true, now());
+INSERT INTO pickup_points (id, city_id, carrier, provider_ref, kind, number, name, short_address, search_key, postal_code, max_weight_kg, schedule, provider_type, provider_category, provider_status, is_active, last_seen_at) VALUES
+('0193b6d0-0000-7000-8000-00000000b001', '0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-branch', 'branch', '1', 'Відділення №1: вул. Тестова, 1', 'Тестоград, Тестова, 1', '1 тестова', '01001', 1100, '{"Monday":"08:00-20:00"}', 'branch', 'Branch', 'Working', true, now()),
+('0193b6d0-0000-7000-8000-00000000b002', '0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-locker', 'locker', '20001', 'Поштомат №20001: вул. Тестова, 2', 'Тестоград, Тестова, 2', '20001 тестова', '01001', 30, '{"Monday":"00:00-23:59"}', 'postomat', 'Postomat', 'Working', true, now());
+`;
+
+interface Created {
+  id: string;
+  slug: string;
+  variants: { id: string }[];
+}
+
+/** Test data through the admin API, as staff would enter it (#342). */
+export async function seed(adminPassword: string): Promise<Omit<StackState, 'pids'>> {
+  docker(
+    [
+      'exec',
+      '-i',
+      CONTAINERS.postgres,
+      'psql',
+      '-q',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'shop',
+      '-d',
+      'shop',
+    ],
+    PICKUP_POINTS_SQL,
+  );
+
+  const login = await fetch(`${API}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'e2e-admin@shop.example', password: adminPassword }),
+  });
+  if (!login.ok) throw new Error(`Admin sign-in failed: ${String(login.status)}`);
+  const { token } = (await login.json()) as { token: string };
+  const call = async <T>(method: string, path: string, body: unknown): Promise<T> => {
+    const response = await fetch(`${API}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok)
+      throw new Error(`${method} ${path}: ${String(response.status)} ${await response.text()}`);
+    return (await response.json()) as T;
+  };
+
+  const shoes = await call<{ id: string }>('POST', '/admin/categories', {
+    name: { uk: 'Взуття', en: 'Shoes' },
+    slug: 'vzuttia',
+    parentId: null,
+  });
+  const product = (uk: string, en: string, variants: object[]) =>
+    call<Created>('POST', '/admin/products', {
+      categoryId: shoes.id,
+      name: { uk, en },
+      description: { uk: `${uk} для тестів.`, en: `${en} for tests.` },
+      status: 'active',
+      variants,
+    });
+  const sneakers = await product('Кеди', 'Sneakers', [
+    { sku: 'E2E-SNK-40', price: { amount: 129_900, currency: 'UAH' }, attributes: { size: '40' } },
+    { sku: 'E2E-SNK-41', price: { amount: 129_900, currency: 'UAH' }, attributes: { size: '41' } },
+  ]);
+  const hat = await product('Шапка', 'Hat', [
+    { sku: 'E2E-HAT', price: { amount: 30_000, currency: 'UAH' }, attributes: {} },
+  ]);
+  for (const variant of [...sneakers.variants, ...hat.variants]) {
+    await call('PUT', `/admin/variants/${variant.id}/stock`, {
+      onHand: 100,
+      expectedOnHand: 0,
+      reason: 'received',
+    });
+  }
+  const hatVariant = hat.variants[0]?.id;
+  if (hatVariant === undefined) throw new Error('The hat has no variant');
+  return { adminToken: token, products: { sneakers: sneakers.slug, hat: hat.slug, hatVariant } };
+}

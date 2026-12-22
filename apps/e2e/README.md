@@ -1,0 +1,44 @@
+# @shop/e2e
+
+End-to-end smoke tests and accessibility checks of the storefront (#342), with Playwright in
+Chromium and axe.
+
+```sh
+pnpm e2e                                   # builds the API and storefront, then runs everything
+pnpm --filter @shop/e2e e2e                # runs without rebuilding (after a build)
+pnpm --filter @shop/e2e e2e --project phone   # only the phone-sized run
+E2E_KEEP_STACK=1 pnpm --filter @shop/e2e e2e  # leaves the stack running to look at a failure
+```
+
+Needs Docker running, and Chromium once: `pnpm --filter @shop/e2e exec playwright install chromium`.
+
+## What runs
+
+The global setup (`stack/global-setup.ts`) starts its own stack and never touches the
+developer's: Postgres and Redis containers (the images `docker-compose.yml` pins) on their own
+ports, migrations, a throwaway staff account, the built API, worker and fake payment providers
+(`apps/api/src/dev`), and a fresh copy of the storefront's standalone build (the server writes
+rendered pages into its build folder, which would carry one run's data into the next). It seeds
+a category, two products and a made-up Nova Poshta city with a branch and a locker. Services log
+to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes the containers.
+
+| Ports                                                               |                             |
+| ------------------------------------------------------------------- | --------------------------- |
+| 4100 API, 4103 worker, 4119 fake payment providers, 4101 storefront | 54532 Postgres, 54579 Redis |
+
+## Tests
+
+- `orders.spec.ts`: a guest's cash-on-delivery order from the home page (also on a phone-sized
+  screen, `@phone`), and a card order through the fake monobank page whose order page turns
+  "Оплачено" once the provider's webhook arrives.
+- `account.spec.ts`: register, sign out, sign in, order while signed in, find it in "Мої
+  замовлення".
+- `accessibility.spec.ts` and the account test: axe (WCAG 2.1 A and AA) on the home page,
+  catalog, category, product, cart, checkout, an order, sign-in, registration, the account
+  pages and a legal page. Serious and critical violations fail; others are attached to the report.
+
+Each test starts with Redis's per-IP limits cleared: every test comes from 127.0.0.1. Clicks wait
+for React to hydrate the element (`hydrated()`): a click on server-rendered HTML does nothing.
+
+In CI the `e2e` job runs on every PR and push to `main` and uploads the report, traces and
+service logs when it fails.

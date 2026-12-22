@@ -1,0 +1,22 @@
+{
+  "name": "@shop/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "lint": "eslint --max-warnings=0 .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0",
+    "@shop/api": "workspace:*",
+    "@shop/config-eslint": "workspace:*",
+    "@shop/config-ts": "workspace:*",
+    "@shop/storefront": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}
