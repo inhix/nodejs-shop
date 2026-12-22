@@ -35,10 +35,11 @@ export function ProductGrid({
   const firstNew = useRef<number | null>(null);
   const list = useRef<HTMLUListElement>(null);
 
-  // After an append, the keyboard continues from the first new product.
+  // After an append, the keyboard continues from the first new product. The page does not
+  // scroll to it: the new products appear where the button was, and the view stays put.
   useEffect(() => {
     if (firstNew.current === null) return;
-    list.current?.querySelectorAll('a')[firstNew.current]?.focus();
+    list.current?.querySelectorAll('a')[firstNew.current]?.focus({ preventScroll: true });
     firstNew.current = null;
   }, [items]);
 

@@ -87,10 +87,14 @@ test('"Показати ще" adds the next page and moves the focus to it', asy
 
   const more = page.getByRole('link', { name: 'Показати ще' });
   await hydrated(more);
+  await more.scrollIntoViewIfNeeded();
+  const scrolled = await page.evaluate(() => window.scrollY);
   await more.click();
 
   await expect(products).toHaveCount(26);
   await expect(products.nth(24).getByRole('link')).toBeFocused();
+  // The view stays where it was (owner, #360): no jump to the focused product.
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
   await expect(page.getByRole('status').filter({ hasText: 'Показано 26 товарів' })).toBeAttached();
   await expect(more).toHaveCount(0);
   await expect(page).toHaveURL(/\/catalog$/);
