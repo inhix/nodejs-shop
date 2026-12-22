@@ -364,6 +364,14 @@ To be checked with a test cashier in PR 4i, or with the accountant:
   tokens remain active). Signing in again on every worker start could invalidate a token another
   worker holds.
 - **Rounding:** whether `rounding_mode` matters for card-only receipts.
+- **Fractional quantities** (checked 2026-12-22 for ADR 0031, in the OpenAPI document at
+  `https://api.checkbox.ua/api/openapi.json`, version 2.114.0; the docs and wiki pages only render
+  in a browser): `GoodItemPayload.quantity` is an integer, "Кількість (Наприклад: 1 шт = 1000,
+  2.25 кг = 2250)"; `GoodDetailsPayload.price` is "Вартість в копійках за quantity = 1000"; the
+  receipt's `GoodItemModel` returns a `sum` per line (integer, no description). How `sum` is
+  rounded when price × quantity / 1000 is not whole is **not stated**, nor whether payments must
+  equal the receipt total to the kopiyka. ADR 0031 avoids the question: metre prices are
+  multiples of 10 kopiykas and lengths multiples of 0.1 m, so the product is always whole.
 - **Whether a receipt can be created while no shift is open**, or the client must open one first
   (the workflow implies the latter).
 - **Webhook body schema:** the webhook page refers to "указаною в документації схемою" (the
