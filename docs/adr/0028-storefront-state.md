@@ -251,3 +251,14 @@ The header's search panel shows the visitor's last five searches. They are kept 
 they need not travel with any request, and nothing about them is personal enough to protect
 against the page's own scripts. A broken, edited or unavailable storage reads as an empty list.
 The privacy text says so (Cookies section).
+
+### More catalog products (2026-12-22, #359)
+
+"Показати ще" under the catalog appends the next page in the browser. A fourth read-only route
+handler, `GET /api/products`, takes the catalog's own query (`locale`, `category`, `q`, prices in
+hryvnias, `inStock`, `sort`, and a required `cursor`), reads it with `parseCatalogParams` like
+the page, and refuses a value the page would silently drop (400), since the answer must continue
+the list on the screen. It calls the API with `getApiClient()`, as the catalog page does, and
+answers `{ items, nextCursor }` with `Cache-Control: private, max-age=60`; errors are codes only
+and `no-store`. Without JavaScript the button is a link to the next page. The address does not
+change, so a reload starts from the first page.

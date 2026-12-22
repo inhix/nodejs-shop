@@ -80,8 +80,11 @@
     },
     "pagination": {
       "label": "Catalog pages",
-      "next": "Next page",
-      "first": "Back to the first page"
+      "first": "Back to the first page",
+      "more": "Show more",
+      "loading": "Loading…",
+      "failed": "Could not load more. Try again.",
+      "shown": "{count, plural, one {# product shown} other {# products shown}}"
     },
     "errors": {
       "unavailable": "The catalog is temporarily unavailable. Please try again in a minute.",
