@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
-import { MAX_KOPIYKAS, STORE_PRODUCT_SORTS } from '@shop/contracts';
+import {
+  MAX_KOPIYKAS,
+  measureSchema,
+  pricePerMetre,
+  STEPS_PER_METRE,
+  STORE_PRODUCT_SORTS,
+} from '@shop/contracts';
 import type {
   Category,
   Locale,
@@ -56,6 +62,7 @@ const cardRowSchema = z.object({
   category_id: z.uuid(),
   price_amount: z.coerce.number().int(),
   currency: z.string(),
+  measure: measureSchema,
   in_stock: z.boolean(),
   rank: z.string().nullable(),
 });
@@ -265,18 +272,25 @@ export class StoreCatalogService {
       WITH cards AS (
         SELECT p.id, p.slug, p.name, p.category_id,
           ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
-          cheapest.price_amount, cheapest.currency,
+          cheapest.price_amount, cheapest.currency, cheapest.measure,
+          -- In stock: one quantity of a piece, one minimum cut of fabric (ADR 0032).
           EXISTS (
             SELECT 1 FROM product_variants v
+            JOIN (${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id
             WHERE v.product_id = p.id AND v.deleted_at IS NULL
-              AND v.id IN (${this.inventory.availableVariantIds()})
+              AND stock.available >= v.min_quantity
           ) AS in_stock
         FROM products p
         JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+        -- The price customers read and filter by: per piece, or per metre for fabric, whose
+        -- stored price is per 10 cm (ADR 0032). A product's variants share one measure.
         JOIN LATERAL (
-          SELECT v.price_amount, v.currency FROM product_variants v
+          SELECT v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
+              AS price_amount,
+            v.currency, v.measure
+          FROM product_variants v
           WHERE v.product_id = p.id AND v.deleted_at IS NULL
-          ORDER BY v.price_amount, v.id
+          ORDER BY 1, v.id
           LIMIT 1
         ) cheapest ON true
         WHERE p.status = 'active' AND p.deleted_at IS NULL
@@ -310,6 +324,7 @@ export class StoreCatalogService {
           slug: row.slug,
           name: resolveText(row.name, query.locale),
           categoryId: row.category_id,
+          measure: row.measure,
           priceFrom: { amount: row.price_amount, currency: row.currency },
           image: image === undefined ? null : this.toImage(image, query.locale),
           inStock: row.in_stock,
@@ -352,6 +367,9 @@ export class StoreCatalogService {
         sku: productVariants.sku,
         priceAmount: productVariants.priceAmount,
         currency: productVariants.currency,
+        measure: productVariants.measure,
+        minQuantity: productVariants.minQuantity,
+        quantityStep: productVariants.quantityStep,
         attributes: productVariants.attributes,
       })
       .from(productVariants)
@@ -370,8 +388,16 @@ export class StoreCatalogService {
         id: variant.id,
         sku: variant.sku,
         price: { amount: variant.priceAmount, currency: variant.currency },
+        measure: variant.measure,
+        minQuantity: variant.minQuantity,
+        quantityStep: variant.quantityStep,
+        pricePerMetre:
+          variant.measure === 'length'
+            ? { amount: pricePerMetre(variant.priceAmount), currency: variant.currency }
+            : null,
         attributes: variant.attributes,
-        inStock: (stock.get(variant.id)?.available ?? 0) > 0,
+        // One quantity of a piece, one minimum cut of fabric (ADR 0032).
+        inStock: (stock.get(variant.id)?.available ?? 0) >= variant.minQuantity,
       })),
       images: (await imagesOf(this.db, row.id)).map((image) => this.toImage(image, locale)),
     };

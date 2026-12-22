@@ -10230,8 +10230,27 @@
         "additionalProperties": false
       },
       "VariantInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PieceVariantInput"
+          },
+          {
+            "$ref": "#/components/schemas/LengthVariantInput"
+          }
+        ],
+        "type": "object",
+        "discriminator": {
+          "propertyName": "measure"
+        }
+      },
+      "PieceVariantInput": {
         "type": "object",
         "properties": {
+          "measure": {
+            "default": "piece",
+            "type": "string",
+            "const": "piece"
+          },
           "sku": {
             "$ref": "#/components/schemas/Sku"
           },
@@ -10284,6 +10303,62 @@
           "minLength": 1,
           "maxLength": 100
         }
+      },
+      "LengthVariantInput": {
+        "type": "object",
+        "properties": {
+          "measure": {
+            "type": "string",
+            "const": "length"
+          },
+          "sku": {
+            "$ref": "#/components/schemas/Sku"
+          },
+          "pricePerMetre": {
+            "$ref": "#/components/schemas/PricePerMetreInput"
+          },
+          "minQuantity": {
+            "default": 5,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "quantityStep": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "attributes": {
+            "default": {},
+            "$ref": "#/components/schemas/VariantAttributes"
+          }
+        },
+        "required": [
+          "measure",
+          "sku",
+          "pricePerMetre"
+        ],
+        "additionalProperties": false
+      },
+      "PricePerMetreInput": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "currency": {
+            "type": "string",
+            "const": "UAH"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "additionalProperties": false
       },
       "UpdateProductRequest": {
         "type": "object",
@@ -10466,6 +10541,19 @@
           },
           "price": {
             "$ref": "#/components/schemas/PriceInput"
+          },
+          "pricePerMetre": {
+            "$ref": "#/components/schemas/PricePerMetreInput"
+          },
+          "minQuantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "quantityStep": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
           },
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
@@ -11349,6 +11437,9 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
           "priceFrom": {
             "$ref": "#/components/schemas/Money"
           },
@@ -11371,11 +11462,20 @@
           "slug",
           "name",
           "categoryId",
+          "measure",
           "priceFrom",
           "image",
           "inStock"
         ],
         "additionalProperties": false
+      },
+      "Measure": {
+        "type": "string",
+        "enum": [
+          "piece",
+          "length"
+        ],
+        "description": "piece: whole items; length: steps of 10 cm (ADR 0032)."
       },
       "ProductImage": {
         "type": "object",
@@ -11472,6 +11572,29 @@
           "price": {
             "$ref": "#/components/schemas/Money"
           },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "minQuantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "quantityStep": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pricePerMetre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
@@ -11483,6 +11606,10 @@
           "id",
           "sku",
           "price",
+          "measure",
+          "minQuantity",
+          "quantityStep",
+          "pricePerMetre",
           "attributes",
           "inStock"
         ],
@@ -12456,6 +12583,29 @@
           "price": {
             "$ref": "#/components/schemas/Money"
           },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "minQuantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "quantityStep": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pricePerMetre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
@@ -12481,6 +12631,10 @@
           "productId",
           "sku",
           "price",
+          "measure",
+          "minQuantity",
+          "quantityStep",
+          "pricePerMetre",
           "attributes",
           "stock",
           "version",

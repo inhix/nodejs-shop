@@ -87,6 +87,10 @@ describe('product detail', () => {
         id: ID,
         sku: 'RUN-2-42',
         price: { amount: 125_000, currency: 'UAH' },
+        measure: 'piece',
+        minQuantity: 1,
+        quantityStep: 1,
+        pricePerMetre: null,
         attributes: {},
         inStock: true,
       },
@@ -108,11 +112,25 @@ describe('product detail', () => {
 // only `inStock`), or anything from a user row beyond these, would leak otherwise.
 describe('what the storefront and the user endpoints expose', () => {
   it.each([
-    ['ProductVariant', productVariantSchema, ['id', 'sku', 'price', 'attributes', 'inStock']],
+    [
+      'ProductVariant',
+      productVariantSchema,
+      [
+        'id',
+        'sku',
+        'price',
+        'measure',
+        'minQuantity',
+        'quantityStep',
+        'pricePerMetre',
+        'attributes',
+        'inStock',
+      ],
+    ],
     [
       'ProductSummary',
       productSummarySchema,
-      ['id', 'slug', 'name', 'categoryId', 'priceFrom', 'image', 'inStock'],
+      ['id', 'slug', 'name', 'categoryId', 'measure', 'priceFrom', 'image', 'inStock'],
     ],
     [
       'ProductDetail',

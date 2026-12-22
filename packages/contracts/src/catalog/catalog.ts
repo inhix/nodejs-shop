@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { slugSchema } from '../common/localized-text.js';
 import { httpUrlSchema, lineTextSchema } from '../common/text.js';
+import { measureSchema } from './measure.js';
 
 /** The largest amount in kopiykas: fits the `integer` price columns (about 21 million UAH). */
 export const MAX_KOPIYKAS = 2_147_483_647;
@@ -56,7 +57,14 @@ export const productVariantSchema = z
   .object({
     id: z.uuid(),
     sku: z.string(),
+    /** For one quantity: a piece, or 10 cm of fabric (ADR 0032). */
     price: moneySchema,
+    measure: measureSchema,
+    /** In the measure's quantities: pieces, or 10 cm steps (5 = 0.5 m). */
+    minQuantity: z.int().min(1),
+    quantityStep: z.int().min(1),
+    /** Fabric's price per metre, as customers read it; `null` for pieces. */
+    pricePerMetre: moneySchema.nullable(),
     attributes: variantAttributesSchema,
     /** Whether it can be ordered now. Customers never see stock counts (#80). */
     inStock: z.boolean(),
@@ -70,7 +78,12 @@ export const productSummarySchema = z
     slug: slugSchema,
     name: z.string(),
     categoryId: z.uuid(),
-    /** The lowest price among the product's variants ("від 1 250 грн"). */
+    /** All its variants share one measure (ADR 0032). */
+    measure: measureSchema,
+    /**
+     * The lowest price among the product's variants ("від 1 250 грн"): per piece, or per metre
+     * for fabric.
+     */
     priceFrom: moneySchema,
     image: productImageSchema.nullable(),
     /** At least one variant can be ordered now. */

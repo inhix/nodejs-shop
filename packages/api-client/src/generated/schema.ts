@@ -1286,7 +1286,13 @@ export interface components {
             uk: string;
             en?: string;
         };
-        VariantInput: {
+        VariantInput: components["schemas"]["PieceVariantInput"] | components["schemas"]["LengthVariantInput"];
+        PieceVariantInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            measure: "PieceVariantInput";
             sku: components["schemas"]["Sku"];
             price: components["schemas"]["PriceInput"];
             /** @default {} */
@@ -1301,6 +1307,26 @@ export interface components {
         };
         VariantAttributes: {
             [key: string]: string;
+        };
+        LengthVariantInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            measure: "LengthVariantInput";
+            sku: components["schemas"]["Sku"];
+            pricePerMetre: components["schemas"]["PricePerMetreInput"];
+            /** @default 5 */
+            minQuantity?: number;
+            /** @default 1 */
+            quantityStep?: number;
+            /** @default {} */
+            attributes?: components["schemas"]["VariantAttributes"];
+        };
+        PricePerMetreInput: {
+            amount: number;
+            /** @constant */
+            currency: "UAH";
         };
         UpdateProductRequest: {
             version: components["schemas"]["Version"];
@@ -1345,6 +1371,9 @@ export interface components {
             version: components["schemas"]["Version"];
             sku?: components["schemas"]["Sku"];
             price?: components["schemas"]["PriceInput"];
+            pricePerMetre?: components["schemas"]["PricePerMetreInput"];
+            minQuantity?: number;
+            quantityStep?: number;
             attributes?: components["schemas"]["VariantAttributes"];
         };
         CancelOrderRequest: {
@@ -1562,10 +1591,16 @@ export interface components {
             name: string;
             /** Format: uuid */
             categoryId: string;
+            measure: components["schemas"]["Measure"];
             priceFrom: components["schemas"]["Money"];
             image: components["schemas"]["ProductImage"] | null;
             inStock: boolean;
         };
+        /**
+         * @description piece: whole items; length: steps of 10 cm (ADR 0032).
+         * @enum {string}
+         */
+        Measure: "piece" | "length";
         ProductImage: {
             /** Format: uri */
             url: string;
@@ -1587,6 +1622,10 @@ export interface components {
             id: string;
             sku: string;
             price: components["schemas"]["Money"];
+            measure: components["schemas"]["Measure"];
+            minQuantity: number;
+            quantityStep: number;
+            pricePerMetre: components["schemas"]["Money"] | null;
             attributes: components["schemas"]["VariantAttributes"];
             inStock: boolean;
         };
@@ -1816,6 +1855,10 @@ export interface components {
             productId: string;
             sku: components["schemas"]["Sku"];
             price: components["schemas"]["Money"];
+            measure: components["schemas"]["Measure"];
+            minQuantity: number;
+            quantityStep: number;
+            pricePerMetre: components["schemas"]["Money"] | null;
             attributes: components["schemas"]["VariantAttributes"];
             stock: components["schemas"]["Stock"];
             version: components["schemas"]["Version"];

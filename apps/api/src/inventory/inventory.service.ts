@@ -55,13 +55,14 @@ export class InventoryService {
   ) {}
 
   /**
-   * `SELECT variant_id …` of the variants that can be ordered now (on hand above reserved),
-   * for other modules to compose into their own queries, e.g. the storefront's "in stock"
-   * filter, which must work inside one SQL query to page correctly. The tables stay private
-   * to this module: callers get the subquery, never the table names (#80).
+   * `SELECT variant_id, available …`: how much of each variant can be ordered now (on hand above
+   * reserved), for other modules to compose into their own queries, e.g. the storefront's "in
+   * stock" filter, which must work inside one SQL query to page correctly, and which compares
+   * `available` with a fabric's minimum cut (ADR 0032). The tables stay private to this module:
+   * callers get the subquery, never the table names (#80).
    */
-  availableVariantIds(): SQL {
-    return sql`SELECT ${stockLevels.variantId} FROM ${stockLevels} WHERE ${stockLevels.onHand} > ${stockLevels.reserved}`;
+  availableQuantities(): SQL {
+    return sql`SELECT ${stockLevels.variantId} AS variant_id, ${stockLevels.onHand} - ${stockLevels.reserved} AS available FROM ${stockLevels}`;
   }
 
   /** Call in the transaction that creates the variant. Zero on hand. */

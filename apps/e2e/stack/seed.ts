@@ -96,7 +96,14 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     await product(
       `Тканина ${number}`,
       `Fabric ${number}`,
-      [{ sku: `E2E-FAB-${number}`, price: { amount: 50_000, currency: 'UAH' }, attributes: {} }],
+      // Fabric sold by length (ADR 0032): 500 ₴ per metre, stored per 10 cm.
+      [
+        {
+          measure: 'length',
+          sku: `E2E-FAB-${number}`,
+          pricePerMetre: { amount: 50_000, currency: 'UAH' },
+        },
+      ],
       fabric.id,
     );
   }

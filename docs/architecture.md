@@ -46,6 +46,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   outage (ADR 0012).
 - **Stock** belongs to inventory, not to `product_variants`, so checkout can lock and change
   it without writing catalog tables.
+- **Measures** (ADR 0032): a variant is counted in pieces or, for fabric, in 10 cm steps;
+  quantities are whole numbers either way, and a fabric's price is stored per 10 cm and shown
+  per metre. A product's variants share one measure.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
@@ -165,9 +168,12 @@ erDiagram
         uuid id PK
         uuid product_id FK
         text sku UK
-        int price_amount ">= 0"
+        int price_amount ">= 0, for one quantity"
         char currency
         jsonb attributes "flat key/value, Zod-validated"
+        text measure "piece | length (10 cm steps)"
+        int min_quantity "1 for pieces"
+        int quantity_step "1 for pieces"
         timestamptz deleted_at
     }
     product_images {

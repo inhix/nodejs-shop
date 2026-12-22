@@ -583,4 +583,129 @@ describe('admin products and variants (real Postgres)', () => {
       }
     });
   });
+
+  describe('fabric sold by length (ADR 0032)', () => {
+    function fabric(attributes: Record<string, string> = {}, amount = 24_550) {
+      return {
+        measure: 'length',
+        sku: unique('FAB'),
+        pricePerMetre: { amount, currency: 'UAH' },
+        attributes,
+      };
+    }
+
+    it('stores a fabric price per metre as the price per 10 cm, with the default minimum and step', async () => {
+      const product = await created({ variants: [fabric({ color: 'lon' })] });
+      expect(product.variants[0]).toMatchObject({
+        measure: 'length',
+        price: { amount: 2455, currency: 'UAH' },
+        pricePerMetre: { amount: 24_550, currency: 'UAH' },
+        minQuantity: 5,
+        quantityStep: 1,
+      });
+      const [row] = await database.db
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.id, product.variants[0]?.id ?? ''));
+      expect(row).toMatchObject({
+        measure: 'length',
+        priceAmount: 2455,
+        minQuantity: 5,
+        quantityStep: 1,
+      });
+      expect(await auditActions(product.variants[0]?.id ?? '')).toContain('variant.created');
+    });
+
+    it('keeps a variant without a measure a piece, as before fabric', async () => {
+      const product = await created();
+      expect(product.variants[0]).toMatchObject({
+        measure: 'piece',
+        price: { amount: 12_500, currency: 'UAH' },
+        pricePerMetre: null,
+        minQuantity: 1,
+        quantityStep: 1,
+      });
+    });
+
+    it('refuses a price per metre that is not a multiple of 10 kopiykas, saving nothing', async () => {
+      const name = unique('Тканина');
+      const response = await createProduct({ name: { uk: name }, variants: [fabric({}, 24_537)] });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        expect.objectContaining({ pointer: '/variants/0/pricePerMetre/amount' }),
+      ]);
+      expect(
+        (await call('GET', `/admin/products?q=${encodeURIComponent(name)}`)).json(),
+      ).toMatchObject({
+        items: [],
+      });
+    });
+
+    it('refuses a product whose variants mix pieces and fabric', async () => {
+      const response = await createProduct({
+        variants: [fabric({ color: 'a' }), variant({ size: 'S' })],
+      });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        expect.objectContaining({ pointer: '/variants/1/measure', code: 'mixed_measures' }),
+      ]);
+    });
+
+    it("adds only variants of the product's own measure", async () => {
+      const cloth = await created({ variants: [fabric({ color: 'a' })] });
+      const piece = await call(
+        'POST',
+        `/admin/products/${cloth.id}/variants`,
+        variant({ size: 'S' }),
+      );
+      expect(piece.statusCode).toBe(409);
+      expect(code(piece)).toBe('measure_mismatch');
+      const more = await call(
+        'POST',
+        `/admin/products/${cloth.id}/variants`,
+        fabric({ color: 'b' }),
+      );
+      expect(more.statusCode).toBe(201);
+
+      const shirt = await created();
+      const length = await call('POST', `/admin/products/${shirt.id}/variants`, fabric());
+      expect(code(length)).toBe('measure_mismatch');
+    });
+
+    it("edits a fabric's price per metre, minimum and step, and refuses the other measure's fields", async () => {
+      const cloth = await created({ variants: [fabric()] });
+      const id = cloth.variants[0]?.id ?? '';
+      const edited = await call('PATCH', `/admin/variants/${id}`, {
+        version: 1,
+        pricePerMetre: { amount: 30_000, currency: 'UAH' },
+        minQuantity: 10,
+        quantityStep: 2,
+      });
+      expect(edited.statusCode).toBe(200);
+      expect(adminVariantSchema.parse(edited.json())).toMatchObject({
+        price: { amount: 3000, currency: 'UAH' },
+        pricePerMetre: { amount: 30_000, currency: 'UAH' },
+        minQuantity: 10,
+        quantityStep: 2,
+        version: 2,
+      });
+
+      const perPiece = await call('PATCH', `/admin/variants/${id}`, {
+        version: 2,
+        price: { amount: 100, currency: 'UAH' },
+      });
+      expect(validationProblemSchema.parse(perPiece.json()).errors[0]?.code).toBe(
+        'use_price_per_metre',
+      );
+
+      const shirt = await created();
+      const minimum = await call('PATCH', `/admin/variants/${shirt.variants[0]?.id ?? ''}`, {
+        version: 1,
+        minQuantity: 2,
+      });
+      expect(validationProblemSchema.parse(minimum.json()).errors[0]?.code).toBe(
+        'not_sold_by_length',
+      );
+    });
+  });
 });

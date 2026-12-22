@@ -19,6 +19,7 @@ export * from './common/localized-text.js';
 export * from './common/text.js';
 export * from './common/tokens.js';
 export * from './catalog/catalog.js';
+export * from './catalog/measure.js';
 export * from './catalog/admin-categories.js';
 export * from './catalog/admin-products.js';
 export * from './catalog/admin-images.js';
