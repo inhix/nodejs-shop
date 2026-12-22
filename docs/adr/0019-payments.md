@@ -315,3 +315,6 @@ receipt and a return receipt is a question for the accountant, listed in #150.
   for 30 minutes and every payment attempt answered `provider_not_enabled`.
 - **The return URL** follows the order's language: `/en/orders/{id}` for an English order
   (ADR 0025, Amendments).
+- **The return URL carries `?from=bank`** (#334): the order page then re-checks the order for up
+  to a minute, its actions hidden, while the provider's confirmation is on its way. It is only a
+  hint to wait; the payment's outcome still comes from the provider alone.

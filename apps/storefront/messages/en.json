@@ -124,7 +124,9 @@
       "generic": "The cart could not be loaded. Reload the page."
     },
     "fixLinesFirst": "First change or remove the items that cannot be ordered.",
-    "backFromCheckout": "To check out, the cart must not be empty and every item must be in stock."
+    "backFromCheckout": "To check out, the cart must not be empty and every item must be in stock.",
+    "fromReorder": "The order's items are in your cart at today's prices.",
+    "fromReorderSkipped": "The order's items are in your cart at today's prices. Not added: {count}. They are off sale or short on stock."
   },
   "Auth": {
     "signInTitle": "Sign in",
@@ -304,7 +306,9 @@
       "line": "Discount"
     },
     "toPay": "To pay",
-    "itemsTotal": "Items"
+    "itemsTotal": "Items",
+    "awaitingPayment": "Order №{number} is waiting for payment.",
+    "openOrder": "Open the order"
   },
   "Order": {
     "title": "Order",
@@ -336,6 +340,34 @@
     "payBefore": "Pay before {time}, or the order will be cancelled.",
     "items": "Items",
     "total": "Total",
-    "delivery": "Delivery"
+    "delivery": "Delivery",
+    "linkOpening": "Opening the order…",
+    "linkRefused": "The email's link doesn't match this order. Check that you copied all of it.",
+    "checkingPayment": "Checking the payment… This takes up to a minute.",
+    "alreadyPaid": "If you have already paid, there's nothing to do: we'll email you as soon as the bank confirms it.",
+    "switch": "Pay on delivery",
+    "switching": "Changing…",
+    "switchHint": "Or pay at the Nova Poshta branch when you collect the parcel.",
+    "cancel": "Cancel order",
+    "cancelQuestion": "Cancel the order? Its items go back on sale.",
+    "cancelYes": "Yes, cancel",
+    "cancelNo": "No",
+    "cancelling": "Cancelling…",
+    "buyAgain": "Buy again",
+    "buyingAgain": "Adding to cart…",
+    "discount": "Discount",
+    "history": "Order history",
+    "errors": {
+      "notCancellable": "The order can no longer be cancelled here. Reload the page to see where it stands.",
+      "notSwitchable": "The order is no longer waiting for a card payment. Reload the page.",
+      "paymentInProgress": "The bank is still processing a payment. Try again in a few minutes.",
+      "codLimit": "This phone already has several pay-on-delivery orders. Pay by card, or wait for those.",
+      "codBlocked": "Pay on delivery isn't available for this phone. Pay by card.",
+      "nothingAdded": "None of these items is on sale now.",
+      "notFound": "Order not found. Reload the page.",
+      "tooMany": "Too many attempts. Wait a minute.",
+      "busy": "The service is busy right now. Try again in a moment.",
+      "generic": "Something went wrong. Reload the page and try again."
+    }
   }
 }

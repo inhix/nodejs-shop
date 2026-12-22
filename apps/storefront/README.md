@@ -126,11 +126,19 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   dropped and shown at its field. A guest's order token goes into the httpOnly
   `__Host-orders` cookie (last 10, 30 days). Rendered per request and `noindex`; an empty cart,
   or one with lines that cannot be ordered, is sent back to `/cart?from=checkout` from the
-  browser (a link without scripts).
-- `/orders/[id]` (and `/en/...`, #328): the order's status, payment, items, total and pickup
-  point, for its customer (session) or the guest whose browser kept its token; "Оплатити" for
-  a card order still waiting for payment. Where the bank sends the customer back: the return
-  is never taken as payment.
+  browser (a link without scripts). An empty cart whose newest order (the account's, or the
+  orders cookie's) still waits for its card payment goes to that order instead: Back from the
+  bank's page (#334).
+- `/orders/[id]` (and `/en/...`, #328, #334): the order's status, payment, items, total, pickup
+  point and history (Kyiv time), for its customer (session) or the guest whose browser kept its
+  token. What can be done now (`checkout/order-page-rules.ts`): "Оплатити" and "Оплатити при
+  отриманні" (to a branch) for a card order waiting for payment; "Скасувати замовлення", which
+  asks first, for that or a confirmed cash-on-delivery order; "Купити знову" for a finished
+  one, which adds its items at today's prices and opens `/cart?from=reorder` (with `skipped=N`
+  for lines the cart refused). The email's `#token=…` link is read by `OrderEmailLink`, kept in
+  `__Host-orders` by a server action and removed from the address. The bank sends the customer
+  back to `?from=bank`: the page re-checks every 3 s for a minute, actions hidden, then offers
+  them again; the return is never taken as payment.
 - `GET /api/delivery/cities?q=` and `GET /api/delivery/points?cityId=` (`src/checkout/`): the
   checkout's search as you type. Outside locale routing; the query is checked with the
   contracts, the API is asked with the visitor's IP, answers are `private, max-age=300`, errors

@@ -226,7 +226,7 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
       expired_date: attempt.expiresAt.slice(0, 19).replace('T', ' '),
       language: 'en',
       // An English order returns to the English page (#310, ADR 0025).
-      result_url: `https://shop.test/en/orders/${order.id}`,
+      result_url: `https://shop.test/en/orders/${order.id}?from=bank`,
       server_url: 'https://api.shop.test/webhooks/liqpay',
       // Cards, card wallets and Privat24, never cash, invoices or instalments (#181 Q4, amended).
       paytypes: 'card,apay,gpay,privat24',

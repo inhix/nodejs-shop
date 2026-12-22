@@ -16,7 +16,7 @@ pages that hold state for a visitor and change things in the API (#307):
   read, cancelled, switched to cash on delivery or paid again with it as `X-Order-Token`
   (`docs/api-conventions.md`). The API's own links to the order (the order emails) carry it in
   the fragment, `/orders/{id}#token=…`, so it never reaches a server log. The bank's return URL
-  is `/orders/{id}` without it.
+  is `/orders/{id}?from=bank` without it (#334).
 - **Changes:** adding to the cart, signing in, placing an order, starting a payment, cancelling.
 - **Search as you type** for Nova Poshta cities and branches at checkout, read many times per
   visit.
@@ -187,7 +187,7 @@ letters for cities.
   guest (`id.token` pairs, comma-separated, the newest 10, 30 days from the last write); the
   order page sends it as `X-Order-Token`. Signed-in customers' orders are read through the
   session (`/me/orders/{id}`); a guest order placed before signing in still opens with the
-  cookie. Reading the fragment of the email's link comes with the full order page (5f).
+  cookie. Reading the fragment of the email's link came with the full order page (#334, below).
 - **LiqPay's checkout is a posted form** (docs/vendor/liqpay), so the action returns its fields
   and the page posts them at once. The pages' `form-action` allows the origins in the new
   storefront setting `PAYMENT_FORM_ORIGINS` (LiqPay's own by default; the fake providers' when
@@ -204,3 +204,29 @@ letters for cities.
   controlled radio came back unticked after a refusal, so the customer had to choose the
   payment and point again. An uncontrolled radio is reset to the choice the page last
   rendered. Text fields keep their values the same way, from the values the action returns.
+
+### The full order page (2026-12-22, #334)
+
+- **The email's link:** `OrderEmailLink` reads `#token=` once (a ref guards React's double
+  effects in development) and hands it to `openOrderFromLink`, which keeps the pair only if the
+  API opens the order with it. Then the page loads the address without the fragment with
+  `location.replace`. Not `history.replaceState` plus a router refresh: the action's answer
+  re-renders the page under the address the router knew, and that put the token back in the
+  address bar. A browser that already opens the order only drops the fragment, with no action.
+  A wrong token is removed from the address too, and the page says the link does not match.
+- **Order changes send the guest token whenever this browser has one,** for a signed-in
+  customer too: the API accepts the session and the token together, and a guest order placed
+  before signing in is reachable only by its token.
+- **Waiting for the bank:** the API now returns customers to `?from=bank` (ADR 0019
+  Amendments), because an open payment page and one just paid both read as `not_started` until
+  the provider's webhook arrives. A storefront cookie set when the payment starts was the other
+  option: setting it re-renders the order page during LiqPay's posted form, which unmounted the
+  form. The page refreshes itself every 3 s for up to a minute, with the actions hidden, then
+  drops `from` from the address so a reload does not wait again.
+- **Back from the bank's page** lands on checkout with the cart already emptied. When the cart
+  is empty and the visitor's newest order (the account's newest, or the newest pair in
+  `__Host-orders`) still waits for its card payment, the form sends them to that order, not to
+  the cart. It is decided in the form, like the way back to the cart, so LiqPay's posted form
+  still leaves first.
+- **"Купити знову"** adds the order's lines one by one into the same cart (a new guest cart's
+  token is used for the following lines) and writes the cart cookies as the cart actions do.
