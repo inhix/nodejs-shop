@@ -2,6 +2,9 @@
 import 'server-only';
 import { z } from 'zod';
 
+/** LiqPay's checkout, where its payment form is posted (docs/vendor/liqpay). */
+export const LIQPAY_CHECKOUT_ORIGIN = 'https://www.liqpay.ua';
+
 /** Server-only settings. Never prefix these with NEXT_PUBLIC_: they must not reach the browser. */
 export const configSchema = z.object({
   API_URL: z.url({ protocol: /^https?$/ }),
@@ -10,6 +13,29 @@ export const configSchema = z.object({
    * origin is used, to let pages load images from it (ADR 0027).
    */
   ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }),
+  /**
+   * Origins a payment form may be posted to (#328): LiqPay's checkout takes a posted form, and
+   * the pages' `form-action` must allow its origin. Comma-separated; LiqPay's own by default.
+   * Locally, with the fake providers (`pnpm --filter @shop/api fake:payments`), add theirs.
+   */
+  PAYMENT_FORM_ORIGINS: z
+    .string()
+    .default(LIQPAY_CHECKOUT_ORIGIN)
+    .transform((value, context) => {
+      const origins = value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== '');
+      for (const origin of origins) {
+        const parsed = z.url({ protocol: /^https?$/ }).safeParse(origin);
+        // A bare origin: no path, no wildcard (URL parsing would take `*` as part of a host).
+        if (!parsed.success || origin.includes('*') || new URL(origin).origin !== origin) {
+          context.addIssue({ code: 'custom', message: 'Expected comma-separated origins' });
+          return z.NEVER;
+        }
+      }
+      return origins;
+    }),
 });
 
 export type StorefrontConfig = z.infer<typeof configSchema>;

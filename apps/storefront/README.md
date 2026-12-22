@@ -20,11 +20,12 @@ a `.env` file.
 Validated with Zod when the server starts (`src/instrumentation.ts`). On invalid values the
 process prints the variable names (never the values) and exits with code 1.
 
-| Variable          | Required | Notes                                                                            |
-| ----------------- | -------- | -------------------------------------------------------------------------------- |
-| `API_URL`         | yes      | `http(s)://` URL of the API, used on the server only                             |
-| `ASSETS_BASE_URL` | yes      | Same value as the API's; pages may load images from its origin (ADR 0027)        |
-| `STOREFRONT_PORT` | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run |
+| Variable               | Required | Notes                                                                                             |
+| ---------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `API_URL`              | yes      | `http(s)://` URL of the API, used on the server only                                              |
+| `ASSETS_BASE_URL`      | yes      | Same value as the API's; pages may load images from its origin (ADR 0027)                         |
+| `PAYMENT_FORM_ORIGINS` | no       | Comma-separated origins a payment form may be posted to (LiqPay); default `https://www.liqpay.ua` |
+| `STOREFRONT_PORT`      | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run                  |
 
 ## Calling the API
 
@@ -98,11 +99,12 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   request and `noindex`. − / + / remove are small forms posting to server actions, so they work
   without JavaScript; prices, line totals and the subtotal are the API's. A line with fewer
   available, or no longer on sale, says so and is never changed silently. The checkout button
-  stays disabled until checkout exists.
+  links to `/checkout` once every line can be ordered.
 - `/login` and `/register` (and `/en/...`): sign in and create an account (`src/account/`),
   plain forms posting to server actions, `noindex`. On success the guest cart is merged into the
   customer's and the browser goes to `?next=` (a path on this site only) or `/account`. Errors
-  are shown by their field; a wrong email or password always gets one message.
+  are shown by their field; a wrong email or password always gets one message. Password fields
+  have a show/hide toggle (hidden again after a failed submit; absent without JavaScript).
 - `/account`: a greeting, the email and sign-out for now (orders and settings come later), and
   "confirm your email" with a resend button until it is confirmed. A guest is sent to
   `/login?next=/account`.
@@ -111,6 +113,36 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   `#token=…` link, a new-password form. On success the browser is signed out too and goes to
   `/login?reset=1`. `/verify-email#token=…` confirms the email as it opens. Both read the token
   in the browser and remove it from the address (ADR 0028, Amendments).
+- `/checkout` (and `/en/checkout`, #326, #328): contacts (name and email filled in for a
+  signed-in customer), the Nova Poshta city and pickup point, the payment choice from
+  `GET /store/checkout/options` (cash on delivery greyed out for a locker), and the cart's
+  summary. "Підтвердити замовлення" places the order (`placeOrder`, one `Idempotency-Key` per
+  attempt, a new one after any refusal): cash on delivery opens the order; a card order goes to
+  the provider (monobank: redirect; LiqPay: a form posted at once, its origin allowed by
+  `PAYMENT_FORM_ORIGINS`). Refusals show by their field or above the button; `price_changed`
+  shows the new total and refreshes the summary. A discount code (#330) is checked on
+  "Застосувати" (`applyDiscount`, with the email and phone when filled in) and shown in the
+  summary; the order is placed with it and the discounted total. A code refused at checkout is
+  dropped and shown at its field. A guest's order token goes into the httpOnly
+  `__Host-orders` cookie (last 10, 30 days). Rendered per request and `noindex`; an empty cart,
+  or one with lines that cannot be ordered, is sent back to `/cart?from=checkout` from the
+  browser (a link without scripts). An empty cart whose newest order (the account's, or the
+  orders cookie's) still waits for its card payment goes to that order instead: Back from the
+  bank's page (#334).
+- `/orders/[id]` (and `/en/...`, #328, #334): the order's status, payment, items, total, pickup
+  point and history (Kyiv time), for its customer (session) or the guest whose browser kept its
+  token. What can be done now (`checkout/order-page-rules.ts`): "Оплатити" and "Оплатити при
+  отриманні" (to a branch) for a card order waiting for payment; "Скасувати замовлення", which
+  asks first, for that or a confirmed cash-on-delivery order; "Купити знову" for a finished
+  one, which adds its items at today's prices and opens `/cart?from=reorder` (with `skipped=N`
+  for lines the cart refused). The email's `#token=…` link is read by `OrderEmailLink`, kept in
+  `__Host-orders` by a server action and removed from the address. The bank sends the customer
+  back to `?from=bank`: the page re-checks every 3 s for a minute, actions hidden, then offers
+  them again; the return is never taken as payment.
+- `GET /api/delivery/cities?q=` and `GET /api/delivery/points?cityId=` (`src/checkout/`): the
+  checkout's search as you type. Outside locale routing; the query is checked with the
+  contracts, the API is asked with the visitor's IP, answers are `private, max-age=300`, errors
+  are `{ code }` and never cached.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies and no locale
   routing.
 

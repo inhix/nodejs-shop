@@ -755,6 +755,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       summary: 'What a discount code takes off the caller’s cart',
       description:
         'For the cart of the session or `X-Cart-Token`. With `email` or `phone`, "once per customer" is checked too; checkout checks every rule again. At most 20 checks a minute per IP.',
+      security: OPTIONAL_SESSION,
+      requestParams: { header: cartTokenHeaderSchema },
       requestBody: { content: { 'application/json': { schema: discountCheckRequestSchema } } },
       responses: {
         '200': {

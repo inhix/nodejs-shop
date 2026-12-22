@@ -1,0 +1,408 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { payOrder, placeOrder } from './order-actions';
+
+type Answer = { status: number; body?: unknown } | 'throw';
+
+interface Call {
+  path: string;
+  header: Record<string, string>;
+  body: unknown;
+}
+
+interface MockState {
+  cookies: Map<string, string>;
+  sets: { name: string; value: string; options: Record<string, unknown> }[];
+  calls: Call[];
+  answers: Map<string, Answer>;
+  session: string | undefined;
+  refreshed: number;
+}
+
+const state = vi.hoisted((): MockState => ({
+  cookies: new Map(),
+  sets: [],
+  calls: [],
+  answers: new Map(),
+  session: undefined,
+  refreshed: 0,
+}));
+
+vi.mock('next/headers', () => ({
+  cookies: () =>
+    Promise.resolve({
+      get: (name: string) => {
+        const value = state.cookies.get(name);
+        return value === undefined ? undefined : { name, value };
+      },
+      set: (name: string, value: string, options: Record<string, unknown>) => {
+        state.sets.push({ name, value, options });
+      },
+    }),
+}));
+
+vi.mock('next/cache', () => ({
+  refresh: () => {
+    state.refreshed += 1;
+  },
+}));
+
+class Redirected extends Error {
+  constructor(readonly target: unknown) {
+    super('NEXT_REDIRECT');
+  }
+}
+vi.mock('../i18n/navigation', () => ({
+  redirect: (target: unknown) => {
+    throw new Redirected(target);
+  },
+}));
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => {
+    throw new Redirected({ external: url });
+  },
+}));
+
+vi.mock('@shop/next-session/session', () => ({
+  getSessionToken: () => Promise.resolve(state.session),
+}));
+
+vi.mock('../api-client', () => ({
+  getApiClient: () =>
+    Promise.resolve({
+      POST: (
+        path: string,
+        init: { params?: { header?: Record<string, string> }; body?: unknown },
+      ) => {
+        state.calls.push({ path, header: init.params?.header ?? {}, body: init.body });
+        const answer = state.answers.get(path) ?? { status: 500, body: {} };
+        if (answer === 'throw') return Promise.reject(new TypeError('fetch failed'));
+        const response = new Response(null, { status: answer.status });
+        return Promise.resolve(
+          answer.status < 400 ? { data: answer.body, response } : { error: answer.body, response },
+        );
+      },
+    }),
+}));
+
+const ORDER = '0193b6d0-0000-7000-8000-000000000001';
+const POINT = '0193b6d0-0000-7000-8000-0000000000aa';
+const CART_TOKEN = 'c'.repeat(43);
+const ORDER_TOKEN = 'o'.repeat(43);
+const KEY = 'checkout-key-0001';
+const IDLE = { at: 0, key: KEY };
+const money = (amount: number) => ({ amount, currency: 'UAH' });
+const placed = (paymentMethod: 'card' | 'cod', withToken = true) => ({
+  orderId: ORDER,
+  number: 100001,
+  status: paymentMethod === 'cod' ? 'confirmed' : 'pending_payment',
+  paymentMethod,
+  total: money(49_000),
+  ...(withToken ? { accessToken: ORDER_TOKEN } : {}),
+});
+const attempt = (action: object) => ({
+  paymentId: '0193b6d0-0000-7000-8000-0000000000bb',
+  provider: 'monobank',
+  status: 'created',
+  amount: money(49_000),
+  expiresAt: '2026-12-21T12:25:00.000Z',
+  action,
+});
+const problem = (status: number, code: string, extra: object = {}) => ({
+  type: 'about:blank',
+  title: 'Refused',
+  status,
+  code,
+  instance: '/store/checkout',
+  ...extra,
+});
+
+function form(overrides: Record<string, string> = {}): FormData {
+  const fields: Record<string, string> = {
+    locale: 'uk',
+    idempotencyKey: KEY,
+    lastName: 'Коваль',
+    firstName: 'Олена',
+    paternalName: '',
+    email: 'olena@example.com',
+    phone: '067 123 45 67',
+    pickupPointId: POINT,
+    payment: 'cod',
+    expectedAmount: '49000',
+    currency: 'UAH',
+    ...overrides,
+  };
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) data.set(name, value);
+  return data;
+}
+
+async function redirectOf(run: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await run();
+  } catch (thrown) {
+    if (thrown instanceof Redirected) return thrown.target;
+    throw thrown;
+  }
+  throw new Error('Expected a redirect');
+}
+
+const written = () => Object.fromEntries(state.sets.map((set) => [set.name, set.value]));
+
+describe('placeOrder', () => {
+  beforeEach(() => {
+    state.cookies.set('__Host-cart', CART_TOKEN);
+  });
+
+  afterEach(() => {
+    state.cookies.clear();
+    state.sets = [];
+    state.calls = [];
+    state.answers.clear();
+    state.session = undefined;
+    state.refreshed = 0;
+  });
+
+  it("places a guest's cash-on-delivery order, keeps its token, and opens the order", async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
+
+    const target = await redirectOf(() => placeOrder(IDLE, form()));
+
+    expect(target).toEqual({ href: `/orders/${ORDER}`, locale: 'uk' });
+    expect(state.calls).toEqual([
+      {
+        path: '/store/checkout',
+        header: { 'idempotency-key': KEY, 'x-cart-token': CART_TOKEN },
+        body: {
+          paymentMethod: 'cod',
+          // No paternal name sent when it was left empty.
+          customer: {
+            lastName: 'Коваль',
+            firstName: 'Олена',
+            email: 'olena@example.com',
+            phone: '067 123 45 67',
+          },
+          locale: 'uk',
+          delivery: { pickupPointId: POINT },
+          expectedTotal: money(49_000),
+        },
+      },
+    ]);
+    expect(written()).toEqual({ 'cart-count': '0', '__Host-orders': `${ORDER}.${ORDER_TOKEN}` });
+  });
+
+  it('starts a card payment with a new key and the guest token, then goes to the bank', async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('card') });
+    state.answers.set(`/store/orders/{id}/payments`, {
+      status: 201,
+      body: attempt({ kind: 'redirect', url: 'https://pay.mbnk.biz/abc' }),
+    });
+
+    const target = await redirectOf(() => placeOrder(IDLE, form({ payment: 'card:monobank' })));
+
+    expect(target).toEqual({ external: 'https://pay.mbnk.biz/abc' });
+    const payment = state.calls[1];
+    expect(payment?.path).toBe('/store/orders/{id}/payments');
+    expect(payment?.body).toEqual({ provider: 'monobank' });
+    expect(payment?.header['x-order-token']).toBe(ORDER_TOKEN);
+    expect(payment?.header['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(payment?.header['idempotency-key']).not.toBe(KEY);
+  });
+
+  it("hands LiqPay's posted form to the page", async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('card') });
+    const fields = { data: 'eyJ2ZXJzaW9uIjozfQ', signature: 'c2lnbg' };
+    state.answers.set(`/store/orders/{id}/payments`, {
+      status: 201,
+      body: attempt({ kind: 'form', action: 'https://www.liqpay.ua/api/3/checkout', fields }),
+    });
+
+    const result = await placeOrder(IDLE, form({ payment: 'card:liqpay' }));
+
+    expect(result.providerForm).toEqual({ action: 'https://www.liqpay.ua/api/3/checkout', fields });
+  });
+
+  it('opens the order with a note when the bank cannot be reached', async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('card') });
+    state.answers.set(`/store/orders/{id}/payments`, {
+      status: 503,
+      body: problem(503, 'provider_unavailable'),
+    });
+
+    const target = await redirectOf(() => placeOrder(IDLE, form({ payment: 'card:monobank' })));
+
+    expect(target).toEqual({
+      href: { pathname: `/orders/${ORDER}`, query: { payment: 'failed' } },
+      locale: 'uk',
+    });
+  });
+
+  it('places the order with the discount code applied on the page (#330)', async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
+
+    await redirectOf(() =>
+      placeOrder(IDLE, form({ discountCode: 'SUMMER10', expectedAmount: '44100' })),
+    );
+
+    expect(state.calls[0]?.body).toMatchObject({
+      discountCode: 'SUMMER10',
+      expectedTotal: money(44_100),
+    });
+  });
+
+  it('sends no discount code when none is applied', async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
+
+    await redirectOf(() => placeOrder(IDLE, form()));
+
+    expect(state.calls[0]?.body).not.toHaveProperty('discountCode');
+  });
+
+  it('keeps no guest token for a signed-in customer', async () => {
+    state.session = 's'.repeat(43);
+    state.answers.set('/store/checkout', { status: 201, body: placed('cod', false) });
+
+    await redirectOf(() => placeOrder(IDLE, form()));
+
+    expect(written()).toEqual({ 'cart-count': '0' });
+  });
+
+  it('shows the new total when the price changed, refreshes the page, and makes a new key', async () => {
+    state.answers.set('/store/checkout', {
+      status: 409,
+      body: problem(409, 'price_changed', { total: money(52_000) }),
+    });
+
+    const result = await placeOrder(IDLE, form());
+
+    expect(result).toMatchObject({ formError: 'price_changed', newTotal: money(52_000) });
+    expect(result.key).not.toBe(KEY);
+    expect(state.refreshed).toBe(1);
+    expect(state.sets).toEqual([]);
+  });
+
+  it("marks the API's field errors by the form's names and refills the contacts", async () => {
+    state.answers.set('/store/checkout', {
+      status: 400,
+      body: problem(400, 'validation_error', {
+        errors: [
+          { in: 'body', pointer: '/customer/lastName', code: 'cyrillic_required', detail: 'x' },
+          { in: 'body', pointer: '/customer/phone', code: 'invalid_phone', detail: 'x' },
+        ],
+      }),
+    });
+
+    const result = await placeOrder(IDLE, form({ lastName: 'Koval' }));
+
+    expect(result.fieldErrors).toEqual({ lastName: 'cyrillic_required', phone: 'invalid_phone' });
+    expect(result.values).toMatchObject({ lastName: 'Koval', phone: '067 123 45 67' });
+  });
+
+  it('checks the form with the contract before any call', async () => {
+    const result = await placeOrder(
+      IDLE,
+      form({ payment: '', pickupPointId: '', firstName: '', email: 'no' }),
+    );
+
+    expect(result.fieldErrors).toEqual({
+      firstName: 'too_small',
+      email: 'invalid_format',
+      pickupPointId: 'invalid_format',
+      payment: 'required',
+    });
+    expect(state.calls).toEqual([]);
+  });
+
+  it('refuses an unknown payment choice before any call', async () => {
+    const result = await placeOrder(IDLE, form({ payment: 'card:paypal' }));
+
+    expect(result.fieldErrors).toEqual({ payment: 'required' });
+    expect(state.calls).toEqual([]);
+  });
+
+  it('passes a refusal on as its code, with a new key for the next try', async () => {
+    state.answers.set('/store/checkout', { status: 409, body: problem(409, 'cod_blocked') });
+
+    const result = await placeOrder(IDLE, form());
+
+    expect(result).toMatchObject({ formError: 'cod_blocked' });
+    expect(result.key).not.toBe(KEY);
+  });
+
+  it('keeps the key when the order was placed but its answer broke the contract', async () => {
+    state.answers.set('/store/checkout', { status: 201, body: { orderId: 'nope' } });
+
+    const result = await placeOrder(IDLE, form());
+
+    // A retry with the same key returns that order instead of placing a second one.
+    expect(result).toMatchObject({ formError: 'unknown_error', key: KEY });
+  });
+
+  it('says the service is unavailable when the API cannot be reached', async () => {
+    state.answers.set('/store/checkout', 'throw');
+
+    expect(await placeOrder(IDLE, form())).toMatchObject({ formError: 'unavailable' });
+  });
+});
+
+describe('payOrder', () => {
+  afterEach(() => {
+    state.cookies.clear();
+    state.calls = [];
+    state.answers.clear();
+    state.session = undefined;
+  });
+
+  const payForm = (provider = 'monobank') => {
+    const data = new FormData();
+    data.set('orderId', ORDER);
+    data.set('provider', provider);
+    data.set('locale', 'uk');
+    return data;
+  };
+
+  it("pays a guest's order with the token this browser kept", async () => {
+    state.cookies.set('__Host-orders', `${ORDER}.${ORDER_TOKEN}`);
+    state.answers.set(`/store/orders/{id}/payments`, {
+      status: 201,
+      body: attempt({ kind: 'redirect', url: 'https://pay.mbnk.biz/xyz' }),
+    });
+
+    const target = await redirectOf(() => payOrder(IDLE, payForm()));
+
+    expect(target).toEqual({ external: 'https://pay.mbnk.biz/xyz' });
+    expect(state.calls[0]?.header['x-order-token']).toBe(ORDER_TOKEN);
+  });
+
+  it("sends no guest token for a signed-in customer's order", async () => {
+    state.session = 's'.repeat(43);
+    state.cookies.set('__Host-orders', `${ORDER}.${ORDER_TOKEN}`);
+    state.answers.set(`/store/orders/{id}/payments`, {
+      status: 201,
+      body: attempt({ kind: 'redirect', url: 'https://pay.mbnk.biz/xyz' }),
+    });
+
+    await redirectOf(() => payOrder(IDLE, payForm()));
+
+    expect(state.calls[0]?.header).not.toHaveProperty('x-order-token');
+  });
+
+  it('shows a refusal with a new key', async () => {
+    state.answers.set(`/store/orders/{id}/payments`, {
+      status: 409,
+      body: problem(409, 'payment_window_closing'),
+    });
+
+    const result = await payOrder(IDLE, payForm());
+
+    expect(result).toMatchObject({ formError: 'payment_window_closing' });
+    expect(result.key).not.toBe(KEY);
+  });
+
+  it('refuses an unknown provider without calling the API', async () => {
+    const result = await payOrder(IDLE, payForm('paypal'));
+
+    expect(result.fieldErrors).toEqual({ provider: 'required' });
+    expect(state.calls).toEqual([]);
+  });
+});

@@ -22,6 +22,16 @@ describe('contentSecurityPolicy', () => {
     expect(policy).toContain("default-src 'self';");
   });
 
+  // #328: LiqPay's checkout takes a posted form.
+  it('adds the given form origins to form-action and nowhere else', () => {
+    const policy = contentSecurityPolicy({
+      development: false,
+      formActionOrigins: ['https://www.liqpay.ua'],
+    });
+    expect(policy).toContain("form-action 'self' https://www.liqpay.ua;");
+    expect(policy.split('https://www.liqpay.ua')).toHaveLength(2);
+  });
+
   it('allows eval and plain http only in development', () => {
     const development = contentSecurityPolicy({ development: true });
     expect(development).toContain("'unsafe-eval'");

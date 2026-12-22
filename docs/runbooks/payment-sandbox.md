@@ -30,6 +30,8 @@ Neither moves real money. Never put live keys in a local `.env`.
    LIQPAY_PUBLIC_KEY=sandbox_local
    LIQPAY_PRIVATE_KEY=sandbox_local_private
    PUBLIC_API_URL=http://127.0.0.1:3000
+   # The storefront posts LiqPay's form to the fake, so its pages must allow that origin (#328):
+   PAYMENT_FORM_ORIGINS=http://127.0.0.1:3009
    ```
 
 3. Place a card order and start a payment (`POST /store/orders/{id}/payments`; the API docs

@@ -111,7 +111,6 @@
     "subtotal": "Items",
     "delivery": "Delivery by Nova Poshta at the carrier's rates, paid on collection.",
     "checkout": "Check out",
-    "checkoutSoon": "Online ordering is coming soon.",
     "errors": {
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
       "rateLimited": "Too many requests. Wait a moment and try again.",
@@ -123,7 +122,11 @@
     "loadErrors": {
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
       "generic": "The cart could not be loaded. Reload the page."
-    }
+    },
+    "fixLinesFirst": "First change or remove the items that cannot be ordered.",
+    "backFromCheckout": "To check out, the cart must not be empty and every item must be in stock.",
+    "fromReorder": "The order's items are in your cart at today's prices.",
+    "fromReorderSkipped": "The order's items are in your cart at today's prices. Not added: {count}. They are off sale or short on stock."
   },
   "Auth": {
     "signInTitle": "Sign in",
@@ -146,6 +149,7 @@
     "formErrors": {
       "invalidCredentials": "Wrong email or password.",
       "rateLimited": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "rateLimitedHours": "Too many attempts. Try again in about {hours, plural, one {# hour} other {# hours}}.",
       "unavailable": "The service is temporarily unavailable. Try again in a minute.",
       "generic": "Something went wrong. Try again.",
       "resetLinkInvalid": "This link is invalid or has expired. Request a new one below.",
@@ -164,7 +168,8 @@
       "checkField": "Check this field."
     },
     "forgotPassword": "Forgot your password?",
-    "resetDone": "Your password has been changed. Sign in with the new password."
+    "resetDone": "Your password has been changed. Sign in with the new password.",
+    "showPassword": "Show password"
   },
   "Account": {
     "title": "My account",
@@ -196,5 +201,173 @@
     "error": "Your email could not be confirmed. Try again in a minute.",
     "toAccount": "Go to your account",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
+  },
+  "Checkout": {
+    "title": "Checkout",
+    "haveAccount": "Have an account?",
+    "signIn": "Sign in",
+    "cartUnavailable": "The cart could not be loaded. Reload the page.",
+    "contacts": "Contact details",
+    "namesHint": "Your name as on your ID, in Ukrainian letters: Nova Poshta checks it at pickup.",
+    "lastName": "Surname",
+    "firstName": "First name",
+    "paternalName": "Patronymic (optional)",
+    "email": "Email",
+    "phone": "Phone",
+    "delivery": "Nova Poshta delivery",
+    "needsScript": "To choose a branch, turn on JavaScript in your browser.",
+    "city": "City",
+    "cityPlaceholder": "Start typing the city's name",
+    "cityFirst": "Choose a city first, then a branch or parcel locker.",
+    "searchFailed": "The list could not be loaded. Try again.",
+    "noCities": "No such city found.",
+    "region": "{region} region",
+    "point": "Branch or parcel locker in {city}",
+    "pointFilter": "Number or street",
+    "kindLabel": "Point type",
+    "kinds": {
+      "all": "All",
+      "branch": "Branches",
+      "locker": "Parcel lockers"
+    },
+    "noPoints": "Nothing found. Change the search.",
+    "pointName": {
+      "branch": "Branch No. {number}",
+      "locker": "Parcel locker No. {number}"
+    },
+    "morePoints": "Show more",
+    "chosen": "Chosen: {name}",
+    "closed": "closed",
+    "placeOrder": "Place order",
+    "summary": "Your order",
+    "deliveryNote": "Delivery at Nova Poshta's rates, paid on collection.",
+    "payment": "Payment method",
+    "pay": {
+      "monobank": "Card online — monobank",
+      "liqpay": "Card online — LiqPay",
+      "cod": "Pay on collection (cash on delivery)"
+    },
+    "payNote": {
+      "monobank": "Visa, Mastercard, Apple Pay, Google Pay.",
+      "liqpay": "Visa, Mastercard, Apple Pay, Google Pay, Privat24.",
+      "cod": "In cash or by card at the branch. Nova Poshta charges its own fee for the money transfer.",
+      "codLocker": "Not available for a parcel locker: lockers do not take cash on delivery. Choose a branch."
+    },
+    "placing": "Placing the order…",
+    "payButton": "Pay",
+    "offer": "By placing the order you accept the terms of the public offer.",
+    "toCart": "Go to cart",
+    "toProvider": "Taking you to the payment page…",
+    "toProviderButton": "Go to payment",
+    "errors": {
+      "cartChanged": "Your cart has changed: some items are no longer available in that quantity. Check your cart.",
+      "pointUnavailable": "This pickup point is closed or no longer works. Choose another one.",
+      "codAtLocker": "Parcel lockers do not take cash on delivery. Choose a branch or pay by card.",
+      "tooValuableForLocker": "An order above 29,000 ₴ cannot go to a parcel locker. Choose a branch.",
+      "codLimit": "Two cash-on-delivery orders are already on their way to this phone. Pay by card or wait for one of them.",
+      "codBlocked": "Cash on delivery is not available for this order. Pay by card.",
+      "tooManyUnpaid": "You already have three unpaid orders. Pay or cancel one of them.",
+      "cardsOff": "Card payment is not available right now. Choose pay on collection.",
+      "priceChanged": "The total has changed: it is now {total}. Check your order and confirm again.",
+      "orderTooLarge": "The total is too large for one order. Split it into several.",
+      "providerUnavailable": "The payment service is not responding. Try again or choose another payment method.",
+      "paymentInProgress": "A payment is already being processed. Wait a few minutes and reload the page.",
+      "notPayable": "This order is no longer waiting for payment. Reload the page.",
+      "windowClosing": "The time to pay is almost over. Place the order again.",
+      "tooManyAttempts": "Too many payment attempts for this order. Place it again or choose pay on collection.",
+      "rateLimited": "Too many requests. Wait a moment and try again.",
+      "unavailable": "The service is temporarily unavailable. Try again in a minute.",
+      "generic": "The order could not be placed. Try again.",
+      "discountInvalid": "No such discount code, or it is not active.",
+      "discountNotStarted": "This code is not active yet.",
+      "discountExpired": "This code has expired.",
+      "discountMinimum": "This code works for orders from {amount}.",
+      "discountExhausted": "This code has been used up.",
+      "discountAlreadyUsed": "You have already used this code.",
+      "discountNotApplicable": "This code takes nothing off these items."
+    },
+    "fieldErrors": {
+      "required": "Fill in this field.",
+      "cyrillic": "In Ukrainian letters, as on your ID.",
+      "tooLong": "Too long.",
+      "characters": "Contains characters that are not allowed.",
+      "email": "Check the email address.",
+      "phone": "A Ukrainian mobile number, e.g. +380 67 123 45 67.",
+      "point": "Choose a branch or parcel locker.",
+      "payment": "Choose a payment method."
+    },
+    "fixFields": "Check the fields marked in red.",
+    "discount": {
+      "label": "Have a discount code?",
+      "apply": "Apply",
+      "applying": "Checking…",
+      "applied": "Code {code} applied",
+      "remove": "Remove code {code}",
+      "line": "Discount"
+    },
+    "toPay": "To pay",
+    "itemsTotal": "Items",
+    "awaitingPayment": "Order №{number} is waiting for payment.",
+    "openOrder": "Open the order"
+  },
+  "Order": {
+    "title": "Order",
+    "number": "Order No. {number}",
+    "noAccess": "This browser has no access to the order. Open the link in your order email, or sign in.",
+    "unavailable": "The order could not be loaded. Reload the page.",
+    "status": {
+      "pending_payment": "Waiting for payment",
+      "confirmed": "Accepted, pay on collection",
+      "paid": "Paid",
+      "fulfilling": "Being packed",
+      "shipped": "Shipped",
+      "delivered": "At the pickup point",
+      "completed": "Completed",
+      "refund_pending": "Refund in progress",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded",
+      "returned": "Returned"
+    },
+    "payment": {
+      "not_started": "Payment has not started yet.",
+      "in_progress": "The payment is being processed. We will email you as soon as the bank confirms it.",
+      "declined": "The bank declined the payment. Try again or use another card.",
+      "paid": "Payment received.",
+      "cash_on_delivery": "Pay on collection at the branch."
+    },
+    "paymentFailed": "Could not go to payment: the payment service did not respond. The order is saved; pay for it below.",
+    "payTitle": "Payment",
+    "payBefore": "Pay before {time}, or the order will be cancelled.",
+    "items": "Items",
+    "total": "Total",
+    "delivery": "Delivery",
+    "linkOpening": "Opening the order…",
+    "linkRefused": "The email's link doesn't match this order. Check that you copied all of it.",
+    "checkingPayment": "Checking the payment… This takes up to a minute.",
+    "alreadyPaid": "If you have already paid, there's nothing to do: we'll email you as soon as the bank confirms it.",
+    "switch": "Pay on delivery",
+    "switching": "Changing…",
+    "switchHint": "Or pay at the Nova Poshta branch when you collect the parcel.",
+    "cancel": "Cancel order",
+    "cancelQuestion": "Cancel the order? Its items go back on sale.",
+    "cancelYes": "Yes, cancel",
+    "cancelNo": "No",
+    "cancelling": "Cancelling…",
+    "buyAgain": "Buy again",
+    "buyingAgain": "Adding to cart…",
+    "discount": "Discount",
+    "history": "Order history",
+    "errors": {
+      "notCancellable": "The order can no longer be cancelled here. Reload the page to see where it stands.",
+      "notSwitchable": "The order is no longer waiting for a card payment. Reload the page.",
+      "paymentInProgress": "The bank is still processing a payment. Try again in a few minutes.",
+      "codLimit": "This phone already has several pay-on-delivery orders. Pay by card, or wait for those.",
+      "codBlocked": "Pay on delivery isn't available for this phone. Pay by card.",
+      "nothingAdded": "None of these items is on sale now.",
+      "notFound": "Order not found. Reload the page.",
+      "tooMany": "Too many attempts. Wait a minute.",
+      "busy": "The service is busy right now. Try again in a moment.",
+      "generic": "Something went wrong. Reload the page and try again."
+    }
   }
 }

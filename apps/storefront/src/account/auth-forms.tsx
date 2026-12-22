@@ -1,13 +1,14 @@
 'use client';
 
-import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
+import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { Link } from '../i18n/navigation';
 import { register, signIn } from './auth-actions';
 import type { AuthFormState } from './auth-actions';
-import { fieldErrorKey, formErrorKey } from './auth-messages';
+import { AuthField } from './auth-field';
+import { fieldErrorKey, formErrorMessage } from './auth-messages';
 
 const INITIAL: AuthFormState = { at: 0 };
 
@@ -23,12 +24,8 @@ function useErrors(state: AuthFormState) {
     const code = state.fieldErrors?.[name];
     return code === undefined ? undefined : t(`fieldErrors.${fieldErrorKey(name, code)}`);
   };
-  const form =
-    state.formError === undefined
-      ? undefined
-      : t(`formErrors.${formErrorKey(state.formError)}`, {
-          minutes: state.retryAfterMinutes ?? 1,
-        });
+  const message = formErrorMessage(state);
+  const form = message === null ? undefined : t(`formErrors.${message.key}`, message.values);
   return { field, form };
 }
 
@@ -47,7 +44,7 @@ export function SignInForm({ next }: AuthFormProps) {
           <AlertDescription>{errors.form}</AlertDescription>
         </Alert>
       )}
-      <FormField
+      <AuthField
         name="email"
         type="email"
         autoComplete="email"
@@ -56,10 +53,11 @@ export function SignInForm({ next }: AuthFormProps) {
         defaultValue={state.values?.email}
         error={errors.field('email')}
       />
-      <FormField
+      <AuthField
         name="password"
         type="password"
         autoComplete="current-password"
+        attempt={state.at}
         required
         label={t('password')}
         error={errors.field('password')}
@@ -111,7 +109,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
         </Alert>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField
+        <AuthField
           name="firstName"
           autoComplete="given-name"
           required
@@ -119,7 +117,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
           defaultValue={state.values?.firstName}
           error={errors.field('firstName')}
         />
-        <FormField
+        <AuthField
           name="lastName"
           autoComplete="family-name"
           required
@@ -128,7 +126,7 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
           error={errors.field('lastName')}
         />
       </div>
-      <FormField
+      <AuthField
         name="email"
         type="email"
         autoComplete="email"
@@ -147,10 +145,11 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
           </Link>
         </p>
       )}
-      <FormField
+      <AuthField
         name="password"
         type="password"
         autoComplete="new-password"
+        attempt={state.at}
         required
         minLength={passwordLength.min}
         maxLength={passwordLength.max}

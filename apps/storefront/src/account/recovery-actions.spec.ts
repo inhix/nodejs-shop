@@ -214,6 +214,29 @@ describe('verifyEmail', () => {
 });
 
 describe('resendVerification', () => {
+  it('says hours, not 1433 minutes, after the daily limit (#321)', async () => {
+    state.answer = {
+      status: 429,
+      body: problem(429, 'rate_limited'),
+      headers: { 'retry-after': '85965' },
+    };
+
+    const result = await resendVerification();
+
+    expect(result).toMatchObject({ formError: 'rate_limited', retryAfterHours: 24 });
+    expect(result.retryAfterMinutes).toBeUndefined();
+  });
+
+  it('keeps minutes up to an hour and a half', async () => {
+    state.answer = {
+      status: 429,
+      body: problem(429, 'rate_limited'),
+      headers: { 'retry-after': '5400' },
+    };
+
+    expect(await resendVerification()).toMatchObject({ retryAfterMinutes: 90 });
+  });
+
   it('asks for a new link and says it was sent', async () => {
     expect(await resendVerification()).toMatchObject({ done: true });
     expect(state.calls).toEqual([{ path: '/me/email-verification', init: undefined }]);

@@ -1,12 +1,13 @@
 'use client';
 
-import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
+import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState, useEffect, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
+import { AuthField } from './auth-field';
 import type { AuthFormState } from './form-actions';
-import { fieldErrorKey, formErrorKey } from './auth-messages';
+import { fieldErrorKey, formErrorMessage } from './auth-messages';
 import { takeTokenFromLocation } from './link-token';
 import { confirmPasswordReset, requestPasswordReset } from './recovery-actions';
 
@@ -67,13 +68,11 @@ function RequestResetForm() {
       {state.formError !== undefined && (
         <Alert variant="destructive" aria-live="polite">
           <AlertDescription>
-            {tAuth(`formErrors.${formErrorKey(state.formError)}`, {
-              minutes: state.retryAfterMinutes ?? 1,
-            })}
+            <FormError state={state} />
           </AlertDescription>
         </Alert>
       )}
-      <FormField
+      <AuthField
         name="email"
         type="email"
         autoComplete="email"
@@ -121,16 +120,15 @@ function NewPasswordForm({ token, passwordLength }: { token: string } & ResetPas
       {state.formError !== undefined && (
         <Alert variant="destructive" aria-live="polite">
           <AlertDescription>
-            {tAuth(`formErrors.${formErrorKey(state.formError)}`, {
-              minutes: state.retryAfterMinutes ?? 1,
-            })}
+            <FormError state={state} />
           </AlertDescription>
         </Alert>
       )}
-      <FormField
+      <AuthField
         name="newPassword"
         type="password"
         autoComplete="new-password"
+        attempt={state.at}
         required
         minLength={passwordLength.min}
         maxLength={passwordLength.max}
@@ -147,4 +145,11 @@ function NewPasswordForm({ token, passwordLength }: { token: string } & ResetPas
       </Button>
     </form>
   );
+}
+
+/** The form-level error, waits in minutes or hours (#321). */
+function FormError({ state }: { state: AuthFormState }) {
+  const tAuth = useTranslations('Auth');
+  const message = formErrorMessage(state);
+  return message === null ? null : tAuth(`formErrors.${message.key}`, message.values);
 }

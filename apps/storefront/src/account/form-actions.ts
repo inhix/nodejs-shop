@@ -23,12 +23,17 @@ export interface AuthFormState {
   readonly formError?: string;
   /** With `rate_limited`: whole minutes to wait, from the API's `Retry-After`. */
   readonly retryAfterMinutes?: number;
+  /** With `rate_limited` and a wait over 90 minutes (a daily limit): whole hours instead. */
+  readonly retryAfterHours?: number;
   /** Field name → the API's or the contract's code, e.g. `email_taken`, `password_breached`. */
   readonly fieldErrors?: Readonly<Record<string, string>>;
   readonly values?: Readonly<Record<string, string>>;
   /** The request went through and the form says so (a reset link or a verification email sent). */
   readonly done?: boolean;
 }
+
+/** Longer waits are shown in hours (#321). */
+const LONG_WAIT_MINUTES = 90;
 
 /** The fields sent back to refill a form; never the password. */
 export const REFILLED = ['email', 'firstName', 'lastName'] as const;
@@ -68,7 +73,12 @@ export function refused(
     return { at, fieldErrors: byField(error.fieldErrors), values };
   }
   if (error.code === 'rate_limited') {
-    return { at, formError: error.code, retryAfterMinutes: retryAfterMinutes(response), values };
+    const minutes = retryAfterMinutes(response);
+    // #321: "через 1433 хвилини" reads badly; past an hour and a half, say hours.
+    if (minutes > LONG_WAIT_MINUTES) {
+      return { at, formError: error.code, retryAfterHours: Math.ceil(minutes / 60), values };
+    }
+    return { at, formError: error.code, retryAfterMinutes: minutes, values };
   }
   return { at, formError: error.code, values };
 }

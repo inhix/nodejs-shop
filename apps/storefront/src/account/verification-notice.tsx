@@ -4,7 +4,7 @@ import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
-import { formErrorKey } from './auth-messages';
+import { formErrorMessage } from './auth-messages';
 import type { AuthFormState } from './form-actions';
 import { resendVerification } from './recovery-actions';
 
@@ -18,6 +18,7 @@ export function VerificationNotice({ email }: { email: string }) {
   const t = useTranslations('Account');
   const tAuth = useTranslations('Auth');
   const [state, action, pending] = useActionState(resendVerification, INITIAL);
+  const message = formErrorMessage(state);
   return (
     <Alert>
       <AlertDescription className="flex flex-col items-start gap-3">
@@ -31,9 +32,7 @@ export function VerificationNotice({ email }: { email: string }) {
           {state.done === true && t('resent')}
           {state.formError !== undefined && (
             <span className="text-destructive">
-              {tAuth(`formErrors.${formErrorKey(state.formError)}`, {
-                minutes: state.retryAfterMinutes ?? 1,
-              })}
+              {message !== null && tAuth(`formErrors.${message.key}`, message.values)}
             </span>
           )}
         </p>
