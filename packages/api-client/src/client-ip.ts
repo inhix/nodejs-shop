@@ -5,6 +5,8 @@ export const FORWARDED_FOR_HEADER = 'x-forwarded-for';
 /** More hops than any real path to the API has; the rest is client-written noise. */
 const MAX_HOPS = 10;
 
+export const USER_AGENT_HEADER = 'user-agent';
+
 /**
  * The `X-Forwarded-For` a Next.js server sends with its API calls, so the API's per-IP limits
  * count the browser rather than the Next.js server (ADR 0024, #136).
@@ -23,4 +25,18 @@ export function clientIpHeaders(incoming: Pick<Headers, 'get'>): Record<string, 
     kept.unshift(entry);
   }
   return kept.length === 0 ? {} : { [FORWARDED_FOR_HEADER]: kept.join(', ') };
+}
+
+/**
+ * The headers a Next.js server sends on with its API calls: the browser's IP chain, as above,
+ * and its `User-Agent`. The API records the User-Agent with a new session, and the account's
+ * device list names the device from it (#336); without this every session would be "node". It
+ * is only shown to the account's owner, never trusted, and the API caps its length.
+ */
+export function clientHeaders(incoming: Pick<Headers, 'get'>): Record<string, string> {
+  const userAgent = incoming.get(USER_AGENT_HEADER);
+  return {
+    ...clientIpHeaders(incoming),
+    ...(userAgent === null || userAgent === '' ? {} : { [USER_AGENT_HEADER]: userAgent }),
+  };
 }

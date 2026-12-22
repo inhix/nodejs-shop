@@ -2633,7 +2633,7 @@ export interface operations {
                     "application/json": components["schemas"]["Session"];
                 };
             };
-            /** @description Invalid body, wrong current password (`incorrect_password`) or a breached new password (`password_breached`). */
+            /** @description Invalid body, wrong current password (`incorrect_password`), a breached new password (`password_breached`) or a new password that is the current one (`password_unchanged`). */
             400: {
                 headers: {
                     [name: string]: unknown;

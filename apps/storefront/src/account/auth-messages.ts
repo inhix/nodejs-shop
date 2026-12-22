@@ -29,6 +29,9 @@ export type FieldErrorKey =
   | 'passwordShort'
   | 'passwordLong'
   | 'passwordBreached'
+  | 'passwordIncorrect'
+  | 'passwordUnchanged'
+  | 'required'
   | 'nameMissing'
   | 'nameLong'
   | 'nameCharacters'
@@ -47,6 +50,14 @@ const FIELD_MESSAGES: Readonly<Record<string, Readonly<Record<string, FieldError
     too_small: 'passwordShort',
     too_big: 'passwordLong',
     password_breached: 'passwordBreached',
+    // The password change only (#336).
+    password_unchanged: 'passwordUnchanged',
+  },
+  // The password change (#336): the current password is checked by the API.
+  currentPassword: {
+    too_small: 'required',
+    too_big: 'passwordIncorrect',
+    incorrect_password: 'passwordIncorrect',
   },
   firstName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },
   lastName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },

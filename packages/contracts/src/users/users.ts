@@ -118,6 +118,8 @@ export const PASSWORD_ERROR_CODES = {
   incorrect: 'incorrect_password',
   /** The new password appears in Have I Been Pwned's breached-password list. */
   breached: 'password_breached',
+  /** The new password given to `POST /me/password` is the current one (#336). */
+  unchanged: 'password_unchanged',
 } as const;
 
 /** `GET /me/sessions` lists at most this many, most recently used first. */
