@@ -91,7 +91,7 @@ export function FiltersForm({ action, filters, invalid }: FormProps & { invalid:
   const sort = filters.sort ?? (filters.q === undefined ? 'newest' : 'relevance');
   return (
     <Form action={action} className="flex flex-col gap-3 text-sm">
-      <h2 className="font-semibold">{t('filters.title')}</h2>
+      <h2 className="font-sans font-semibold">{t('filters.title')}</h2>
       <Hidden values={{ q: filters.q }} />
       <div className="grid grid-cols-2 gap-2">
         {(['minPrice', 'maxPrice'] as const).map((field) => (

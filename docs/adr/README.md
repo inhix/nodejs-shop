@@ -46,5 +46,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0027](0027-storefront-product-images.md) | Product images on the storefront: originals now, resizing later | Accepted |
 | [0028](0028-storefront-state.md) | Storefront state: cookies, server actions and route handlers | Accepted |
 | [0029](0029-demo-environment.md) | A demo environment on Railway, apart from the AWS plan | Proposed |
+| [0030](0030-visual-design-e1.md) | Visual design E1: colours, fonts and square corners | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

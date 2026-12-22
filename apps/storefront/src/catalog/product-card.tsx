@@ -28,7 +28,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
           )}
         </div>
         <CardContent className="flex flex-1 flex-col gap-2">
-          <h2 className="line-clamp-2 font-medium">{product.name}</h2>
+          <h2 className="line-clamp-2 font-sans font-semibold">{product.name}</h2>
           <p className="mt-auto text-base font-semibold">
             {t('priceFrom', { price: formatMoney(product.priceFrom, locale) })}
           </p>
