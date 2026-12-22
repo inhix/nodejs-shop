@@ -62,8 +62,7 @@
       "reset": "Reset",
       "open": "Filters",
       "openCount": "Filters · {count}",
-      "close": "Close filters",
-      "applySort": "Sort"
+      "close": "Close filters"
     },
     "sort": {
       "relevance": "Relevance",

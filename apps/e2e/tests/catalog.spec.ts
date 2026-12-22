@@ -25,11 +25,20 @@ test('filters, a chip that removes one, and the sort on the catalog', async ({
   await expect(page.getByRole('link', { name: /Шапка/ })).toHaveCount(0);
   await checkAccessibility(page, testInfo, 'the filtered catalog');
 
-  const sort = page.getByLabel('Сортування');
+  const sort = page.getByRole('button', { name: 'Сортування: Спочатку нові' });
   await hydrated(sort);
-  await sort.selectOption({ label: 'Спочатку дешевші' });
-  await expect(page).toHaveURL(/minPrice=1000/);
-  await expect(page).toHaveURL(/sort=price_asc/);
+  await sort.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Спочатку нові' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await checkAccessibility(page, testInfo, 'the sort menu');
+  await menu.getByRole('menuitem', { name: 'Спочатку дешевші' }).click();
+  await expect(page).toHaveURL(
+    (url) => param(url, 'minPrice') === '1000' && param(url, 'sort') === 'price_asc',
+  );
+  await expect(page.getByRole('button', { name: 'Сортування: Спочатку дешевші' })).toBeVisible();
 
   await page.getByRole('link', { name: 'від 1 000 ₴, прибрати' }).click();
   await expect(page).toHaveURL(
@@ -57,4 +66,12 @@ test('on the phone the filters open as a sheet and apply together @phone', async
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('button', { name: 'Фільтри · 1' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'В наявності, прибрати' })).toBeVisible();
+
+  const sort = page.getByRole('button', { name: 'Сортування: Спочатку нові' });
+  await hydrated(sort);
+  await sort.click();
+  await page.getByRole('menuitem', { name: 'Спочатку дорожчі' }).click();
+  await expect(page).toHaveURL(
+    (url) => param(url, 'inStock') === 'true' && param(url, 'sort') === 'price_desc',
+  );
 });

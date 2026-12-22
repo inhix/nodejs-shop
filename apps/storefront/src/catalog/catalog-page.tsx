@@ -23,8 +23,8 @@ import {
   nextPageParams,
   parseCatalogParams,
   sheetFilterCount,
+  sortParams,
   toProductsQuery,
-  toSearchParams,
 } from './catalog-params';
 import { CategoryMenu } from './category-menu';
 import { FilterChips } from './filter-chips';
@@ -32,7 +32,7 @@ import { FilterSheet } from './filter-sheet';
 import { categoryTree } from './category-tree';
 import { getCategories, getProducts } from './load-catalog';
 import { ProductCard } from './product-card';
-import { SortForm } from './sort-form';
+import { SortMenu } from './sort-menu';
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -94,8 +94,7 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
     (sort) => sort !== 'relevance' || filters.q !== undefined,
   );
   const sort = filters.sort ?? (filters.q === undefined ? 'newest' : 'relevance');
-  // The sort form keeps the search and filters; a new sort starts from the first page.
-  const rest = toSearchParams({ ...filters, sort: undefined, cursor: undefined });
+  const sortOptions = sorts.map((value) => ({ sort: value, query: sortParams(filters, value) }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -137,7 +136,7 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
                   </div>
                 </FilterSheet>
               </div>
-              <SortForm action={action} sorts={sorts} sort={sort} keep={rest} />
+              <SortMenu path={path} current={sort} options={sortOptions} />
             </div>
             <FilterChips path={path} filters={filters} />
           </div>
