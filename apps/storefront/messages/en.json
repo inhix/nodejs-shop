@@ -65,7 +65,6 @@
     },
     "product": {
       "priceFrom": "from {price}",
-      "inStock": "In stock",
       "outOfStock": "Out of stock"
     },
     "empty": {
@@ -419,23 +418,54 @@
   },
   "Home": {
     "description": "An online shop delivering by Nova Poshta across Ukraine. Pay by card online or on delivery.",
-    "intro": "Nova Poshta delivery across Ukraine; pay by card or on delivery.",
-    "categories": "Categories",
-    "newest": "New in",
-    "allNewest": "All new products",
-    "factsLabel": "Delivery, payment and returns",
+    "label": "Fabric · delivery across Ukraine",
+    "title": "Fabric for sewing and crafts",
+    "intro": "Choose fabric in the catalog and collect it from Nova Poshta in your town.",
+    "choose": "Choose fabric",
+    "printSoon": "Fabric printing — soon",
     "facts": {
       "delivery": {
-        "title": "Nova Poshta delivery",
-        "text": "To a branch or a parcel locker in any city."
+        "title": "Nova Poshta",
+        "text": "branch or parcel locker across Ukraine",
+        "short": "Nova Poshta",
+        "shortText": "across Ukraine"
       },
       "payment": {
-        "title": "Pay your way",
-        "text": "By card online, or in cash or by card on delivery."
+        "title": "Pay as you like",
+        "text": "card online or on delivery",
+        "short": "Payment",
+        "shortText": "card or cash"
       },
       "returns": {
         "title": "14 days to return",
-        "text": "If an item doesn't suit you, return it within 14 days."
+        "text": "if it is not right",
+        "short": "14 days",
+        "shortText": "to return"
+      }
+    },
+    "factsLabel": "Delivery, payment and returns",
+    "newest": "New in",
+    "allNewest": "All new products",
+    "categories": "Categories",
+    "more": "More fabric",
+    "allCatalog": "Whole catalog",
+    "print": {
+      "title": "Fabric printing",
+      "soon": "Soon",
+      "text": "Upload your design, choose the fabric and the length, and we print it.",
+      "steps": {
+        "file": {
+          "title": "File",
+          "text": "PNG, JPG or PDF; we check the quality before printing"
+        },
+        "fabric": {
+          "title": "Fabric and scale",
+          "text": "See how the design sits across the fabric width"
+        },
+        "length": {
+          "title": "Length",
+          "text": "From 0.5 m, printed in a few working days"
+        }
       }
     }
   },
