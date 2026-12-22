@@ -29,7 +29,7 @@ vi.mock('next/headers', () => ({
     }),
 }));
 
-vi.mock('../session/session', () => ({
+vi.mock('@shop/next-session/session', () => ({
   getSessionToken: () => Promise.resolve(state.session),
 }));
 

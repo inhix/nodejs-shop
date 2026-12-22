@@ -8,7 +8,7 @@ import {
 import type { z } from 'zod';
 
 import { getApiClient } from '../api-client';
-import { load } from '../api-error/api-result';
+import { load } from '@shop/next-session/api-result';
 
 /**
  * The checkout's search-as-you-type (#326, ADR 0028): read-only route handlers that check the

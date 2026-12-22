@@ -1,18 +1,17 @@
 import 'server-only';
 import { clientIpHeaders, createApiClient } from '@shop/api-client';
 import { currentSessionSchema, problemDetailsSchema, secretTokenSchema } from '@shop/contracts';
-import type { NextRequest, NextResponse } from 'next/server';
+import type { NextRequest, NextResponse } from 'next/server.js';
 
-import { getConfig } from '../config';
 import {
   checkLaterCookie,
   clearedSessionCookies,
   SESSION_CHECK_COOKIE,
   SESSION_COOKIE,
   sessionCookies,
-} from './session-cookie';
-import type { CookieWrite } from './session-cookie';
-import { SESSION_EXPIRED_CODE } from './session-fetch';
+} from './session-cookie.js';
+import type { CookieWrite } from './session-cookie.js';
+import { SESSION_EXPIRED_CODE } from './session-fetch.js';
 
 /** A page view waits at most this long for the API; after that it goes on and retries later. */
 export const CHECK_TIMEOUT_MS = 2000;
@@ -39,10 +38,12 @@ const CHECKED_METHODS = new Set(['GET', 'HEAD']);
  * reads two cookies and nothing more.
  *
  * Errors never stop the page: the API down or slow only pushes the check a minute later.
+ * `apiUrl` is the app's server-only `API_URL`.
  */
 export async function refreshSession(
   request: NextRequest,
   response: NextResponse,
+  apiUrl: string,
   now: Date = new Date(),
 ): Promise<void> {
   if (!CHECKED_METHODS.has(request.method)) return;
@@ -52,15 +53,20 @@ export async function refreshSession(
   // No check cookie (a session from before it existed) or a malformed one: check now.
   if (Number.isSafeInteger(checkAt) && now.getTime() < checkAt * 1000) return;
 
-  for (const { name, value, options } of await check(token.data, request.headers, now)) {
+  for (const { name, value, options } of await check(apiUrl, token.data, request.headers, now)) {
     response.cookies.set(name, value, options);
   }
   response.headers.set('cache-control', NO_STORE);
 }
 
-async function check(token: string, incoming: Headers, now: Date): Promise<CookieWrite[]> {
+async function check(
+  apiUrl: string,
+  token: string,
+  incoming: Headers,
+  now: Date,
+): Promise<CookieWrite[]> {
   const api = createApiClient({
-    baseUrl: getConfig().API_URL,
+    baseUrl: apiUrl,
     headers: { ...clientIpHeaders(incoming), authorization: `Bearer ${token}` },
   });
   try {

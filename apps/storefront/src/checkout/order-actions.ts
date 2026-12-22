@@ -19,12 +19,12 @@ import { redirect as redirectTo } from 'next/navigation';
 import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
-import type { ApiError } from '../api-error/api-error';
-import { toApiError, UNKNOWN_ERROR_CODE } from '../api-error/api-error';
+import type { ApiError } from '@shop/next-session/api-error';
+import { toApiError, UNKNOWN_ERROR_CODE } from '@shop/next-session/api-error';
 import { cartCookies } from '../cart/cart-cookie';
 import { getCartToken } from '../cart/cart-token';
 import { redirect } from '../i18n/navigation';
-import { getSessionToken } from '../session/session';
+import { getSessionToken } from '@shop/next-session/session';
 import { ORDERS_COOKIE, rememberOrder } from './order-cookie';
 import { orderTokenFromCookie } from './order-access';
 import { startPayment } from './start-payment';
@@ -94,6 +94,8 @@ export async function placeOrder(
     },
     locale,
     delivery: { pickupPointId: text(form, 'pickupPointId') },
+    // The code applied on the page (#330); the API checks every rule again.
+    ...(text(form, 'discountCode') === '' ? {} : { discountCode: text(form, 'discountCode') }),
     expectedTotal: { amount: Number(form.get('expectedAmount')), currency: text(form, 'currency') },
   });
   const values = Object.fromEntries(

@@ -1,4 +1,4 @@
-import { UNAVAILABLE_CODE } from '../api-error/api-error';
+import { UNAVAILABLE_CODE } from '@shop/next-session/api-error';
 
 /** The keys under `Checkout.errors` in the messages. */
 export type CheckoutErrorKey =
@@ -19,10 +19,17 @@ export type CheckoutErrorKey =
   | 'tooManyAttempts'
   | 'rateLimited'
   | 'unavailable'
+  | 'discountInvalid'
+  | 'discountNotStarted'
+  | 'discountExpired'
+  | 'discountMinimum'
+  | 'discountExhausted'
+  | 'discountAlreadyUsed'
+  | 'discountNotApplicable'
   | 'generic';
 
-/** Where a refusal is shown: by the delivery choice, or above the button. */
-export type CheckoutErrorPlace = 'delivery' | 'form';
+/** Where a refusal is shown: by the delivery choice, by the discount code, or above the button. */
+export type CheckoutErrorPlace = 'delivery' | 'discount' | 'form';
 
 const ERRORS: Readonly<Record<string, readonly [CheckoutErrorKey, CheckoutErrorPlace]>> = {
   cart_empty: ['cartChanged', 'form'],
@@ -46,6 +53,13 @@ const ERRORS: Readonly<Record<string, readonly [CheckoutErrorKey, CheckoutErrorP
   payment_window_closing: ['windowClosing', 'form'],
   too_many_attempts: ['tooManyAttempts', 'form'],
   rate_limited: ['rateLimited', 'form'],
+  discount_code_invalid: ['discountInvalid', 'discount'],
+  discount_code_not_started: ['discountNotStarted', 'discount'],
+  discount_code_expired: ['discountExpired', 'discount'],
+  discount_code_minimum: ['discountMinimum', 'discount'],
+  discount_code_exhausted: ['discountExhausted', 'discount'],
+  discount_code_already_used: ['discountAlreadyUsed', 'discount'],
+  discount_code_not_applicable: ['discountNotApplicable', 'discount'],
   database_busy: ['unavailable', 'form'],
   [UNAVAILABLE_CODE]: ['unavailable', 'form'],
 };

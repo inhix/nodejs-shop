@@ -1,4 +1,5 @@
 import { userSchema } from '@shop/contracts';
+import { load } from '@shop/next-session/api-result';
 import { Alert, AlertDescription, Button } from '@shop/ui';
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -6,7 +7,6 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { signOut } from '../../../account/auth-actions';
 import { VerificationNotice } from '../../../account/verification-notice';
 import { getApiClient } from '../../../api-client';
-import { load } from '../../../api-error/api-result';
 import { redirect } from '../../../i18n/navigation';
 
 export async function generateMetadata(): Promise<Metadata> {

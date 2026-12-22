@@ -3,10 +3,28 @@
 Staff-facing Next.js app (App Router). It only renders UI and calls the API through
 `@shop/api-client`; no business logic lives here. See ADR 0008.
 
-> **No authentication yet.** The API has sessions and permission checks (Phase 2), but this
-> app does not use them yet: it is a skeleton with one page showing the API status. Network
-> restriction in AWS comes with the infrastructure work. Until then, never deploy this app anywhere
-> reachable from the internet.
+## Sign-in
+
+Staff only (#324). Accounts come from the `create-admin` command (`docs/runbooks/first-admin.md`).
+The session code is shared with the storefront in `@shop/next-session` (ADR 0012):
+
+- `/login` posts to a server action that calls `POST /auth/login` and keeps the token in the
+  httpOnly `__Host-session` cookie. A customer's new session is ended at once
+  (`POST /auth/logout`) and never kept; they see `/no-access`.
+- `src/proxy.ts` sends every page except `/login`, `/no-access` and `/health` to
+  `/login?next=…` without a session cookie, and keeps the cookie in step with the API session.
+- Each staff page and its layout call `requireStaff()` (one `GET /me` per request): an ended
+  session goes to `/login?expired=1` ("сесія закінчилась"), a customer to `/no-access`. The API
+  still decides every call (403 `forbidden` for customers).
+- `__Host-had-session` (set at sign-in, cleared at sign-out) lets the proxy say the session ended
+  when the browser has already dropped an expired session cookie.
+
+In development the storefront and the admin both run on `127.0.0.1`, and cookies do not depend
+on the port, so the two apps share one session cookie there: signing in to one signs in to the
+other. In production they have their own hosts.
+
+Network restriction in AWS comes with the infrastructure work; until then, never deploy this app
+anywhere reachable from the internet.
 
 ## Run
 
@@ -35,14 +53,17 @@ noindex meta tag.
 
 ## UI
 
-Ukrainian only, without locale routing (ADR 0025); text lives in the components. Components and
-the theme come from `@shop/ui` (shadcn/ui, see its README): `src/app/globals.css` imports
-Tailwind and then `@shop/ui/styles.css`.
+Ukrainian only, without locale routing (ADR 0025). The copy lives in `messages/uk.json` and goes
+through next-intl (`src/i18n/request.ts`), so another language needs no change to the
+components. Components and the theme come from `@shop/ui` (shadcn/ui, see its README):
+`src/app/globals.css` imports Tailwind and then `@shop/ui/styles.css`.
 
 ## Endpoints
 
-- `/`: placeholder overview page in the admin layout, showing whether the API is reachable
-  (rendered per request).
+- `/login`, `/no-access`: sign-in, and the page for an account that is not staff.
+- `/`: the overview, showing whether the API is reachable. The sidebar links to orders, products,
+  categories, waybills and users, marked "незабаром" until their step of Phase 6 (#323) builds them
+  (`src/staff/sections.ts`).
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker

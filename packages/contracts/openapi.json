@@ -3373,6 +3373,24 @@
         ],
         "summary": "What a discount code takes off the caller’s cart",
         "description": "For the cart of the session or `X-Cart-Token`. With `email` or `phone`, \"once per customer\" is checked too; checkout checks every rule again. At most 20 checks a minute per IP.",
+        "security": [
+          {
+            "session": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-cart-token",
+            "schema": {
+              "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "description": "A guest cart token from an earlier `cartToken`. Ignored for signed-in customers."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {

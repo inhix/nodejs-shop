@@ -7,9 +7,13 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { getApiClient } from '../../../../api-client';
-import { load } from '../../../../api-error/api-result';
+import { load } from '@shop/next-session/api-result';
 import { getOrder } from '../../../../checkout/order-access';
+import { OrderEmailLink } from '../../../../checkout/order-email-link';
+import { BuyAgainForm, CancelOrderForm, SwitchToCodForm } from '../../../../checkout/order-forms';
+import { orderPageActions, orderTime } from '../../../../checkout/order-page-rules';
 import { OrderPayForm } from '../../../../checkout/order-pay-form';
+import { PaymentWait } from '../../../../checkout/payment-wait';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -19,11 +23,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * An order (#328, decision 2): where the bank sends the customer back and a cash-on-delivery
- * order lands. Its status, payment, items, total and pickup point, and "Оплатити" for a card
- * order still waiting for payment. The bank's return is never taken as payment: only the
- * provider confirms it (ADR 0019). 5f adds cancel, cash on delivery instead, waiting for the
- * bank, "Купити знову" and opening guest orders from the email's link.
+ * An order (#328, #334): where the bank sends the customer back, a cash-on-delivery order lands
+ * and the email's link opens. Its status, payment, items, total, pickup point and history, and
+ * what can be done now: pay, pay on delivery instead, cancel, or buy again. The bank's return is
+ * never taken as payment: only the provider confirms it (ADR 0019), so while the latest payment
+ * is open the page re-checks for a minute before offering the actions again.
  */
 export default async function OrderPage({
   params,
@@ -38,6 +42,7 @@ export default async function OrderPage({
     return (
       <div className="flex max-w-xl flex-col gap-4">
         <h1 className="text-3xl font-semibold">{t('title')}</h1>
+        <OrderEmailLink orderId={id} needed />
         <p>{t('noAccess')}</p>
       </div>
     );
@@ -50,11 +55,15 @@ export default async function OrderPage({
     );
   }
   const order = found.data;
-  const paymentFailed = (await searchParams).payment === 'failed';
-  const canPay = order.status === 'pending_payment' && order.paymentMethod === 'card';
+  const query = await searchParams;
+  const paymentFailed = query.payment === 'failed';
+  const can = orderPageActions(order, query.from === 'bank');
+  const canPay = can.pay;
   const providers = canPay ? await cardProviders() : [];
+  const time = (at: string) => orderTime(at, locale === 'en' ? 'en' : 'uk');
   return (
     <div className="flex max-w-2xl flex-col gap-6">
+      <OrderEmailLink orderId={order.id} needed={false} />
       <div className="flex flex-col gap-1">
         <h1 className="text-3xl font-semibold">{t('number', { number: order.number })}</h1>
         <p className="text-lg">{t(`status.${order.status}`)}</p>
@@ -65,23 +74,28 @@ export default async function OrderPage({
           <AlertDescription>{t('paymentFailed')}</AlertDescription>
         </Alert>
       )}
-      {canPay && order.paymentDueAt !== null && (
-        <section aria-labelledby="order-pay" className="flex flex-col gap-3">
-          <h2 id="order-pay" className="text-xl font-semibold">
-            {t('payTitle')}
-          </h2>
-          <p className="text-sm">
-            {t('payBefore', {
-              time: new Intl.DateTimeFormat(locale, {
-                hour: '2-digit',
-                minute: '2-digit',
-                timeZone: 'Europe/Kyiv',
-              }).format(new Date(order.paymentDueAt)),
-            })}
-          </p>
-          <OrderPayForm orderId={order.id} providers={providers} initialKey={randomUUID()} />
-        </section>
-      )}
+      <PaymentWait waiting={can.waitForBank}>
+        {canPay && order.paymentDueAt !== null && (
+          <section aria-labelledby="order-pay" className="flex flex-col gap-3">
+            <h2 id="order-pay" className="text-xl font-semibold">
+              {t('payTitle')}
+            </h2>
+            <p className="text-sm">
+              {t('payBefore', {
+                time: new Intl.DateTimeFormat(locale, {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  timeZone: 'Europe/Kyiv',
+                }).format(new Date(order.paymentDueAt)),
+              })}
+            </p>
+            <OrderPayForm orderId={order.id} providers={providers} initialKey={randomUUID()} />
+            {can.switchToCod && <SwitchToCodForm orderId={order.id} />}
+          </section>
+        )}
+        {can.cancel && <CancelOrderForm orderId={order.id} />}
+      </PaymentWait>
+      {can.buyAgain && <BuyAgainForm orderId={order.id} />}
       <section aria-labelledby="order-items" className="flex flex-col gap-2">
         <h2 id="order-items" className="text-xl font-semibold">
           {t('items')}
@@ -99,6 +113,12 @@ export default async function OrderPage({
             </li>
           ))}
         </ul>
+        {order.discount.amount > 0 && (
+          <p className="flex justify-between gap-4 border-t pt-2 text-sm">
+            <span>{t('discount')}</span>
+            <span className="tabular-nums">−{formatMoney(order.discount, locale)}</span>
+          </p>
+        )}
         <p className="flex justify-between gap-4 border-t pt-2 font-semibold">
           <span>{t('total')}</span>
           <span className="tabular-nums">{formatMoney(order.total, locale)}</span>
@@ -113,6 +133,21 @@ export default async function OrderPage({
           <p className="text-muted-foreground">{order.delivery.shortAddress}</p>
         </section>
       )}
+      <section aria-labelledby="order-history" className="flex flex-col gap-2 text-sm">
+        <h2 id="order-history" className="text-xl font-semibold">
+          {t('history')}
+        </h2>
+        <ol className="flex flex-col gap-1">
+          {order.timeline.map((entry) => (
+            <li key={`${entry.status}-${entry.at}`} className="flex justify-between gap-4">
+              <span>{t(`status.${entry.status}`)}</span>
+              <time dateTime={entry.at} className="tabular-nums text-muted-foreground">
+                {time(entry.at)}
+              </time>
+            </li>
+          ))}
+        </ol>
+      </section>
     </div>
   );
 }

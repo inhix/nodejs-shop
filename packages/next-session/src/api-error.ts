@@ -46,6 +46,12 @@ export function toApiError(error: unknown, response?: Response): ApiError {
   return { status: response.status, code, ...(requestId === undefined ? {} : { requestId }) };
 }
 
+/** Whole minutes to wait after `rate_limited`, from the API's `Retry-After` (seconds); 1 if absent. */
+export function retryAfterMinutes(response: Response): number {
+  const seconds = Number(response.headers.get('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds / 60) : 1;
+}
+
 /** RFC 6901 JSON Pointer (`/variants/0/price/amount`) to a dotted form path. */
 export function pointerToPath(pointer: string): string {
   if (pointer === '') return 'root';

@@ -63,7 +63,7 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-vi.mock('../session/session', () => ({
+vi.mock('@shop/next-session/session', () => ({
   getSessionToken: () => Promise.resolve(state.session),
 }));
 
@@ -235,6 +235,27 @@ describe('placeOrder', () => {
       href: { pathname: `/orders/${ORDER}`, query: { payment: 'failed' } },
       locale: 'uk',
     });
+  });
+
+  it('places the order with the discount code applied on the page (#330)', async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
+
+    await redirectOf(() =>
+      placeOrder(IDLE, form({ discountCode: 'SUMMER10', expectedAmount: '44100' })),
+    );
+
+    expect(state.calls[0]?.body).toMatchObject({
+      discountCode: 'SUMMER10',
+      expectedTotal: money(44_100),
+    });
+  });
+
+  it('sends no discount code when none is applied', async () => {
+    state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
+
+    await redirectOf(() => placeOrder(IDLE, form()));
+
+    expect(state.calls[0]?.body).not.toHaveProperty('discountCode');
   });
 
   it('keeps no guest token for a signed-in customer', async () => {

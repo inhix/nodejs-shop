@@ -14,9 +14,11 @@
   "dependencies": {
     "@shop/api-client": "workspace:*",
     "@shop/contracts": "workspace:*",
+    "@shop/next-session": "workspace:*",
     "@shop/ui": "workspace:*",
     "lucide-react": "catalog:",
     "next": "catalog:",
+    "next-intl": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "server-only": "catalog:",

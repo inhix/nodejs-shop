@@ -35,6 +35,10 @@ as generated, except for Prettier's formatting and their `cn` import, which poin
 `src/lib/utils.ts`. `cn` uses `clsx` and `tailwind-merge`, the long-standing shadcn utility;
 shadcn now generates an import from its young `cn` package instead, which we have not adopted.
 
+`FormField` is ours, not shadcn's: a `Label` and an `Input` with an optional hint and error,
+both tied to the input for screen readers (`aria-describedby`), used by the sign-in forms of
+both apps.
+
 The shadcn CLI is not a dependency. To add a component, generate it with the same version and
 settings in a scratch project outside the repo and copy it here:
 

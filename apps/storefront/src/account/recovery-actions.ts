@@ -5,12 +5,12 @@ import {
   passwordResetRequestSchema,
   verifyEmailRequestSchema,
 } from '@shop/contracts';
+import { toApiError } from '@shop/next-session/api-error';
+import { clearSession } from '@shop/next-session/session';
 
 import { getApiClient } from '../api-client';
-import { toApiError } from '../api-error/api-error';
 import { clearedCartCountCookie } from '../cart/cart-cookie';
 import { redirect } from '../i18n/navigation';
-import { clearSession } from '../session/session';
 import type { AuthFormState } from './form-actions';
 import { invalid, localeOf, refill, refused, send, write } from './form-actions';
 

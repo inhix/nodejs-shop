@@ -1,10 +1,10 @@
 import 'server-only';
 import { productDetailSchema, slugSchema } from '@shop/contracts';
 import type { Locale, ProductDetail } from '@shop/contracts';
+import { toApiError } from '@shop/next-session/api-error';
+import type { ApiError } from '@shop/next-session/api-error';
 import { cache } from 'react';
 
-import { toApiError } from '../api-error/api-error';
-import type { ApiError } from '../api-error/api-error';
 import { getPublicApiClient } from '../public-api-client';
 
 /** The API could not give a product page. Rendered by the `[locale]` error boundary. */

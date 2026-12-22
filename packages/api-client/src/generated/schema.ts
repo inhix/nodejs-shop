@@ -4072,7 +4072,10 @@ export interface operations {
     checkDiscountCode: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A guest cart token from an earlier `cartToken`. Ignored for signed-in customers. */
+                "x-cart-token"?: string;
+            };
             path?: never;
             cookie?: never;
         };

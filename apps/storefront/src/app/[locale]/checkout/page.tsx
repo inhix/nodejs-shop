@@ -7,13 +7,14 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 
 import { getApiClient } from '../../../api-client';
-import { load } from '../../../api-error/api-result';
+import { load } from '@shop/next-session/api-result';
 import { getCart } from '../../../cart/load-cart';
 import { CheckoutForm } from '../../../checkout/checkout-form';
 import type { CheckoutPrefill } from '../../../checkout/checkout-form';
+import { latestAwaitingPayment } from '../../../checkout/order-access';
 import { OrderSummary } from '../../../checkout/order-summary';
 import { Link } from '../../../i18n/navigation';
-import { getSessionToken } from '../../../session/session';
+import { getSessionToken } from '@shop/next-session/session';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Checkout' });
@@ -35,6 +36,9 @@ export default async function CheckoutPage() {
   const blocked =
     cart.ok &&
     (cart.data.lines.length === 0 || cart.data.lines.some((line) => line.status !== 'ok'));
+  // Back from the bank's page: the cart is empty, the order waits for payment (#334).
+  const awaitingPayment =
+    cart.ok && cart.data.lines.length === 0 ? await latestAwaitingPayment(locale) : null;
   const signedIn = (await getSessionToken()) !== undefined;
   const prefill = signedIn ? await prefillOf() : {};
   const options = await checkoutOptions();
@@ -53,17 +57,16 @@ export default async function CheckoutPage() {
         </p>
       )}
       {cart.ok && options !== null ? (
-        <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-          <CheckoutForm
-            blocked={blocked}
-            prefill={prefill}
-            options={options}
-            // Shipping is paid to the carrier (0) and discounts come later (#307, 5e-3).
-            expected={cart.data.subtotal}
-            initialKey={randomUUID()}
-          />
-          {!blocked && <OrderSummary cart={cart.data} locale={locale} />}
-        </div>
+        <CheckoutForm
+          blocked={blocked}
+          awaitingPayment={awaitingPayment}
+          prefill={prefill}
+          options={options}
+          // Shipping is paid to the carrier (0); a discount code lowers it on the page (#330).
+          expected={cart.data.subtotal}
+          initialKey={randomUUID()}
+          summary={<OrderSummary cart={cart.data} locale={locale} />}
+        />
       ) : (
         <Alert variant="destructive">
           <AlertDescription>{t('cartUnavailable')}</AlertDescription>

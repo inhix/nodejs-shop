@@ -1,4 +1,4 @@
-import type { CookieWrite } from '../session/session-cookie';
+import type { CookieWrite } from '@shop/next-session/session-cookie';
 
 /**
  * Guest orders this browser may open (ADR 0028): the last 10 `orderId` and token pairs, httpOnly,

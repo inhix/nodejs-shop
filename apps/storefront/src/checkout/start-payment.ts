@@ -5,8 +5,8 @@ import { IDEMPOTENCY_KEY_HEADER, ORDER_TOKEN_HEADER, paymentAttemptSchema } from
 import type { CardPaymentProvider, PaymentAction } from '@shop/contracts';
 
 import { getApiClient } from '../api-client';
-import type { ApiError } from '../api-error/api-error';
-import { load } from '../api-error/api-result';
+import type { ApiError } from '@shop/next-session/api-error';
+import { load } from '@shop/next-session/api-result';
 
 /**
  * Starts a card payment for an order (#328): a new attempt with the chosen provider, under a new

@@ -270,7 +270,7 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
           reference: attempt.paymentId,
           destination: `Замовлення №${String(order.number)}`,
         },
-        redirectUrl: `https://shop.test/orders/${order.id}`,
+        redirectUrl: `https://shop.test/orders/${order.id}?from=bank`,
         webHookUrl: 'https://api.shop.test/webhooks/monobank',
         paymentType: 'debit',
       });
