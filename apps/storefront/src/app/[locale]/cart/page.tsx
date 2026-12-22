@@ -18,13 +18,26 @@ export default async function CartPage({ searchParams }: PageProps<'/[locale]/ca
   const t = await getTranslations({ locale, namespace: 'Cart' });
   const loaded = await getCart(locale);
   // Sent back from checkout (#326): the cart was empty or had lines that cannot be ordered.
-  const fromCheckout = (await searchParams).from === 'checkout';
+  const query = await searchParams;
+  const fromCheckout = query.from === 'checkout';
+  // Sent from an order's "Купити знову" (#334): how many of its lines the cart refused.
+  const fromReorder = query.from === 'reorder';
+  const skipped = Number(typeof query.skipped === 'string' ? query.skipped : 0);
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-3xl font-semibold">{t('title')}</h1>
       {fromCheckout && (
         <Alert role="status">
           <AlertDescription>{t('backFromCheckout')}</AlertDescription>
+        </Alert>
+      )}
+      {fromReorder && (
+        <Alert role="status">
+          <AlertDescription>
+            {Number.isInteger(skipped) && skipped > 0
+              ? t('fromReorderSkipped', { count: skipped })
+              : t('fromReorder')}
+          </AlertDescription>
         </Alert>
       )}
       {loaded.ok ? (

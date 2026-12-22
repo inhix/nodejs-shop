@@ -610,7 +610,12 @@ export class PaymentsService {
         orderNumber: order.number,
         amount: payment.amount,
         expiresAt,
-        returnUrl: storefrontLink(this.urls.storefrontUrl, order.locale, `/orders/${order.id}`),
+        // `from=bank`: the order page waits a minute for the provider's confirmation (#334).
+        returnUrl: storefrontLink(
+          this.urls.storefrontUrl,
+          order.locale,
+          `/orders/${order.id}?from=bank`,
+        ),
         webhookUrl: `${this.urls.publicApiUrl}/webhooks/${provider}`,
         locale: order.locale,
       });

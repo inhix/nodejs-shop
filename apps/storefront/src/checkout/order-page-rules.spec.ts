@@ -1,0 +1,113 @@
+import type { Order } from '@shop/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { orderErrorKey, orderPageActions, orderTime } from './order-page-rules';
+
+type Shape = Pick<Order, 'status' | 'paymentMethod' | 'payment' | 'delivery'>;
+
+const branch: NonNullable<Order['delivery']> = {
+  carrier: 'nova_poshta',
+  kind: 'branch',
+  number: '1',
+  name: 'Відділення №1',
+  shortAddress: 'Тестова, 1',
+  city: 'Київ',
+  region: 'Київська',
+};
+
+function order(overrides: Partial<Shape> = {}): Shape {
+  return {
+    status: 'pending_payment',
+    paymentMethod: 'card',
+    payment: { state: 'not_started' },
+    delivery: branch,
+    ...overrides,
+  };
+}
+
+describe('orderPageActions', () => {
+  it('offers paying, paying on delivery and cancelling for a card order waiting for payment', () => {
+    expect(orderPageActions(order())).toEqual({
+      pay: true,
+      switchToCod: true,
+      cancel: true,
+      buyAgain: false,
+      waitForBank: false,
+    });
+  });
+
+  it('offers no pay on delivery to a locker, nor for an order from before delivery snapshots', () => {
+    expect(orderPageActions(order({ delivery: { ...branch, kind: 'locker' } })).switchToCod).toBe(
+      false,
+    );
+    expect(orderPageActions(order({ delivery: null })).switchToCod).toBe(false);
+  });
+
+  it('waits after coming back from the bank, unless it declined', () => {
+    expect(orderPageActions(order(), true).waitForBank).toBe(true);
+    expect(orderPageActions(order(), false).waitForBank).toBe(false);
+    expect(orderPageActions(order({ payment: { state: 'declined' } }), true).waitForBank).toBe(
+      false,
+    );
+    expect(
+      orderPageActions(order({ status: 'paid', payment: { state: 'paid' } }), true).waitForBank,
+    ).toBe(false);
+  });
+
+  it('waits while the bank says it is processing the payment', () => {
+    expect(orderPageActions(order({ payment: { state: 'in_progress' } })).waitForBank).toBe(true);
+    expect(orderPageActions(order({ payment: { state: 'declined' } })).waitForBank).toBe(false);
+    expect(
+      orderPageActions(order({ status: 'paid', payment: { state: 'in_progress' } })).waitForBank,
+    ).toBe(false);
+  });
+
+  it('lets a confirmed cash-on-delivery order be cancelled, and nothing else', () => {
+    expect(
+      orderPageActions(
+        order({
+          status: 'confirmed',
+          paymentMethod: 'cod',
+          payment: { state: 'cash_on_delivery' },
+        }),
+      ),
+    ).toEqual({
+      pay: false,
+      switchToCod: false,
+      cancel: true,
+      buyAgain: false,
+      waitForBank: false,
+    });
+  });
+
+  it.each(['paid', 'fulfilling', 'shipped', 'delivered', 'refund_pending'] as const)(
+    'offers nothing for a %s order',
+    (status) => {
+      expect(Object.values(orderPageActions(order({ status })))).not.toContain(true);
+    },
+  );
+
+  it.each(['cancelled', 'completed', 'refunded', 'returned'] as const)(
+    'offers buying a %s order again',
+    (status) => {
+      expect(orderPageActions(order({ status }))).toMatchObject({ buyAgain: true, cancel: false });
+    },
+  );
+});
+
+describe('orderTime', () => {
+  it('writes the moment in Kyiv time', () => {
+    // 12:05 UTC is 14:05 in Kyiv in winter.
+    expect(orderTime('2026-12-22T12:05:00.000Z', 'uk')).toBe('22.12.2026, 14:05');
+    expect(orderTime('2026-07-01T21:30:00.000Z', 'en')).toBe('02/07/2026, 00:30');
+  });
+});
+
+describe('orderErrorKey', () => {
+  it('maps the API refusals and falls back to a general message', () => {
+    expect(orderErrorKey('cod_limit')).toBe('codLimit');
+    expect(orderErrorKey('payment_in_progress')).toBe('paymentInProgress');
+    expect(orderErrorKey('order_not_cancellable')).toBe('notCancellable');
+    expect(orderErrorKey('something_new')).toBe('generic');
+  });
+});
