@@ -2,11 +2,15 @@ import { MAX_KOPIYKAS } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  clearAllParams,
+  clearSheetParams,
+  filterChips,
   firstPageParams,
   hasFilters,
   isPlainCatalog,
   nextPageParams,
   parseCatalogParams,
+  sheetFilterCount,
   toProductsQuery,
   toSearchParams,
 } from './catalog-params';
@@ -98,6 +102,7 @@ describe('toProductsQuery', () => {
       ),
     ).toEqual({
       locale: 'en',
+      limit: 24,
       category: 'dresses',
       q: 'сукня',
       minPrice: 10_000,
@@ -108,13 +113,14 @@ describe('toProductsQuery', () => {
     });
   });
 
-  it('sends only the locale for an unfiltered catalog', () => {
-    expect(toProductsQuery({ inStock: false }, 'uk')).toEqual({ locale: 'uk' });
+  it('sends only the locale and the page size for an unfiltered catalog', () => {
+    expect(toProductsQuery({ inStock: false }, 'uk')).toEqual({ locale: 'uk', limit: 24 });
   });
 
   it('keeps a zero price', () => {
     expect(toProductsQuery({ inStock: false, minPrice: 0 }, 'uk')).toEqual({
       locale: 'uk',
+      limit: 24,
       minPrice: 0,
     });
   });
@@ -178,5 +184,58 @@ describe('isPlainCatalog (#338)', () => {
     expect(isPlainCatalog({ inStock: false, minPrice: 100 })).toBe(false);
     expect(isPlainCatalog({ inStock: false, sort: 'newest' })).toBe(false);
     expect(isPlainCatalog({ inStock: false, cursor: 'abc' })).toBe(false);
+  });
+});
+
+describe('filter chips (#355)', () => {
+  const all = {
+    q: 'льон',
+    minPrice: 50,
+    maxPrice: 200,
+    inStock: true,
+    sort: 'relevance',
+    cursor: 'c2',
+  } as const;
+
+  it('has a chip per filter, each removing only itself and starting from the first page', () => {
+    expect(filterChips(all)).toEqual([
+      // Without the search, a sort by relevance goes too: the API refuses it.
+      { kind: 'q', q: 'льон', remove: { minPrice: '50', maxPrice: '200', inStock: 'true' } },
+      {
+        kind: 'price',
+        min: 50,
+        max: 200,
+        remove: { q: 'льон', inStock: 'true', sort: 'relevance' },
+      },
+      {
+        kind: 'inStock',
+        remove: { q: 'льон', minPrice: '50', maxPrice: '200', sort: 'relevance' },
+      },
+    ]);
+  });
+
+  it('has a price chip for one bound alone', () => {
+    expect(filterChips({ inStock: false, maxPrice: 300 })).toEqual([
+      { kind: 'price', max: 300, remove: {} },
+    ]);
+  });
+
+  it('has no chips for a sort or a page alone', () => {
+    expect(filterChips({ inStock: false, sort: 'price_asc', cursor: 'c2' })).toEqual([]);
+  });
+
+  it('clears everything but a sort that still works', () => {
+    expect(clearAllParams(all)).toEqual({});
+    expect(clearAllParams({ ...all, sort: 'price_desc' })).toEqual({ sort: 'price_desc' });
+  });
+
+  it("clears the sheet's filters and keeps the search and the sort", () => {
+    expect(clearSheetParams(all)).toEqual({ q: 'льон', sort: 'relevance' });
+  });
+
+  it('counts the price range once and the stock filter once', () => {
+    expect(sheetFilterCount(all)).toBe(2);
+    expect(sheetFilterCount({ inStock: false, minPrice: 10 })).toBe(1);
+    expect(sheetFilterCount({ inStock: false, q: 'льон' })).toBe(0);
   });
 });

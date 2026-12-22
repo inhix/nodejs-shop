@@ -4,7 +4,9 @@ test('the home page leads to the printing preview and the catalog @phone', async
   page,
 }, testInfo) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Тканини для шиття й рукоділля');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Тканини метражем і друк вашого малюнка',
+  );
   await expect(page.getByRole('heading', { name: 'Новинки' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Друк на тканині' })).toBeAttached();
   await checkAccessibility(page, testInfo, `the home page (${testInfo.project.name})`);

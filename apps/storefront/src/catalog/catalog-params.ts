@@ -26,6 +26,9 @@ export type StoreProductsQuery = NonNullable<
 >;
 
 const KOPIYKAS_PER_HRYVNIA = 100;
+
+/** Products per page: 24 fills whole rows of 2, 3 and 4 columns (#355, decision 5). */
+export const CATALOG_PAGE_SIZE = 24;
 const query = storeProductListQuerySchema.shape;
 /** Whole hryvnias whose kopiykas still fit the contract's price bound. */
 const hryvniasSchema = queryInteger(
@@ -91,6 +94,7 @@ export function toProductsQuery(
   const { q, minPrice, maxPrice, inStock, sort, cursor } = filters;
   return {
     locale,
+    limit: CATALOG_PAGE_SIZE,
     ...(category !== undefined && { category }),
     ...(q !== undefined && { q }),
     ...(minPrice !== undefined && { minPrice: minPrice * KOPIYKAS_PER_HRYVNIA }),
@@ -138,4 +142,65 @@ export function hasFilters({ q, minPrice, maxPrice, inStock }: CatalogFilters): 
  */
 export function isPlainCatalog(filters: CatalogFilters): boolean {
   return !hasFilters(filters) && filters.sort === undefined && filters.cursor === undefined;
+}
+
+/** One removable chip above the results (#355, decision 6), with the query that removes it. */
+export type FilterChip =
+  | { kind: 'q'; q: string; remove: Record<string, string> }
+  | { kind: 'price'; min?: number; max?: number; remove: Record<string, string> }
+  | { kind: 'inStock'; remove: Record<string, string> };
+
+/** A sort by relevance needs a search: without the search it goes too. */
+function sortWithout(filters: CatalogFilters, q: string | undefined): CatalogFilters['sort'] {
+  return q === undefined && filters.sort === 'relevance' ? undefined : filters.sort;
+}
+
+/**
+ * The chips for what narrows the list: the search, the price range and "in stock". Removing
+ * one keeps the others and starts from the first page.
+ */
+export function filterChips(filters: CatalogFilters): FilterChip[] {
+  const base: CatalogFilters = { ...filters, cursor: undefined };
+  const chips: FilterChip[] = [];
+  if (filters.q !== undefined) {
+    chips.push({
+      kind: 'q',
+      q: filters.q,
+      remove: toSearchParams({ ...base, q: undefined, sort: sortWithout(filters, undefined) }),
+    });
+  }
+  if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
+    chips.push({
+      kind: 'price',
+      ...(filters.minPrice !== undefined && { min: filters.minPrice }),
+      ...(filters.maxPrice !== undefined && { max: filters.maxPrice }),
+      remove: toSearchParams({ ...base, minPrice: undefined, maxPrice: undefined }),
+    });
+  }
+  if (filters.inStock) {
+    chips.push({ kind: 'inStock', remove: toSearchParams({ ...base, inStock: false }) });
+  }
+  return chips;
+}
+
+/** "Скинути все": every filter and the search go; a sort that still works stays. */
+export function clearAllParams(filters: CatalogFilters): Record<string, string> {
+  return toSearchParams({ inStock: false, sort: sortWithout(filters, undefined) });
+}
+
+/** The sheet's reset: its own filters (price, stock) go; the search and the sort stay. */
+export function clearSheetParams(filters: CatalogFilters): Record<string, string> {
+  return toSearchParams({
+    ...filters,
+    minPrice: undefined,
+    maxPrice: undefined,
+    inStock: false,
+    cursor: undefined,
+  });
+}
+
+/** How many of the sheet's filters are set, for "Фільтри · N": the price range counts once. */
+export function sheetFilterCount(filters: CatalogFilters): number {
+  const price = filters.minPrice !== undefined || filters.maxPrice !== undefined ? 1 : 0;
+  return price + (filters.inStock ? 1 : 0);
 }

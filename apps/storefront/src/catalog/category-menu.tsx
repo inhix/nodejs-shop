@@ -10,8 +10,8 @@ function MenuLink({ href, active, label }: { href: string; active: boolean; labe
       href={href}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'block rounded-md px-2 py-1 hover:bg-muted',
-        active && 'bg-muted font-semibold',
+        'block py-1.5 underline-offset-4 hover:underline',
+        active && 'font-semibold text-primary',
       )}
     >
       {label}
@@ -30,7 +30,7 @@ function Level({ nodes, activeSlug }: { nodes: CategoryNode[]; activeSlug?: stri
             label={node.name}
           />
           {node.children.length > 0 && (
-            <div className="ml-3 border-l pl-2">
+            <div className="ml-1 border-l pl-3">
               <Level nodes={node.children} activeSlug={activeSlug} />
             </div>
           )}
@@ -53,10 +53,10 @@ export function CategoryMenu({
 }) {
   const t = useTranslations('Catalog');
   return (
-    <nav aria-label={t('categories')} className="flex flex-col gap-0.5 text-sm">
+    <nav aria-label={t('categories')} className="flex flex-col text-[0.9375rem]">
       <MenuLink href="/catalog" active={activeSlug === undefined} label={t('allProducts')} />
       {tree === null ? (
-        <p role="status" className="px-2 py-1 text-muted-foreground">
+        <p role="status" className="py-1.5 text-muted-foreground">
           {t('categoriesUnavailable')}
         </p>
       ) : (

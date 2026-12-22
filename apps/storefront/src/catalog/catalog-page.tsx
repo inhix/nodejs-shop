@@ -1,3 +1,4 @@
+import { STORE_PRODUCT_SORTS } from '@shop/contracts';
 import type { Locale as SiteLocale, StoreProductList } from '@shop/contracts';
 import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
 import type { Metadata } from 'next';
@@ -15,17 +16,23 @@ import { catalogErrorKey } from './catalog-error';
 import { FiltersForm } from './catalog-forms';
 import type { CatalogFilters } from './catalog-params';
 import {
+  clearSheetParams,
   firstPageParams,
   hasFilters,
   isPlainCatalog,
   nextPageParams,
   parseCatalogParams,
+  sheetFilterCount,
   toProductsQuery,
+  toSearchParams,
 } from './catalog-params';
 import { CategoryMenu } from './category-menu';
+import { FilterChips } from './filter-chips';
+import { FilterSheet } from './filter-sheet';
 import { categoryTree } from './category-tree';
 import { getCategories, getProducts } from './load-catalog';
 import { ProductCard } from './product-card';
+import { SortForm } from './sort-form';
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -81,6 +88,15 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const heading =
     filters.q === undefined ? (category?.name ?? t('title')) : t('searchTitle', { q: filters.q });
 
+  const tree = categories.ok ? categoryTree(categories.data) : null;
+  // Sorting by relevance needs a search query; the default is relevance with one, newest without.
+  const sorts = STORE_PRODUCT_SORTS.filter(
+    (sort) => sort !== 'relevance' || filters.q !== undefined,
+  );
+  const sort = filters.sort ?? (filters.q === undefined ? 'newest' : 'relevance');
+  // The sort form keeps the search and filters; a new sort starts from the first page.
+  const rest = toSearchParams({ ...filters, sort: undefined, cursor: undefined });
+
   return (
     <div className="flex flex-col gap-6">
       {category !== undefined && categories.ok && (
@@ -92,16 +108,39 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           }))}
         />
       )}
-      <h1 className="text-3xl font-semibold">{heading}</h1>
-      <div className="grid gap-8 md:grid-cols-[14rem_1fr]">
-        <aside className="flex flex-col gap-6">
-          <CategoryMenu
-            tree={categories.ok ? categoryTree(categories.data) : null}
-            activeSlug={categorySlug}
-          />
-          <FiltersForm action={action} filters={filters} invalid={invalid} />
+      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">{heading}</h1>
+      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
+        <aside className="flex flex-col gap-8 max-lg:hidden">
+          <CategoryMenu tree={tree} activeSlug={categorySlug} />
+          <div className="border-t border-foreground pt-5">
+            <FiltersForm action={action} filters={filters} invalid={invalid} idPrefix="sidebar" />
+          </div>
         </aside>
-        <section aria-label={heading}>
+        <section aria-label={heading} className="flex min-w-0 flex-col gap-5">
+          <div className="flex flex-col gap-3 lg:flex-row-reverse lg:items-start lg:justify-between">
+            <div className="grid grid-cols-2 gap-2.5 lg:block lg:w-56 lg:shrink-0">
+              <div className="lg:hidden">
+                {/* Keyed by the filters, so applying them (a new URL) closes the sheet. */}
+                <FilterSheet
+                  key={JSON.stringify([categorySlug, filters])}
+                  count={sheetFilterCount(filters)}
+                >
+                  <CategoryMenu tree={tree} activeSlug={categorySlug} />
+                  <div className="flex flex-1 flex-col border-t border-foreground pt-5">
+                    <FiltersForm
+                      action={action}
+                      filters={filters}
+                      invalid={invalid}
+                      idPrefix="sheet"
+                      sheet={{ resetHref: { pathname: path, query: clearSheetParams(filters) } }}
+                    />
+                  </div>
+                </FilterSheet>
+              </div>
+              <SortForm action={action} sorts={sorts} sort={sort} keep={rest} />
+            </div>
+            <FilterChips path={path} filters={filters} />
+          </div>
           {products.ok ? (
             <Results path={path} filters={filters} list={products.data} />
           ) : (
@@ -160,7 +199,7 @@ async function Results({
   const next = nextPageParams(filters, list.nextCursor);
   return (
     <div className="flex flex-col gap-6">
-      <ul className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-4 max-md:gap-2.5 md:grid-cols-3">
         {list.items.map((product) => (
           <li key={product.id}>
             <ProductCard product={product} />
@@ -168,7 +207,7 @@ async function Results({
         ))}
       </ul>
       {(next !== null || filters.cursor !== undefined) && (
-        <nav aria-label={t('pagination.label')} className="flex gap-2">
+        <nav aria-label={t('pagination.label')} className="flex justify-center gap-2">
           {filters.cursor !== undefined && (
             <Link
               href={{ pathname: path, query: firstPageParams(filters) }}
