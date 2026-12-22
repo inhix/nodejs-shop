@@ -47,6 +47,7 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0028](0028-storefront-state.md) | Storefront state: cookies, server actions and route handlers | Accepted |
 | [0029](0029-demo-environment.md) | A demo environment on Railway, apart from the AWS plan | Proposed |
 | [0030](0030-visual-design-e1.md) | Visual design E1: colours, fonts and square corners | Accepted |
-| [0031](0031-selling-by-length.md) | Selling by length: quantities in thousandths of a unit | Accepted |
+| [0031](0031-selling-by-length.md) | Selling by length: quantities in thousandths of a unit | Superseded by 0032 |
+| [0032](0032-fabric-length-measure.md) | Fabric as a length measure beside pieces | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

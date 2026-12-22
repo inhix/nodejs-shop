@@ -1,6 +1,6 @@
 # 0031. Selling by length: quantities in thousandths of a unit
 
-- Status: Accepted
+- Status: Superseded by [0032](0032-fabric-length-measure.md)
 - Date: 2026-12-22
 
 ## Context
