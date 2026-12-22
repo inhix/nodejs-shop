@@ -28,12 +28,16 @@ export function pageContentSecurityPolicy(): string {
  * `/uk/catalog` redirects to `/catalog`, so each page has one URL per language. Then the
  * session cookie follows the API session's sliding expiry (ADR 0012): server components cannot
  * write cookies, the proxy can. Last, pages get their Content-Security-Policy, which replaces
- * the baseline from `next.config.ts` (ADR 0027).
+ * the baseline from `next.config.ts` (ADR 0027), and `X-Robots-Tag: noindex` while the shop is
+ * not indexable (#338).
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const response = localeRouting(request);
   await refreshSession(request, response, getConfig().API_URL);
   response.headers.set('content-security-policy', pageContentSecurityPolicy());
+  // Out of search results unless the shop is switched to indexable (#338, decision 5):
+  // local development and the demo. `robots.txt` says the same to crawlers that read it.
+  if (!getConfig().STOREFRONT_INDEXABLE) response.headers.set('x-robots-tag', 'noindex, nofollow');
   return response;
 }
 

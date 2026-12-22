@@ -15,4 +15,7 @@ export const routing = defineRouting({
   localePrefix: 'as-needed',
   localeDetection: false,
   localeCookie: false,
+  // The language alternates are `<link rel="alternate">` tags built from `STOREFRONT_URL`
+  // (#338): one source, never the request's host (ADR 0025, Amendments).
+  alternateLinks: false,
 });

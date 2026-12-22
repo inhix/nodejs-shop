@@ -82,3 +82,11 @@ one helper (`storefrontLink` in `apps/api/src/platform/`). The language is the o
 order links and the user's for account links, the same one the email is written in. The
 storefront's locale test checks its `defaultLocale` against `DEFAULT_LOCALE`, so the two cannot
 drift. Links sent before this change have no prefix and open the Ukrainian page, as before.
+
+### Language alternates in the pages, not in `Link` headers (2026-12-22, #338)
+
+next-intl built its `Link` headers from the request's host, which a client chooses, and no page
+had a canonical address. Every public page now has `<link rel="canonical">` and
+`<link rel="alternate" hreflang>` (`uk`, `en`, and `x-default` pointing at `uk`) built from the
+`STOREFRONT_URL` setting, and next-intl's `alternateLinks` is off, so the two can never disagree.
+The sitemap lists both languages of each page with the same alternates.

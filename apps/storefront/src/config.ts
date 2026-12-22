@@ -9,6 +9,23 @@ export const LIQPAY_CHECKOUT_ORIGIN = 'https://www.liqpay.ua';
 export const configSchema = z.object({
   API_URL: z.url({ protocol: /^https?$/ }),
   /**
+   * The shop's public address (#338), the same value the API's `STOREFRONT_URL` has: canonical
+   * addresses, language alternates, the sitemap and `robots.txt` are absolute. Never taken from
+   * a request's `Host`, which a client chooses. Kept as an origin, without a trailing slash.
+   */
+  STOREFRONT_URL: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => new URL(value).pathname === '/', 'Expected an origin, without a path')
+    .transform((value) => new URL(value).origin),
+  /**
+   * Whether search engines may index the shop (#338, decision 5). Off unless `true`: local
+   * development and the demo stay out of search results; production switches it on.
+   */
+  STOREFRONT_INDEXABLE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  /**
    * Where product images are served from (ADR 0015): the same value the API has. Only its
    * origin is used, to let pages load images from it (ADR 0027).
    */

@@ -5,6 +5,7 @@ import { ConfigValidationError, mediaOrigin, parseConfig } from './config';
 const valid = {
   API_URL: 'http://127.0.0.1:3000',
   ASSETS_BASE_URL: 'http://127.0.0.1:8333/shop-media',
+  STOREFRONT_URL: 'https://shop.example.com',
 };
 
 describe('parseConfig', () => {
@@ -12,7 +13,28 @@ describe('parseConfig', () => {
     expect(parseConfig(valid)).toEqual({
       ...valid,
       PAYMENT_FORM_ORIGINS: ['https://www.liqpay.ua'],
+      STOREFRONT_INDEXABLE: false,
     });
+  });
+
+  // #338: absolute addresses for canonical tags, the sitemap and robots.txt.
+  it('keeps STOREFRONT_URL as an origin, and refuses one with a path', () => {
+    expect(
+      parseConfig({ ...valid, STOREFRONT_URL: 'https://shop.example.com/' }).STOREFRONT_URL,
+    ).toBe('https://shop.example.com');
+    expect(() => parseConfig({ ...valid, STOREFRONT_URL: 'https://shop.example.com/uk' })).toThrow(
+      'STOREFRONT_URL',
+    );
+  });
+
+  it('is indexable only when STOREFRONT_INDEXABLE is exactly true', () => {
+    expect(parseConfig({ ...valid, STOREFRONT_INDEXABLE: 'true' }).STOREFRONT_INDEXABLE).toBe(true);
+    expect(parseConfig({ ...valid, STOREFRONT_INDEXABLE: 'false' }).STOREFRONT_INDEXABLE).toBe(
+      false,
+    );
+    expect(() => parseConfig({ ...valid, STOREFRONT_INDEXABLE: 'yes' })).toThrow(
+      'STOREFRONT_INDEXABLE',
+    );
   });
 
   // #328: where a payment form may be posted (LiqPay's checkout).
@@ -36,7 +58,7 @@ describe('parseConfig', () => {
     );
   });
 
-  it.each(['API_URL', 'ASSETS_BASE_URL'])('requires %s, naming it', (name) => {
+  it.each(['API_URL', 'ASSETS_BASE_URL', 'STOREFRONT_URL'])('requires %s, naming it', (name) => {
     expect(() => parseConfig({ ...valid, [name]: undefined })).toThrow(name);
   });
 

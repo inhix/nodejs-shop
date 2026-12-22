@@ -37,6 +37,7 @@ function stubApi(...answers: Response[]): Request[] {
 describe('getApiClient', () => {
   beforeEach(() => {
     vi.stubEnv('API_URL', 'http://api.test');
+    vi.stubEnv('STOREFRONT_URL', 'https://shop.example.com');
     vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
     incoming.headers = new Headers({ 'x-forwarded-for': 'forged, 198.51.100.7' });
     incoming.session = undefined;

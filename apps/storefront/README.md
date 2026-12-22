@@ -76,8 +76,16 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
 
 ## Endpoints
 
-- `/` and `/en`: placeholder home page with the site header and footer, showing whether the API
-  is reachable (rendered per request). Unknown paths render the localized 404 page.
+- `/` and `/en` (#338): the home page: a line about the shop, the top-level categories, the 8
+  newest products and three facts (delivery, payment, returns). Rendered per request from the
+  public API client's cached answers (`src/seo/public-catalog.ts`). Unknown paths render the
+  localized 404 page.
+- Search engines (#338, `src/seo/`): every public page (home, catalog, categories, products) has
+  a canonical address and `uk`/`en`/`x-default` alternates built from `STOREFRONT_URL`; catalog
+  pages with a search, filter, sort or cursor are `noindex, follow`; category and product pages
+  have visible breadcrumbs with BreadcrumbList data. `/robots.txt` and `/sitemap.xml` are
+  generated per request. Until `STOREFRONT_INDEXABLE=true`, `robots.txt` disallows everything,
+  the sitemap is empty and the proxy adds `X-Robots-Tag: noindex, nofollow` to every page.
 - `/catalog` and `/catalog/[categorySlug]` (and `/en/...`): the product list, rendered per
   request from `GET /store/categories` and `GET /store/products` (`src/catalog/`). The URL query
   holds the search and filters: `q`, `minPrice`/`maxPrice` in whole hryvnias (sent to the API in

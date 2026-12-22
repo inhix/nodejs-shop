@@ -12,12 +12,25 @@ import { config, proxy } from './proxy';
 // The config is parsed once per process (and file), so every test shares these values.
 beforeEach(() => {
   vi.stubEnv('API_URL', 'http://api.test');
+  vi.stubEnv('STOREFRONT_URL', 'https://shop.example.com');
   vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
 });
 
 function request(path: string, headers: Record<string, string> = {}) {
   return new NextRequest(`http://shop.test${path}`, { headers });
 }
+
+describe('proxy (search engines, #338)', () => {
+  it('keeps every page out of search results while the shop is not indexable', async () => {
+    expect((await proxy(request('/catalog'))).headers.get('x-robots-tag')).toBe(
+      'noindex, nofollow',
+    );
+  });
+
+  it('sends no Link headers: the alternates are in the pages, from STOREFRONT_URL', async () => {
+    expect((await proxy(request('/catalog'))).headers.get('link')).toBeNull();
+  });
+});
 
 describe('proxy (locale routing)', () => {
   it('serves Ukrainian without a prefix', async () => {
