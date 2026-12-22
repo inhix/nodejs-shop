@@ -1,0 +1,10 @@
+{
+  "extends": "@shop/config-ts/node.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["*.ts", "stack", "tests", "eslint.config.js"],
+  "exclude": ["node_modules"]
+}

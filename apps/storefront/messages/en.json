@@ -5,10 +5,10 @@
   "Header": {
     "language": "Site language",
     "cart": "Cart",
-    "cartWithCount": "Cart: {count, plural, one {# item} other {# items}}",
     "signIn": "Sign in",
     "account": "My account",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "cartItems": ": {count, plural, one {# item} other {# items}}"
   },
   "Footer": {
     "copyright": "© {year} Shop"

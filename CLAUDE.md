@@ -204,6 +204,7 @@ pnpm lint                         # ESLint in every package, then root-level fil
 pnpm typecheck                    # tsc --noEmit in every package, then root-level files
 pnpm test                         # tests in every package
 pnpm test:coverage                # the same tests with V8 coverage (summary + coverage/lcov.info per package)
+pnpm e2e                          # Playwright smoke tests + axe on the storefront (needs Docker; apps/e2e/README.md)
 pnpm format / pnpm format:check   # Prettier write / check (docs/ is excluded)
 pnpm generate                     # rebuild openapi.json and the api-client types after a contract change
 pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @shop/config-eslint lint
@@ -232,7 +233,7 @@ PR and push to `main`; `pr-title` runs commitlint on the PR title, because it be
 commit message. `docker-build` builds every app image in a matrix,
 waits for each health check, applies the API image's migrations to a real Postgres, then scans
 each image with Trivy. All three are required checks on `main`;
-so are CodeQL (`codeql.yml`) and `dependency-review`. `terraform` (`terraform.yml`) runs fmt, validate,
+so are CodeQL (`codeql.yml`) and `dependency-review`. `e2e` (in `ci.yml`) runs the storefront's Playwright and axe tests; not required yet. `terraform` (`terraform.yml`) runs fmt, validate,
 mock-provider tests, tflint and Trivy's misconfiguration scan on `infra/` without AWS credentials. Actions are pinned by commit SHA. Renovate
 (`renovate.json`) opens dependency update PRs weekly.
 
