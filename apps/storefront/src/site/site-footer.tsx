@@ -13,7 +13,7 @@ export function SiteFooter() {
   const tLegal = useTranslations('Legal');
   return (
     <footer className="bg-muted">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-muted-foreground lg:flex-row lg:items-start lg:justify-between">
+      <div className="mx-auto flex max-w-310 flex-col gap-4 px-4 py-8 md:px-8 text-sm text-muted-foreground lg:flex-row lg:items-start lg:justify-between">
         <nav aria-label={tLegal('footerLabel')}>
           <ul className="flex flex-wrap gap-x-5 gap-y-2">
             {LEGAL_PAGES.map((page) => (

@@ -1,0 +1,38 @@
+import type { ProductSummary } from '@shop/contracts';
+import { formatMoney } from '@shop/ui';
+import { ImageIcon } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+
+import { Link } from '../i18n/navigation';
+import { ProductImage } from '../images/product-image';
+
+/** About a sixth of the page on wide screens, 40% of a phone's width in its strip. */
+const SIZES = '(min-width: 1280px) 160px, (min-width: 768px) 16vw, 40vw';
+
+/**
+ * A product in the home page's "Новинки" (#353): a square image with the name and the price
+ * under it, no frame, as in E1. The image's alt text is empty: the link reads the name.
+ */
+export function CaptionCard({ product }: { product: ProductSummary }) {
+  const t = useTranslations('Catalog.product');
+  const locale = useLocale();
+  return (
+    <Link href={`/product/${product.slug}`} className="group flex flex-col gap-2">
+      <span className="relative flex aspect-square items-center justify-center overflow-hidden border bg-muted text-muted-foreground">
+        {product.image === null ? (
+          <ImageIcon aria-hidden className="size-8" />
+        ) : (
+          <ProductImage src={product.image.url} alt="" sizes={SIZES} />
+        )}
+      </span>
+      <span className="flex flex-col gap-0.5 text-sm leading-snug">
+        <span className="font-semibold [overflow-wrap:anywhere] group-hover:underline">
+          {product.name}
+        </span>
+        <span className="font-bold">
+          {t('priceFrom', { price: formatMoney(product.priceFrom, locale) })}
+        </span>
+      </span>
+    </Link>
+  );
+}

@@ -17,7 +17,7 @@ export function SiteHeader() {
   const t = useTranslations();
   return (
     <header className="border-b border-foreground">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1 gap-y-2 px-2 py-2 md:gap-x-3 md:px-4 lg:gap-x-6 lg:py-3">
+      <div className="mx-auto flex max-w-310 flex-wrap items-center gap-x-1 gap-y-2 px-2 py-2 md:gap-x-3 md:px-6 lg:px-8 lg:gap-x-6 lg:py-3">
         <SiteMenu />
         <Link
           href="/"

@@ -34,7 +34,9 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
       <body className="flex min-h-screen flex-col antialiased">
         <NextIntlClientProvider>
           <SiteHeader />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
+          <main className="mx-auto w-full max-w-310 flex-1 px-4 py-8 md:px-8 md:py-10">
+            {children}
+          </main>
           <SiteFooter />
         </NextIntlClientProvider>
       </body>
