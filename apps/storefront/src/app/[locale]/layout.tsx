@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { routing } from '../../i18n/routing';
+import { fontVariables } from '../../site/fonts';
 import { SiteFooter } from '../../site/site-footer';
 import { SiteHeader } from '../../site/site-header';
 
@@ -29,7 +30,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
     notFound();
   }
   return (
-    <html lang={locale}>
+    <html lang={locale} className={fontVariables}>
       <body className="flex min-h-screen flex-col antialiased">
         <NextIntlClientProvider>
           <SiteHeader />
