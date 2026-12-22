@@ -34,6 +34,8 @@ To check whether a new password appears in known breaches, we send Have I Been P
 
 We use only necessary cookies: for signing in, the cart, access to your orders and the cart counter. There are no analytics or advertising cookies.
 
+Your last five searches are kept only in your browser (localStorage), to show them in the search; they are not sent to the server. You can remove them in the search or by clearing the site's data in your browser.
+
 ## How long
 
 - order data and fiscal documents: as long as tax law requires;

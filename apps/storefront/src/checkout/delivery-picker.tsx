@@ -5,8 +5,8 @@ import { Button, Input, Label, cn } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 
-import { comboboxKey } from './combobox';
-import type { ComboboxState } from './combobox';
+import { comboboxKey } from '../forms/combobox';
+import type { ComboboxState } from '../forms/combobox';
 import { scheduleLines, shortDayNames } from './schedule';
 
 /** Cities are searched from this many letters, after this long a pause (#326, decision 3). */

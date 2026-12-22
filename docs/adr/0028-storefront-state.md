@@ -243,3 +243,11 @@ handlers. The search dropdown (D2b, #346) will use the same handler.
 
 Signing out left the header in the same change: it is in the account pages' menu and the phone
 menu.
+
+### Recent searches (2026-12-22, #351)
+
+The header's search panel shows the visitor's last five searches. They are kept in the browser's
+`localStorage` (`recent-searches`), never in a cookie or on the server: only the panel reads them,
+they need not travel with any request, and nothing about them is personal enough to protect
+against the page's own scripts. A broken, edited or unavailable storage reads as an empty list.
+The privacy text says so (Cookies section).
