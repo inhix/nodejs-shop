@@ -11,6 +11,7 @@ import { Link, useRouter } from '../i18n/navigation';
 import { appliedDiscount } from './applied-discount';
 import { checkoutError, checkoutFieldError } from './checkout-errors';
 import { applyDiscount } from './discount-actions';
+import type { AwaitingPayment } from './order-access';
 import { DiscountBox } from './discount-box';
 import { DeliveryPicker } from './delivery-picker';
 import { placeOrder } from './order-actions';
@@ -29,6 +30,8 @@ interface CheckoutFormProps {
    * after placing an order, when a LiqPay form must still be posted from this component.
    */
   blocked: boolean;
+  /** With `blocked`: the order to go back to instead of the cart (Back from the bank, #334). */
+  awaitingPayment?: AwaitingPayment | null;
   prefill: CheckoutPrefill;
   options: CheckoutOptions;
   /** The total the customer is shown: checkout refuses another (`price_changed`, #245). */
@@ -45,6 +48,7 @@ interface CheckoutFormProps {
  */
 export function CheckoutForm({
   blocked,
+  awaitingPayment = null,
   prefill,
   options,
   expected,
@@ -108,7 +112,9 @@ export function CheckoutForm({
   if (state.providerForm !== undefined) {
     return <ProviderForm action={state.providerForm.action} fields={state.providerForm.fields} />;
   }
-  if (blocked) return <BackToCart />;
+  if (blocked) {
+    return awaitingPayment === null ? <BackToCart /> : <BackToOrder order={awaitingPayment} />;
+  }
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
       <form ref={form} action={action} className="flex flex-col gap-8" noValidate>
@@ -257,6 +263,26 @@ export function CheckoutForm({
         <p className="text-sm text-muted-foreground">{t('deliveryNote')}</p>
       </aside>
     </div>
+  );
+}
+
+/**
+ * Back from the bank's page with the order still unpaid: to that order, where it can be paid,
+ * paid on delivery or cancelled; a link without scripts.
+ */
+function BackToOrder({ order }: { order: AwaitingPayment }) {
+  const t = useTranslations('Checkout');
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(`/orders/${order.id}`);
+  }, [router, order.id]);
+  return (
+    <p className="text-sm">
+      {t('awaitingPayment', { number: order.number })}{' '}
+      <Link href={`/orders/${order.id}`} className="font-medium underline underline-offset-4">
+        {t('openOrder')}
+      </Link>
+    </p>
   );
 }
 

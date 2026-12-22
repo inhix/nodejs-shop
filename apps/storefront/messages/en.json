@@ -306,7 +306,9 @@
       "line": "Discount"
     },
     "toPay": "To pay",
-    "itemsTotal": "Items"
+    "itemsTotal": "Items",
+    "awaitingPayment": "Order №{number} is waiting for payment.",
+    "openOrder": "Open the order"
   },
   "Order": {
     "title": "Order",

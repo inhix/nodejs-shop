@@ -223,5 +223,10 @@ letters for cities.
   option: setting it re-renders the order page during LiqPay's posted form, which unmounted the
   form. The page refreshes itself every 3 s for up to a minute, with the actions hidden, then
   drops `from` from the address so a reload does not wait again.
+- **Back from the bank's page** lands on checkout with the cart already emptied. When the cart
+  is empty and the visitor's newest order (the account's newest, or the newest pair in
+  `__Host-orders`) still waits for its card payment, the form sends them to that order, not to
+  the cart. It is decided in the form, like the way back to the cart, so LiqPay's posted form
+  still leaves first.
 - **"Купити знову"** adds the order's lines one by one into the same cart (a new guest cart's
   token is used for the following lines) and writes the cart cookies as the cart actions do.

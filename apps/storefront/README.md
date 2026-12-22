@@ -126,7 +126,9 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   dropped and shown at its field. A guest's order token goes into the httpOnly
   `__Host-orders` cookie (last 10, 30 days). Rendered per request and `noindex`; an empty cart,
   or one with lines that cannot be ordered, is sent back to `/cart?from=checkout` from the
-  browser (a link without scripts).
+  browser (a link without scripts). An empty cart whose newest order (the account's, or the
+  orders cookie's) still waits for its card payment goes to that order instead: Back from the
+  bank's page (#334).
 - `/orders/[id]` (and `/en/...`, #328, #334): the order's status, payment, items, total, pickup
   point and history (Kyiv time), for its customer (session) or the guest whose browser kept its
   token. What can be done now (`checkout/order-page-rules.ts`): "Оплатити" and "Оплатити при

@@ -306,7 +306,9 @@
       "line": "Знижка"
     },
     "toPay": "До сплати",
-    "itemsTotal": "Товари"
+    "itemsTotal": "Товари",
+    "awaitingPayment": "Замовлення №{number} чекає на оплату.",
+    "openOrder": "Перейти до замовлення"
   },
   "Order": {
     "title": "Замовлення",

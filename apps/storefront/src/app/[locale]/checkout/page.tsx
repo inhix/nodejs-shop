@@ -11,6 +11,7 @@ import { load } from '../../../api-error/api-result';
 import { getCart } from '../../../cart/load-cart';
 import { CheckoutForm } from '../../../checkout/checkout-form';
 import type { CheckoutPrefill } from '../../../checkout/checkout-form';
+import { latestAwaitingPayment } from '../../../checkout/order-access';
 import { OrderSummary } from '../../../checkout/order-summary';
 import { Link } from '../../../i18n/navigation';
 import { getSessionToken } from '../../../session/session';
@@ -35,6 +36,9 @@ export default async function CheckoutPage() {
   const blocked =
     cart.ok &&
     (cart.data.lines.length === 0 || cart.data.lines.some((line) => line.status !== 'ok'));
+  // Back from the bank's page: the cart is empty, the order waits for payment (#334).
+  const awaitingPayment =
+    cart.ok && cart.data.lines.length === 0 ? await latestAwaitingPayment(locale) : null;
   const signedIn = (await getSessionToken()) !== undefined;
   const prefill = signedIn ? await prefillOf() : {};
   const options = await checkoutOptions();
@@ -55,6 +59,7 @@ export default async function CheckoutPage() {
       {cart.ok && options !== null ? (
         <CheckoutForm
           blocked={blocked}
+          awaitingPayment={awaitingPayment}
           prefill={prefill}
           options={options}
           // Shipping is paid to the carrier (0); a discount code lowers it on the page (#330).
