@@ -1,10 +1,12 @@
 import type { Category, ProductSummary } from '@shop/contracts';
 import type { MetadataRoute } from 'next';
 
+import { LEGAL_PAGES } from '../legal/legal-text';
 import { pageAlternates } from './site-urls';
 
 /**
- * The sitemap's entries (#338, decision 6): the home page, the catalog, every category and
+ * The sitemap's entries (#338, decision 6): the home page, the catalog, the info and legal pages
+ * (#340), every category and
  * every product, each in both languages with its alternates. Products have no change date in
  * the API, so there is no `lastModified`. One file holds up to 50,000 addresses; past that it
  * needs splitting (`generateSitemaps`).
@@ -17,6 +19,7 @@ export function sitemapEntries(
   const paths: `/${string}`[] = [
     '/',
     '/catalog',
+    ...LEGAL_PAGES.map((page) => `/${page}` as const),
     ...categories.map((category) => `/catalog/${category.slug}` as const),
     ...products.map((product) => `/product/${product.slug}` as const),
   ];

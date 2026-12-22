@@ -9,6 +9,16 @@ beforeEach(() => {
   vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
   vi.stubEnv('STOREFRONT_URL', 'https://shop.example.com');
   vi.stubEnv('STOREFRONT_INDEXABLE', 'true');
+  for (const name of [
+    'SELLER_NAME',
+    'SELLER_TAX_ID',
+    'SELLER_ADDRESS',
+    'SELLER_PHONE',
+    'SELLER_HOURS',
+  ]) {
+    vi.stubEnv(name, 'set');
+  }
+  vi.stubEnv('SELLER_EMAIL', 'shop@example.com');
 });
 
 describe('proxy, indexable shop', () => {

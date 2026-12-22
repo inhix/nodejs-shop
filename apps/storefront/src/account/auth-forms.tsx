@@ -161,7 +161,20 @@ export function RegisterForm({ next, passwordLength }: RegisterFormProps) {
         {pending ? t('registering') : t('register')}
       </Button>
       {/* Links to the terms and privacy pages come with those pages (#307, 5i). */}
-      <p className="text-sm text-muted-foreground">{t('consent')}</p>
+      <p className="text-sm text-muted-foreground">
+        {t.rich('consent', {
+          offer: (chunks) => (
+            <Link href="/offer" className="underline underline-offset-4">
+              {chunks}
+            </Link>
+          ),
+          privacy: (chunks) => (
+            <Link href="/privacy" className="underline underline-offset-4">
+              {chunks}
+            </Link>
+          ),
+        })}
+      </p>
       <p className="text-sm">
         {t('haveAccount')}{' '}
         <Link

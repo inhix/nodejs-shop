@@ -1,0 +1,47 @@
+# Privacy policy
+
+This policy explains what personal data the online shop {{shopUrl}} processes, why and for how long. The controller is {{sellerName}} (the Seller). Data is processed under the Law of Ukraine "On Personal Data Protection".
+
+## What we process
+
+- **For an order:** surname, first name, patronymic (if given), phone, email, the chosen Nova Poshta pickup point, the order's items and total.
+- **For an account:** email, name, surname, password (stored only as a one-way hash), order history.
+- **Technical data:** IP address (to protect against abuse and limit request rates), browser and system details for the device list in your account.
+
+We never receive or store card details: you enter them on the payment provider's page.
+
+## Why
+
+- to place, pay for, deliver and update you on your order;
+- to issue a fiscal receipt;
+- to let you sign in and keep your account safe;
+- to meet legal requirements, including tax law.
+
+We send no marketing emails and do not use data for advertising.
+
+## Who we share data with
+
+Only what an order needs:
+
+- **Nova Poshta**: name, phone and pickup point, for delivery;
+- **monobank or LiqPay**: the amount and order number, for payment;
+- **Checkbox**: what a fiscal receipt needs;
+- **infrastructure providers**: to host the shop and send emails.
+
+To check whether a new password appears in known breaches, we send Have I Been Pwned only the first five characters of its hash; the password itself goes nowhere.
+
+## Cookies
+
+We use only necessary cookies: for signing in, the cart, access to your orders and the cart counter. There are no analytics or advertising cookies.
+
+## How long
+
+- order data and fiscal documents: as long as tax law requires;
+- your account: while you use it, or until you ask us to delete it;
+- technical logs: for a limited time, as security needs.
+
+## Your rights
+
+You may know what data of yours we process, access it, have it corrected or deleted (except data the law requires us to keep), withdraw consent, and complain to the Ukrainian Parliament Commissioner for Human Rights.
+
+To use these rights, write to {{sellerEmail}}.
