@@ -167,7 +167,8 @@
       "nameCharacters": "Contains characters that are not allowed.",
       "checkField": "Check this field.",
       "passwordIncorrect": "The current password is wrong.",
-      "required": "Fill in this field."
+      "required": "Fill in this field.",
+      "passwordUnchanged": "The new password is the same as the current one."
     },
     "forgotPassword": "Forgot your password?",
     "resetDone": "Your password has been changed. Sign in with the new password.",

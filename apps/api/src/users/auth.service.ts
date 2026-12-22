@@ -64,6 +64,21 @@ function incorrectCurrentPassword(): ValidationProblemException {
   ]);
 }
 
+/**
+ * The same password again (#336): it would change nothing and still sign out every other device
+ * ("Вийти на всіх інших пристроях" does that), so it is almost certainly a mistake.
+ */
+function unchangedPassword(): ValidationProblemException {
+  return new ValidationProblemException([
+    {
+      in: 'body',
+      pointer: '/newPassword',
+      code: PASSWORD_ERROR_CODES.unchanged,
+      detail: 'The new password is the current one.',
+    },
+  ]);
+}
+
 @Injectable()
 export class AuthService {
   /** Sign-ins are logged with the user ID and IP, never the email (#88, D3). */
@@ -317,6 +332,8 @@ export class AuthService {
         wrongPassword = true;
         throw incorrectCurrentPassword();
       }
+      // Compared only once the current password is verified, so it reveals nothing.
+      if (request.newPassword === request.currentPassword) throw unchangedPassword();
       await this.rejectIfBreached(request.newPassword, '/newPassword');
 
       const passwordHash = await hashPassword(request.newPassword);

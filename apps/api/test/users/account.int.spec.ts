@@ -166,6 +166,37 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
       expect((await login(session.user.email, PASSWORD)).statusCode).toBe(200);
     });
 
+    it('answers 400 password_unchanged for the current password again and ends no session', async () => {
+      const first = await registered();
+      const second = await signedInAgain(first);
+      const response = await changePassword(first.token, {
+        currentPassword: PASSWORD,
+        newPassword: PASSWORD,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        {
+          in: 'body',
+          pointer: '/newPassword',
+          code: 'password_unchanged',
+          detail: expect.any(String) as string,
+        },
+      ]);
+      expect(await statusOfMe(first.token)).toBe(200);
+      expect(await statusOfMe(second.token)).toBe(200);
+    });
+
+    it('reports a wrong current password first, even with the same password twice', async () => {
+      const session = await registered();
+      const response = await changePassword(session.token, {
+        currentPassword: 'not my password',
+        newPassword: 'not my password',
+      });
+      expect(response.statusCode).toBe(400);
+      const [error] = validationProblemSchema.parse(response.json()).errors;
+      expect(error).toMatchObject({ pointer: '/currentPassword', code: 'incorrect_password' });
+    });
+
     it('rejects a breached new password and changes nothing', async () => {
       hibp.use(hibpRange(['another breached passphrase']));
       const session = await registered();

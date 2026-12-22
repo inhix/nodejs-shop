@@ -61,5 +61,6 @@ describe('the password change fields (#336)', () => {
     expect(fieldErrorKey('currentPassword', 'incorrect_password')).toBe('passwordIncorrect');
     expect(fieldErrorKey('currentPassword', 'too_small')).toBe('required');
     expect(fieldErrorKey('newPassword', 'password_breached')).toBe('passwordBreached');
+    expect(fieldErrorKey('newPassword', 'password_unchanged')).toBe('passwordUnchanged');
   });
 });

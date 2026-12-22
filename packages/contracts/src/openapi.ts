@@ -364,7 +364,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: sessionSchema } },
         },
         '400': badRequest(
-          'Invalid body, wrong current password (`incorrect_password`) or a breached new password (`password_breached`).',
+          'Invalid body, wrong current password (`incorrect_password`), a breached new password (`password_breached`) or a new password that is the current one (`password_unchanged`).',
         ),
         '401': unauthenticated,
       },
