@@ -213,3 +213,16 @@ export type StoreSuggestions = z.infer<typeof storeSuggestionsSchema>;
 export const storeProductParamsSchema = z.strictObject({ slug: slugSchema });
 
 export type StoreProductParams = z.infer<typeof storeProductParamsSchema>;
+
+/**
+ * Most fabrics `GET /store/popular-fabrics` returns: the home page's eight, and six more for
+ * those it already shows as new.
+ */
+export const MAX_POPULAR_FABRICS = 14;
+
+/** Bought by the most customers first (ADR 0036); how many bought is never public. */
+export const storePopularFabricsSchema = z
+  .object({ items: z.array(productSummarySchema).max(MAX_POPULAR_FABRICS) })
+  .meta({ id: 'StorePopularFabrics' });
+
+export type StorePopularFabrics = z.infer<typeof storePopularFabricsSchema>;

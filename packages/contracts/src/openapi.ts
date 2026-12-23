@@ -82,6 +82,7 @@ import {
 } from './catalog/searches.js';
 import {
   storeCategoryListSchema,
+  storePopularFabricsSchema,
   storeLocaleQuerySchema,
   storeProductFacetsQuerySchema,
   storeProductFacetsSchema,
@@ -530,6 +531,23 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': {
           description: 'Up to 5 texts, most searched first; empty until there are enough searches.',
           content: { 'application/json': { schema: storePopularSearchesSchema } },
+        },
+        '400': invalidRequest,
+      },
+    },
+  },
+  '/store/popular-fabrics': {
+    get: {
+      operationId: 'listStorePopularFabrics',
+      tags: ['store'],
+      summary: 'Fabrics bought by the most customers',
+      requestParams: { query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description:
+            'Up to 14 fabrics in stock, bought by the most customers in the last 90 days first; ' +
+            'empty until there are enough purchases.',
+          content: { 'application/json': { schema: storePopularFabricsSchema } },
         },
         '400': invalidRequest,
       },

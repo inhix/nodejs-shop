@@ -7,6 +7,7 @@ import {
   COLOR_FAMILIES,
   FIBRE_GROUPS,
   MAX_KOPIYKAS,
+  MAX_POPULAR_FABRICS,
   MAX_SUGGESTED_CATEGORIES,
   MAX_SUGGESTED_PRODUCTS,
   MEASURES,
@@ -27,6 +28,7 @@ import type {
   ProductSummary,
   StoreCategory,
   StoreCategoryList,
+  StorePopularFabrics,
   StoreProductFacets,
   StoreProductFacetsQuery,
   StoreProductList,
@@ -58,6 +60,9 @@ import { matchingCategories, searchTerms } from './search.js';
 export function resolveText(text: LocalizedText, locale: Locale): string {
   return text[locale] ?? text.uk;
 }
+
+/** ADR 0036: with fewer buyers a fabric is not called popular. */
+export const MIN_FABRIC_BUYERS = 3;
 
 /** The last card of a page: which sort it belongs to, and that sort's keys. */
 const cursorSchema = z.strictObject({
@@ -295,6 +300,21 @@ export class StoreCatalogService {
       .filter((category) => category.productCount > 0)
       .sort((a, b) => order(a) - order(b))
       .slice(0, MAX_SUGGESTED_CATEGORIES);
+  }
+
+  /** "Популярні тканини" (ADR 0036): bought by the most customers first, only what is in stock. */
+  async popularFabrics(locale: Locale): Promise<StorePopularFabrics> {
+    const cards = await this.cards({ locale }, undefined);
+    const found = await this.db.execute(sql`
+      ${cards}
+      SELECT cards.* FROM cards
+      JOIN product_popularity popularity ON popularity.product_id = cards.id
+      WHERE cards.in_stock AND cards.measure = 'length'
+        AND popularity.buyers >= ${MIN_FABRIC_BUYERS}
+      ORDER BY popularity.buyers DESC, cards.id DESC
+      LIMIT ${MAX_POPULAR_FABRICS}
+    `);
+    return { items: await this.toSummaries(z.array(cardRowSchema).parse(found.rows), locale) };
   }
 
   private async toSummaries(

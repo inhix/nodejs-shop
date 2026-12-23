@@ -297,6 +297,22 @@ export const searchCounts = pgTable(
   ],
 );
 
+/**
+ * How many different customers bought each fabric in the last 90 days (ADR 0036): a number, never
+ * who. Rewritten every hour by `PopularFabricsJob`; a fabric nobody bought has no row.
+ */
+export const productPopularity = pgTable(
+  'product_popularity',
+  {
+    productId: uuid()
+      .primaryKey()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    buyers: integer().notNull(),
+    ...timestamps(),
+  },
+  (table) => [positive('product_popularity_buyers_positive', table.buyers)],
+);
+
 /** Searches staff keep from customers, in both languages (#395, decision 9). */
 export const hiddenSearches = pgTable('hidden_searches', {
   id: id(),

@@ -3,6 +3,7 @@ import type { DynamicModule } from '@nestjs/common';
 
 import type { AppConfig } from '../config/config.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
+import { OrdersJobsModule } from '../orders/orders.module.js';
 import { AdminCategoriesController } from './admin-categories.controller.js';
 import { AdminCategoriesService } from './admin-categories.service.js';
 import { AdminImagesController } from './admin-images.controller.js';
@@ -20,6 +21,7 @@ import {
   SEARCH_VISITOR_KEY,
   searchVisitorKey,
 } from './popular-searches.service.js';
+import { PopularFabricsJob } from './popular-fabrics.job.js';
 import { SearchCleanupJob } from './search-cleanup.job.js';
 
 /**
@@ -66,11 +68,13 @@ export class CatalogKeysModule {
 }
 
 /**
- * The catalog's daily jobs, for the worker process: the image sweep (#179) and the search counts'
- * clean-up (#395). `OBJECT_STORAGE` comes from the global `StorageModule`.
+ * The catalog's jobs, for the worker process: the image sweep (#179) and the search counts'
+ * clean-up (#395) daily, the popular fabrics (#408) hourly. `OBJECT_STORAGE` comes from the
+ * global `StorageModule`.
  */
 @Module({
-  providers: [ImageSweepJob, SearchCleanupJob],
-  exports: [ImageSweepJob, SearchCleanupJob],
+  imports: [OrdersJobsModule],
+  providers: [ImageSweepJob, SearchCleanupJob, PopularFabricsJob],
+  exports: [ImageSweepJob, SearchCleanupJob, PopularFabricsJob],
 })
 export class CatalogJobsModule {}

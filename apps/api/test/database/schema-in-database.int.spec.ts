@@ -23,6 +23,7 @@ const PREREQUISITES = ['0008_search_extensions.sql'];
 /** Tables whose primary key is not a UUIDv7 `id`, and why. */
 const OTHER_PRIMARY_KEYS: Readonly<Record<string, string>> = {
   product_details: 'one row per product, keyed by product_id (ADR 0033)',
+  product_popularity: 'one row per fabric sold (ADR 0036)',
   stock_levels: 'one row per variant, keyed by variant_id',
 };
 

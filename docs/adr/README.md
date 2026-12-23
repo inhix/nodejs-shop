@@ -52,5 +52,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0033](0033-product-details-and-colours.md) | Typed product details and variant colours | Accepted |
 | [0034](0034-fabric-samples.md) | Fabric samples as their own kind of line | Accepted |
 | [0035](0035-popular-searches.md) | Popular searches without knowing who searched | Accepted |
+| [0036](0036-popular-fabrics.md) | Popular fabrics by number of buyers | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

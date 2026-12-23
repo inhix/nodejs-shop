@@ -12,6 +12,7 @@ export {
   hiddenSearches,
   productDetails,
   productImages,
+  productPopularity,
   productVariants,
   products,
   searchCounts,
