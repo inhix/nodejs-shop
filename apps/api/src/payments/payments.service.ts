@@ -173,6 +173,11 @@ const ATTEMPT_TO_CHECK = {
   expiresAt: payments.expiresAt,
 };
 
+/** The customer is paying right now (e.g. on the bank's 3-D Secure page), so the order waits. */
+export function isAttemptInProgress(payment: Pick<PaymentRow, 'method' | 'status'>): boolean {
+  return payment.method === 'card' && payment.status === 'processing';
+}
+
 type AttemptToCheck = Pick<PaymentRow, keyof typeof ATTEMPT_TO_CHECK>;
 
 const CURRENCY = 'UAH';
@@ -672,7 +677,7 @@ export class PaymentsService {
    */
   async retireOpenAttempts(orderId: string, reason: RetireReason, tx: Transaction): Promise<void> {
     const open = await tx
-      .select({ id: payments.id, status: payments.status })
+      .select({ id: payments.id, method: payments.method, status: payments.status })
       .from(payments)
       .where(
         and(
@@ -684,7 +689,7 @@ export class PaymentsService {
       // In ID order, as the webhook path locks an order's attempts, so the two never deadlock.
       .orderBy(asc(payments.id))
       .for('update');
-    if (open.some((row) => row.status === 'processing')) throw paymentInProgress();
+    if (open.some(isAttemptInProgress)) throw paymentInProgress();
     if (open.length > 0) {
       const retired = await tx
         .update(payments)

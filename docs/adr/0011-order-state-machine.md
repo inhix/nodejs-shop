@@ -133,6 +133,10 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   Phase 4 (#150). Until then a paid order stays `paid`; a refund made by hand in a provider's
   merchant cabinet is only recorded on the payment (`reversed`) and logged for staff, and does
   not change the order (ADR 0019).
+- **Amendment (Phase 6, #415): staff see which actions work.** `GET /admin/orders/{id}` returns
+  `allowedActions`, computed by the API from this table plus the conditions other modules own (a
+  live waybill, a payment in progress, a bank transfer waiting). The admin shows buttons from it
+  and never copies the table. An action checks again when it runs, so it can still answer 409.
 - **A late `payment_succeeded` on a `cancelled` order is rejected** by the order machine. The
   payments module records the payment and returns the money; the mechanism (cancelling a hold
   or a refund, and the fiscal receipts involved) is decided in the payments ADR in Phase 3.

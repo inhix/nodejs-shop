@@ -20,6 +20,16 @@ const RECHECK_UNCONFIRMED_MS = 24 * 60 * 60 * 1000;
 
 /** Processing refunds one reconciliation pass checks. */
 const RECONCILE_BATCH = 100;
+
+/** A cash-on-delivery refund staff still have to send and record (#257). */
+const WAITING_FOR_TRANSFER = { method: 'bank_transfer', status: 'pending' } as const;
+
+/** Whether `recordBankTransfer` would record this refund (#415). */
+export function isWaitingForTransfer(refund: Pick<AdminRefund, 'method' | 'status'>): boolean {
+  return (
+    refund.method === WAITING_FOR_TRANSFER.method && refund.status === WAITING_FOR_TRANSFER.status
+  );
+}
 /** Orders and stuck refunds one catch-up run handles; the next run takes the rest. */
 const CATCH_UP_BATCH = 200;
 /** After a refusal, the catch-up asks the provider again only this much later (#257, Q5). */
@@ -180,8 +190,8 @@ export class RefundsService {
       .where(
         and(
           eq(refunds.orderId, orderId),
-          eq(refunds.method, 'bank_transfer'),
-          eq(refunds.status, 'pending'),
+          eq(refunds.method, WAITING_FOR_TRANSFER.method),
+          eq(refunds.status, WAITING_FOR_TRANSFER.status),
         ),
       )
       .for('update');

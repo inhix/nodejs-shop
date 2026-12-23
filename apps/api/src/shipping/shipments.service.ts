@@ -47,6 +47,14 @@ interface Claim {
   readonly until: Date;
 }
 
+/** What staff can do about an order's waybill (#415). */
+export interface ShipmentOptions {
+  /** A live waybill, which also blocks cancelling the order (#251). */
+  readonly live: boolean;
+  readonly create: boolean;
+  readonly delete: boolean;
+}
+
 /** What one attempt at Nova Poshta came to. */
 export type ShipmentOutcome =
   /** The waybill exists (now, or already). */
@@ -240,6 +248,31 @@ export class ShipmentsService {
   }
 
   /**
+   * What staff can do about the order's waybill right now (#415), by the checks `prepare` and
+   * `cancel` make. Nova Poshta may still refuse a deletion: only it knows it took the parcel
+   * since the last tracking.
+   */
+  async staffOptions(orderId: string): Promise<ShipmentOptions> {
+    const [order, live] = await Promise.all([
+      this.orders.orderForShipment(orderId),
+      this.live(orderId),
+    ]);
+    if (order === undefined) return { live: false, create: false, delete: false };
+    if (live === undefined) {
+      const create =
+        this.provider?.canCreateWaybills === true && creationRefusal(order) === undefined;
+      return { live: false, create, delete: false };
+    }
+    return {
+      live: true,
+      create: false,
+      delete:
+        waybillDeletion(live.status, order.status) === 'allowed' &&
+        (live.status !== 'created' || this.provider !== undefined),
+    };
+  }
+
+  /**
    * Checks the order and parcel, then inserts a queued shipment with its outbox event and audit
    * row. A live shipment already there is returned instead (`fresh: false`).
    */
@@ -254,13 +287,9 @@ export class ShipmentsService {
     if (order === undefined) throw notFound();
     const live = await this.live(orderId);
     if (live !== undefined) return { shipment: live, fresh: false };
-    if (order.status !== 'fulfilling') {
-      throw this.refused('order_not_ready_for_shipment', order, actor);
-    }
-    if (order.pickupPointId === null) {
-      throw this.refused('order_without_pickup_point', order, actor);
-    }
-    const point = await this.point(order.pickupPointId);
+    const refusal = creationRefusal(order);
+    if (refusal !== undefined) throw this.refused(refusal, order, actor);
+    const point = order.pickupPointId === null ? undefined : await this.point(order.pickupPointId);
     if (point === undefined) throw this.refused('order_without_pickup_point', order, actor);
     const weightGrams = Math.round(parcel.weightKg * 1000);
     if (point.kind === 'locker') checkLockerLimits(parcel, weightGrams, order.totalAmount);
@@ -573,11 +602,7 @@ export class ShipmentsService {
   }
 
   /** Logs a refused staff request (who, which order, why), then returns its 409. */
-  private refused(
-    code: 'order_not_ready_for_shipment' | 'order_without_pickup_point',
-    order: OrderForShipment,
-    actor: User,
-  ): ProblemException {
+  private refused(code: CreationRefusal, order: OrderForShipment, actor: User): ProblemException {
     this.logger.warn(
       { actorId: actor.id, orderId: order.id, reason: code },
       'Staff action refused',
@@ -590,6 +615,15 @@ export class ShipmentsService {
           : 'This order has no pickup point (placed before they were required).',
     });
   }
+}
+
+type CreationRefusal = 'order_not_ready_for_shipment' | 'order_without_pickup_point';
+
+/** Why the order cannot get a waybill as it is; undefined when it can. */
+function creationRefusal(order: OrderForShipment): CreationRefusal | undefined {
+  if (order.status !== 'fulfilling') return 'order_not_ready_for_shipment';
+  if (order.pickupPointId === null) return 'order_without_pickup_point';
+  return undefined;
 }
 
 /** The row is still `creating` under this caller's claim. */
