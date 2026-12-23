@@ -7,6 +7,7 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { AuthField } from '../account/auth-field';
+import { PhoneField } from '../account/phone-field';
 import { Link, useRouter } from '../i18n/navigation';
 import { appliedDiscount } from './applied-discount';
 import { checkoutError, checkoutFieldError } from './checkout-errors';
@@ -170,14 +171,9 @@ export function CheckoutForm({
               defaultValue={value('email')}
               error={field('email')}
             />
-            <AuthField
-              name="phone"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
+            <PhoneField
               required
               label={t('phone')}
-              placeholder="+380 67 123 45 67"
               defaultValue={value('phone')}
               error={field('phone')}
             />

@@ -243,7 +243,7 @@
       "passwordIncorrect": "The current password is wrong.",
       "required": "Fill in this field.",
       "passwordUnchanged": "The new password is the same as the current one.",
-      "phoneInvalid": "A Ukrainian mobile number, e.g. +380 67 123 45 67."
+      "phoneInvalid": "A Ukrainian mobile number, e.g. 67 123 45 67."
     },
     "forgotPassword": "Forgot your password?",
     "resetDone": "Your password has been changed. Sign in with the new password.",
@@ -419,7 +419,7 @@
       "tooLong": "Too long.",
       "characters": "Contains characters that are not allowed.",
       "email": "Check the email address.",
-      "phone": "A Ukrainian mobile number, e.g. +380 67 123 45 67.",
+      "phone": "A Ukrainian mobile number, e.g. 67 123 45 67.",
       "point": "Choose a branch or parcel locker.",
       "payment": "Choose a payment method."
     },
