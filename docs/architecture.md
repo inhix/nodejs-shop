@@ -58,7 +58,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   shade, which the catalog filters by (ADR 0033): `GET /store/products` takes the filters and
   returns the total, `GET /store/facets` counts each option with every filter but its own group's.
   `GET /store/suggestions` answers the search panel while a customer types (#395): up to 3 categories
-  and 4 products by the same search, through the storefront's `/api/suggestions`. The
+  and 4 products by the same search, through the storefront's `/api/suggestions`.
+  Popular searches (ADR 0035) are counted per day and text, never by customer; a daily job deletes
+  them after 90 days. The
   storefront shows them as E1's filter groups with counts, the total under the heading, the details
   on cards ("100% бавовна · 220 см", colour squares) and a specs list on the product page (#381). The
   product page (#383) puts the gallery, which stays in view, beside the name, key facts and purchase
@@ -198,6 +200,17 @@ erDiagram
         text_array color_families "0-2 of 12 families (ADR 0033)"
         text swatch_hex "#rrggbb, nullable"
         timestamptz deleted_at
+    }
+    search_counts {
+        uuid id PK
+        date day "UTC; unique with locale and query (ADR 0035)"
+        text locale "uk | en"
+        text query "lower-case"
+        int searches "> 0"
+    }
+    hidden_searches {
+        uuid id PK
+        text query UK "kept from customers by staff"
     }
     product_details {
         uuid product_id PK "FK products"

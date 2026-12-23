@@ -69,6 +69,7 @@ describe('worker process (real Postgres and Redis)', () => {
     const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
     expect(schedulers.map(({ key, every }) => ({ key, every })).sort(byKey)).toEqual([
       { key: 'carts.delete_expired', every: 24 * 60 * 60 * 1000 },
+      { key: 'catalog.delete_old_searches', every: 24 * 60 * 60 * 1000 },
       { key: 'catalog.sweep_images', every: 24 * 60 * 60 * 1000 },
       { key: 'orders.clear_sealed_tokens', every: 60 * 60 * 1000 },
       { key: 'outbox.delete_published', every: 24 * 60 * 60 * 1000 },

@@ -266,7 +266,10 @@ export class StoreCatalogService {
    * What the search panel shows while a customer types (#395): a few categories and products,
    * found by the catalog's own search, so nothing appears here that its page would not show.
    */
-  async suggestions({ q, locale }: StoreSuggestionsQuery): Promise<StoreSuggestions> {
+  async suggestions({
+    q,
+    locale,
+  }: StoreSuggestionsQuery): Promise<Omit<StoreSuggestions, 'searches'>> {
     const cards = await this.cards({ locale }, searchTerms(q));
     // What can be bought now comes first (decision 3), then the best match.
     const found = await this.db.execute(sql`

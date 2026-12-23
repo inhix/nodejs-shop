@@ -19,6 +19,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -269,3 +270,36 @@ export const productImages = pgTable(
     positive('product_images_version_positive', table.version),
   ],
 );
+
+/** The languages a search is counted in; same as `localeSchema` in @shop/contracts. */
+const SEARCH_LOCALES = ['uk', 'en'] as const;
+
+/**
+ * How many times a text was searched on a day (ADR 0035). No customer, address or time of day,
+ * on purpose. Deleted after 90 days.
+ */
+export const searchCounts = pgTable(
+  'search_counts',
+  {
+    id: id(),
+    /** UTC. */
+    day: date().notNull(),
+    locale: text({ enum: SEARCH_LOCALES }).notNull(),
+    query: text().notNull(),
+    searches: integer().notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    // Day first: serves the last 30 days, the clean-up and the counting itself.
+    unique('search_counts_day_locale_query_unique').on(table.day, table.locale, table.query),
+    oneOf('search_counts_locale_valid', table.locale, SEARCH_LOCALES),
+    positive('search_counts_searches_positive', table.searches),
+  ],
+);
+
+/** Searches staff keep from customers, in both languages (#395, decision 9). */
+export const hiddenSearches = pgTable('hidden_searches', {
+  id: id(),
+  query: text().notNull().unique('hidden_searches_query_unique'),
+  ...timestamps(),
+});

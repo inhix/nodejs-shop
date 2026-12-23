@@ -179,7 +179,7 @@ describe('search suggestions (#395, real Postgres)', () => {
 
   it('answers empty lists when nothing matches, or the text has no words', async () => {
     for (const q of ['щщщщ', '--', ':*', "'&|!"]) {
-      expect(await suggest(q), q).toEqual({ categories: [], products: [] });
+      expect(await suggest(q), q).toEqual({ searches: [], categories: [], products: [] });
     }
   });
 

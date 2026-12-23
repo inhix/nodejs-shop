@@ -73,6 +73,12 @@ import {
 import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
 import { moneySchema, productDetailSchema } from './catalog/catalog.js';
 import {
+  adminHiddenSearchSchema,
+  adminSearchesSchema,
+  hideSearchRequestSchema,
+  storePopularSearchesSchema,
+} from './catalog/searches.js';
+import {
   storeCategoryListSchema,
   storeLocaleQuerySchema,
   storeProductFacetsQuerySchema,
@@ -495,17 +501,32 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/store/popular-searches': {
+    get: {
+      operationId: 'listStorePopularSearches',
+      tags: ['store'],
+      summary: 'What customers search for most',
+      requestParams: { query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description: 'Up to 5 texts, most searched first; empty until there are enough searches.',
+          content: { 'application/json': { schema: storePopularSearchesSchema } },
+        },
+        '400': invalidRequest,
+      },
+    },
+  },
   '/store/suggestions': {
     get: {
       operationId: 'getStoreSuggestions',
       tags: ['store'],
       summary: 'Search suggestions while typing',
       description:
-        'A few categories and products matching the text so far, by the same rules as `q` on the product list.',
+        'A few popular searches, categories and products matching the text so far, by the same rules as `q` on the product list.',
       requestParams: { query: storeSuggestionsQuerySchema },
       responses: {
         '200': {
-          description: 'The matches; both lists are empty when nothing matches.',
+          description: 'The matches; every list is empty when nothing matches.',
           content: { 'application/json': { schema: storeSuggestionsSchema } },
         },
         '400': invalidRequest,
@@ -1059,6 +1080,57 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such category (`not_found`).'),
         '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/searches': {
+    get: {
+      operationId: 'getAdminSearches',
+      tags: ['admin'],
+      summary: 'Popular searches with counts, and the hidden ones (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: "The last 30 days' popular searches, and what staff have hidden.",
+          content: { 'application/json': { schema: adminSearchesSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/searches/hidden': {
+    post: {
+      operationId: 'hideSearch',
+      tags: ['admin'],
+      summary: 'Hide a search from customers (permission `catalog:write`)',
+      description: 'In both languages and any letter case. Hiding it again changes nothing.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: hideSearchRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The hidden search.',
+          content: { 'application/json': { schema: adminHiddenSearchSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/searches/hidden/{id}': {
+    delete: {
+      operationId: 'showSearch',
+      tags: ['admin'],
+      summary: 'Let customers see a hidden search again (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '204': { description: 'No longer hidden.' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('Not hidden (`not_found`).'),
       },
     },
   },

@@ -63,7 +63,7 @@ describe('searchItems', () => {
   });
 
   it('while typing: the search first, then matching recent searches and the suggestions', () => {
-    const suggested = { term: 'ль', categories: [linen], products: [product] };
+    const suggested = { term: 'ль', searches: [], categories: [linen], products: [product] };
     expect(rows(searchItems(' ЛЬ ', ['льон на скатертину', 'фліс'], loaded, suggested))).toEqual([
       'search',
       'recent:льон на скатертину',
@@ -84,7 +84,7 @@ describe('searchItems', () => {
   });
 
   it('keeps suggestions while the text grows, and drops them for another text', () => {
-    const suggested = { term: 'ль', categories: [], products: [product] };
+    const suggested = { term: 'ль', searches: [], categories: [], products: [product] };
     expect(rows(searchItems('льон', [], loaded, suggested))).toEqual(['search', 'product:p1']);
     expect(rows(searchItems('ві', [], loaded, suggested))).toEqual([
       'search',

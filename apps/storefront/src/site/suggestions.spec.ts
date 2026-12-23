@@ -7,7 +7,7 @@ interface MockState {
   answer: { status: number; body: unknown };
 }
 
-const EMPTY = { categories: [], products: [] };
+const EMPTY = { searches: [], categories: [], products: [] };
 const state = vi.hoisted((): MockState => ({ calls: [], answer: { status: 200, body: {} } }));
 
 vi.mock('../api-client', () => ({

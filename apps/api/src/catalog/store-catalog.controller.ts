@@ -5,6 +5,7 @@ import {
   storeLocaleQuerySchema,
   storeProductFacetsQuerySchema,
   storeProductFacetsSchema,
+  storePopularSearchesSchema,
   storeProductListQuerySchema,
   storeProductListSchema,
   storeProductParamsSchema,
@@ -15,6 +16,7 @@ import type {
   ProductDetail,
   StoreCategoryList,
   StoreLocaleQuery,
+  StorePopularSearches,
   StoreProductFacets,
   StoreProductFacetsQuery,
   StoreProductList,
@@ -31,6 +33,7 @@ import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { Public } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidParams, ValidQuery } from '../http/validation.js';
+import { PopularSearchesService } from './popular-searches.service.js';
 import { StoreCatalogService } from './store-catalog.service.js';
 
 /** The storefront's public catalog (#80). Called by the Next.js server, rate-limited per IP. */
@@ -39,6 +42,7 @@ import { StoreCatalogService } from './store-catalog.service.js';
 export class StoreCatalogController {
   constructor(
     @Inject(StoreCatalogService) private readonly service: StoreCatalogService,
+    @Inject(PopularSearchesService) private readonly searches: PopularSearchesService,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
   ) {}
 
@@ -52,10 +56,17 @@ export class StoreCatalogController {
 
   @Get('products')
   @ResponseSchema(storeProductListSchema)
-  products(
+  async products(
     @ValidQuery(storeProductListQuerySchema) query: StoreProductListQuery,
+    @Req() request: FastifyRequest,
   ): Promise<StoreProductList> {
-    return this.service.products(query);
+    const list = await this.service.products(query);
+    // A search that found something counts towards the popular ones (ADR 0035); its next pages
+    // do not. Not awaited: the customer never waits for it, and it never throws.
+    if (query.q !== undefined && query.cursor === undefined && list.total > 0) {
+      void this.searches.count({ q: query.q, locale: query.locale, ip: request.ip });
+    }
+    return list;
   }
 
   /**
@@ -78,7 +89,19 @@ export class StoreCatalogController {
     @Req() request: FastifyRequest,
   ): Promise<StoreSuggestions> {
     await this.rateLimiter.consume(RATE_LIMITS.suggestionsPerIp, clientKey(request.ip));
-    return this.service.suggestions(query);
+    return {
+      searches: await this.searches.suggested(query.q, query.locale),
+      ...(await this.service.suggestions(query)),
+    };
+  }
+
+  /** "Часто шукають" (ADR 0035). */
+  @Get('popular-searches')
+  @ResponseSchema(storePopularSearchesSchema)
+  popularSearches(
+    @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
+  ): Promise<StorePopularSearches> {
+    return this.searches.popular(query.locale);
   }
 
   @Get('products/:slug')

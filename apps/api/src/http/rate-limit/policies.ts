@@ -104,6 +104,16 @@ export const RATE_LIMITS = {
     windowMs: MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
+  /**
+   * Searches from one IP that count towards the popular ones (ADR 0035): plenty for a person,
+   * and a script cannot fill the table with texts of its own.
+   */
+  countedSearchesPerIp: {
+    scope: 'counted-search-ip',
+    limit: 30,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
   /** New guest carts from one IP (#198 L14): each is a row kept for 30 days. */
   guestCartsPerIp: {
     scope: 'guest-cart-ip',
