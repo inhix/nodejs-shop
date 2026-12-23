@@ -242,7 +242,8 @@
       "checkField": "Check this field.",
       "passwordIncorrect": "The current password is wrong.",
       "required": "Fill in this field.",
-      "passwordUnchanged": "The new password is the same as the current one."
+      "passwordUnchanged": "The new password is the same as the current one.",
+      "phoneInvalid": "A Ukrainian mobile number, e.g. +380 67 123 45 67."
     },
     "forgotPassword": "Forgot your password?",
     "resetDone": "Your password has been changed. Sign in with the new password.",
@@ -261,6 +262,7 @@
       "label": "Account sections",
       "overview": "Overview",
       "orders": "Orders",
+      "profile": "Personal details",
       "password": "Password",
       "devices": "Devices"
     },
@@ -289,7 +291,19 @@
     "signOutDeviceLabel": "Sign out on {device}",
     "signingOutDevice": "Signing out…",
     "signOutOthers": "Sign out on all other devices",
-    "signOutOthersFailed": "{count, plural, one {Couldn't sign out on # device.} other {Couldn't sign out on # devices.}} Try again."
+    "signOutOthersFailed": "{count, plural, one {Couldn't sign out on # device.} other {Couldn't sign out on # devices.}} Try again.",
+    "profileTitle": "Personal details",
+    "profileIntro": "We fill these in for you at checkout. Orders you've already placed don't change.",
+    "lastName": "Surname",
+    "firstName": "First name",
+    "paternalName": "Patronymic (optional)",
+    "phone": "Phone (optional)",
+    "nameHint": "For delivery, your name must be in Ukrainian letters, as on your ID: Nova Poshta checks it at pickup.",
+    "email": "Email",
+    "emailFixed": "The email cannot be changed here.",
+    "saveProfile": "Save",
+    "savingProfile": "Saving…",
+    "profileSaved": "Details saved."
   },
   "Recovery": {
     "title": "Reset your password",

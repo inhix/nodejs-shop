@@ -54,3 +54,61 @@ test('a customer registers, signs out, signs back in and finds the order in the 
   await expect(page.getByRole('link', { name: new RegExp(`Замовлення №${number}`) })).toBeVisible();
   await checkAccessibility(page, testInfo, '/account/orders');
 });
+
+test('a customer saves their details, and checkout fills them in @phone', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/register');
+  const register = page.getByRole('button', { name: 'Зареєструватися' });
+  await hydrated(register);
+  await page.getByLabel("Ім'я").fill('Олена');
+  await page.getByLabel('Прізвище').fill('Коваль');
+  await page
+    .getByLabel('Електронна пошта')
+    .fill(`e2e-${randomBytes(4).toString('hex')}@example.com`);
+  await page.getByLabel('Пароль', { exact: true }).fill(randomBytes(12).toString('base64url'));
+  await register.click();
+  await expect(page).toHaveURL(/\/account$/);
+
+  await page.getByRole('link', { name: 'Особисті дані' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Особисті дані');
+  const save = page.getByRole('button', { name: 'Зберегти' });
+  const phone = page.getByLabel('Телефон');
+  await hydrated(save);
+  await expect(page.getByLabel('Прізвище')).toHaveValue('Коваль');
+  await expect(phone).toHaveValue('');
+
+  // A landline: refused at its field, and nothing typed is lost.
+  await page.getByLabel("Ім'я", { exact: true }).fill('Марія');
+  await page.getByLabel('По батькові').fill('Іванівна');
+  await phone.fill('044 123 45 67');
+  await save.click();
+  await expect(page.getByText('Український мобільний номер')).toBeVisible();
+  await expect(phone).toHaveValue('044 123 45 67');
+  await expect(page.getByLabel("Ім'я", { exact: true })).toHaveValue('Марія');
+  await checkAccessibility(page, testInfo, '/account/profile with an error');
+
+  await phone.fill('050 123 45 67');
+  await save.click();
+  await expect(page.getByText('Дані збережено.')).toBeVisible();
+  await expect(phone).toHaveValue('+380501234567');
+  await page.getByRole('link', { name: 'Огляд' }).click();
+  await expect(page.getByText('Вітаємо, Марія!')).toBeVisible();
+
+  await addToCart(page, stack().products.hat);
+  await page.goto('/checkout');
+  await expect(page.getByLabel('Прізвище')).toHaveValue('Коваль');
+  await expect(page.getByLabel("Ім'я", { exact: true })).toHaveValue('Марія');
+  await expect(page.getByLabel('По батькові')).toHaveValue('Іванівна');
+  await expect(page.getByLabel('Телефон')).toHaveValue('+380501234567');
+
+  // Emptied, the phone is removed and asked for again.
+  await page.goto('/account/profile');
+  await hydrated(save);
+  await phone.fill('');
+  await save.click();
+  await expect(page.getByText('Дані збережено.')).toBeVisible();
+  await page.goto('/checkout');
+  await expect(page.getByLabel('Телефон')).toHaveValue('');
+  await expect(page.getByLabel('По батькові')).toHaveValue('Іванівна');
+});

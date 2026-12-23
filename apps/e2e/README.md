@@ -31,7 +31,7 @@ to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes
 - `orders.spec.ts`: a guest's cash-on-delivery order from the home page (also on a phone-sized
   screen, `@phone`), and a card order through the fake monobank page whose order page turns
   "Оплачено" once the provider's webhook arrives.
-- `account.spec.ts`: register, sign out, sign in, order while signed in, find it in "Мої
+- `account.spec.ts`: saved personal details that checkout fills in (also `@phone`); register, sign out, sign in, order while signed in, find it in "Мої
   замовлення".
 - `samples.spec.ts`: a fabric sample ordered alone (card only) and beside a length of the same
   fabric (cash on delivery works), and no sample button where there are none.

@@ -79,13 +79,19 @@ export default async function CheckoutPage() {
   );
 }
 
-/** A signed-in customer's name and email; nothing when the API cannot say. */
+/** A signed-in customer's name, email and, once saved, patronymic and phone (#400); nothing when the API cannot say. */
 async function prefillOf(): Promise<CheckoutPrefill> {
   const client = await getApiClient();
   const me = await load(userSchema, () => client.GET('/me'));
-  return me.ok
-    ? { firstName: me.data.firstName, lastName: me.data.lastName, email: me.data.email }
-    : {};
+  if (!me.ok) return {};
+  const { firstName, lastName, paternalName, email, phone } = me.data;
+  return {
+    firstName,
+    lastName,
+    email,
+    ...(paternalName !== null && { paternalName }),
+    ...(phone !== null && { phone }),
+  };
 }
 
 /** What checkout can offer (#310); `null` when the API cannot say. */
