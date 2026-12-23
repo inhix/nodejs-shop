@@ -36,8 +36,8 @@ describe('nationalPhone', () => {
 describe('formatPhoneEdit', () => {
   /** `|` marks the caret. */
   const edit = (typed: string, forward = false) => {
-    const caret = typed.indexOf('|');
-    const result = formatPhoneEdit(typed.replace('|', ''), caret, forward);
+    const [before = '', after = ''] = typed.split('|');
+    const result = formatPhoneEdit(before + after, before.length, forward);
     return `${result.value.slice(0, result.caret)}|${result.value.slice(result.caret)}`;
   };
 

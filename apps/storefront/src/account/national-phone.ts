@@ -2,9 +2,9 @@
 export const PHONE_CODE = '+380';
 
 /**
- * What to show after the fixed +380, also while it is typed, for a number typed, pasted, autofilled or saved in any usual
- * way: `+380501234567`, `380 50…`, `+38 (050) 123-45-67` and `050 123 45 67` all become
- * `50 123 45 67`. Another country's number and text stay as they are, for the API to refuse;
+ * What to show after the fixed +380, also while it is typed, for a number typed, pasted,
+ * autofilled or saved in any usual way: `+380501234567`, `380 50…`, `+38 (050) 123-45-67` and
+ * `050 123 45 67` all become `50 123 45 67`. Another country's number and text stay as they are, for the API to refuse;
  * it is the API that decides what a valid phone is.
  */
 export function nationalPhone(value: string): string {
