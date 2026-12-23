@@ -1,3 +1,4 @@
+import type { Measure } from '@shop/contracts';
 import type { FiscalReceiptLine, FiscalReceiptRequest } from './fiscal-provider.js';
 
 /** The order's shipping charge as a receipt line, when there is one. */
@@ -5,7 +6,13 @@ const SHIPPING_LINE = { code: 'SHIPPING', name: 'Доставка' } as const;
 
 export interface SaleReceiptInput {
   readonly receiptId: string;
-  readonly lines: readonly { name: string; sku: string; unitPrice: number; quantity: number }[];
+  readonly lines: readonly {
+    name: string;
+    sku: string;
+    unitPrice: number;
+    quantity: number;
+    measure?: Measure;
+  }[];
   readonly discount: number;
   readonly shipping: number;
   readonly email: string | null;
@@ -36,6 +43,7 @@ export function saleReceipt(input: SaleReceiptInput): FiscalReceiptRequest {
     name: line.name,
     unitPrice: line.unitPrice,
     quantity: line.quantity,
+    ...(line.measure !== undefined && { measure: line.measure }),
   }));
   if (input.shipping > 0) lines.push({ ...SHIPPING_LINE, unitPrice: input.shipping, quantity: 1 });
   const total =

@@ -69,6 +69,8 @@ function order(id: string, status: string, paymentMethod: 'card' | 'cod' = 'card
         sku: 'SKU-1',
         attributes: {},
         unitPrice: money(1),
+        measure: 'piece',
+        pricePerMetre: null,
         quantity: 1,
         lineTotal: money(1),
       },

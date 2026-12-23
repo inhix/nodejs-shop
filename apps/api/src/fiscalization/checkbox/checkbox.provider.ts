@@ -1,10 +1,12 @@
 import { Logger } from '@nestjs/common';
+import { pricePerMetre } from '@shop/contracts';
 import { z } from 'zod';
 
 import { FiscalProviderError } from '../fiscal-provider.js';
 import type {
   CodDraftState,
   FiscalProvider,
+  FiscalReceiptLine,
   FiscalReceiptRequest,
   ReceiptOutcome,
   RegisterInfo,
@@ -50,6 +52,41 @@ const receiptSchema = z.looseObject({
   fiscal_date: z.string().nullish(),
   tax_url: z.string().nullish(),
 });
+
+/** The lines of a created receipt, as `GoodItemModel` has them: `sum` per line (vendor doc). */
+const createdGoodsSchema = z.looseObject({
+  goods: z.array(z.looseObject({ sum: z.int().optional() })).optional(),
+});
+
+/**
+ * The lines of a created receipt whose `sum` (Checkbox's own arithmetic) differs from ours
+ * (unit price × quantity), by SKU. Empty when they agree, or when the answer has no lines.
+ */
+export function differingLineSums(
+  receipt: FiscalReceiptRequest,
+  body: unknown,
+): { code: string; ours: number; theirs: number }[] {
+  const goods = createdGoodsSchema.safeParse(body).data?.goods;
+  if (goods === undefined) return [];
+  return receipt.lines.flatMap((line, index) => {
+    const theirs = goods[index]?.sum;
+    const ours = line.unitPrice * line.quantity;
+    return theirs === undefined || theirs === ours ? [] : [{ code: line.code, ours, theirs }];
+  });
+}
+
+/**
+ * Checkbox's price is per whole unit ("за quantity = 1000"): a piece, or a metre of fabric, whose
+ * price per 10 cm we store (ADR 0032).
+ */
+function checkboxPrice(line: FiscalReceiptLine): number {
+  return line.measure === 'length' ? pricePerMetre(line.unitPrice) : line.unitPrice;
+}
+
+/** Thousandths of that unit: 1 piece = 1000; 13 steps of 10 cm = 1.3 m = 1300. */
+function checkboxQuantity(line: FiscalReceiptLine): number {
+  return line.measure === 'length' ? line.quantity * 100 : line.quantity * 1000;
+}
 
 // The wiki shows the statuses in lower case, the OpenAPI document in capitals (vendor doc).
 const draftSchema = z.looseObject({
@@ -116,7 +153,10 @@ export class CheckboxProvider implements FiscalProvider {
 
   async createReceipt(receipt: FiscalReceiptRequest): Promise<'created' | 'exists'> {
     const answer = await this.call('POST', '/api/v1/receipts/sell', sellPayload(receipt));
-    if (answer.status === 201 || answer.status === 200) return 'created';
+    if (answer.status === 201 || answer.status === 200) {
+      this.checkLineSums(receipt, answer.body);
+      return 'created';
+    }
     const error = errorSchema.safeParse(answer.body).data;
     if (answer.status === 400 && error?.code === 'receipt.already_exists') return 'exists';
     throw this.failure(answer, 'create a receipt');
@@ -339,6 +379,22 @@ export class CheckboxProvider implements FiscalProvider {
     return { status: response.status, body: parsed };
   }
 
+  /**
+   * ADR 0032: Checkbox computes each line's `sum` itself and does not document its rounding.
+   * Our lines are exact (fabric prices are multiples of 10 kopiykas per metre), so any line whose
+   * `sum` differs from ours means its arithmetic is not ours: the receipt exists by now, so it
+   * is reported for staff to check, with codes only, never names or emails.
+   */
+  private checkLineSums(receipt: FiscalReceiptRequest, body: unknown): void {
+    const differing = differingLineSums(receipt, body);
+    if (differing.length > 0) {
+      this.logger.error(
+        { receiptId: receipt.id, differing },
+        'Checkbox line sums differ from ours',
+      );
+    }
+  }
+
   private expectOk(answer: Answer, what: string): unknown {
     if (answer.status >= 200 && answer.status < 300) return answer.body;
     throw this.failure(answer, what);
@@ -390,9 +446,8 @@ function goodsAndDiscount(receipt: FiscalReceiptRequest): Record<string, unknown
   const tax = receipt.taxCodes.length === 0 ? {} : { tax: [...receipt.taxCodes] };
   return {
     goods: receipt.lines.map((line) => ({
-      good: { code: line.code, name: line.name, price: line.unitPrice, ...tax },
-      // Thousandths: 1 unit = 1000.
-      quantity: line.quantity * 1000,
+      good: { code: line.code, name: line.name, price: checkboxPrice(line), ...tax },
+      quantity: checkboxQuantity(line),
       is_return: receipt.kind === 'return',
     })),
     ...(receipt.discount > 0 && {

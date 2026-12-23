@@ -5,6 +5,7 @@ import type {
   FieldError,
   PlacedOrderResponse,
 } from '@shop/contracts';
+import { quantityFits } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 
 import { CartService } from '../cart/cart.service.js';
@@ -161,7 +162,12 @@ export class CheckoutService {
           .filter((line) => {
             const variant = variants.get(line.variantId);
             const available = stock.get(line.variantId)?.available ?? 0;
-            return variant?.buyable !== true || line.quantity > available;
+            // A fabric length off its minimum or step waits for the customer too (ADR 0032).
+            return (
+              variant?.buyable !== true ||
+              !quantityFits(variant, line.quantity) ||
+              line.quantity > available
+            );
           })
           .map((line) => line.variantId);
         if (notReady.length > 0) {
@@ -184,6 +190,7 @@ export class CheckoutService {
             attributes: variant.attributes,
             unitPriceAmount: variant.price.amount,
             quantity: line.quantity,
+            measure: variant.measure,
           };
         });
         const subtotal = lines.reduce((sum, line) => sum + line.unitPriceAmount * line.quantity, 0);

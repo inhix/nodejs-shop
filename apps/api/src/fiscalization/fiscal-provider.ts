@@ -1,3 +1,5 @@
+import type { Measure } from '@shop/contracts';
+
 /**
  * A fiscal cash register (ПРРО), provider-neutral (CLAUDE.md): business code depends on this,
  * never on Checkbox. One implementation today, `CheckboxProvider` (ADR 0021).
@@ -50,10 +52,15 @@ export interface FiscalReceiptLine {
   /** The SKU. */
   readonly code: string;
   readonly name: string;
-  /** Kopiykas per unit. */
+  /** Kopiykas per unit: a piece, or 10 cm of fabric. */
   readonly unitPrice: number;
   /** Whole units; the provider's own encoding (Checkbox: thousandths) is the client's job. */
   readonly quantity: number;
+  /**
+   * `length`: fabric counted in 10 cm steps, which a provider may state in metres (ADR 0032). A
+   * piece when left out.
+   */
+  readonly measure?: Measure;
 }
 
 export interface FiscalReceiptRequest {

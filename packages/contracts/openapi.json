@@ -9654,7 +9654,7 @@
           "quantity": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 99
+            "maximum": 1000
           }
         },
         "required": [
@@ -9669,7 +9669,7 @@
           "quantity": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 99
+            "maximum": 1000
           }
         },
         "required": [
@@ -11178,8 +11178,21 @@
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
           "unitPrice": {
             "$ref": "#/components/schemas/Money"
+          },
+          "pricePerMetre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "quantity": {
             "type": "integer",
@@ -11195,11 +11208,21 @@
           "name",
           "sku",
           "attributes",
+          "measure",
           "unitPrice",
+          "pricePerMetre",
           "quantity",
           "lineTotal"
         ],
         "additionalProperties": false
+      },
+      "Measure": {
+        "type": "string",
+        "enum": [
+          "piece",
+          "length"
+        ],
+        "description": "piece: whole items; length: steps of 10 cm (ADR 0032)."
       },
       "DeliverySnapshot": {
         "type": "object",
@@ -11468,14 +11491,6 @@
           "inStock"
         ],
         "additionalProperties": false
-      },
-      "Measure": {
-        "type": "string",
-        "enum": [
-          "piece",
-          "length"
-        ],
-        "description": "piece: whole items; length: steps of 10 cm (ADR 0032)."
       },
       "ProductImage": {
         "type": "object",
@@ -11821,8 +11836,31 @@
             "minimum": 1,
             "maximum": 9007199254740991
           },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "minQuantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "quantityStep": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "unitPrice": {
             "$ref": "#/components/schemas/Money"
+          },
+          "pricePerMetre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lineTotal": {
             "$ref": "#/components/schemas/Money"
@@ -11840,7 +11878,11 @@
           "attributes",
           "image",
           "quantity",
+          "measure",
+          "minQuantity",
+          "quantityStep",
           "unitPrice",
+          "pricePerMetre",
           "lineTotal",
           "status"
         ],
@@ -11851,7 +11893,8 @@
         "enum": [
           "ok",
           "insufficient_stock",
-          "unavailable"
+          "unavailable",
+          "invalid_quantity"
         ]
       },
       "PaymentAttempt": {

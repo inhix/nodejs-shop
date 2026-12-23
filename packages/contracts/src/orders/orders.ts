@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { moneySchema, variantAttributesSchema } from '../catalog/catalog.js';
+import { measureSchema } from '../catalog/measure.js';
 import { uuidInputSchema } from '../common/ids.js';
 import { localeSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
@@ -43,7 +44,13 @@ export const orderItemSchema = z
     name: z.string(),
     sku: z.string(),
     attributes: variantAttributesSchema,
+    /** As bought: pieces, or 10 cm steps of fabric (ADR 0032). */
+    measure: measureSchema,
+    /** For one quantity, when bought. */
     unitPrice: moneySchema,
+    /** Fabric's price per metre when bought; `null` for pieces. */
+    pricePerMetre: moneySchema.nullable(),
+    /** Pieces, or 10 cm steps of fabric (13 = 1.3 m). */
     quantity: z.int().min(1),
     lineTotal: moneySchema,
   })
@@ -109,7 +116,7 @@ export const orderSummarySchema = z
     paymentMethod: paymentMethodSchema,
     placedAt: z.iso.datetime({ offset: true }),
     total: moneySchema,
-    /** Units across all lines. */
+    /** Pieces across all lines, plus one for each fabric line (ADR 0032). */
     itemCount: z.int().min(1),
   })
   .meta({ id: 'OrderSummary' });

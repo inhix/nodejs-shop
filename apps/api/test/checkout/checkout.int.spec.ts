@@ -1426,4 +1426,79 @@ describe('checkout (real Postgres)', () => {
       expect(later.accessToken).toBeDefined();
     });
   });
+
+  describe('fabric sold by length (ADR 0032)', () => {
+    async function fabric(stock = 2000): Promise<AdminProduct> {
+      const response = await admin('POST', '/admin/products', {
+        categoryId,
+        name: { uk: unique('Льон'), en: unique('Linen') },
+        status: 'active',
+        variants: [
+          {
+            measure: 'length',
+            sku: unique('FAB'),
+            pricePerMetre: { amount: 24_550, currency: 'UAH' },
+          },
+        ],
+      });
+      const created = adminProductSchema.parse(response.json());
+      await setStock(variantOf(created), 0, stock);
+      return created;
+    }
+
+    it('orders 1.3 m beside two pieces: snapshot, totals, stock and the item count', async () => {
+      const cloth = variantOf(await fabric());
+      const shirt = variantOf(await product({ price: 10_000 }));
+      const customer = await signIn('customer');
+      await add({ token: customer }, cloth, 13);
+      await add({ token: customer }, shirt, 2);
+
+      const response = await checkout(
+        { token: customer },
+        { paymentMethod: 'cod', phone: '+38 (067) 765-11-22' },
+      );
+      expect(response.statusCode).toBe(201);
+      const placed = placedOrderSchema.parse(response.json());
+      expect(placed.total.amount).toBe(31_915 + 20_000);
+
+      const headers = { authorization: `Bearer ${customer}` };
+      const page = orderSchema.parse(
+        (await app.inject({ method: 'GET', url: `/me/orders/${placed.orderId}`, headers })).json(),
+      );
+      expect(
+        page.items.map((item) => [
+          item.measure,
+          item.quantity,
+          item.unitPrice.amount,
+          item.pricePerMetre?.amount ?? null,
+          item.lineTotal.amount,
+        ]),
+      ).toEqual([
+        ['length', 13, 2455, 24_550, 31_915],
+        ['piece', 2, 10_000, null, 20_000],
+      ]);
+      expect((await stockOf(cloth)).reserved).toBe(13);
+      const list = orderListSchema.parse(
+        (await app.inject({ method: 'GET', url: '/me/orders', headers })).json(),
+      );
+      // Two pieces, plus one fabric line.
+      expect(list.items.find((item) => item.id === placed.orderId)?.itemCount).toBe(3);
+    });
+
+    it('refuses a cart whose fabric line no longer fits its minimum, placing nothing', async () => {
+      const cloth = variantOf(await fabric());
+      const guest = await guestWith(cloth, 6);
+      expect(
+        (await admin('PATCH', `/admin/variants/${cloth}`, { version: 1, minQuantity: 10 }))
+          .statusCode,
+      ).toBe(200);
+      const before = await ordersCount();
+
+      const response = await checkout({ cart: guest }, { expectedTotal: 2455 * 6 });
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('cart_not_ready');
+      expect(await ordersCount()).toBe(before);
+    });
+  });
 });

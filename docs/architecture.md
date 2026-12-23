@@ -48,7 +48,10 @@ exported service, which may take the caller's transaction, or reacts to its even
   it without writing catalog tables.
 - **Measures** (ADR 0032): a variant is counted in pieces or, for fabric, in 10 cm steps;
   quantities are whole numbers either way, and a fabric's price is stored per 10 cm and shown
-  per metre. A product's variants share one measure.
+  per metre. A product's variants share one measure. A cart line of fabric must be at least the variant's
+  minimum, the minimum plus whole steps, and at most 100 m; order items keep the measure, so
+  counts ("N товарів" = pieces plus one per fabric line), emails ("1,3 м") and receipts (Checkbox
+  gets fabric in metres) read right later.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
@@ -297,9 +300,10 @@ erDiagram
         jsonb product_name "snapshot, uk and en"
         text sku "snapshot"
         jsonb variant_attributes "snapshot, e.g. size and colour"
-        int unit_price_amount "snapshot"
-        int quantity "> 0"
+        int unit_price_amount "snapshot, for one quantity"
+        int quantity "> 0, pieces or 10 cm steps"
         int line_total_amount "= unit price x quantity"
+        text measure "snapshot: piece | length"
     }
     order_status_history {
         uuid id PK

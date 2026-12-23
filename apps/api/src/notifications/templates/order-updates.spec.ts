@@ -25,6 +25,8 @@ const order: Order = {
       name: 'Кеди',
       sku: 'SNK-1',
       attributes: {},
+      measure: 'piece',
+      pricePerMetre: null,
       unitPrice: { amount: 90_000, currency: 'UAH' },
       quantity: 1,
       lineTotal: { amount: 90_000, currency: 'UAH' },

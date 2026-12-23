@@ -1529,10 +1529,17 @@ export interface components {
             name: string;
             sku: string;
             attributes: components["schemas"]["VariantAttributes"];
+            measure: components["schemas"]["Measure"];
             unitPrice: components["schemas"]["Money"];
+            pricePerMetre: components["schemas"]["Money"] | null;
             quantity: number;
             lineTotal: components["schemas"]["Money"];
         };
+        /**
+         * @description piece: whole items; length: steps of 10 cm (ADR 0032).
+         * @enum {string}
+         */
+        Measure: "piece" | "length";
         DeliverySnapshot: {
             carrier: components["schemas"]["Carrier"];
             kind: components["schemas"]["PickupPointKind"];
@@ -1596,11 +1603,6 @@ export interface components {
             image: components["schemas"]["ProductImage"] | null;
             inStock: boolean;
         };
-        /**
-         * @description piece: whole items; length: steps of 10 cm (ADR 0032).
-         * @enum {string}
-         */
-        Measure: "piece" | "length";
         ProductImage: {
             /** Format: uri */
             url: string;
@@ -1675,12 +1677,16 @@ export interface components {
             attributes: components["schemas"]["VariantAttributes"];
             image: components["schemas"]["ProductImage"] | null;
             quantity: number;
+            measure: components["schemas"]["Measure"];
+            minQuantity: number;
+            quantityStep: number;
             unitPrice: components["schemas"]["Money"];
+            pricePerMetre: components["schemas"]["Money"] | null;
             lineTotal: components["schemas"]["Money"];
             status: components["schemas"]["CartLineStatus"];
         };
         /** @enum {string} */
-        CartLineStatus: "ok" | "insufficient_stock" | "unavailable";
+        CartLineStatus: "ok" | "insufficient_stock" | "unavailable" | "invalid_quantity";
         PaymentAttempt: {
             /** Format: uuid */
             paymentId: string;

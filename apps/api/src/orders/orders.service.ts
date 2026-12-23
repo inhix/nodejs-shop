@@ -1,11 +1,12 @@
 import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
-import { TERMINAL_ORDER_STATUSES } from '@shop/contracts';
+import { pricePerMetre, TERMINAL_ORDER_STATUSES } from '@shop/contracts';
 import type {
   AdminOrder,
   AdminOrderList,
   DeliverySnapshot,
   Locale,
   LocalizedText,
+  Measure,
   Order,
   OrderList,
   OrderPaymentState,
@@ -49,9 +50,12 @@ export interface NewOrderLine {
   readonly productName: LocalizedText;
   readonly sku: string;
   readonly attributes: VariantAttributes;
-  /** Kopiykas, the catalog's price at purchase. */
+  /** Kopiykas, the catalog's price at purchase, for one quantity. */
   readonly unitPriceAmount: number;
+  /** Pieces, or 10 cm steps of fabric (ADR 0032). */
   readonly quantity: number;
+  /** How the variant is counted; a piece when left out, as every line was before fabric. */
+  readonly measure?: Measure;
 }
 
 export interface NewOrder {
@@ -140,6 +144,8 @@ export interface ReceiptContents {
     readonly sku: string;
     readonly unitPrice: number;
     readonly quantity: number;
+    /** A fabric line goes to the fiscal provider in metres (ADR 0032). */
+    readonly measure: Measure;
   }[];
   readonly discount: number;
   readonly shipping: number;
@@ -332,6 +338,7 @@ export class OrdersService {
         unitPriceAmount: line.unitPriceAmount,
         quantity: line.quantity,
         lineTotalAmount: line.unitPriceAmount * line.quantity,
+        measure: line.measure ?? 'piece',
       })),
     );
     await tx.insert(orderStatusHistory).values({
@@ -630,6 +637,7 @@ export class OrdersService {
         sku: orderItems.sku,
         unitPriceAmount: orderItems.unitPriceAmount,
         quantity: orderItems.quantity,
+        measure: orderItems.measure,
       })
       .from(orderItems)
       .where(eq(orderItems.orderId, orderId))
@@ -640,6 +648,7 @@ export class OrdersService {
         sku: line.sku,
         unitPrice: line.unitPriceAmount,
         quantity: line.quantity,
+        measure: line.measure,
       })),
       discount: order.discountAmount,
       shipping: order.shippingAmount,
@@ -730,7 +739,8 @@ export class OrdersService {
         placedAt: orders.createdAt,
         totalAmount: orders.totalAmount,
         itemCount: sql<number>`(
-          SELECT COALESCE(SUM(oi.quantity), 0)::int FROM order_items oi WHERE oi.order_id = "orders"."id"
+          SELECT COALESCE(SUM(CASE oi.measure WHEN 'length' THEN 1 ELSE oi.quantity END), 0)::int
+          FROM order_items oi WHERE oi.order_id = "orders"."id"
         )`,
       })
       .from(orders)
@@ -838,7 +848,8 @@ export class OrdersService {
         phone: orders.customerPhone,
         city: sql<string | null>`${orders.deliverySnapshot} ->> 'city'`,
         itemCount: sql<number>`(
-          SELECT COALESCE(SUM(oi.quantity), 0)::int FROM order_items oi WHERE oi.order_id = "orders"."id"
+          SELECT COALESCE(SUM(CASE oi.measure WHEN 'length' THEN 1 ELSE oi.quantity END), 0)::int
+          FROM order_items oi WHERE oi.order_id = "orders"."id"
         )`,
       })
       .from(orders)
@@ -955,7 +966,10 @@ export class OrdersService {
         name: resolveText(item.productName, locale),
         sku: item.sku,
         attributes: item.variantAttributes,
+        measure: item.measure,
         unitPrice: money(item.unitPriceAmount),
+        pricePerMetre:
+          item.measure === 'length' ? money(pricePerMetre(item.unitPriceAmount)) : null,
         quantity: item.quantity,
         lineTotal: money(item.lineTotalAmount),
       })),

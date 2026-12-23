@@ -841,4 +841,131 @@ describe('carts (real Postgres)', () => {
       await job.handle();
     });
   });
+
+  describe('fabric sold by length (ADR 0032)', () => {
+    /** An active fabric: `pricePerMetre` kopiykas, minimum and step in 10 cm steps. */
+    async function fabric(
+      options: { min?: number; step?: number; pricePerMetre?: number; stock?: number } = {},
+    ): Promise<AdminProduct> {
+      const response = await admin('POST', '/admin/products', {
+        categoryId,
+        name: { uk: unique('Льон') },
+        status: 'active',
+        variants: [
+          {
+            measure: 'length',
+            sku: unique('FAB'),
+            pricePerMetre: { amount: options.pricePerMetre ?? 24_550, currency: 'UAH' },
+            minQuantity: options.min ?? 5,
+            quantityStep: options.step ?? 1,
+          },
+        ],
+      });
+      const created = adminProductSchema.parse(response.json());
+      await setStock(firstVariant(created), 0, options.stock ?? 2000);
+      return created;
+    }
+
+    function patch(who: Who, variantId: string, quantity: number) {
+      return call(who, 'PATCH', `/store/cart/items/${variantId}`, { quantity });
+    }
+
+    it('holds a length in 10 cm steps, priced per 10 cm, with its measure and price per metre', async () => {
+      const variantId = firstVariant(await fabric());
+      const token = await newGuest(variantId, 13);
+
+      const [line] = (await cartOf({ cart: token })).lines;
+      expect(line).toMatchObject({
+        quantity: 13,
+        measure: 'length',
+        minQuantity: 5,
+        quantityStep: 1,
+        unitPrice: { amount: 2455, currency: 'UAH' },
+        pricePerMetre: { amount: 24_550, currency: 'UAH' },
+        lineTotal: { amount: 31_915, currency: 'UAH' },
+        status: 'ok',
+      });
+    });
+
+    it('refuses a length below the minimum or off the step, and over 100 m', async () => {
+      const variantId = firstVariant(await fabric({ min: 5, step: 2 }));
+
+      const short = await add({}, variantId, 4);
+      expect(short.statusCode).toBe(400);
+      expect(problemCode(short)).toBe('invalid_quantity');
+      expect(problemCode(await add({}, variantId, 6))).toBe('invalid_quantity');
+
+      const token = await newGuest(variantId, 999);
+      const over = await add({ cart: token }, variantId, 2);
+      expect(problemCode(over)).toBe('cart_limit');
+      expect((await cartOf({ cart: token })).lines.map((line) => line.quantity)).toEqual([999]);
+    });
+
+    it('adds to a length only in whole steps, and changes it within the same rules', async () => {
+      const variantId = firstVariant(await fabric({ min: 5, step: 2 }));
+      const token = await newGuest(variantId, 5);
+
+      // 5 + 5 = 10 is off the step from the minimum (5, 7, 9, …).
+      expect(problemCode(await add({ cart: token }, variantId, 5))).toBe('invalid_quantity');
+      expect((await patch({ cart: token }, variantId, 9)).statusCode).toBe(200);
+      expect(problemCode(await patch({ cart: token }, variantId, 3))).toBe('invalid_quantity');
+      expect(problemCode(await patch({ cart: token }, variantId, 10))).toBe('invalid_quantity');
+      expect((await cartOf({ cart: token })).lines.map((line) => line.quantity)).toEqual([9]);
+    });
+
+    it('flags a line that no longer fits after staff change the minimum, outside the subtotal', async () => {
+      const created = await fabric({ min: 5 });
+      const variantId = firstVariant(created);
+      const token = await newGuest(variantId, 6);
+      const edited = await admin('PATCH', `/admin/variants/${variantId}`, {
+        version: 1,
+        minQuantity: 10,
+      });
+      expect(edited.statusCode).toBe(200);
+
+      const cart = await cartOf({ cart: token });
+      expect(cart.lines[0]?.status).toBe('invalid_quantity');
+      expect(cart.subtotal.amount).toBe(0);
+      // The customer fixes it by choosing a length that fits.
+      expect((await patch({ cart: token }, variantId, 10)).statusCode).toBe(200);
+      expect((await cartOf({ cart: token })).lines[0]?.status).toBe('ok');
+    });
+
+    it('adds lengths up to 100 m on sign-in, and flags a sum off the step', async () => {
+      const long = firstVariant(await fabric());
+      const stepped = firstVariant(await fabric({ min: 5, step: 2 }));
+      const customer = await signIn('customer');
+      await add({ token: customer }, long, 600);
+      await add({ token: customer }, stepped, 5);
+      const guest = await newGuest(long, 600);
+      await add({ cart: guest }, stepped, 5);
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/me/cart/merge',
+        headers: { authorization: `Bearer ${customer}`, 'x-cart-token': guest },
+      });
+      expect(response.statusCode).toBe(200);
+      const cart = cartSchema.parse(response.json());
+      expect(
+        Object.fromEntries(
+          cart.lines.map((line) => [line.variantId, [line.quantity, line.status]]),
+        ),
+      ).toEqual({ [long]: [1000, 'ok'], [stepped]: [10, 'invalid_quantity'] });
+    });
+
+    it('still brings pieces back to 99 on sign-in', async () => {
+      const variantId = firstVariant(await product({ stock: 500 }));
+      const customer = await signIn('customer');
+      await add({ token: customer }, variantId, 60);
+      const guest = await newGuest(variantId, 60);
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/me/cart/merge',
+        headers: { authorization: `Bearer ${customer}`, 'x-cart-token': guest },
+      });
+      expect(cartSchema.parse(response.json()).lines.map((line) => line.quantity)).toEqual([99]);
+    });
+  });
 });
