@@ -1,10 +1,11 @@
 import type { Locale, ProductVariant } from '@shop/contracts';
-import { cn, formatMoney } from '@shop/ui';
+import { cn, formatMoney, perMetre } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import { AddToCart } from '../cart/add-to-cart';
 import { Link } from '../i18n/navigation';
 import { ShopFactsList } from '../site/shop-facts';
+import type { FabricLength } from './length-picker';
 import { selectVariant, VARIANT_PARAM } from './select-variant';
 
 interface PurchasePanelProps {
@@ -20,6 +21,20 @@ interface PurchasePanelProps {
 function variantLabel(variant: ProductVariant): string {
   const values = Object.values(variant.attributes);
   return values.length > 0 ? values.join(' / ') : variant.sku;
+}
+
+/** What the length picker needs for a fabric variant; `null` for a piece. */
+function fabricLength(variant: ProductVariant): FabricLength | null {
+  if (variant.measure !== 'length' || variant.pricePerMetre === null) return null;
+  return {
+    rule: {
+      measure: variant.measure,
+      minQuantity: variant.minQuantity,
+      quantityStep: variant.quantityStep,
+    },
+    unitPrice: variant.price,
+    pricePerMetre: variant.pricePerMetre,
+  };
 }
 
 /**
@@ -39,7 +54,16 @@ export function PurchasePanel({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <p className="text-3xl font-bold tabular-nums">{formatMoney(selected.price, locale)}</p>
+        <p className="text-3xl font-bold tabular-nums">
+          {selected.measure === 'length' && selected.pricePerMetre !== null ? (
+            <>
+              {formatMoney(selected.pricePerMetre, locale)}
+              <span className="text-xl font-semibold">{perMetre(locale)}</span>
+            </>
+          ) : (
+            formatMoney(selected.price, locale)
+          )}
+        </p>
         <p
           className={cn(
             'text-sm font-semibold',
@@ -76,7 +100,13 @@ export function PurchasePanel({
       )}
       {/* The attribute names stay off the page until they have translated labels (#344). */}
       {/* Keyed by variant: choosing another one starts without the last one's message. */}
-      <AddToCart key={selected.id} variantId={selected.id} inStock={selected.inStock} />
+      <AddToCart
+        key={selected.id}
+        variantId={selected.id}
+        inStock={selected.inStock}
+        locale={locale}
+        length={fabricLength(selected)}
+      />
       <p className="font-mono text-xs text-muted-foreground">{t('sku', { sku: selected.sku })}</p>
       <ShopFactsList />
     </div>

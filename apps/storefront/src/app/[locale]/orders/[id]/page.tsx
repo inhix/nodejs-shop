@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { checkoutOptionsSchema } from '@shop/contracts';
-import { Alert, AlertDescription, formatMoney } from '@shop/ui';
+import { Alert, AlertDescription, formatMoney, formatQuantity } from '@shop/ui';
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
@@ -111,7 +111,7 @@ export default async function OrderPage({
                 {item.name}
                 {Object.values(item.attributes).length > 0 &&
                   ` (${Object.values(item.attributes).join(' / ')})`}{' '}
-                × {item.quantity}
+                {formatQuantity(item.measure, item.quantity, locale)}
               </span>
               <span className="tabular-nums">{formatMoney(item.lineTotal, locale)}</span>
             </li>

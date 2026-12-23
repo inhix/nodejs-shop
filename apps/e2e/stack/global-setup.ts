@@ -149,7 +149,11 @@ export default async function globalSetup(): Promise<void> {
   // Written now, so the teardown stops them even if a step below fails.
   writeFileSync(
     STATE_FILE,
-    JSON.stringify({ pids, adminToken: '', products: { sneakers: '', hat: '', hatVariant: '' } }),
+    JSON.stringify({
+      pids,
+      adminToken: '',
+      products: { sneakers: '', hat: '', hatVariant: '', fabric: '' },
+    }),
   );
 
   await waitFor('API', () => answers(`${API}/health/live`));

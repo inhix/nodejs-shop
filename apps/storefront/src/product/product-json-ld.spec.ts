@@ -70,6 +70,40 @@ describe('productJsonLd', () => {
     });
   });
 
+  it('prices fabric per metre, said to be for one metre (unit code MTR, #374)', () => {
+    const linen = productJsonLd({
+      ...product,
+      variants: [
+        {
+          id: '01930000-0000-7000-8000-000000000005',
+          sku: 'LINEN-1',
+          price: { amount: 2455, currency: 'UAH' },
+          measure: 'length',
+          minQuantity: 5,
+          quantityStep: 1,
+          pricePerMetre: { amount: 24_550, currency: 'UAH' },
+          attributes: {},
+          inStock: true,
+        },
+      ],
+    });
+    expect(linen.offers).toEqual([
+      {
+        '@type': 'Offer',
+        sku: 'LINEN-1',
+        price: '245.50',
+        priceCurrency: 'UAH',
+        priceSpecification: {
+          '@type': 'UnitPriceSpecification',
+          price: '245.50',
+          priceCurrency: 'UAH',
+          referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'MTR' },
+        },
+        availability: 'https://schema.org/InStock',
+      },
+    ]);
+  });
+
   it('leaves out a missing description and images', () => {
     const ld = productJsonLd({ ...product, description: null, images: [] });
     expect(ld).not.toHaveProperty('description');

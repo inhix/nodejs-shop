@@ -75,5 +75,7 @@ export interface StackState {
     readonly sneakers: string;
     readonly hat: string;
     readonly hatVariant: string;
+    /** Fabric sold by length, 500 ₴/м with 50 m in stock (#374). */
+    readonly fabric: string;
   };
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { moneySchema, productImageSchema, variantAttributesSchema } from '../catalog/catalog.js';
+import type { Money } from '../catalog/catalog.js';
 import { MAX_LENGTH_QUANTITY, measureSchema } from '../catalog/measure.js';
 import type { Measure } from '../catalog/measure.js';
 import { uuidInputSchema } from '../common/ids.js';
@@ -44,6 +45,14 @@ export function quantityFits(rule: QuantityRule, quantity: number): boolean {
     quantity <= maxLineQuantity(rule.measure) &&
     (quantity - rule.minQuantity) % rule.quantityStep === 0
   );
+}
+
+/**
+ * A line's total: the price for one quantity (a piece, or 10 cm of fabric) times the quantity.
+ * Exact in kopiykas (ADR 0032); the API's cart and the product page's preview both use it.
+ */
+export function lineTotal(unitPrice: Money, quantity: number): Money {
+  return { amount: unitPrice.amount * quantity, currency: unitPrice.currency };
 }
 
 /** Pieces, or 10 cm steps of fabric; the API checks the variant's own minimum, step and limit. */

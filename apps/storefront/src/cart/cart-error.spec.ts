@@ -10,6 +10,8 @@ describe('cartErrorKey', () => {
     ['insufficient_stock', 'insufficientStock'],
     ['cart_limit', 'cartLimit'],
     ['not_found', 'notFound'],
+    ['invalid_quantity', 'invalidLength'],
+    ['invalid_length', 'invalidLength'],
     ['validation_error', 'generic'],
     ['unknown_error', 'generic'],
   ])('%s → %s', (code, key) => {

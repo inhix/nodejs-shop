@@ -3,7 +3,13 @@ import { UNAVAILABLE_CODE } from '@shop/next-session/api-error';
 
 /** The keys under `Cart.errors` in the messages. */
 export type CartErrorKey =
-  'unavailable' | 'rateLimited' | 'insufficientStock' | 'cartLimit' | 'notFound' | 'generic';
+  | 'unavailable'
+  | 'rateLimited'
+  | 'insufficientStock'
+  | 'cartLimit'
+  | 'notFound'
+  | 'invalidLength'
+  | 'generic';
 
 const KEYS: Readonly<Record<string, CartErrorKey>> = {
   [UNAVAILABLE_CODE]: 'unavailable',
@@ -12,6 +18,9 @@ const KEYS: Readonly<Record<string, CartErrorKey>> = {
   insufficient_stock: 'insufficientStock',
   cart_limit: 'cartLimit',
   not_found: 'notFound',
+  // A fabric length off the variant's minimum or step (ADR 0032); the storefront checks first.
+  invalid_quantity: 'invalidLength',
+  invalid_length: 'invalidLength',
 };
 
 /** Which message a refused cart change shows; codes the customer cannot act on get the generic one. */

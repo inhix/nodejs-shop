@@ -14,8 +14,11 @@ import type { LineRules } from './cart-line-rules';
 interface CartLineControlsProps {
   variantId: string;
   name: string;
-  quantity: number;
+  /** The line's quantity as people read it: "2", or "1,3 м" for fabric (ADR 0032). */
+  quantityText: string;
   rules: LineRules;
+  /** The label of the button that sets `rules.fixTo`, e.g. "Змінити на 1 м". */
+  fixLabel: string | null;
 }
 
 const IDLE: CartActionState = { result: 'idle' };
@@ -33,7 +36,13 @@ function latest(a: CartActionState, b: CartActionState): CartActionState {
  * one form, each sending the new quantity as its value. The page renders again with the API's
  * cart after each change.
  */
-export function CartLineControls({ variantId, name, quantity, rules }: CartLineControlsProps) {
+export function CartLineControls({
+  variantId,
+  name,
+  quantityText,
+  rules,
+  fixLabel,
+}: CartLineControlsProps) {
   const t = useTranslations('Cart');
   const [changed, change, changing] = useActionState(changeQuantity, IDLE);
   const [removed, remove, removing] = useActionState(removeFromCart, IDLE);
@@ -54,7 +63,7 @@ export function CartLineControls({ variantId, name, quantity, rules }: CartLineC
             <Button
               type="submit"
               name="quantity"
-              value={quantity - 1}
+              value={rules.decreaseTo}
               variant="outline"
               size="icon"
               className="size-10"
@@ -65,15 +74,15 @@ export function CartLineControls({ variantId, name, quantity, rules }: CartLineC
               <Minus aria-hidden="true" />
             </Button>
             <output
-              className="min-w-10 text-center font-semibold tabular-nums"
+              className="min-w-10 text-center font-semibold whitespace-nowrap tabular-nums"
               aria-label={t('quantity')}
             >
-              {quantity}
+              {quantityText}
             </output>
             <Button
               type="submit"
               name="quantity"
-              value={quantity + 1}
+              value={rules.increaseTo}
               variant="outline"
               size="icon"
               className="size-10"
@@ -83,6 +92,19 @@ export function CartLineControls({ variantId, name, quantity, rules }: CartLineC
             >
               <Plus aria-hidden="true" />
             </Button>
+            {rules.fixTo !== null && fixLabel !== null && (
+              <Button
+                type="submit"
+                name="quantity"
+                value={rules.fixTo}
+                variant="outline"
+                className="ml-2 h-10"
+                disabled={busy}
+                aria-describedby={statusId}
+              >
+                {fixLabel}
+              </Button>
+            )}
           </form>
         )}
         <form action={remove}>

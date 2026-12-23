@@ -98,6 +98,28 @@ describe('cart actions', () => {
     state.calls = [];
   });
 
+  it('adds the typed length of a fabric in 10 cm steps (#374)', async () => {
+    state.answer = { status: 200, body: cart([13], NEW_TOKEN) };
+
+    const result = await addToCart(IDLE, form({ variantId: VARIANT, length: '1,3' }));
+
+    expect(result.result).toBe('done');
+    expect(state.calls).toEqual([
+      {
+        method: 'POST',
+        path: '/store/cart/items',
+        init: { params: { header: {} }, body: { variantId: VARIANT, quantity: 13 } },
+      },
+    ]);
+  });
+
+  it('refuses a length it cannot read, without rounding or calling the API (#374)', async () => {
+    const result = await addToCart(IDLE, form({ variantId: VARIANT, length: '1,35' }));
+
+    expect(result).toMatchObject({ result: 'error', code: 'invalid_length' });
+    expect(state.calls).toEqual([]);
+  });
+
   it('adds one of the variant, and keeps a new guest cart token httpOnly for 30 days', async () => {
     state.answer = { status: 200, body: cart([1], NEW_TOKEN) };
 
@@ -200,8 +222,8 @@ describe('cart actions', () => {
     ['a variant that is not a UUID', () => addToCart(IDLE, form({ variantId: 'x' }))],
     ['a quantity of 0', () => changeQuantity(IDLE, form({ variantId: VARIANT, quantity: '0' }))],
     [
-      'a quantity above 99',
-      () => changeQuantity(IDLE, form({ variantId: VARIANT, quantity: '100' })),
+      'a quantity above any line limit (100 m of fabric)',
+      () => changeQuantity(IDLE, form({ variantId: VARIANT, quantity: '1001' })),
     ],
     [
       'a quantity that is not a whole number',

@@ -115,6 +115,15 @@
     "gallery": {
       "label": "Product photos",
       "show": "Show photo {index} of {count}"
+    },
+    "length": {
+      "label": "Length",
+      "unit": "m",
+      "decrease": "Shorter",
+      "increase": "Longer",
+      "quick": "Quick lengths",
+      "rule": "From {min}, in {step} cm steps",
+      "total": "{length} × {price} = {total}"
     }
   },
   "Cart": {
@@ -130,7 +139,8 @@
     "removeLine": "Remove from cart: {name}",
     "lineNotices": {
       "insufficientStock": "Fewer are available than in your cart. Lower the quantity.",
-      "unavailable": "No longer for sale."
+      "unavailable": "No longer for sale.",
+      "invalidLength": "This fabric is now cut differently: change the length."
     },
     "summary": "Summary",
     "subtotal": "Items",
@@ -140,9 +150,10 @@
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
       "rateLimited": "Too many requests. Wait a moment and try again.",
       "insufficientStock": "Not that many in stock.",
-      "cartLimit": "A cart holds up to 99 of one item and up to 50 different items.",
+      "cartLimit": "A cart holds up to 99 of one item, up to 100 m of one fabric and up to 50 different items.",
       "notFound": "This item is no longer for sale.",
-      "generic": "The cart could not be changed. Try again."
+      "generic": "The cart could not be changed. Try again.",
+      "invalidLength": "We cannot cut that length: choose one from the minimum, in 10 cm steps."
     },
     "loadErrors": {
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
@@ -151,7 +162,9 @@
     "fixLinesFirst": "First change or remove the items that cannot be ordered.",
     "backFromCheckout": "To check out, the cart must not be empty and every item must be in stock.",
     "fromReorder": "The order's items are in your cart at today's prices.",
-    "fromReorderSkipped": "The order's items are in your cart at today's prices. Not added: {count}. They are off sale or short on stock."
+    "fromReorderSkipped": "The order's items are in your cart at today's prices. Not added: {count}. They are off sale or short on stock.",
+    "fixLength": "Change to {length}",
+    "unitPricePerMetre": "{price} per m"
   },
   "Auth": {
     "signInTitle": "Sign in",

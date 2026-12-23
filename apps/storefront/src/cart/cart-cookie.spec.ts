@@ -11,10 +11,21 @@ import {
 
 const TOKEN = 'a'.repeat(43);
 const lines = (...quantities: number[]) => ({
-  lines: quantities.map((quantity) => ({ quantity })),
+  lines: quantities.map((quantity) => ({ quantity, measure: 'piece' as const })),
 });
 
 describe('cartItemCount', () => {
+  it('counts a fabric line once, whatever its length (ADR 0032)', () => {
+    expect(
+      cartItemCount({
+        lines: [
+          { quantity: 2, measure: 'piece' },
+          { quantity: 13, measure: 'length' },
+        ],
+      }),
+    ).toBe(3);
+  });
+
   it('adds up the quantities of every line', () => {
     expect(cartItemCount(lines(2, 1) as never)).toBe(3);
     expect(cartItemCount(lines() as never)).toBe(0);

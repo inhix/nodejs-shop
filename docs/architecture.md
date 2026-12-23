@@ -51,7 +51,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   per metre. A product's variants share one measure. A cart line of fabric must be at least the variant's
   minimum, the minimum plus whole steps, and at most 100 m; order items keep the measure, so
   counts ("N товарів" = pieces plus one per fabric line), emails ("1,3 м") and receipts (Checkbox
-  gets fabric in metres) read right later.
+  gets fabric in metres) read right later. The storefront picks a length on the product page (a field in metres,
+  − / + by the step, quick 1, 2 and 5 m) and shows lines as "1,3 м"; it reads what was typed but
+  never rounds it, and the API remains the judge of what fits (#374).
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
