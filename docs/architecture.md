@@ -31,7 +31,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | Module | Tables |
 |---|---|
 | users | `users`, `sessions`, `addresses` |
-| catalog | `categories`, `products`, `product_variants`, `product_images` |
+| catalog | `categories`, `products`, `product_variants`, `product_images`, `product_details`, `product_popularity`, `search_counts`, `hidden_searches` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
 | checkout | `discount_codes`, `discount_redemptions`, `cod_blocks` |
@@ -60,7 +60,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   `GET /store/suggestions` answers the search panel while a customer types (#395): up to 3 categories
   and 4 products by the same search, through the storefront's `/api/suggestions`.
   Popular searches (ADR 0035) are counted per day and text, never by customer; a daily job deletes
-  them after 90 days. The
+  them after 90 days. Popular fabrics (ADR 0036) are ranked by how many customers bought them; an
+  hourly job counts them from the query orders exports (`fabricBuyers`) into the catalog's own
+  table. The
   storefront shows them as E1's filter groups with counts, the total under the heading, the details
   on cards ("100% бавовна · 220 см", colour squares) and a specs list on the product page (#381). The
   product page (#383) puts the gallery, which stays in view, beside the name, key facts and purchase
@@ -136,6 +138,7 @@ erDiagram
     products ||--|{ product_variants : has
     products ||--o{ product_images : has
     products ||--o| product_details : described_by
+    products ||--o| product_popularity : ranked_by
     users {
         uuid id PK
         text email UK "lower-cased"
@@ -208,6 +211,10 @@ erDiagram
         text locale "uk | en"
         text query "lower-case"
         int searches "> 0"
+    }
+    product_popularity {
+        uuid product_id PK,FK
+        int buyers "> 0; customers in the last 90 days (ADR 0036)"
     }
     hidden_searches {
         uuid id PK

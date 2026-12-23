@@ -59,6 +59,19 @@ import {
  */
 export const OPEN_COD_STATUSES = ['confirmed', 'fulfilling', 'shipped'] as const;
 
+/**
+ * An order the customer has bought with: card orders once paid, COD orders once accepted. Not
+ * unpaid, cancelled, returned, or being refunded (ADR 0036).
+ */
+export const BOUGHT_STATUSES = [
+  'confirmed',
+  'paid',
+  'fulfilling',
+  'shipped',
+  'delivered',
+  'completed',
+] as const;
+
 /** The first history row of an order has no `from_status`; its event is the order being placed. */
 export const ORDER_PLACED_EVENT = 'order_placed';
 

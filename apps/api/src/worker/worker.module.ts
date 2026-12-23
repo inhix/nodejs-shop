@@ -8,6 +8,7 @@ import { CartCleanupJob } from '../cart/cart-cleanup.job.js';
 import { CartJobsModule } from '../cart/cart.module.js';
 import { CatalogJobsModule } from '../catalog/catalog.module.js';
 import { ImageSweepJob } from '../catalog/image-sweep.job.js';
+import { PopularFabricsJob } from '../catalog/popular-fabrics.job.js';
 import { SearchCleanupJob } from '../catalog/search-cleanup.job.js';
 import { CheckoutJobsModule } from '../checkout/checkout.module.js';
 import { OrderExpiryJob } from '../checkout/order-expiry.job.js';
@@ -145,6 +146,7 @@ export class WorkerModule {
             SealedTokenCleanupJob,
             ImageSweepJob,
             SearchCleanupJob,
+            PopularFabricsJob,
             ReservedCheckJob,
             DirectorySyncJob,
             CreateWaybillJob,

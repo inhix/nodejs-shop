@@ -5,6 +5,7 @@ import {
   storeLocaleQuerySchema,
   storeProductFacetsQuerySchema,
   storeProductFacetsSchema,
+  storePopularFabricsSchema,
   storePopularSearchesSchema,
   storeProductListQuerySchema,
   storeProductListSchema,
@@ -16,6 +17,7 @@ import type {
   ProductDetail,
   StoreCategoryList,
   StoreLocaleQuery,
+  StorePopularFabrics,
   StorePopularSearches,
   StoreProductFacets,
   StoreProductFacetsQuery,
@@ -102,6 +104,15 @@ export class StoreCatalogController {
     @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
   ): Promise<StorePopularSearches> {
     return this.searches.popular(query.locale);
+  }
+
+  /** "Популярні тканини" (ADR 0036). */
+  @Get('popular-fabrics')
+  @ResponseSchema(storePopularFabricsSchema)
+  popularFabrics(
+    @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
+  ): Promise<StorePopularFabrics> {
+    return this.service.popularFabrics(query.locale);
   }
 
   @Get('products/:slug')

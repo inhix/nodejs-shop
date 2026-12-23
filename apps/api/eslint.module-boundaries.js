@@ -40,6 +40,7 @@ export const MODULE_TABLES = {
     'hidden_searches',
     'product_details',
     'product_images',
+    'product_popularity',
     'product_variants',
     'products',
     'search_counts',

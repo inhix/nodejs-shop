@@ -34,6 +34,7 @@ import type { OrderEvent, TransitionError, TransitionResult } from './order-stat
 import { ORDER_STATUS_EVENTS, orderPlaced } from './orders.events.js';
 import type { OrderOutboxEvent } from './orders.events.js';
 import {
+  BOUGHT_STATUSES,
   OPEN_COD_STATUSES,
   ORDER_PLACED_EVENT,
   orderItems,
@@ -284,6 +285,22 @@ export class OrdersService {
     @Inject(PENDING_PAYMENT_STATES)
     private readonly pendingPayments?: PendingPaymentStates,
   ) {}
+
+  /**
+   * `SELECT variant_id, customer …`: who bought which fabric in the last `days` days, for the
+   * catalog to count inside its own query (ADR 0036), like inventory's `availableQuantities`.
+   * `customer` is a phone number, which every order has, guests' too: count it, never select or
+   * store it. Samples are not purchases of the fabric.
+   */
+  fabricBuyers(days: number): SQL {
+    return sql`
+      SELECT ${orderItems.variantId} AS variant_id, ${orders.customerPhone} AS customer
+      FROM ${orderItems} JOIN ${orders} ON ${orders.id} = ${orderItems.orderId}
+      WHERE ${orderItems.kind} = 'product' AND ${orderItems.measure} = 'length'
+        AND ${inArray(orders.status, [...BOUGHT_STATUSES])}
+        AND ${orders.createdAt} > now() - make_interval(days => ${days}::int)
+    `;
+  }
 
   /**
    * Creates an order at its first status (ADR 0011), with its items as bought, its first
