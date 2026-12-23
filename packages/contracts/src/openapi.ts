@@ -74,6 +74,8 @@ import { moneySchema, productDetailSchema } from './catalog/catalog.js';
 import {
   storeCategoryListSchema,
   storeLocaleQuerySchema,
+  storeProductFacetsQuerySchema,
+  storeProductFacetsSchema,
   storeProductListQuerySchema,
   storeProductListSchema,
   storeProductParamsSchema,
@@ -465,6 +467,24 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': {
           description: 'A page of active products in the requested language.',
           content: { 'application/json': { schema: storeProductListSchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such category (`not_found`).'),
+      },
+    },
+  },
+  '/store/facets': {
+    get: {
+      operationId: 'getStoreProductFacets',
+      tags: ['store'],
+      summary: 'Counts for the catalog filters',
+      description:
+        "Every option of each filter group with how many products it would show: every filter of the query applies except the option's own group. Takes the product list's filters, without paging or sorting.",
+      requestParams: { query: storeProductFacetsQuerySchema },
+      responses: {
+        '200': {
+          description: 'The counts, and the total with every filter.',
+          content: { 'application/json': { schema: storeProductFacetsSchema } },
         },
         '400': invalidRequest,
         '404': problem('No such category (`not_found`).'),

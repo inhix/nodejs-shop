@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { slugSchema } from '../common/localized-text.js';
 import { httpUrlSchema, lineTextSchema } from '../common/text.js';
-import { productDetailsSchema, variantColorFields } from './details.js';
+import { compositionPartSchema, productDetailsSchema, variantColorFields } from './details.js';
 import { measureSchema } from './measure.js';
 
 /** The largest amount in kopiykas: fits the `integer` price columns (about 21 million UAH). */
@@ -91,6 +91,11 @@ export const productSummarySchema = z
     image: productImageSchema.nullable(),
     /** At least one variant can be ordered now. */
     inStock: z.boolean(),
+    /** "100% бавовна · 220 см" (ADR 0033): largest share first; `[]` and `null` when not set. */
+    composition: z.array(compositionPartSchema),
+    widthCm: z.int().nullable(),
+    /** The variants' colour shades, in their order, each once: the card's colour squares. */
+    swatches: z.array(z.string()),
   })
   .meta({ id: 'ProductSummary' });
 

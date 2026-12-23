@@ -266,6 +266,8 @@ describe('route markers', () => {
       'StoreCartController.removeItem': 'public',
       'StoreCartController.updateItem': 'public',
       'StoreCatalogController.categories': 'public',
+      // Counts for the catalog filters: public catalog data (ADR 0033).
+      'StoreCatalogController.facets': 'public',
       // Guests check out too; it reaches only the caller's own cart (#167).
       'StoreCheckoutController.checkout': 'public',
       'StoreCheckoutController.options': 'public',

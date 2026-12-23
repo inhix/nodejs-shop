@@ -4,6 +4,32 @@ import { localeSchema, slugSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { queryInteger } from '../common/query.js';
 import { categorySchema, MAX_KOPIYKAS, productSummarySchema } from './catalog.js';
+import {
+  COLOR_FAMILIES,
+  colorFamilySchema,
+  DENSITY_RANGES,
+  densityRangeSchema,
+  FIBRE_GROUPS,
+  fibreGroupSchema,
+  PATTERNS,
+  patternSchema,
+  WIDTH_RANGES,
+  widthRangeSchema,
+} from './details.js';
+
+/**
+ * A filter that takes several values, sent as a repeated parameter (`?color=blue&color=white`):
+ * one value arrives as a string, several as an array. Each value once, at most the list's length.
+ */
+function queryList<T extends z.ZodEnum>(schema: T, size: number) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' ? [value] : value),
+    z
+      .array(schema)
+      .max(size)
+      .transform((values) => [...new Set(values)]),
+  );
+}
 
 /**
  * The storefront's read API (#80), under `/store/...`. Public; text comes back in one
@@ -32,49 +58,103 @@ export type StoreProductSort = z.infer<typeof storeProductSortSchema>;
 
 const kopiykasSchema = queryInteger(z.int().min(0).max(MAX_KOPIYKAS));
 
+/** The catalog's filters, shared by the list and its facets. */
+const storeProductFilterFields = {
+  locale: localeSchema.default('uk'),
+  /**
+   * Search (#82): words of the name (either language), the Latin slug or the description,
+   * matched by word start; typos tolerated from 3 characters; SKUs by their start.
+   */
+  q: z.string().trim().min(1).max(100).optional(),
+  /** A category's slug; its subcategories' products are included. */
+  category: slugSchema.optional(),
+  minPrice: kopiykasSchema.optional(),
+  maxPrice: kopiykasSchema.optional(),
+  /** `true`: only products with at least one variant in stock. */
+  inStock: z
+    .stringbool({ truthy: ['true'], falsy: ['false'] })
+    // The document would show any string; only these two are accepted (#128).
+    .meta({ enum: ['true', 'false'] })
+    .optional(),
+  /**
+   * Catalog filters (ADR 0033). Several values in one filter match any of them; filters
+   * combine. `fibre`: the main fibre (from 80%) or `mixed`. `color`: either of a variant's
+   * families. `width` and `density`: ranges (`WIDTH_RANGE_BOUNDS`, `DENSITY_RANGE_BOUNDS`).
+   */
+  fibre: queryList(fibreGroupSchema, FIBRE_GROUPS.length).optional(),
+  color: queryList(colorFamilySchema, COLOR_FAMILIES.length).optional(),
+  pattern: queryList(patternSchema, PATTERNS.length).optional(),
+  width: queryList(widthRangeSchema, WIDTH_RANGES.length).optional(),
+  density: queryList(densityRangeSchema, DENSITY_RANGES.length).optional(),
+};
+
+/** An inverted price range matches nothing; say so instead of answering an empty page. */
+function checkPriceRange(
+  query: { minPrice?: number | undefined; maxPrice?: number | undefined },
+  context: z.RefinementCtx,
+): void {
+  // The storefront swaps the two before sending them (#128, Q4).
+  if (
+    query.minPrice !== undefined &&
+    query.maxPrice !== undefined &&
+    query.minPrice > query.maxPrice
+  ) {
+    context.addIssue({
+      code: 'custom',
+      path: ['minPrice'],
+      message: 'minPrice is greater than maxPrice.',
+    });
+  }
+}
+
 /** `GET /store/products`. Prices are kopiykas, compared with each product's lowest price. */
 export const storeProductListQuerySchema = paginationQuerySchema
   .extend({
-    locale: localeSchema.default('uk'),
-    /**
-     * Search (#82): words of the name (either language), the Latin slug or the description,
-     * matched by word start; typos tolerated from 3 characters; SKUs by their start.
-     */
-    q: z.string().trim().min(1).max(100).optional(),
-    /** A category's slug; its subcategories' products are included. */
-    category: slugSchema.optional(),
-    minPrice: kopiykasSchema.optional(),
-    maxPrice: kopiykasSchema.optional(),
-    /** `true`: only products with at least one variant in stock. */
-    inStock: z
-      .stringbool({ truthy: ['true'], falsy: ['false'] })
-      // The document would show any string; only these two are accepted (#128).
-      .meta({ enum: ['true', 'false'] })
-      .optional(),
+    ...storeProductFilterFields,
     /** Default: `relevance` with `q`, otherwise `newest`. */
     sort: storeProductSortSchema.optional(),
   })
-  .superRefine((query, context) => {
-    // An inverted range matches nothing; say so instead of answering an empty page. The
-    // storefront swaps the two before sending them (#128, Q4).
-    if (
-      query.minPrice !== undefined &&
-      query.maxPrice !== undefined &&
-      query.minPrice > query.maxPrice
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['minPrice'],
-        message: 'minPrice is greater than maxPrice.',
-      });
-    }
-  });
+  .superRefine(checkPriceRange);
 
 export type StoreProductListQuery = z.infer<typeof storeProductListQuerySchema>;
 
-export const storeProductListSchema = paginatedSchema(productSummarySchema).meta({
-  id: 'StoreProductList',
-});
+export const storeProductListSchema = paginatedSchema(productSummarySchema)
+  .extend({
+    /** How many products match, across all pages ("Показано 12 із 48"). */
+    total: z.int().min(0),
+  })
+  .meta({ id: 'StoreProductList' });
+
+/** `GET /store/products/facets`: the list's filters, without paging or sorting (refused). */
+export const storeProductFacetsQuerySchema = z
+  .strictObject(storeProductFilterFields)
+  .superRefine(checkPriceRange);
+
+export type StoreProductFacetsQuery = z.infer<typeof storeProductFacetsQuerySchema>;
+
+function facetSchema<T extends z.ZodEnum>(value: T, id: string) {
+  return z
+    .array(z.object({ value, count: z.int().min(0) }))
+    .meta({ id, description: 'Every option, in the filter order, with its count.' });
+}
+
+/**
+ * How many products each filter option would show (decision 7): every filter applies except the
+ * option's own group, so ticking Бавовна leaves Льон's count as it would be with Льон ticked
+ * instead. `total` is the list's, with every filter.
+ */
+export const storeProductFacetsSchema = z
+  .object({
+    total: z.int().min(0),
+    fibre: facetSchema(fibreGroupSchema, 'FibreFacet'),
+    color: facetSchema(colorFamilySchema, 'ColorFacet'),
+    pattern: facetSchema(patternSchema, 'PatternFacet'),
+    width: facetSchema(widthRangeSchema, 'WidthFacet'),
+    density: facetSchema(densityRangeSchema, 'DensityFacet'),
+  })
+  .meta({ id: 'StoreProductFacets' });
+
+export type StoreProductFacets = z.infer<typeof storeProductFacetsSchema>;
 
 export type StoreProductList = z.infer<typeof storeProductListSchema>;
 

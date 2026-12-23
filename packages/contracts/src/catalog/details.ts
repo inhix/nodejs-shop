@@ -111,6 +111,35 @@ export const compositionInputSchema = z
   })
   .meta({ id: 'CompositionInput' });
 
+/**
+ * The Ширина filter's ranges (E1): `narrow` under 150 cm, `medium` 150–200 cm, `wide` over 200.
+ * Each range's bounds are in `WIDTH_RANGE_BOUNDS`, inclusive, for the API and the labels.
+ */
+export const WIDTH_RANGES = ['narrow', 'medium', 'wide'] as const;
+
+export const widthRangeSchema = z.enum(WIDTH_RANGES).meta({ id: 'WidthRange' });
+
+export type WidthRange = z.infer<typeof widthRangeSchema>;
+
+export const WIDTH_RANGE_BOUNDS: Readonly<Record<WidthRange, { min: number; max: number }>> = {
+  narrow: { min: 30, max: 149 },
+  medium: { min: 150, max: 200 },
+  wide: { min: 201, max: 400 },
+};
+
+/** The Щільність filter's ranges (E1): `light` under 120 g/m², `medium` 120–199, `heavy` from 200. */
+export const DENSITY_RANGES = ['light', 'medium', 'heavy'] as const;
+
+export const densityRangeSchema = z.enum(DENSITY_RANGES).meta({ id: 'DensityRange' });
+
+export type DensityRange = z.infer<typeof densityRangeSchema>;
+
+export const DENSITY_RANGE_BOUNDS: Readonly<Record<DensityRange, { min: number; max: number }>> = {
+  light: { min: 20, max: 119 },
+  medium: { min: 120, max: 199 },
+  heavy: { min: 200, max: 1000 },
+};
+
 /** A fabric's usable width in centimetres (fabric only, decision 8). */
 export const widthCmSchema = z.int().min(30).max(400);
 

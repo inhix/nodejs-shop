@@ -91,6 +91,40 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       reason: 'received',
     });
   }
+  /** The value for the `index`-th fabric (from 1), cycling through the list. */
+  const pick = <T>(values: readonly T[], index: number): T => {
+    const value = values[(index - 1) % values.length];
+    if (value === undefined) throw new Error('Empty list');
+    return value;
+  };
+  // Lists of different lengths, so the 24 fabrics combine them in many ways. "Тканина 01" is
+  // 100% cotton, 150 cm, 120 g/m², plain, white.
+  const FABRIC_COMPOSITIONS = [
+    [{ fibre: 'cotton', percent: 100 }],
+    [{ fibre: 'linen', percent: 100 }],
+    [{ fibre: 'viscose', percent: 100 }],
+    [
+      { fibre: 'cotton', percent: 80 },
+      { fibre: 'polyester', percent: 20 },
+    ],
+    [
+      { fibre: 'linen', percent: 55 },
+      { fibre: 'cotton', percent: 45 },
+    ],
+  ];
+  const FABRIC_WIDTHS = [150, 140, 180, 220];
+  const FABRIC_DENSITIES = [120, 110, 160, 210, 185, 95];
+  const FABRIC_PATTERNS = ['plain', 'stripes', 'check', 'dots', 'floral', 'print', 'plain'];
+  const FABRIC_COLOURS = [
+    { colorFamilies: ['white'], swatchHex: '#f3f1ec' },
+    { colorFamilies: ['blue'], swatchHex: '#26324a' },
+    { colorFamilies: ['beige'], swatchHex: '#cbb994' },
+    { colorFamilies: ['red', 'black'], swatchHex: '#7a1f24' },
+    { colorFamilies: ['green'], swatchHex: '#2f4a3a' },
+    { colorFamilies: ['grey'], swatchHex: '#a4a4a2' },
+    { colorFamilies: ['pink'], swatchHex: '#e4c3bd' },
+    { colorFamilies: ['black'], swatchHex: '#1f1f1f' },
+  ];
   // A full page of fabric, so the whole catalog has a second page for "Показати ще" (#359): at
   // 500 ₴ and, but for the first, with no stock they stay out of the tests that filter by price or
   // stock. The first has 50 m, for buying by length (#374).
@@ -111,17 +145,16 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
           measure: 'length',
           sku: `E2E-FAB-${number}`,
           pricePerMetre: { amount: 50_000, currency: 'UAH' },
-          colorFamilies: ['white'],
-          swatchHex: '#f3f1ec',
+          ...pick(FABRIC_COLOURS, index),
         },
       ],
       fabric.id,
-      // Fabric details (ADR 0033).
+      // Details (ADR 0033), varied so each filter option has products: see FABRIC_* above.
       {
-        composition: [{ fibre: 'cotton', percent: 100 }],
-        widthCm: 150,
-        densityGsm: 120,
-        pattern: 'plain',
+        composition: pick(FABRIC_COMPOSITIONS, index),
+        widthCm: pick(FABRIC_WIDTHS, index),
+        densityGsm: pick(FABRIC_DENSITIES, index),
+        pattern: pick(FABRIC_PATTERNS, index),
       },
     );
     firstFabric ??= created;
