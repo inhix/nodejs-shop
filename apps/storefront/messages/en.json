@@ -67,7 +67,8 @@
       "color": "Colour",
       "pattern": "Pattern",
       "width": "Width",
-      "density": "Weight"
+      "density": "Weight",
+      "showCount": "Show {count, plural, one {# product} other {# products}}"
     },
     "sort": {
       "relevance": "Relevance",

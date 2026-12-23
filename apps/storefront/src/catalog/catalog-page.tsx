@@ -117,7 +117,8 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           <p className="text-muted-foreground">{t('total', { count: products.data.total })}</p>
         )}
       </div>
-      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
+      {/* `group`: the results dim while changed filters load (`data-pending`, #381). */}
+      <div className="group grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
         <aside className="flex flex-col gap-8 max-lg:hidden">
           <CategoryMenu tree={tree} activeSlug={categorySlug} />
           <div className="border-t border-foreground pt-5">
@@ -130,15 +131,15 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
             />
           </div>
         </aside>
-        <section aria-label={heading} className="flex min-w-0 flex-col gap-5">
+        <section
+          aria-label={heading}
+          className="flex min-w-0 flex-col gap-5 transition-opacity group-has-data-pending:opacity-50"
+        >
           <div className="flex flex-col gap-3 lg:flex-row-reverse lg:items-start lg:justify-between">
             <div className="grid grid-cols-2 gap-2.5 lg:block lg:w-56 lg:shrink-0">
               <div className="lg:hidden">
-                {/* Keyed by the filters, so applying them (a new URL) closes the sheet. */}
-                <FilterSheet
-                  key={JSON.stringify([categorySlug, filters])}
-                  count={sheetFilterCount(filters)}
-                >
+                {/* Keyed by the category: filters apply while it stays open; a category closes it. */}
+                <FilterSheet key={categorySlug ?? ''} count={sheetFilterCount(filters)}>
                   <CategoryMenu tree={tree} activeSlug={categorySlug} />
                   <div className="flex flex-1 flex-col border-t border-foreground pt-5">
                     <FiltersForm
@@ -147,7 +148,10 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
                       invalid={invalid}
                       idPrefix="sheet"
                       facets={facets}
-                      sheet={{ resetHref: { pathname: path, query: clearSheetParams(filters) } }}
+                      sheet={{
+                        resetHref: { pathname: path, query: clearSheetParams(filters) },
+                        total: products.ok ? products.data.total : null,
+                      }}
                     />
                   </div>
                 </FilterSheet>

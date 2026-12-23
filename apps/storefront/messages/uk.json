@@ -67,7 +67,8 @@
       "color": "Колір",
       "pattern": "Візерунок",
       "width": "Ширина",
-      "density": "Щільність"
+      "density": "Щільність",
+      "showCount": "Показати {count, plural, one {# товар} few {# товари} many {# товарів} other {# товару}}"
     },
     "sort": {
       "relevance": "За релевантністю",

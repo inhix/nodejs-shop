@@ -15,15 +15,29 @@ test('the catalog filters fabric by composition and colour, with counts and tota
   const composition = sidebar.getByRole('group', { name: 'Склад' });
   await expect(composition.getByRole('listitem').filter({ hasText: 'Льон' })).toContainText('5');
 
-  await composition.getByLabel('Льон').check();
+  // Each tick applies at once, on the same page and where the customer is (owner, #381).
+  const linen = composition.getByLabel('Льон');
+  await hydrated(linen);
+  await page.evaluate(() => {
+    (window as unknown as { samePage: boolean }).samePage = true;
+    window.scrollTo(0, 200);
+  });
+  await linen.check();
+  await expect(page).toHaveURL((url) => url.searchParams.getAll('fibre').join() === 'linen');
+  await expect(page.getByText('5 товарів', { exact: true })).toBeVisible();
   await sidebar.getByTitle(/^Синій/).click();
-  await sidebar.getByRole('button', { name: 'Застосувати' }).click();
   await expect(page).toHaveURL(
     (url) =>
       url.searchParams.getAll('fibre').join() === 'linen' &&
       url.searchParams.getAll('color').join() === 'blue',
   );
   await expect(page.getByText('1 товар', { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() => [
+      (window as unknown as { samePage?: boolean }).samePage,
+      window.scrollY,
+    ]),
+  ).toEqual([true, 200]);
   const card = page.getByRole('link', { name: /Тканина 02/ });
   await expect(card).toContainText('100% льон · 140 см');
   // A group's counts ignore its own ticks: the other blue fabrics' fibres are still offered
@@ -49,9 +63,10 @@ test('on the phone the filter sheet ticks a fibre and counts it @phone', async (
   await open.click();
   const sheet = page.getByRole('dialog', { name: 'Фільтри' });
   await sheet.getByRole('group', { name: 'Склад' }).getByLabel('Віскоза').check();
-  await checkAccessibility(page, testInfo, 'the filter sheet with fabric filters');
-  await sheet.getByRole('button', { name: 'Показати товари' }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get('fibre') === 'viscose');
+  await checkAccessibility(page, testInfo, 'the filter sheet with fabric filters');
+  await sheet.getByRole('button', { name: 'Показати 5 товарів' }).click();
+  await expect(sheet).toBeHidden();
   await expect(page.getByRole('button', { name: 'Фільтри · 1' })).toBeVisible();
   await expect(page.getByText('5 товарів', { exact: true })).toBeVisible();
 });

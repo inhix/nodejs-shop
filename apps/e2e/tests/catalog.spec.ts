@@ -12,8 +12,12 @@ test('filters, a chip that removes one, and the sort on the catalog', async ({
   test.skip(testInfo.project.name !== 'desktop', 'the sidebar is for wide screens');
   await page.goto('/catalog');
   const sidebar = page.getByRole('complementary');
-  await sidebar.getByLabel('Ціна від, грн').fill('1000');
-  await sidebar.getByRole('button', { name: 'Застосувати' }).click();
+  const minPrice = sidebar.getByLabel('Ціна від, грн');
+  await hydrated(minPrice);
+  // With JavaScript the filters apply as they change (#381): a price on Enter.
+  await expect(sidebar.getByRole('button', { name: 'Застосувати' })).toBeHidden();
+  await minPrice.fill('1000');
+  await minPrice.press('Enter');
 
   // A GET form also sends the empty fields; the page reads them as not set.
   await expect(page).toHaveURL(
@@ -60,9 +64,10 @@ test('on the phone the filters open as a sheet and apply together @phone', async
   await expect(sheet.getByRole('link', { name: 'Взуття' })).toBeVisible();
   await checkAccessibility(page, testInfo, 'the filter sheet');
   await sheet.getByLabel('Лише в наявності').check();
-  await sheet.getByRole('button', { name: 'Показати товари' }).click();
-
+  // Applied at once; the sheet stays open and its button shows the new total (#381).
   await expect(page).toHaveURL((url) => param(url, 'inStock') === 'true');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: /^Показати \d+ товар/ }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('button', { name: 'Фільтри · 1' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'В наявності, прибрати' })).toBeVisible();

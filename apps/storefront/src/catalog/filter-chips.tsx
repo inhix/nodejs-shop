@@ -66,6 +66,8 @@ export function FilterChips({ path, filters }: { path: string; filters: CatalogF
         >
           <Link
             href={{ pathname: path, query: chip.remove }}
+            // The list changes where the customer is looking (#381): no jump to the top.
+            scroll={false}
             // The name starts with the visible text (WCAG 2.5.3), then says what the link does.
             aria-label={`${label(chip)}, ${t('remove')}`}
             className="inline-flex h-9 items-center gap-2 bg-secondary px-3 text-sm font-semibold hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)]"
@@ -79,6 +81,7 @@ export function FilterChips({ path, filters }: { path: string; filters: CatalogF
         <li className="shrink-0">
           <Link
             href={{ pathname: path, query: clearAllParams(filters) }}
+            scroll={false}
             className="text-sm underline underline-offset-4"
           >
             {t('clearAll')}
