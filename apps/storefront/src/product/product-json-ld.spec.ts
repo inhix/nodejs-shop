@@ -15,6 +15,7 @@ const product: ProductDetail = {
     name: 'Одяг',
     sortOrder: 0,
   },
+  details: null,
   variants: [
     {
       id: '01930000-0000-7000-8000-000000000003',
@@ -25,6 +26,8 @@ const product: ProductDetail = {
       quantityStep: 1,
       pricePerMetre: null,
       attributes: { size: 'M' },
+      colorFamilies: [],
+      swatchHex: null,
       inStock: true,
     },
     {
@@ -37,6 +40,8 @@ const product: ProductDetail = {
       quantityStep: 1,
       pricePerMetre: null,
       attributes: { size: 'L' },
+      colorFamilies: [],
+      swatchHex: null,
       inStock: false,
     },
   ],
@@ -83,6 +88,8 @@ describe('productJsonLd', () => {
           quantityStep: 1,
           pricePerMetre: { amount: 24_550, currency: 'UAH' },
           attributes: {},
+          colorFamilies: [],
+          swatchHex: null,
           inStock: true,
         },
       ],

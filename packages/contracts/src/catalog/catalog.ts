@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { slugSchema } from '../common/localized-text.js';
 import { httpUrlSchema, lineTextSchema } from '../common/text.js';
+import { productDetailsSchema, variantColorFields } from './details.js';
 import { measureSchema } from './measure.js';
 
 /** The largest amount in kopiykas: fits the `integer` price columns (about 21 million UAH). */
@@ -66,6 +67,8 @@ export const productVariantSchema = z
     /** Fabric's price per metre, as customers read it; `null` for pieces. */
     pricePerMetre: moneySchema.nullable(),
     attributes: variantAttributesSchema,
+    /** Colour families for the filter and the shade of its square (ADR 0033); `[]` and `null` if not set. */
+    ...variantColorFields,
     /** Whether it can be ordered now. Customers never see stock counts (#80). */
     inStock: z.boolean(),
   })
@@ -99,6 +102,8 @@ export const productDetailSchema = z
     name: z.string(),
     description: z.string().nullable(),
     category: categorySchema,
+    /** Composition, width, density, pattern and care (ADR 0033); `null` when none are set. */
+    details: productDetailsSchema.nullable(),
     variants: z.array(productVariantSchema).min(1),
     images: z.array(productImageSchema),
   })

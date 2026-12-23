@@ -53,7 +53,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   counts ("N товарів" = pieces plus one per fabric line), emails ("1,3 м") and receipts (Checkbox
   gets fabric in metres) read right later. The storefront picks a length on the product page (a field in metres,
   − / + by the step, quick 1, 2 and 5 m) and shows lines as "1,3 м"; it reads what was typed but
-  never rounds it, and the API remains the judge of what fits (#374).
+  never rounds it, and the API remains the judge of what fits (#374). A product may have typed details (composition,
+  width and density for fabric, pattern, care) and each variant one or two colour families with a
+  shade, which the catalog filters by (ADR 0033).
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
@@ -120,6 +122,7 @@ erDiagram
     categories ||--o{ products : contains
     products ||--|{ product_variants : has
     products ||--o{ product_images : has
+    products ||--o| product_details : described_by
     users {
         uuid id PK
         text email UK "lower-cased"
@@ -179,7 +182,18 @@ erDiagram
         text measure "piece | length (10 cm steps)"
         int min_quantity "1 for pieces"
         int quantity_step "1 for pieces"
+        text_array color_families "0-2 of 12 families (ADR 0033)"
+        text swatch_hex "#rrggbb, nullable"
         timestamptz deleted_at
+    }
+    product_details {
+        uuid product_id PK "FK products"
+        jsonb composition "fibre + percent, sums to 100"
+        text fibre_group "main fibre from 80%, or mixed"
+        int width_cm "fabric only"
+        int density_gsm "fabric only"
+        text pattern
+        jsonb care "uk, en"
     }
     product_images {
         uuid id PK

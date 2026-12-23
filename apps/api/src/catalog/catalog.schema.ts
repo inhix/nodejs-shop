@@ -1,5 +1,19 @@
-import { MEASURES, PRODUCT_STATUSES } from '@shop/contracts';
-import type { Measure, VariantAttributes } from '@shop/contracts';
+import {
+  COLOR_FAMILIES,
+  FIBRE_GROUPS,
+  MAX_COLOR_FAMILIES,
+  MEASURES,
+  PATTERNS,
+  PRODUCT_STATUSES,
+} from '@shop/contracts';
+import type {
+  ColorFamily,
+  CompositionPart,
+  FibreGroup,
+  Measure,
+  Pattern,
+  VariantAttributes,
+} from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -32,6 +46,7 @@ import {
   oneOf,
   positive,
   softDelete,
+  sqlList,
   timestamps,
   version,
 } from '../database/columns.js';
@@ -134,6 +149,14 @@ export const productVariants = pgTable(
     measure: text().$type<Measure>().notNull().default('piece'),
     minQuantity: integer().notNull().default(1),
     quantityStep: integer().notNull().default(1),
+    // ADR 0033: one or two colour families for the filter (a print's ground and pattern), and
+    // the shade of the variant's colour square. Its colour's name stays in `attributes`.
+    colorFamilies: text()
+      .array()
+      .$type<ColorFamily[]>()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    swatchHex: text(),
     version: version(),
     ...timestamps(),
     ...softDelete(),
@@ -164,6 +187,47 @@ export const productVariants = pgTable(
         ELSE ${table.minQuantity} <= 1000 AND ${table.quantityStep} <= 1000
       END`,
     ),
+    check(
+      'product_variants_color_families_known',
+      sql`${table.colorFamilies} <@ ARRAY[${sqlList(COLOR_FAMILIES)}]::text[] AND cardinality(${table.colorFamilies}) <= ${sql.raw(String(MAX_COLOR_FAMILIES))}`,
+    ),
+    check('product_variants_swatch_hex_format', sql`${table.swatchHex} ~ '^#[0-9a-f]{6}$'`),
+  ],
+);
+
+/**
+ * A product's details (ADR 0033): what the catalog filters by and the product page lists. One
+ * row per product, only while it has any; written with the product and under its version.
+ * `fibre_group` is derived from the composition by the catalog service (the main fibre from
+ * 80%, otherwise `mixed`), so the filter needs no JSON work. Width and density are for fabric.
+ */
+export const productDetails = pgTable(
+  'product_details',
+  {
+    productId: uuid()
+      .primaryKey()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    /** `[{ "fibre": "cotton", "percent": 95 }, ...]`, largest share first; `[]` when not given. */
+    composition: jsonb().$type<CompositionPart[]>().notNull().default([]),
+    fibreGroup: text().$type<FibreGroup>(),
+    widthCm: integer(),
+    densityGsm: integer(),
+    pattern: text().$type<Pattern>(),
+    care: localizedText(),
+    ...timestamps(),
+  },
+  (table) => [
+    check('product_details_composition_array', sql`jsonb_typeof(${table.composition}) = 'array'`),
+    oneOf('product_details_fibre_group_valid', table.fibreGroup, FIBRE_GROUPS),
+    // The group is there exactly when the composition is.
+    check(
+      'product_details_fibre_group_with_composition',
+      sql`(${table.fibreGroup} IS NULL) = (jsonb_array_length(${table.composition}) = 0)`,
+    ),
+    check('product_details_width_cm_range', sql`${table.widthCm} BETWEEN 30 AND 400`),
+    check('product_details_density_gsm_range', sql`${table.densityGsm} BETWEEN 20 AND 1000`),
+    oneOf('product_details_pattern_valid', table.pattern, PATTERNS),
+    localizedTextCheck('product_details_care_localized', table.care),
   ],
 );
 

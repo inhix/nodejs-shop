@@ -37,6 +37,8 @@ describe('variantInputSchema', () => {
       sku,
       price: { amount: 30_000, currency: 'UAH' },
       attributes: {},
+      colorFamilies: [],
+      swatchHex: null,
     });
   });
 
@@ -54,6 +56,8 @@ describe('variantInputSchema', () => {
       minQuantity: 5,
       quantityStep: 1,
       attributes: {},
+      colorFamilies: [],
+      swatchHex: null,
     });
   });
 

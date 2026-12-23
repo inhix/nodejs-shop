@@ -7,15 +7,16 @@ import {
   adminProductSchema,
   adminVariantSchema,
   problemDetailsSchema,
+  productDetailSchema,
   sessionSchema,
   validationProblemSchema,
 } from '@shop/contracts';
 import type { AdminProduct, Role } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
-import { productVariants } from '../../src/catalog/catalog.schema.js';
+import { productDetails, productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
@@ -706,6 +707,230 @@ describe('admin products and variants (real Postgres)', () => {
       expect(validationProblemSchema.parse(minimum.json()).errors[0]?.code).toBe(
         'not_sold_by_length',
       );
+    });
+  });
+
+  describe('details and colours (ADR 0033)', () => {
+    function fabric(attributes: Record<string, string>, extra: Record<string, unknown> = {}) {
+      return {
+        measure: 'length',
+        sku: unique('FAB'),
+        pricePerMetre: { amount: 24_550, currency: 'UAH' },
+        attributes,
+        ...extra,
+      };
+    }
+    const linen = {
+      composition: [
+        { fibre: 'cotton', percent: 45 },
+        { fibre: 'linen', percent: 55 },
+      ],
+      widthCm: 150,
+      densityGsm: 170,
+      pattern: 'stripes',
+      care: { uk: 'Прати при 30 °C', en: 'Wash at 30 °C' },
+    };
+
+    it('creates fabric with its details, largest share first, and colours per variant', async () => {
+      const product = await created({
+        details: linen,
+        variants: [
+          fabric(
+            { color: 'синя смужка' },
+            { colorFamilies: ['blue', 'white'], swatchHex: '#2F4F7A' },
+          ),
+          fabric({ color: 'сіра' }),
+        ],
+      });
+      expect(product.details).toEqual({
+        composition: [
+          { fibre: 'linen', percent: 55 },
+          { fibre: 'cotton', percent: 45 },
+        ],
+        fibreGroup: 'mixed',
+        widthCm: 150,
+        densityGsm: 170,
+        pattern: 'stripes',
+        care: { uk: 'Прати при 30 °C', en: 'Wash at 30 °C' },
+      });
+      expect(product.variants.map((item) => [item.colorFamilies, item.swatchHex])).toEqual([
+        [['blue', 'white'], '#2f4f7a'],
+        [[], null],
+      ]);
+      const [row] = await database.db
+        .select()
+        .from(productDetails)
+        .where(eq(productDetails.productId, product.id));
+      expect(row).toMatchObject({ fibreGroup: 'mixed', widthCm: 150 });
+      const [audit] = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, product.id), eq(auditLog.action, 'product.created')));
+      expect(audit?.changes).toMatchObject({ details: { from: null, to: { widthCm: 150 } } });
+    });
+
+    it('groups a fabric under its main fibre from 80%', async () => {
+      const product = await created({
+        details: {
+          composition: [
+            { fibre: 'elastane', percent: 5 },
+            { fibre: 'cotton', percent: 95 },
+          ],
+        },
+        variants: [fabric({})],
+      });
+      expect(product.details).toMatchObject({ fibreGroup: 'cotton', widthCm: null, care: null });
+    });
+
+    it('gives pieces a composition, pattern, care and colours, but no width or density', async () => {
+      const piece = await created({
+        details: { composition: [{ fibre: 'cotton', percent: 100 }], pattern: 'plain' },
+        variants: [{ ...variant({ size: 'M' }), colorFamilies: ['black'] }],
+      });
+      expect(piece.details).toMatchObject({ fibreGroup: 'cotton', pattern: 'plain' });
+      expect(piece.variants[0]?.colorFamilies).toEqual(['black']);
+
+      const name = unique('Футболка');
+      const refused = await createProduct({
+        name: { uk: name },
+        details: { widthCm: 150, densityGsm: 180 },
+      });
+      expect(refused.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(refused.json()).errors).toEqual([
+        expect.objectContaining({ pointer: '/details/widthCm', code: 'not_sold_by_length' }),
+        expect.objectContaining({ pointer: '/details/densityGsm', code: 'not_sold_by_length' }),
+      ]);
+      expect(
+        (await call('GET', `/admin/products?q=${encodeURIComponent(name)}`)).json(),
+      ).toMatchObject({ items: [] });
+
+      const edit = await call('PATCH', `/admin/products/${piece.id}`, {
+        version: piece.version,
+        details: { widthCm: 150 },
+      });
+      expect(edit.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(edit.json()).errors).toEqual([
+        expect.objectContaining({ pointer: '/details/widthCm', code: 'not_sold_by_length' }),
+      ]);
+    });
+
+    it('refuses a composition that does not add up to 100%, at its pointer', async () => {
+      const response = await createProduct({
+        details: { composition: [{ fibre: 'cotton', percent: 90 }] },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+        expect.objectContaining({ pointer: '/details/composition' }),
+      ]);
+    });
+
+    it('replaces the details whole, records the change, and removes them with null', async () => {
+      const product = await created({ details: linen, variants: [fabric({})] });
+
+      const same = await call('PATCH', `/admin/products/${product.id}`, {
+        version: product.version,
+        details: linen,
+      });
+      expect(adminProductSchema.parse(same.json()).version).toBe(product.version);
+
+      const changed = adminProductSchema.parse(
+        (
+          await call('PATCH', `/admin/products/${product.id}`, {
+            version: product.version,
+            details: { widthCm: 140 },
+          })
+        ).json(),
+      );
+      expect(changed.version).toBe(product.version + 1);
+      expect(changed.details).toEqual({
+        composition: [],
+        fibreGroup: null,
+        widthCm: 140,
+        densityGsm: null,
+        pattern: null,
+        care: null,
+      });
+      expect(await auditActions(product.id)).toContain('product.updated');
+
+      const removed = adminProductSchema.parse(
+        (
+          await call('PATCH', `/admin/products/${product.id}`, {
+            version: changed.version,
+            details: null,
+          })
+        ).json(),
+      );
+      expect(removed.details).toBeNull();
+      expect(
+        await database.db
+          .select()
+          .from(productDetails)
+          .where(eq(productDetails.productId, product.id)),
+      ).toEqual([]);
+    });
+
+    it("lets only staff change a product's details", async () => {
+      const product = await created({ details: linen, variants: [fabric({})] });
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/admin/products/${product.id}`,
+        headers: bearer(await tokenFor('customer')),
+        payload: { version: product.version, details: null },
+      });
+      expect(response.statusCode).toBe(403);
+      const after = adminProductSchema.parse(
+        (await call('GET', `/admin/products/${product.id}`)).json(),
+      );
+      expect(after.details).toEqual(product.details);
+    });
+
+    it("sets and clears a variant's colour", async () => {
+      const product = await created({ variants: [fabric({ color: 'синій' })] });
+      const target = product.variants[0];
+      if (target === undefined) throw new Error('No variant');
+      const set = adminVariantSchema.parse(
+        (
+          await call('PATCH', `/admin/variants/${target.id}`, {
+            version: target.version,
+            colorFamilies: ['blue'],
+            swatchHex: '#26324A',
+          })
+        ).json(),
+      );
+      expect([set.colorFamilies, set.swatchHex, set.version]).toEqual([['blue'], '#26324a', 2]);
+      const cleared = adminVariantSchema.parse(
+        (
+          await call('PATCH', `/admin/variants/${target.id}`, {
+            version: set.version,
+            swatchHex: null,
+          })
+        ).json(),
+      );
+      expect([cleared.colorFamilies, cleared.swatchHex]).toEqual([['blue'], null]);
+      const tooMany = await call('PATCH', `/admin/variants/${target.id}`, {
+        version: cleared.version,
+        colorFamilies: ['blue', 'white', 'red'],
+      });
+      expect(tooMany.statusCode).toBe(400);
+    });
+
+    it('shows the details and colours on the store product page, care in its language', async () => {
+      const product = await created({
+        status: 'active',
+        details: linen,
+        variants: [fabric({ color: 'синій' }, { colorFamilies: ['blue'], swatchHex: '#26324a' })],
+      });
+      const page = (locale: string) =>
+        app.inject({ method: 'GET', url: `/store/products/${product.slug}?locale=${locale}` });
+      const uk = productDetailSchema.parse((await page('uk')).json());
+      expect(uk.details).toMatchObject({ fibreGroup: 'mixed', care: 'Прати при 30 °C' });
+      expect(uk.variants[0]).toMatchObject({ colorFamilies: ['blue'], swatchHex: '#26324a' });
+      expect(productDetailSchema.parse((await page('en')).json()).details?.care).toBe(
+        'Wash at 30 °C',
+      );
+      const plain = await created({ status: 'active' });
+      const without = await app.inject({ method: 'GET', url: `/store/products/${plain.slug}` });
+      expect(productDetailSchema.parse(without.json()).details).toBeNull();
     });
   });
 });

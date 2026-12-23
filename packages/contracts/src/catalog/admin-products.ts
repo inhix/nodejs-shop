@@ -19,6 +19,19 @@ import {
   STEPS_PER_METRE,
 } from './measure.js';
 import { uuidInputSchema } from '../common/ids.js';
+import {
+  adminProductDetailsSchema,
+  colorFamiliesSchema,
+  productDetailsInputSchema,
+  swatchHexSchema,
+  variantColorFields,
+} from './details.js';
+
+/** A variant's colour as staff set it (ADR 0033); both may be left out. */
+const variantColorInput = {
+  colorFamilies: colorFamiliesSchema.default([]),
+  swatchHex: swatchHexSchema.nullable().default(null),
+};
 
 /**
  * Product statuses (#73): `draft` while being prepared, `active` on sale, `archived` hidden
@@ -75,6 +88,7 @@ export const adminVariantSchema = z
     /** Fabric's price per metre; `null` for pieces. */
     pricePerMetre: moneySchema.nullable(),
     attributes: variantAttributesSchema,
+    ...variantColorFields,
     /** From the inventory module (#77). */
     stock: stockSchema,
     version: versionSchema,
@@ -101,6 +115,8 @@ const adminProductFields = {
 export const adminProductSchema = z
   .object({
     ...adminProductFields,
+    /** `null` when none are set (ADR 0033). */
+    details: adminProductDetailsSchema.nullable(),
     variants: z.array(adminVariantSchema).min(1),
     images: z.array(adminProductImageSchema),
   })
@@ -137,6 +153,7 @@ export const pieceVariantInputSchema = z
     sku: skuSchema,
     price: priceInputSchema,
     attributes: variantAttributesSchema.default({}),
+    ...variantColorInput,
   })
   .meta({ id: 'PieceVariantInput' });
 
@@ -149,6 +166,7 @@ export const lengthVariantInputSchema = z
     minQuantity: lengthQuantitySchema.default(DEFAULT_LENGTH_MIN_QUANTITY),
     quantityStep: lengthQuantitySchema.default(DEFAULT_LENGTH_QUANTITY_STEP),
     attributes: variantAttributesSchema.default({}),
+    ...variantColorInput,
   })
   .meta({ id: 'LengthVariantInput' });
 
@@ -170,6 +188,8 @@ export const createProductRequestSchema = z
     /** Generated from the Ukrainian name when omitted. */
     slug: slugSchema.optional(),
     status: productStatusSchema.default('draft'),
+    /** Width and density are for fabric only (ADR 0033). */
+    details: productDetailsInputSchema.nullable().default(null),
     variants: z.array(variantInputSchema).min(1).max(100),
   })
   .meta({ id: 'CreateProductRequest' });
@@ -185,6 +205,8 @@ export const updateProductRequestSchema = z
     description: localizedLongTextInputSchema.nullable().optional(),
     slug: slugSchema.optional(),
     status: productStatusSchema.optional(),
+    /** Replaces the details whole; `null` removes them. */
+    details: productDetailsInputSchema.nullable().optional(),
   })
   .meta({ id: 'UpdateProductRequest' });
 
@@ -201,6 +223,9 @@ export const updateVariantRequestSchema = z
     minQuantity: lengthQuantitySchema.optional(),
     quantityStep: lengthQuantitySchema.optional(),
     attributes: variantAttributesSchema.optional(),
+    colorFamilies: colorFamiliesSchema.optional(),
+    /** `null` removes the shade. */
+    swatchHex: swatchHexSchema.nullable().optional(),
   })
   .meta({ id: 'UpdateVariantRequest' });
 
