@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  ColorFamily,
   AdminProduct,
   AdminProductList,
   AdminProductListQuery,
@@ -29,6 +30,13 @@ import type { AuditContext } from '../platform/audit/audit.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
+import {
+  adminDetailsOf,
+  assertDetailsFitMeasure,
+  storedDetails,
+  withoutGroup,
+  writeDetails,
+} from './product-details.js';
 import {
   canonicalJson,
   changedFields,
@@ -63,12 +71,17 @@ const VARIANT_COLUMNS = {
   measure: productVariants.measure,
   minQuantity: productVariants.minQuantity,
   quantityStep: productVariants.quantityStep,
+  colorFamilies: productVariants.colorFamilies,
+  swatchHex: productVariants.swatchHex,
   version: productVariants.version,
   createdAt: productVariants.createdAt,
   updatedAt: productVariants.updatedAt,
 };
 
-type ProductRow = Omit<AdminProduct, 'variants' | 'images' | 'createdAt' | 'updatedAt'> & {
+type ProductRow = Omit<
+  AdminProduct,
+  'details' | 'variants' | 'images' | 'createdAt' | 'updatedAt'
+> & {
   createdAt: Date;
   updatedAt: Date;
 };
@@ -83,6 +96,8 @@ interface VariantRow {
   measure: Measure;
   minQuantity: number;
   quantityStep: number;
+  colorFamilies: ColorFamily[];
+  swatchHex: string | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -105,6 +120,8 @@ function toAdminVariant(row: VariantRow, stock: Stock): AdminVariant {
         ? { amount: pricePerMetre(row.priceAmount), currency: row.currency }
         : null,
     attributes: row.attributes,
+    colorFamilies: row.colorFamilies,
+    swatchHex: row.swatchHex,
     stock,
     version: row.version,
     createdAt: row.createdAt.toISOString(),
@@ -114,12 +131,14 @@ function toAdminVariant(row: VariantRow, stock: Stock): AdminVariant {
 
 function toAdminProduct(
   row: ProductRow,
+  details: AdminProduct['details'],
   variants: readonly VariantRow[],
   stock: ReadonlyMap<string, Stock>,
   images: AdminProduct['images'],
 ): AdminProduct {
   return {
     ...row,
+    details,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     variants: variants.map((variant) => toAdminVariant(variant, stockOf(stock, variant.id))),
@@ -195,7 +214,13 @@ async function orConflict<T>(write: Promise<T>): Promise<T> {
  * (ADR 0032); the input schema already made it a multiple of 10 kopiykas.
  */
 function variantValues(productId: string, input: VariantInput) {
-  const common = { productId, sku: input.sku, attributes: input.attributes };
+  const common = {
+    productId,
+    sku: input.sku,
+    attributes: input.attributes,
+    colorFamilies: input.colorFamilies,
+    swatchHex: input.swatchHex,
+  };
   return input.measure === 'length'
     ? {
         ...common,
@@ -281,6 +306,7 @@ export class AdminProductsService {
     const images = await imagesOf(executor, product.id);
     return toAdminProduct(
       product,
+      await adminDetailsOf(executor, product.id),
       variants,
       stock,
       images.map((image) => toAdminImage(image, this.storage)),
@@ -355,6 +381,9 @@ export class AdminProductsService {
     assertUniqueSkus(request.variants.map((variant) => variant.sku));
     assertOneMeasure(request.variants);
     assertDistinct(request.variants.map((variant) => variant.attributes));
+    const details = storedDetails(request.details);
+    // assertOneMeasure made them all the same; the schema requires at least one variant.
+    assertDetailsFitMeasure(request.variants[0]?.measure ?? 'piece', details);
 
     return this.db.transaction(async (tx) => {
       await lockActiveCategory(tx, request.categoryId, '/categoryId');
@@ -371,6 +400,7 @@ export class AdminProductsService {
           .returning(PRODUCT_COLUMNS),
       );
       if (product === undefined) throw new Error('Product insert returned no row');
+      await writeDetails(tx, product.id, details);
       const variants = await orConflict(
         tx
           .insert(productVariants)
@@ -388,6 +418,7 @@ export class AdminProductsService {
             slug: { from: null, to: product.slug },
             categoryId: { from: null, to: product.categoryId },
             status: { from: null, to: product.status },
+            ...(details !== null && { details: { from: null, to: details } }),
           },
         },
         context,
@@ -409,9 +440,15 @@ export class AdminProductsService {
     return this.db.transaction(async (tx) => {
       const current = await lockActiveProduct(tx, id);
       if (current.version !== request.version) throw staleVersion('product', current.version);
-      const changes = changedFields(current, request);
+      const variants = await activeVariants(tx, id);
+      const details = request.details === undefined ? undefined : storedDetails(request.details);
+      if (details !== undefined) assertDetailsFitMeasure(variants[0]?.measure ?? 'piece', details);
+      const changes = changedFields(
+        { ...current, details: withoutGroup(await adminDetailsOf(tx, id)) },
+        { ...request, details },
+      );
       if (Object.keys(changes).length === 0) {
-        return this.productResponse(current, await activeVariants(tx, id), tx);
+        return this.productResponse(current, variants, tx);
       }
       if (request.categoryId !== undefined && 'categoryId' in changes) {
         await lockActiveCategory(tx, request.categoryId, '/categoryId');
@@ -432,12 +469,13 @@ export class AdminProductsService {
           .returning(PRODUCT_COLUMNS),
       );
       if (updated === undefined) throw new Error('Product update returned no row');
+      if (details !== undefined && 'details' in changes) await writeDetails(tx, id, details);
       await this.audit.record(
         { action: 'product.updated', entityType: 'product', entityId: id, changes },
         context,
         tx,
       );
-      return this.productResponse(updated, await activeVariants(tx, id), tx);
+      return this.productResponse(updated, variants, tx);
     });
   }
 
@@ -525,6 +563,8 @@ export class AdminProductsService {
           minQuantity: current.minQuantity,
           quantityStep: current.quantityStep,
           attributes: current.attributes,
+          colorFamilies: current.colorFamilies,
+          swatchHex: current.swatchHex,
         },
         {
           sku: request.sku,
@@ -532,6 +572,8 @@ export class AdminProductsService {
           minQuantity: request.minQuantity,
           quantityStep: request.quantityStep,
           attributes: request.attributes,
+          colorFamilies: request.colorFamilies,
+          swatchHex: request.swatchHex,
         },
       );
       if (Object.keys(changes).length === 0) return this.variantResponse(current, tx);
@@ -551,6 +593,8 @@ export class AdminProductsService {
             ...(request.minQuantity !== undefined && { minQuantity: request.minQuantity }),
             ...(request.quantityStep !== undefined && { quantityStep: request.quantityStep }),
             ...(request.attributes !== undefined && { attributes: request.attributes }),
+            ...(request.colorFamilies !== undefined && { colorFamilies: request.colorFamilies }),
+            ...(request.swatchHex !== undefined && { swatchHex: request.swatchHex }),
             version: current.version + 1,
           })
           .where(eq(productVariants.id, id))
@@ -655,6 +699,10 @@ export class AdminProductsService {
           minQuantity: { from: null, to: variant.minQuantity },
           quantityStep: { from: null, to: variant.quantityStep },
           attributes: { from: null, to: variant.attributes },
+          ...(variant.colorFamilies.length > 0 && {
+            colorFamilies: { from: null, to: variant.colorFamilies },
+          }),
+          ...(variant.swatchHex !== null && { swatchHex: { from: null, to: variant.swatchHex } }),
         },
       },
       context,

@@ -62,12 +62,19 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     slug: 'vzuttia',
     parentId: null,
   });
-  const product = (uk: string, en: string, variants: object[], categoryId = shoes.id) =>
+  const product = (
+    uk: string,
+    en: string,
+    variants: object[],
+    categoryId = shoes.id,
+    details: object | null = null,
+  ) =>
     call<Created>('POST', '/admin/products', {
       categoryId,
       name: { uk, en },
       description: { uk: `${uk} для тестів.`, en: `${en} for tests.` },
       status: 'active',
+      details,
       variants,
     });
   const sneakers = await product('Кеди', 'Sneakers', [
@@ -104,9 +111,18 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
           measure: 'length',
           sku: `E2E-FAB-${number}`,
           pricePerMetre: { amount: 50_000, currency: 'UAH' },
+          colorFamilies: ['white'],
+          swatchHex: '#f3f1ec',
         },
       ],
       fabric.id,
+      // Fabric details (ADR 0033).
+      {
+        composition: [{ fibre: 'cotton', percent: 100 }],
+        widthCm: 150,
+        densityGsm: 120,
+        pattern: 'plain',
+      },
     );
     firstFabric ??= created;
   }

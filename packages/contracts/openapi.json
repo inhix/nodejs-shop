@@ -10194,6 +10194,17 @@
             "default": "draft",
             "$ref": "#/components/schemas/ProductStatus"
           },
+          "details": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductDetailsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "variants": {
             "minItems": 1,
             "maxItems": 100,
@@ -10229,6 +10240,119 @@
         ],
         "additionalProperties": false
       },
+      "ProductDetailsInput": {
+        "type": "object",
+        "properties": {
+          "composition": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "widthCm": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 400
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "densityGsm": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 20,
+                "maximum": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pattern": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Pattern"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "care": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CompositionInput": {
+        "minItems": 1,
+        "maxItems": 9,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "fibre": {
+              "$ref": "#/components/schemas/Fibre"
+            },
+            "percent": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "fibre",
+            "percent"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "Fibre": {
+        "type": "string",
+        "enum": [
+          "cotton",
+          "linen",
+          "viscose",
+          "polyester",
+          "wool",
+          "silk",
+          "elastane",
+          "polyamide",
+          "acrylic"
+        ]
+      },
+      "Pattern": {
+        "type": "string",
+        "enum": [
+          "plain",
+          "stripes",
+          "check",
+          "dots",
+          "floral",
+          "print"
+        ]
+      },
       "VariantInput": {
         "oneOf": [
           {
@@ -10260,6 +10384,20 @@
           "attributes": {
             "default": {},
             "$ref": "#/components/schemas/VariantAttributes"
+          },
+          "colorFamilies": {
+            "default": [],
+            "$ref": "#/components/schemas/ColorFamilies"
+          },
+          "swatchHex": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwatchHex"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10304,6 +10442,34 @@
           "maxLength": 100
         }
       },
+      "ColorFamilies": {
+        "maxItems": 2,
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ColorFamily"
+        }
+      },
+      "ColorFamily": {
+        "type": "string",
+        "enum": [
+          "white",
+          "beige",
+          "yellow",
+          "orange",
+          "red",
+          "pink",
+          "purple",
+          "blue",
+          "light_blue",
+          "green",
+          "grey",
+          "black"
+        ]
+      },
+      "SwatchHex": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      },
       "LengthVariantInput": {
         "type": "object",
         "properties": {
@@ -10332,6 +10498,20 @@
           "attributes": {
             "default": {},
             "$ref": "#/components/schemas/VariantAttributes"
+          },
+          "colorFamilies": {
+            "default": [],
+            "$ref": "#/components/schemas/ColorFamilies"
+          },
+          "swatchHex": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwatchHex"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10389,6 +10569,16 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProductStatus"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductDetailsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10557,6 +10747,19 @@
           },
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
+          },
+          "colorFamilies": {
+            "$ref": "#/components/schemas/ColorFamilies"
+          },
+          "swatchHex": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwatchHex"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -11548,6 +11751,16 @@
           "category": {
             "$ref": "#/components/schemas/Category"
           },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "variants": {
             "minItems": 1,
             "type": "array",
@@ -11568,10 +11781,114 @@
           "name",
           "description",
           "category",
+          "details",
           "variants",
           "images"
         ],
         "additionalProperties": false
+      },
+      "ProductDetails": {
+        "type": "object",
+        "properties": {
+          "composition": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompositionPart"
+            }
+          },
+          "fibreGroup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FibreGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "widthCm": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "densityGsm": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Pattern"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "care": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "composition",
+          "fibreGroup",
+          "widthCm",
+          "densityGsm",
+          "pattern",
+          "care"
+        ],
+        "additionalProperties": false
+      },
+      "CompositionPart": {
+        "type": "object",
+        "properties": {
+          "fibre": {
+            "$ref": "#/components/schemas/Fibre"
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "fibre",
+          "percent"
+        ],
+        "additionalProperties": false
+      },
+      "FibreGroup": {
+        "type": "string",
+        "enum": [
+          "cotton",
+          "linen",
+          "viscose",
+          "polyester",
+          "wool",
+          "silk",
+          "elastane",
+          "polyamide",
+          "acrylic",
+          "mixed"
+        ]
       },
       "ProductVariant": {
         "type": "object",
@@ -11613,6 +11930,18 @@
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
+          "colorFamilies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColorFamily"
+            }
+          },
+          "swatchHex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "inStock": {
             "type": "boolean"
           }
@@ -11626,6 +11955,8 @@
           "quantityStep",
           "pricePerMetre",
           "attributes",
+          "colorFamilies",
+          "swatchHex",
           "inStock"
         ],
         "additionalProperties": false
@@ -12578,6 +12909,16 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminProductDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "variants": {
             "minItems": 1,
             "type": "array",
@@ -12602,8 +12943,83 @@
           "version",
           "createdAt",
           "updatedAt",
+          "details",
           "variants",
           "images"
+        ],
+        "additionalProperties": false
+      },
+      "AdminProductDetails": {
+        "type": "object",
+        "properties": {
+          "composition": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompositionPart"
+            }
+          },
+          "fibreGroup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FibreGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "widthCm": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "densityGsm": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Pattern"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "care": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "composition",
+          "fibreGroup",
+          "widthCm",
+          "densityGsm",
+          "pattern",
+          "care"
         ],
         "additionalProperties": false
       },
@@ -12652,6 +13068,18 @@
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
+          "colorFamilies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColorFamily"
+            }
+          },
+          "swatchHex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "stock": {
             "$ref": "#/components/schemas/Stock"
           },
@@ -12679,6 +13107,8 @@
           "quantityStep",
           "pricePerMetre",
           "attributes",
+          "colorFamilies",
+          "swatchHex",
           "stock",
           "version",
           "createdAt",

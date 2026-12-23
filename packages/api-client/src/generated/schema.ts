@@ -1280,12 +1280,34 @@ export interface components {
             slug?: components["schemas"]["Slug"];
             /** @default draft */
             status?: components["schemas"]["ProductStatus"];
+            /** @default null */
+            details?: components["schemas"]["ProductDetailsInput"] | null;
             variants: components["schemas"]["VariantInput"][];
         };
         LocalizedLongTextInput: {
             uk: string;
             en?: string;
         };
+        ProductDetailsInput: {
+            /** @default null */
+            composition?: components["schemas"]["CompositionInput"] | null;
+            /** @default null */
+            widthCm?: number | null;
+            /** @default null */
+            densityGsm?: number | null;
+            /** @default null */
+            pattern?: components["schemas"]["Pattern"] | null;
+            /** @default null */
+            care?: components["schemas"]["LocalizedTextInput"] | null;
+        };
+        CompositionInput: {
+            fibre: components["schemas"]["Fibre"];
+            percent: number;
+        }[];
+        /** @enum {string} */
+        Fibre: "cotton" | "linen" | "viscose" | "polyester" | "wool" | "silk" | "elastane" | "polyamide" | "acrylic";
+        /** @enum {string} */
+        Pattern: "plain" | "stripes" | "check" | "dots" | "floral" | "print";
         VariantInput: components["schemas"]["PieceVariantInput"] | components["schemas"]["LengthVariantInput"];
         PieceVariantInput: {
             /**
@@ -1297,6 +1319,9 @@ export interface components {
             price: components["schemas"]["PriceInput"];
             /** @default {} */
             attributes?: components["schemas"]["VariantAttributes"];
+            /** @default [] */
+            colorFamilies?: components["schemas"]["ColorFamilies"];
+            swatchHex?: components["schemas"]["SwatchHex"] | null;
         };
         /** @description Typed by staff, unique across all products ever. */
         Sku: string;
@@ -1308,6 +1333,10 @@ export interface components {
         VariantAttributes: {
             [key: string]: string;
         };
+        ColorFamilies: components["schemas"]["ColorFamily"][];
+        /** @enum {string} */
+        ColorFamily: "white" | "beige" | "yellow" | "orange" | "red" | "pink" | "purple" | "blue" | "light_blue" | "green" | "grey" | "black";
+        SwatchHex: string;
         LengthVariantInput: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -1322,6 +1351,9 @@ export interface components {
             quantityStep?: number;
             /** @default {} */
             attributes?: components["schemas"]["VariantAttributes"];
+            /** @default [] */
+            colorFamilies?: components["schemas"]["ColorFamilies"];
+            swatchHex?: components["schemas"]["SwatchHex"] | null;
         };
         PricePerMetreInput: {
             amount: number;
@@ -1336,6 +1368,7 @@ export interface components {
             description?: components["schemas"]["LocalizedLongTextInput"] | null;
             slug?: components["schemas"]["Slug"];
             status?: components["schemas"]["ProductStatus"];
+            details?: components["schemas"]["ProductDetailsInput"] | null;
         };
         ImageUploadRequest: {
             contentType: components["schemas"]["ImageContentType"];
@@ -1375,6 +1408,8 @@ export interface components {
             minQuantity?: number;
             quantityStep?: number;
             attributes?: components["schemas"]["VariantAttributes"];
+            colorFamilies?: components["schemas"]["ColorFamilies"];
+            swatchHex?: components["schemas"]["SwatchHex"] | null;
         };
         CancelOrderRequest: {
             reason: string;
@@ -1616,9 +1651,24 @@ export interface components {
             name: string;
             description: string | null;
             category: components["schemas"]["Category"];
+            details: components["schemas"]["ProductDetails"] | null;
             variants: components["schemas"]["ProductVariant"][];
             images: components["schemas"]["ProductImage"][];
         };
+        ProductDetails: {
+            composition: components["schemas"]["CompositionPart"][];
+            fibreGroup: components["schemas"]["FibreGroup"] | null;
+            widthCm: number | null;
+            densityGsm: number | null;
+            pattern: components["schemas"]["Pattern"] | null;
+            care: string | null;
+        };
+        CompositionPart: {
+            fibre: components["schemas"]["Fibre"];
+            percent: number;
+        };
+        /** @enum {string} */
+        FibreGroup: "cotton" | "linen" | "viscose" | "polyester" | "wool" | "silk" | "elastane" | "polyamide" | "acrylic" | "mixed";
         ProductVariant: {
             /** Format: uuid */
             id: string;
@@ -1629,6 +1679,8 @@ export interface components {
             quantityStep: number;
             pricePerMetre: components["schemas"]["Money"] | null;
             attributes: components["schemas"]["VariantAttributes"];
+            colorFamilies: components["schemas"]["ColorFamily"][];
+            swatchHex: string | null;
             inStock: boolean;
         };
         DeliveryCityList: {
@@ -1851,8 +1903,17 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            details: components["schemas"]["AdminProductDetails"] | null;
             variants: components["schemas"]["AdminVariant"][];
             images: components["schemas"]["AdminProductImage"][];
+        };
+        AdminProductDetails: {
+            composition: components["schemas"]["CompositionPart"][];
+            fibreGroup: components["schemas"]["FibreGroup"] | null;
+            widthCm: number | null;
+            densityGsm: number | null;
+            pattern: components["schemas"]["Pattern"] | null;
+            care: components["schemas"]["LocalizedText"] | null;
         };
         AdminVariant: {
             /** Format: uuid */
@@ -1866,6 +1927,8 @@ export interface components {
             quantityStep: number;
             pricePerMetre: components["schemas"]["Money"] | null;
             attributes: components["schemas"]["VariantAttributes"];
+            colorFamilies: components["schemas"]["ColorFamily"][];
+            swatchHex: string | null;
             stock: components["schemas"]["Stock"];
             version: components["schemas"]["Version"];
             /** Format: date-time */

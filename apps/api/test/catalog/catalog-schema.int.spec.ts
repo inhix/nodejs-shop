@@ -1,10 +1,22 @@
-import type { LocalizedText, VariantAttributes } from '@shop/contracts';
+import type {
+  ColorFamily,
+  FibreGroup,
+  LocalizedText,
+  Pattern,
+  VariantAttributes,
+} from '@shop/contracts';
 import { randomUUID } from 'node:crypto';
 
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { categories, productImages, products, productVariants } from '../../src/database/schema.js';
+import {
+  categories,
+  productDetails,
+  productImages,
+  products,
+  productVariants,
+} from '../../src/database/schema.js';
 import {
   CHECK_VIOLATION,
   FOREIGN_KEY_VIOLATION,
@@ -237,6 +249,101 @@ describe('catalog schema (real Postgres)', () => {
           }),
       ),
     ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_variants_attributes_object' });
+  });
+
+  describe('details and colours (ADR 0033)', () => {
+    it('keeps details whole: a composition with its group, ranges, a known pattern', async () => {
+      const item = await product((await category()).id);
+      await db()
+        .insert(productDetails)
+        .values({
+          productId: item.id,
+          composition: [{ fibre: 'linen', percent: 100 }],
+          fibreGroup: 'linen',
+          widthCm: 150,
+          densityGsm: 185,
+          pattern: 'plain',
+          care: { uk: 'Прати при 30 °C' },
+        });
+      const insert = (values: Partial<typeof productDetails.$inferInsert>) =>
+        rejection(
+          db()
+            .insert(productDetails)
+            .values({ productId: item.id, ...values }),
+        );
+      const other = (await product((await category()).id)).id;
+      const insertOther = (values: Partial<typeof productDetails.$inferInsert>) =>
+        rejection(
+          db()
+            .insert(productDetails)
+            .values({ productId: other, ...values }),
+        );
+      expect(await insertOther({ fibreGroup: 'cotton' })).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_details_fibre_group_with_composition',
+      });
+      expect(await insertOther({ composition: [{ fibre: 'cotton', percent: 100 }] })).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_details_fibre_group_with_composition',
+      });
+      expect(
+        await insertOther({
+          composition: [{ fibre: 'cotton', percent: 100 }],
+          fibreGroup: 'hemp' as unknown as FibreGroup,
+        }),
+      ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_details_fibre_group_valid' });
+      expect(await insertOther({ widthCm: 29 })).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_details_width_cm_range',
+      });
+      expect(await insertOther({ densityGsm: 1001 })).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_details_density_gsm_range',
+      });
+      expect(await insertOther({ pattern: 'paisley' as unknown as Pattern })).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_details_pattern_valid',
+      });
+      expect(
+        await insertOther({ composition: { cotton: 100 } as unknown as [], fibreGroup: 'cotton' }),
+      ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_details_composition_array' });
+      expect(await insertOther({ care: { en: 'Wash' } as unknown as LocalizedText })).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_details_care_localized',
+      });
+      // One row per product, and only for a product that exists.
+      expect(await insert({})).toMatchObject({ constraint: 'product_details_pkey' });
+      expect(
+        await rejection(db().insert(productDetails).values({ productId: randomUUID() })),
+      ).toMatchObject({ code: FOREIGN_KEY_VIOLATION });
+    });
+
+    it('takes up to two known colour families and a lower-case shade', async () => {
+      const item = await product((await category()).id);
+      const withColour = (colorFamilies: string[], swatchHex: string | null = null) =>
+        db()
+          .insert(productVariants)
+          .values({
+            productId: item.id,
+            sku: unique('SKU'),
+            priceAmount: 100,
+            colorFamilies: colorFamilies as ColorFamily[],
+            swatchHex,
+          });
+      await withColour(['blue', 'white'], '#26324a');
+      expect(await rejection(withColour(['navy']))).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_variants_color_families_known',
+      });
+      expect(await rejection(withColour(['blue', 'white', 'red']))).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_variants_color_families_known',
+      });
+      expect(await rejection(withColour([], '#26324A'))).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_variants_swatch_hex_format',
+      });
+    });
   });
 
   it("rejects an image showing another product's variant", async () => {

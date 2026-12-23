@@ -82,6 +82,7 @@ describe('product detail', () => {
     name: 'Кросівки Runner 2',
     description: null,
     category: { id: ID, parentId: null, slug: 'shoes', name: 'Взуття', sortOrder: 0 },
+    details: null,
     variants: [
       {
         id: ID,
@@ -92,6 +93,8 @@ describe('product detail', () => {
         quantityStep: 1,
         pricePerMetre: null,
         attributes: {},
+        colorFamilies: [],
+        swatchHex: null,
         inStock: true,
       },
     ],
@@ -124,6 +127,8 @@ describe('what the storefront and the user endpoints expose', () => {
         'quantityStep',
         'pricePerMetre',
         'attributes',
+        'colorFamilies',
+        'swatchHex',
         'inStock',
       ],
     ],
@@ -135,7 +140,7 @@ describe('what the storefront and the user endpoints expose', () => {
     [
       'ProductDetail',
       productDetailSchema,
-      ['id', 'slug', 'name', 'description', 'category', 'variants', 'images'],
+      ['id', 'slug', 'name', 'description', 'category', 'details', 'variants', 'images'],
     ],
     ['ProductImage', productImageSchema, ['url', 'alt', 'variantId']],
     ['Category', categorySchema, ['id', 'parentId', 'slug', 'name', 'sortOrder']],

@@ -32,6 +32,7 @@ import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
 import { notFound } from './editing.js';
 import { imagesOf } from './images.js';
+import { adminDetailsOf, toStoreDetails } from './product-details.js';
 
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
@@ -371,11 +372,14 @@ export class StoreCatalogService {
         minQuantity: productVariants.minQuantity,
         quantityStep: productVariants.quantityStep,
         attributes: productVariants.attributes,
+        colorFamilies: productVariants.colorFamilies,
+        swatchHex: productVariants.swatchHex,
       })
       .from(productVariants)
       .where(and(eq(productVariants.productId, row.id), isNull(productVariants.deletedAt)))
       .orderBy(asc(productVariants.createdAt), asc(productVariants.id));
     const stock = await this.inventory.stockFor(variants.map((variant) => variant.id));
+    const details = await adminDetailsOf(this.db, row.id);
 
     const category: Category = { ...row.category, name: resolveText(row.category.name, locale) };
     return {
@@ -384,6 +388,7 @@ export class StoreCatalogService {
       name: resolveText(row.name, locale),
       description: row.description === null ? null : resolveText(row.description, locale),
       category,
+      details: details === null ? null : toStoreDetails(details, locale),
       variants: variants.map((variant) => ({
         id: variant.id,
         sku: variant.sku,
@@ -396,6 +401,8 @@ export class StoreCatalogService {
             ? { amount: pricePerMetre(variant.priceAmount), currency: variant.currency }
             : null,
         attributes: variant.attributes,
+        colorFamilies: variant.colorFamilies,
+        swatchHex: variant.swatchHex,
         // One quantity of a piece, one minimum cut of fabric (ADR 0032).
         inStock: (stock.get(variant.id)?.available ?? 0) >= variant.minQuantity,
       })),
