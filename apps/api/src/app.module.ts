@@ -9,7 +9,7 @@ import { pinoOptions } from './logging/pino-options.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
 import { CartModule } from './cart/cart.module.js';
-import { CatalogModule } from './catalog/catalog.module.js';
+import { CatalogKeysModule, CatalogModule } from './catalog/catalog.module.js';
 import { CheckoutModule } from './checkout/checkout.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
@@ -43,6 +43,7 @@ export class AppModule {
         StorageModule.forRoot(config),
         RateLimitModule,
         UsersModule,
+        CatalogKeysModule.forRoot(config),
         CatalogModule,
         CartModule,
         OrdersModule,

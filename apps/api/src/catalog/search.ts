@@ -8,7 +8,7 @@ const SKU_MATCH_BOOST = 10;
 const MIN_FUZZY_LENGTH = 3;
 
 /** `%`, `_` and `\\` in a query are literal characters, not wildcards. */
-function escapeLike(text: string): string {
+export function escapeLike(text: string): string {
   return text.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
 }
 

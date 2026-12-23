@@ -216,6 +216,9 @@ describe('route markers', () => {
       'AdminCategoriesController.removeImage': 'catalog:write',
       'AdminCategoriesController.setImage': 'catalog:write',
       'AdminCategoriesController.update': 'catalog:write',
+      'AdminSearchesController.hide': 'catalog:write',
+      'AdminSearchesController.list': 'catalog:read',
+      'AdminSearchesController.show': 'catalog:write',
       'AdminImagesController.add': 'catalog:write',
       'AdminImagesController.createUpload': 'catalog:write',
       'AdminImagesController.remove': 'catalog:write',
@@ -274,6 +277,8 @@ describe('route markers', () => {
       // Counts for the catalog filters: public catalog data (ADR 0033).
       'StoreCatalogController.facets': 'public',
       'StoreCatalogController.suggestions': 'public',
+      // Texts only, never who searched (ADR 0035).
+      'StoreCatalogController.popularSearches': 'public',
       // Guests check out too; it reaches only the caller's own cart (#167).
       'StoreCheckoutController.checkout': 'public',
       'StoreCheckoutController.options': 'public',

@@ -6,6 +6,7 @@ import { queryInteger } from '../common/query.js';
 import { httpUrlSchema } from '../common/text.js';
 import { categorySchema, MAX_KOPIYKAS, moneySchema, productSummarySchema } from './catalog.js';
 import { measureSchema } from './measure.js';
+import { MAX_SUGGESTED_SEARCHES } from './searches.js';
 import {
   COLOR_FAMILIES,
   colorFamilySchema,
@@ -197,6 +198,8 @@ export type StoreSuggestionsQuery = z.infer<typeof storeSuggestionsQuerySchema>;
 
 export const storeSuggestionsSchema = z
   .object({
+    /** Popular searches with a word starting like the text (ADR 0035). */
+    searches: z.array(z.string()).max(MAX_SUGGESTED_SEARCHES),
     /** At any level, never empty ones; fabric first. */
     categories: z.array(storeCategorySchema).max(MAX_SUGGESTED_CATEGORIES),
     /** Best matches, those out of stock last. */

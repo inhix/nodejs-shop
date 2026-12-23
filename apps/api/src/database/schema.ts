@@ -9,10 +9,12 @@
 export { cartItems, carts } from '../cart/cart.schema.js';
 export {
   categories,
+  hiddenSearches,
   productDetails,
   productImages,
-  products,
   productVariants,
+  products,
+  searchCounts,
 } from '../catalog/catalog.schema.js';
 export { inventoryReservations, stockLevels } from '../inventory/inventory.schema.js';
 export { orderItems, orders, orderStatusHistory } from '../orders/orders.schema.js';

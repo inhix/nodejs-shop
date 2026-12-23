@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
 
+import type { AppConfig } from '../config/config.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { AdminCategoriesController } from './admin-categories.controller.js';
 import { AdminCategoriesService } from './admin-categories.service.js';
@@ -7,11 +9,18 @@ import { AdminImagesController } from './admin-images.controller.js';
 import { AdminImagesService } from './admin-images.service.js';
 import { AdminProductsController, AdminVariantsController } from './admin-products.controller.js';
 import { AdminProductsService } from './admin-products.service.js';
+import { AdminSearchesController } from './admin-searches.controller.js';
 import { CatalogService } from './catalog.service.js';
 import { StoreCatalogController } from './store-catalog.controller.js';
 import { StoreCatalogService } from './store-catalog.service.js';
 import { ImageUploadsService } from './image-uploads.service.js';
 import { ImageSweepJob } from './image-sweep.job.js';
+import {
+  PopularSearchesService,
+  SEARCH_VISITOR_KEY,
+  searchVisitorKey,
+} from './popular-searches.service.js';
+import { SearchCleanupJob } from './search-cleanup.job.js';
 
 /**
  * The catalog: staff management of categories (#72), products and variants (#73), images (#84,
@@ -24,6 +33,7 @@ import { ImageSweepJob } from './image-sweep.job.js';
     AdminProductsController,
     AdminVariantsController,
     AdminImagesController,
+    AdminSearchesController,
     StoreCatalogController,
   ],
   providers: [
@@ -32,6 +42,7 @@ import { ImageSweepJob } from './image-sweep.job.js';
     AdminImagesService,
     ImageUploadsService,
     StoreCatalogService,
+    PopularSearchesService,
     CatalogService,
   ],
   // What other modules may read from the catalog (the cart now, checkout later).
@@ -39,12 +50,27 @@ import { ImageSweepJob } from './image-sweep.job.js';
 })
 export class CatalogModule {}
 
+/** The catalog's one secret, global so that `CatalogModule` stays importable without a config. */
+@Module({})
+export class CatalogKeysModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: CatalogKeysModule,
+      global: true,
+      providers: [
+        { provide: SEARCH_VISITOR_KEY, useValue: searchVisitorKey(config.ORDER_TOKEN_KEY) },
+      ],
+      exports: [SEARCH_VISITOR_KEY],
+    };
+  }
+}
+
 /**
- * The catalog's nightly image sweep, for the worker process (#179). `OBJECT_STORAGE` comes from
- * the global `StorageModule`.
+ * The catalog's daily jobs, for the worker process: the image sweep (#179) and the search counts'
+ * clean-up (#395). `OBJECT_STORAGE` comes from the global `StorageModule`.
  */
 @Module({
-  providers: [ImageSweepJob],
-  exports: [ImageSweepJob],
+  providers: [ImageSweepJob, SearchCleanupJob],
+  exports: [ImageSweepJob, SearchCleanupJob],
 })
 export class CatalogJobsModule {}

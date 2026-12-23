@@ -49,7 +49,7 @@ class RedisDeadlineError extends Error {
 }
 
 /** `call` or a `RedisDeadlineError`, whichever comes first. A late answer is ignored. */
-async function withinDeadline<T>(call: Promise<T>): Promise<T> {
+export async function withinDeadline<T>(call: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {

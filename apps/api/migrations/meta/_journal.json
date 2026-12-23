@@ -435,6 +435,13 @@
       "when": 1798044273919,
       "tag": "0061_category_image",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798051647229,
+      "tag": "0062_popular_searches",
+      "breakpoints": true
     }
   ]
 }

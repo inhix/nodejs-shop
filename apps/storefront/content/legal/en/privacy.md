@@ -36,10 +36,15 @@ We use only necessary cookies: for signing in, the cart, access to your orders a
 
 Your last five searches are kept only in your browser (localStorage), to show them in the search; they are not sent to the server. You can remove them in the search or by clearing the site's data in your browser.
 
+## Popular searches
+
+To show what people often look for in the shop, we count how many times a day the same text was searched. We do not store who searched with it: no account, IP address or exact time. Searches that look like an email, a phone or an order number are not counted. So that one visitor's same search counts once a day, we keep a code made from the IP address and the search text for up to 24 hours; the address cannot be worked out from it without a key that is kept elsewhere.
+
 ## How long
 
 - order data and fiscal documents: as long as tax law requires;
 - your account: while you use it, or until you ask us to delete it;
+- search counts: 90 days;
 - technical logs: for a limited time, as security needs.
 
 ## Your rights
