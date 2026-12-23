@@ -24,7 +24,9 @@
       "allCatalog": "Whole catalog",
       "remove": "Remove “{query}” from history",
       "removeHint": "The Delete key removes the search from history.",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "products": "Products",
+      "found": "{count, plural, =0 {No suggestions} one {# suggestion} other {# suggestions}}"
     },
     "openCatalog": "Open the catalog"
   },

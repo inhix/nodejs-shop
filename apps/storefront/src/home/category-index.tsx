@@ -3,8 +3,9 @@ import { formatMoney, perMetre } from '@shop/ui';
 import { ArrowRight } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
+import { useCategoryTotal } from '../catalog/category-total';
 import { Link } from '../i18n/navigation';
-import { CategoryImage } from '../images/category-image';
+import { SmallImage } from '../images/small-image';
 
 /**
  * The home page's categories as E1's index (#353, #392): a photo, the name, the number of
@@ -16,7 +17,7 @@ export function CategoryIndex({ categories }: { categories: StoreCategory[] }) {
       {categories.map((category) => (
         <li key={category.id} className="border-b">
           <Link href={`/catalog/${category.slug}`} className="group flex items-center gap-4 py-3">
-            <CategoryImage src={category.imageUrl} sizes="64px" className="size-16" />
+            <SmallImage src={category.imageUrl} sizes="64px" className="size-16" />
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-lg leading-snug font-semibold group-hover:underline group-hover:underline-offset-4">
                 {category.name}
@@ -36,16 +37,16 @@ export function CategoryIndex({ categories }: { categories: StoreCategory[] }) {
 
 /** "3 тканини · від 245,50 ₴/м"; only the count when the category has no one kind of price. */
 function CategoryFacts({ category }: { category: StoreCategory }) {
-  const t = useTranslations();
+  const t = useTranslations('Catalog.product');
+  const total = useCategoryTotal()(category);
   const locale = useLocale();
-  const { measure, priceFrom, productCount: count } = category;
+  const { measure, priceFrom } = category;
   const fabric = measure === 'length';
-  const total = fabric ? t('Home.fabricTotal', { count }) : t('Catalog.total', { count });
   return (
     <span className="text-sm text-muted-foreground">
       {priceFrom === null
         ? total
-        : `${total} · ${t('Catalog.product.priceFrom', {
+        : `${total} · ${t('priceFrom', {
             price: `${formatMoney(priceFrom, locale)}${fabric ? perMetre(locale) : ''}`,
           })}`}
     </span>
