@@ -44,9 +44,7 @@
   "Catalog": {
     "title": "Каталог",
     "searchTitle": "Пошук: {q}",
-    "categories": "Категорії",
     "allProducts": "Усі товари",
-    "categoriesUnavailable": "Не вдалося завантажити категорії. Спробуйте оновити сторінку.",
     "filters": {
       "title": "Фільтри",
       "minPrice": "Ціна від, грн",
@@ -62,7 +60,13 @@
       "reset": "Скинути",
       "open": "Фільтри",
       "openCount": "Фільтри · {count}",
-      "close": "Закрити фільтри"
+      "close": "Закрити фільтри",
+      "fibre": "Склад",
+      "color": "Колір",
+      "pattern": "Візерунок",
+      "width": "Ширина",
+      "density": "Щільність",
+      "showCount": "Показати {count, plural, one {# товар} few {# товари} many {# товарів} other {# товару}}"
     },
     "sort": {
       "relevance": "За релевантністю",
@@ -84,7 +88,9 @@
       "more": "Показати ще",
       "loading": "Завантаження…",
       "failed": "Не вдалося завантажити. Спробуйте ще раз.",
-      "shown": "{count, plural, one {Показано # товар} few {Показано # товари} many {Показано # товарів} other {Показано # товару}}"
+      "shown": "{count, plural, one {Показано # товар} few {Показано # товари} many {Показано # товарів} other {Показано # товару}}",
+      "shownOf": "Показано {shown} із {total}",
+      "moreCount": "Показати ще {count}"
     },
     "errors": {
       "unavailable": "Каталог тимчасово недоступний. Спробуйте за хвилину.",
@@ -101,7 +107,8 @@
       "priceTo": "до {max}",
       "inStock": "В наявності",
       "clearAll": "Скинути все"
-    }
+    },
+    "total": "{count, plural, one {# товар} few {# товари} many {# товарів} other {# товару}}"
   },
   "Product": {
     "variants": "Варіанти",
@@ -512,5 +519,74 @@
     "missing": "[буде додано]",
     "ukrainianPrevails": "Це переклад для зручності. Обов'язковою є українська версія сторінки.",
     "footerLabel": "Інформація для покупців"
+  },
+  "Fabric": {
+    "fibre": {
+      "cotton": "бавовна",
+      "linen": "льон",
+      "viscose": "віскоза",
+      "polyester": "поліестер",
+      "wool": "вовна",
+      "silk": "шовк",
+      "elastane": "еластан",
+      "polyamide": "поліамід",
+      "acrylic": "акрил"
+    },
+    "fibreGroup": {
+      "cotton": "Бавовна",
+      "linen": "Льон",
+      "viscose": "Віскоза",
+      "polyester": "Поліестер",
+      "wool": "Вовна",
+      "silk": "Шовк",
+      "elastane": "Еластан",
+      "polyamide": "Поліамід",
+      "acrylic": "Акрил",
+      "mixed": "Змішані"
+    },
+    "pattern": {
+      "plain": "Однотонна",
+      "stripes": "Смужка",
+      "check": "Клітинка",
+      "dots": "Горошок",
+      "floral": "Квіти",
+      "print": "Принт"
+    },
+    "color": {
+      "white": "Білий",
+      "beige": "Бежевий",
+      "yellow": "Жовтий",
+      "orange": "Помаранчевий",
+      "red": "Червоний",
+      "pink": "Рожевий",
+      "purple": "Фіолетовий",
+      "blue": "Синій",
+      "light_blue": "Блакитний",
+      "green": "Зелений",
+      "grey": "Сірий",
+      "black": "Чорний"
+    },
+    "width": {
+      "narrow": "до 150 см",
+      "medium": "150–200 см",
+      "wide": "понад 200 см"
+    },
+    "density": {
+      "light": "легка, до 120 г/м²",
+      "medium": "середня, 120–200",
+      "heavy": "щільна, від 200"
+    },
+    "widthValue": "{width} см",
+    "densityValue": "{density} г/м²",
+    "moreColors": "+{count}",
+    "colors": "{count, plural, one {# колір} few {# кольори} many {# кольорів} other {# кольору}}",
+    "specs": {
+      "title": "Характеристики",
+      "composition": "Склад",
+      "width": "Ширина",
+      "density": "Щільність",
+      "pattern": "Візерунок",
+      "care": "Догляд"
+    }
   }
 }

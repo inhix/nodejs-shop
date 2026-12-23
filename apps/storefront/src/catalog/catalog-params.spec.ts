@@ -2,6 +2,9 @@ import { MAX_KOPIYKAS } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  NO_OPTIONS,
+  searchParamsRecord,
+  toFacetsQuery,
   clearAllParams,
   clearSheetParams,
   filterChips,
@@ -28,6 +31,7 @@ describe('parseCatalogParams', () => {
       }),
     ).toEqual({
       filters: {
+        ...NO_OPTIONS,
         q: 'сукня',
         minPrice: 100,
         maxPrice: 2500,
@@ -41,7 +45,7 @@ describe('parseCatalogParams', () => {
 
   it('treats empty fields, as a GET form sends them, as not set', () => {
     expect(parseCatalogParams({ q: '', minPrice: '', maxPrice: '  ', sort: '' })).toEqual({
-      filters: { inStock: false },
+      filters: { ...NO_OPTIONS, inStock: false },
       invalid: [],
     });
   });
@@ -50,7 +54,7 @@ describe('parseCatalogParams', () => {
     'drops and reports a price that is not whole hryvnias within bounds: %s',
     (value) => {
       expect(parseCatalogParams({ minPrice: value, maxPrice: '300' })).toEqual({
-        filters: { inStock: false, maxPrice: 300 },
+        filters: { ...NO_OPTIONS, inStock: false, maxPrice: 300 },
         invalid: ['minPrice'],
       });
     },
@@ -77,11 +81,12 @@ describe('parseCatalogParams', () => {
         cursor: 'not a cursor!',
         unknown: 'kept out',
       }),
-    ).toEqual({ filters: { inStock: false }, invalid: [] });
+    ).toEqual({ filters: { ...NO_OPTIONS, inStock: false }, invalid: [] });
   });
 
   it('drops a repeated key', () => {
     expect(parseCatalogParams({ q: ['a', 'b'], minPrice: ['1', '2'] }).filters).toEqual({
+      ...NO_OPTIONS,
       inStock: false,
     });
   });
@@ -96,7 +101,15 @@ describe('toProductsQuery', () => {
   it('converts hryvnias to kopiykas and sends only what is set', () => {
     expect(
       toProductsQuery(
-        { q: 'сукня', minPrice: 100, maxPrice: 2500, inStock: true, sort: 'newest', cursor: 'c1' },
+        {
+          ...NO_OPTIONS,
+          q: 'сукня',
+          minPrice: 100,
+          maxPrice: 2500,
+          inStock: true,
+          sort: 'newest',
+          cursor: 'c1',
+        },
         'en',
         'dresses',
       ),
@@ -114,11 +127,14 @@ describe('toProductsQuery', () => {
   });
 
   it('sends only the locale and the page size for an unfiltered catalog', () => {
-    expect(toProductsQuery({ inStock: false }, 'uk')).toEqual({ locale: 'uk', limit: 24 });
+    expect(toProductsQuery({ ...NO_OPTIONS, inStock: false }, 'uk')).toEqual({
+      locale: 'uk',
+      limit: 24,
+    });
   });
 
   it('keeps a zero price', () => {
-    expect(toProductsQuery({ inStock: false, minPrice: 0 }, 'uk')).toEqual({
+    expect(toProductsQuery({ ...NO_OPTIONS, inStock: false, minPrice: 0 }, 'uk')).toEqual({
       locale: 'uk',
       limit: 24,
       minPrice: 0,
@@ -127,7 +143,13 @@ describe('toProductsQuery', () => {
 });
 
 describe('page links', () => {
-  const filters = { q: 'сукня', minPrice: 100, inStock: true, sort: 'price_desc' as const };
+  const filters = {
+    ...NO_OPTIONS,
+    q: 'сукня',
+    minPrice: 100,
+    inStock: true,
+    sort: 'price_desc' as const,
+  };
 
   it('builds the URL query with hryvnias, as the customer typed them', () => {
     expect(toSearchParams({ ...filters, cursor: 'c1' })).toEqual({
@@ -156,25 +178,26 @@ describe('page links', () => {
 
 describe('hasFilters', () => {
   it('counts what narrows the list, not the sort or the page', () => {
-    expect(hasFilters({ inStock: false, sort: 'newest', cursor: 'c1' })).toBe(false);
-    expect(hasFilters({ inStock: true })).toBe(true);
-    expect(hasFilters({ inStock: false, maxPrice: 0 })).toBe(true);
+    expect(hasFilters({ ...NO_OPTIONS, inStock: false, sort: 'newest', cursor: 'c1' })).toBe(false);
+    expect(hasFilters({ ...NO_OPTIONS, inStock: true })).toBe(true);
+    expect(hasFilters({ ...NO_OPTIONS, inStock: false, maxPrice: 0 })).toBe(true);
   });
 });
 
 describe('isPlainCatalog (#338)', () => {
   it('is plain only without a search, filter, sort or later page', () => {
-    expect(isPlainCatalog({ inStock: false })).toBe(true);
-    expect(isPlainCatalog({ inStock: false, q: 'кеди' })).toBe(false);
-    expect(isPlainCatalog({ inStock: true })).toBe(false);
-    expect(isPlainCatalog({ inStock: false, minPrice: 100 })).toBe(false);
-    expect(isPlainCatalog({ inStock: false, sort: 'newest' })).toBe(false);
-    expect(isPlainCatalog({ inStock: false, cursor: 'abc' })).toBe(false);
+    expect(isPlainCatalog({ ...NO_OPTIONS, inStock: false })).toBe(true);
+    expect(isPlainCatalog({ ...NO_OPTIONS, inStock: false, q: 'кеди' })).toBe(false);
+    expect(isPlainCatalog({ ...NO_OPTIONS, inStock: true })).toBe(false);
+    expect(isPlainCatalog({ ...NO_OPTIONS, inStock: false, minPrice: 100 })).toBe(false);
+    expect(isPlainCatalog({ ...NO_OPTIONS, inStock: false, sort: 'newest' })).toBe(false);
+    expect(isPlainCatalog({ ...NO_OPTIONS, inStock: false, cursor: 'abc' })).toBe(false);
   });
 });
 
 describe('filter chips (#355)', () => {
   const all = {
+    ...NO_OPTIONS,
     q: 'льон',
     minPrice: 50,
     maxPrice: 200,
@@ -201,13 +224,15 @@ describe('filter chips (#355)', () => {
   });
 
   it('has a price chip for one bound alone', () => {
-    expect(filterChips({ inStock: false, maxPrice: 300 })).toEqual([
+    expect(filterChips({ ...NO_OPTIONS, inStock: false, maxPrice: 300 })).toEqual([
       { kind: 'price', max: 300, remove: {} },
     ]);
   });
 
   it('has no chips for a sort or a page alone', () => {
-    expect(filterChips({ inStock: false, sort: 'price_asc', cursor: 'c2' })).toEqual([]);
+    expect(filterChips({ ...NO_OPTIONS, inStock: false, sort: 'price_asc', cursor: 'c2' })).toEqual(
+      [],
+    );
   });
 
   it('clears everything but a sort that still works', () => {
@@ -221,8 +246,8 @@ describe('filter chips (#355)', () => {
 
   it('counts the price range once and the stock filter once', () => {
     expect(sheetFilterCount(all)).toBe(2);
-    expect(sheetFilterCount({ inStock: false, minPrice: 10 })).toBe(1);
-    expect(sheetFilterCount({ inStock: false, q: 'льон' })).toBe(0);
+    expect(sheetFilterCount({ ...NO_OPTIONS, inStock: false, minPrice: 10 })).toBe(1);
+    expect(sheetFilterCount({ ...NO_OPTIONS, inStock: false, q: 'льон' })).toBe(0);
   });
 });
 
@@ -230,9 +255,107 @@ describe('sortParams (#357)', () => {
   it('keeps the search and filters, sets the sort and starts from the first page', () => {
     expect(
       sortParams(
-        { q: 'льон', minPrice: 50, inStock: true, sort: 'newest', cursor: 'c3' },
+        { ...NO_OPTIONS, q: 'льон', minPrice: 50, inStock: true, sort: 'newest', cursor: 'c3' },
         'price_asc',
       ),
     ).toEqual({ q: 'льон', minPrice: '50', inStock: 'true', sort: 'price_asc' });
+  });
+});
+
+describe('detail filters (ADR 0033, #381)', () => {
+  it('reads ticked values: known ones once, in the filter order; unknown ones dropped', () => {
+    const { filters } = parseCatalogParams({
+      fibre: ['mixed', 'linen', 'hemp', 'linen'],
+      color: 'blue',
+      width: ['wide', 'narrow'],
+    });
+    expect(filters).toMatchObject({
+      fibre: ['linen', 'mixed'],
+      color: ['blue'],
+      pattern: [],
+      width: ['narrow', 'wide'],
+      density: [],
+    });
+  });
+
+  it('reads repeated keys of a URL as a list', () => {
+    const params = new URLSearchParams('color=blue&color=white&q=льон');
+    expect(searchParamsRecord(params)).toEqual({ color: ['blue', 'white'], q: 'льон' });
+  });
+
+  it('sends ticked values to the list and the counts, and keeps them in links', () => {
+    const filters = {
+      ...NO_OPTIONS,
+      inStock: false,
+      fibre: ['cotton' as const],
+      color: ['white' as const, 'blue' as const],
+      sort: 'newest' as const,
+    };
+    expect(toProductsQuery(filters, 'uk')).toEqual({
+      locale: 'uk',
+      limit: 24,
+      fibre: ['cotton'],
+      color: ['white', 'blue'],
+      sort: 'newest',
+    });
+    expect(toFacetsQuery(filters, 'uk', 'fabrics')).toEqual({
+      locale: 'uk',
+      category: 'fabrics',
+      fibre: ['cotton'],
+      color: ['white', 'blue'],
+    });
+    expect(toSearchParams(filters)).toEqual({
+      fibre: ['cotton'],
+      color: ['white', 'blue'],
+      sort: 'newest',
+    });
+    expect(parseCatalogParams(toSearchParams(filters)).filters).toEqual(filters);
+  });
+
+  it('has a chip per ticked value, removing only that value', () => {
+    const filters = {
+      ...NO_OPTIONS,
+      inStock: true,
+      fibre: ['cotton' as const],
+      color: ['blue' as const, 'white' as const],
+    };
+    expect(filterChips(filters)).toEqual([
+      {
+        kind: 'option',
+        group: 'fibre',
+        value: 'cotton',
+        remove: { color: ['blue', 'white'], inStock: 'true' },
+      },
+      {
+        kind: 'option',
+        group: 'color',
+        value: 'blue',
+        remove: { fibre: ['cotton'], color: ['white'], inStock: 'true' },
+      },
+      {
+        kind: 'option',
+        group: 'color',
+        value: 'white',
+        remove: { fibre: ['cotton'], color: ['blue'], inStock: 'true' },
+      },
+      { kind: 'inStock', remove: { fibre: ['cotton'], color: ['blue', 'white'] } },
+    ]);
+    expect(hasFilters({ ...NO_OPTIONS, inStock: false, pattern: ['dots'] })).toBe(true);
+    expect(isPlainCatalog({ ...NO_OPTIONS, inStock: false, density: ['heavy'] })).toBe(false);
+  });
+
+  it('counts each ticked value for "Фільтри · N", the price once; reset and clear-all drop them', () => {
+    const filters = {
+      ...NO_OPTIONS,
+      q: 'льон',
+      minPrice: 50,
+      maxPrice: 200,
+      inStock: true,
+      fibre: ['cotton' as const],
+      color: ['blue' as const],
+    };
+    expect(sheetFilterCount(filters)).toBe(4);
+    expect(clearSheetParams(filters)).toEqual({ q: 'льон' });
+    expect(clearAllParams(filters)).toEqual({});
   });
 });

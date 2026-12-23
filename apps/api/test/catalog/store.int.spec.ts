@@ -629,6 +629,8 @@ describe('storefront catalog (real Postgres)', () => {
       expect(counts(all.pattern)).toEqual({ plain: 2, dots: 1, stripes: 1 });
       expect(counts(all.width)).toEqual({ medium: 2, wide: 1 });
       expect(counts(all.density)).toEqual({ light: 1, medium: 2 });
+      // Pieces and fabric in the category, before any filter (#381).
+      expect(counts(all.measure)).toEqual({ length: 4, piece: 1 });
       // Every option is there, in the filter order, zeros included.
       expect(all.fibre.map((option) => option.value).slice(0, 3)).toEqual([
         'cotton',
@@ -643,6 +645,7 @@ describe('storefront catalog (real Postgres)', () => {
       // ...and narrows every other group to linen.
       expect(counts(linen.color)).toEqual({ beige: 1 });
       expect(counts(linen.width)).toEqual({ medium: 1 });
+      expect(counts(linen.measure)).toEqual({ length: 4, piece: 1 });
 
       const inStockBlue = await facets(`category=${slug}&inStock=true&color=blue`);
       expect(inStockBlue.total).toBe(1);

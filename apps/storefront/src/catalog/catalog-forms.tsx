@@ -1,9 +1,13 @@
-import { Button, buttonVariants, cn, Input, Label } from '@shop/ui';
+import type { StoreProductFacets } from '@shop/contracts';
+import { Button, buttonVariants, cn, DialogClose, Input, Label } from '@shop/ui';
 import { useTranslations } from 'next-intl';
-import Form from 'next/form';
 
 import { Link } from '../i18n/navigation';
-import type { CatalogFilters, PriceField } from './catalog-params';
+import type { CatalogFilters, CatalogQuery, PriceField } from './catalog-params';
+import { toSearchParams } from './catalog-params';
+import { isFabricListing } from '../fabric/fabric-text';
+import { OptionFilters } from './filter-options';
+import { LiveFiltersForm } from './live-filters-form';
 
 /**
  * The filters (#355): a GET form that puts them in the URL. Without JavaScript it is a plain
@@ -17,8 +21,13 @@ interface FiltersFormProps {
   filters: CatalogFilters;
   invalid: PriceField[];
   idPrefix: string;
-  /** The sheet's form ends with "Скинути" and "Показати товари" fixed at the bottom. */
-  sheet?: { resetHref: { pathname: string; query: Record<string, string> } };
+  /** The detail filters' counts; `null` when they could not be loaded (price and stock stay). */
+  facets: StoreProductFacets | null;
+  /**
+   * The sheet's form ends with "Скинути" and "Показати N товарів" fixed at the bottom; the
+   * filters already apply as they change, so the button closes the sheet over the results.
+   */
+  sheet?: { resetHref: { pathname: string; query: CatalogQuery }; total: number | null };
 }
 
 /** The search query and the sort as hidden values, so applying filters keeps them. */
@@ -67,11 +76,26 @@ function PriceInput({
 
 const groupTitle = 'text-[0.9375rem] font-semibold';
 
-export function FiltersForm({ action, filters, invalid, idPrefix, sheet }: FiltersFormProps) {
+export function FiltersForm({
+  action,
+  filters,
+  invalid,
+  idPrefix,
+  facets,
+  sheet,
+}: FiltersFormProps) {
   const t = useTranslations('Catalog.filters');
   return (
-    <Form action={action} className={cn('flex flex-col gap-6 text-sm', sheet && 'flex-1')}>
+    <LiveFiltersForm
+      action={action}
+      state={toSearchParams({ ...filters, cursor: undefined })}
+      className={cn('group/filters flex flex-col gap-6 text-sm', sheet && 'flex-1')}
+    >
       <Hidden values={{ q: filters.q, sort: filters.sort }} />
+      {/* The fabric filters, on a listing of fabric alone (owner, #381). */}
+      {facets !== null && isFabricListing(facets.measure) && (
+        <OptionFilters facets={facets} filters={filters} idPrefix={idPrefix} />
+      )}
       <fieldset className="flex flex-col gap-2">
         <legend className={`${groupTitle} mb-2`}>{t('price')}</legend>
         <div className="grid grid-cols-2 gap-2">
@@ -100,22 +124,27 @@ export function FiltersForm({ action, filters, invalid, idPrefix, sheet }: Filte
         </Label>
       </fieldset>
       {sheet === undefined ? (
-        <Button type="submit" variant="outline" className="h-10">
+        // Only without JavaScript: with it, the filters apply as they change.
+        <Button type="submit" variant="outline" className="h-10 group-data-live/filters:hidden">
           {t('apply')}
         </Button>
       ) : (
         <div className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[auto_1fr] gap-2 border-t bg-background px-4 py-3">
           <Link
             href={sheet.resetHref}
+            scroll={false}
             className={buttonVariants({ variant: 'outline', className: 'h-12 px-5' })}
           >
             {t('reset')}
           </Link>
-          <Button type="submit" className="h-12">
-            {t('show')}
-          </Button>
+          {/* Submits without JavaScript; with it, closes the sheet over the updated results. */}
+          <DialogClose asChild>
+            <Button type="submit" className="h-12">
+              {sheet.total === null ? t('show') : t('showCount', { count: sheet.total })}
+            </Button>
+          </DialogClose>
         </div>
       )}
-    </Form>
+    </LiveFiltersForm>
   );
 }

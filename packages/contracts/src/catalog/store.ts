@@ -4,6 +4,7 @@ import { localeSchema, slugSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { queryInteger } from '../common/query.js';
 import { categorySchema, MAX_KOPIYKAS, productSummarySchema } from './catalog.js';
+import { measureSchema } from './measure.js';
 import {
   COLOR_FAMILIES,
   colorFamilySchema,
@@ -151,6 +152,11 @@ export const storeProductFacetsSchema = z
     pattern: facetSchema(patternSchema, 'PatternFacet'),
     width: facetSchema(widthRangeSchema, 'WidthFacet'),
     density: facetSchema(densityRangeSchema, 'DensityFacet'),
+    /**
+     * How many products of the category or search are pieces and how many fabric, before any
+     * filter: the storefront offers the fabric filters only on a fabric listing (#381).
+     */
+    measure: facetSchema(measureSchema, 'MeasureFacet'),
   })
   .meta({ id: 'StoreProductFacets' });
 

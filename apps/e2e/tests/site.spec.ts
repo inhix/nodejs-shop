@@ -22,6 +22,38 @@ test('the phone menu lists the categories and closes on the way to one @phone', 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Взуття');
 });
 
+test('"Каталог" in the header opens the categories by hover and by keyboard', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'the header has the sections from 1024 px');
+  await page.goto('/catalog');
+  // The catalog page no longer lists them itself (owner, #381).
+  await expect(page.getByRole('complementary').getByRole('link', { name: 'Взуття' })).toHaveCount(
+    0,
+  );
+
+  const nav = page.getByRole('navigation', { name: 'Основні розділи' });
+  const toggle = nav.getByRole('button', { name: 'Категорії' });
+  await hydrated(toggle);
+  await nav.getByRole('link', { name: 'Каталог' }).hover();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const shoes = nav.getByRole('link', { name: 'Взуття' });
+  await expect(shoes).toBeVisible();
+  await checkAccessibility(page, testInfo, 'the catalog menu');
+  await shoes.click();
+  await expect(page).toHaveURL(/\/catalog\/vzuttia$/);
+  await expect(shoes).toBeHidden();
+
+  // Keyboard: the arrow opens it, Escape closes it and returns the focus to the arrow.
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Тканини' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
+});
+
 test('the header search opens the catalog with the query, and keeps it in the field', async ({
   page,
 }) => {

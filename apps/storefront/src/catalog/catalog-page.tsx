@@ -1,6 +1,6 @@
 import { STORE_PRODUCT_SORTS } from '@shop/contracts';
 import type { Locale as SiteLocale, StoreProductList } from '@shop/contracts';
-import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
+import { Alert, AlertDescription, buttonVariants, cn } from '@shop/ui';
 import type { Metadata } from 'next';
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
@@ -14,22 +14,22 @@ import { categoryTrail } from '../seo/structured-data';
 import type { CatalogErrorKey } from './catalog-error';
 import { catalogErrorKey } from './catalog-error';
 import { FiltersForm } from './catalog-forms';
-import type { CatalogFilters } from './catalog-params';
+import type { CatalogFilters, CatalogQuery } from './catalog-params';
 import {
   clearSheetParams,
+  filterChips,
   firstPageParams,
   hasFilters,
   isPlainCatalog,
   parseCatalogParams,
   sheetFilterCount,
   sortParams,
+  toFacetsQuery,
   toProductsQuery,
 } from './catalog-params';
-import { CategoryMenu } from './category-menu';
 import { FilterChips } from './filter-chips';
 import { FilterSheet } from './filter-sheet';
-import { categoryTree } from './category-tree';
-import { getCategories, getProducts } from './load-catalog';
+import { getCategories, getFacets, getProducts } from './load-catalog';
 import { ProductGrid } from './product-grid';
 import { SortMenu } from './sort-menu';
 
@@ -74,10 +74,13 @@ function siteLocale(locale: string): SiteLocale {
 export async function CatalogPage({ locale, categorySlug, searchParams }: CatalogPageProps) {
   const t = await getTranslations({ locale, namespace: 'Catalog' });
   const { filters, invalid } = parseCatalogParams(searchParams);
-  const [categories, products] = await Promise.all([
+  const [categories, products, counts] = await Promise.all([
     getCategories(locale),
     getProducts(toProductsQuery(filters, locale, categorySlug)),
+    getFacets(toFacetsQuery(filters, locale, categorySlug)),
   ]);
+  // Without the counts the detail filters are left out; price and stock still work.
+  const facets = counts.ok ? counts.data : null;
   // The category layout already answers 404 for an unknown slug; this catches one deleted since.
   if (!products.ok && products.error.status === 404) notFound();
 
@@ -87,7 +90,6 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const heading =
     filters.q === undefined ? (category?.name ?? t('title')) : t('searchTitle', { q: filters.q });
 
-  const tree = categories.ok ? categoryTree(categories.data) : null;
   // Sorting by relevance needs a search query; the default is relevance with one, newest without.
   const sorts = STORE_PRODUCT_SORTS.filter(
     (sort) => sort !== 'relevance' || filters.q !== undefined,
@@ -95,42 +97,83 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const sort = filters.sort ?? (filters.q === undefined ? 'newest' : 'relevance');
   const sortOptions = sorts.map((value) => ({ sort: value, query: sortParams(filters, value) }));
 
+  // The route to this listing, the listing itself last: its own crumb is the heading below.
+  const categoryCrumbs =
+    category !== undefined && categories.ok
+      ? categoryTrail(categories.data, category.slug).map((c) => ({
+          name: c.name,
+          path: `/catalog/${c.slug}` as const,
+        }))
+      : [{ name: t('title'), path: '/catalog' as const }];
+  const searching = filters.q !== undefined;
+  const trail = searching
+    ? [...categoryCrumbs, { name: heading, path: '/catalog' as const }]
+    : categoryCrumbs;
+
   return (
-    <div className="flex flex-col gap-6">
-      {category !== undefined && categories.ok && (
-        <Breadcrumbs
-          locale={siteLocale(locale)}
-          trail={categoryTrail(categories.data, category.slug).map((c) => ({
-            name: c.name,
-            path: `/catalog/${c.slug}` as const,
-          }))}
-        />
-      )}
-      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">{heading}</h1>
-      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
+    <div className="flex flex-col gap-5">
+      {/*
+        The heading as the route's last step, the way most shops head a listing (owner, #381):
+        "Головна › Тканини › Льон · 11 товарів", small, with the sort on the same line from
+        1024 px, so the products start right below.
+      */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+          <Breadcrumbs
+            locale={siteLocale(locale)}
+            trail={trail}
+            parentsOnly
+            structuredData={!searching}
+          />
+          <h1 className="font-sans text-base font-semibold">{heading}</h1>
+          {products.ok && (
+            <p className="text-muted-foreground">
+              <span aria-hidden="true">· </span>
+              <span>{t('total', { count: products.data.total })}</span>
+            </p>
+          )}
+        </div>
+        <div className="w-56 shrink-0 max-lg:hidden">
+          <SortMenu path={path} current={sort} options={sortOptions} />
+        </div>
+      </div>
+      {/* `group`: the results dim while changed filters load (`data-pending`, #381). */}
+      <div className="group grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
+        {/* The categories are under "Каталог" in the header and in the phone menu (#381). */}
         <aside className="flex flex-col gap-8 max-lg:hidden">
-          <CategoryMenu tree={tree} activeSlug={categorySlug} />
-          <div className="border-t border-foreground pt-5">
-            <FiltersForm action={action} filters={filters} invalid={invalid} idPrefix="sidebar" />
+          <div>
+            <FiltersForm
+              action={action}
+              filters={filters}
+              invalid={invalid}
+              idPrefix="sidebar"
+              facets={facets}
+            />
           </div>
         </aside>
-        <section aria-label={heading} className="flex min-w-0 flex-col gap-5">
-          <div className="flex flex-col gap-3 lg:flex-row-reverse lg:items-start lg:justify-between">
-            <div className="grid grid-cols-2 gap-2.5 lg:block lg:w-56 lg:shrink-0">
-              <div className="lg:hidden">
-                {/* Keyed by the filters, so applying them (a new URL) closes the sheet. */}
-                <FilterSheet
-                  key={JSON.stringify([categorySlug, filters])}
-                  count={sheetFilterCount(filters)}
-                >
-                  <CategoryMenu tree={tree} activeSlug={categorySlug} />
-                  <div className="flex flex-1 flex-col border-t border-foreground pt-5">
+        <section
+          aria-label={heading}
+          className="flex min-w-0 flex-col gap-5 transition-opacity group-has-data-pending:opacity-50"
+        >
+          {/* From 1024 px only the chips are here: without them, no empty row above the products. */}
+          <div
+            className={cn('flex flex-col gap-3', filterChips(filters).length === 0 && 'lg:hidden')}
+          >
+            <div className="grid grid-cols-2 gap-2.5 lg:hidden">
+              <div>
+                {/* Keyed by the category: filters apply while it stays open; a category closes it. */}
+                <FilterSheet key={categorySlug ?? ''} count={sheetFilterCount(filters)}>
+                  <div className="flex flex-1 flex-col">
                     <FiltersForm
                       action={action}
                       filters={filters}
                       invalid={invalid}
                       idPrefix="sheet"
-                      sheet={{ resetHref: { pathname: path, query: clearSheetParams(filters) } }}
+                      facets={facets}
+                      sheet={{
+                        resetHref: { pathname: path, query: clearSheetParams(filters) },
+                        total: products.ok ? products.data.total : null,
+                      }}
                     />
                   </div>
                 </FilterSheet>
@@ -164,7 +207,7 @@ function LoadError({
   firstPage,
 }: {
   errorKey: CatalogErrorKey;
-  firstPage: { pathname: string; query: Record<string, string> };
+  firstPage: { pathname: string; query: CatalogQuery };
 }) {
   const t = useTranslations('Catalog');
   return (

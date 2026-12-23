@@ -7,6 +7,7 @@ import {
   COLOR_FAMILIES,
   FIBRE_GROUPS,
   MAX_KOPIYKAS,
+  MEASURES,
   measureSchema,
   PATTERNS,
   WIDTH_RANGE_BOUNDS,
@@ -85,7 +86,7 @@ const cardRowSchema = z.object({
 type FacetGroup = 'fibre' | 'color' | 'pattern' | 'width' | 'density';
 
 const facetRowSchema = z.object({
-  facet: z.enum(['fibre', 'color', 'pattern', 'width', 'density', 'total']),
+  facet: z.enum(['fibre', 'color', 'pattern', 'width', 'density', 'measure', 'total']),
   value: z.string().nullable(),
   count: z.coerce.number().int(),
 });
@@ -378,11 +379,13 @@ export class StoreCatalogService {
       UNION ALL ${counted('width', WIDTH_RANGE)}
       UNION ALL ${counted('density', DENSITY_RANGE)}
       UNION ALL SELECT 'total', NULL, count(*) FROM cards ${whereAll(cardFilters(query))}
+      -- Pieces and fabric in the category or search, before any filter (#381).
+      UNION ALL SELECT 'measure', cards.measure, count(*) FROM cards GROUP BY 2
     `);
     const rows = z.array(facetRowSchema).parse(result.rows);
-    const countOf = (facet: FacetGroup, value: string) =>
+    const countOf = (facet: FacetGroup | 'measure', value: string) =>
       rows.find((row) => row.facet === facet && row.value === value)?.count ?? 0;
-    const options = <T extends string>(facet: FacetGroup, values: readonly T[]) =>
+    const options = <T extends string>(facet: FacetGroup | 'measure', values: readonly T[]) =>
       values.map((value) => ({ value, count: countOf(facet, value) }));
     return {
       total: rows.find((row) => row.facet === 'total')?.count ?? 0,
@@ -391,6 +394,7 @@ export class StoreCatalogService {
       pattern: options('pattern', PATTERNS),
       width: options('width', WIDTH_RANGES),
       density: options('density', DENSITY_RANGES),
+      measure: options('measure', MEASURES),
     };
   }
 

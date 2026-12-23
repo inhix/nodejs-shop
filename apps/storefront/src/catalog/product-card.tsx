@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
 import { ProductImage } from '../images/product-image';
+import { cardDetails, MAX_CARD_SWATCHES } from '../fabric/fabric-text';
 
 /** How wide a card's image is drawn: the grids have 2, 3 (md) or 4 (xl) columns. */
 const CARD_IMAGE_SIZES = '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw';
@@ -17,7 +18,12 @@ const CARD_IMAGE_SIZES = '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50v
  */
 export function ProductCard({ product }: { product: ProductSummary }) {
   const t = useTranslations('Catalog.product');
+  const tFabric = useTranslations('Fabric');
   const locale = useLocale();
+  const details = cardDetails(product, {
+    fibre: (fibre) => tFabric(`fibre.${fibre}`),
+    width: (width) => tFabric('widthValue', { width }),
+  });
   return (
     <Link
       href={`/product/${product.slug}`}
@@ -34,6 +40,29 @@ export function ProductCard({ product }: { product: ProductSummary }) {
         <h2 className="line-clamp-2 font-sans font-semibold group-hover:underline max-md:text-sm">
           {product.name}
         </h2>
+        {details !== null && (
+          // E1: "100% бавовна · 220 см" (#381).
+          <span className="text-sm text-muted-foreground max-md:text-xs">{details}</span>
+        )}
+        {product.swatches.length > 0 && (
+          <span className="flex items-center gap-1">
+            {/* The colours' names are on the product page; the squares only show the range. */}
+            {product.swatches.slice(0, MAX_CARD_SWATCHES).map((hex) => (
+              <span
+                key={hex}
+                aria-hidden="true"
+                style={{ backgroundColor: hex }}
+                className="size-4 border border-border max-md:size-3.5"
+              />
+            ))}
+            {product.swatches.length > MAX_CARD_SWATCHES && (
+              <span className="text-xs text-muted-foreground">
+                {tFabric('moreColors', { count: product.swatches.length - MAX_CARD_SWATCHES })}
+              </span>
+            )}
+            <span className="sr-only">{tFabric('colors', { count: product.swatches.length })}</span>
+          </span>
+        )}
         <span className="mt-auto text-lg font-bold max-md:text-base">
           {t('priceFrom', {
             price: `${formatMoney(product.priceFrom, locale)}${product.measure === 'length' ? perMetre(locale) : ''}`,
