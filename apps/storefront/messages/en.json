@@ -44,9 +44,7 @@
   "Catalog": {
     "title": "Catalog",
     "searchTitle": "Search: {q}",
-    "categories": "Categories",
     "allProducts": "All products",
-    "categoriesUnavailable": "Categories couldn't be loaded. Try refreshing the page.",
     "filters": {
       "title": "Filters",
       "minPrice": "Price from, UAH",

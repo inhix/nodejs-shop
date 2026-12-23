@@ -44,9 +44,7 @@
   "Catalog": {
     "title": "Каталог",
     "searchTitle": "Пошук: {q}",
-    "categories": "Категорії",
     "allProducts": "Усі товари",
-    "categoriesUnavailable": "Не вдалося завантажити категорії. Спробуйте оновити сторінку.",
     "filters": {
       "title": "Фільтри",
       "minPrice": "Ціна від, грн",

@@ -61,7 +61,9 @@ test('on the phone the filters open as a sheet and apply together @phone', async
   await open.click();
 
   const sheet = page.getByRole('dialog', { name: 'Фільтри' });
-  await expect(sheet.getByRole('link', { name: 'Взуття' })).toBeVisible();
+  await expect(sheet.getByRole('group', { name: 'Наявність' })).toBeVisible();
+  // The categories are in the phone menu, not in the filter sheet (#381).
+  await expect(sheet.getByRole('link', { name: 'Взуття' })).toHaveCount(0);
   await checkAccessibility(page, testInfo, 'the filter sheet');
   await sheet.getByLabel('Лише в наявності').check();
   // Applied at once; the sheet stays open and its button shows the new total (#381).

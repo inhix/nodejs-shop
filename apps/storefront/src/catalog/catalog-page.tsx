@@ -26,10 +26,8 @@ import {
   toFacetsQuery,
   toProductsQuery,
 } from './catalog-params';
-import { CategoryMenu } from './category-menu';
 import { FilterChips } from './filter-chips';
 import { FilterSheet } from './filter-sheet';
-import { categoryTree } from './category-tree';
 import { getCategories, getFacets, getProducts } from './load-catalog';
 import { ProductGrid } from './product-grid';
 import { SortMenu } from './sort-menu';
@@ -91,7 +89,6 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const heading =
     filters.q === undefined ? (category?.name ?? t('title')) : t('searchTitle', { q: filters.q });
 
-  const tree = categories.ok ? categoryTree(categories.data) : null;
   // Sorting by relevance needs a search query; the default is relevance with one, newest without.
   const sorts = STORE_PRODUCT_SORTS.filter(
     (sort) => sort !== 'relevance' || filters.q !== undefined,
@@ -119,9 +116,9 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
       </div>
       {/* `group`: the results dim while changed filters load (`data-pending`, #381). */}
       <div className="group grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
+        {/* The categories are under "Каталог" in the header and in the phone menu (#381). */}
         <aside className="flex flex-col gap-8 max-lg:hidden">
-          <CategoryMenu tree={tree} activeSlug={categorySlug} />
-          <div className="border-t border-foreground pt-5">
+          <div>
             <FiltersForm
               action={action}
               filters={filters}
@@ -140,8 +137,7 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
               <div className="lg:hidden">
                 {/* Keyed by the category: filters apply while it stays open; a category closes it. */}
                 <FilterSheet key={categorySlug ?? ''} count={sheetFilterCount(filters)}>
-                  <CategoryMenu tree={tree} activeSlug={categorySlug} />
-                  <div className="flex flex-1 flex-col border-t border-foreground pt-5">
+                  <div className="flex flex-1 flex-col">
                     <FiltersForm
                       action={action}
                       filters={filters}

@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl';
 import { AccountLink } from '../account/account-link';
 import { CartLink } from '../cart/cart-link';
 import { Link } from '../i18n/navigation';
+import { CatalogNavMenu } from './catalog-nav-menu';
 import { HeaderSearch } from './header-search';
 import { NAV_ITEMS } from './nav-items';
 import { SiteMenu } from './site-menu';
@@ -27,13 +28,18 @@ export function SiteHeader() {
         </Link>
         <nav aria-label={t('Header.nav')} className="hidden lg:block">
           <ul className="flex gap-5 text-[0.9375rem] font-medium">
-            {NAV_ITEMS.map((item) => (
-              <li key={item.href}>
-                <Link href={item.href} className="underline-offset-4 hover:underline">
-                  {t(item.label)}
-                </Link>
-              </li>
-            ))}
+            {NAV_ITEMS.map((item) =>
+              item.href === '/catalog' ? (
+                // The categories open under it (owner, #381); the catalog page no longer lists them.
+                <CatalogNavMenu key={item.href} label={t(item.label)} />
+              ) : (
+                <li key={item.href}>
+                  <Link href={item.href} className="underline-offset-4 hover:underline">
+                    {t(item.label)}
+                  </Link>
+                </li>
+              ),
+            )}
           </ul>
         </nav>
         <HeaderSearch className="order-last basis-full px-2 md:order-none md:min-w-0 md:flex-1 md:basis-auto md:px-0" />
