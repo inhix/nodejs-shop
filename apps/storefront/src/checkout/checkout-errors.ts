@@ -6,6 +6,8 @@ export type CheckoutErrorKey =
   | 'pointUnavailable'
   | 'codAtLocker'
   | 'tooValuableForLocker'
+  | 'codForSamples'
+  | 'tooManySamples'
   | 'codLimit'
   | 'codBlocked'
   | 'tooManyUnpaid'
@@ -39,6 +41,8 @@ const ERRORS: Readonly<Record<string, readonly [CheckoutErrorKey, CheckoutErrorP
   pickup_point_unavailable: ['pointUnavailable', 'delivery'],
   cod_not_available_at_locker: ['codAtLocker', 'delivery'],
   order_too_valuable_for_locker: ['tooValuableForLocker', 'delivery'],
+  cod_not_available_for_samples: ['codForSamples', 'form'],
+  too_many_samples: ['tooManySamples', 'form'],
   cod_limit: ['codLimit', 'form'],
   cod_blocked: ['codBlocked', 'form'],
   too_many_unpaid_orders: ['tooManyUnpaid', 'form'],

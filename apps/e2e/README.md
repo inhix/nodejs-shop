@@ -19,7 +19,7 @@ developer's: Postgres and Redis containers (the images `docker-compose.yml` pins
 ports, migrations, a throwaway staff account, the built API, worker and fake payment providers
 (`apps/api/src/dev`), and a fresh copy of the storefront's standalone build (the server writes
 rendered pages into its build folder, which would carry one run's data into the next). It seeds
-a category, two products and a made-up Nova Poshta city with a branch and a locker. Services log
+two categories, two products, a page of fabrics (the first with stock and samples) and a made-up Nova Poshta city with a branch and a locker. Services log
 to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes the containers.
 
 | Ports                                                               |                             |
@@ -33,6 +33,8 @@ to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes
   "Оплачено" once the provider's webhook arrives.
 - `account.spec.ts`: register, sign out, sign in, order while signed in, find it in "Мої
   замовлення".
+- `samples.spec.ts`: a fabric sample ordered alone (card only) and beside a length of the same
+  fabric (cash on delivery works), and no sample button where there are none.
 - `accessibility.spec.ts` and the account test: axe (WCAG 2.1 A and AA) on the home page,
   catalog, category, product, cart, checkout, an order, sign-in, registration, the account
   pages and a legal page. Serious and critical violations fail; others are attached to the report.

@@ -41,7 +41,7 @@ export function OrderPayForm({
       <PaymentChoice
         providers={providers}
         cashOnDelivery={false}
-        locker={false}
+        codBlocked={null}
         value={provider}
         onChange={setProvider}
         error={state.fieldErrors?.provider === undefined ? undefined : t('fieldErrors.payment')}

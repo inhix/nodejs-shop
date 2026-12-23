@@ -50,9 +50,10 @@ export function CartView({ cart, locale }: CartViewProps) {
       >
         {cart.lines.map((line) => {
           const rules = lineRules(line);
+          const name = line.kind === 'sample' ? t('sampleName', { name: line.name }) : line.name;
           const attributes = Object.values(line.attributes);
           return (
-            <li key={line.variantId} className="flex gap-4 py-5">
+            <li key={`${line.kind}-${line.variantId}`} className="flex gap-4 py-5">
               <div className="relative aspect-square w-20 shrink-0 overflow-hidden border bg-muted md:w-24">
                 {line.image === null ? (
                   <ImageIcon
@@ -73,17 +74,19 @@ export function CartView({ cart, locale }: CartViewProps) {
                       }}
                       className="font-semibold underline-offset-4 hover:underline"
                     >
-                      {line.name}
+                      {name}
                     </Link>
                     {attributes.length > 0 && (
                       <p className="text-sm text-muted-foreground">{attributes.join(' / ')}</p>
                     )}
                     <p className="text-sm text-muted-foreground">
-                      {line.pricePerMetre === null
-                        ? t('unitPrice', { price: formatMoney(line.unitPrice, locale) })
-                        : t('unitPricePerMetre', {
-                            price: formatMoney(line.pricePerMetre, locale),
-                          })}
+                      {line.kind === 'sample'
+                        ? t('sampleSize')
+                        : line.pricePerMetre === null
+                          ? t('unitPrice', { price: formatMoney(line.unitPrice, locale) })
+                          : t('unitPricePerMetre', {
+                              price: formatMoney(line.pricePerMetre, locale),
+                            })}
                     </p>
                   </div>
                   <p className="text-lg font-bold tabular-nums">
@@ -96,8 +99,9 @@ export function CartView({ cart, locale }: CartViewProps) {
                   </p>
                 )}
                 <CartLineControls
+                  kind={line.kind}
                   variantId={line.variantId}
-                  name={line.name}
+                  name={name}
                   quantityText={
                     line.measure === 'length'
                       ? formatLength(line.quantity, locale)

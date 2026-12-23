@@ -8,6 +8,8 @@ describe('checkoutError', () => {
     ['cart_not_ready', 'cartChanged', 'form'],
     ['pickup_point_unavailable', 'pointUnavailable', 'delivery'],
     ['cod_not_available_at_locker', 'codAtLocker', 'delivery'],
+    ['cod_not_available_for_samples', 'codForSamples', 'form'],
+    ['too_many_samples', 'tooManySamples', 'form'],
     ['order_too_valuable_for_locker', 'tooValuableForLocker', 'delivery'],
     ['cod_blocked', 'codBlocked', 'form'],
     ['cod_limit', 'codLimit', 'form'],

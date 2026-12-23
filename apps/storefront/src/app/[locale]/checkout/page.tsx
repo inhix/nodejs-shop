@@ -64,6 +64,7 @@ export default async function CheckoutPage() {
           awaitingPayment={awaitingPayment}
           prefill={prefill}
           options={options}
+          samplesOnly={cart.data.lines.every((line) => line.kind === 'sample')}
           // Shipping is paid to the carrier (0); a discount code lowers it on the page (#330).
           expected={cart.data.subtotal}
           initialKey={randomUUID()}

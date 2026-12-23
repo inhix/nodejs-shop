@@ -1,7 +1,8 @@
-import type { Locale, ProductVariant } from '@shop/contracts';
+import type { Locale, Money, ProductVariant } from '@shop/contracts';
 import { cn, formatMoney, perMetre } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
+import { AddSample } from '../cart/add-sample';
 import { AddToCart } from '../cart/add-to-cart';
 import { Link } from '../i18n/navigation';
 import { ShopFactsList } from '../site/shop-facts';
@@ -16,6 +17,8 @@ interface PurchasePanelProps {
   /** The `?variant=` value; `null` picks the default variant. */
   requestedVariantId: string | null;
   locale: Locale;
+  /** What a sample of any colour costs (ADR 0034); `null`: no samples. */
+  samplePrice: Money | null;
   /** For the phone's purchase bar (#383). */
   productName: string;
 }
@@ -52,6 +55,7 @@ export function PurchasePanel({
   variants,
   requestedVariantId,
   locale,
+  samplePrice,
   productName,
 }: PurchasePanelProps) {
   const t = useTranslations('Product');
@@ -98,6 +102,15 @@ export function PurchasePanel({
         price={selected.price}
         summary={values.length > 0 ? `${productName} · ${values.join(' / ')}` : productName}
       />
+      {/* Offered while the colour can be bought (ADR 0034). */}
+      {samplePrice !== null && selected.inStock && (
+        <AddSample
+          key={`sample-${selected.id}`}
+          variantId={selected.id}
+          price={samplePrice}
+          locale={locale}
+        />
+      )}
       <p className="font-mono text-xs text-muted-foreground">{t('sku', { sku: selected.sku })}</p>
       <ShopFactsList />
     </div>

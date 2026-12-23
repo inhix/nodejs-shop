@@ -4,7 +4,10 @@ import type { Locale, Order } from '@shop/contracts';
 export interface OrderPageActions {
   /** "Оплатити": a card order still waiting for its payment. */
   readonly pay: boolean;
-  /** "Оплатити при отриманні" (decision 4): as `pay`, and only to a branch (lockers take no COD). */
+  /**
+   * "Оплатити при отриманні" (decision 4): as `pay`, only to a branch (lockers
+   * take no COD), and not for samples alone (ADR 0034).
+   */
   readonly switchToCod: boolean;
   /** "Скасувати замовлення": waiting for its card payment, or a confirmed COD order. */
   readonly cancel: boolean;
@@ -21,14 +24,19 @@ export interface OrderPageActions {
 const FINISHED: readonly Order['status'][] = ['cancelled', 'completed', 'refunded', 'returned'];
 
 export function orderPageActions(
-  order: Pick<Order, 'status' | 'paymentMethod' | 'payment' | 'delivery'>,
+  order: Pick<Order, 'status' | 'paymentMethod' | 'payment' | 'delivery'> & {
+    readonly items: readonly Pick<Order['items'][number], 'kind'>[];
+  },
   fromBank = false,
 ): OrderPageActions {
   const state = order.payment.state;
   const pay = order.status === 'pending_payment' && order.paymentMethod === 'card';
   return {
     pay,
-    switchToCod: pay && order.delivery?.kind === 'branch',
+    switchToCod:
+      pay &&
+      order.delivery?.kind === 'branch' &&
+      order.items.some((item) => item.kind === 'product'),
     cancel: pay || (order.status === 'confirmed' && order.paymentMethod === 'cod'),
     buyAgain: FINISHED.includes(order.status),
     waitForBank: pay && (state === 'in_progress' || (fromBank && state === 'not_started')),

@@ -81,6 +81,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
     productPath: `/product/${product.slug}`,
     variants: product.variants,
     locale,
+    samplePrice: product.samplePrice,
     productName: product.name,
   };
   const gallery = { images: product.images, variants: product.variants, productName: product.name };

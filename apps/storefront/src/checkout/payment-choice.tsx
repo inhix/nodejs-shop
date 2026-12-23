@@ -3,22 +3,30 @@
 import type { CardPaymentProvider } from '@shop/contracts';
 import { useTranslations } from 'next-intl';
 
+/** Why cash on delivery cannot be chosen. */
+export type CodBlock = 'samples' | 'locker';
+
+const COD_BLOCK_NOTES = {
+  samples: 'payNote.codSamples',
+  locker: 'payNote.codLocker',
+} as const;
+
 /**
  * The payment choice (#328, decision 3): one flat list of the card providers switched on and
- * cash on delivery. Cash on delivery is greyed out, with the reason, for a parcel locker: Nova
- * Poshta takes no cash there (ADR 0020).
+ * cash on delivery. Cash on delivery is greyed out, with the reason, for a parcel locker (Nova
+ * Poshta takes no cash there, ADR 0020) and for samples alone (ADR 0034).
  */
 export function PaymentChoice({
   providers,
   cashOnDelivery,
-  locker,
+  codBlocked,
   value,
   onChange,
   error,
 }: {
   providers: readonly CardPaymentProvider[];
   cashOnDelivery: boolean;
-  locker: boolean;
+  codBlocked: CodBlock | null;
   value: string;
   onChange: (value: string) => void;
   error?: string;
@@ -36,16 +44,16 @@ export function PaymentChoice({
           {
             value: 'cod',
             label: t('pay.cod'),
-            note: locker ? t('payNote.codLocker') : t('payNote.cod'),
-            disabled: locker,
+            note: t(codBlocked === null ? 'payNote.cod' : COD_BLOCK_NOTES[codBlocked]),
+            disabled: codBlocked !== null,
           },
         ]
       : []),
   ];
   return (
     <fieldset
-      // A new locker state remounts the options, so cash on delivery is unticked when it goes.
-      key={String(locker)}
+      // A new reason remounts the options, so cash on delivery is unticked when it goes.
+      key={codBlocked ?? 'none'}
       className="flex flex-col gap-2"
       aria-describedby={error === undefined ? undefined : 'payment-error'}
     >

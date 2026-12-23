@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cartErrorKey } from './cart-error';
+import { cartErrorKey, sampleErrorKey } from './cart-error';
 
 describe('cartErrorKey', () => {
   it.each([
@@ -16,5 +16,17 @@ describe('cartErrorKey', () => {
     ['unknown_error', 'generic'],
   ])('%s → %s', (code, key) => {
     expect(cartErrorKey({ code })).toBe(key);
+  });
+});
+
+describe('sampleErrorKey', () => {
+  it.each([
+    ['cart_limit', 'sampleLimit'],
+    ['not_found', 'noSample'],
+    ['insufficient_stock', 'noSample'],
+    ['rate_limited', 'rateLimited'],
+    ['unknown_error', 'generic'],
+  ])('%s → %s', (code, key) => {
+    expect(sampleErrorKey({ code })).toBe(key);
   });
 });

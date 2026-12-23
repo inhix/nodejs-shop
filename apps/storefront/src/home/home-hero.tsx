@@ -3,8 +3,14 @@ import { buttonVariants, cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
-import { SHOP_FACTS } from '../site/shop-facts';
 import { CaptionCard } from './caption-card';
+
+/** What buying fabric here is like (#344, #388), and where each fact leads. */
+const HERO_FACTS = [
+  ['cut', '/catalog'],
+  ['sample', '/catalog'],
+  ['delivery', '/delivery-payment'],
+] as const;
 
 const bigButton = 'h-12 px-5 text-[0.9375rem]';
 
@@ -50,10 +56,10 @@ export function HomeHero({ newest }: { newest: ProductSummary[] }) {
             </div>
           </div>
           <ul
-            aria-label={t('factsLabel')}
+            aria-label={t('heroFactsLabel')}
             className="border-t border-foreground max-md:order-5 max-md:grid max-md:grid-cols-3 max-md:gap-x-2.5 max-md:border-y max-md:border-t-border lg:max-xl:flex-1 xl:mt-auto"
           >
-            {SHOP_FACTS.map(([fact, href]) => (
+            {HERO_FACTS.map(([fact, href]) => (
               <li
                 key={fact}
                 className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b py-3 max-md:block max-md:border-0 max-md:py-2.5"
@@ -62,17 +68,17 @@ export function HomeHero({ newest }: { newest: ProductSummary[] }) {
                   href={href}
                   className="text-[0.9375rem] font-semibold underline-offset-4 hover:underline max-md:hidden"
                 >
-                  {t(`facts.${fact}.title`)}
+                  {t(`heroFacts.${fact}.title`)}
                 </Link>
                 <span className="text-sm text-muted-foreground max-md:hidden">
-                  {t(`facts.${fact}.text`)}
+                  {t(`heroFacts.${fact}.text`)}
                 </span>
                 <Link href={href} className="flex flex-col gap-0.5 md:hidden">
                   <span className="text-sm leading-tight font-semibold whitespace-nowrap">
-                    {t(`facts.${fact}.short`)}
+                    {t(`heroFacts.${fact}.short`)}
                   </span>
                   <span className="text-xs leading-tight text-muted-foreground">
-                    {t(`facts.${fact}.shortText`)}
+                    {t(`heroFacts.${fact}.shortText`)}
                   </span>
                 </Link>
               </li>
