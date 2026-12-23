@@ -1,9 +1,10 @@
 'use client';
 
-import { Button } from '@shop/ui';
+import { lineTotal } from '@shop/contracts';
+import type { Locale, Money } from '@shop/contracts';
+import { Button, cn, formatLength, formatMoney, perMetre } from '@shop/ui';
 import { useTranslations } from 'next-intl';
-import type { Locale } from '@shop/contracts';
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useId, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
 import { LengthPicker } from '../product/length-picker';
@@ -19,40 +20,109 @@ interface AddToCartProps {
   locale: Locale;
   /** For fabric: the length to add, picked here (#374). Pieces add one. */
   length: FabricLength | null;
+  /** A piece's price, for the phone's bar (#383). */
+  price: Money;
+  /** The product and the chosen values, for the phone's bar: "Кеди · 41". */
+  summary: string;
 }
 
 const IDLE: CartActionState = { result: 'idle' };
 
+/** Below this width the bar shows once the main button has scrolled away (#383). */
+const PHONE_QUERY = '(max-width: 767px)';
+
 /**
  * Adds one of the selected variant (#312, decisions 3 and 4), or the picked length of a fabric
- * (#374), and says so on the page. A plain form posting to a server action, so it works before
- * the page's scripts load, too. Disabled for a variant out of stock, or a length that does not
- * fit; the API refuses either anyway if this page is stale.
+ * (#374) with the line's total above the button (#383), and says so on the page. A plain form
+ * posting to a server action, so it works before the page's scripts load, too. Disabled for a
+ * variant out of stock, or a length that does not fit; the API refuses either anyway if this
+ * page is stale.
+ *
+ * On a phone, once the button has scrolled out of view, a bar at the bottom repeats it with the
+ * length and the total (#383, decision 4). Its button submits this same form (`form=`), so it
+ * adds exactly what the page shows.
  */
-export function AddToCart({ variantId, inStock, locale, length }: AddToCartProps) {
+export function AddToCart({ variantId, inStock, locale, length, price, summary }: AddToCartProps) {
   const t = useTranslations();
+  const formId = useId();
   const [state, action, pending] = useActionState(addToCart, IDLE);
-  const [lengthFits, setLengthFits] = useState(true);
+  const [steps, setSteps] = useState<number | null>(length?.rule.minQuantity ?? null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [barShown, setBarShown] = useState(false);
   const doneAt = state.result === 'done' ? state.at : null;
   useEffect(() => {
     if (doneAt !== null) announceCartChange();
   }, [doneAt]);
 
+  // The bar shows while the main button is above the screen: scrolled past, not yet reached.
+  // Measured on scroll and resize, so a jump past the button (a fling, a link) counts too.
+  useEffect(() => {
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const element = button.current;
+        if (element !== null) setBarShown(element.getBoundingClientRect().bottom < 0);
+      });
+    };
+    measure();
+    window.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
+  // While the bar shows on a phone, the page ends above it, so it never covers the footer.
+  useEffect(() => {
+    if (!barShown || !window.matchMedia(PHONE_QUERY).matches) return;
+    document.body.style.paddingBottom = '5rem';
+    return () => {
+      document.body.style.paddingBottom = '';
+    };
+  }, [barShown]);
+
+  const lengthFits = length === null || steps !== null;
+  const disabled = !inStock || pending || !lengthFits;
+  const total =
+    length === null ? price : steps === null ? null : lineTotal(length.unitPrice, steps);
+  const label = pending ? t('Product.adding') : t('Product.addToCart');
+
   return (
-    <form action={action} className="flex flex-col items-start gap-2 max-md:items-stretch">
+    <form id={formId} action={action} className="flex flex-col gap-3">
       <input type="hidden" name="variantId" value={variantId} />
       {length !== null && inStock && (
-        <div className="mb-3">
-          <LengthPicker {...length} locale={locale} onFitsChange={setLengthFits} />
-        </div>
+        <>
+          <LengthPicker rule={length.rule} locale={locale} onLengthChange={setSteps} />
+          {/* E1: "1,3 м × 315,00 ₴/м" and the total (#383); announced as the length changes. */}
+          <p
+            aria-live="polite"
+            className="mt-1 flex items-baseline justify-between gap-3 border-t pt-3 tabular-nums"
+          >
+            {steps !== null && total !== null && (
+              <>
+                <span className="text-sm text-muted-foreground">
+                  {t('Product.length.totalOf', {
+                    length: formatLength(steps, locale),
+                    price: `${formatMoney(length.pricePerMetre, locale)}${perMetre(locale)}`,
+                  })}
+                </span>
+                <strong className="text-xl">{formatMoney(total, locale)}</strong>
+              </>
+            )}
+          </p>
+        </>
       )}
       <Button
+        ref={button}
         type="submit"
-        disabled={!inStock || pending || !lengthFits}
+        disabled={disabled}
         aria-describedby="add-to-cart-status"
-        className="h-12 px-8 text-[0.9375rem]"
+        className="h-12 w-full text-[0.9375rem]"
       >
-        {pending ? t('Product.adding') : t('Product.addToCart')}
+        {label}
       </Button>
       <p id="add-to-cart-status" role="status" className="text-sm">
         {state.result === 'done' && (
@@ -67,6 +137,30 @@ export function AddToCart({ variantId, inStock, locale, length }: AddToCartProps
           <span className="text-destructive">{t(`Cart.errors.${cartErrorKey(state)}`)}</span>
         )}
       </p>
+      {inStock && (
+        <div
+          role="region"
+          aria-label={t('Product.buyBar')}
+          hidden={!barShown}
+          className={cn(
+            'fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-foreground bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-6px_18px_rgb(31_27_22/0.08)] md:hidden',
+          )}
+        >
+          <div className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate text-[0.8125rem] text-muted-foreground">
+              {length !== null && steps !== null
+                ? `${summary} · ${formatLength(steps, locale)}`
+                : summary}
+            </span>
+            {total !== null && (
+              <strong className="text-lg tabular-nums">{formatMoney(total, locale)}</strong>
+            )}
+          </div>
+          <Button type="submit" form={formId} disabled={disabled} className="ml-auto h-12 px-5">
+            {label}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

@@ -19,3 +19,60 @@ export function selectVariant<V extends Pick<ProductVariant, 'id' | 'inStock'>>(
   if (selected === undefined) throw new RangeError('A product has at least one variant');
   return selected;
 }
+
+/** One choice of an attribute: its value, the variant it opens, and that variant's state. */
+export interface VariantOption {
+  value: string;
+  /** The variant with this value and the other chosen values, or the first with this value. */
+  variantId: string;
+  selected: boolean;
+  inStock: boolean;
+  /** The colour's shade, when the variant has one (ADR 0033). */
+  swatchHex: string | null;
+}
+
+export interface VariantDimension {
+  /** The attribute's key, e.g. `color` or `size`. */
+  key: string;
+  /** The chosen variant's value of it. */
+  selectedValue: string | undefined;
+  options: VariantOption[];
+}
+
+type OptionVariant = Pick<ProductVariant, 'id' | 'inStock' | 'attributes' | 'swatchHex'>;
+
+/**
+ * The product page's choices (#383): each attribute the variants have, with its values in the
+ * order they first appear. A value opens the variant that keeps the other chosen values, or, if
+ * there is no such variant, the first one with that value. A product with one variant has none.
+ */
+export function variantDimensions(
+  variants: readonly OptionVariant[],
+  selected: OptionVariant,
+): VariantDimension[] {
+  if (variants.length < 2) return [];
+  const keys = [...new Set(variants.flatMap((variant) => Object.keys(variant.attributes)))];
+  return keys.map((key) => {
+    const values = [...new Set(variants.flatMap((variant) => variant.attributes[key] ?? []))];
+    const keeps = (variant: OptionVariant) =>
+      keys.every(
+        (other) => other === key || variant.attributes[other] === selected.attributes[other],
+      );
+    return {
+      key,
+      selectedValue: selected.attributes[key],
+      options: values.map((value) => {
+        const withValue = variants.filter((variant) => variant.attributes[key] === value);
+        const target = withValue.find(keeps) ?? withValue[0];
+        if (target === undefined) throw new RangeError('Every value comes from a variant');
+        return {
+          value,
+          variantId: target.id,
+          selected: selected.attributes[key] === value,
+          inStock: target.inStock,
+          swatchHex: target.swatchHex,
+        };
+      }),
+    };
+  });
+}
