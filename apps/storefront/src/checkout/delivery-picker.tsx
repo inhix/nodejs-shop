@@ -5,6 +5,7 @@ import { Button, Input, Label, cn } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { fetchJson } from '../fetch-json';
 import { comboboxKey } from '../forms/combobox';
 import type { ComboboxState } from '../forms/combobox';
 import { scheduleLines, shortDayNames } from './schedule';
@@ -20,16 +21,6 @@ type KindFilter = 'all' | PickupPointKind;
 interface PointsPage {
   readonly items: readonly PickupPoint[];
   readonly nextCursor: string | null;
-}
-
-/** GETs one of the checkout's search route handlers (#326); `null` when it failed. */
-async function fetchJson<T>(path: string, signal: AbortSignal): Promise<T | null> {
-  try {
-    const response = await fetch(path, { signal, headers: { accept: 'application/json' } });
-    return response.ok ? ((await response.json()) as T) : null;
-  } catch {
-    return null;
-  }
 }
 
 /**

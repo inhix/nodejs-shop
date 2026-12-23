@@ -8,7 +8,7 @@ export interface CategoryNode extends Category {
  * Nests the flat category list by `parentId`, each level in `sortOrder`. A category whose parent
  * is not in the list shows at the top level rather than disappearing.
  */
-export function categoryTree(categories: Category[]): CategoryNode[] {
+export function categoryTree(categories: readonly Category[]): CategoryNode[] {
   const nodes = new Map(categories.map((c) => [c.id, { ...c, children: [] as CategoryNode[] }]));
   const roots: CategoryNode[] = [];
   for (const node of nodes.values()) {

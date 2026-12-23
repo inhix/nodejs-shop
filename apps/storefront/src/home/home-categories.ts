@@ -7,7 +7,7 @@ import { categoryTree } from '../catalog/category-tree';
  * category gives way to its subcategories ("Льон", "Бавовна" instead of one "Тканини"), which
  * come before the other top-level categories. Categories with nothing to show are left out.
  */
-export function homeCategories(categories: StoreCategory[]): StoreCategory[] {
+export function homeCategories(categories: readonly StoreCategory[]): StoreCategory[] {
   const byId = new Map(categories.map((category) => [category.id, category]));
   const filled = (nodes: readonly { id: string }[]) =>
     nodes.flatMap((node) => {

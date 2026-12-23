@@ -122,3 +122,61 @@ test('on the phone the search panel fills the screen and closes with Скасу�
   await panel.getByRole('option', { name: 'Увесь каталог' }).click();
   await expect(page).toHaveURL(/\/catalog$/);
 });
+
+test('typing suggests categories and products, and a picked product opens @phone', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  const search = page.getByRole('combobox', { name: 'Пошук товарів' });
+  await hydrated(search);
+  await search.click();
+  await search.fill('ткани');
+  const panel = page.getByRole('listbox', { name: 'Підказки пошуку' });
+  const products = panel.getByRole('group', { name: 'Товари' }).getByRole('option');
+  await expect(products).toHaveCount(4);
+  // The only fabric with stock comes first; the rest say that they are sold out.
+  await expect(products.first()).toHaveText('Тканина 01 від 500,00 ₴/м');
+  await expect(products.nth(1)).toContainText('Немає в наявності');
+  await expect(panel.getByRole('group', { name: 'Категорії' }).getByRole('option')).toHaveText([
+    'Тканини 24 тканини',
+  ]);
+  await expect(page.getByRole('status').filter({ hasText: '5 підказок' })).toBeAttached();
+  await checkAccessibility(page, testInfo, 'the search panel with suggestions');
+
+  await products.first().click();
+  await expect(page).toHaveURL(/\/product\//);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Тканина 01');
+});
+
+test('the highlight stays on its row when suggestions arrive', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'keyboard use of the panel');
+  let answer: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/suggestions?*', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { categories: Record<string, unknown>[] };
+    const [shoes] = body.categories;
+    await wait;
+    // Another category above the one that is highlighted by then.
+    const other = { ...shoes, id: '01a29061-dd48-7839-9714-50a724984ecb', slug: 'x', name: 'Інша' };
+    await route.fulfill({ json: { ...body, categories: [other, ...body.categories] } });
+  });
+  await page.goto('/');
+  const search = page.getByRole('combobox', { name: 'Пошук товарів' });
+  await hydrated(search);
+  await search.fill('взу');
+  const panel = page.getByRole('listbox', { name: 'Підказки пошуку' });
+  const shoes = panel.getByRole('option', { name: 'Взуття' });
+  await expect(shoes).toBeVisible();
+  await search.press('ArrowDown');
+  await search.press('ArrowDown');
+  await expect(shoes).toHaveAttribute('aria-selected', 'true');
+
+  answer();
+  await expect(panel.getByRole('option', { name: 'Інша' })).toBeVisible();
+  await expect(shoes).toHaveAttribute('aria-selected', 'true');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/\/catalog\/vzuttia$/);
+});

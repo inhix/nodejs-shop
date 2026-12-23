@@ -1,6 +1,7 @@
 'use client';
 
-import { cn, Input } from '@shop/ui';
+import type { ProductSummary, StoreCategory } from '@shop/contracts';
+import { cn, formatMoney, Input, perMetre } from '@shop/ui';
 import { Clock, Search, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import Form from 'next/form';
@@ -8,10 +9,10 @@ import { useSearchParams } from 'next/navigation';
 import type { CSSProperties } from 'react';
 import { Suspense, useId, useRef, useState } from 'react';
 
+import { useCategoryTotal } from '../catalog/category-total';
 import { comboboxKey } from '../forms/combobox';
-import type { ComboboxState } from '../forms/combobox';
-import { CategoryImage } from '../images/category-image';
 import { getPathname, usePathname, useRouter } from '../i18n/navigation';
+import { SmallImage } from '../images/small-image';
 import {
   addRecent,
   browserStorage,
@@ -19,16 +20,23 @@ import {
   removeRecent,
   writeRecent,
 } from './recent-searches';
-import { searchItems } from './search-items';
+import { fittingSuggestions, itemKey, searchItems } from './search-items';
 import type { SearchItem } from './search-items';
 import { useCategories } from './use-categories';
+import { useSuggestions } from './use-suggestions';
 
-const CLOSED: ComboboxState = { open: false, active: -1 };
+/** The highlighted row by its key: suggestions that arrive later move rows, not the highlight. */
+interface PanelState {
+  readonly open: boolean;
+  readonly activeKey: string | null;
+}
+
+const CLOSED: PanelState = { open: false, activeKey: null };
 
 /**
  * The header's search (#349, #351): a GET form to the catalog, so it works without JavaScript,
  * and with it a combobox whose panel shows the recent searches, the categories and the whole
- * catalog (decision 1: while typing, a search for the text and the matches among them). Below
+ * catalog; while typing, a search for the text and the API's suggestions (#395). Below
  * 768 px the panel fills the screen under the field, with "Скасувати" (decision 3). On the
  * catalog the field starts with the current query.
  */
@@ -57,12 +65,20 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(query);
-  const [box, setBox] = useState<ComboboxState>(CLOSED);
+  const [box, setBox] = useState<PanelState>(CLOSED);
   const [recent, setRecent] = useState<string[]>([]);
   const [panelTop, setPanelTop] = useState(0);
   const { categories, load } = useCategories();
 
-  const items = searchItems(text, recent, categories.status === 'ready' ? categories.items : []);
+  const suggested = useSuggestions(text, box.open);
+  const fitting = fittingSuggestions(text, suggested);
+  const items = searchItems(
+    text,
+    recent,
+    categories.status === 'ready' ? categories.items : [],
+    suggested,
+  );
+  const active = items.findIndex((item) => itemKey(item) === box.activeKey);
   const expanded = box.open && items.length > 0;
   const listId = `${id}-list`;
   const hintId = `${id}-hint`;
@@ -73,7 +89,7 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
     load();
     // Where the phone's full-screen panel starts: right under the field.
     setPanelTop(Math.round(input.current?.getBoundingClientRect().bottom ?? 0) + 8);
-    setBox({ open: true, active: -1 });
+    setBox({ open: true, activeKey: null });
   }
 
   function close() {
@@ -90,7 +106,7 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
     const next = removeRecent(readRecent(browserStorage()), searched);
     writeRecent(browserStorage(), next);
     setRecent(next);
-    setBox((state) => ({ ...state, active: -1 }));
+    setBox((state) => ({ ...state, activeKey: null }));
     input.current?.focus();
   }
 
@@ -105,7 +121,10 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
         router.push({ pathname: '/catalog', query: { q: item.query } });
         return;
       case 'category':
-        router.push(`/catalog/${item.slug}`);
+        router.push(`/catalog/${item.category.slug}`);
+        return;
+      case 'product':
+        router.push(`/product/${item.product.slug}`);
         return;
       case 'catalog':
         router.push('/catalog');
@@ -138,7 +157,7 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
             aria-autocomplete="list"
             aria-expanded={expanded}
             aria-controls={listId}
-            aria-activedescendant={expanded && box.active >= 0 ? optionId(box.active) : undefined}
+            aria-activedescendant={expanded && active >= 0 ? optionId(active) : undefined}
             autoComplete="off"
             value={text}
             placeholder={t('placeholder')}
@@ -148,20 +167,28 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
             onBlur={close}
             onChange={(event) => {
               setText(event.target.value);
-              setBox({ open: true, active: -1 });
+              setBox({ open: true, activeKey: null });
             }}
             onKeyDown={(event) => {
-              const active = expanded ? items[box.active] : undefined;
-              if (event.key === 'Delete' && active?.kind === 'recent') {
+              const current = expanded ? items[active] : undefined;
+              if (event.key === 'Delete' && current?.kind === 'recent') {
                 event.preventDefault();
-                forget(active.query);
+                forget(current.query);
                 return;
               }
-              const action = comboboxKey(event.key, box, items.length);
+              const action = comboboxKey(event.key, { open: box.open, active }, items.length);
               if (action.kind === 'none') return;
               event.preventDefault();
-              if (action.kind === 'move') setBox(action.state);
-              else {
+              if (action.kind === 'move') {
+                const next = items[action.state.active];
+                setBox({
+                  open: action.state.open,
+                  activeKey: next === undefined ? null : itemKey(next),
+                });
+                document
+                  .getElementById(optionId(action.state.active))
+                  ?.scrollIntoView({ block: 'nearest' });
+              } else {
                 const picked = items[action.index];
                 if (picked !== undefined) choose(picked);
               }
@@ -191,6 +218,12 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
       <span id={hintId} className="sr-only">
         {t('removeHint')}
       </span>
+      {/* Says that suggestions arrived: the focus stays in the field. */}
+      <span role="status" className="sr-only">
+        {box.open &&
+          fitting !== null &&
+          t('found', { count: fitting.categories.length + fitting.products.length })}
+      </span>
       {expanded && (
         <div
           // Keeps the focus in the field while the panel is used with the mouse or a finger.
@@ -198,11 +231,11 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
             event.preventDefault();
           }}
           style={{ '--panel-top': `${String(panelTop)}px` } as CSSProperties}
-          className="absolute top-full right-0 z-40 mt-1 w-full border border-foreground bg-background py-2 shadow-lg md:min-w-96 max-md:fixed max-md:inset-x-0 max-md:top-(--panel-top) max-md:bottom-0 max-md:mt-0 max-md:overflow-y-auto max-md:border-x-0 max-md:border-b-0 max-md:shadow-none"
+          className="absolute top-full right-0 z-40 mt-1 w-full border border-foreground bg-background py-2 shadow-lg md:max-h-[calc(100dvh-6rem)] md:min-w-96 md:overflow-y-auto max-md:fixed max-md:inset-x-0 max-md:top-(--panel-top) max-md:bottom-0 max-md:mt-0 max-md:overflow-y-auto max-md:border-x-0 max-md:border-b-0 max-md:shadow-none"
         >
           <SearchPanel
             items={items}
-            active={box.active}
+            active={active}
             listId={listId}
             hintId={hintId}
             optionId={optionId}
@@ -237,9 +270,7 @@ function SearchPanel({
 }) {
   const t = useTranslations();
   const indexed = items.map((item, index) => ({ item, index }));
-  const recent = indexed.filter(({ item }) => item.kind === 'recent');
-  const categories = indexed.filter(({ item }) => item.kind === 'category');
-  const others = (kind: SearchItem['kind']) => indexed.filter(({ item }) => item.kind === kind);
+  const ofKind = (kind: SearchItem['kind']) => indexed.filter(({ item }) => item.kind === kind);
 
   const option = ({ item, index }: { item: SearchItem; index: number }) => (
     <li
@@ -275,30 +306,29 @@ function SearchPanel({
     </li>
   );
 
+  const group = (kind: SearchItem['kind'], heading: string) => {
+    const rows = ofKind(kind);
+    return (
+      rows.length > 0 && (
+        <li role="presentation">
+          <ul role="group" aria-labelledby={`${listId}-${kind}`}>
+            <li role="presentation" id={`${listId}-${kind}`} className={groupHeading}>
+              {heading}
+            </li>
+            {rows.map(option)}
+          </ul>
+        </li>
+      )
+    );
+  };
+
   return (
     <ul id={listId} role="listbox" aria-label={t('Header.search.panel')}>
-      {others('search').map(option)}
-      {recent.length > 0 && (
-        <li role="presentation">
-          <ul role="group" aria-labelledby={`${listId}-recent`}>
-            <li role="presentation" id={`${listId}-recent`} className={groupHeading}>
-              {t('Header.search.recent')}
-            </li>
-            {recent.map(option)}
-          </ul>
-        </li>
-      )}
-      {categories.length > 0 && (
-        <li role="presentation">
-          <ul role="group" aria-labelledby={`${listId}-categories`}>
-            <li role="presentation" id={`${listId}-categories`} className={groupHeading}>
-              {t('Header.categories')}
-            </li>
-            {categories.map(option)}
-          </ul>
-        </li>
-      )}
-      {others('catalog').map(option)}
+      {ofKind('search').map(option)}
+      {group('recent', t('Header.search.recent'))}
+      {group('category', t('Header.categories'))}
+      {group('product', t('Header.search.products'))}
+      {ofKind('catalog').map(option)}
     </ul>
   );
 }
@@ -321,13 +351,42 @@ function OptionContent({ item }: { item: SearchItem }) {
         </>
       );
     case 'category':
-      return (
-        <>
-          <CategoryImage src={item.imageUrl} sizes="40px" className="size-10" />
-          <span>{item.name}</span>
-        </>
-      );
+      return <CategoryOption category={item.category} />;
+    case 'product':
+      return <ProductOption product={item.product} />;
     case 'catalog':
       return <span className="font-semibold underline underline-offset-4">{t('allCatalog')}</span>;
   }
+}
+
+const optionNote = 'text-sm text-muted-foreground';
+
+function CategoryOption({ category }: { category: StoreCategory }) {
+  const total = useCategoryTotal();
+  return (
+    <>
+      <SmallImage src={category.imageUrl} sizes="40px" className="size-10" />
+      <span className="flex min-w-0 flex-col leading-snug">
+        <span>{category.name}</span> <span className={optionNote}>{total(category)}</span>
+      </span>
+    </>
+  );
+}
+
+function ProductOption({ product }: { product: ProductSummary }) {
+  const t = useTranslations('Catalog.product');
+  const locale = useLocale();
+  const price = `${formatMoney(product.priceFrom, locale)}${product.measure === 'length' ? perMetre(locale) : ''}`;
+  return (
+    <>
+      <SmallImage src={product.image?.url ?? null} sizes="40px" className="size-10" />
+      <span className="flex min-w-0 flex-col leading-snug">
+        <span className="[overflow-wrap:anywhere]">{product.name}</span>{' '}
+        <span className={optionNote}>
+          {t('priceFrom', { price })}
+          {!product.inStock && ` · ${t('outOfStock')}`}
+        </span>
+      </span>
+    </>
+  );
 }

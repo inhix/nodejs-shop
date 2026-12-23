@@ -58,7 +58,7 @@ exported service, which may take the caller's transaction, or reacts to its even
   shade, which the catalog filters by (ADR 0033): `GET /store/products` takes the filters and
   returns the total, `GET /store/facets` counts each option with every filter but its own group's.
   `GET /store/suggestions` answers the search panel while a customer types (#395): up to 3 categories
-  and 4 products by the same search. The
+  and 4 products by the same search, through the storefront's `/api/suggestions`. The
   storefront shows them as E1's filter groups with counts, the total under the heading, the details
   on cards ("100% бавовна · 220 см", colour squares) and a specs list on the product page (#381). The
   product page (#383) puts the gallery, which stays in view, beside the name, key facts and purchase

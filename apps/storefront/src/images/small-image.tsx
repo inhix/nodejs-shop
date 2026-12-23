@@ -3,10 +3,10 @@ import { cn } from '@shop/ui';
 import { ProductImage } from './product-image';
 
 /**
- * A category's small square photo beside its name (#392), so its alt text is empty; a plain
- * cream square when the category has none.
+ * A small square photo beside the name of a category or product (#392, #395), so its alt text is
+ * empty; a plain cream square when there is none.
  */
-export function CategoryImage({
+export function SmallImage({
   src,
   sizes,
   className,

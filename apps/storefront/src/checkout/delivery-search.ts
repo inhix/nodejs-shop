@@ -5,10 +5,9 @@ import {
   storeCitySearchQuerySchema,
   storePickupPointListQuerySchema,
 } from '@shop/contracts';
-import type { z } from 'zod';
 
 import { getApiClient } from '../api-client';
-import { load } from '@shop/next-session/api-result';
+import { answer, problem, queryOf } from '../route-answer';
 
 /**
  * The checkout's search-as-you-type (#326, ADR 0028): read-only route handlers that check the
@@ -16,7 +15,6 @@ import { load } from '@shop/next-session/api-result';
  * this server), and let the browser keep the answer for five minutes: the directory changes
  * once a night.
  */
-const CACHE_CONTROL = 'private, max-age=300';
 
 /** `GET /api/delivery/cities?q=…`: cities with a pickup point whose name starts with `q`. */
 export async function searchCities(request: Request): Promise<Response> {
@@ -40,27 +38,4 @@ export async function listPoints(request: Request): Promise<Response> {
   return answer(pickupPointListSchema, () =>
     client.GET('/store/delivery/points', { params: { query: apiQuery } }),
   );
-}
-
-function queryOf(request: Request): Record<string, string> {
-  return Object.fromEntries(new URL(request.url).searchParams);
-}
-
-async function answer<T>(
-  schema: z.ZodType<T>,
-  call: () => Promise<{ data?: unknown; error?: unknown; response: Response }>,
-): Promise<Response> {
-  const loaded = await load(schema, call);
-  if (!loaded.ok) {
-    // No answer is 503; an answer that broke the contract arrives as a 2xx and is the API's
-    // fault, so 502, never a 2xx with an error.
-    const status = loaded.error.status ?? 503;
-    return problem(status >= 400 ? status : 502, loaded.error.code);
-  }
-  return Response.json(loaded.data, { headers: { 'cache-control': CACHE_CONTROL } });
-}
-
-/** Codes only, never the API's text: the page translates them. Never cached. */
-function problem(status: number, code: string): Response {
-  return Response.json({ code }, { status, headers: { 'cache-control': 'no-store' } });
 }
