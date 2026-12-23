@@ -27,12 +27,19 @@ export const categorySummaryRowSchema = z.object({
  * Every category with its totals and image (#392). A category counts its own products and those
  * of every category below it. `visible` must match the storefront's cards
  * (`StoreCatalogService.cards`): a category's number is the total its page shows, which the
- * integration tests compare.
+ * integration tests compare. With `ids`, only those categories, reading only their products.
  */
-export function categorySummaries(): SQL {
+export function categorySummaries(ids?: readonly string[]): SQL {
+  const only =
+    ids === undefined
+      ? sql``
+      : sql`AND c.id = ANY(ARRAY[${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `,
+        )}]::uuid[])`;
   return sql`
     WITH RECURSIVE tree AS (
-      SELECT c.id AS root_id, c.id, 1 AS level FROM categories c WHERE c.deleted_at IS NULL
+      SELECT c.id AS root_id, c.id, 1 AS level FROM categories c WHERE c.deleted_at IS NULL ${only}
       UNION ALL
       SELECT t.root_id, c.id, t.level + 1 FROM categories c JOIN tree t ON c.parent_id = t.id
       -- A tree is never deeper; the bound stops a cycle from running forever (#105).
@@ -46,6 +53,7 @@ export function categorySummaries(): SQL {
       FROM products p
       JOIN product_variants v ON v.product_id = p.id AND v.deleted_at IS NULL
       WHERE p.status = 'active' AND p.deleted_at IS NULL
+        ${ids === undefined ? sql`` : sql`AND p.category_id IN (SELECT id FROM tree)`}
       GROUP BY p.id
     ),
     totals AS (
@@ -71,7 +79,7 @@ export function categorySummaries(): SQL {
       SELECT i.s3_key FROM product_images i WHERE i.product_id = newest.product_id
       ORDER BY i.sort_order, i.id LIMIT 1
     ) photo ON true
-    WHERE c.deleted_at IS NULL
+    WHERE c.deleted_at IS NULL ${only}
     ORDER BY c.sort_order, c.id
   `;
 }

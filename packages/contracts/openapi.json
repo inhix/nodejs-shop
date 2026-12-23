@@ -1861,6 +1861,107 @@
         }
       }
     },
+    "/store/suggestions": {
+      "get": {
+        "operationId": "getStoreSuggestions",
+        "tags": [
+          "store"
+        ],
+        "summary": "Search suggestions while typing",
+        "description": "A few categories and products matching the text so far, by the same rules as `q` on the product list.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "default": "uk",
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The matches; both lists are empty when nothing matches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreSuggestions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/store/products/{slug}": {
       "get": {
         "operationId": "getStoreProduct",
@@ -13134,6 +13235,30 @@
           "additionalProperties": false
         },
         "description": "Every option, in the filter order, with its count."
+      },
+      "StoreSuggestions": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreCategory"
+            }
+          },
+          "products": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSummary"
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "products"
+        ],
+        "additionalProperties": false
       },
       "ProductDetail": {
         "type": "object",

@@ -7,6 +7,8 @@ import {
   COLOR_FAMILIES,
   FIBRE_GROUPS,
   MAX_KOPIYKAS,
+  MAX_SUGGESTED_CATEGORIES,
+  MAX_SUGGESTED_PRODUCTS,
   MEASURES,
   measureSchema,
   PATTERNS,
@@ -22,12 +24,16 @@ import type {
   LocalizedText,
   ProductDetail,
   ProductImage,
+  ProductSummary,
+  StoreCategory,
   StoreCategoryList,
   StoreProductFacets,
   StoreProductFacetsQuery,
   StoreProductList,
   StoreProductListQuery,
   StoreProductSort,
+  StoreSuggestions,
+  StoreSuggestionsQuery,
 } from '@shop/contracts';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
@@ -46,6 +52,7 @@ import { notFound } from './editing.js';
 import { imagesOf } from './images.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
 import { samplePriceOf } from './sample-price.js';
+import { matchingCategories, searchTerms } from './search.js';
 
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
@@ -140,59 +147,6 @@ function whereAll(filters: readonly SQL[]): SQL {
   return filters.length === 0 ? sql`` : sql`WHERE ${sql.join([...filters], sql` AND `)}`;
 }
 
-/** SKU matches outrank any text match (#82). */
-const SKU_MATCH_BOOST = 10;
-
-/** Below this many letters and digits, typos are not tolerated: «ак» would match too much. */
-const MIN_FUZZY_LENGTH = 3;
-
-/** `%`, `_` and `\\` in a query are literal characters, not wildcards. */
-function escapeLike(text: string): string {
-  return text.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
-}
-
-/**
- * The search parts of the query for `q` (#82). Postgres has no Ukrainian configuration, so
- * words are matched by their start (`сукн` finds «сукня» and «сукні»), typos by trigram word
- * similarity at pg_trgm's default threshold (0.6), and SKUs by their start.
- *
- * The query's words come from Postgres's own parser, like the stored text (so `1.5` stays one
- * word), each unaccented, quoted and matched as a prefix: no character in `q` can become
- * `tsquery` syntax (#107). Candidates come from three lookups combined with UNION, each served
- * by its own index (text: GIN on `search_vector`; typos: trigram GIN on `search_name`; SKUs:
- * `lower(sku)` prefix); an OR across them made Postgres read every product (#107). Exported
- * for the plan test.
- */
-export function searchTerms(q: string): { match: SQL; rank: SQL } {
-  const fuzzy = (q.match(/[\p{L}\p{N}]/gu) ?? []).length >= MIN_FUZZY_LENGTH;
-  // Lexemes are quoted for to_tsquery (quotes doubled, backslashes dropped): the parser keeps
-  // `:` inside URLs and paths (`shop.ua/x:1`), which unquoted would be tsquery syntax.
-  const query = sql`(
-    SELECT to_tsquery('simple', string_agg(
-      '''' || replace(replace(lexeme, '\\', ''), '''', '''''') || ''':*', ' & '))
-    FROM unnest(to_tsvector('simple', shop_unaccent(${q})))
-  )`;
-  const normalized = sql`lower(shop_unaccent(${q}))`;
-  const skuPrefix = `${escapeLike(q.trim().toLowerCase())}%`;
-  const candidates = sql`(
-    SELECT id FROM products WHERE search_vector @@ ${query}
-    ${fuzzy ? sql`UNION SELECT id FROM products WHERE ${normalized} <% search_name` : sql``}
-    UNION
-    SELECT product_id FROM product_variants
-    WHERE deleted_at IS NULL AND lower(sku) LIKE ${skuPrefix}
-  )`;
-  const skuMatch = sql`EXISTS (
-    SELECT 1 FROM product_variants v
-    WHERE v.product_id = p.id AND v.deleted_at IS NULL AND lower(v.sku) LIKE ${skuPrefix}
-  )`;
-  const textScore = sql`coalesce(ts_rank(p.search_vector, ${query}), 0)`;
-  const fuzzyScore = fuzzy ? sql`word_similarity(${normalized}, p.search_name)` : sql`0`;
-  return {
-    match: sql`p.id IN ${candidates}`,
-    rank: sql`round(((CASE WHEN ${skuMatch} THEN ${SKU_MATCH_BOOST} ELSE 0 END) + ${textScore} + ${fuzzyScore})::numeric, 6)`,
-  };
-}
-
 function invalidCursor(): ValidationProblemException {
   return new ValidationProblemException([
     { in: 'query', pointer: '/cursor', code: 'invalid_cursor', detail: 'Invalid cursor' },
@@ -281,28 +235,86 @@ export class StoreCatalogService {
   }
 
   async categories(locale: Locale): Promise<StoreCategoryList> {
-    const result = await this.db.execute(categorySummaries());
+    return { items: await this.summariesOf(locale) };
+  }
+
+  /** Categories with their totals and image, in menu order: all of them, or only `ids`. */
+  private async summariesOf(locale: Locale, ids?: readonly string[]): Promise<StoreCategory[]> {
+    const result = await this.db.execute(categorySummaries(ids));
     const rows = z.array(categorySummaryRowSchema).parse(result.rows);
+    return rows.map((row) => {
+      // One measure, or there is no price to compare: a metre is not a piece.
+      const measure = row.measures === 1 ? row.measure : null;
+      return {
+        id: row.id,
+        parentId: row.parent_id,
+        slug: row.slug,
+        name: resolveText(row.name, locale),
+        sortOrder: row.sort_order,
+        productCount: row.product_count ?? 0,
+        measure,
+        priceFrom:
+          measure === null || row.price_amount === null || row.currency === null
+            ? null
+            : { amount: row.price_amount, currency: row.currency },
+        imageUrl: row.image_key === null ? null : this.storage.publicUrl(row.image_key),
+      };
+    });
+  }
+
+  /**
+   * What the search panel shows while a customer types (#395): a few categories and products,
+   * found by the catalog's own search, so nothing appears here that its page would not show.
+   */
+  async suggestions({ q, locale }: StoreSuggestionsQuery): Promise<StoreSuggestions> {
+    const cards = await this.cards({ locale }, searchTerms(q));
+    // What can be bought now comes first (decision 3), then the best match.
+    const found = await this.db.execute(sql`
+      ${cards}
+      SELECT * FROM cards ORDER BY cards.in_stock DESC, cards.rank DESC, cards.id DESC
+      LIMIT ${MAX_SUGGESTED_PRODUCTS}
+    `);
     return {
-      items: rows.map((row) => {
-        // One measure, or there is no price to compare: a metre is not a piece.
-        const measure = row.measures === 1 ? row.measure : null;
-        return {
-          id: row.id,
-          parentId: row.parent_id,
-          slug: row.slug,
-          name: resolveText(row.name, locale),
-          sortOrder: row.sort_order,
-          productCount: row.product_count ?? 0,
-          measure,
-          priceFrom:
-            measure === null || row.price_amount === null || row.currency === null
-              ? null
-              : { amount: row.price_amount, currency: row.currency },
-          imageUrl: row.image_key === null ? null : this.storage.publicUrl(row.image_key),
-        };
-      }),
+      categories: await this.suggestedCategories(q, locale),
+      products: await this.toSummaries(z.array(cardRowSchema).parse(found.rows), locale),
     };
+  }
+
+  /** Named by a word of `q` before by a likely typo, then fabric first (decision 10). */
+  private async suggestedCategories(q: string, locale: Locale): Promise<StoreCategory[]> {
+    const result = await this.db.execute(matchingCategories(q));
+    const matches = z.array(z.object({ id: z.uuid(), by_word: z.boolean() })).parse(result.rows);
+    if (matches.length === 0) return [];
+    const byWord = new Map(matches.map((match) => [match.id, match.by_word]));
+    const order = (category: StoreCategory) =>
+      (byWord.get(category.id) === true ? 0 : 2) + (category.measure === 'length' ? 0 : 1);
+    return (await this.summariesOf(locale, [...byWord.keys()]))
+      .filter((category) => category.productCount > 0)
+      .sort((a, b) => order(a) - order(b))
+      .slice(0, MAX_SUGGESTED_CATEGORIES);
+  }
+
+  private async toSummaries(
+    rows: readonly z.infer<typeof cardRowSchema>[],
+    locale: Locale,
+  ): Promise<ProductSummary[]> {
+    const images = await this.firstImages(rows.map((row) => row.id));
+    return rows.map((row) => {
+      const image = images.get(row.id);
+      return {
+        id: row.id,
+        slug: row.slug,
+        name: resolveText(row.name, locale),
+        categoryId: row.category_id,
+        measure: row.measure,
+        priceFrom: { amount: row.price_amount, currency: row.currency },
+        image: image === undefined ? null : this.toImage(image, locale),
+        inStock: row.in_stock,
+        composition: row.composition,
+        widthCm: row.width_cm,
+        swatches: [...new Set(row.swatches)],
+      };
+    });
   }
 
   async products(query: StoreProductListQuery): Promise<StoreProductList> {
@@ -339,7 +351,6 @@ export class StoreCatalogService {
 
     const rows = z.array(cardRowSchema).parse(result.rows);
     const page = rows.slice(0, query.limit);
-    const images = await this.firstImages(page.map((row) => row.id));
     const last = page.at(-1);
     const nextCursor =
       rows.length > query.limit && last !== undefined
@@ -351,22 +362,7 @@ export class StoreCatalogService {
           })
         : null;
     return {
-      items: page.map((row) => {
-        const image = images.get(row.id);
-        return {
-          id: row.id,
-          slug: row.slug,
-          name: resolveText(row.name, query.locale),
-          categoryId: row.category_id,
-          measure: row.measure,
-          priceFrom: { amount: row.price_amount, currency: row.currency },
-          image: image === undefined ? null : this.toImage(image, query.locale),
-          inStock: row.in_stock,
-          composition: row.composition,
-          widthCm: row.width_cm,
-          swatches: [...new Set(row.swatches)],
-        };
-      }),
+      items: await this.toSummaries(page, query.locale),
       nextCursor,
       total,
     };

@@ -80,6 +80,8 @@ import {
   storeProductListQuerySchema,
   storeProductListSchema,
   storeProductParamsSchema,
+  storeSuggestionsQuerySchema,
+  storeSuggestionsSchema,
 } from './catalog/store.js';
 import {
   addCartItemRequestSchema,
@@ -490,6 +492,23 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         },
         '400': invalidRequest,
         '404': problem('No such category (`not_found`).'),
+      },
+    },
+  },
+  '/store/suggestions': {
+    get: {
+      operationId: 'getStoreSuggestions',
+      tags: ['store'],
+      summary: 'Search suggestions while typing',
+      description:
+        'A few categories and products matching the text so far, by the same rules as `q` on the product list.',
+      requestParams: { query: storeSuggestionsQuerySchema },
+      responses: {
+        '200': {
+          description: 'The matches; both lists are empty when nothing matches.',
+          content: { 'application/json': { schema: storeSuggestionsSchema } },
+        },
+        '400': invalidRequest,
       },
     },
   },

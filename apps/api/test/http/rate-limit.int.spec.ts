@@ -312,6 +312,21 @@ describe('rate limits (real Redis and Postgres)', () => {
     expectRateLimited(await action('switch-to-cod'));
   });
 
+  it('refuses the 121st request for search suggestions from one IP within a minute (#395)', async () => {
+    const ip = nextIp();
+    const ask = () =>
+      app.inject({
+        method: 'GET',
+        url: '/store/suggestions?q=lon',
+        remoteAddress: ip,
+      });
+    const allowed = await Promise.all(
+      Array.from({ length: RATE_LIMITS.suggestionsPerIp.limit }, ask),
+    );
+    expect(new Set(allowed.map((response) => response.statusCode))).toEqual(new Set([200]));
+    expectRateLimited(await ask());
+  });
+
   it('stores every counter with a TTL', async () => {
     const client = createClient({ url: redis.getConnectionUrl() });
     await client.connect();

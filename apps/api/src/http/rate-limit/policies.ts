@@ -94,6 +94,16 @@ export const RATE_LIMITS = {
     windowMs: MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
+  /**
+   * Search suggestions from one IP (#395): a request per pause in typing, so two a second for a
+   * whole minute. Refused, the panel only loses its suggestions; the search itself still works.
+   */
+  suggestionsPerIp: {
+    scope: 'suggestions-ip',
+    limit: 120,
+    windowMs: MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
   /** New guest carts from one IP (#198 L14): each is a row kept for 30 days. */
   guestCartsPerIp: {
     scope: 'guest-cart-ip',

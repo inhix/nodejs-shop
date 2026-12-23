@@ -183,6 +183,29 @@ export type StoreProductFacets = z.infer<typeof storeProductFacetsSchema>;
 
 export type StoreProductList = z.infer<typeof storeProductListSchema>;
 
+/** Most entries of each kind the search panel gets while typing (#395). */
+export const MAX_SUGGESTED_CATEGORIES = 3;
+export const MAX_SUGGESTED_PRODUCTS = 4;
+
+/** `GET /store/suggestions`: from 2 characters, matched as the catalog's search matches. */
+export const storeSuggestionsQuerySchema = z.strictObject({
+  locale: localeSchema.default('uk'),
+  q: z.string().trim().min(2).max(100),
+});
+
+export type StoreSuggestionsQuery = z.infer<typeof storeSuggestionsQuerySchema>;
+
+export const storeSuggestionsSchema = z
+  .object({
+    /** At any level, never empty ones; fabric first. */
+    categories: z.array(storeCategorySchema).max(MAX_SUGGESTED_CATEGORIES),
+    /** Best matches, those out of stock last. */
+    products: z.array(productSummarySchema).max(MAX_SUGGESTED_PRODUCTS),
+  })
+  .meta({ id: 'StoreSuggestions' });
+
+export type StoreSuggestions = z.infer<typeof storeSuggestionsSchema>;
+
 /** `GET /store/products/{slug}`. */
 export const storeProductParamsSchema = z.strictObject({ slug: slugSchema });
 
