@@ -89,3 +89,38 @@ test('on a phone a long spec list shows five rows until "Усі характер
   );
   await checkAccessibility(page, testInfo, 'the unfolded specs');
 });
+
+test('sizes are chosen by their own buttons, named on the page (#383)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one width is enough for the choices');
+  const { products } = stack();
+  await page.goto(`/product/${products.sneakers}`);
+  const sizes = page.getByRole('navigation', { name: 'Розмір' });
+  await expect(page.getByText('Розмір: 40')).toBeVisible();
+  const big = sizes.getByRole('link', { name: '41' });
+  await hydrated(big);
+  await big.click();
+  await expect(page).toHaveURL(/\?variant=/);
+  await expect(page.getByText('Розмір: 41')).toBeVisible();
+  await expect(big).toHaveAttribute('aria-current', 'true');
+});
+
+test('on a phone the purchase bar follows once the button scrolls away, and adds the length @phone', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'the bar is for narrow screens');
+  const { products } = stack();
+  await page.goto(`/product/${products.fabric}`);
+  const bar = page.getByRole('region', { name: 'Купити' });
+  const add = page.getByRole('button', { name: 'Додати в кошик' }).first();
+  await hydrated(add);
+  await expect(bar).toBeHidden();
+  await page.getByRole('region', { name: 'Опис' }).scrollIntoViewIfNeeded();
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText('Тканина 01 · 0,5 м');
+  await expect(bar).toContainText('250,00 ₴');
+  await checkAccessibility(page, testInfo, 'the purchase bar');
+  await bar.getByRole('button', { name: 'Додати в кошик' }).click();
+  await expect(page.getByText('Додано в кошик')).toBeAttached();
+});

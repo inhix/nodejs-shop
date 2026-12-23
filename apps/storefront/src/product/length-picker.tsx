@@ -1,8 +1,8 @@
 'use client';
 
-import { lineTotal, maxLineQuantity, quantityFits } from '@shop/contracts';
+import { maxLineQuantity, quantityFits } from '@shop/contracts';
 import type { Locale, Money, QuantityRule } from '@shop/contracts';
-import { Button, cn, formatLength, formatMoney, Input, perMetre } from '@shop/ui';
+import { Button, cn, formatLength, Input } from '@shop/ui';
 import { Minus, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
@@ -16,25 +16,20 @@ export interface FabricLength {
   readonly pricePerMetre: Money;
 }
 
-interface LengthPickerProps extends FabricLength {
+interface LengthPickerProps {
+  rule: FabricLength['rule'];
   locale: Locale;
-  /** Tells the form whether the length can be added. */
-  onFitsChange: (fits: boolean) => void;
+  /** The chosen length in 10 cm steps, or `null` while what is typed does not fit. */
+  onLengthChange: (steps: number | null) => void;
 }
 
 /**
  * The length of fabric to add (#374): a field in metres ("1,3"), − / + by the fabric's step, quick
- * lengths of 1, 2 and 5 m where the fabric is cut to them, and the line's total. The field is named
+ * lengths of 1, 2 and 5 m where the fabric is cut to them. The form shows the line's total. The field is named
  * `length`, so the form posts it without scripts too; a length that does not fit is never rounded,
  * the rule under the field says what does (decision 1).
  */
-export function LengthPicker({
-  rule,
-  unitPrice,
-  pricePerMetre,
-  locale,
-  onFitsChange,
-}: LengthPickerProps) {
+export function LengthPicker({ rule, locale, onLengthChange }: LengthPickerProps) {
   const t = useTranslations('Product.length');
   const id = useId();
   const [text, setText] = useState(() => lengthText(rule.minQuantity, locale));
@@ -45,7 +40,7 @@ export function LengthPicker({
   const show = (next: string) => {
     setText(next);
     const parsed = parseLength(next);
-    onFitsChange(parsed !== null && quantityFits(rule, parsed));
+    onLengthChange(parsed !== null && quantityFits(rule, parsed) ? parsed : null);
   };
   const setSteps = (next: number) => {
     show(lengthText(next, locale));
@@ -144,14 +139,6 @@ export function LengthPicker({
           ))}
         </div>
       )}
-      <p className="text-sm tabular-nums" aria-live="polite">
-        {fits &&
-          t('total', {
-            length: formatLength(steps, locale),
-            price: `${formatMoney(pricePerMetre, locale)}${perMetre(locale)}`,
-            total: formatMoney(lineTotal(unitPrice, steps), locale),
-          })}
-      </p>
     </div>
   );
 }

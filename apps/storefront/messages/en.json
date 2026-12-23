@@ -130,7 +130,7 @@
       "increase": "Longer",
       "quick": "Quick lengths",
       "rule": "From {min}, in {step} cm steps",
-      "total": "{length} × {price} = {total}"
+      "totalOf": "{length} × {price}"
     },
     "description": {
       "title": "Description",
@@ -142,6 +142,11 @@
     "specs": {
       "all": "All details ({count})",
       "less": "Show less"
+    },
+    "buyBar": "Buy",
+    "options": {
+      "color": "Colour",
+      "size": "Size"
     }
   },
   "Cart": {

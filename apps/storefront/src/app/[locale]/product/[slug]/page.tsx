@@ -77,7 +77,12 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
     getTranslations({ locale, namespace: 'Fabric' }),
   ]);
   const trail = categories.ok ? categoryTrail(categories.data, product.category.slug) : [];
-  const panel = { productPath: `/product/${product.slug}`, variants: product.variants, locale };
+  const panel = {
+    productPath: `/product/${product.slug}`,
+    variants: product.variants,
+    locale,
+    productName: product.name,
+  };
   const gallery = { images: product.images, variants: product.variants, productName: product.name };
   const facts = keyFacts(product.details, {
     fibre: (fibre) => tFabric(`fibre.${fibre}`),

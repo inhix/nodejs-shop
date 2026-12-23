@@ -18,7 +18,8 @@ test('a guest buys 1,3 м of fabric with cash on delivery @phone', async ({ page
   const length = page.getByLabel('Довжина');
   await hydrated(length);
   await expect(length).toHaveValue('0,5');
-  await expect(page.getByText('0,5 м × 500,00 ₴/м = 250,00 ₴')).toBeVisible();
+  await expect(page.getByText('0,5 м × 500,00 ₴/м')).toBeVisible();
+  await expect(page.locator('form p[aria-live]')).toContainText('250,00 ₴');
 
   // A quick length, then − / + by 10 cm.
   const quick = page.getByRole('group', { name: 'Швидкий вибір довжини' });
@@ -28,7 +29,8 @@ test('a guest buys 1,3 м of fabric with cash on delivery @phone', async ({ page
   const longer = page.getByRole('button', { name: 'Збільшити довжину' });
   for (let step = 0; step < 3; step += 1) await longer.click();
   await expect(length).toHaveValue('1,3');
-  await expect(page.getByText('1,3 м × 500,00 ₴/м = 650,00 ₴')).toBeVisible();
+  await expect(page.getByText('1,3 м × 500,00 ₴/м')).toBeVisible();
+  await expect(page.locator('form p[aria-live]')).toContainText('650,00 ₴');
 
   // Finer than 10 cm is not rounded: the rule says what fits and nothing is added.
   const add = page.getByRole('button', { name: 'Додати в кошик' });
