@@ -41,6 +41,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
+import { categorySummaries, categorySummaryRowSchema } from './category-summaries.js';
 import { notFound } from './editing.js';
 import { imagesOf } from './images.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
@@ -280,18 +281,28 @@ export class StoreCatalogService {
   }
 
   async categories(locale: Locale): Promise<StoreCategoryList> {
-    const rows = await this.db
-      .select({
-        id: categories.id,
-        parentId: categories.parentId,
-        slug: categories.slug,
-        name: categories.name,
-        sortOrder: categories.sortOrder,
-      })
-      .from(categories)
-      .where(isNull(categories.deletedAt))
-      .orderBy(asc(categories.sortOrder), asc(categories.id));
-    return { items: rows.map((row) => ({ ...row, name: resolveText(row.name, locale) })) };
+    const result = await this.db.execute(categorySummaries());
+    const rows = z.array(categorySummaryRowSchema).parse(result.rows);
+    return {
+      items: rows.map((row) => {
+        // One measure, or there is no price to compare: a metre is not a piece.
+        const measure = row.measures === 1 ? row.measure : null;
+        return {
+          id: row.id,
+          parentId: row.parent_id,
+          slug: row.slug,
+          name: resolveText(row.name, locale),
+          sortOrder: row.sort_order,
+          productCount: row.product_count ?? 0,
+          measure,
+          priceFrom:
+            measure === null || row.price_amount === null || row.currency === null
+              ? null
+              : { amount: row.price_amount, currency: row.currency },
+          imageUrl: row.image_key === null ? null : this.storage.publicUrl(row.image_key),
+        };
+      }),
+    };
   }
 
   async products(query: StoreProductListQuery): Promise<StoreProductList> {

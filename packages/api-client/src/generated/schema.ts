@@ -694,6 +694,50 @@ export interface paths {
         patch: operations["updateCategory"];
         trace?: never;
     };
+    "/admin/categories/{id}/image/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a form to upload a category image to storage (permission `catalog:write`)
+         * @description Step 1 of 2, as `createImageUpload`. Send the file with the returned form, then confirm it with `setCategoryImage`.
+         */
+        post: operations["createCategoryImageUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/categories/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Use an uploaded image as the category's, replacing any (permission `catalog:write`)
+         * @description Step 2 of 2. Checks the stored file (size, type, and that it really is that type of image). The image it replaces is deleted.
+         */
+        put: operations["setCategoryImage"];
+        post?: never;
+        /**
+         * Remove the category's own image (permission `catalog:write`)
+         * @description Customers then see its newest product's image. Nothing changes when it has none of its own.
+         */
+        delete: operations["removeCategoryImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/cod-blocks": {
         parameters: {
             query?: never;
@@ -1302,6 +1346,17 @@ export interface components {
             sortOrder?: number;
         };
         Version: number;
+        ImageUploadRequest: {
+            contentType: components["schemas"]["ImageContentType"];
+        };
+        /** @enum {string} */
+        ImageContentType: "image/jpeg" | "image/png" | "image/webp";
+        SetCategoryImageRequest: {
+            version: components["schemas"]["Version"];
+            key: components["schemas"]["ImageKey"];
+        };
+        /** @description Chosen by the server: an upload's `key` from `createImageUpload` or `createCategoryImageUpload`, or an added image's own copy. */
+        ImageKey: string;
         CreateCodBlockRequest: {
             phone?: string;
             /** Format: uuid */
@@ -1454,11 +1509,6 @@ export interface components {
             details?: components["schemas"]["ProductDetailsInput"] | null;
             samplePrice?: components["schemas"]["SamplePriceInput"] | null;
         };
-        ImageUploadRequest: {
-            contentType: components["schemas"]["ImageContentType"];
-        };
-        /** @enum {string} */
-        ImageContentType: "image/jpeg" | "image/png" | "image/webp";
         AddImageRequest: {
             key: components["schemas"]["ImageKey"];
             /** @default null */
@@ -1466,8 +1516,6 @@ export interface components {
             /** @default null */
             variantId?: string | null;
         };
-        /** @description Chosen by the server: an upload's `key` from `createImageUpload`, or an added image's own copy. */
-        ImageKey: string;
         UpdateImageRequest: {
             version: components["schemas"]["Version"];
             alt?: components["schemas"]["LocalizedTextInput"] | null;
@@ -1699,15 +1747,19 @@ export interface components {
             current: boolean;
         };
         StoreCategoryList: {
-            items: components["schemas"]["Category"][];
+            items: components["schemas"]["StoreCategory"][];
         };
-        Category: {
+        StoreCategory: {
             /** Format: uuid */
             id: string;
             parentId: string | null;
             slug: components["schemas"]["Slug"];
             name: string;
             sortOrder: number;
+            productCount: number;
+            measure: components["schemas"]["Measure"] | null;
+            priceFrom: components["schemas"]["Money"] | null;
+            imageUrl: string | null;
         };
         StoreProductList: {
             items: components["schemas"]["ProductSummary"][];
@@ -1789,6 +1841,14 @@ export interface components {
             samplePrice: components["schemas"]["Money"] | null;
             variants: components["schemas"]["ProductVariant"][];
             images: components["schemas"]["ProductImage"][];
+        };
+        Category: {
+            /** Format: uuid */
+            id: string;
+            parentId: string | null;
+            slug: components["schemas"]["Slug"];
+            name: string;
+            sortOrder: number;
         };
         ProductDetails: {
             composition: components["schemas"]["CompositionPart"][];
@@ -1953,6 +2013,7 @@ export interface components {
             slug: components["schemas"]["Slug"];
             name: components["schemas"]["LocalizedText"];
             sortOrder: number;
+            imageUrl: string | null;
             version: components["schemas"]["Version"];
             /** Format: date-time */
             createdAt: string;
@@ -1963,6 +2024,17 @@ export interface components {
         LocalizedText: {
             uk: string;
             en?: string;
+        };
+        ImageUpload: {
+            key: components["schemas"]["ImageKey"];
+            /** Format: uri */
+            url: string;
+            fields: {
+                [key: string]: string;
+            };
+            maxBytes: number;
+            /** Format: date-time */
+            expiresAt: string;
         };
         AdminCodBlockList: {
             items: components["schemas"]["AdminCodBlock"][];
@@ -2097,17 +2169,6 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-        };
-        ImageUpload: {
-            key: components["schemas"]["ImageKey"];
-            /** Format: uri */
-            url: string;
-            fields: {
-                [key: string]: string;
-            };
-            maxBytes: number;
-            /** Format: date-time */
-            expiresAt: string;
         };
         VariantStock: {
             onHand: number;
@@ -3212,7 +3273,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Categories, flat with `parentId` and `sortOrder`, in the requested language. */
+            /** @description Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price (subcategories included). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5180,6 +5241,310 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createCategoryImageUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description The upload form, valid until `expiresAt`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageUpload"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such category (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Image storage is not responding (`storage_unavailable`); nothing was saved. Retry after `Retry-After` seconds. The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setCategoryImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCategoryImageRequest"];
+            };
+        };
+        responses: {
+            /** @description The category with its new image and version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description Invalid body, a key of something else (`foreign_key`), nothing uploaded (`upload_missing`), an upload over an hour old (`upload_expired`), or a file that is not the promised image (`not_an_image`, deleted). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such category (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Changed since `version` was read (`stale_version`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Image storage is not responding (`storage_unavailable`); nothing was saved. Retry after `Retry-After` seconds. The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    removeCategoryImage: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Version"];
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The category without an image, with its version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such category (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Changed since `version` was read (`stale_version`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

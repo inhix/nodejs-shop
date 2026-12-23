@@ -66,6 +66,7 @@ import {
   addImageRequestSchema,
   adminProductImageSchema,
   imageUploadRequestSchema,
+  setCategoryImageRequestSchema,
   imageUploadSchema,
   updateImageRequestSchema,
 } from './catalog/admin-images.js';
@@ -451,7 +452,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': {
           description:
-            'Categories, flat with `parentId` and `sortOrder`, in the requested language.',
+            'Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price (subcategories included).',
           content: { 'application/json': { schema: storeCategoryListSchema } },
         },
         '400': invalidRequest,
@@ -969,6 +970,76 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           'Changed since `version` was read (`stale_version`), or it still has subcategories or products (`category_not_empty`).',
         ),
+      },
+    },
+  },
+  '/admin/categories/{id}/image/uploads': {
+    post: {
+      operationId: 'createCategoryImageUpload',
+      tags: ['admin'],
+      summary: 'Get a form to upload a category image to storage (permission `catalog:write`)',
+      description:
+        'Step 1 of 2, as `createImageUpload`. Send the file with the returned form, then confirm it with `setCategoryImage`.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: imageUploadRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The upload form, valid until `expiresAt`.',
+          content: { 'application/json': { schema: imageUploadSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such category (`not_found`).'),
+        '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/categories/{id}/image': {
+    put: {
+      operationId: 'setCategoryImage',
+      tags: ['admin'],
+      summary:
+        "Use an uploaded image as the category's, replacing any (permission `catalog:write`)",
+      description:
+        'Step 2 of 2. Checks the stored file (size, type, and that it really is that type of image). The image it replaces is deleted.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: setCategoryImageRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The category with its new image and version.',
+          content: { 'application/json': { schema: adminCategorySchema } },
+        },
+        '400': badRequest(
+          'Invalid body, a key of something else (`foreign_key`), nothing uploaded (`upload_missing`), an upload over an hour old (`upload_expired`), or a file that is not the promised image (`not_an_image`, deleted).',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such category (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+        '503': storageUnavailable,
+      },
+    },
+    delete: {
+      operationId: 'removeCategoryImage',
+      tags: ['admin'],
+      summary: "Remove the category's own image (permission `catalog:write`)",
+      description:
+        "Customers then see its newest product's image. Nothing changes when it has none of its own.",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '200': {
+          description: 'The category without an image, with its version.',
+          content: { 'application/json': { schema: adminCategorySchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such category (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
       },
     },
   },

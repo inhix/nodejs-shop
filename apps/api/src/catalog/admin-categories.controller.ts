@@ -1,10 +1,23 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Patch,
+  Post,
+  Put,
+} from '@nestjs/common';
 import {
   adminCategoryListSchema,
   adminCategorySchema,
   createCategoryRequestSchema,
   versionQuerySchema,
   idParamsSchema,
+  imageUploadRequestSchema,
+  imageUploadSchema,
+  setCategoryImageRequestSchema,
   updateCategoryRequestSchema,
 } from '@shop/contracts';
 import type {
@@ -13,6 +26,9 @@ import type {
   CreateCategoryRequest,
   VersionQuery,
   IdParams,
+  ImageUpload,
+  ImageUploadRequest,
+  SetCategoryImageRequest,
   UpdateCategoryRequest,
   User,
 } from '@shop/contracts';
@@ -69,5 +85,42 @@ export class AdminCategoriesController {
     @RequestId() requestId: string,
   ): Promise<void> {
     await this.service.remove(params.id, query.version, { actorId: user.id, requestId });
+  }
+
+  /** Nothing is created yet, so 200, as for product images. */
+  @Post(':id/image/uploads')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('catalog:write')
+  @ResponseSchema(imageUploadSchema)
+  createImageUpload(
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(imageUploadRequestSchema) body: ImageUploadRequest,
+  ): Promise<ImageUpload> {
+    return this.service.createImageUpload(params.id, body);
+  }
+
+  @Put(':id/image')
+  @RequirePermission('catalog:write')
+  @ResponseSchema(adminCategorySchema)
+  setImage(
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(setCategoryImageRequestSchema) body: SetCategoryImageRequest,
+    @CurrentUser() user: User,
+    @RequestId() requestId: string,
+  ): Promise<AdminCategory> {
+    return this.service.setImage(params.id, body, { actorId: user.id, requestId });
+  }
+
+  /** Answers the category, not 204: its next edit needs the new version. */
+  @Delete(':id/image')
+  @RequirePermission('catalog:write')
+  @ResponseSchema(adminCategorySchema)
+  removeImage(
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidQuery(versionQuerySchema) query: VersionQuery,
+    @CurrentUser() user: User,
+    @RequestId() requestId: string,
+  ): Promise<AdminCategory> {
+    return this.service.removeImage(params.id, query.version, { actorId: user.id, requestId });
   }
 }

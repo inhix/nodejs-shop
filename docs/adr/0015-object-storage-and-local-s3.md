@@ -107,3 +107,10 @@ another key, a tampered policy, and an expired form (`AccessDenied` or
 - **Uploading through the API (multipart):** simpler, one request, but the API carries every
   byte and holds a connection for the whole upload, and size limits become our job.
 - **Presigned PUT:** simpler for the browser, but cannot limit the file's size.
+
+## Amendments
+
+### 2026-12-23: category images (#392)
+
+Category images use the same two steps and checks, with keys under `categories/{categoryId}/`
+(ADR 0027, Amendments). `ImageUploadsService` holds the storage side for both.

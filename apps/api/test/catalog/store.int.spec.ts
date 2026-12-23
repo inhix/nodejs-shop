@@ -2,6 +2,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminCategorySchema,
   adminProductSchema,
+  adminVariantSchema,
   problemDetailsSchema,
   validationProblemSchema,
   productDetailSchema,
@@ -11,9 +12,11 @@ import {
   storeProductListSchema,
 } from '@shop/contracts';
 import type { AdminProduct } from '@shop/contracts';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
+import { categories as categoriesTable, productImages } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -172,6 +175,124 @@ describe('storefront catalog (real Postgres)', () => {
       parentId: category.clothing.id,
     });
     expect(byId.get(category.dresses.id)?.name).toBe('Сукні');
+  });
+
+  describe('category totals and images (#392)', () => {
+    async function categories() {
+      const response = await app.inject({ method: 'GET', url: '/store/categories' });
+      expect(response.statusCode).toBe(200);
+      const { items } = storeCategoryListSchema.parse(response.json());
+      return new Map(items.map((item) => [item.id, item]));
+    }
+
+    async function newFabric(categoryId: string, perMetre: number): Promise<AdminProduct> {
+      const response = await admin('POST', '/admin/products', {
+        categoryId,
+        name: { uk: unique('Льон') },
+        status: 'active',
+        variants: [
+          {
+            measure: 'length',
+            sku: unique('FAB'),
+            pricePerMetre: { amount: perMetre, currency: 'UAH' },
+          },
+        ],
+      });
+      return adminProductSchema.parse(response.json());
+    }
+
+    async function addImage(product: AdminProduct, name: string, sortOrder = 0): Promise<string> {
+      const key = `products/${product.id}/${name}.jpg`;
+      await database.db
+        .insert(productImages)
+        .values({ productId: product.id, s3Key: key, sortOrder });
+      return key;
+    }
+
+    it('counts what customers can see, subcategories included, as the catalog does', async () => {
+      const top = await newCategory('Тканини', undefined, null);
+      const linen = await newCategory('Льон', undefined, top.id);
+      const thin = await newCategory('Тонкий льон', undefined, linen.id);
+      const empty = await newCategory('Порожня', undefined, top.id);
+      await newFabric(top.id, 90_000);
+      await newFabric(linen.id, 24_550);
+      const thinOne = await newFabric(thin.id, 30_000);
+      // None of these is on sale.
+      const gone = await newFabric(linen.id, 1_000);
+      await admin('DELETE', `/admin/products/${gone.id}?version=1`);
+      const draft = await newFabric(linen.id, 1_000);
+      await admin('PATCH', `/admin/products/${draft.id}`, { version: 1, status: 'draft' });
+
+      const byId = await categories();
+      expect(byId.get(top.id)).toMatchObject({
+        productCount: 3,
+        measure: 'length',
+        // Per metre, though stored per 10 cm.
+        priceFrom: { amount: 24_550, currency: 'UAH' },
+      });
+      expect(byId.get(linen.id)).toMatchObject({ productCount: 2 });
+      expect(byId.get(thin.id)).toMatchObject({
+        productCount: 1,
+        priceFrom: { amount: 30_000, currency: 'UAH' },
+      });
+      expect(byId.get(empty.id)).toMatchObject({
+        productCount: 0,
+        measure: null,
+        priceFrom: null,
+        imageUrl: null,
+      });
+      for (const { id, slug } of [top, linen, thin, empty]) {
+        expect((await list(`category=${slug}`)).total).toBe(byId.get(id)?.productCount);
+      }
+
+      // A deleted variant is not a price.
+      const cheap = await admin('POST', `/admin/products/${thinOne.id}/variants`, {
+        measure: 'length',
+        sku: unique('FAB'),
+        pricePerMetre: { amount: 500, currency: 'UAH' },
+        attributes: { color: 'red' },
+      });
+      expect(cheap.statusCode).toBe(201);
+      expect((await categories()).get(thin.id)?.priceFrom?.amount).toBe(500);
+      const variantId = adminVariantSchema.parse(cheap.json()).id;
+      await admin('DELETE', `/admin/variants/${variantId}?version=1`);
+      expect((await categories()).get(thin.id)?.priceFrom?.amount).toBe(30_000);
+    });
+
+    it('gives no price for a category that mixes pieces and fabric', async () => {
+      const mixed = await newCategory('Рукоділля', undefined, null);
+      const pieces = await newCategory('Нитки', undefined, mixed.id);
+      await newFabric(mixed.id, 50_000);
+      await newProduct(pieces.id, [900, 700]);
+      const byId = await categories();
+      expect(byId.get(mixed.id)).toMatchObject({ productCount: 2, measure: null, priceFrom: null });
+      expect(byId.get(pieces.id)).toMatchObject({
+        measure: 'piece',
+        priceFrom: { amount: 700, currency: 'UAH' },
+      });
+    });
+
+    it('shows its own image, else the first image of its newest product that has one', async () => {
+      const top = await newCategory('Фото', undefined, null);
+      const child = await newCategory('Фото нижче', undefined, top.id);
+      const older = await newProduct(top.id, [100]);
+      const newer = await newProduct(child.id, [100]);
+      await newProduct(top.id, [100]); // The newest, but without images.
+      const hidden = await newProduct(top.id, [100], { status: 'draft' });
+      await addImage(hidden, unique('hidden'));
+      await addImage(older, unique('older'));
+      await addImage(newer, unique('second'), 1);
+      const first = await addImage(newer, unique('first'), 0);
+
+      const urlOf = async () => (await categories()).get(top.id)?.imageUrl ?? '';
+      expect((await urlOf()).endsWith(`/${first}`)).toBe(true);
+      const own = `categories/${top.id}/own.jpg`;
+      await database.db
+        .update(categoriesTable)
+        .set({ imageKey: own })
+        .where(eq(categoriesTable.id, top.id));
+      expect((await urlOf()).endsWith(`/${own}`)).toBe(true);
+    });
   });
 
   it("includes subcategories' products in a category's list", async () => {

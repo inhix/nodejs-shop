@@ -428,6 +428,13 @@
       "when": 1798040150121,
       "tag": "0060_order_samples",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798044273919,
+      "tag": "0061_category_image",
+      "breakpoints": true
     }
   ]
 }
