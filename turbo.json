@@ -13,6 +13,12 @@
     "typecheck": {
       "dependsOn": ["^build"]
     },
+    "@shop/e2e#lint": {
+      "dependsOn": ["@shop/config-eslint#build", "@shop/config-ts#build"]
+    },
+    "@shop/e2e#typecheck": {
+      "dependsOn": ["@shop/config-ts#build"]
+    },
     "test": {
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
