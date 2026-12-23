@@ -9,6 +9,7 @@ import { updateProfile } from './account-actions';
 import { AuthField } from './auth-field';
 import { fieldErrorKey, formErrorMessage } from './auth-messages';
 import type { AuthFormState, ProfileField } from './form-actions';
+import { PhoneField } from './phone-field';
 
 const INITIAL: AuthFormState = { at: 0 };
 
@@ -65,14 +66,7 @@ export function ProfileForm({
         autoComplete="additional-name"
         label={t('paternalName')}
       />
-      <AuthField
-        {...field('phone')}
-        type="tel"
-        inputMode="tel"
-        autoComplete="tel"
-        label={t('phone')}
-        placeholder="+380 67 123 45 67"
-      />
+      <PhoneField {...field('phone')} label={t('phone')} />
       <div className="flex flex-col gap-1.5 text-sm">
         <p className="font-medium">{t('email')}</p>
         <p className="text-base break-words">{user.email}</p>

@@ -84,14 +84,26 @@ test('a customer saves their details, and checkout fills them in @phone', async 
   await phone.fill('044 123 45 67');
   await save.click();
   await expect(page.getByText('Український мобільний номер')).toBeVisible();
-  await expect(phone).toHaveValue('044 123 45 67');
+  await expect(phone).toHaveValue('44 123 45 67');
   await expect(page.getByLabel("Ім'я", { exact: true })).toHaveValue('Марія');
   await checkAccessibility(page, testInfo, '/account/profile with an error');
 
-  await phone.fill('050 123 45 67');
+  // The code is fixed before the field (#405): a pasted one is not repeated.
+  await expect(phone).toHaveAccessibleDescription(/\+380/);
+  // Grouped while it is typed, and a digit corrected in the middle keeps the caret there.
+  await phone.fill('');
+  await phone.pressSequentially('0501934567');
+  await expect(phone).toHaveValue('50 193 45 67');
+  for (let i = 0; i < 6; i += 1) await phone.press('ArrowLeft');
+  await phone.press('Backspace');
+  await phone.press('Backspace');
+  await phone.pressSequentially('23');
+  await expect(phone).toHaveValue('50 123 45 67');
+  await phone.fill('+380501234567');
+  await expect(phone).toHaveValue('50 123 45 67');
   await save.click();
   await expect(page.getByText('Дані збережено.')).toBeVisible();
-  await expect(phone).toHaveValue('+380501234567');
+  await expect(phone).toHaveValue('50 123 45 67');
   await page.getByRole('link', { name: 'Огляд' }).click();
   await expect(page.getByText('Вітаємо, Марія!')).toBeVisible();
 
@@ -100,7 +112,7 @@ test('a customer saves their details, and checkout fills them in @phone', async 
   await expect(page.getByLabel('Прізвище')).toHaveValue('Коваль');
   await expect(page.getByLabel("Ім'я", { exact: true })).toHaveValue('Марія');
   await expect(page.getByLabel('По батькові')).toHaveValue('Іванівна');
-  await expect(page.getByLabel('Телефон')).toHaveValue('+380501234567');
+  await expect(page.getByLabel('Телефон')).toHaveValue('50 123 45 67');
 
   // Emptied, the phone is removed and asked for again.
   await page.goto('/account/profile');
