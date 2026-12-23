@@ -1,0 +1,2 @@
+ALTER TABLE "order_items" ADD COLUMN "measure" text DEFAULT 'piece' NOT NULL;--> statement-breakpoint
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_measure_known" CHECK ("order_items"."measure" IN ('piece', 'length'));

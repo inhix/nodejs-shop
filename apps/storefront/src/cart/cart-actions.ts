@@ -5,6 +5,7 @@ import {
   CART_TOKEN_HEADER,
   cartItemParamsSchema,
   cartSchema,
+  MAX_CART_LINE_QUANTITY,
   secretTokenSchema,
   updateCartItemRequestSchema,
 } from '@shop/contracts';
@@ -58,6 +59,9 @@ export async function changeQuantity(
   const path = cartItemParamsSchema.safeParse({ variantId: form.get('variantId') });
   const body = updateCartItemRequestSchema.safeParse({ quantity: Number(form.get('quantity')) });
   if (!path.success || !body.success) return failed('validation_error');
+  // The cart page's − and + change pieces; fabric lengths (up to 1000 steps, ADR 0032) get
+  // their own control with the length picker (#365, L3). Until then, pieces stop at 99 here.
+  if (body.data.quantity > MAX_CART_LINE_QUANTITY) return failed('validation_error');
   return changeCart((client, header) =>
     client.PATCH('/store/cart/items/{variantId}', {
       params: { path: path.data, header },

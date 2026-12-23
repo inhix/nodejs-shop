@@ -1,5 +1,5 @@
-import { LOCALES, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
-import type { DeliverySnapshot, VariantAttributes } from '@shop/contracts';
+import { LOCALES, MEASURES, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
+import type { DeliverySnapshot, Measure, VariantAttributes } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -255,6 +255,9 @@ export const orderItems = pgTable(
     unitPriceAmount: moneyAmount(),
     quantity: integer().notNull(),
     lineTotalAmount: moneyAmount(),
+    // ADR 0032: how the variant was counted when bought; fabric's quantity is in 10 cm steps
+    // and its unit price per 10 cm, so the line total stays unit price × quantity.
+    measure: text().$type<Measure>().notNull().default('piece'),
     ...timestamps(),
   },
   (table) => [
@@ -262,6 +265,7 @@ export const orderItems = pgTable(
     unique('order_items_order_variant_unique').on(table.orderId, table.variantId),
     index('order_items_variant_id_idx').on(table.variantId),
     check('order_items_quantity_positive', sql`${table.quantity} > 0`),
+    oneOf('order_items_measure_known', table.measure, MEASURES),
     nonNegative('order_items_unit_price_amount_non_negative', table.unitPriceAmount),
     check(
       'order_items_line_total_adds_up',

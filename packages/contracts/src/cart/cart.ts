@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { moneySchema, productImageSchema, variantAttributesSchema } from '../catalog/catalog.js';
+import { MAX_LENGTH_QUANTITY, measureSchema } from '../catalog/measure.js';
+import type { Measure } from '../catalog/measure.js';
 import { uuidInputSchema } from '../common/ids.js';
 import { slugSchema } from '../common/localized-text.js';
 import { secretTokenSchema } from '../common/tokens.js';
@@ -11,7 +13,7 @@ import { secretTokenSchema } from '../common/tokens.js';
  * Prices are always the catalog's current ones; the cart reserves no stock (checkout does).
  */
 
-/** Most of one variant in one cart. */
+/** Most pieces of one variant in one cart. Fabric: `MAX_LENGTH_QUANTITY` (100 m, ADR 0032). */
 export const MAX_CART_LINE_QUANTITY = 99;
 /** Most different variants in one cart. */
 export const MAX_CART_LINES = 50;
@@ -19,7 +21,33 @@ export const MAX_CART_LINES = 50;
 /** Request header carrying a guest's cart token, as the Next.js server keeps it. */
 export const CART_TOKEN_HEADER = 'x-cart-token';
 
-const quantitySchema = z.int().min(1).max(MAX_CART_LINE_QUANTITY);
+/** How a variant may be counted in a line (ADR 0032). */
+export interface QuantityRule {
+  readonly measure: Measure;
+  readonly minQuantity: number;
+  readonly quantityStep: number;
+}
+
+/** Most of one variant in one cart line: 99 pieces, or 100 m of fabric. */
+export function maxLineQuantity(measure: Measure): number {
+  return measure === 'length' ? MAX_LENGTH_QUANTITY : MAX_CART_LINE_QUANTITY;
+}
+
+/**
+ * Whether a line may hold this quantity of the variant: at least its minimum, the minimum plus a
+ * whole number of steps, and within the line limit. Pieces (minimum 1, step 1): 1 to 99.
+ */
+export function quantityFits(rule: QuantityRule, quantity: number): boolean {
+  return (
+    Number.isInteger(quantity) &&
+    quantity >= rule.minQuantity &&
+    quantity <= maxLineQuantity(rule.measure) &&
+    (quantity - rule.minQuantity) % rule.quantityStep === 0
+  );
+}
+
+/** Pieces, or 10 cm steps of fabric; the API checks the variant's own minimum, step and limit. */
+const quantitySchema = z.int().min(1).max(MAX_LENGTH_QUANTITY);
 
 /** `POST /store/cart/items`: adds to the line if the variant is already in the cart. */
 export const addCartItemRequestSchema = z
@@ -50,9 +78,16 @@ export const cartTokenHeaderSchema = z.object({
  * - `ok`: can be ordered as it is;
  * - `insufficient_stock`: fewer are available now than the quantity (customers never see stock
  *   counts, #80);
- * - `unavailable`: no longer on sale. Kept for the customer to remove; not in the subtotal.
+ * - `unavailable`: no longer on sale. Kept for the customer to remove; not in the subtotal;
+ * - `invalid_quantity`: the quantity no longer fits the variant's minimum or step (staff changed
+ *   them, or a merge added two lengths): the customer changes it (ADR 0032).
  */
-export const CART_LINE_STATUSES = ['ok', 'insufficient_stock', 'unavailable'] as const;
+export const CART_LINE_STATUSES = [
+  'ok',
+  'insufficient_stock',
+  'unavailable',
+  'invalid_quantity',
+] as const;
 
 export const cartLineStatusSchema = z.enum(CART_LINE_STATUSES).meta({ id: 'CartLineStatus' });
 
@@ -69,9 +104,15 @@ export const cartLineSchema = z
     attributes: variantAttributesSchema,
     /** The variant's own picture if it has one, otherwise the product's first. */
     image: productImageSchema.nullable(),
+    /** Pieces, or 10 cm steps of fabric (13 = 1.3 m). */
     quantity: z.int().min(1),
-    /** The catalog's current price, never one remembered by the cart. */
+    measure: measureSchema,
+    minQuantity: z.int().min(1),
+    quantityStep: z.int().min(1),
+    /** The catalog's current price for one quantity, never one remembered by the cart. */
     unitPrice: moneySchema,
+    /** Fabric's current price per metre, as customers read it; `null` for pieces. */
+    pricePerMetre: moneySchema.nullable(),
     lineTotal: moneySchema,
     status: cartLineStatusSchema,
   })

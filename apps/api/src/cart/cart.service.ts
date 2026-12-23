@@ -1,7 +1,16 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { MAX_CART_LINE_QUANTITY, MAX_CART_LINES } from '@shop/contracts';
+import {
+  MAX_CART_LINE_QUANTITY,
+  MAX_CART_LINES,
+  MAX_LENGTH_QUANTITY,
+  maxLineQuantity,
+  pricePerMetre,
+  quantityFits,
+  STEPS_PER_METRE,
+} from '@shop/contracts';
 import type {
   AddCartItemRequest,
+  QuantityRule,
   Cart,
   CartLine,
   CartLineStatus,
@@ -52,6 +61,30 @@ const notFound = (detail: string) =>
 const cartLimit = (detail: string) =>
   new ProblemException(HttpStatus.BAD_REQUEST, { code: 'cart_limit', detail });
 
+/** The most of one variant in a line, in the variant's own words. */
+function lineLimit(variant: QuantityRule): ProblemException {
+  return variant.measure === 'length'
+    ? cartLimit(
+        `At most ${String(MAX_LENGTH_QUANTITY / STEPS_PER_METRE)} m of one fabric per cart.`,
+      )
+    : cartLimit(`At most ${String(MAX_CART_LINE_QUANTITY)} of one item per cart.`);
+}
+
+/**
+ * 400 for a fabric length off the variant's minimum or step (ADR 0032); a length over the line
+ * limit is `cart_limit` instead, like too many pieces.
+ */
+function assertQuantityFits(variant: QuantityRule, quantity: number): void {
+  if (quantity > maxLineQuantity(variant.measure)) throw lineLimit(variant);
+  if (!quantityFits(variant, quantity)) {
+    throw new ProblemException(HttpStatus.BAD_REQUEST, {
+      code: 'invalid_quantity',
+      // 10 cm in each step: the minimum in metres, the step in centimetres.
+      detail: `Fabric is sold from ${String(variant.minQuantity / STEPS_PER_METRE)} m in steps of ${String(variant.quantityStep * 10)} cm.`,
+    });
+  }
+}
+
 /**
  * Carts (#159). Every change runs in one transaction with the cart row locked, so two tabs
  * adding at once cannot break the limits. Prices come from the catalog on every read; stock
@@ -101,9 +134,7 @@ export class CartService {
         .from(cartItems)
         .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, request.variantId)));
       const quantity = (line?.quantity ?? 0) + request.quantity;
-      if (quantity > MAX_CART_LINE_QUANTITY) {
-        throw cartLimit(`At most ${String(MAX_CART_LINE_QUANTITY)} of one item per cart.`);
-      }
+      assertQuantityFits(variant, quantity);
       // `>=`, not `===`: a merge may leave more than 50 lines (#161), and then no new variant
       // fits until the customer is back under 50. Lines already in the cart can still change.
       if (line === undefined && (await this.lineCount(cart.id, tx)) >= MAX_CART_LINES) {
@@ -135,12 +166,16 @@ export class CartService {
   ): Promise<Cart> {
     const cartId = await this.db.transaction(async (tx) => {
       const { cart, quantity } = await this.requireLine(owner, variantId, tx);
-      // Lowering a quantity is always allowed, even if the line is still short afterwards (it
-      // stays flagged); only raising it must be for an item still on sale (#182 H10), as adding
-      // one is, and fit what is in stock.
+      const variant = (await this.catalog.variantsForCart([variantId], locale)).get(variantId);
+      // A cart line's variant always exists: variants are never hard-deleted (FK RESTRICT).
+      if (variant === undefined) throw notFound('No such variant, or it is not on sale.');
+      // Any quantity must fit the variant's line limit, minimum and step (ADR 0032).
+      assertQuantityFits(variant, request.quantity);
+      // Lowering a quantity is otherwise always allowed, even if the line is still short
+      // afterwards (it stays flagged); only raising it must be for an item still on sale
+      // (#182 H10), as adding one is, and fit what is in stock.
       if (request.quantity > quantity) {
-        const variant = (await this.catalog.variantsForCart([variantId], locale)).get(variantId);
-        if (!variant?.buyable) throw notFound('No such variant, or it is not on sale.');
+        if (!variant.buyable) throw notFound('No such variant, or it is not on sale.');
         await this.requireStock(variantId, request.quantity);
       }
       await tx
@@ -244,8 +279,11 @@ export class CartService {
         WHERE g.cart_id = ${source.id}::uuid
         ORDER BY g.created_at, g.id
         ON CONFLICT (cart_id, variant_id) DO UPDATE
-        SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, ${MAX_CART_LINE_QUANTITY}),
+        SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, ${MAX_LENGTH_QUANTITY}),
             updated_at = now()`);
+      // The SQL above caps at the larger, fabric limit (the cart may not read catalog tables);
+      // pieces come back down to theirs here. A fabric sum off its step shows `invalid_quantity`.
+      await this.capPieceLines(target.id, tx);
       // Its lines go with it (ON DELETE CASCADE); the guest token now finds nothing.
       await tx.delete(carts).where(eq(carts.id, source.id));
       await this.touch({ id: target.id, guest: false }, tx);
@@ -325,6 +363,27 @@ export class CartService {
     return row?.lines ?? 0;
   }
 
+  /** Lines of pieces over the piece limit, as only a merge can leave them, come back to 99. */
+  private async capPieceLines(cartId: string, tx: Transaction): Promise<void> {
+    const over = await tx
+      .select({ variantId: cartItems.variantId })
+      .from(cartItems)
+      .where(and(eq(cartItems.cartId, cartId), gt(cartItems.quantity, MAX_CART_LINE_QUANTITY)));
+    if (over.length === 0) return;
+    const variants = await this.catalog.variantsForCart(
+      over.map((line) => line.variantId),
+      'uk',
+    );
+    const pieces = over
+      .map((line) => line.variantId)
+      .filter((id) => variants.get(id)?.measure !== 'length');
+    if (pieces.length === 0) return;
+    await tx
+      .update(cartItems)
+      .set({ quantity: MAX_CART_LINE_QUANTITY })
+      .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.variantId, pieces)));
+  }
+
   /** 409 when fewer than `quantity` are available now. Never says how many are (#80). */
   private async requireStock(variantId: string, quantity: number): Promise<void> {
     const available = (await this.inventory.stockFor([variantId])).get(variantId)?.available ?? 0;
@@ -369,6 +428,7 @@ export class CartService {
       const available = stock.get(item.variantId)?.available ?? 0;
       let status: CartLineStatus = 'ok';
       if (!variant.buyable) status = 'unavailable';
+      else if (!quantityFits(variant, item.quantity)) status = 'invalid_quantity';
       else if (item.quantity > available) status = 'insufficient_stock';
       lines.push({
         variantId: variant.variantId,
@@ -379,7 +439,14 @@ export class CartService {
         attributes: variant.attributes,
         image: variant.image,
         quantity: item.quantity,
+        measure: variant.measure,
+        minQuantity: variant.minQuantity,
+        quantityStep: variant.quantityStep,
         unitPrice: variant.price,
+        pricePerMetre:
+          variant.measure === 'length'
+            ? { amount: pricePerMetre(variant.price.amount), currency: variant.price.currency }
+            : null,
         lineTotal: {
           amount: variant.price.amount * item.quantity,
           currency: variant.price.currency,

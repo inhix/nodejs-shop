@@ -79,6 +79,7 @@ export const adminOrderSummarySchema = z
     paymentMethod: paymentMethodSchema,
     placedAt: z.iso.datetime({ offset: true }),
     total: moneySchema,
+    /** Pieces across all lines, plus one for each fabric line (ADR 0032). */
     itemCount: z.int().min(1),
     customer: adminCustomerSchema.pick({ lastName: true, firstName: true, phone: true }),
     /** The delivery city; null for orders placed before pickup points (#245). */

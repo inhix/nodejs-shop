@@ -1,7 +1,7 @@
 import type { Order } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { escapeHtml, formatMoney } from './format.js';
+import { escapeHtml, formatLineQuantity, formatMoney } from './format.js';
 import { renderOrderPlaced } from './order-placed.js';
 
 const order: Order = {
@@ -17,6 +17,8 @@ const order: Order = {
       name: 'Кеди <білі>',
       sku: 'SNK-1',
       attributes: {},
+      measure: 'piece',
+      pricePerMetre: null,
       unitPrice: { amount: 45_000, currency: 'UAH' },
       quantity: 2,
       lineTotal: { amount: 90_000, currency: 'UAH' },
@@ -111,5 +113,34 @@ describe('order confirmation email (#263)', () => {
     expect(escapeHtml(`<a href="x" title='y'>&</a>`)).toBe(
       '&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;&lt;/a&gt;',
     );
+  });
+
+  it("writes fabric as a length in the order's language, and pieces as a count (ADR 0032)", () => {
+    const fabric = {
+      ...order,
+      items: [
+        ...order.items,
+        {
+          variantId: '01a27d00-0000-7000-8000-000000000003',
+          name: 'Льон',
+          sku: 'FAB-1',
+          attributes: {},
+          measure: 'length' as const,
+          pricePerMetre: { amount: 24_550, currency: 'UAH' },
+          unitPrice: { amount: 2455, currency: 'UAH' },
+          quantity: 13,
+          lineTotal: { amount: 31_915, currency: 'UAH' },
+        },
+      ],
+    };
+    const uk = renderOrderPlaced({ ...input, order: fabric });
+    expect(uk.text).toContain('Льон 1,3 м:');
+    expect(uk.text).toContain('Кеди <білі> × 2:');
+    expect(uk.html).toContain('Льон 1,3 м</td>');
+    expect(renderOrderPlaced({ ...input, order: fabric, locale: 'en' }).text).toContain(
+      'Льон 1.3 m:',
+    );
+    expect(formatLineQuantity('length', 10, 'uk')).toBe('1 м');
+    expect(formatLineQuantity('piece', 3, 'en')).toBe('× 3');
   });
 });

@@ -1,4 +1,5 @@
-import type { Locale } from '@shop/contracts';
+import type { Locale, Measure } from '@shop/contracts';
+import { quantityValue } from '@shop/contracts';
 
 /** An email's parts, rendered by a template (ADR 0023): every email has a text part. */
 export interface RenderedEmail {
@@ -48,4 +49,16 @@ export function htmlLayout(locale: Locale, title: string, body: string): string 
 ${body}
 </body>
 </html>`;
+}
+
+/**
+ * How much of a line, after its name: "× 2" for pieces, "1,3 м" / "1.3 m" for fabric (ADR 0032).
+ */
+export function formatLineQuantity(measure: Measure, quantity: number, locale: Locale): string {
+  const { value, unit } = quantityValue(measure, quantity);
+  if (unit === 'piece') return `× ${String(value)}`;
+  const metres = new Intl.NumberFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+    maximumFractionDigits: 1,
+  }).format(value);
+  return `${metres} ${locale === 'uk' ? 'м' : 'm'}`;
 }

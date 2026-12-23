@@ -1,5 +1,11 @@
 import type { OrderEmailContext } from '../order-emails.service.js';
-import { escapeHtml, formatKyivTime, formatMoney, htmlLayout } from './format.js';
+import {
+  escapeHtml,
+  formatKyivTime,
+  formatLineQuantity,
+  formatMoney,
+  htmlLayout,
+} from './format.js';
 import type { RenderedEmail } from './format.js';
 
 export type OrderPlacedInput = OrderEmailContext;
@@ -69,7 +75,8 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
     '',
     `${t.items}:`,
     ...order.items.map(
-      (item) => `- ${item.name} × ${String(item.quantity)}: ${money(item.lineTotal)}`,
+      (item) =>
+        `- ${item.name} ${formatLineQuantity(item.measure, item.quantity, locale)}: ${money(item.lineTotal)}`,
     ),
     '',
     ...totals.map(([label, value]) => `${label}: ${value}`),
@@ -86,7 +93,7 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
   const rows = order.items
     .map(
       (item) =>
-        `<tr><td style="padding: 4px 0;">${escapeHtml(item.name)} × ${String(item.quantity)}</td><td style="padding: 4px 0; text-align: right;">${escapeHtml(money(item.lineTotal))}</td></tr>`,
+        `<tr><td style="padding: 4px 0;">${escapeHtml(item.name)} ${escapeHtml(formatLineQuantity(item.measure, item.quantity, locale))}</td><td style="padding: 4px 0; text-align: right;">${escapeHtml(money(item.lineTotal))}</td></tr>`,
     )
     .join('\n');
   const totalRows = totals

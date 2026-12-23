@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   Locale,
   LocalizedText,
+  Measure,
   Money,
   ProductImage,
   VariantAttributes,
@@ -24,8 +25,12 @@ export interface CatalogVariant {
   readonly name: string;
   readonly sku: string;
   readonly attributes: VariantAttributes;
-  /** The current price. */
+  /** The current price for one quantity: a piece, or 10 cm of fabric. */
   readonly price: Money;
+  /** How it is counted, and the minimum and step of a line (ADR 0032). */
+  readonly measure: Measure;
+  readonly minQuantity: number;
+  readonly quantityStep: number;
   /** The variant's own picture if it has one, otherwise the product's first. */
   readonly image: ProductImage | null;
   /**
@@ -42,6 +47,9 @@ export interface OrderableVariant {
   readonly sku: string;
   readonly attributes: VariantAttributes;
   readonly price: Money;
+  readonly measure: Measure;
+  readonly minQuantity: number;
+  readonly quantityStep: number;
   readonly buyable: boolean;
 }
 
@@ -97,6 +105,9 @@ export class CatalogService {
           sku: row.sku,
           attributes: row.attributes,
           price: { amount: row.priceAmount, currency: row.currency },
+          measure: row.measure,
+          minQuantity: row.minQuantity,
+          quantityStep: row.quantityStep,
           image:
             image === undefined
               ? null
@@ -136,6 +147,9 @@ export class CatalogService {
           sku: row.sku,
           attributes: row.attributes,
           price: { amount: row.priceAmount, currency: row.currency },
+          measure: row.measure,
+          minQuantity: row.minQuantity,
+          quantityStep: row.quantityStep,
           buyable: isBuyable(row),
         },
       ]),
@@ -153,6 +167,9 @@ export class CatalogService {
         attributes: productVariants.attributes,
         priceAmount: productVariants.priceAmount,
         currency: productVariants.currency,
+        measure: productVariants.measure,
+        minQuantity: productVariants.minQuantity,
+        quantityStep: productVariants.quantityStep,
         productStatus: products.status,
         productDeletedAt: products.deletedAt,
         variantDeletedAt: productVariants.deletedAt,
