@@ -7,6 +7,7 @@ import { homeCategories } from '../home/home-categories';
 export type SearchItem =
   | { kind: 'search'; query: string }
   | { kind: 'recent'; query: string }
+  | { kind: 'popular'; query: string }
   | { kind: 'category'; category: StoreCategory }
   | { kind: 'product'; product: ProductSummary }
   | { kind: 'catalog' };
@@ -16,11 +17,24 @@ export interface Suggested extends StoreSuggestions {
   term: string;
 }
 
+/** Where the rows come from. */
+export interface SearchSources {
+  /** This browser's own searches, newest first. */
+  recent: readonly string[];
+  /** What many customers search for (ADR 0035), lower-case. */
+  popular: readonly string[];
+  categories: readonly StoreCategory[];
+  /** The API's last answer while typing. */
+  suggested: Suggested | null;
+}
+
 /** Tells a row from the others, so the highlight stays on it when rows arrive around it. */
 export function itemKey(item: SearchItem): string {
   switch (item.kind) {
     case 'recent':
       return `recent:${item.query}`;
+    case 'popular':
+      return `popular:${item.query}`;
     case 'category':
       return `category:${item.category.id}`;
     case 'product':
@@ -42,24 +56,30 @@ export function fittingSuggestions(text: string, suggested: Suggested | null): S
 }
 
 /**
- * The panel's rows, in order. Before typing: the recent searches, the categories as the home page
- * lists them (#395, decision 10) and the whole catalog. While typing: a search for the text
+ * The panel's rows, in order. Before typing: the recent searches, the popular ones, the
+ * categories as the home page lists them (#395, decision 10) and the whole catalog. While typing: a search for the text
  * first, then the recent searches that contain it and the API's suggestions. Until those arrive,
  * or without them, the categories already loaded whose name contains the text.
  */
 export function searchItems(
   text: string,
-  recent: readonly string[],
-  categories: readonly StoreCategory[],
-  suggested: Suggested | null,
+  { recent, popular, categories, suggested }: SearchSources,
 ): SearchItem[] {
   const term = text.trim();
   const categoryItems = (list: readonly StoreCategory[]): SearchItem[] =>
     list.map((category) => ({ kind: 'category', category }));
 
+  const recentKeys = new Set(recent.map((query) => lower(query.trim())));
+  // A popular search the customer made is among the recent ones already.
+  const popularItems = (list: readonly string[]): SearchItem[] =>
+    list
+      .filter((query) => !recentKeys.has(query) && query !== lower(term))
+      .map((query) => ({ kind: 'popular', query }));
+
   if (term === '') {
     return [
       ...recent.map((query): SearchItem => ({ kind: 'recent', query })),
+      ...popularItems(popular),
       ...categoryItems(homeCategories(categories)),
       { kind: 'catalog' },
     ];
@@ -70,6 +90,7 @@ export function searchItems(
     ...recent
       .filter((query) => contains(query, term) && query.trim() !== term)
       .map((query): SearchItem => ({ kind: 'recent', query })),
+    ...popularItems(fitting?.searches ?? []),
     ...categoryItems(fitting?.categories ?? loadedMatches(term, categories)),
     ...(fitting?.products ?? []).map((product): SearchItem => ({ kind: 'product', product })),
   ];

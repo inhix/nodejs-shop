@@ -2,7 +2,7 @@
 
 import type { ProductSummary, StoreCategory } from '@shop/contracts';
 import { cn, formatMoney, Input, perMetre } from '@shop/ui';
-import { Clock, Search, X } from 'lucide-react';
+import { Clock, Search, TrendingUp, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import Form from 'next/form';
 import { useSearchParams } from 'next/navigation';
@@ -23,6 +23,7 @@ import {
 import { fittingSuggestions, itemKey, searchItems } from './search-items';
 import type { SearchItem } from './search-items';
 import { useCategories } from './use-categories';
+import { usePopularSearches } from './use-popular-searches';
 import { useSuggestions } from './use-suggestions';
 
 /** The highlighted row by its key: suggestions that arrive later move rows, not the highlight. */
@@ -31,12 +32,19 @@ interface PanelState {
   readonly activeKey: string | null;
 }
 
+/** The rows the API suggested, which screen readers hear the number of. */
+const SUGGESTED_KINDS: ReadonlySet<SearchItem['kind']> = new Set([
+  'popular',
+  'category',
+  'product',
+]);
+
 const CLOSED: PanelState = { open: false, activeKey: null };
 
 /**
  * The header's search (#349, #351): a GET form to the catalog, so it works without JavaScript,
- * and with it a combobox whose panel shows the recent searches, the categories and the whole
- * catalog; while typing, a search for the text and the API's suggestions (#395). Below
+ * and with it a combobox whose panel shows the recent and popular searches, the categories and
+ * the whole catalog; while typing, a search for the text and the API's suggestions (#395). Below
  * 768 px the panel fills the screen under the field, with "Скасувати" (decision 3). On the
  * catalog the field starts with the current query.
  */
@@ -70,14 +78,15 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
   const [panelTop, setPanelTop] = useState(0);
   const { categories, load } = useCategories();
 
+  const popular = usePopularSearches(box.open);
   const suggested = useSuggestions(text, box.open);
   const fitting = fittingSuggestions(text, suggested);
-  const items = searchItems(
-    text,
+  const items = searchItems(text, {
     recent,
-    categories.status === 'ready' ? categories.items : [],
+    popular,
+    categories: categories.status === 'ready' ? categories.items : [],
     suggested,
-  );
+  });
   const active = items.findIndex((item) => itemKey(item) === box.activeKey);
   const expanded = box.open && items.length > 0;
   const listId = `${id}-list`;
@@ -116,6 +125,7 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
     switch (item.kind) {
       case 'search':
       case 'recent':
+      case 'popular':
         setText(item.query);
         remember(item.query);
         router.push({ pathname: '/catalog', query: { q: item.query } });
@@ -222,7 +232,7 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
       <span role="status" className="sr-only">
         {box.open &&
           fitting !== null &&
-          t('found', { count: fitting.categories.length + fitting.products.length })}
+          t('found', { count: items.filter(({ kind }) => SUGGESTED_KINDS.has(kind)).length })}
       </span>
       {expanded && (
         <div
@@ -326,6 +336,7 @@ function SearchPanel({
     <ul id={listId} role="listbox" aria-label={t('Header.search.panel')}>
       {ofKind('search').map(option)}
       {group('recent', t('Header.search.recent'))}
+      {group('popular', t('Header.search.popular'))}
       {group('category', t('Header.categories'))}
       {group('product', t('Header.search.products'))}
       {ofKind('catalog').map(option)}
@@ -347,6 +358,13 @@ function OptionContent({ item }: { item: SearchItem }) {
       return (
         <>
           <Clock aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{item.query}</span>
+        </>
+      );
+    case 'popular':
+      return (
+        <>
+          <TrendingUp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate">{item.query}</span>
         </>
       );

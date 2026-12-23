@@ -180,3 +180,31 @@ test('the highlight stays on its row when suggestions arrive', async ({ page }, 
   await search.press('Enter');
   await expect(page).toHaveURL(/\/catalog\/vzuttia$/);
 });
+
+test('the panel shows popular searches, and one picked becomes a recent one @phone', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  const search = page.getByRole('combobox', { name: 'Пошук товарів' });
+  await hydrated(search);
+  await search.click();
+  const panel = page.getByRole('listbox', { name: 'Підказки пошуку' });
+  const popular = panel.getByRole('group', { name: 'Часто шукають' }).getByRole('option');
+  // Not «рідкісне»: too few searches.
+  await expect(popular).toHaveText(['шапка']);
+  await checkAccessibility(page, testInfo, 'the search panel with popular searches');
+  await search.fill('ша');
+  await expect(popular).toHaveText(['шапка']);
+
+  await popular.click();
+  await expect(page).toHaveURL(/\/catalog\?q=%D1%88%D0%B0%D0%BF%D0%BA%D0%B0$/);
+  await expect(page.getByRole('link', { name: /Шапка/ }).first()).toBeVisible();
+
+  await page.goto('/');
+  await hydrated(search);
+  await search.click();
+  await expect(
+    panel.getByRole('group', { name: 'Нещодавно ви шукали' }).getByRole('option'),
+  ).toHaveText(['шапка']);
+  await expect(popular).toHaveCount(0);
+});

@@ -26,7 +26,8 @@
       "removeHint": "The Delete key removes the search from history.",
       "cancel": "Cancel",
       "products": "Products",
-      "found": "{count, plural, =0 {No suggestions} one {# suggestion} other {# suggestions}}"
+      "found": "{count, plural, =0 {No suggestions} one {# suggestion} other {# suggestions}}",
+      "popular": "Popular searches"
     },
     "openCatalog": "Open the catalog"
   },
