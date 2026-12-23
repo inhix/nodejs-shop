@@ -14,6 +14,7 @@ import type { Database, DbExecutor } from '../database/drizzle.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
+import { samplePriceOf } from './sample-price.js';
 import { resolveText } from './store-catalog.service.js';
 
 /** A variant as other modules see it: enough to show it in a cart and to price it. */
@@ -31,6 +32,8 @@ export interface CatalogVariant {
   readonly measure: Measure;
   readonly minQuantity: number;
   readonly quantityStep: number;
+  /** What a sample of it costs (ADR 0034); `null` when its product has none. */
+  readonly samplePrice: Money | null;
   /** The variant's own picture if it has one, otherwise the product's first. */
   readonly image: ProductImage | null;
   /**
@@ -108,6 +111,7 @@ export class CatalogService {
           measure: row.measure,
           minQuantity: row.minQuantity,
           quantityStep: row.quantityStep,
+          samplePrice: samplePriceOf(row.samplePriceAmount),
           image:
             image === undefined
               ? null
@@ -170,6 +174,7 @@ export class CatalogService {
         measure: productVariants.measure,
         minQuantity: productVariants.minQuantity,
         quantityStep: productVariants.quantityStep,
+        samplePriceAmount: products.samplePriceAmount,
         productStatus: products.status,
         productDeletedAt: products.deletedAt,
         variantDeletedAt: productVariants.deletedAt,

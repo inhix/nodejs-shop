@@ -132,6 +132,7 @@ const order = (status = 'pending_payment') => ({
 function cart(lines: number, cartToken?: string) {
   return {
     lines: VARIANTS.slice(0, lines).map((variantId, index) => ({
+      kind: 'product',
       variantId,
       productId: '0193b6d0-0000-7000-8000-000000000009',
       productSlug: 'kedy',

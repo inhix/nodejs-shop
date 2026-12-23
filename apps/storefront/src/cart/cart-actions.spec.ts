@@ -57,6 +57,7 @@ const IDLE = { result: 'idle' } as const;
 function cart(quantities: number[], cartToken?: string) {
   return {
     lines: quantities.map((quantity, index) => ({
+      kind: 'product',
       variantId: `0193b6d0-0000-7000-8000-00000000000${String(index + 2)}`,
       productId: '0193b6d0-0000-7000-8000-000000000009',
       productSlug: 'sneakers',

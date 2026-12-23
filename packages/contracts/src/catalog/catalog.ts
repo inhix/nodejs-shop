@@ -109,6 +109,8 @@ export const productDetailSchema = z
     category: categorySchema,
     /** Composition, width, density, pattern and care (ADR 0033); `null` when none are set. */
     details: productDetailsSchema.nullable(),
+    /** What a 10×10 cm sample of any colour costs (ADR 0034); `null`: no samples. */
+    samplePrice: moneySchema.nullable(),
     variants: z.array(productVariantSchema).min(1),
     images: z.array(productImageSchema),
   })

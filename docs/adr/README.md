@@ -50,5 +50,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0031](0031-selling-by-length.md) | Selling by length: quantities in thousandths of a unit | Superseded by 0032 |
 | [0032](0032-fabric-length-measure.md) | Fabric as a length measure beside pieces | Accepted |
 | [0033](0033-product-details-and-colours.md) | Typed product details and variant colours | Accepted |
+| [0034](0034-fabric-samples.md) | Fabric samples as their own kind of line | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

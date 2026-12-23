@@ -1446,6 +1446,39 @@ describe('checkout (real Postgres)', () => {
       return created;
     }
 
+    it('refuses a cart with a sample until orders can hold one, and keeps the cart (#388)', async () => {
+      const created = await fabric();
+      const variantId = variantOf(created);
+      await admin('PATCH', `/admin/products/${created.id}`, {
+        version: created.version,
+        samplePrice: { amount: 2_500, currency: 'UAH' },
+      });
+      // With a 10 cm minimum, a sample taken for a product line would be sold as 10 cm of cloth.
+      const minimum = await admin('PATCH', `/admin/variants/${variantId}`, {
+        version: 1,
+        minQuantity: 1,
+      });
+      expect(minimum.statusCode).toBe(200);
+      const added = await app.inject({
+        method: 'POST',
+        url: '/store/cart/samples',
+        payload: { variantId },
+      });
+      expect(added.statusCode).toBe(200);
+      const guest = cartSchema.parse(added.json()).cartToken ?? '';
+      const before = await ordersCount();
+
+      const response = await checkout({ cart: guest });
+
+      expect(response.statusCode).toBe(409);
+      expect(problemDetailsSchema.parse(response.json())).toMatchObject({
+        code: 'cart_not_ready',
+        variantIds: [variantId],
+      });
+      expect(await ordersCount()).toBe(before);
+      expect(await shownTotal({ cart: guest })).toBe(2_500);
+    });
+
     it('orders 1.3 m beside two pieces: snapshot, totals, stock and the item count', async () => {
       const cloth = variantOf(await fabric());
       const shirt = variantOf(await product({ price: 10_000 }));

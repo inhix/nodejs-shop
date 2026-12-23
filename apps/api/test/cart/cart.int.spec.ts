@@ -755,6 +755,214 @@ describe('carts (real Postgres)', () => {
     }
   });
 
+  describe('fabric samples (ADR 0034)', () => {
+    /** An active fabric with `colours` variants and, unless null, a sample price. */
+    async function fabric(
+      options: { colours?: number; samplePrice?: number | null; stock?: number } = {},
+    ): Promise<AdminProduct> {
+      const samplePrice = options.samplePrice === undefined ? 2_500 : options.samplePrice;
+      const response = await admin('POST', '/admin/products', {
+        categoryId,
+        name: { uk: unique('Льон') },
+        status: 'active',
+        samplePrice: samplePrice === null ? null : { amount: samplePrice, currency: 'UAH' },
+        variants: Array.from({ length: options.colours ?? 1 }, (_, index) => ({
+          measure: 'length',
+          sku: unique('SMP'),
+          pricePerMetre: { amount: 24_550, currency: 'UAH' },
+          attributes: { color: String(index) },
+        })),
+      });
+      expect(response.statusCode).toBe(201);
+      const created = adminProductSchema.parse(response.json());
+      for (const variant of created.variants) await setStock(variant.id, 0, options.stock ?? 100);
+      return created;
+    }
+
+    function addSample(who: Who, variantId: string) {
+      return call(who, 'POST', '/store/cart/samples', { variantId });
+    }
+
+    function removeSample(who: Who, variantId: string) {
+      return call(who, 'DELETE', `/store/cart/samples/${variantId}`);
+    }
+
+    /** `[kind, quantity, status]` of each line. */
+    function shape(cart: Cart) {
+      return cart.lines.map((line) => [line.kind, line.quantity, line.status]);
+    }
+
+    it('starts a guest’s cart, as one piece at the product’s sample price', async () => {
+      const variantId = firstVariant(await fabric());
+
+      const response = await addSample({}, variantId);
+
+      expect(response.statusCode).toBe(200);
+      const cart = cartSchema.parse(response.json());
+      expect(cart.cartToken).toBeDefined();
+      expect(cart.lines).toMatchObject([
+        {
+          kind: 'sample',
+          variantId,
+          quantity: 1,
+          measure: 'piece',
+          minQuantity: 1,
+          quantityStep: 1,
+          unitPrice: { amount: 2_500, currency: 'UAH' },
+          pricePerMetre: null,
+          lineTotal: { amount: 2_500, currency: 'UAH' },
+          status: 'ok',
+        },
+      ]);
+      expect(cart.subtotal).toEqual({ amount: 2_500, currency: 'UAH' });
+    });
+
+    it('stays one sample when added again, also at the same moment', async () => {
+      const variantId = firstVariant(await fabric());
+      const customer = { token: await signIn('customer') };
+
+      const responses = await Promise.all([
+        addSample(customer, variantId),
+        addSample(customer, variantId),
+      ]);
+
+      expect(responses.map((response) => response.statusCode)).toEqual([200, 200]);
+      expect(shape(await cartOf(customer))).toEqual([['sample', 1, 'ok']]);
+    });
+
+    it('sits beside a length of the same colour; each is changed and removed alone', async () => {
+      const variantId = firstVariant(await fabric());
+      const guest = { cart: await newGuest(variantId, 10) };
+      expect((await addSample(guest, variantId)).statusCode).toBe(200);
+
+      await call(guest, 'PATCH', `/store/cart/items/${variantId}`, { quantity: 13 });
+      const both = await cartOf(guest);
+      expect(shape(both)).toEqual([
+        ['product', 13, 'ok'],
+        ['sample', 1, 'ok'],
+      ]);
+      expect(both.subtotal.amount).toBe(13 * 2_455 + 2_500);
+
+      expect((await call(guest, 'DELETE', `/store/cart/items/${variantId}`)).statusCode).toBe(200);
+      expect(shape(await cartOf(guest))).toEqual([['sample', 1, 'ok']]);
+      // The item routes do not reach a sample, nor the sample route a product line.
+      for (const response of [
+        await call(guest, 'PATCH', `/store/cart/items/${variantId}`, { quantity: 5 }),
+        await call(guest, 'DELETE', `/store/cart/items/${variantId}`),
+      ]) {
+        expect(response.statusCode).toBe(404);
+      }
+      expect((await removeSample(guest, variantId)).statusCode).toBe(200);
+      await add(guest, variantId, 5);
+      expect((await removeSample(guest, variantId)).statusCode).toBe(404);
+      expect(shape(await cartOf(guest))).toEqual([['product', 5, 'ok']]);
+    });
+
+    it('is refused without a sample price, off sale, unknown, or with less than a cut in stock', async () => {
+      const none = firstVariant(await fabric({ samplePrice: null }));
+      const piece = firstVariant(await product());
+      const offSale = await fabric();
+      await admin('PATCH', `/admin/products/${offSale.id}`, { version: 1, status: 'draft' });
+      for (const variantId of [none, piece, firstVariant(offSale), crypto.randomUUID()]) {
+        const response = await addSample({}, variantId);
+        expect(response.statusCode).toBe(404);
+        expect(problemCode(response)).toBe('not_found');
+      }
+
+      // The minimum cut is 0.5 m: 40 cm cannot be bought, so it has no sample either.
+      const remnant = await addSample({}, firstVariant(await fabric({ stock: 4 })));
+      expect(remnant.statusCode).toBe(409);
+      expect(problemCode(remnant)).toBe('insufficient_stock');
+      expect((await addSample({}, firstVariant(await fabric({ stock: 5 })))).statusCode).toBe(200);
+    });
+
+    it('allows 10 per cart, not 11, even when two race, and leaves product lines their own limit', async () => {
+      const colours = (await fabric({ colours: 12 })).variants.map((variant) => variant.id);
+      const customer = { token: await signIn('customer') };
+      for (const variantId of colours.slice(0, 9)) {
+        expect((await addSample(customer, variantId)).statusCode).toBe(200);
+      }
+
+      const last = await Promise.all(
+        colours.slice(9, 11).map((variantId) => addSample(customer, variantId)),
+      );
+
+      expect(last.map((response) => response.statusCode).sort()).toEqual([200, 400]);
+      const over = await addSample(customer, colours[11] ?? '');
+      expect(problemCode(over)).toBe('cart_limit');
+      expect((await cartOf(customer)).lines).toHaveLength(10);
+      // One already there is no eleventh, and a length still fits.
+      expect((await addSample(customer, colours[0] ?? '')).statusCode).toBe(200);
+      expect((await add(customer, colours[11] ?? '', 5)).statusCode).toBe(200);
+    });
+
+    it('is flagged, outside the subtotal, once samples end or the colour runs out', async () => {
+      const ended = await fabric();
+      const soldOut = firstVariant(await fabric());
+      const customer = { token: await signIn('customer') };
+      await addSample(customer, firstVariant(ended));
+      await addSample(customer, soldOut);
+
+      await admin('PATCH', `/admin/products/${ended.id}`, { version: 1, samplePrice: null });
+      await setStock(soldOut, 100, 4);
+
+      const cart = await cartOf(customer);
+      expect(shape(cart)).toEqual([
+        ['sample', 1, 'unavailable'],
+        ['sample', 1, 'insufficient_stock'],
+      ]);
+      expect(cart.subtotal.amount).toBe(0);
+    });
+
+    it('stays one sample when both carts have it on sign-in, and the lengths still add up', async () => {
+      const variantId = firstVariant(await fabric());
+      const token = await signIn('customer');
+      await addSample({ token }, variantId);
+      await add({ token }, variantId, 5);
+      const guest = await newGuest(variantId, 6);
+      await addSample({ cart: guest }, variantId);
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/me/cart/merge',
+        headers: { authorization: `Bearer ${token}`, 'x-cart-token': guest },
+      });
+
+      expect(shape(cartSchema.parse(response.json()))).toEqual([
+        ['sample', 1, 'ok'],
+        ['product', 11, 'ok'],
+      ]);
+    });
+
+    it('is out of another caller’s reach', async () => {
+      const variantId = firstVariant(await fabric());
+      const alice = { token: await signIn('customer') };
+      await addSample(alice, variantId);
+
+      for (const other of [{ token: await signIn('customer') }, {}] as Who[]) {
+        expect((await cartOf(other)).lines).toEqual([]);
+        expect((await removeSample(other, variantId)).statusCode).toBe(404);
+      }
+      expect((await cartOf(alice)).lines).toHaveLength(1);
+    });
+
+    it('is never more than one per line in the database either', async () => {
+      const variantId = firstVariant(await fabric());
+      const cart = cartSchema.parse((await addSample({}, variantId)).json());
+      const [row] = await database.db
+        .select({ id: carts.id })
+        .from(carts)
+        .where(eq(carts.guestTokenHash, hashCartToken(cart.cartToken ?? '')));
+
+      await expect(
+        database.db
+          .update(cartItems)
+          .set({ quantity: 2 })
+          .where(eq(cartItems.cartId, row?.id ?? '')),
+      ).rejects.toMatchObject({ cause: { constraint: 'cart_items_one_sample' } });
+    });
+  });
+
   describe('cleanup job', () => {
     it('deletes expired guest carts with their lines, and nothing else', async () => {
       const variantId = firstVariant(await product());

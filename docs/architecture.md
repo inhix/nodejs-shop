@@ -179,6 +179,7 @@ erDiagram
         jsonb name "uk, en"
         jsonb description "uk, en"
         text status "draft | active | archived"
+        int sample_price_amount "> 0, fabric only; null: no samples (ADR 0034)"
         timestamptz deleted_at
     }
     product_variants {
@@ -248,7 +249,8 @@ erDiagram
         uuid id PK
         uuid cart_id FK
         uuid variant_id FK
-        int quantity "> 0"
+        text kind "product | sample; unique with cart and variant (ADR 0034)"
+        int quantity "> 0; 1 for a sample"
     }
     discount_codes {
         uuid id PK

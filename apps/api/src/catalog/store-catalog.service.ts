@@ -44,6 +44,7 @@ import { categories, productImages, products, productVariants } from './catalog.
 import { notFound } from './editing.js';
 import { imagesOf } from './images.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
+import { samplePriceOf } from './sample-price.js';
 
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
@@ -479,6 +480,7 @@ export class StoreCatalogService {
         slug: products.slug,
         name: products.name,
         description: products.description,
+        samplePriceAmount: products.samplePriceAmount,
         category: {
           id: categories.id,
           parentId: categories.parentId,
@@ -526,6 +528,7 @@ export class StoreCatalogService {
       description: row.description === null ? null : resolveText(row.description, locale),
       category,
       details: details === null ? null : toStoreDetails(details, locale),
+      samplePrice: samplePriceOf(row.samplePriceAmount),
       variants: variants.map((variant) => ({
         id: variant.id,
         sku: variant.sku,

@@ -82,6 +82,7 @@ import {
 } from './catalog/store.js';
 import {
   addCartItemRequestSchema,
+  addCartSampleRequestSchema,
   cartItemParamsSchema,
   cartSchema,
   cartTokenHeaderSchema,
@@ -612,6 +613,44 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': cartResponse('The whole cart after the change.'),
         '400': invalidRequest,
         '404': problem('The variant is not in the cart (`not_found`).'),
+      },
+    },
+  },
+  '/store/cart/samples': {
+    post: {
+      operationId: 'addCartSample',
+      tags: ['store'],
+      summary: 'Add a fabric sample to the cart',
+      description: `${CART_SECURITY_NOTE} One 10×10 cm sample per variant (ADR 0034): adding it again changes nothing. A guest without a cart gets one, and its token once in \`cartToken\`.`,
+      security: OPTIONAL_SESSION,
+      requestParams: { query: storeLocaleQuerySchema, header: cartTokenHeaderSchema },
+      requestBody: { content: { 'application/json': { schema: addCartSampleRequestSchema } } },
+      responses: {
+        '200': cartResponse('The whole cart after the change.'),
+        '400': badRequest(
+          'Invalid request (`validation_error`), or already 10 samples in the cart (`cart_limit`).',
+        ),
+        '404': problem('No such variant, not on sale, or it has no samples (`not_found`).'),
+        '409': problem('The variant is out of stock (`insufficient_stock`).'),
+      },
+    },
+  },
+  '/store/cart/samples/{variantId}': {
+    delete: {
+      operationId: 'removeCartSample',
+      tags: ['store'],
+      summary: 'Remove a fabric sample',
+      description: CART_SECURITY_NOTE,
+      security: OPTIONAL_SESSION,
+      requestParams: {
+        path: cartItemParamsSchema,
+        query: storeLocaleQuerySchema,
+        header: cartTokenHeaderSchema,
+      },
+      responses: {
+        '200': cartResponse('The whole cart after the change.'),
+        '400': invalidRequest,
+        '404': problem('No sample of the variant is in the cart (`not_found`).'),
       },
     },
   },

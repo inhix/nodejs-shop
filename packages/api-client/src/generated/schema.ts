@@ -418,6 +418,46 @@ export interface paths {
         patch: operations["updateCartItem"];
         trace?: never;
     };
+    "/store/cart/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a fabric sample to the cart
+         * @description The cart of the signed-in customer, or of the guest whose token is in `X-Cart-Token`. One 10×10 cm sample per variant (ADR 0034): adding it again changes nothing. A guest without a cart gets one, and its token once in `cartToken`.
+         */
+        post: operations["addCartSample"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/store/cart/samples/{variantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a fabric sample
+         * @description The cart of the signed-in customer, or of the guest whose token is in `X-Cart-Token`.
+         */
+        delete: operations["removeCartSample"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/cart/merge": {
         parameters: {
             query?: never;
@@ -1189,6 +1229,10 @@ export interface components {
         UpdateCartItemRequest: {
             quantity: number;
         };
+        AddCartSampleRequest: {
+            /** Format: uuid */
+            variantId: string;
+        };
         CreatePaymentRequest: {
             provider: components["schemas"]["CardPaymentProvider"];
         };
@@ -1312,6 +1356,8 @@ export interface components {
             status?: components["schemas"]["ProductStatus"];
             /** @default null */
             details?: components["schemas"]["ProductDetailsInput"] | null;
+            /** @default null */
+            samplePrice?: components["schemas"]["SamplePriceInput"] | null;
             variants: components["schemas"]["VariantInput"][];
         };
         LocalizedLongTextInput: {
@@ -1341,6 +1387,11 @@ export interface components {
         ExtraSpecInput: {
             label: components["schemas"]["LocalizedTextInput"];
             value: components["schemas"]["LocalizedTextInput"];
+        };
+        SamplePriceInput: {
+            amount: number;
+            /** @constant */
+            currency: "UAH";
         };
         VariantInput: components["schemas"]["PieceVariantInput"] | components["schemas"]["LengthVariantInput"];
         PieceVariantInput: {
@@ -1401,6 +1452,7 @@ export interface components {
             slug?: components["schemas"]["Slug"];
             status?: components["schemas"]["ProductStatus"];
             details?: components["schemas"]["ProductDetailsInput"] | null;
+            samplePrice?: components["schemas"]["SamplePriceInput"] | null;
         };
         ImageUploadRequest: {
             contentType: components["schemas"]["ImageContentType"];
@@ -1731,6 +1783,7 @@ export interface components {
             description: string | null;
             category: components["schemas"]["Category"];
             details: components["schemas"]["ProductDetails"] | null;
+            samplePrice: components["schemas"]["Money"] | null;
             variants: components["schemas"]["ProductVariant"][];
             images: components["schemas"]["ProductImage"][];
         };
@@ -1796,6 +1849,7 @@ export interface components {
             cartToken?: string;
         };
         CartLine: {
+            kind: components["schemas"]["LineKind"];
             /** Format: uuid */
             variantId: string;
             /** Format: uuid */
@@ -1814,6 +1868,8 @@ export interface components {
             lineTotal: components["schemas"]["Money"];
             status: components["schemas"]["CartLineStatus"];
         };
+        /** @enum {string} */
+        LineKind: "product" | "sample";
         /** @enum {string} */
         CartLineStatus: "ok" | "insufficient_stock" | "unavailable" | "invalid_quantity";
         PaymentAttempt: {
@@ -1959,6 +2015,7 @@ export interface components {
             name: components["schemas"]["LocalizedText"];
             description: components["schemas"]["LocalizedText"] | null;
             status: components["schemas"]["ProductStatus"];
+            samplePrice: components["schemas"]["Money"] | null;
             version: components["schemas"]["Version"];
             /** Format: date-time */
             createdAt: string;
@@ -1975,6 +2032,7 @@ export interface components {
             name: components["schemas"]["LocalizedText"];
             description: components["schemas"]["LocalizedText"] | null;
             status: components["schemas"]["ProductStatus"];
+            samplePrice: components["schemas"]["Money"] | null;
             version: components["schemas"]["Version"];
             /** Format: date-time */
             createdAt: string;
@@ -3813,6 +3871,169 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    addCartSample: {
+        parameters: {
+            query?: {
+                locale?: components["schemas"]["Locale"];
+            };
+            header?: {
+                /** @description A guest cart token from an earlier `cartToken`. Ignored for signed-in customers. */
+                "x-cart-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddCartSampleRequest"];
+            };
+        };
+        responses: {
+            /** @description The whole cart after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            /** @description Invalid request (`validation_error`), or already 10 samples in the cart (`cart_limit`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such variant, not on sale, or it has no samples (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The variant is out of stock (`insufficient_stock`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    removeCartSample: {
+        parameters: {
+            query?: {
+                locale?: components["schemas"]["Locale"];
+            };
+            header?: {
+                /** @description A guest cart token from an earlier `cartToken`. Ignored for signed-in customers. */
+                "x-cart-token"?: string;
+            };
+            path: {
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole cart after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No sample of the variant is in the cart (`not_found`). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
