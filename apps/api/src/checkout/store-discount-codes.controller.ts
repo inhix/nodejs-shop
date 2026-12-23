@@ -14,7 +14,7 @@ import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
 import { DiscountsService } from './discounts.service.js';
-import { ukrainianPhone } from './phone.js';
+import { ukrainianPhone } from '../platform/phone.js';
 
 /**
  * A discount code's effect on the caller's cart before checkout (#293, ADR 0026). Public, on the

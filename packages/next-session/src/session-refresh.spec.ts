@@ -36,6 +36,8 @@ function me(session: { expiresAt: string; absoluteExpiresAt: string | null }): R
     role: 'customer',
     locale: 'uk',
     emailVerified: true,
+    paternalName: null,
+    phone: null,
   };
   return Response.json({ ...user, session });
 }

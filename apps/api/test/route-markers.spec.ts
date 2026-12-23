@@ -205,6 +205,7 @@ describe('route markers', () => {
       'AccountCartController.merge': 'authenticated',
       'AccountOrdersController.get': 'authenticated',
       'AccountOrdersController.list': 'authenticated',
+      'AccountController.updateProfile': 'authenticated',
       'AccountController.changePassword': 'authenticated',
       'AccountController.resendVerification': 'authenticated',
       'AccountController.listSessions': 'authenticated',

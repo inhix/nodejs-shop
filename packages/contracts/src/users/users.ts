@@ -35,6 +35,10 @@ export const userSchema = z
     email: z.email(),
     firstName: z.string(),
     lastName: z.string(),
+    /** По батькові; `null` when not given (#400). */
+    paternalName: z.string().nullable(),
+    /** E.164; `null` when not given. Unconfirmed: only for filling in forms (#400). */
+    phone: z.string().nullable(),
     role: roleSchema,
     locale: localeSchema,
     /** Whether the user proved the address is theirs (#267). Staff roles require it. */
@@ -75,6 +79,22 @@ export const registerRequestSchema = z
   .meta({ id: 'RegisterRequest' });
 
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
+export const updateProfileRequestSchema = z
+  .strictObject({
+    firstName: personNameSchema.optional(),
+    lastName: personNameSchema.optional(),
+    paternalName: personNameSchema.nullable().optional(),
+    /** As typed; the API stores it as +380… and accepts Ukrainian mobile numbers only (#232). */
+    phone: z.string().trim().min(1).max(40).nullable().optional(),
+  })
+  .meta({
+    id: 'UpdateProfileRequest',
+    description:
+      'Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts.',
+  });
+
+export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
 
 export const loginRequestSchema = z
   .strictObject({

@@ -18,7 +18,7 @@ import { ValidationProblemException } from '../http/validation.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
 import { codBlocks } from './checkout.schema.js';
-import { ukrainianPhone } from './phone.js';
+import { ukrainianPhone } from '../platform/phone.js';
 
 type CodBlockRow = typeof codBlocks.$inferSelect;
 

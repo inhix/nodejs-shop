@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_LISTED_SESSIONS } from '@shop/contracts';
 import type { ActiveSession, Role } from '@shop/contracts';
-import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor } from '../database/drizzle.js';
@@ -13,6 +13,7 @@ import {
   newSessionToken,
   SESSION_LIFETIMES,
 } from './session-policy.js';
+import { USER_COLUMNS } from './user-columns.js';
 import { sessions, users } from './users.schema.js';
 
 export const SESSION_STORE = Symbol('SESSION_STORE');
@@ -93,15 +94,7 @@ export class PostgresSessionStore implements SessionStore {
         expiresAt: sessions.expiresAt,
         absoluteExpiresAt: sessions.absoluteExpiresAt,
         lastSeenAt: sessions.lastSeenAt,
-        user: {
-          id: users.id,
-          email: users.email,
-          firstName: users.firstName,
-          lastName: users.lastName,
-          role: users.role,
-          locale: users.locale,
-          emailVerified: sql<boolean>`${users.emailVerifiedAt} IS NOT NULL`,
-        },
+        user: USER_COLUMNS,
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))

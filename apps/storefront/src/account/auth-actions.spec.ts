@@ -66,6 +66,8 @@ const user = {
   role: 'customer',
   locale: 'uk',
   emailVerified: false,
+  paternalName: null,
+  phone: null,
 };
 const session = {
   token: SESSION,

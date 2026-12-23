@@ -149,7 +149,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change the signed-in user’s name, patronymic or phone
+         * @description The phone is stored as +380… and is not confirmed; two accounts may have the same one. Orders already placed keep the contacts they were placed with.
+         */
+        patch: operations["updateProfile"];
         trace?: never;
     };
     "/me/password": {
@@ -1336,6 +1340,13 @@ export interface components {
             token: string;
             newPassword: string;
         };
+        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts. */
+        UpdateProfileRequest: {
+            firstName?: string;
+            lastName?: string;
+            paternalName?: string | null;
+            phone?: string | null;
+        };
         /** @description Ends every session of the user and returns a new one for this device. */
         ChangePasswordRequest: {
             currentPassword: string;
@@ -1682,6 +1693,8 @@ export interface components {
             email: string;
             firstName: string;
             lastName: string;
+            paternalName: string | null;
+            phone: string | null;
             role: components["schemas"]["Role"];
             locale: components["schemas"]["Locale"];
             emailVerified: boolean;
@@ -1730,6 +1743,8 @@ export interface components {
             email: string;
             firstName: string;
             lastName: string;
+            paternalName: string | null;
+            phone: string | null;
             role: components["schemas"]["Role"];
             locale: components["schemas"]["Locale"];
             emailVerified: boolean;
@@ -3010,6 +3025,88 @@ export interface operations {
             };
             /** @description No valid session (`unauthenticated`). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description The user after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description A field is invalid (`validation_error`); a phone with `invalid_phone`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

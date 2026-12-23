@@ -20,7 +20,7 @@ import { DiscountsService } from './discounts.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
-import { ukrainianPhone } from './phone.js';
+import { ukrainianPhone } from '../platform/phone.js';
 
 /**
  * Statuses staff may cancel (#247, decision 1). A paid order, or a card order in `fulfilling`,

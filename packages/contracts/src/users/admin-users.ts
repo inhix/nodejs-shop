@@ -5,6 +5,8 @@ import { roleSchema, userSchema } from './users.js';
 
 /** A user as staff see it in the admin app. */
 export const adminUserSchema = userSchema
+  // Personal details staff do not need to manage accounts (#400).
+  .omit({ paternalName: true, phone: true })
   .extend({ createdAt: z.iso.datetime() })
   .meta({ id: 'AdminUser' });
 
