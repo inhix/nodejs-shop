@@ -76,8 +76,9 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
 
 ## Endpoints
 
-- `/` and `/en` (#338): the home page: a line about the shop, the top-level categories, the 8
-  newest products and three facts (delivery, payment, returns). Rendered per request from the
+- `/` and `/en` (#338): the home page: the hero with the 6 newest products, the categories, up
+  to 8 popular fabrics (#408; the next newest products while fewer than 4 are popular) and the
+  printing preview. Rendered per request from the
   public API client's cached answers (`src/seo/public-catalog.ts`). Unknown paths render the
   localized 404 page.
 - Search engines (#338, `src/seo/`): every public page (home, catalog, categories, products) has

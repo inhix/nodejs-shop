@@ -5,21 +5,22 @@ import { getTranslations } from 'next-intl/server';
 import { ProductCard } from '../../catalog/product-card';
 import { CategoryIndex } from '../../home/category-index';
 import { homeCategories } from '../../home/home-categories';
+import { HERO_NEWEST, HOME_GRID, homeFabrics } from '../../home/home-fabrics';
 import { HomeHero } from '../../home/home-hero';
 import { PrintSoon } from '../../home/print-soon';
 import { Link } from '../../i18n/navigation';
 import { sellerDetails } from '../../legal/seller';
-import { getNewestProducts, getPublicCategories } from '../../seo/public-catalog';
+import {
+  getNewestProducts,
+  getPopularFabrics,
+  getPublicCategories,
+} from '../../seo/public-catalog';
 import { JsonLd } from '../../seo/json-ld';
 import { publicPageMetadata } from '../../seo/site-metadata';
 import { organizationData } from '../../seo/structured-data';
 
 // Rendered per request from the API's cached answers (5 minutes): the build has no API.
 export const dynamic = 'force-dynamic';
-
-/** The hero's newest products and the "Більше тканин" grid after them (#346 decision 6). */
-const HERO_NEWEST = 6;
-const MORE = 8;
 
 export async function generateMetadata({ params }: PageProps<'/[locale]'>): Promise<Metadata> {
   const locale: Locale = (await params).locale === 'en' ? 'en' : 'uk';
@@ -28,25 +29,25 @@ export async function generateMetadata({ params }: PageProps<'/[locale]'>): Prom
 }
 
 /**
- * The home page in design E1 (#353): the hero with the newest products, the categories, more
- * products (the next newest, until there is sales data for "Популярні") and printing, which is
- * coming. One request gives both product lists.
+ * The home page in design E1 (#353): the hero with the newest products, the categories, the
+ * popular fabrics (#408; the next newest products until enough fabric is sold) and printing,
+ * which is coming.
  */
 export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const locale: Locale = (await params).locale === 'en' ? 'en' : 'uk';
   const t = await getTranslations({ locale, namespace: 'Home' });
   const tShop = await getTranslations({ locale, namespace: 'Shop' });
-  const [categories, newest] = await Promise.all([
+  const [categories, newest, popular] = await Promise.all([
     getPublicCategories(locale),
-    getNewestProducts(locale, HERO_NEWEST + MORE),
+    getNewestProducts(locale, HERO_NEWEST + HOME_GRID),
+    getPopularFabrics(locale),
   ]);
   const listed = categories.ok ? homeCategories(categories.data) : [];
-  const products = newest.ok ? newest.data.items : [];
-  const more = products.slice(HERO_NEWEST);
+  const { hero, grid } = homeFabrics(newest.ok ? newest.data.items : [], popular);
   return (
     <div className="flex flex-col gap-14 max-md:gap-10">
       <JsonLd data={organizationData(sellerDetails(), tShop('name'))} />
-      <HomeHero newest={products.slice(0, HERO_NEWEST)} />
+      <HomeHero newest={hero} />
       {listed.length > 0 && (
         <section aria-labelledby="home-categories" className="flex flex-col gap-4">
           <h2 id="home-categories" className="text-[1.75rem] font-semibold max-md:text-[1.375rem]">
@@ -55,11 +56,11 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
           <CategoryIndex categories={listed} />
         </section>
       )}
-      {more.length > 0 && (
-        <section aria-labelledby="home-more" className="flex flex-col gap-4">
+      {grid.products.length > 0 && (
+        <section aria-labelledby="home-fabrics" className="flex flex-col gap-4">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 id="home-more" className="text-[1.75rem] font-semibold max-md:text-[1.375rem]">
-              {t('more')}
+            <h2 id="home-fabrics" className="text-[1.75rem] font-semibold max-md:text-[1.375rem]">
+              {t(grid.title)}
             </h2>
             <Link href="/catalog" className="text-sm font-semibold underline underline-offset-4">
               {t('allCatalog')}
@@ -67,7 +68,7 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
           </div>
           {/* Three columns show six; four (from 1280 px) and two (phones) show all eight. */}
           <ul className="grid grid-cols-2 gap-4 max-md:gap-2.5 md:grid-cols-3 md:max-xl:[&>li:nth-child(n+7)]:hidden xl:grid-cols-4">
-            {more.map((product) => (
+            {grid.products.map((product) => (
               <li key={product.id}>
                 <ProductCard product={product} />
               </li>

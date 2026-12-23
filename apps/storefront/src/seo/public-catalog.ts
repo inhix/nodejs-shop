@@ -1,5 +1,9 @@
 import 'server-only';
-import { storeCategoryListSchema, storeProductListSchema } from '@shop/contracts';
+import {
+  storeCategoryListSchema,
+  storePopularFabricsSchema,
+  storeProductListSchema,
+} from '@shop/contracts';
 import type { Locale, ProductSummary, StoreCategory, StoreProductList } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import type { Loaded } from '@shop/next-session/api-result';
@@ -30,6 +34,15 @@ export async function getNewestProducts(
       params: { query: { locale, sort: 'newest', limit } },
     }),
   );
+}
+
+/** The home page's "Популярні тканини" (#408), most bought first; empty until enough is sold. */
+export async function getPopularFabrics(locale: Locale): Promise<ProductSummary[]> {
+  const loaded = await load(storePopularFabricsSchema, () =>
+    getPublicApiClient().GET('/store/popular-fabrics', { params: { query: { locale } } }),
+  );
+  // Without them the page shows newer products instead.
+  return loaded.ok ? loaded.data.items : [];
 }
 
 /**
