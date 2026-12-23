@@ -1,10 +1,20 @@
-import type { Category } from '@shop/contracts';
+import type { StoreCategory } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { searchItems } from './search-items';
 
 function category(slug: string, name: string, sortOrder: number, parentId: string | null = null) {
-  return { id: `id-${slug}`, parentId, slug, name, sortOrder } satisfies Category;
+  return {
+    id: `id-${slug}`,
+    parentId,
+    slug,
+    name,
+    sortOrder,
+    productCount: 1,
+    measure: 'length',
+    priceFrom: { amount: 24_550, currency: 'UAH' },
+    imageUrl: `https://media.example/${slug}.jpg`,
+  } satisfies StoreCategory;
 }
 
 const categories = [
@@ -17,8 +27,13 @@ describe('searchItems', () => {
   it('before typing: recent searches, top-level categories in order, then the whole catalog', () => {
     expect(searchItems('', ['фліс'], categories)).toEqual([
       { kind: 'recent', query: 'фліс' },
-      { kind: 'category', slug: 'lon', name: 'Льон' },
-      { kind: 'category', slug: 'viskoza', name: 'Віскоза' },
+      { kind: 'category', slug: 'lon', name: 'Льон', imageUrl: 'https://media.example/lon.jpg' },
+      {
+        kind: 'category',
+        slug: 'viskoza',
+        name: 'Віскоза',
+        imageUrl: 'https://media.example/viskoza.jpg',
+      },
       { kind: 'catalog' },
     ]);
   });
@@ -27,7 +42,7 @@ describe('searchItems', () => {
     expect(searchItems(' ЛЬ ', ['льон на скатертину', 'фліс'], categories)).toEqual([
       { kind: 'search', query: 'ЛЬ' },
       { kind: 'recent', query: 'льон на скатертину' },
-      { kind: 'category', slug: 'lon', name: 'Льон' },
+      { kind: 'category', slug: 'lon', name: 'Льон', imageUrl: 'https://media.example/lon.jpg' },
     ]);
   });
 

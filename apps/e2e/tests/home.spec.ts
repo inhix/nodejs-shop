@@ -21,3 +21,18 @@ test('the home page leads to the printing preview and the catalog @phone', async
   await page.getByRole('link', { name: 'Обрати тканину' }).click();
   await expect(page).toHaveURL(/\/catalog$/);
 });
+
+test('the home page lists the categories with counts and lowest prices @phone', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const categories = page.getByRole('region', { name: 'Категорії' });
+  const rows = categories.getByRole('listitem');
+  // Fabric first; "Нитки" has no products, so it is not here.
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('24 тканини · від 500,00 ₴/м');
+  await expect(rows.nth(1)).toContainText('2 товари · від 300,00 ₴');
+  await categories.getByRole('link', { name: 'Тканини' }).click();
+  await expect(page).toHaveURL(/\/catalog\/tkanyny$/);
+  await expect(page.getByText('24 товари').first()).toBeAttached();
+});

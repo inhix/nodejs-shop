@@ -1,10 +1,10 @@
-import type { Category } from '@shop/contracts';
+import type { StoreCategory } from '@shop/contracts';
 
 /** One row of the search panel (#351). */
 export type SearchItem =
   | { kind: 'search'; query: string }
   | { kind: 'recent'; query: string }
-  | { kind: 'category'; slug: string; name: string }
+  | { kind: 'category'; slug: string; name: string; imageUrl: string | null }
   | { kind: 'catalog' };
 
 const contains = (text: string, part: string) =>
@@ -19,14 +19,14 @@ const contains = (text: string, part: string) =>
 export function searchItems(
   text: string,
   recent: readonly string[],
-  categories: readonly Category[],
+  categories: readonly StoreCategory[],
 ): SearchItem[] {
   const term = text.trim();
   const topLevel = categories
     .filter((category) => category.parentId === null)
     .sort((a, b) => a.sortOrder - b.sortOrder);
-  const categoryItems = (list: readonly Category[]): SearchItem[] =>
-    list.map((category) => ({ kind: 'category', slug: category.slug, name: category.name }));
+  const categoryItems = (list: readonly StoreCategory[]): SearchItem[] =>
+    list.map(({ slug, name, imageUrl }) => ({ kind: 'category', slug, name, imageUrl }));
 
   if (term === '') {
     return [

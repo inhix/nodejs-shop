@@ -550,7 +550,8 @@
         "shortText": "картка або при отриманні"
       }
     },
-    "heroFactsLabel": "Відріз, зразки й доставка"
+    "heroFactsLabel": "Відріз, зразки й доставка",
+    "fabricTotal": "{count, plural, one {# тканина} few {# тканини} many {# тканин} other {# тканини}}"
   },
   "Legal": {
     "titles": {
