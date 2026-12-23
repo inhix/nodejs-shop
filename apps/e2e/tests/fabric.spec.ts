@@ -53,6 +53,8 @@ test('a guest buys 1,3 м of fabric with cash on delivery @phone', async ({ page
   await expect(page.getByText('700,00 ₴').first()).toBeVisible();
   await page.getByRole('button', { name: /Зменшити кількість/ }).click();
   await expect(quantity).toHaveText('1,3 м');
+  // The line's buttons are dimmed while a change is saved: check once they are back.
+  await expect(page.getByRole('button', { name: /Видалити з кошика/ })).toBeEnabled();
   await checkAccessibility(page, testInfo, 'the cart with fabric');
 
   await fillCheckout(page, {

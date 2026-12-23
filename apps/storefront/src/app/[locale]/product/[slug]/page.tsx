@@ -104,8 +104,12 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(productJsonLd(product)) }}
         />
-        {/* The gallery stays in view while the purchase area (and short specs) scroll. */}
-        <div className={cn('md:sticky md:top-6', sideSpecs && 'lg:row-span-2')}>
+        {/*
+          The gallery stays in view while the purchase area and short specs scroll, on desktop
+          only: there nothing else is in its column. Where the specs span both columns (a long
+          list, or below 1024 px) it scrolls away, or it would slide over them.
+        */}
+        <div className={cn(sideSpecs && 'lg:sticky lg:top-6 lg:row-span-2')}>
           <Suspense fallback={<ProductGallery {...gallery} requestedVariantId={null} />}>
             <SelectedVariantGallery {...gallery} />
           </Suspense>

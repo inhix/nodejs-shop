@@ -43,3 +43,22 @@ test('the product page shows the route, key facts, a folded description and simi
   await expect(similar.getByRole('link', { name: /Тканина 01/ })).toHaveCount(0);
   await checkAccessibility(page, testInfo, 'the product page');
 });
+
+test('the gallery never covers the specs while scrolling (owner, #383)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one width with a sticky-capable layout');
+  const { products } = stack();
+  // A tablet's width: the specs span both columns under the gallery.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto(`/product/${products.fabric}`);
+  const specs = page.getByRole('region', { name: 'Характеристики' });
+  await specs.scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 200);
+  const gallery = page.locator('article > div').first();
+  const [g, s] = await Promise.all([gallery.boundingBox(), specs.boundingBox()]);
+  if (g === null || s === null) throw new Error('No layout boxes');
+  const overlaps =
+    g.y < s.y + s.height && s.y < g.y + g.height && g.x < s.x + s.width && s.x < g.x + g.width;
+  expect(overlaps).toBe(false);
+});
