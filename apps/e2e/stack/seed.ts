@@ -14,6 +14,13 @@ INSERT INTO pickup_points (id, city_id, carrier, provider_ref, kind, number, nam
 ('0193b6d0-0000-7000-8000-00000000b002', '0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-locker', 'locker', '20001', 'Поштомат №20001: вул. Тестова, 2', 'Тестоград, Тестова, 2', '20001 тестова', '01001', 30, '{"Monday":"00:00-23:59"}', 'postomat', 'Postomat', 'Working', true, now());
 `;
 
+/** Five visitors' searches at once (ADR 0035): every test comes from one address. */
+const POPULAR_SEARCHES_SQL = `
+INSERT INTO search_counts (day, locale, query, searches)
+VALUES ((now() AT TIME ZONE 'UTC')::date, 'uk', 'шапка', 9),
+       ((now() AT TIME ZONE 'UTC')::date, 'uk', 'рідкісне', 4);
+`;
+
 interface Created {
   id: string;
   slug: string;
@@ -36,7 +43,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       '-d',
       'shop',
     ],
-    PICKUP_POINTS_SQL,
+    PICKUP_POINTS_SQL + POPULAR_SEARCHES_SQL,
   );
 
   const login = await fetch(`${API}/auth/login`, {
