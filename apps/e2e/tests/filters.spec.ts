@@ -29,7 +29,8 @@ test('the catalog filters fabric by composition and colour, with counts and tota
   await hydrated(linen);
   await page.evaluate(() => {
     (window as unknown as { samePage: boolean }).samePage = true;
-    window.scrollTo(0, 200);
+    // Within what the shortest result (one product) can scroll.
+    window.scrollTo(0, 100);
   });
   await linen.check();
   await expect(page).toHaveURL((url) => url.searchParams.getAll('fibre').join() === 'linen');
@@ -46,7 +47,7 @@ test('the catalog filters fabric by composition and colour, with counts and tota
       (window as unknown as { samePage?: boolean }).samePage,
       window.scrollY,
     ]),
-  ).toEqual([true, 200]);
+  ).toEqual([true, 100]);
   const card = page.getByRole('link', { name: /Тканина 02/ });
   await expect(card).toContainText('100% льон · 140 см');
   // A group's counts ignore its own ticks: the other blue fabrics' fibres are still offered

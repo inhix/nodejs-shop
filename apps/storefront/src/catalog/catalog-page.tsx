@@ -97,26 +97,40 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const sort = filters.sort ?? (filters.q === undefined ? 'newest' : 'relevance');
   const sortOptions = sorts.map((value) => ({ sort: value, query: sortParams(filters, value) }));
 
+  // The route to this listing, the listing itself last: its own crumb is the heading below.
+  const categoryCrumbs =
+    category !== undefined && categories.ok
+      ? categoryTrail(categories.data, category.slug).map((c) => ({
+          name: c.name,
+          path: `/catalog/${c.slug}` as const,
+        }))
+      : [{ name: t('title'), path: '/catalog' as const }];
+  const searching = filters.q !== undefined;
+  const trail = searching
+    ? [...categoryCrumbs, { name: heading, path: '/catalog' as const }]
+    : categoryCrumbs;
+
   return (
-    <div className="flex flex-col gap-6">
-      {category !== undefined && categories.ok && (
-        <Breadcrumbs
-          locale={siteLocale(locale)}
-          trail={categoryTrail(categories.data, category.slug).map((c) => ({
-            name: c.name,
-            path: `/catalog/${c.slug}` as const,
-          }))}
-        />
-      )}
-      {/* E1: the sort on the heading's line from 1024 px, so the products start right below. */}
-      <div className="flex items-end justify-between gap-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
-            {heading}
-          </h1>
+    <div className="flex flex-col gap-5">
+      {/*
+        The heading as the route's last step, the way most shops head a listing (owner, #381):
+        "Головна › Тканини › Льон · 11 товарів", small, with the sort on the same line from
+        1024 px, so the products start right below.
+      */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+          <Breadcrumbs
+            locale={siteLocale(locale)}
+            trail={trail}
+            parentsOnly
+            structuredData={!searching}
+          />
+          <h1 className="font-sans text-base font-semibold">{heading}</h1>
           {products.ok && (
-            // E1: "48 тканин" under the heading; the total with the filters (#381).
-            <p className="text-muted-foreground">{t('total', { count: products.data.total })}</p>
+            <p className="text-muted-foreground">
+              <span aria-hidden="true">· </span>
+              <span>{t('total', { count: products.data.total })}</span>
+            </p>
           )}
         </div>
         <div className="w-56 shrink-0 max-lg:hidden">
