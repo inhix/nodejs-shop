@@ -121,9 +121,10 @@ export function CatalogNavMenu({ label }: { label: string }) {
           ) : categories.status !== 'ready' ? (
             <div className="h-24 animate-pulse bg-muted" aria-hidden="true" />
           ) : (
-            <ul className="grid grid-cols-3 gap-x-8 gap-y-5">
+            // Columns, not a grid: a category with many subcategories does not push a whole row down.
+            <ul className="columns-3 gap-x-8">
               {categoryTree(categories.items).map((category) => (
-                <li key={category.id}>
+                <li key={category.id} className="mb-5 break-inside-avoid">
                   <Link
                     href={`/catalog/${category.slug}`}
                     className={cn(linkStyle, 'font-semibold')}
