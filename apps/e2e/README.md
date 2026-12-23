@@ -44,3 +44,11 @@ for React to hydrate the element (`hydrated()`): a click on server-rendered HTML
 
 In CI the `e2e` job runs on every PR and push to `main` and uploads the report, traces and
 service logs when it fails.
+
+## Why lint and typecheck do not build the apps
+
+This package depends on the API and the storefront only to run them, so `turbo.json` gives
+`@shop/e2e#lint` and `@shop/e2e#typecheck` their own `dependsOn` without the apps. With the usual
+`^build`, turbo ran `next build` while the storefront's own lint or typecheck generated route
+types. The build empties `.next`, and the run failed now and then with
+`ENOENT … .next/types/routes.d.ts` (#401). `pnpm e2e` still builds both apps first.

@@ -13,9 +13,6 @@
     "typecheck": {
       "dependsOn": ["^build"]
     },
-    // The e2e package depends on the apps only to run them. With "^build" these two tasks would
-    // build the storefront while its own lint or typecheck generates route types in the same
-    // .next, which `next build` empties: "ENOENT … .next/types/routes.d.ts" now and then.
     "@shop/e2e#lint": {
       "dependsOn": ["@shop/config-eslint#build", "@shop/config-ts#build"]
     },
