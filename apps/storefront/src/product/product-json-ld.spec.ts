@@ -16,6 +16,7 @@ const product: ProductDetail = {
     sortOrder: 0,
   },
   details: null,
+  samplePrice: null,
   variants: [
     {
       id: '01930000-0000-7000-8000-000000000003',

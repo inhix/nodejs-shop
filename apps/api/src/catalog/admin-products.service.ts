@@ -11,6 +11,7 @@ import type {
   SetStockRequest,
   Stock,
   Measure,
+  Money,
   VariantAttributes,
   VariantInput,
   VariantStock,
@@ -47,6 +48,7 @@ import {
   unknownCategory,
 } from './editing.js';
 import { imagesOf, toAdminImage } from './images.js';
+import { samplePriceOf } from './sample-price.js';
 import { slugify } from './slug.js';
 
 const PRODUCT_COLUMNS = {
@@ -56,6 +58,7 @@ const PRODUCT_COLUMNS = {
   name: products.name,
   description: products.description,
   status: products.status,
+  samplePriceAmount: products.samplePriceAmount,
   version: products.version,
   createdAt: products.createdAt,
   updatedAt: products.updatedAt,
@@ -80,8 +83,9 @@ const VARIANT_COLUMNS = {
 
 type ProductRow = Omit<
   AdminProduct,
-  'details' | 'variants' | 'images' | 'createdAt' | 'updatedAt'
+  'details' | 'samplePrice' | 'variants' | 'images' | 'createdAt' | 'updatedAt'
 > & {
+  samplePriceAmount: number | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -129,6 +133,21 @@ function toAdminVariant(row: VariantRow, stock: Stock): AdminVariant {
   };
 }
 
+/** The product's own fields, as both the list and the product answer them. */
+function toProductFields<T extends ProductRow>({
+  samplePriceAmount,
+  createdAt,
+  updatedAt,
+  ...row
+}: T) {
+  return {
+    ...row,
+    samplePrice: samplePriceOf(samplePriceAmount),
+    createdAt: createdAt.toISOString(),
+    updatedAt: updatedAt.toISOString(),
+  };
+}
+
 function toAdminProduct(
   row: ProductRow,
   details: AdminProduct['details'],
@@ -137,10 +156,8 @@ function toAdminProduct(
   images: AdminProduct['images'],
 ): AdminProduct {
   return {
-    ...row,
+    ...toProductFields(row),
     details,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
     variants: variants.map((variant) => toAdminVariant(variant, stockOf(stock, variant.id))),
     images,
   };
@@ -255,6 +272,19 @@ function assertOneMeasure(variants: readonly VariantInput[]): void {
   }
 }
 
+/** 400 for a sample price on a product sold by the piece (ADR 0034). */
+function assertSamplesFitMeasure(measure: Measure, samplePrice: Money | null): void {
+  if (measure === 'length' || samplePrice === null) return;
+  throw new ValidationProblemException([
+    {
+      in: 'body',
+      pointer: '/samplePrice',
+      code: 'not_sold_by_length',
+      detail: 'Only fabric sold by length has samples.',
+    },
+  ]);
+}
+
 /** 400 for the fields that belong to the other measure in a variant edit. */
 function assertFieldsFitMeasure(measure: Measure, request: UpdateVariantRequest): void {
   const misplaced =
@@ -356,11 +386,7 @@ export class AdminProductsService {
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
     return {
-      items: page.map((row) => ({
-        ...row,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      })),
+      items: page.map(toProductFields),
       nextCursor:
         rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
     };
@@ -383,7 +409,9 @@ export class AdminProductsService {
     assertDistinct(request.variants.map((variant) => variant.attributes));
     const details = storedDetails(request.details);
     // assertOneMeasure made them all the same; the schema requires at least one variant.
-    assertDetailsFitMeasure(request.variants[0]?.measure ?? 'piece', details);
+    const measure = request.variants[0]?.measure ?? 'piece';
+    assertDetailsFitMeasure(measure, details);
+    assertSamplesFitMeasure(measure, request.samplePrice);
 
     return this.db.transaction(async (tx) => {
       await lockActiveCategory(tx, request.categoryId, '/categoryId');
@@ -396,6 +424,7 @@ export class AdminProductsService {
             name: request.name,
             description: request.description,
             status: request.status,
+            samplePriceAmount: request.samplePrice?.amount ?? null,
           })
           .returning(PRODUCT_COLUMNS),
       );
@@ -419,6 +448,9 @@ export class AdminProductsService {
             categoryId: { from: null, to: product.categoryId },
             status: { from: null, to: product.status },
             ...(details !== null && { details: { from: null, to: details } }),
+            ...(request.samplePrice !== null && {
+              samplePrice: { from: null, to: request.samplePrice },
+            }),
           },
         },
         context,
@@ -442,9 +474,15 @@ export class AdminProductsService {
       if (current.version !== request.version) throw staleVersion('product', current.version);
       const variants = await activeVariants(tx, id);
       const details = request.details === undefined ? undefined : storedDetails(request.details);
-      if (details !== undefined) assertDetailsFitMeasure(variants[0]?.measure ?? 'piece', details);
+      const measure = variants[0]?.measure ?? 'piece';
+      if (details !== undefined) assertDetailsFitMeasure(measure, details);
+      if (request.samplePrice !== undefined) assertSamplesFitMeasure(measure, request.samplePrice);
       const changes = changedFields(
-        { ...current, details: withoutGroup(await adminDetailsOf(tx, id)) },
+        {
+          ...current,
+          samplePrice: samplePriceOf(current.samplePriceAmount),
+          details: withoutGroup(await adminDetailsOf(tx, id)),
+        },
         { ...request, details },
       );
       if (Object.keys(changes).length === 0) {
@@ -463,6 +501,9 @@ export class AdminProductsService {
             ...(request.description !== undefined && { description: request.description }),
             ...(request.slug !== undefined && { slug: request.slug }),
             ...(request.status !== undefined && { status: request.status }),
+            ...(request.samplePrice !== undefined && {
+              samplePriceAmount: request.samplePrice?.amount ?? null,
+            }),
             version: current.version + 1,
           })
           .where(eq(products.id, id))

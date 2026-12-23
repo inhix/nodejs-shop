@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   addCartItemRequestSchema,
+  addCartSampleRequestSchema,
   cartItemParamsSchema,
   cartSchema,
   storeLocaleQuerySchema,
@@ -18,6 +19,7 @@ import {
 } from '@shop/contracts';
 import type {
   AddCartItemRequest,
+  AddCartSampleRequest,
   Cart,
   CartItemParams,
   StoreLocaleQuery,
@@ -81,5 +83,28 @@ export class StoreCartController {
     @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
   ): Promise<Cart> {
     return this.service.removeItem(owner, params.variantId, query.locale);
+  }
+
+  /** One 10×10 cm sample of a fabric's colour (ADR 0034). */
+  @Post('samples')
+  @HttpCode(HttpStatus.OK)
+  @ResponseSchema(cartSchema)
+  addSample(
+    @Req() request: FastifyRequest,
+    @CurrentCartOwner() owner: CartOwner,
+    @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
+    @ValidBody(addCartSampleRequestSchema) body: AddCartSampleRequest,
+  ): Promise<Cart> {
+    return this.service.addSample(owner, body.variantId, query.locale, request.ip);
+  }
+
+  @Delete('samples/:variantId')
+  @ResponseSchema(cartSchema)
+  removeSample(
+    @CurrentCartOwner() owner: CartOwner,
+    @ValidParams(cartItemParamsSchema) params: CartItemParams,
+    @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
+  ): Promise<Cart> {
+    return this.service.removeItem(owner, params.variantId, query.locale, 'sample');
   }
 }

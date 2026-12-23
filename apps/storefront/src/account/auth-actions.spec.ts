@@ -74,6 +74,7 @@ const session = {
 };
 const cart = (quantities: number[]) => ({
   lines: quantities.map((quantity, index) => ({
+    kind: 'product',
     variantId: `0193b6d0-0000-7000-8000-00000000001${String(index)}`,
     productId: '0193b6d0-0000-7000-8000-000000000009',
     productSlug: 'kedy',

@@ -74,6 +74,14 @@ export const pricePerMetreInputSchema = z
   })
   .meta({ id: 'PricePerMetreInput' });
 
+/** What a fabric's 10×10 cm sample costs (ADR 0034): above zero, since no order is free. */
+export const samplePriceInputSchema = z
+  .strictObject({
+    amount: z.int().min(1).max(MAX_KOPIYKAS),
+    currency: z.literal('UAH'),
+  })
+  .meta({ id: 'SamplePriceInput' });
+
 export const adminVariantSchema = z
   .object({
     id: z.uuid(),
@@ -106,6 +114,8 @@ const adminProductFields = {
   name: localizedTextSchema,
   description: localizedTextSchema.nullable(),
   status: productStatusSchema,
+  /** What a sample costs (ADR 0034); `null` when the product has none. */
+  samplePrice: moneySchema.nullable(),
   version: versionSchema,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -190,6 +200,8 @@ export const createProductRequestSchema = z
     status: productStatusSchema.default('draft'),
     /** Width and density are for fabric only (ADR 0033). */
     details: productDetailsInputSchema.nullable().default(null),
+    /** Fabric only (ADR 0034); `null`: no samples. */
+    samplePrice: samplePriceInputSchema.nullable().default(null),
     variants: z.array(variantInputSchema).min(1).max(100),
   })
   .meta({ id: 'CreateProductRequest' });
@@ -207,6 +219,8 @@ export const updateProductRequestSchema = z
     status: productStatusSchema.optional(),
     /** Replaces the details whole; `null` removes them. */
     details: productDetailsInputSchema.nullable().optional(),
+    /** Fabric only; `null` stops offering samples. */
+    samplePrice: samplePriceInputSchema.nullable().optional(),
   })
   .meta({ id: 'UpdateProductRequest' });
 

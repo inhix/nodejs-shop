@@ -83,6 +83,7 @@ describe('product detail', () => {
     description: null,
     category: { id: ID, parentId: null, slug: 'shoes', name: 'Взуття', sortOrder: 0 },
     details: null,
+    samplePrice: null,
     variants: [
       {
         id: ID,
@@ -152,7 +153,17 @@ describe('what the storefront and the user endpoints expose', () => {
     [
       'ProductDetail',
       productDetailSchema,
-      ['id', 'slug', 'name', 'description', 'category', 'details', 'variants', 'images'],
+      [
+        'id',
+        'slug',
+        'name',
+        'description',
+        'category',
+        'details',
+        'samplePrice',
+        'variants',
+        'images',
+      ],
     ],
     ['ProductImage', productImageSchema, ['url', 'alt', 'variantId']],
     ['Category', categorySchema, ['id', 'parentId', 'slug', 'name', 'sortOrder']],

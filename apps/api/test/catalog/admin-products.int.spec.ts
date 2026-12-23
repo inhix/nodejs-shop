@@ -815,6 +815,62 @@ describe('admin products and variants (real Postgres)', () => {
       ]);
     });
 
+    it('prices a fabric’s samples, for staff and on the product page (ADR 0034)', async () => {
+      const price = { amount: 2_500, currency: 'UAH' };
+      const product = await created({
+        status: 'active',
+        samplePrice: price,
+        variants: [fabric({})],
+      });
+      expect(product.samplePrice).toEqual(price);
+      const page = async () =>
+        productDetailSchema.parse(
+          (await app.inject({ method: 'GET', url: `/store/products/${product.slug}` })).json(),
+        ).samplePrice;
+      expect(await page()).toEqual(price);
+
+      const removed = await call('PATCH', `/admin/products/${product.id}`, {
+        version: product.version,
+        samplePrice: null,
+      });
+      expect(removed.statusCode).toBe(200);
+      expect(adminProductSchema.parse(removed.json())).toMatchObject({
+        samplePrice: null,
+        version: product.version + 1,
+      });
+      expect(await page()).toBeNull();
+      const audits = await database.db
+        .select({ changes: auditLog.changes })
+        .from(auditLog)
+        .where(eq(auditLog.entityId, product.id));
+      expect(audits.map((audit) => audit.changes)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ samplePrice: { from: null, to: price } }),
+          { samplePrice: { from: price, to: null } },
+        ]),
+      );
+    });
+
+    it('refuses a sample price of zero, or on a product sold by the piece', async () => {
+      const zero = await createProduct({
+        samplePrice: { amount: 0, currency: 'UAH' },
+        variants: [fabric({})],
+      });
+      expect(zero.statusCode).toBe(400);
+      const samplePrice = { amount: 2_500, currency: 'UAH' };
+      const piece = await created();
+      expect(piece.samplePrice).toBeNull();
+      for (const response of [
+        await createProduct({ samplePrice }),
+        await call('PATCH', `/admin/products/${piece.id}`, { version: piece.version, samplePrice }),
+      ]) {
+        expect(response.statusCode).toBe(400);
+        expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+          expect.objectContaining({ pointer: '/samplePrice', code: 'not_sold_by_length' }),
+        ]);
+      }
+    });
+
     it('refuses a composition that does not add up to 100%, at its pointer', async () => {
       const response = await createProduct({
         details: { composition: [{ fibre: 'cotton', percent: 90 }] },

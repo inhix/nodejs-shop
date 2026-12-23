@@ -414,6 +414,13 @@
       "when": 1798032684700,
       "tag": "0058_product_extra_specs",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798039202929,
+      "tag": "0059_fabric_samples",
+      "breakpoints": true
     }
   ]
 }

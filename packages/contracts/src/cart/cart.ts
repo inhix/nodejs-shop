@@ -19,6 +19,19 @@ export const MAX_CART_LINE_QUANTITY = 99;
 /** Most different variants in one cart. */
 export const MAX_CART_LINES = 50;
 
+/**
+ * What a line holds (ADR 0034): the variant itself, or a 10×10 cm sample of it. A cart may have
+ * both of one variant. A sample line is always one piece, at the product's sample price.
+ */
+export const LINE_KINDS = ['product', 'sample'] as const;
+
+export const lineKindSchema = z.enum(LINE_KINDS).meta({ id: 'LineKind' });
+
+export type LineKind = z.infer<typeof lineKindSchema>;
+
+/** Most samples in one cart, one per variant (colour). They do not count as `MAX_CART_LINES`. */
+export const MAX_CART_SAMPLES = 10;
+
 /** Request header carrying a guest's cart token, as the Next.js server keeps it. */
 export const CART_TOKEN_HEADER = 'x-cart-token';
 
@@ -72,6 +85,14 @@ export const updateCartItemRequestSchema = z
 
 export type UpdateCartItemRequest = z.infer<typeof updateCartItemRequestSchema>;
 
+/** `POST /store/cart/samples`: one sample of the variant; adding it again changes nothing. */
+export const addCartSampleRequestSchema = z
+  .strictObject({ variantId: uuidInputSchema })
+  .meta({ id: 'AddCartSampleRequest' });
+
+export type AddCartSampleRequest = z.infer<typeof addCartSampleRequestSchema>;
+
+/** The variant whose product line (`/items`) or sample line (`/samples`) is meant. */
 export const cartItemParamsSchema = z.strictObject({ variantId: uuidInputSchema });
 
 export type CartItemParams = z.infer<typeof cartItemParamsSchema>;
@@ -87,7 +108,7 @@ export const cartTokenHeaderSchema = z.object({
  * - `ok`: can be ordered as it is;
  * - `insufficient_stock`: fewer are available now than the quantity (customers never see stock
  *   counts, #80);
- * - `unavailable`: no longer on sale. Kept for the customer to remove; not in the subtotal;
+ * - `unavailable`: no longer on sale, or its samples no longer are. Kept for the customer to remove; not in the subtotal;
  * - `invalid_quantity`: the quantity no longer fits the variant's minimum or step (staff changed
  *   them, or a merge added two lengths): the customer changes it (ADR 0032).
  */
@@ -104,6 +125,8 @@ export type CartLineStatus = z.infer<typeof cartLineStatusSchema>;
 
 export const cartLineSchema = z
   .object({
+    /** With `variantId`, what identifies the line. */
+    kind: lineKindSchema,
     variantId: z.uuid(),
     productId: z.uuid(),
     productSlug: slugSchema,

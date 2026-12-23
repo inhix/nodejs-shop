@@ -96,6 +96,8 @@ export const products = pgTable(
     name: localizedText().notNull(),
     description: localizedText(),
     status: text({ enum: PRODUCT_STATUSES }).notNull().default('draft'),
+    /** Fabric only: what a 10×10 cm sample costs, in kopiykas (ADR 0034). NULL: no samples. */
+    samplePriceAmount: integer(),
     version: version(),
     /**
      * Search (#82), kept up to date by Postgres. Words of the name (weight A), the slug, which
@@ -128,6 +130,7 @@ export const products = pgTable(
     check('products_slug_format', sql`${table.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
     oneOf('products_status_valid', table.status, PRODUCT_STATUSES),
     positive('products_version_positive', table.version),
+    positive('products_sample_price_amount_positive', table.samplePriceAmount),
     localizedTextCheck('products_name_localized', table.name),
     localizedTextCheck('products_description_localized', table.description),
   ],

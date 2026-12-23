@@ -2,6 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   MAX_CART_LINE_QUANTITY,
   MAX_CART_LINES,
+  MAX_CART_SAMPLES,
   MAX_LENGTH_QUANTITY,
   lineTotal,
   maxLineQuantity,
@@ -15,12 +16,14 @@ import type {
   Cart,
   CartLine,
   CartLineStatus,
+  LineKind,
   Locale,
   UpdateCartItemRequest,
 } from '@shop/contracts';
 import { and, asc, count, eq, gt, inArray, or, sql } from 'drizzle-orm';
 
 import { CatalogService } from '../catalog/catalog.service.js';
+import type { CatalogVariant } from '../catalog/catalog.service.js';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
@@ -61,6 +64,15 @@ const notFound = (detail: string) =>
 
 const cartLimit = (detail: string) =>
   new ProblemException(HttpStatus.BAD_REQUEST, { code: 'cart_limit', detail });
+
+/** One line of a cart: a variant's own, or its sample's. */
+function lineOf(cartId: string, variantId: string, kind: LineKind) {
+  return and(
+    eq(cartItems.cartId, cartId),
+    eq(cartItems.variantId, variantId),
+    eq(cartItems.kind, kind),
+  );
+}
 
 /** The most of one variant in a line, in the variant's own words. */
 function lineLimit(variant: QuantityRule): ProblemException {
@@ -125,20 +137,17 @@ export class CartService {
     }
 
     const { cartId, token } = await this.db.transaction(async (tx) => {
-      const existing = await this.find(owner, tx, { lock: true });
-      const created = existing === undefined ? await this.create(owner, tx, clientIp) : undefined;
-      const cart = existing ?? created?.cart;
-      if (cart === undefined) throw new Error('Cart was neither found nor created');
+      const { cart, token } = await this.findOrCreate(owner, tx, clientIp);
 
       const [line] = await tx
         .select({ quantity: cartItems.quantity })
         .from(cartItems)
-        .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, request.variantId)));
+        .where(lineOf(cart.id, request.variantId, 'product'));
       const quantity = (line?.quantity ?? 0) + request.quantity;
       assertQuantityFits(variant, quantity);
       // `>=`, not `===`: a merge may leave more than 50 lines (#161), and then no new variant
       // fits until the customer is back under 50. Lines already in the cart can still change.
-      if (line === undefined && (await this.lineCount(cart.id, tx)) >= MAX_CART_LINES) {
+      if (line === undefined && (await this.lineCount(cart.id, 'product', tx)) >= MAX_CART_LINES) {
         throw cartLimit(`At most ${String(MAX_CART_LINES)} different items per cart.`);
       }
       await this.requireStock(request.variantId, quantity);
@@ -147,11 +156,51 @@ export class CartService {
         .insert(cartItems)
         .values({ cartId: cart.id, variantId: request.variantId, quantity })
         .onConflictDoUpdate({
-          target: [cartItems.cartId, cartItems.variantId],
+          target: [cartItems.cartId, cartItems.variantId, cartItems.kind],
           set: { quantity },
         });
       await this.touch(cart, tx);
-      return { cartId: cart.id, token: created?.token };
+      return { cartId: cart.id, token };
+    });
+
+    const view = await this.view(cartId, locale);
+    return token === undefined ? view : { ...view, cartToken: token };
+  }
+
+  /**
+   * Puts one sample of the variant in the cart (ADR 0034), beside a line of the variant itself
+   * if there is one. Adding it again changes nothing. A sample is offered while the variant could
+   * be bought: on sale, with a sample price, and a minimum cut in stock.
+   */
+  async addSample(
+    owner: CartOwner,
+    variantId: string,
+    locale: Locale,
+    clientIp?: string,
+  ): Promise<Cart> {
+    const variant = (await this.catalog.variantsForCart([variantId], locale)).get(variantId);
+    if (!variant?.buyable || variant.samplePrice === null) {
+      throw notFound('No such variant, it is not on sale, or it has no samples.');
+    }
+
+    const { cartId, token } = await this.db.transaction(async (tx) => {
+      const { cart, token } = await this.findOrCreate(owner, tx, clientIp);
+      const [line] = await tx
+        .select({ id: cartItems.id })
+        .from(cartItems)
+        .where(lineOf(cart.id, variantId, 'sample'));
+      if (line === undefined) {
+        // `>=`: a merge may leave more, as for product lines.
+        if ((await this.lineCount(cart.id, 'sample', tx)) >= MAX_CART_SAMPLES) {
+          throw cartLimit(`At most ${String(MAX_CART_SAMPLES)} samples per cart.`);
+        }
+        await this.requireStock(variantId, variant.minQuantity);
+        await tx
+          .insert(cartItems)
+          .values({ cartId: cart.id, variantId, kind: 'sample', quantity: 1 });
+      }
+      await this.touch(cart, tx);
+      return { cartId: cart.id, token };
     });
 
     const view = await this.view(cartId, locale);
@@ -166,7 +215,7 @@ export class CartService {
     locale: Locale,
   ): Promise<Cart> {
     const cartId = await this.db.transaction(async (tx) => {
-      const { cart, quantity } = await this.requireLine(owner, variantId, tx);
+      const { cart, quantity } = await this.requireLine(owner, variantId, 'product', tx);
       const variant = (await this.catalog.variantsForCart([variantId], locale)).get(variantId);
       // A cart line's variant always exists: variants are never hard-deleted (FK RESTRICT).
       if (variant === undefined) throw notFound('No such variant, or it is not on sale.');
@@ -182,20 +231,23 @@ export class CartService {
       await tx
         .update(cartItems)
         .set({ quantity: request.quantity })
-        .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, variantId)));
+        .where(lineOf(cart.id, variantId, 'product'));
       await this.touch(cart, tx);
       return cart.id;
     });
     return this.view(cartId, locale);
   }
 
-  /** Removes a line; 404 when the variant is not in the cart. */
-  async removeItem(owner: CartOwner, variantId: string, locale: Locale): Promise<Cart> {
+  /** Removes a line; 404 when the cart has no such line of the variant. */
+  async removeItem(
+    owner: CartOwner,
+    variantId: string,
+    locale: Locale,
+    kind: LineKind = 'product',
+  ): Promise<Cart> {
     const cartId = await this.db.transaction(async (tx) => {
-      const { cart } = await this.requireLine(owner, variantId, tx);
-      await tx
-        .delete(cartItems)
-        .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, variantId)));
+      const { cart } = await this.requireLine(owner, variantId, kind, tx);
+      await tx.delete(cartItems).where(lineOf(cart.id, variantId, kind));
       await this.touch(cart, tx);
       return cart.id;
     });
@@ -212,11 +264,17 @@ export class CartService {
   async lockForCheckout(
     owner: CartOwner,
     tx: Transaction,
-  ): Promise<{ cartId: string; lines: { variantId: string; quantity: number }[] } | undefined> {
+  ): Promise<
+    { cartId: string; lines: { variantId: string; kind: LineKind; quantity: number }[] } | undefined
+  > {
     const cart = await this.find(owner, tx, { lock: true });
     if (cart === undefined) return undefined;
     const lines = await tx
-      .select({ variantId: cartItems.variantId, quantity: cartItems.quantity })
+      .select({
+        variantId: cartItems.variantId,
+        kind: cartItems.kind,
+        quantity: cartItems.quantity,
+      })
       .from(cartItems)
       .where(eq(cartItems.cartId, cart.id))
       .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
@@ -224,22 +282,29 @@ export class CartService {
   }
 
   /**
-   * Removes the lines of these variants once their order is placed, in checkout's transaction
-   * (#167). Only those: a line added in another tab meanwhile stays in the cart.
+   * Removes the product lines of these variants once their order is placed, in checkout's
+   * transaction (#167). Only those: a line added in another tab meanwhile stays in the cart.
    */
   async removeLines(cartId: string, variantIds: readonly string[], tx: Transaction): Promise<void> {
     if (variantIds.length === 0) return;
     await tx
       .delete(cartItems)
-      .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.variantId, [...variantIds])));
+      .where(
+        and(
+          eq(cartItems.cartId, cartId),
+          eq(cartItems.kind, 'product'),
+          inArray(cartItems.variantId, [...variantIds]),
+        ),
+      );
   }
 
   /**
    * Moves the guest's cart into the customer's, after sign-in (#161). Each guest line is added
    * to the customer's cart, the same variant adding up to at most 99; then the guest cart is
-   * deleted. Every line is kept, even past 50 lines (decision 1): the 50-line limit applies to
-   * adding new variants. Stock is not checked; short lines are flagged on read. Without a
-   * (valid, unexpired) guest cart nothing happens, so the call is safe to repeat.
+   * deleted. A sample in both carts stays one sample (ADR 0034). Every line is kept, even past 50
+   * lines or 10 samples (decision 1): those limits apply to adding. Stock is not checked; short
+   * lines are flagged on read. Without a (valid, unexpired) guest cart nothing happens, so the
+   * call is safe to repeat.
    */
   async merge(userId: string, guestToken: string | undefined, locale: Locale): Promise<Cart> {
     const customer: CartOwner = { userId };
@@ -274,13 +339,16 @@ export class CartService {
 
       // Oldest guest lines first, so they keep their order after the customer's.
       await tx.execute(sql`
-        INSERT INTO cart_items (cart_id, variant_id, quantity)
-        SELECT ${target.id}::uuid, g.variant_id, g.quantity
+        INSERT INTO cart_items (cart_id, variant_id, kind, quantity)
+        SELECT ${target.id}::uuid, g.variant_id, g.kind, g.quantity
         FROM cart_items g
         WHERE g.cart_id = ${source.id}::uuid
         ORDER BY g.created_at, g.id
-        ON CONFLICT (cart_id, variant_id) DO UPDATE
-        SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, ${MAX_LENGTH_QUANTITY}),
+        ON CONFLICT (cart_id, variant_id, kind) DO UPDATE
+        SET quantity = CASE cart_items.kind
+              WHEN 'sample' THEN 1
+              ELSE LEAST(cart_items.quantity + EXCLUDED.quantity, ${MAX_LENGTH_QUANTITY})
+            END,
             updated_at = now()`);
       // The SQL above caps at the larger, fabric limit (the cart may not read catalog tables);
       // pieces come back down to theirs here. A fabric sum off its step shows `invalid_quantity`.
@@ -344,23 +412,34 @@ export class CartService {
     return { cart: { id: row.id, guest: true }, token };
   }
 
-  private async requireLine(owner: CartOwner, variantId: string, tx: Transaction) {
+  private async findOrCreate(
+    owner: CartOwner,
+    tx: Transaction,
+    clientIp?: string,
+  ): Promise<{ cart: CartRef; token: string | undefined }> {
+    const existing = await this.find(owner, tx, { lock: true });
+    return existing === undefined
+      ? this.create(owner, tx, clientIp)
+      : { cart: existing, token: undefined };
+  }
+
+  private async requireLine(owner: CartOwner, variantId: string, kind: LineKind, tx: Transaction) {
     const cart = await this.find(owner, tx, { lock: true });
     const notInCart = notFound('That item is not in the cart.');
     if (cart === undefined) throw notInCart;
     const [line] = await tx
       .select({ quantity: cartItems.quantity })
       .from(cartItems)
-      .where(and(eq(cartItems.cartId, cart.id), eq(cartItems.variantId, variantId)));
+      .where(lineOf(cart.id, variantId, kind));
     if (line === undefined) throw notInCart;
     return { cart, quantity: line.quantity };
   }
 
-  private async lineCount(cartId: string, tx: Transaction): Promise<number> {
+  private async lineCount(cartId: string, kind: LineKind, tx: Transaction): Promise<number> {
     const [row] = await tx
       .select({ lines: count() })
       .from(cartItems)
-      .where(eq(cartItems.cartId, cartId));
+      .where(and(eq(cartItems.cartId, cartId), eq(cartItems.kind, kind)));
     return row?.lines ?? 0;
   }
 
@@ -382,7 +461,13 @@ export class CartService {
     await tx
       .update(cartItems)
       .set({ quantity: MAX_CART_LINE_QUANTITY })
-      .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.variantId, pieces)));
+      .where(
+        and(
+          eq(cartItems.cartId, cartId),
+          eq(cartItems.kind, 'product'),
+          inArray(cartItems.variantId, pieces),
+        ),
+      );
   }
 
   /** 409 when fewer than `quantity` are available now. Never says how many are (#80). */
@@ -411,7 +496,11 @@ export class CartService {
   /** The cart with the catalog's current prices and today's stock. */
   private async view(cartId: string, locale: Locale): Promise<Cart> {
     const items = await this.db
-      .select({ variantId: cartItems.variantId, quantity: cartItems.quantity })
+      .select({
+        variantId: cartItems.variantId,
+        kind: cartItems.kind,
+        quantity: cartItems.quantity,
+      })
       .from(cartItems)
       .where(eq(cartItems.cartId, cartId))
       .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
@@ -426,37 +515,70 @@ export class CartService {
       const variant = variants.get(item.variantId);
       // A cart line's variant always exists: variants are never hard-deleted (FK RESTRICT).
       if (variant === undefined) continue;
-      const available = stock.get(item.variantId)?.available ?? 0;
-      let status: CartLineStatus = 'ok';
-      if (!variant.buyable) status = 'unavailable';
-      else if (!quantityFits(variant, item.quantity)) status = 'invalid_quantity';
-      else if (item.quantity > available) status = 'insufficient_stock';
-      lines.push({
-        variantId: variant.variantId,
-        productId: variant.productId,
-        productSlug: variant.productSlug,
-        name: variant.name,
-        sku: variant.sku,
-        attributes: variant.attributes,
-        image: variant.image,
-        quantity: item.quantity,
-        measure: variant.measure,
-        minQuantity: variant.minQuantity,
-        quantityStep: variant.quantityStep,
-        unitPrice: variant.price,
-        pricePerMetre:
-          variant.measure === 'length'
-            ? { amount: pricePerMetre(variant.price.amount), currency: variant.price.currency }
-            : null,
-        lineTotal: lineTotal(variant.price, item.quantity),
-        status,
-      });
+      lines.push(
+        toCartLine(variant, item.kind, item.quantity, stock.get(item.variantId)?.available ?? 0),
+      );
     }
     const subtotal = lines
       .filter((line) => line.status === 'ok')
       .reduce((sum, line) => sum + line.lineTotal.amount, 0);
     return { lines, subtotal: { amount: subtotal, currency: CURRENCY } };
   }
+}
+
+/** The line as customers see it, at today's price and against what is `available` now. */
+function toCartLine(
+  variant: CatalogVariant,
+  kind: LineKind,
+  quantity: number,
+  available: number,
+): CartLine {
+  const common = {
+    kind,
+    variantId: variant.variantId,
+    productId: variant.productId,
+    productSlug: variant.productSlug,
+    name: variant.name,
+    sku: variant.sku,
+    attributes: variant.attributes,
+    image: variant.image,
+    quantity,
+  };
+  if (kind === 'sample') {
+    // One piece at the sample price (ADR 0034). Without a price any more it cannot be ordered,
+    // and shows as zero.
+    const price = variant.samplePrice ?? { amount: 0, currency: CURRENCY };
+    let status: CartLineStatus = 'ok';
+    if (!variant.buyable || variant.samplePrice === null) status = 'unavailable';
+    else if (available < variant.minQuantity) status = 'insufficient_stock';
+    return {
+      ...common,
+      measure: 'piece',
+      minQuantity: 1,
+      quantityStep: 1,
+      unitPrice: price,
+      pricePerMetre: null,
+      lineTotal: lineTotal(price, quantity),
+      status,
+    };
+  }
+  let status: CartLineStatus = 'ok';
+  if (!variant.buyable) status = 'unavailable';
+  else if (!quantityFits(variant, quantity)) status = 'invalid_quantity';
+  else if (quantity > available) status = 'insufficient_stock';
+  return {
+    ...common,
+    measure: variant.measure,
+    minQuantity: variant.minQuantity,
+    quantityStep: variant.quantityStep,
+    unitPrice: variant.price,
+    pricePerMetre:
+      variant.measure === 'length'
+        ? { amount: pricePerMetre(variant.price.amount), currency: variant.price.currency }
+        : null,
+    lineTotal: lineTotal(variant.price, quantity),
+    status,
+  };
 }
 
 function emptyCart(): Cart {

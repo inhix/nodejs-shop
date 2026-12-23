@@ -136,6 +136,16 @@ export class CheckoutService {
         const contents = await this.cart.lockForCheckout(owner, tx);
         if (contents === undefined || contents.lines.length === 0) throw cartEmpty();
 
+        // Orders cannot hold samples until #388 S2: refused, never silently left out.
+        const samples = contents.lines.filter((line) => line.kind === 'sample');
+        if (samples.length > 0) {
+          throw new ProblemException(HttpStatus.CONFLICT, {
+            code: 'cart_not_ready',
+            detail: 'Samples cannot be ordered yet. Remove them from the cart first.',
+            extensions: { variantIds: samples.map((line) => line.variantId) },
+          });
+        }
+
         // #245: only a point customers can pick now; share-locked until the order is in.
         const point = await this.shipping.pointForOrder(request.delivery.pickupPointId, tx);
         if (point === undefined) {
