@@ -12,13 +12,19 @@ import {
   storeProductListSchema,
   validationProblemSchema,
 } from '@shop/contracts';
-import type { AdminProduct, AdminProductImage, ImageUpload, Role } from '@shop/contracts';
+import type {
+  AdminCategory,
+  AdminProduct,
+  AdminProductImage,
+  ImageUpload,
+  Role,
+} from '@shop/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
-import { MAX_UPLOAD_AGE_MS } from '../../src/catalog/admin-images.service.js';
-import { productImages } from '../../src/catalog/catalog.schema.js';
+import { MAX_UPLOAD_AGE_MS } from '../../src/catalog/image-uploads.service.js';
+import { categories, productImages } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
@@ -42,9 +48,9 @@ const PNG = file([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG = file([0xff, 0xd8, 0xff, 0xe0]);
 const HTML = new TextEncoder().encode('<html><script>alert(1)</script></html>');
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
-describe('product images (real Postgres and SeaweedFS)', () => {
+describe('product and category images (real Postgres and SeaweedFS)', () => {
   let database: MigratedDatabase;
   let storage: TestStorage;
   let app: NestFastifyApplication;
@@ -636,6 +642,157 @@ describe('product images (real Postgres and SeaweedFS)', () => {
       );
       expect(admin.images).toEqual([image]);
       expect(await stored(image.key)).toBe(true);
+    });
+  });
+
+  describe('category images (#392)', () => {
+    async function newCategory(): Promise<AdminCategory> {
+      const response = await call('POST', '/admin/categories', { name: { uk: unique('Льон') } });
+      return adminCategorySchema.parse(response.json());
+    }
+
+    async function upload(id: string, bytes = PNG): Promise<ImageUpload> {
+      const response = await call('POST', `/admin/categories/${id}/image/uploads`, {
+        contentType: 'image/png',
+      });
+      expect(response.statusCode).toBe(200);
+      const form = imageUploadSchema.parse(response.json());
+      expect((await postUpload(form, bytes)).status).toBe(204);
+      return form;
+    }
+
+    async function setImage(category: AdminCategory): Promise<AdminCategory> {
+      const form = await upload(category.id);
+      const response = await call('PUT', `/admin/categories/${category.id}/image`, {
+        version: category.version,
+        key: form.key,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(await stored(form.key)).toBe(false);
+      return adminCategorySchema.parse(response.json());
+    }
+
+    async function keyOf(id: string): Promise<string | null | undefined> {
+      const [row] = await database.db
+        .select({ key: categories.imageKey })
+        .from(categories)
+        .where(eq(categories.id, id));
+      return row?.key;
+    }
+
+    it('sets, replaces and removes the image, deleting each old file', async () => {
+      const category = await newCategory();
+      expect(category.imageUrl).toBeNull();
+
+      const first = await setImage(category);
+      const firstKey = (await keyOf(category.id)) ?? '';
+      expect(firstKey).toMatch(new RegExp(`^categories/${category.id}/[0-9a-f-]{36}\\.png$`));
+      expect(first).toMatchObject({ version: 2 });
+      expect(first.imageUrl?.endsWith(`/${firstKey}`)).toBe(true);
+      expect((await fetch(first.imageUrl ?? '')).status).toBe(200);
+
+      const second = await setImage(first);
+      const secondKey = (await keyOf(category.id)) ?? '';
+      expect(second).toMatchObject({ version: 3 });
+      expect(await stored(firstKey)).toBe(false);
+      expect(await stored(secondKey)).toBe(true);
+
+      const removed = await call('DELETE', `/admin/categories/${category.id}/image?version=3`);
+      expect(removed.statusCode).toBe(200);
+      expect(removed.json()).toMatchObject({ version: 4, imageUrl: null });
+      expect(await stored(secondKey)).toBe(false);
+      // Nothing left to remove: no new version.
+      const again = await call('DELETE', `/admin/categories/${category.id}/image?version=4`);
+      expect(again.json()).toMatchObject({ version: 4 });
+
+      const audit = await database.db
+        .select({ changes: auditLog.changes })
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, category.id), eq(auditLog.action, 'category.updated')));
+      expect(audit.map((row) => row.changes)).toEqual(
+        expect.arrayContaining([
+          { image: { from: null, to: firstKey } },
+          { image: { from: firstKey, to: secondKey } },
+          { image: { from: secondKey, to: null } },
+        ]),
+      );
+      expect(audit).toHaveLength(3);
+    });
+
+    it('refuses an old version, keeping the image and the upload', async () => {
+      const category = await setImage(await newCategory());
+      const key = (await keyOf(category.id)) ?? '';
+      const form = await upload(category.id);
+      const stale = await call('PUT', `/admin/categories/${category.id}/image`, {
+        version: 1,
+        key: form.key,
+      });
+      expect(stale.statusCode).toBe(409);
+      expect(code(stale)).toBe('stale_version');
+      expect(await keyOf(category.id)).toBe(key);
+      expect(await stored(key)).toBe(true);
+      expect(await stored(form.key)).toBe(true);
+      const removal = await call('DELETE', `/admin/categories/${category.id}/image?version=1`);
+      expect(removal.statusCode).toBe(409);
+    });
+
+    it("refuses another category's or a product's upload, and a file that is no image", async () => {
+      const category = await newCategory();
+      const other = await upload((await newCategory()).id);
+      const product = await uploadForm((await newProduct()).id);
+      for (const key of [other.key, product.key]) {
+        const response = await call('PUT', `/admin/categories/${category.id}/image`, {
+          version: 1,
+          key,
+        });
+        expect(response.statusCode).toBe(400);
+        expect(fieldCodes(response)).toEqual(['foreign_key']);
+      }
+      const html = await upload(category.id, HTML);
+      const response = await call('PUT', `/admin/categories/${category.id}/image`, {
+        version: 1,
+        key: html.key,
+      });
+      expect(fieldCodes(response)).toEqual(['not_an_image']);
+      expect(await stored(html.key)).toBe(false);
+      expect(await keyOf(category.id)).toBeNull();
+    });
+
+    it('deletes the file with the category', async () => {
+      const category = await setImage(await newCategory());
+      const key = (await keyOf(category.id)) ?? '';
+      const response = await call('DELETE', `/admin/categories/${category.id}?version=2`);
+      expect(response.statusCode).toBe(204);
+      expect(await keyOf(category.id)).toBeNull();
+      expect(await stored(key)).toBe(false);
+      const form = await call('POST', `/admin/categories/${category.id}/image/uploads`, {
+        contentType: 'image/png',
+      });
+      expect(form.statusCode).toBe(404);
+    });
+
+    it('is for staff only, and answers 503 while storage is down', async () => {
+      const category = await newCategory();
+      const customer = await tokenFor('customer');
+      const key = `categories/${category.id}/${category.id}.png`;
+      const calls: [Method, string, Record<string, unknown> | undefined][] = [
+        ['POST', `/admin/categories/${category.id}/image/uploads`, { contentType: 'image/png' }],
+        ['PUT', `/admin/categories/${category.id}/image`, { version: 1, key }],
+        ['DELETE', `/admin/categories/${category.id}/image?version=1`, undefined],
+      ];
+      for (const [method, url, body] of calls) {
+        expect((await call(method, url, body, null)).statusCode).toBe(401);
+        expect((await call(method, url, body, customer)).statusCode).toBe(403);
+      }
+      const down = await call(
+        'PUT',
+        `/admin/categories/${category.id}/image`,
+        { version: 1, key },
+        staffToken,
+        offline,
+      );
+      expect(down.statusCode).toBe(503);
+      expect(await keyOf(category.id)).toBeNull();
     });
   });
 });

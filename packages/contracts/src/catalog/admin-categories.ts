@@ -5,6 +5,7 @@ import {
   localizedTextSchema,
   slugSchema,
 } from '../common/localized-text.js';
+import { httpUrlSchema } from '../common/text.js';
 import { queryInteger } from '../common/query.js';
 import { uuidInputSchema } from '../common/ids.js';
 
@@ -22,6 +23,8 @@ export const adminCategorySchema = z
     slug: slugSchema,
     name: localizedTextSchema,
     sortOrder: z.int(),
+    /** The image staff uploaded; `null`: customers see its newest product's (#392). */
+    imageUrl: httpUrlSchema.nullable(),
     version: versionSchema,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

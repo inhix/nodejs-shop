@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { localeSchema, slugSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { queryInteger } from '../common/query.js';
-import { categorySchema, MAX_KOPIYKAS, productSummarySchema } from './catalog.js';
+import { httpUrlSchema } from '../common/text.js';
+import { categorySchema, MAX_KOPIYKAS, moneySchema, productSummarySchema } from './catalog.js';
 import { measureSchema } from './measure.js';
 import {
   COLOR_FAMILIES,
@@ -44,8 +45,26 @@ export const storeLocaleQuerySchema = z.strictObject({
 
 export type StoreLocaleQuery = z.infer<typeof storeLocaleQuerySchema>;
 
+/**
+ * A category with what its row shows (#392). The numbers cover the products customers can see
+ * in it and in every category below it, in stock or not: the category page's own total.
+ */
+export const storeCategorySchema = categorySchema
+  .extend({
+    productCount: z.int().min(0),
+    /** What its products are sold by; `null` when empty, or when it mixes pieces and fabric. */
+    measure: measureSchema.nullable(),
+    /** The lowest price, per piece or per metre of fabric; `null` when `measure` is. */
+    priceFrom: moneySchema.nullable(),
+    /** The category's own image, else its newest product's first; `null` when there is none. */
+    imageUrl: httpUrlSchema.nullable(),
+  })
+  .meta({ id: 'StoreCategory' });
+
+export type StoreCategory = z.infer<typeof storeCategorySchema>;
+
 export const storeCategoryListSchema = z
-  .object({ items: z.array(categorySchema) })
+  .object({ items: z.array(storeCategorySchema) })
   .meta({ id: 'StoreCategoryList' });
 
 export type StoreCategoryList = z.infer<typeof storeCategoryListSchema>;

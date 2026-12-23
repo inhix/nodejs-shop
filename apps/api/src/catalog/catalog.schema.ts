@@ -72,6 +72,8 @@ export const categories = pgTable(
     slug: text().notNull().unique('categories_slug_unique'),
     name: localizedText().notNull(),
     sortOrder: integer().notNull().default(0),
+    /** The staff's image for it, in object storage (#392); shown beside its name, so no alt text. */
+    imageKey: text().unique('categories_image_key_unique'),
     version: version(),
     ...timestamps(),
     ...softDelete(),

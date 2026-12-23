@@ -10,11 +10,12 @@ import { AdminProductsService } from './admin-products.service.js';
 import { CatalogService } from './catalog.service.js';
 import { StoreCatalogController } from './store-catalog.controller.js';
 import { StoreCatalogService } from './store-catalog.service.js';
+import { ImageUploadsService } from './image-uploads.service.js';
 import { ImageSweepJob } from './image-sweep.job.js';
 
 /**
- * The catalog: staff management of categories (#72), products and variants (#73), images (#84);
- * the storefront's read API (#80); `CatalogService` for other modules (#159).
+ * The catalog: staff management of categories (#72), products and variants (#73), images (#84,
+ * #392); the storefront's read API (#80); `CatalogService` for other modules (#159).
  */
 @Module({
   imports: [InventoryModule],
@@ -29,6 +30,7 @@ import { ImageSweepJob } from './image-sweep.job.js';
     AdminCategoriesService,
     AdminProductsService,
     AdminImagesService,
+    ImageUploadsService,
     StoreCatalogService,
     CatalogService,
   ],

@@ -6,11 +6,11 @@ import { versionSchema } from './admin-categories.js';
 import { uuidInputSchema } from '../common/ids.js';
 
 /**
- * Product images (#84). Staff upload a file straight to storage with a presigned form, then
- * confirm it, which adds it to the product (ADR 0015).
+ * Product images (#84) and category images (#392). Staff upload a file straight to storage with a presigned form, then
+ * confirm it, which adds it to the product or category (ADR 0015).
  */
 
-/** The image types a product may have. Browsers show all three. */
+/** The image types we take. Browsers show all three. */
 export const IMAGE_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
 export const imageContentTypeSchema = z.enum(IMAGE_CONTENT_TYPES).meta({ id: 'ImageContentType' });
@@ -21,21 +21,21 @@ export type ImageContentType = z.infer<typeof imageContentTypeSchema>;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /**
- * An object's key, chosen by the server under the product it belongs to: an upload's (from
+ * An object's key, chosen by the server under the product or category it belongs to: an upload's (from
  * `createImageUpload`), or, once added, the image's own copy of it (ADR 0015).
  */
 export const imageKeySchema = z
   .string()
   .regex(
-    /^products\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(jpg|png|webp)$/,
+    /^(products|categories)\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(jpg|png|webp)$/,
   )
   .meta({
     id: 'ImageKey',
     description:
-      "Chosen by the server: an upload's `key` from `createImageUpload`, or an added image's own copy.",
+      "Chosen by the server: an upload's `key` from `createImageUpload` or `createCategoryImageUpload`, or an added image's own copy.",
   });
 
-/** `POST /admin/products/{id}/images/uploads`: the type of the file about to be sent. */
+/** `POST /admin/{products/{id}/images,categories/{id}/image}/uploads`: the type of the file about to be sent. */
 export const imageUploadRequestSchema = z
   .strictObject({ contentType: imageContentTypeSchema })
   .meta({ id: 'ImageUploadRequest' });
@@ -70,6 +70,13 @@ export const addImageRequestSchema = z
   .meta({ id: 'AddImageRequest' });
 
 export type AddImageRequest = z.infer<typeof addImageRequestSchema>;
+
+/** `PUT /admin/categories/{id}/image`: confirms an uploaded file as the category's image. */
+export const setCategoryImageRequestSchema = z
+  .strictObject({ version: versionSchema, key: imageKeySchema })
+  .meta({ id: 'SetCategoryImageRequest' });
+
+export type SetCategoryImageRequest = z.infer<typeof setCategoryImageRequestSchema>;
 
 /** Only the fields to change, plus the version they are based on. */
 export const updateImageRequestSchema = z

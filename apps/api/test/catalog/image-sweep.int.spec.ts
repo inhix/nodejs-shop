@@ -124,6 +124,20 @@ describe('image sweep (real Postgres, real S3 emulator)', () => {
     expect(await rowsOf(live)).toEqual([{ key: used }]);
   });
 
+  it("keeps a category's image and removes its unused uploads (#392)", async () => {
+    const used = await file(`categories/${categoryId}/${randomUUID()}.jpg`);
+    const neverAdded = await file(`categories/${categoryId}/${randomUUID()}.jpg`);
+    await database.db
+      .update(categories)
+      .set({ imageKey: used })
+      .where(eq(categories.id, categoryId));
+
+    await job.sweep(inTwoDays());
+
+    expect(await exists(used)).toBe(true);
+    expect(await exists(neverAdded)).toBe(false);
+  });
+
   it('removes images of products deleted over 30 days ago, rows and files', async () => {
     const longGone = await product(31);
     const recentlyGone = await product(10);

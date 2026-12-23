@@ -80,3 +80,20 @@ Show the originals now, and keep resizing a one-place change for later.
   either way.
 - **`img-src https:` (any https origin).** No configuration, but allows images from anywhere,
   which a specific origin does not need.
+
+## Amendments
+
+### 2026-12-23: category images (#392)
+
+Category lists show an image beside the name. A category has at most one of its own
+(`categories.image_key`), uploaded by staff as in ADR 0015, under `categories/{categoryId}/`:
+`POST /admin/categories/{id}/image/uploads`, then `PUT /admin/categories/{id}/image`; `DELETE`
+removes it. The nightly sweep covers that folder too.
+
+Without its own image, a category shows the first image of its newest visible product, its
+subcategories' products included, as Shopify's collections fall back to a product's image. So the
+lists have images before staff upload any. The image is decorative beside the category's name and
+has no alt text.
+
+`GET /store/categories` returns it with the category's product count and lowest price, computed
+on request. The storefront caches the answer, and no counters have to be kept in step.

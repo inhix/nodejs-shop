@@ -170,6 +170,7 @@ erDiagram
         text slug UK
         jsonb name "uk, en"
         int sort_order
+        text image_key UK "nullable: its newest product's image is shown"
         timestamptz deleted_at
     }
     products {

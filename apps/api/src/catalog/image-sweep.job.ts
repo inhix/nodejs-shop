@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
+import { and, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -7,13 +7,13 @@ import type { Database } from '../database/drizzle.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
-import { productImages, products } from './catalog.schema.js';
+import { categories, productImages, products } from './catalog.schema.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** Where product images live (`images.ts`: `products/{productId}/{keyId}.{ext}`). */
-const IMAGE_PREFIX = 'products/';
+/** Where images live (`images.ts`: `products/{productId}/{keyId}.{ext}`, or `categories/`). */
+const IMAGE_PREFIXES = ['products/', 'categories/'] as const;
 
 /** A file this old with no image row is left over: upload forms last 10 minutes (ADR 0015). */
 export const ORPHAN_AGE_MS = DAY_MS;
@@ -27,8 +27,8 @@ const BATCH = 500;
 /**
  * Removes image files nothing uses any more (ADR 0015, "Consequences"; #179), every night:
  * - images of products deleted more than 30 days ago: rows first, then files;
- * - files under `products/` older than a day that no image row refers to: uploads never added,
- *   and files whose delete failed earlier (including in the step above).
+ * - files under `products/` and `categories/` older than a day that no product image and no
+ *   category (#392) refers to: uploads never added, and files whose delete failed earlier (including in the step above).
  *
  * Idempotent: a second run finds nothing. A file that cannot be deleted is logged and found
  * again the next night. The product rows stay: orders refer to them.
@@ -59,7 +59,7 @@ export class ImageSweepJob implements JobHandler<Record<string, never>> {
     );
     const orphans = await this.removeOrphanFiles(new Date(now - ORPHAN_AGE_MS));
     if (removedRows + orphans.deleted + orphans.failed > 0) {
-      this.logger.log({ removedRows, ...orphans }, 'Swept unused product images');
+      this.logger.log({ removedRows, ...orphans }, 'Swept unused images');
     }
   }
 
@@ -88,20 +88,29 @@ export class ImageSweepJob implements JobHandler<Record<string, never>> {
   }
 
   private async removeOrphanFiles(olderThan: Date): Promise<{ deleted: number; failed: number }> {
+    const total = { deleted: 0, failed: 0 };
+    for (const prefix of IMAGE_PREFIXES) {
+      const swept = await this.removeOrphanFilesUnder(prefix, olderThan);
+      total.deleted += swept.deleted;
+      total.failed += swept.failed;
+    }
+    return total;
+  }
+
+  private async removeOrphanFilesUnder(
+    prefix: string,
+    olderThan: Date,
+  ): Promise<{ deleted: number; failed: number }> {
     let deleted = 0;
     let failed = 0;
-    for await (const page of this.storage.list(IMAGE_PREFIX)) {
+    for await (const page of this.storage.list(prefix)) {
       const old = page.filter((object) => object.lastModified < olderThan).map((o) => o.key);
       if (old.length === 0) continue;
-      const used = await this.db
-        .select({ key: productImages.s3Key })
-        .from(productImages)
-        .where(inArray(productImages.s3Key, old));
-      const usedKeys = new Set(used.map((row) => row.key));
+      const usedKeys = await this.usedKeys(old);
       for (const key of old.filter((candidate) => !usedKeys.has(candidate))) {
         // Checked again just before the delete: staff may have attached it since the query
         // above (#183 I7). \`add()\` refuses uploads over an hour old, so this is a backstop.
-        if (await this.isUsed(key)) continue;
+        if ((await this.usedKeys([key])).has(key)) continue;
         try {
           await this.storage.delete(key);
           deleted += 1;
@@ -114,12 +123,18 @@ export class ImageSweepJob implements JobHandler<Record<string, never>> {
     return { deleted, failed };
   }
 
-  private async isUsed(key: string): Promise<boolean> {
-    const [row] = await this.db
-      .select({ id: productImages.id })
+  /** Which of these files are a product's or a category's image now. */
+  private async usedKeys(keys: string[]): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ key: productImages.s3Key })
       .from(productImages)
-      .where(eq(productImages.s3Key, key))
-      .limit(1);
-    return row !== undefined;
+      .where(inArray(productImages.s3Key, keys))
+      .unionAll(
+        this.db
+          .select({ key: sql<string>`${categories.imageKey}` })
+          .from(categories)
+          .where(inArray(categories.imageKey, keys)),
+      );
+    return new Set(rows.map((row) => row.key));
   }
 }

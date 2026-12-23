@@ -4,6 +4,9 @@ import type {
   AdminCategory,
   AdminCategoryList,
   CreateCategoryRequest,
+  ImageUpload,
+  ImageUploadRequest,
+  SetCategoryImageRequest,
   UpdateCategoryRequest,
 } from '@shop/contracts';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
@@ -15,6 +18,8 @@ import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
+import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
+import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, products } from './catalog.schema.js';
 import { categoryMoveRefusal } from './category-tree.js';
 import {
@@ -25,6 +30,7 @@ import {
   staleVersion,
   unknownCategory,
 } from './editing.js';
+import { ImageUploadsService } from './image-uploads.service.js';
 import { SerialQueue } from '../database/serial-queue.js';
 import { slugify } from './slug.js';
 
@@ -34,19 +40,17 @@ const COLUMNS = {
   slug: categories.slug,
   name: categories.name,
   sortOrder: categories.sortOrder,
+  imageKey: categories.imageKey,
   version: categories.version,
   createdAt: categories.createdAt,
   updatedAt: categories.updatedAt,
 };
 
-type CategoryRow = Omit<AdminCategory, 'createdAt' | 'updatedAt'> & {
+type CategoryRow = Omit<AdminCategory, 'imageUrl' | 'createdAt' | 'updatedAt'> & {
+  imageKey: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
-
-function toAdminCategory(row: CategoryRow): AdminCategory {
-  return { ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
-}
 
 /** A row's `{ n: ... }` from a raw query, checked. */
 const countRowSchema = z.object({ n: z.coerce.number().int() });
@@ -69,7 +73,18 @@ export class AdminCategoriesService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ImageUploadsService) private readonly uploads: ImageUploadsService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
+
+  private toAdminCategory({ imageKey, ...row }: CategoryRow): AdminCategory {
+    return {
+      ...row,
+      imageUrl: imageKey === null ? null : this.storage.publicUrl(imageKey),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
 
   /** A tree write: queued in this instance, then locked across instances. */
   private writeTree<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
@@ -87,7 +102,7 @@ export class AdminCategoriesService {
       .from(categories)
       .where(isNull(categories.deletedAt))
       .orderBy(asc(categories.sortOrder), asc(categories.id));
-    return { items: rows.map(toAdminCategory) };
+    return { items: rows.map((row) => this.toAdminCategory(row)) };
   }
 
   async create(request: CreateCategoryRequest, context: AuditContext): Promise<AdminCategory> {
@@ -118,7 +133,7 @@ export class AdminCategoriesService {
         context,
         tx,
       );
-      return toAdminCategory(row);
+      return this.toAdminCategory(row);
     });
   }
 
@@ -142,7 +157,7 @@ export class AdminCategoriesService {
       track('slug', current.slug, request.slug);
       track('parentId', current.parentId, request.parentId);
       track('sortOrder', current.sortOrder, request.sortOrder);
-      if (Object.keys(changes).length === 0) return toAdminCategory(current);
+      if (Object.keys(changes).length === 0) return this.toAdminCategory(current);
 
       if (request.parentId !== undefined && 'parentId' in changes) {
         if (request.parentId !== null && !(await isActive(tx, request.parentId))) {
@@ -177,13 +192,13 @@ export class AdminCategoriesService {
         context,
         tx,
       );
-      return toAdminCategory(updated);
+      return this.toAdminCategory(updated);
     });
   }
 
   /** Soft delete. Its slug stays taken, like every catalog slug (catalog.schema.ts). */
   async remove(id: string, version: number, context: AuditContext): Promise<void> {
-    await this.writeTree(async (tx) => {
+    const imageKey = await this.writeTree(async (tx) => {
       const current = await lockActive(tx, id);
       if (current.version !== version) throw staleVersion('category', current.version);
       if (await hasContents(tx, id)) {
@@ -194,13 +209,86 @@ export class AdminCategoriesService {
       }
       await tx
         .update(categories)
-        .set({ deletedAt: new Date(), version: current.version + 1 })
+
+        .set({ deletedAt: new Date(), imageKey: null, version: current.version + 1 })
         .where(eq(categories.id, id));
       await this.audit.record(
         { action: 'category.deleted', entityType: 'category', entityId: id },
         context,
         tx,
       );
+      return current.imageKey;
+    });
+    if (imageKey !== null) await this.uploads.deleteFile(imageKey);
+  }
+
+  /** Step 1 of an image upload (#392): a form for a file under this category. */
+  async createImageUpload(id: string, request: ImageUploadRequest): Promise<ImageUpload> {
+    const [category] = await this.db
+      .select({ keyId: sql<string>`uuidv7()` })
+      .from(categories)
+      .where(and(eq(categories.id, id), isNull(categories.deletedAt)));
+    if (category === undefined) throw notFound('category');
+    return this.uploads.createForm(`categories/${id}`, category.keyId, request.contentType);
+  }
+
+  /**
+   * Step 2: a checked copy of the upload becomes the category's image. Storage is called outside
+   * the transaction; the file it replaces goes last, when nothing shows it any more.
+   */
+  async setImage(
+    id: string,
+    request: SetCategoryImageRequest,
+    context: AuditContext,
+  ): Promise<AdminCategory> {
+    const key = await this.uploads.copyUpload(`categories/${id}`, request.key);
+    let saved: { category: AdminCategory; replaced: string | null };
+    try {
+      saved = await this.writeImage(id, request.version, key, context);
+    } catch (error) {
+      await this.uploads.deleteFile(key);
+      throw error;
+    }
+    await this.uploads.deleteFile(request.key);
+    if (saved.replaced !== null) await this.uploads.deleteFile(saved.replaced);
+    return saved.category;
+  }
+
+  /** Customers then see the newest product's image instead. */
+  async removeImage(id: string, version: number, context: AuditContext): Promise<AdminCategory> {
+    const { category, replaced } = await this.writeImage(id, version, null, context);
+    if (replaced !== null) await this.uploads.deleteFile(replaced);
+    return category;
+  }
+
+  /** Not a tree write: the row's lock is enough. */
+  private async writeImage(
+    id: string,
+    version: number,
+    key: string | null,
+    context: AuditContext,
+  ): Promise<{ category: AdminCategory; replaced: string | null }> {
+    return this.db.transaction(async (tx) => {
+      const current = await lockActive(tx, id);
+      if (current.version !== version) throw staleVersion('category', current.version);
+      if (current.imageKey === key) {
+        return { category: this.toAdminCategory(current), replaced: null };
+      }
+      const updated = await updateOrSlugTaken(tx, id, {
+        imageKey: key,
+        version: current.version + 1,
+      });
+      await this.audit.record(
+        {
+          action: 'category.updated',
+          entityType: 'category',
+          entityId: id,
+          changes: { image: { from: current.imageKey, to: key } },
+        },
+        context,
+        tx,
+      );
+      return { category: this.toAdminCategory(updated), replaced: current.imageKey };
     });
   }
 }

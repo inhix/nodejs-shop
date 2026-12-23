@@ -12,7 +12,7 @@ import {
   productVariantSchema,
   variantAttributesSchema,
 } from './catalog.js';
-import { storeProductListQuerySchema } from './store.js';
+import { storeCategorySchema, storeProductListQuerySchema } from './store.js';
 
 const ID = '01938e2a-5c3b-7d4e-8f00-1a2b3c4d5e6f';
 
@@ -167,6 +167,21 @@ describe('what the storefront and the user endpoints expose', () => {
     ],
     ['ProductImage', productImageSchema, ['url', 'alt', 'variantId']],
     ['Category', categorySchema, ['id', 'parentId', 'slug', 'name', 'sortOrder']],
+    [
+      'StoreCategory',
+      storeCategorySchema,
+      [
+        'id',
+        'parentId',
+        'slug',
+        'name',
+        'sortOrder',
+        'productCount',
+        'measure',
+        'priceFrom',
+        'imageUrl',
+      ],
+    ],
     [
       'User',
       userSchema,

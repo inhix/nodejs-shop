@@ -5,7 +5,10 @@ import type { DbExecutor } from '../database/drizzle.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { productImages } from './catalog.schema.js';
 
-/** Product images (#84): keys, file checks, and the staff read model. */
+/** Product images (#84) and category images (#392): keys, file checks, the staff read model. */
+
+/** Where the images of one product or category live. */
+export type ImageFolder = `products/${string}` | `categories/${string}`;
 
 const EXTENSIONS: Readonly<Record<ImageContentType, string>> = {
   'image/jpeg': 'jpg',
@@ -17,15 +20,18 @@ const TYPES_BY_EXTENSION = new Map(
   Object.entries(EXTENSIONS).map(([type, extension]) => [extension, type as ImageContentType]),
 );
 
-/** `products/{productId}/{imageKeyId}.{ext}`: the server picks it, never the browser. */
-export function imageKey(productId: string, keyId: string, contentType: ImageContentType): string {
-  return `products/${productId}/${keyId}.${EXTENSIONS[contentType]}`;
+/** `products/{productId}/{imageKeyId}.{ext}`, or under `categories/`: the server picks it, never the browser. */
+export function imageKey(
+  folder: ImageFolder,
+  keyId: string,
+  contentType: ImageContentType,
+): string {
+  return `${folder}/${keyId}.${EXTENSIONS[contentType]}`;
 }
 
-/** The image type a key promises, if the key belongs to this product. */
-export function keyContentType(key: string, productId: string): ImageContentType | undefined {
-  const prefix = `products/${productId}/`;
-  if (!key.startsWith(prefix)) return undefined;
+/** The image type a key promises, if the key is in this folder. */
+export function keyContentType(key: string, folder: ImageFolder): ImageContentType | undefined {
+  if (!key.startsWith(`${folder}/`)) return undefined;
   return TYPES_BY_EXTENSION.get(key.slice(key.lastIndexOf('.') + 1));
 }
 

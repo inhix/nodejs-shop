@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { hasImageSignature, imageKey, keyContentType, SIGNATURE_LENGTH } from './images.js';
 
-const PRODUCT = '0196a3b0-0000-7000-8000-000000000001';
-const OTHER = '0196a3b0-0000-7000-8000-000000000002';
+const PRODUCT = 'products/0196a3b0-0000-7000-8000-000000000001';
+const OTHER = 'products/0196a3b0-0000-7000-8000-000000000002';
+/** The same id as PRODUCT: only the folder tells them apart. */
+const CATEGORY = 'categories/0196a3b0-0000-7000-8000-000000000001';
 const KEY_ID = '0196a3b0-0000-7000-8000-0000000000aa';
 
 const bytes = (...values: number[]) => Uint8Array.from(values);
@@ -15,14 +17,16 @@ const WEBP = text('RIFF\x24\x00\x00\x00WEBP');
 
 describe('image keys', () => {
   it('puts the file under its product, with the extension of its type', () => {
-    expect(imageKey(PRODUCT, KEY_ID, 'image/jpeg')).toBe(`products/${PRODUCT}/${KEY_ID}.jpg`);
-    expect(imageKey(PRODUCT, KEY_ID, 'image/webp')).toBe(`products/${PRODUCT}/${KEY_ID}.webp`);
+    expect(imageKey(PRODUCT, KEY_ID, 'image/jpeg')).toBe(`${PRODUCT}/${KEY_ID}.jpg`);
+    expect(imageKey(PRODUCT, KEY_ID, 'image/webp')).toBe(`${PRODUCT}/${KEY_ID}.webp`);
   });
 
-  it('reads the promised type back, only for keys of the same product', () => {
+  it('reads the promised type back, only for keys of the same product or category', () => {
     expect(keyContentType(imageKey(PRODUCT, KEY_ID, 'image/png'), PRODUCT)).toBe('image/png');
     expect(keyContentType(imageKey(OTHER, KEY_ID, 'image/png'), PRODUCT)).toBeUndefined();
-    expect(keyContentType(`products/${PRODUCT}/${KEY_ID}.gif`, PRODUCT)).toBeUndefined();
+    expect(keyContentType(imageKey(CATEGORY, KEY_ID, 'image/png'), CATEGORY)).toBe('image/png');
+    expect(keyContentType(imageKey(PRODUCT, KEY_ID, 'image/png'), CATEGORY)).toBeUndefined();
+    expect(keyContentType(`${PRODUCT}/${KEY_ID}.gif`, PRODUCT)).toBeUndefined();
   });
 });
 
