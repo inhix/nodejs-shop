@@ -386,4 +386,79 @@ describe('storefront catalog (real Postgres)', () => {
       });
     });
   });
+
+  describe('fabric sold by length (ADR 0032)', () => {
+    /** An active fabric at a price per metre, with `stock` 10 cm steps of it. */
+    async function newFabric(categoryId: string, pricePerMetre: number, stock: number) {
+      const response = await admin('POST', '/admin/products', {
+        categoryId,
+        name: { uk: unique('Льон') },
+        status: 'active',
+        variants: [
+          {
+            measure: 'length',
+            sku: unique('FAB'),
+            pricePerMetre: { amount: pricePerMetre, currency: 'UAH' },
+          },
+        ],
+      });
+      const product = adminProductSchema.parse(response.json());
+      await admin('PUT', `/admin/variants/${product.variants[0]?.id ?? ''}/stock`, {
+        onHand: stock,
+        expectedOnHand: 0,
+        reason: 'received',
+      });
+      return product;
+    }
+
+    it('lists fabric by its price per metre and pieces by theirs', async () => {
+      const cat = await newCategory(unique('Тканини'), undefined, null);
+      const cloth = await newFabric(cat.id, 24_550, 50);
+      const shirt = await newProduct(cat.id, [30_000], { stock: 1 });
+      const page = await list(`category=${cat.slug}&sort=price_asc`);
+      expect(page.items.map((item) => [item.id, item.measure, item.priceFrom.amount])).toEqual([
+        [cloth.id, 'length', 24_550],
+        [shirt.id, 'piece', 30_000],
+      ]);
+    });
+
+    it('filters fabric by the price per metre, not the stored price per 10 cm', async () => {
+      const cat = await newCategory(unique('Тканини'), undefined, null);
+      const cloth = await newFabric(cat.id, 24_550, 50);
+      const perMetre = await list(`category=${cat.slug}&minPrice=24000&maxPrice=25000`);
+      expect(perMetre.items.map((item) => item.id)).toEqual([cloth.id]);
+      const perStep = await list(`category=${cat.slug}&maxPrice=3000`);
+      expect(perStep.items).toEqual([]);
+    });
+
+    it('counts fabric in stock only while one minimum cut is left', async () => {
+      const cat = await newCategory(unique('Тканини'), undefined, null);
+      const remnant = await newFabric(cat.id, 10_000, 4);
+      const cut = await newFabric(cat.id, 10_000, 5);
+      const page = await list(`category=${cat.slug}`);
+      expect(Object.fromEntries(page.items.map((item) => [item.id, item.inStock]))).toEqual({
+        [remnant.id]: false,
+        [cut.id]: true,
+      });
+      const inStock = await list(`category=${cat.slug}&inStock=true`);
+      expect(inStock.items.map((item) => item.id)).toEqual([cut.id]);
+
+      const response = await app.inject({ method: 'GET', url: `/store/products/${remnant.slug}` });
+      expect(productDetailSchema.parse(response.json()).variants[0]?.inStock).toBe(false);
+    });
+
+    it("shows a fabric variant's measure, minimum, step and price per metre on its page", async () => {
+      const cat = await newCategory(unique('Тканини'), undefined, null);
+      const cloth = await newFabric(cat.id, 24_550, 50);
+      const response = await app.inject({ method: 'GET', url: `/store/products/${cloth.slug}` });
+      expect(productDetailSchema.parse(response.json()).variants[0]).toMatchObject({
+        measure: 'length',
+        price: { amount: 2455, currency: 'UAH' },
+        pricePerMetre: { amount: 24_550, currency: 'UAH' },
+        minQuantity: 5,
+        quantityStep: 1,
+        inStock: true,
+      });
+    });
+  });
 });

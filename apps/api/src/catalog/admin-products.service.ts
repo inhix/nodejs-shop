@@ -9,10 +9,12 @@ import type {
   UpdateVariantRequest,
   SetStockRequest,
   Stock,
+  Measure,
   VariantAttributes,
   VariantInput,
   VariantStock,
 } from '@shop/contracts';
+import { pricePerMetre, pricePerStep } from '@shop/contracts';
 import { and, asc, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -58,6 +60,9 @@ const VARIANT_COLUMNS = {
   priceAmount: productVariants.priceAmount,
   currency: productVariants.currency,
   attributes: productVariants.attributes,
+  measure: productVariants.measure,
+  minQuantity: productVariants.minQuantity,
+  quantityStep: productVariants.quantityStep,
   version: productVariants.version,
   createdAt: productVariants.createdAt,
   updatedAt: productVariants.updatedAt,
@@ -75,6 +80,9 @@ interface VariantRow {
   priceAmount: number;
   currency: string;
   attributes: VariantAttributes;
+  measure: Measure;
+  minQuantity: number;
+  quantityStep: number;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -89,6 +97,13 @@ function toAdminVariant(row: VariantRow, stock: Stock): AdminVariant {
     productId: row.productId,
     sku: row.sku,
     price: { amount: row.priceAmount, currency: row.currency },
+    measure: row.measure,
+    minQuantity: row.minQuantity,
+    quantityStep: row.quantityStep,
+    pricePerMetre:
+      row.measure === 'length'
+        ? { amount: pricePerMetre(row.priceAmount), currency: row.currency }
+        : null,
     attributes: row.attributes,
     stock,
     version: row.version,
@@ -175,14 +190,66 @@ async function orConflict<T>(write: Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The row for a new variant. Fabric's price per metre is stored per 10 cm, its quantity of one
+ * (ADR 0032); the input schema already made it a multiple of 10 kopiykas.
+ */
 function variantValues(productId: string, input: VariantInput) {
-  return {
-    productId,
-    sku: input.sku,
-    priceAmount: input.price.amount,
-    currency: input.price.currency,
-    attributes: input.attributes,
-  };
+  const common = { productId, sku: input.sku, attributes: input.attributes };
+  return input.measure === 'length'
+    ? {
+        ...common,
+        measure: input.measure,
+        priceAmount: pricePerStep(input.pricePerMetre.amount),
+        currency: input.pricePerMetre.currency,
+        minQuantity: input.minQuantity,
+        quantityStep: input.quantityStep,
+      }
+    : {
+        ...common,
+        measure: input.measure,
+        priceAmount: input.price.amount,
+        currency: input.price.currency,
+      };
+}
+
+/** 400 at the first variant of a new product whose measure differs from the first's. */
+function assertOneMeasure(variants: readonly VariantInput[]): void {
+  const first = variants[0]?.measure;
+  for (const [index, variant] of variants.entries()) {
+    if (variant.measure !== first) {
+      throw new ValidationProblemException([
+        {
+          in: 'body',
+          pointer: `/variants/${String(index)}/measure`,
+          code: 'mixed_measures',
+          detail: "A product's variants share one measure: all pieces or all fabric by length.",
+        },
+      ]);
+    }
+  }
+}
+
+/** 400 for the fields that belong to the other measure in a variant edit. */
+function assertFieldsFitMeasure(measure: Measure, request: UpdateVariantRequest): void {
+  const misplaced =
+    measure === 'length'
+      ? (['price'] as const).filter((field) => request[field] !== undefined)
+      : (['pricePerMetre', 'minQuantity', 'quantityStep'] as const).filter(
+          (field) => request[field] !== undefined,
+        );
+  if (misplaced.length === 0) return;
+  throw new ValidationProblemException(
+    misplaced.map((field) => ({
+      in: 'body' as const,
+      pointer: `/${field}`,
+      code: measure === 'length' ? 'use_price_per_metre' : 'not_sold_by_length',
+      detail:
+        measure === 'length'
+          ? 'Fabric sold by length is priced per metre (pricePerMetre).'
+          : 'Only fabric sold by length has a price per metre, a minimum and a step.',
+    })),
+  );
 }
 
 /**
@@ -286,6 +353,7 @@ export class AdminProductsService {
     const slug = request.slug ?? slugify(request.name.uk);
     if (slug === '') throw slugRequired();
     assertUniqueSkus(request.variants.map((variant) => variant.sku));
+    assertOneMeasure(request.variants);
     assertDistinct(request.variants.map((variant) => variant.attributes));
 
     return this.db.transaction(async (tx) => {
@@ -412,6 +480,13 @@ export class AdminProductsService {
     return this.db.transaction(async (tx) => {
       await lockActiveProduct(tx, productId);
       const existing = await activeVariants(tx, productId);
+      const measure = existing[0]?.measure;
+      if (measure !== undefined && input.measure !== measure) {
+        throw conflict(
+          'measure_mismatch',
+          `This product's variants are sold by the ${measure === 'length' ? 'length' : 'piece'}; a new variant must be too.`,
+        );
+      }
       assertDistinct([...existing.map((variant) => variant.attributes), input.attributes]);
       const [variant] = await orConflict(
         tx
@@ -434,13 +509,30 @@ export class AdminProductsService {
     return this.db.transaction(async (tx) => {
       const current = await lockActiveVariant(tx, id);
       if (current.version !== request.version) throw staleVersion('variant', current.version);
+      assertFieldsFitMeasure(current.measure, request);
+      // Fabric's price per metre is stored per 10 cm; changes are recorded as stored.
+      const price =
+        request.pricePerMetre === undefined
+          ? request.price
+          : {
+              amount: pricePerStep(request.pricePerMetre.amount),
+              currency: request.pricePerMetre.currency,
+            };
       const changes = changedFields(
         {
           sku: current.sku,
           price: { amount: current.priceAmount, currency: current.currency },
+          minQuantity: current.minQuantity,
+          quantityStep: current.quantityStep,
           attributes: current.attributes,
         },
-        request,
+        {
+          sku: request.sku,
+          price,
+          minQuantity: request.minQuantity,
+          quantityStep: request.quantityStep,
+          attributes: request.attributes,
+        },
       );
       if (Object.keys(changes).length === 0) return this.variantResponse(current, tx);
       if (request.attributes !== undefined && 'attributes' in changes) {
@@ -455,10 +547,9 @@ export class AdminProductsService {
           .update(productVariants)
           .set({
             ...(request.sku !== undefined && { sku: request.sku }),
-            ...(request.price !== undefined && {
-              priceAmount: request.price.amount,
-              currency: request.price.currency,
-            }),
+            ...(price !== undefined && { priceAmount: price.amount, currency: price.currency }),
+            ...(request.minQuantity !== undefined && { minQuantity: request.minQuantity }),
+            ...(request.quantityStep !== undefined && { quantityStep: request.quantityStep }),
             ...(request.attributes !== undefined && { attributes: request.attributes }),
             version: current.version + 1,
           })
@@ -560,6 +651,9 @@ export class AdminProductsService {
           productId: { from: null, to: variant.productId },
           sku: { from: null, to: variant.sku },
           price: { from: null, to: { amount: variant.priceAmount, currency: variant.currency } },
+          measure: { from: null, to: variant.measure },
+          minQuantity: { from: null, to: variant.minQuantity },
+          quantityStep: { from: null, to: variant.quantityStep },
           attributes: { from: null, to: variant.attributes },
         },
       },

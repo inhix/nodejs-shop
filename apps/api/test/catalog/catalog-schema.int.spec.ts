@@ -109,6 +109,42 @@ describe('catalog schema (real Postgres)', () => {
     ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_variants_currency_uah' });
   });
 
+  it('keeps pieces counted one by one and fabric within a 100 m line (ADR 0032)', async () => {
+    const item = await product((await category()).id);
+    const variant = (values: Partial<typeof productVariants.$inferInsert>) =>
+      rejection(
+        db()
+          .insert(productVariants)
+          .values({ productId: item.id, sku: unique('LEN'), priceAmount: 100, ...values }),
+      );
+    expect(await variant({ minQuantity: 2 })).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: 'product_variants_quantities_fit_measure',
+    });
+    expect(await variant({ measure: 'length', quantityStep: 1001 })).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: 'product_variants_quantities_fit_measure',
+    });
+    expect(await variant({ measure: 'length', minQuantity: 0 })).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: 'product_variants_min_quantity_positive',
+    });
+    // Only the two measures the contract knows.
+    expect(await variant({ measure: 'metre' as 'length' })).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: 'product_variants_measure_known',
+    });
+  });
+
+  it('gives every variant without a measure the piece defaults (ADR 0032)', async () => {
+    const item = await product((await category()).id);
+    const [row] = await db()
+      .insert(productVariants)
+      .values({ productId: item.id, sku: unique('OLD'), priceAmount: 100 })
+      .returning();
+    expect(row).toMatchObject({ measure: 'piece', minQuantity: 1, quantityStep: 1 });
+  });
+
   it('serves a category listing in id order from its index (#111)', async () => {
     const plan = await db().transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);

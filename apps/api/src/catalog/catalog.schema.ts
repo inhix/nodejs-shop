@@ -1,5 +1,5 @@
-import { PRODUCT_STATUSES } from '@shop/contracts';
-import type { VariantAttributes } from '@shop/contracts';
+import { MEASURES, PRODUCT_STATUSES } from '@shop/contracts';
+import type { Measure, VariantAttributes } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -128,6 +128,12 @@ export const productVariants = pgTable(
     priceAmount: moneyAmount(),
     currency: currency(),
     attributes: jsonb().$type<VariantAttributes>().notNull().default({}),
+    // ADR 0032: `piece` (every variant before fabric) or `length`, counted in 10 cm steps. The
+    // price is for one quantity, so a fabric's is per 10 cm; minimum and step use the same
+    // quantities. A product's variants share one measure (checked by the admin service).
+    measure: text().$type<Measure>().notNull().default('piece'),
+    minQuantity: integer().notNull().default(1),
+    quantityStep: integer().notNull().default(1),
     version: version(),
     ...timestamps(),
     ...softDelete(),
@@ -147,6 +153,17 @@ export const productVariants = pgTable(
     // Prices are compared and sorted across variants: one currency, until there are more
     // (#111). The contract allows only UAH too.
     check('product_variants_currency_uah', sql`${table.currency} = 'UAH'`),
+    oneOf('product_variants_measure_known', table.measure, MEASURES),
+    positive('product_variants_min_quantity_positive', table.minQuantity),
+    positive('product_variants_quantity_step_positive', table.quantityStep),
+    // Pieces are counted one by one; fabric's minimum and step fit within a 100 m line.
+    check(
+      'product_variants_quantities_fit_measure',
+      sql`CASE ${table.measure}
+        WHEN 'piece' THEN ${table.minQuantity} = 1 AND ${table.quantityStep} = 1
+        ELSE ${table.minQuantity} <= 1000 AND ${table.quantityStep} <= 1000
+      END`,
+    ),
   ],
 );
 

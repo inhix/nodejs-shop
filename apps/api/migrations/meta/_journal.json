@@ -386,6 +386,13 @@
       "when": 1797694428169,
       "tag": "0054_cod_receipt_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797978715974,
+      "tag": "0055_fabric_variants",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,13 @@ import { versionSchema } from './admin-categories.js';
 import { adminProductImageSchema } from './admin-images.js';
 import { stockSchema } from '../inventory/stock.js';
 import { MAX_KOPIYKAS, moneySchema, variantAttributesSchema } from './catalog.js';
+import {
+  DEFAULT_LENGTH_MIN_QUANTITY,
+  DEFAULT_LENGTH_QUANTITY_STEP,
+  lengthQuantitySchema,
+  measureSchema,
+  STEPS_PER_METRE,
+} from './measure.js';
 import { uuidInputSchema } from '../common/ids.js';
 
 /**
@@ -37,12 +44,36 @@ export const priceInputSchema = z
   })
   .meta({ id: 'PriceInput' });
 
+/**
+ * A fabric's price per metre as staff enter it (ADR 0032). A multiple of 10 kopiykas, so the
+ * stored price per 10 cm is whole and every line total is exact: nothing is ever rounded.
+ */
+export const pricePerMetreInputSchema = z
+  .strictObject({
+    amount: z
+      .int()
+      .min(0)
+      .max(MAX_KOPIYKAS)
+      .refine((amount) => amount % STEPS_PER_METRE === 0, {
+        message: 'A price per metre is a multiple of 10 kopiykas',
+      }),
+    currency: z.literal('UAH'),
+  })
+  .meta({ id: 'PricePerMetreInput' });
+
 export const adminVariantSchema = z
   .object({
     id: z.uuid(),
     productId: z.uuid(),
     sku: skuSchema,
+    /** As stored: per piece, or per 10 cm of fabric (ADR 0032). */
     price: moneySchema,
+    measure: measureSchema,
+    /** In the measure's quantities: pieces, or 10 cm steps (5 = 0.5 m). */
+    minQuantity: z.int().min(1),
+    quantityStep: z.int().min(1),
+    /** Fabric's price per metre; `null` for pieces. */
+    pricePerMetre: moneySchema.nullable(),
     attributes: variantAttributesSchema,
     /** From the inventory module (#77). */
     stock: stockSchema,
@@ -99,13 +130,34 @@ export const adminProductListSchema = paginatedSchema(adminProductSummarySchema)
 
 export type AdminProductList = z.infer<typeof adminProductListSchema>;
 
-/** A new variant. Two variants of a product may not have the same attributes. */
-export const variantInputSchema = z
+/** A variant sold by the piece, as every variant was before fabric; `measure` may be left out. */
+export const pieceVariantInputSchema = z
   .strictObject({
+    measure: z.literal('piece').default('piece'),
     sku: skuSchema,
     price: priceInputSchema,
     attributes: variantAttributesSchema.default({}),
   })
+  .meta({ id: 'PieceVariantInput' });
+
+/** A fabric variant sold by length, priced per metre; minimum and step in 10 cm steps. */
+export const lengthVariantInputSchema = z
+  .strictObject({
+    measure: z.literal('length'),
+    sku: skuSchema,
+    pricePerMetre: pricePerMetreInputSchema,
+    minQuantity: lengthQuantitySchema.default(DEFAULT_LENGTH_MIN_QUANTITY),
+    quantityStep: lengthQuantitySchema.default(DEFAULT_LENGTH_QUANTITY_STEP),
+    attributes: variantAttributesSchema.default({}),
+  })
+  .meta({ id: 'LengthVariantInput' });
+
+/**
+ * A new variant. Two variants of a product may not have the same attributes, and all share one
+ * measure (ADR 0032).
+ */
+export const variantInputSchema = z
+  .discriminatedUnion('measure', [pieceVariantInputSchema, lengthVariantInputSchema])
   .meta({ id: 'VariantInput' });
 
 export type VariantInput = z.infer<typeof variantInputSchema>;
@@ -142,7 +194,12 @@ export const updateVariantRequestSchema = z
   .strictObject({
     version: versionSchema,
     sku: skuSchema.optional(),
+    /** Pieces only; fabric takes `pricePerMetre`. */
     price: priceInputSchema.optional(),
+    /** Fabric only, like `minQuantity` and `quantityStep`. A variant's measure never changes. */
+    pricePerMetre: pricePerMetreInputSchema.optional(),
+    minQuantity: lengthQuantitySchema.optional(),
+    quantityStep: lengthQuantitySchema.optional(),
     attributes: variantAttributesSchema.optional(),
   })
   .meta({ id: 'UpdateVariantRequest' });
