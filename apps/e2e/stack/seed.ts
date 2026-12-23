@@ -165,6 +165,15 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
         widthCm: pick(FABRIC_WIDTHS, index),
         densityGsm: pick(FABRIC_DENSITIES, index),
         pattern: pick(FABRIC_PATTERNS, index),
+        // The first one's list is long (#385): two columns on wide screens, folded on a phone.
+        ...(index === 1 && {
+          extra: [
+            { label: { uk: 'Плетіння' }, value: { uk: 'Полотняне' } },
+            { label: { uk: 'Усадка' }, value: { uk: 'До 3%' } },
+            { label: { uk: 'Прозорість' }, value: { uk: 'Непрозора' } },
+            { label: { uk: 'Країна виробництва' }, value: { uk: 'Україна' } },
+          ],
+        }),
       },
       // The first one's description is long enough to fold on the product page (#383).
       index === 1 ? LONG_DESCRIPTION : undefined,
