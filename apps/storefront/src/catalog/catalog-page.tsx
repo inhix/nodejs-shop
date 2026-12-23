@@ -14,7 +14,7 @@ import { categoryTrail } from '../seo/structured-data';
 import type { CatalogErrorKey } from './catalog-error';
 import { catalogErrorKey } from './catalog-error';
 import { FiltersForm } from './catalog-forms';
-import type { CatalogFilters } from './catalog-params';
+import type { CatalogFilters, CatalogQuery } from './catalog-params';
 import {
   clearSheetParams,
   firstPageParams,
@@ -23,13 +23,14 @@ import {
   parseCatalogParams,
   sheetFilterCount,
   sortParams,
+  toFacetsQuery,
   toProductsQuery,
 } from './catalog-params';
 import { CategoryMenu } from './category-menu';
 import { FilterChips } from './filter-chips';
 import { FilterSheet } from './filter-sheet';
 import { categoryTree } from './category-tree';
-import { getCategories, getProducts } from './load-catalog';
+import { getCategories, getFacets, getProducts } from './load-catalog';
 import { ProductGrid } from './product-grid';
 import { SortMenu } from './sort-menu';
 
@@ -74,10 +75,13 @@ function siteLocale(locale: string): SiteLocale {
 export async function CatalogPage({ locale, categorySlug, searchParams }: CatalogPageProps) {
   const t = await getTranslations({ locale, namespace: 'Catalog' });
   const { filters, invalid } = parseCatalogParams(searchParams);
-  const [categories, products] = await Promise.all([
+  const [categories, products, counts] = await Promise.all([
     getCategories(locale),
     getProducts(toProductsQuery(filters, locale, categorySlug)),
+    getFacets(toFacetsQuery(filters, locale, categorySlug)),
   ]);
+  // Without the counts the detail filters are left out; price and stock still work.
+  const facets = counts.ok ? counts.data : null;
   // The category layout already answers 404 for an unknown slug; this catches one deleted since.
   if (!products.ok && products.error.status === 404) notFound();
 
@@ -106,12 +110,24 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           }))}
         />
       )}
-      <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">{heading}</h1>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">{heading}</h1>
+        {products.ok && (
+          // E1: "48 тканин" under the heading; the total with the filters (#381).
+          <p className="text-muted-foreground">{t('total', { count: products.data.total })}</p>
+        )}
+      </div>
       <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
         <aside className="flex flex-col gap-8 max-lg:hidden">
           <CategoryMenu tree={tree} activeSlug={categorySlug} />
           <div className="border-t border-foreground pt-5">
-            <FiltersForm action={action} filters={filters} invalid={invalid} idPrefix="sidebar" />
+            <FiltersForm
+              action={action}
+              filters={filters}
+              invalid={invalid}
+              idPrefix="sidebar"
+              facets={facets}
+            />
           </div>
         </aside>
         <section aria-label={heading} className="flex min-w-0 flex-col gap-5">
@@ -130,6 +146,7 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
                       filters={filters}
                       invalid={invalid}
                       idPrefix="sheet"
+                      facets={facets}
                       sheet={{ resetHref: { pathname: path, query: clearSheetParams(filters) } }}
                     />
                   </div>
@@ -164,7 +181,7 @@ function LoadError({
   firstPage,
 }: {
   errorKey: CatalogErrorKey;
-  firstPage: { pathname: string; query: Record<string, string> };
+  firstPage: { pathname: string; query: CatalogQuery };
 }) {
   const t = useTranslations('Catalog');
   return (

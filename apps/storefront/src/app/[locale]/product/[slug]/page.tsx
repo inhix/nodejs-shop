@@ -11,6 +11,7 @@ import { categoryTrail } from '../../../../seo/structured-data';
 import { getProduct } from '../../../../product/get-product';
 import { ProductGallery, SelectedVariantGallery } from '../../../../product/product-gallery';
 import { productJsonLd, serializeJsonLd } from '../../../../product/product-json-ld';
+import { ProductSpecs } from '../../../../fabric/product-specs';
 import { PurchasePanel } from '../../../../product/purchase-panel';
 import { SelectedVariantPanel } from '../../../../product/selected-variant-panel';
 
@@ -94,6 +95,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
           <Suspense fallback={<PurchasePanel {...panel} requestedVariantId={null} />}>
             <SelectedVariantPanel {...panel} />
           </Suspense>
+          <ProductSpecs details={product.details} />
         </div>
       </article>
     </div>

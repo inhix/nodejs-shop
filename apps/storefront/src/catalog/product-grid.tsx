@@ -6,6 +6,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
+import type { CatalogQuery } from './catalog-params';
+import { CATALOG_PAGE_SIZE } from './page-size';
 import { ProductCard } from './product-card';
 
 type Loading = 'idle' | 'loading' | 'failed';
@@ -25,7 +27,7 @@ export function ProductGrid({
   /** The listing's path, for the no-JavaScript link to the next page. */
   path: string;
   /** The page's query without the cursor (as in the URL) plus `locale` and `category`. */
-  query: { url: Record<string, string>; api: Record<string, string> };
+  query: { url: CatalogQuery; api: CatalogQuery };
 }) {
   const t = useTranslations('Catalog');
   const [items, setItems] = useState<ProductSummary[]>(initial.items);
@@ -45,7 +47,12 @@ export function ProductGrid({
 
   function loadMore(next: string) {
     setLoading('loading');
-    const params = new URLSearchParams({ ...query.api, cursor: next });
+    // A ticked detail filter repeats its key (`color=blue&color=white`).
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query.api)) {
+      for (const item of Array.isArray(value) ? value : [value]) params.append(key, item);
+    }
+    params.set('cursor', next);
     fetch(`/api/products?${params.toString()}`)
       .then((response) => {
         if (!response.ok) throw new Error(`products: ${String(response.status)}`);
@@ -76,6 +83,10 @@ export function ProductGrid({
       <p role="status" className="sr-only">
         {announcement}
       </p>
+      {/* E1: "Показано 12 із 48" (#381); the total is the first page's, the list doesn't move. */}
+      <p className="text-sm text-muted-foreground tabular-nums">
+        {t('pagination.shownOf', { shown: items.length, total: initial.total })}
+      </p>
       {cursor !== null && (
         <div className="flex flex-col items-center gap-2">
           <Link
@@ -88,7 +99,12 @@ export function ProductGrid({
             }}
             className={buttonVariants({ variant: 'outline', className: 'h-12 min-w-56 px-6' })}
           >
-            {loading === 'loading' ? t('pagination.loading') : t('pagination.more')}
+            {loading === 'loading'
+              ? t('pagination.loading')
+              : t('pagination.moreCount', {
+                  // "Показати ще 12": a page, or what is left of the total.
+                  count: Math.max(1, Math.min(CATALOG_PAGE_SIZE, initial.total - items.length)),
+                })}
           </Link>
           {loading === 'failed' && (
             <p role="alert" className="text-sm text-destructive">

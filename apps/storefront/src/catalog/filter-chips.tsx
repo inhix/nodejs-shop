@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '../i18n/navigation';
 import type { CatalogFilters, FilterChip } from './catalog-params';
 import { clearAllParams, filterChips } from './catalog-params';
+import { useOptionLabel } from './filter-options';
 
 /** Whole hryvnias as the customer typed them: "1 000 ₴", no kopiykas. */
 function hryvnias(amount: number, locale: Locale): string {
@@ -23,6 +24,7 @@ function hryvnias(amount: number, locale: Locale): string {
  */
 export function FilterChips({ path, filters }: { path: string; filters: CatalogFilters }) {
   const t = useTranslations('Catalog.chips');
+  const optionLabel = useOptionLabel();
   const locale: Locale = useLocale() === 'en' ? 'en' : 'uk';
   const chips = filterChips(filters);
   if (chips.length === 0) return null;
@@ -33,6 +35,8 @@ export function FilterChips({ path, filters }: { path: string; filters: CatalogF
         return t('q', { q: chip.q });
       case 'inStock':
         return t('inStock');
+      case 'option':
+        return optionLabel(chip.group, chip.value);
       case 'price':
         if (chip.min !== undefined && chip.max !== undefined) {
           return t('priceRange', {
@@ -56,7 +60,10 @@ export function FilterChips({ path, filters }: { path: string; filters: CatalogF
       className="flex flex-wrap items-center gap-2 max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1"
     >
       {chips.map((chip) => (
-        <li key={chip.kind} className="shrink-0">
+        <li
+          key={chip.kind === 'option' ? `${chip.group}-${chip.value}` : chip.kind}
+          className="shrink-0"
+        >
           <Link
             href={{ pathname: path, query: chip.remove }}
             // The name starts with the visible text (WCAG 2.5.3), then says what the link does.

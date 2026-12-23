@@ -1,9 +1,11 @@
+import type { StoreProductFacets } from '@shop/contracts';
 import { Button, buttonVariants, cn, Input, Label } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import Form from 'next/form';
 
 import { Link } from '../i18n/navigation';
-import type { CatalogFilters, PriceField } from './catalog-params';
+import type { CatalogFilters, CatalogQuery, PriceField } from './catalog-params';
+import { OptionFilters } from './filter-options';
 
 /**
  * The filters (#355): a GET form that puts them in the URL. Without JavaScript it is a plain
@@ -17,8 +19,10 @@ interface FiltersFormProps {
   filters: CatalogFilters;
   invalid: PriceField[];
   idPrefix: string;
+  /** The detail filters' counts; `null` when they could not be loaded (price and stock stay). */
+  facets: StoreProductFacets | null;
   /** The sheet's form ends with "Скинути" and "Показати товари" fixed at the bottom. */
-  sheet?: { resetHref: { pathname: string; query: Record<string, string> } };
+  sheet?: { resetHref: { pathname: string; query: CatalogQuery } };
 }
 
 /** The search query and the sort as hidden values, so applying filters keeps them. */
@@ -67,11 +71,19 @@ function PriceInput({
 
 const groupTitle = 'text-[0.9375rem] font-semibold';
 
-export function FiltersForm({ action, filters, invalid, idPrefix, sheet }: FiltersFormProps) {
+export function FiltersForm({
+  action,
+  filters,
+  invalid,
+  idPrefix,
+  facets,
+  sheet,
+}: FiltersFormProps) {
   const t = useTranslations('Catalog.filters');
   return (
     <Form action={action} className={cn('flex flex-col gap-6 text-sm', sheet && 'flex-1')}>
       <Hidden values={{ q: filters.q, sort: filters.sort }} />
+      {facets !== null && <OptionFilters facets={facets} filters={filters} idPrefix={idPrefix} />}
       <fieldset className="flex flex-col gap-2">
         <legend className={`${groupTitle} mb-2`}>{t('price')}</legend>
         <div className="grid grid-cols-2 gap-2">

@@ -11,12 +11,14 @@ import {
 import { Check, ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import type { CatalogQuery } from './catalog-params';
+
 import { Link } from '../i18n/navigation';
 
 export interface SortOption {
   sort: StoreProductSort;
   /** The page's query in this order: the filters and the search kept, from the first page. */
-  query: Record<string, string>;
+  query: CatalogQuery;
 }
 
 /**

@@ -56,7 +56,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   never rounds it, and the API remains the judge of what fits (#374). A product may have typed details (composition,
   width and density for fabric, pattern, care) and each variant one or two colour families with a
   shade, which the catalog filters by (ADR 0033): `GET /store/products` takes the filters and
-  returns the total, `GET /store/facets` counts each option with every filter but its own group's.
+  returns the total, `GET /store/facets` counts each option with every filter but its own group's. The
+  storefront shows them as E1's filter groups with counts, the total under the heading, the details
+  on cards ("100% бавовна · 220 см", colour squares) and a specs list on the product page (#381).
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the

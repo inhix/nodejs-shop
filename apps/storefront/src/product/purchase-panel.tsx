@@ -91,6 +91,14 @@ export function PurchasePanel({
                       : 'border-border hover:border-foreground',
                   )}
                 >
+                  {variant.swatchHex !== null && (
+                    // The colour's shade beside its name (ADR 0033); the name says it in words.
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: variant.swatchHex }}
+                      className="mr-2 size-4 border border-border"
+                    />
+                  )}
                   {variantLabel(variant)}
                 </Link>
               </li>

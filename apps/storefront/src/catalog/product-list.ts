@@ -1,7 +1,7 @@
 import 'server-only';
 import { localeSchema, slugSchema } from '@shop/contracts';
 
-import { parseCatalogParams, toProductsQuery } from './catalog-params';
+import { parseCatalogParams, searchParamsRecord, toProductsQuery } from './catalog-params';
 import { getProducts } from './load-catalog';
 
 /**
@@ -15,7 +15,8 @@ const CACHE_CONTROL = 'private, max-age=60';
 
 /** `GET /api/products?locale=…&category=…&cursor=…&…`: `{ items, nextCursor }`. */
 export async function listProducts(request: Request): Promise<Response> {
-  const params = Object.fromEntries(new URL(request.url).searchParams);
+  // Repeated keys stay lists, as on the page: the detail filters (`color=blue&color=white`).
+  const params = searchParamsRecord(new URL(request.url).searchParams);
   const locale = localeSchema.safeParse(params.locale ?? 'uk');
   const category =
     params.category === undefined ? undefined : slugSchema.safeParse(params.category);

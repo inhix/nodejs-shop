@@ -62,7 +62,12 @@
       "reset": "Reset",
       "open": "Filters",
       "openCount": "Filters · {count}",
-      "close": "Close filters"
+      "close": "Close filters",
+      "fibre": "Composition",
+      "color": "Colour",
+      "pattern": "Pattern",
+      "width": "Width",
+      "density": "Weight"
     },
     "sort": {
       "relevance": "Relevance",
@@ -84,7 +89,9 @@
       "more": "Show more",
       "loading": "Loading…",
       "failed": "Could not load more. Try again.",
-      "shown": "{count, plural, one {# product shown} other {# products shown}}"
+      "shown": "{count, plural, one {# product shown} other {# products shown}}",
+      "shownOf": "Showing {shown} of {total}",
+      "moreCount": "Show {count} more"
     },
     "errors": {
       "unavailable": "The catalog is temporarily unavailable. Please try again in a minute.",
@@ -101,7 +108,8 @@
       "priceTo": "up to {max}",
       "inStock": "In stock",
       "clearAll": "Clear all"
-    }
+    },
+    "total": "{count, plural, one {# product} other {# products}}"
   },
   "Product": {
     "variants": "Options",
@@ -512,5 +520,74 @@
     "missing": "[to be added]",
     "ukrainianPrevails": "This is a translation for your convenience. The Ukrainian version of this page is the binding one and prevails.",
     "footerLabel": "Information for buyers"
+  },
+  "Fabric": {
+    "fibre": {
+      "cotton": "cotton",
+      "linen": "linen",
+      "viscose": "viscose",
+      "polyester": "polyester",
+      "wool": "wool",
+      "silk": "silk",
+      "elastane": "elastane",
+      "polyamide": "polyamide",
+      "acrylic": "acrylic"
+    },
+    "fibreGroup": {
+      "cotton": "Cotton",
+      "linen": "Linen",
+      "viscose": "Viscose",
+      "polyester": "Polyester",
+      "wool": "Wool",
+      "silk": "Silk",
+      "elastane": "Elastane",
+      "polyamide": "Polyamide",
+      "acrylic": "Acrylic",
+      "mixed": "Blends"
+    },
+    "pattern": {
+      "plain": "Plain",
+      "stripes": "Stripes",
+      "check": "Check",
+      "dots": "Dots",
+      "floral": "Floral",
+      "print": "Print"
+    },
+    "color": {
+      "white": "White",
+      "beige": "Beige",
+      "yellow": "Yellow",
+      "orange": "Orange",
+      "red": "Red",
+      "pink": "Pink",
+      "purple": "Purple",
+      "blue": "Blue",
+      "light_blue": "Light blue",
+      "green": "Green",
+      "grey": "Grey",
+      "black": "Black"
+    },
+    "width": {
+      "narrow": "under 150 cm",
+      "medium": "150–200 cm",
+      "wide": "over 200 cm"
+    },
+    "density": {
+      "light": "light, under 120 g/m²",
+      "medium": "medium, 120–200",
+      "heavy": "heavy, from 200"
+    },
+    "widthValue": "{width} cm",
+    "densityValue": "{density} g/m²",
+    "moreColors": "+{count}",
+    "colors": "{count, plural, one {# colour} other {# colours}}",
+    "specs": {
+      "title": "Details",
+      "composition": "Composition",
+      "width": "Width",
+      "density": "Weight",
+      "pattern": "Pattern",
+      "care": "Care"
+    }
   }
 }

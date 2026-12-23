@@ -1,12 +1,16 @@
 import 'server-only';
-import { storeCategoryListSchema, storeProductListSchema } from '@shop/contracts';
-import type { Category, Locale, StoreProductList } from '@shop/contracts';
+import {
+  storeCategoryListSchema,
+  storeProductFacetsSchema,
+  storeProductListSchema,
+} from '@shop/contracts';
+import type { Category, Locale, StoreProductFacets, StoreProductList } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import type { Loaded } from '@shop/next-session/api-result';
 import { cache } from 'react';
 
 import { getApiClient } from '../api-client';
-import type { StoreProductsQuery } from './catalog-params';
+import type { StoreFacetsQuery, StoreProductsQuery } from './catalog-params';
 
 /**
  * The category list. Memoized for the request being rendered (React `cache`, not a data
@@ -23,4 +27,10 @@ export const getCategories = cache(async (locale: Locale): Promise<Loaded<Catego
 export async function getProducts(query: StoreProductsQuery): Promise<Loaded<StoreProductList>> {
   const client = await getApiClient();
   return load(storeProductListSchema, () => client.GET('/store/products', { params: { query } }));
+}
+
+/** The filters' counts (ADR 0033): asked once per page view, not for "Показати ще". */
+export async function getFacets(query: StoreFacetsQuery): Promise<Loaded<StoreProductFacets>> {
+  const client = await getApiClient();
+  return load(storeProductFacetsSchema, () => client.GET('/store/facets', { params: { query } }));
 }
