@@ -1,0 +1,33 @@
+import type { OrderStatus, ShipmentStatus } from '@shop/contracts';
+
+/**
+ * Whether staff may delete an order's shipment (#251, #413). Only while the parcel is still with
+ * the shop: once Nova Poshta has it, deleting the shipment would stop its tracking and drop a COD
+ * order's receipt draft. A parcel lost before the order shipped may be cleared, so staff can send
+ * another; once the order is `shipped`, the lost parcel stays on record.
+ *
+ * `busy`: a waybill is being created right now; ask again in a minute.
+ */
+export function waybillDeletion(
+  shipment: ShipmentStatus,
+  order: OrderStatus,
+): 'allowed' | 'busy' | 'refused' {
+  switch (shipment) {
+    case 'queued':
+    case 'needs_check':
+    case 'created':
+      return 'allowed';
+    case 'creating':
+      return 'busy';
+    case 'lost':
+      return order === 'fulfilling' ? 'allowed' : 'refused';
+    case 'in_transit':
+    case 'arrived':
+    case 'delivered':
+    case 'returning':
+    case 'returned':
+    case 'failed':
+    case 'cancelled':
+      return 'refused';
+  }
+}

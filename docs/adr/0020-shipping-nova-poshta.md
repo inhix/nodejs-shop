@@ -125,6 +125,10 @@ returns only the fields we use.
   failure that surely created nothing (connection refused, DNS failure, HTTP 429/503, rate limit
   after retries, a refusal) is queued or failed as before. A failed `Counterparty.save` is always
   retried: a repeated recipient registration does not ship anything.
+- **Deleting a waybill** is allowed only while the parcel is still with the shop: `queued`,
+  `needs_check` or `created` (Nova Poshta is asked first), and `lost` while the order is still
+  `fulfilling`. After that it is refused with `waybill_not_deletable`, because it would stop the
+  tracking and drop a COD order's receipt draft (amended 2026-12-24, #413).
 - **Bulk waybills** are queued, one job per shipment, job ID `{shipmentId}.waybill`.
 - **Waybill fields:** service type `WarehouseWarehouse` or `WarehousePostomat`, payer
   `Recipient`, payment `Cash` (decision 2), declared value = order total.
