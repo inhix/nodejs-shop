@@ -16,7 +16,14 @@ const CARD_IMAGE_SIZES = '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50v
  * when it is sold out. Without an image, a placeholder. The image's alt text is empty: the
  * card's link already reads the product's name.
  */
-export function ProductCard({ product }: { product: ProductSummary }) {
+export function ProductCard({
+  product,
+  heading: Heading = 'h2',
+}: {
+  product: ProductSummary;
+  /** `h3` under a section's own heading, as on a product page (#383). */
+  heading?: 'h2' | 'h3';
+}) {
   const t = useTranslations('Catalog.product');
   const tFabric = useTranslations('Fabric');
   const locale = useLocale();
@@ -37,9 +44,9 @@ export function ProductCard({ product }: { product: ProductSummary }) {
         )}
       </span>
       <span className="flex flex-1 flex-col gap-2 p-4 max-md:p-2.5">
-        <h2 className="line-clamp-2 font-sans font-semibold group-hover:underline max-md:text-sm">
+        <Heading className="line-clamp-2 font-sans font-semibold group-hover:underline max-md:text-sm">
           {product.name}
-        </h2>
+        </Heading>
         {details !== null && (
           // E1: "100% бавовна · 220 см" (#381).
           <span className="text-sm text-muted-foreground max-md:text-xs">{details}</span>

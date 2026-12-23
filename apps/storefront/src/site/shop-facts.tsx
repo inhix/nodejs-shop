@@ -20,8 +20,9 @@ export function ShopFactsList() {
       {SHOP_FACTS.map(([fact, href]) => (
         <li
           key={fact}
-          // Below 768 px every fact stacks the same way, never some on one row and some on two.
-          className="flex items-baseline justify-between gap-4 border-b py-3 max-md:flex-col max-md:gap-0.5"
+          // Below 1024 px (a narrow column, or a phone) every fact stacks the same way, never
+          // some on one row and some on two (#383).
+          className="flex items-baseline justify-between gap-4 border-b py-3 max-lg:flex-col max-lg:gap-0.5"
         >
           <Link
             href={href}

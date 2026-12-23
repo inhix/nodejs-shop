@@ -68,11 +68,12 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     variants: object[],
     categoryId = shoes.id,
     details: object | null = null,
+    description = { uk: `${uk} для тестів.`, en: `${en} for tests.` },
   ) =>
     call<Created>('POST', '/admin/products', {
       categoryId,
       name: { uk, en },
-      description: { uk: `${uk} для тестів.`, en: `${en} for tests.` },
+      description,
       status: 'active',
       details,
       variants,
@@ -96,6 +97,15 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     const value = values[(index - 1) % values.length];
     if (value === undefined) throw new Error('Empty list');
     return value;
+  };
+  const LONG_DESCRIPTION = {
+    uk: [
+      'Бавовняна тканина для тестів, щільна й рівна, з м’яким грифом.',
+      'Після першого прання сідає не більше ніж на 3%, тримає форму й не линяє. Підходить для суконь, сорочок, постільної білизни та дитячого одягу.',
+      'Перед шиттям радимо випрати відріз при 40 °C і випрасувати з виворітного боку. Для штор візьміть на 10–15 см більше на підгин.',
+      'Остання фраза довгого опису для тестів.',
+    ].join('\n\n'),
+    en: 'A long description for tests.',
   };
   // Lists of different lengths, so the 24 fabrics combine them in many ways. "Тканина 01" is
   // 100% cotton, 150 cm, 120 g/m², plain, white.
@@ -156,6 +166,8 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
         densityGsm: pick(FABRIC_DENSITIES, index),
         pattern: pick(FABRIC_PATTERNS, index),
       },
+      // The first one's description is long enough to fold on the product page (#383).
+      index === 1 ? LONG_DESCRIPTION : undefined,
     );
     firstFabric ??= created;
   }

@@ -1,4 +1,4 @@
-import type { ColorFamily, CompositionPart, Fibre } from '@shop/contracts';
+import type { ColorFamily, CompositionPart, Fibre, ProductDetails } from '@shop/contracts';
 
 /**
  * Fabric details as the storefront writes them (ADR 0033, #381). Pure, so the catalog's cards,
@@ -63,4 +63,45 @@ export function visibleOptions<T extends string>(
 export function isFabricListing(measure: readonly { value: string; count: number }[]): boolean {
   const count = (value: string) => measure.find((option) => option.value === value)?.count ?? 0;
   return count('length') > 0 && count('piece') === 0;
+}
+
+/** The spec rows a product has, in the list's order; only the details that are set. */
+export const SPEC_KEYS = ['composition', 'width', 'density', 'pattern', 'care'] as const;
+
+export type SpecKey = (typeof SPEC_KEYS)[number];
+
+export function specKeys(details: ProductDetails | null): SpecKey[] {
+  if (details === null) return [];
+  const present: Record<SpecKey, boolean> = {
+    composition: details.composition.length > 0,
+    width: details.widthCm !== null,
+    density: details.densityGsm !== null,
+    pattern: details.pattern !== null,
+    care: details.care !== null,
+  };
+  return SPEC_KEYS.filter((key) => present[key]);
+}
+
+/**
+ * Up to this many rows the specs sit in the product page's right column from 1000 px; a longer
+ * list goes under both columns at full width, in two columns (owner, #383).
+ */
+export const MAX_SIDE_SPECS = 6;
+
+/** The line under a product's name (#383): "55% льон, 45% бавовна · 150 см · 170 г/м²". */
+export function keyFacts(
+  details: ProductDetails | null,
+  text: {
+    fibre: (fibre: Fibre) => string;
+    width: (widthCm: number) => string;
+    density: (densityGsm: number) => string;
+  },
+): string | null {
+  if (details === null) return null;
+  const parts = [
+    details.composition.length === 0 ? null : compositionText(details.composition, text.fibre),
+    details.widthCm === null ? null : text.width(details.widthCm),
+    details.densityGsm === null ? null : text.density(details.densityGsm),
+  ].filter((part): part is string => part !== null);
+  return parts.length === 0 ? null : parts.join(' · ');
 }

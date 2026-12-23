@@ -131,7 +131,14 @@
       "quick": "Quick lengths",
       "rule": "From {min}, in {step} cm steps",
       "total": "{length} × {price} = {total}"
-    }
+    },
+    "description": {
+      "title": "Description",
+      "more": "Read more",
+      "less": "Show less"
+    },
+    "similarFabrics": "Similar fabrics",
+    "similarProducts": "Similar products"
   },
   "Cart": {
     "title": "Cart",

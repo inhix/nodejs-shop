@@ -58,7 +58,11 @@ exported service, which may take the caller's transaction, or reacts to its even
   shade, which the catalog filters by (ADR 0033): `GET /store/products` takes the filters and
   returns the total, `GET /store/facets` counts each option with every filter but its own group's. The
   storefront shows them as E1's filter groups with counts, the total under the heading, the details
-  on cards ("100% бавовна · 220 см", colour squares) and a specs list on the product page (#381).
+  on cards ("100% бавовна · 220 см", colour squares) and a specs list on the product page (#381). The
+  product page (#383) puts the gallery, which stays in view, beside the name, key facts and purchase
+  area; up to six spec rows follow them from 1024 px, a longer list (and any below 1024 px) goes
+  under both columns, in two columns when long; then the description, folded past four lines,
+  and four other products of the category.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the

@@ -1,6 +1,6 @@
 import 'server-only';
 import { storeCategoryListSchema, storeProductListSchema } from '@shop/contracts';
-import type { Category, Locale, StoreProductList } from '@shop/contracts';
+import type { Category, Locale, ProductSummary, StoreProductList } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import type { Loaded } from '@shop/next-session/api-result';
 import { cache } from 'react';
@@ -28,4 +28,23 @@ export async function getNewestProducts(
       params: { query: { locale, sort: 'newest', limit } },
     }),
   );
+}
+
+/**
+ * Other products of a category for a product page's "Схожі тканини" (#383): the newest few,
+ * without the product itself. Through the cached public client, as the page is shared.
+ */
+export async function getSimilarProducts(
+  locale: Locale,
+  category: string,
+  excludeId: string,
+  limit: number,
+): Promise<ProductSummary[]> {
+  const loaded = await load(storeProductListSchema, () =>
+    getPublicApiClient().GET('/store/products', {
+      params: { query: { locale, category, sort: 'newest', limit: limit + 1 } },
+    }),
+  );
+  // A page without them is still a whole page: the section is left out.
+  return loaded.ok ? loaded.data.items.filter((item) => item.id !== excludeId).slice(0, limit) : [];
 }

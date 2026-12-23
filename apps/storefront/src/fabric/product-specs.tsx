@@ -1,42 +1,49 @@
 import type { ProductDetails } from '@shop/contracts';
+import { cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
-import { compositionText } from './fabric-text';
+import type { SpecKey } from './fabric-text';
+import { compositionText, MAX_SIDE_SPECS, specKeys } from './fabric-text';
 
 /**
  * A product's details as a list (#381): Склад, Ширина, Щільність, Візерунок, Догляд, each only
- * when it is set. Nothing when the product has none. The product page redesign may move it.
+ * when it is set. Nothing when the product has none. The page places it (#383): beside the
+ * gallery under the purchase area from 1000 px, else under both columns; a list longer than
+ * `MAX_SIDE_SPECS` is set in two columns there.
  */
 export function ProductSpecs({ details }: { details: ProductDetails | null }) {
   const t = useTranslations('Fabric');
-  if (details === null) return null;
-  const rows = [
-    details.composition.length === 0
-      ? null
-      : ([
-          'composition',
-          compositionText(details.composition, (fibre) => t(`fibre.${fibre}`)),
-        ] as const),
-    details.widthCm === null
-      ? null
-      : (['width', t('widthValue', { width: details.widthCm })] as const),
-    details.densityGsm === null
-      ? null
-      : (['density', t('densityValue', { density: details.densityGsm })] as const),
-    details.pattern === null ? null : (['pattern', t(`pattern.${details.pattern}`)] as const),
-    details.care === null ? null : (['care', details.care] as const),
-  ].filter((row) => row !== null);
-  if (rows.length === 0) return null;
+  const keys = specKeys(details);
+  if (details === null || keys.length === 0) return null;
+  const value = (key: SpecKey): string => {
+    switch (key) {
+      case 'composition':
+        return compositionText(details.composition, (fibre) => t(`fibre.${fibre}`));
+      case 'width':
+        return t('widthValue', { width: details.widthCm ?? 0 });
+      case 'density':
+        return t('densityValue', { density: details.densityGsm ?? 0 });
+      case 'pattern':
+        return details.pattern === null ? '' : t(`pattern.${details.pattern}`);
+      case 'care':
+        return details.care ?? '';
+    }
+  };
   return (
     <section aria-labelledby="product-specs" className="flex flex-col gap-3">
-      <h2 id="product-specs" className="text-xl font-semibold">
+      <h2 id="product-specs" className="text-2xl font-semibold">
         {t('specs.title')}
       </h2>
-      <dl className="flex flex-col border-t border-foreground text-sm">
-        {rows.map(([key, value]) => (
-          <div key={key} className="flex justify-between gap-6 border-b py-3">
+      <dl
+        className={cn(
+          'border-t border-foreground text-[0.9375rem]',
+          keys.length > MAX_SIDE_SPECS && 'md:columns-2 md:gap-x-12',
+        )}
+      >
+        {keys.map((key) => (
+          <div key={key} className="flex break-inside-avoid justify-between gap-6 border-b py-3">
             <dt className="font-semibold">{t(`specs.${key}`)}</dt>
-            <dd className="text-right text-muted-foreground">{value}</dd>
+            <dd className="text-right text-muted-foreground">{value(key)}</dd>
           </div>
         ))}
       </dl>
