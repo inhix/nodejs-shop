@@ -1,8 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
 import {
+  compositionPartSchema,
+  DENSITY_RANGE_BOUNDS,
+  DENSITY_RANGES,
+  COLOR_FAMILIES,
+  FIBRE_GROUPS,
   MAX_KOPIYKAS,
   measureSchema,
+  PATTERNS,
+  WIDTH_RANGE_BOUNDS,
+  WIDTH_RANGES,
   pricePerMetre,
   STEPS_PER_METRE,
   STORE_PRODUCT_SORTS,
@@ -14,6 +22,8 @@ import type {
   ProductDetail,
   ProductImage,
   StoreCategoryList,
+  StoreProductFacets,
+  StoreProductFacetsQuery,
   StoreProductList,
   StoreProductListQuery,
   StoreProductSort,
@@ -66,7 +76,66 @@ const cardRowSchema = z.object({
   measure: measureSchema,
   in_stock: z.boolean(),
   rank: z.string().nullable(),
+  composition: z.array(compositionPartSchema),
+  width_cm: z.int().nullable(),
+  swatches: z.array(z.string()),
 });
+
+/** The filter groups that have counts (ADR 0033, decision 7). */
+type FacetGroup = 'fibre' | 'color' | 'pattern' | 'width' | 'density';
+
+const facetRowSchema = z.object({
+  facet: z.enum(['fibre', 'color', 'pattern', 'width', 'density', 'total']),
+  value: z.string().nullable(),
+  count: z.coerce.number().int(),
+});
+
+/** `CASE` naming the range a column falls in, from the contracts' bounds. */
+function rangeOf(column: SQL, bounds: Readonly<Record<string, { min: number; max: number }>>): SQL {
+  const cases = Object.entries(bounds).map(
+    ([name, range]) => sql`WHEN ${column} BETWEEN ${range.min} AND ${range.max} THEN ${name}`,
+  );
+  return sql`(CASE ${sql.join(cases, sql` `)} END)`;
+}
+
+const WIDTH_RANGE = rangeOf(sql`cards.width_cm`, WIDTH_RANGE_BOUNDS);
+const DENSITY_RANGE = rangeOf(sql`cards.density_gsm`, DENSITY_RANGE_BOUNDS);
+
+/** Values as a SQL `text[]` (bound parameters, never inlined). */
+function textArray(values: readonly string[]): SQL {
+  return sql`ARRAY[${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `,
+  )}]::text[]`;
+}
+
+/**
+ * The conditions on the cards for the query's filters, leaving out `except`'s own group: a
+ * group's counts are what ticking one more of its values would show. Several values in a group
+ * match any of them.
+ */
+function cardFilters(query: StoreProductFacetsQuery, except?: FacetGroup): SQL[] {
+  const listed = (group: FacetGroup, values: readonly string[] | undefined, condition: SQL) =>
+    group === except || values === undefined || values.length === 0 ? undefined : condition;
+  return [
+    query.minPrice === undefined ? undefined : sql`cards.price_amount >= ${query.minPrice}`,
+    query.maxPrice === undefined ? undefined : sql`cards.price_amount <= ${query.maxPrice}`,
+    query.inStock === true ? sql`cards.in_stock` : undefined,
+    listed('fibre', query.fibre, sql`cards.fibre_group = ANY(${textArray(query.fibre ?? [])})`),
+    listed('color', query.color, sql`cards.color_families && ${textArray(query.color ?? [])}`),
+    listed('pattern', query.pattern, sql`cards.pattern = ANY(${textArray(query.pattern ?? [])})`),
+    listed('width', query.width, sql`${WIDTH_RANGE} = ANY(${textArray(query.width ?? [])})`),
+    listed(
+      'density',
+      query.density,
+      sql`${DENSITY_RANGE} = ANY(${textArray(query.density ?? [])})`,
+    ),
+  ].filter((filter): filter is SQL => filter !== undefined);
+}
+
+function whereAll(filters: readonly SQL[]): SQL {
+  return filters.length === 0 ? sql`` : sql`WHERE ${sql.join([...filters], sql` AND `)}`;
+}
 
 /** SKU matches outrank any text match (#82). */
 const SKU_MATCH_BOOST = 10;
@@ -239,70 +308,21 @@ export class StoreCatalogService {
     if (after !== undefined && !cursorFits(after, sort)) throw invalidCursor();
     const search = query.q === undefined ? undefined : searchTerms(query.q);
 
-    // A category's list includes every category below it (#80, decision 3).
-    let scope: SQL | undefined;
-    if (query.category !== undefined) {
-      const [category] = await this.db
-        .select({ id: categories.id })
-        .from(categories)
-        .where(and(eq(categories.slug, query.category), isNull(categories.deletedAt)));
-      if (category === undefined) throw notFound('category');
-      scope = sql`p.category_id IN (
-        WITH RECURSIVE scope AS (
-          SELECT c.id, 1 AS level FROM categories c WHERE c.id = ${category.id}
-          UNION ALL
-          SELECT c.id, s.level + 1 FROM categories c JOIN scope s ON c.parent_id = s.id
-          -- A tree is never deeper; the bound stops a cycle from running forever (#105).
-          WHERE c.deleted_at IS NULL AND s.level <= ${MAX_CATEGORY_DEPTH}
-        )
-        SELECT scope.id FROM scope
-      )`;
-    }
-
+    const cards = await this.cards(query, search);
     const { order, after: afterCursor } = ordering(sort, after);
-    const filters = [
-      query.minPrice === undefined ? undefined : sql`cards.price_amount >= ${query.minPrice}`,
-      query.maxPrice === undefined ? undefined : sql`cards.price_amount <= ${query.maxPrice}`,
-      query.inStock === true ? sql`cards.in_stock` : undefined,
-      afterCursor,
-    ].filter((filter): filter is SQL => filter !== undefined);
+    const filters = cardFilters(query);
 
-    // Every outer column is written with its alias ("p.id"): inside a subquery, a bare "id"
-    // would mean the subquery's own table (the bug found in #78).
     const result = await this.db.execute(sql`
-      WITH cards AS (
-        SELECT p.id, p.slug, p.name, p.category_id,
-          ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
-          cheapest.price_amount, cheapest.currency, cheapest.measure,
-          -- In stock: one quantity of a piece, one minimum cut of fabric (ADR 0032).
-          EXISTS (
-            SELECT 1 FROM product_variants v
-            JOIN (${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id
-            WHERE v.product_id = p.id AND v.deleted_at IS NULL
-              AND stock.available >= v.min_quantity
-          ) AS in_stock
-        FROM products p
-        JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
-        -- The price customers read and filter by: per piece, or per metre for fabric, whose
-        -- stored price is per 10 cm (ADR 0032). A product's variants share one measure.
-        JOIN LATERAL (
-          SELECT v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
-              AS price_amount,
-            v.currency, v.measure
-          FROM product_variants v
-          WHERE v.product_id = p.id AND v.deleted_at IS NULL
-          ORDER BY 1, v.id
-          LIMIT 1
-        ) cheapest ON true
-        WHERE p.status = 'active' AND p.deleted_at IS NULL
-          ${scope === undefined ? sql`` : sql`AND ${scope}`}
-          ${search === undefined ? sql`` : sql`AND ${search.match}`}
-      )
+      ${cards}
       SELECT * FROM cards
-      ${filters.length === 0 ? sql`` : sql`WHERE ${sql.join(filters, sql` AND `)}`}
+      ${whereAll(afterCursor === undefined ? filters : [...filters, afterCursor])}
       ORDER BY ${order}
       LIMIT ${query.limit + 1}
     `);
+    const counted = await this.db.execute(
+      sql`${cards} SELECT count(*) AS total FROM cards ${whereAll(filters)}`,
+    );
+    const total = z.object({ total: z.coerce.number().int() }).parse(counted.rows[0]).total;
 
     const rows = z.array(cardRowSchema).parse(result.rows);
     const page = rows.slice(0, query.limit);
@@ -329,10 +349,123 @@ export class StoreCatalogService {
           priceFrom: { amount: row.price_amount, currency: row.currency },
           image: image === undefined ? null : this.toImage(image, query.locale),
           inStock: row.in_stock,
+          composition: row.composition,
+          widthCm: row.width_cm,
+          swatches: [...new Set(row.swatches)],
         };
       }),
       nextCursor,
+      total,
     };
+  }
+
+  /**
+   * How many products each filter option would show (ADR 0033, decision 7): one query, each
+   * group counted with every filter but its own, and the total with all of them.
+   */
+  async facets(query: StoreProductFacetsQuery): Promise<StoreProductFacets> {
+    const search = query.q === undefined ? undefined : searchTerms(query.q);
+    const cards = await this.cards(query, search);
+    const counted = (facet: FacetGroup, value: SQL, from: SQL = sql`cards`) => sql`
+      SELECT ${facet} AS facet, ${value} AS value, count(*) AS count
+      FROM ${from} ${whereAll(cardFilters(query, facet))}
+      GROUP BY 2`;
+    const result = await this.db.execute(sql`
+      ${cards}
+      ${counted('fibre', sql`cards.fibre_group`)}
+      UNION ALL ${counted('color', sql`family`, sql`cards CROSS JOIN LATERAL unnest(cards.color_families) family`)}
+      UNION ALL ${counted('pattern', sql`cards.pattern`)}
+      UNION ALL ${counted('width', WIDTH_RANGE)}
+      UNION ALL ${counted('density', DENSITY_RANGE)}
+      UNION ALL SELECT 'total', NULL, count(*) FROM cards ${whereAll(cardFilters(query))}
+    `);
+    const rows = z.array(facetRowSchema).parse(result.rows);
+    const countOf = (facet: FacetGroup, value: string) =>
+      rows.find((row) => row.facet === facet && row.value === value)?.count ?? 0;
+    const options = <T extends string>(facet: FacetGroup, values: readonly T[]) =>
+      values.map((value) => ({ value, count: countOf(facet, value) }));
+    return {
+      total: rows.find((row) => row.facet === 'total')?.count ?? 0,
+      fibre: options('fibre', FIBRE_GROUPS),
+      color: options('color', COLOR_FAMILIES),
+      pattern: options('pattern', PATTERNS),
+      width: options('width', WIDTH_RANGES),
+      density: options('density', DENSITY_RANGES),
+    };
+  }
+
+  /**
+   * `WITH cards AS (...)`: one row per product the storefront shows in the query's category and
+   * search, with what the card and the filters need. Filters apply to these rows.
+   */
+  private async cards(
+    query: StoreProductFacetsQuery,
+    search: { match: SQL; rank: SQL } | undefined,
+  ): Promise<SQL> {
+    // A category's list includes every category below it (#80, decision 3).
+    let scope: SQL | undefined;
+    if (query.category !== undefined) {
+      const [category] = await this.db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(and(eq(categories.slug, query.category), isNull(categories.deletedAt)));
+      if (category === undefined) throw notFound('category');
+      scope = sql`p.category_id IN (
+        WITH RECURSIVE scope AS (
+          SELECT c.id, 1 AS level FROM categories c WHERE c.id = ${category.id}
+          UNION ALL
+          SELECT c.id, s.level + 1 FROM categories c JOIN scope s ON c.parent_id = s.id
+          -- A tree is never deeper; the bound stops a cycle from running forever (#105).
+          WHERE c.deleted_at IS NULL AND s.level <= ${MAX_CATEGORY_DEPTH}
+        )
+        SELECT scope.id FROM scope
+      )`;
+    }
+    // Every outer column is written with its alias ("p.id"): inside a subquery, a bare "id"
+    // would mean the subquery's own table (the bug found in #78).
+    return sql`
+      WITH cards AS (
+        SELECT p.id, p.slug, p.name, p.category_id,
+          ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
+          cheapest.price_amount, cheapest.currency, cheapest.measure,
+          -- In stock: one quantity of a piece, one minimum cut of fabric (ADR 0032).
+          EXISTS (
+            SELECT 1 FROM product_variants v
+            JOIN (${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id
+            WHERE v.product_id = p.id AND v.deleted_at IS NULL
+              AND stock.available >= v.min_quantity
+          ) AS in_stock,
+          -- Details and colours (ADR 0033); the join is on product_details' key.
+          coalesce(d.composition, '[]'::jsonb) AS composition,
+          d.fibre_group, d.width_cm, d.density_gsm, d.pattern,
+          ARRAY(
+            SELECT DISTINCT family FROM product_variants v, unnest(v.color_families) family
+            WHERE v.product_id = p.id AND v.deleted_at IS NULL
+          ) AS color_families,
+          ARRAY(
+            SELECT v.swatch_hex FROM product_variants v
+            WHERE v.product_id = p.id AND v.deleted_at IS NULL AND v.swatch_hex IS NOT NULL
+            ORDER BY v.created_at, v.id
+          ) AS swatches
+        FROM products p
+        JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+        LEFT JOIN product_details d ON d.product_id = p.id
+        -- The price customers read and filter by: per piece, or per metre for fabric, whose
+        -- stored price is per 10 cm (ADR 0032). A product's variants share one measure.
+        JOIN LATERAL (
+          SELECT v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
+              AS price_amount,
+            v.currency, v.measure
+          FROM product_variants v
+          WHERE v.product_id = p.id AND v.deleted_at IS NULL
+          ORDER BY 1, v.id
+          LIMIT 1
+        ) cheapest ON true
+        WHERE p.status = 'active' AND p.deleted_at IS NULL
+          ${scope === undefined ? sql`` : sql`AND ${scope}`}
+          ${search === undefined ? sql`` : sql`AND ${search.match}`}
+      )
+    `;
   }
 
   async product(slug: string, locale: Locale): Promise<ProductDetail> {

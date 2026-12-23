@@ -135,7 +135,19 @@ describe('what the storefront and the user endpoints expose', () => {
     [
       'ProductSummary',
       productSummarySchema,
-      ['id', 'slug', 'name', 'categoryId', 'measure', 'priceFrom', 'image', 'inStock'],
+      [
+        'id',
+        'slug',
+        'name',
+        'categoryId',
+        'measure',
+        'priceFrom',
+        'image',
+        'inStock',
+        'composition',
+        'widthCm',
+        'swatches',
+      ],
     ],
     [
       'ProductDetail',

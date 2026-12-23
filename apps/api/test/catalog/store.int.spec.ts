@@ -7,6 +7,7 @@ import {
   productDetailSchema,
   sessionSchema,
   storeCategoryListSchema,
+  storeProductFacetsSchema,
   storeProductListSchema,
 } from '@shop/contracts';
 import type { AdminProduct } from '@shop/contracts';
@@ -459,6 +460,208 @@ describe('storefront catalog (real Postgres)', () => {
         quantityStep: 1,
         inStock: true,
       });
+    });
+  });
+
+  describe('filters, counts and totals (ADR 0033)', () => {
+    let slug: string;
+    const ids: Record<'linen' | 'cotton' | 'mixed' | 'shirt' | 'bare', string> = {
+      linen: '',
+      cotton: '',
+      mixed: '',
+      shirt: '',
+      bare: '',
+    };
+
+    function fabric(colors: readonly [string[], string | null][]) {
+      return colors.map(([colorFamilies, swatchHex], index) => ({
+        measure: 'length',
+        sku: unique('FAB'),
+        pricePerMetre: { amount: 20_000, currency: 'UAH' },
+        attributes: { color: String(index) },
+        colorFamilies,
+        swatchHex,
+      }));
+    }
+
+    async function create(details: unknown, variants: unknown[], stock: number) {
+      const response = await admin('POST', '/admin/products', {
+        categoryId: (await newCategoryOnce()).id,
+        name: { uk: unique('Тканина') },
+        status: 'active',
+        details,
+        variants,
+      });
+      expect(response.statusCode).toBe(201);
+      const product = adminProductSchema.parse(response.json());
+      if (stock > 0) {
+        await admin('PUT', `/admin/variants/${product.variants[0]?.id ?? ''}/stock`, {
+          onHand: stock,
+          expectedOnHand: 0,
+          reason: 'received',
+        });
+      }
+      return product.id;
+    }
+
+    let shared: { id: string; slug: string } | undefined;
+    async function newCategoryOnce() {
+      shared ??= await newCategory(unique('Тканини'), undefined, null);
+      return shared;
+    }
+
+    async function facets(query: string) {
+      const response = await app.inject({ method: 'GET', url: `/store/facets?${query}` });
+      expect(response.statusCode).toBe(200);
+      return storeProductFacetsSchema.parse(response.json());
+    }
+
+    const counts = (options: readonly { value: string; count: number }[]) =>
+      Object.fromEntries(
+        options.filter((option) => option.count > 0).map((o) => [o.value, o.count]),
+      );
+
+    async function found(query: string): Promise<string[]> {
+      return (await list(`category=${slug}&${query}`)).items.map((item) => item.id).sort();
+    }
+
+    beforeAll(async () => {
+      ids.linen = await create(
+        {
+          composition: [{ fibre: 'linen', percent: 100 }],
+          widthCm: 150,
+          densityGsm: 185,
+          pattern: 'plain',
+        },
+        fabric([[['beige'], '#cbb994']]),
+        50,
+      );
+      ids.cotton = await create(
+        {
+          composition: [
+            { fibre: 'elastane', percent: 5 },
+            { fibre: 'cotton', percent: 95 },
+          ],
+          widthCm: 180,
+          densityGsm: 160,
+          pattern: 'dots',
+        },
+        fabric([
+          [['blue', 'white'], '#24324f'],
+          [['white'], '#f4f1ea'],
+          [['white'], '#f4f1ea'],
+        ]),
+        50,
+      );
+      ids.mixed = await create(
+        {
+          composition: [
+            { fibre: 'linen', percent: 55 },
+            { fibre: 'cotton', percent: 45 },
+          ],
+          widthCm: 220,
+          densityGsm: 110,
+          pattern: 'stripes',
+        },
+        fabric([[['blue'], null]]),
+        0,
+      );
+      ids.shirt = await create(
+        { composition: [{ fibre: 'cotton', percent: 100 }], pattern: 'plain' },
+        [
+          {
+            sku: unique('TEE'),
+            price: { amount: 45_000, currency: 'UAH' },
+            colorFamilies: ['black'],
+          },
+        ],
+        3,
+      );
+      ids.bare = await create(null, fabric([[[], null]]), 50);
+      slug = (await newCategoryOnce()).slug;
+    });
+
+    it('filters by fibre group, colour, pattern, width and density; values in a group match any', async () => {
+      const sorted = (...keys: (keyof typeof ids)[]) => keys.map((key) => ids[key]).sort();
+      expect(await found('fibre=linen')).toEqual(sorted('linen'));
+      expect(await found('fibre=cotton&fibre=mixed')).toEqual(sorted('cotton', 'mixed', 'shirt'));
+      expect(await found('color=white')).toEqual(sorted('cotton'));
+      expect(await found('color=blue')).toEqual(sorted('cotton', 'mixed'));
+      expect(await found('pattern=plain')).toEqual(sorted('linen', 'shirt'));
+      // Under 150 cm / 150–200 / over 200; light under 120 g/m² / 120–199 / from 200.
+      expect(await found('width=narrow')).toEqual([]);
+      expect(await found('width=medium')).toEqual(sorted('linen', 'cotton'));
+      expect(await found('width=wide')).toEqual(sorted('mixed'));
+      expect(await found('density=light&density=heavy')).toEqual(sorted('mixed'));
+      expect(await found('density=medium')).toEqual(sorted('linen', 'cotton'));
+      // Groups combine.
+      expect(await found('fibre=cotton&color=blue')).toEqual(sorted('cotton'));
+      expect(await found('color=blue&inStock=true')).toEqual(sorted('cotton'));
+    });
+
+    it('puts the composition, width and colour shades on the cards', async () => {
+      const cards = new Map((await list(`category=${slug}`)).items.map((item) => [item.id, item]));
+      expect(cards.get(ids.cotton)).toMatchObject({
+        composition: [
+          { fibre: 'cotton', percent: 95 },
+          { fibre: 'elastane', percent: 5 },
+        ],
+        widthCm: 180,
+        swatches: ['#24324f', '#f4f1ea'],
+      });
+      expect(cards.get(ids.bare)).toMatchObject({ composition: [], widthCm: null, swatches: [] });
+      expect(cards.get(ids.shirt)).toMatchObject({ widthCm: null, swatches: [] });
+    });
+
+    it('gives the total across pages, with the filters', async () => {
+      const first = await list(`category=${slug}&limit=2`);
+      expect(first.total).toBe(5);
+      const second = await list(`category=${slug}&limit=2&cursor=${first.nextCursor ?? ''}`);
+      expect(second.total).toBe(5);
+      expect((await list(`category=${slug}&color=blue&limit=1`)).total).toBe(2);
+    });
+
+    it("counts each option with every filter but its own group's", async () => {
+      const all = await facets(`category=${slug}`);
+      expect(all.total).toBe(5);
+      expect(counts(all.fibre)).toEqual({ linen: 1, cotton: 2, mixed: 1 });
+      expect(counts(all.color)).toEqual({ beige: 1, blue: 2, white: 1, black: 1 });
+      expect(counts(all.pattern)).toEqual({ plain: 2, dots: 1, stripes: 1 });
+      expect(counts(all.width)).toEqual({ medium: 2, wide: 1 });
+      expect(counts(all.density)).toEqual({ light: 1, medium: 2 });
+      // Every option is there, in the filter order, zeros included.
+      expect(all.fibre.map((option) => option.value).slice(0, 3)).toEqual([
+        'cotton',
+        'linen',
+        'viscose',
+      ]);
+
+      const linen = await facets(`category=${slug}&fibre=linen`);
+      expect(linen.total).toBe(1);
+      // Ticking Льон leaves the other fibres' counts as they were...
+      expect(counts(linen.fibre)).toEqual({ linen: 1, cotton: 2, mixed: 1 });
+      // ...and narrows every other group to linen.
+      expect(counts(linen.color)).toEqual({ beige: 1 });
+      expect(counts(linen.width)).toEqual({ medium: 1 });
+
+      const inStockBlue = await facets(`category=${slug}&inStock=true&color=blue`);
+      expect(inStockBlue.total).toBe(1);
+      expect(counts(inStockBlue.color)).toEqual({ beige: 1, blue: 1, white: 1, black: 1 });
+      expect(counts(inStockBlue.fibre)).toEqual({ cotton: 1 });
+    });
+
+    it('refuses unknown values, and paging or sorting on the counts', async () => {
+      for (const url of [
+        `/store/products?category=${slug}&fibre=hemp`,
+        `/store/products?category=${slug}&width=huge`,
+        `/store/facets?category=${slug}&sort=newest`,
+        `/store/facets?category=${slug}&limit=2`,
+        `/store/facets?minPrice=5000&maxPrice=1000`,
+      ]) {
+        expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(400);
+      }
+      const missing = await app.inject({ method: 'GET', url: '/store/facets?category=no-such' });
+      expect(missing.statusCode).toBe(404);
     });
   });
 });

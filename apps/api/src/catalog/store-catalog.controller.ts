@@ -3,6 +3,8 @@ import {
   productDetailSchema,
   storeCategoryListSchema,
   storeLocaleQuerySchema,
+  storeProductFacetsQuerySchema,
+  storeProductFacetsSchema,
   storeProductListQuerySchema,
   storeProductListSchema,
   storeProductParamsSchema,
@@ -11,6 +13,8 @@ import type {
   ProductDetail,
   StoreCategoryList,
   StoreLocaleQuery,
+  StoreProductFacets,
+  StoreProductFacetsQuery,
   StoreProductList,
   StoreProductListQuery,
   StoreProductParams,
@@ -41,6 +45,18 @@ export class StoreCatalogController {
     @ValidQuery(storeProductListQuerySchema) query: StoreProductListQuery,
   ): Promise<StoreProductList> {
     return this.service.products(query);
+  }
+
+  /**
+   * The catalog filters' counts (ADR 0033). Not under `products/`: a product whose slug is
+   * `facets` would be shadowed by it.
+   */
+  @Get('facets')
+  @ResponseSchema(storeProductFacetsSchema)
+  facets(
+    @ValidQuery(storeProductFacetsQuerySchema) query: StoreProductFacetsQuery,
+  ): Promise<StoreProductFacets> {
+    return this.service.facets(query);
   }
 
   @Get('products/:slug')

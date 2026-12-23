@@ -55,7 +55,8 @@ exported service, which may take the caller's transaction, or reacts to its even
   − / + by the step, quick 1, 2 and 5 m) and shows lines as "1,3 м"; it reads what was typed but
   never rounds it, and the API remains the judge of what fits (#374). A product may have typed details (composition,
   width and density for fabric, pattern, care) and each variant one or two colour families with a
-  shade, which the catalog filters by (ADR 0033).
+  shade, which the catalog filters by (ADR 0033): `GET /store/products` takes the filters and
+  returns the total, `GET /store/facets` counts each option with every filter but its own group's.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the

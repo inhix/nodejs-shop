@@ -277,6 +277,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Counts for the catalog filters
+         * @description Every option of each filter group with how many products it would show: every filter of the query applies except the option's own group. Takes the product list's filters, without paging or sorting.
+         */
+        get: operations["getStoreProductFacets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/products/{slug}": {
         parameters: {
             query?: never;
@@ -1148,6 +1168,16 @@ export interface components {
         };
         Slug: string;
         /** @enum {string} */
+        FibreGroup: "cotton" | "linen" | "viscose" | "polyester" | "wool" | "silk" | "elastane" | "polyamide" | "acrylic" | "mixed";
+        /** @enum {string} */
+        ColorFamily: "white" | "beige" | "yellow" | "orange" | "red" | "pink" | "purple" | "blue" | "light_blue" | "green" | "grey" | "black";
+        /** @enum {string} */
+        Pattern: "plain" | "stripes" | "check" | "dots" | "floral" | "print";
+        /** @enum {string} */
+        WidthRange: "narrow" | "medium" | "wide";
+        /** @enum {string} */
+        DensityRange: "light" | "medium" | "heavy";
+        /** @enum {string} */
         StoreProductSort: "relevance" | "newest" | "price_asc" | "price_desc";
         /** @enum {string} */
         PickupPointKind: "branch" | "locker";
@@ -1306,8 +1336,6 @@ export interface components {
         }[];
         /** @enum {string} */
         Fibre: "cotton" | "linen" | "viscose" | "polyester" | "wool" | "silk" | "elastane" | "polyamide" | "acrylic";
-        /** @enum {string} */
-        Pattern: "plain" | "stripes" | "check" | "dots" | "floral" | "print";
         VariantInput: components["schemas"]["PieceVariantInput"] | components["schemas"]["LengthVariantInput"];
         PieceVariantInput: {
             /**
@@ -1334,8 +1362,6 @@ export interface components {
             [key: string]: string;
         };
         ColorFamilies: components["schemas"]["ColorFamily"][];
-        /** @enum {string} */
-        ColorFamily: "white" | "beige" | "yellow" | "orange" | "red" | "pink" | "purple" | "blue" | "light_blue" | "green" | "grey" | "black";
         SwatchHex: string;
         LengthVariantInput: {
             /**
@@ -1625,6 +1651,7 @@ export interface components {
         StoreProductList: {
             items: components["schemas"]["ProductSummary"][];
             nextCursor: string | null;
+            total: number;
         };
         ProductSummary: {
             /** Format: uuid */
@@ -1637,6 +1664,9 @@ export interface components {
             priceFrom: components["schemas"]["Money"];
             image: components["schemas"]["ProductImage"] | null;
             inStock: boolean;
+            composition: components["schemas"]["CompositionPart"][];
+            widthCm: number | null;
+            swatches: string[];
         };
         ProductImage: {
             /** Format: uri */
@@ -1644,6 +1674,43 @@ export interface components {
             alt: string | null;
             variantId: string | null;
         };
+        CompositionPart: {
+            fibre: components["schemas"]["Fibre"];
+            percent: number;
+        };
+        StoreProductFacets: {
+            total: number;
+            fibre: components["schemas"]["FibreFacet"];
+            color: components["schemas"]["ColorFacet"];
+            pattern: components["schemas"]["PatternFacet"];
+            width: components["schemas"]["WidthFacet"];
+            density: components["schemas"]["DensityFacet"];
+        };
+        /** @description Every option, in the filter order, with its count. */
+        FibreFacet: {
+            value: components["schemas"]["FibreGroup"];
+            count: number;
+        }[];
+        /** @description Every option, in the filter order, with its count. */
+        ColorFacet: {
+            value: components["schemas"]["ColorFamily"];
+            count: number;
+        }[];
+        /** @description Every option, in the filter order, with its count. */
+        PatternFacet: {
+            value: components["schemas"]["Pattern"];
+            count: number;
+        }[];
+        /** @description Every option, in the filter order, with its count. */
+        WidthFacet: {
+            value: components["schemas"]["WidthRange"];
+            count: number;
+        }[];
+        /** @description Every option, in the filter order, with its count. */
+        DensityFacet: {
+            value: components["schemas"]["DensityRange"];
+            count: number;
+        }[];
         ProductDetail: {
             /** Format: uuid */
             id: string;
@@ -1663,12 +1730,6 @@ export interface components {
             pattern: components["schemas"]["Pattern"] | null;
             care: string | null;
         };
-        CompositionPart: {
-            fibre: components["schemas"]["Fibre"];
-            percent: number;
-        };
-        /** @enum {string} */
-        FibreGroup: "cotton" | "linen" | "viscose" | "polyester" | "wool" | "silk" | "elastane" | "polyamide" | "acrylic" | "mixed";
         ProductVariant: {
             /** Format: uuid */
             id: string;
@@ -3125,6 +3186,11 @@ export interface operations {
                 minPrice?: number;
                 maxPrice?: number;
                 inStock?: "true" | "false";
+                fibre?: components["schemas"]["FibreGroup"][];
+                color?: components["schemas"]["ColorFamily"][];
+                pattern?: components["schemas"]["Pattern"][];
+                width?: components["schemas"]["WidthRange"][];
+                density?: components["schemas"]["DensityRange"][];
                 sort?: components["schemas"]["StoreProductSort"];
             };
             header?: never;
@@ -3140,6 +3206,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StoreProductList"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such category (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getStoreProductFacets: {
+        parameters: {
+            query?: {
+                locale?: components["schemas"]["Locale"];
+                q?: string;
+                category?: components["schemas"]["Slug"];
+                minPrice?: number;
+                maxPrice?: number;
+                inStock?: "true" | "false";
+                fibre?: components["schemas"]["FibreGroup"][];
+                color?: components["schemas"]["ColorFamily"][];
+                pattern?: components["schemas"]["Pattern"][];
+                width?: components["schemas"]["WidthRange"][];
+                density?: components["schemas"]["DensityRange"][];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts, and the total with every filter. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreProductFacets"];
                 };
             };
             /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */

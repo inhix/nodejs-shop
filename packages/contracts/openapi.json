@@ -1516,6 +1516,61 @@
           },
           {
             "in": "query",
+            "name": "fibre",
+            "schema": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/FibreGroup"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "color",
+            "schema": {
+              "maxItems": 12,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ColorFamily"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "pattern",
+            "schema": {
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Pattern"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "width",
+            "schema": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/WidthRange"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "density",
+            "schema": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DensityRange"
+              }
+            }
+          },
+          {
+            "in": "query",
             "name": "sort",
             "schema": {
               "$ref": "#/components/schemas/StoreProductSort"
@@ -1529,6 +1584,207 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StoreProductList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such category (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/store/facets": {
+      "get": {
+        "operationId": "getStoreProductFacets",
+        "tags": [
+          "store"
+        ],
+        "summary": "Counts for the catalog filters",
+        "description": "Every option of each filter group with how many products it would show: every filter of the query applies except the option's own group. Takes the product list's filters, without paging or sorting.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "default": "uk",
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "$ref": "#/components/schemas/Slug"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minPrice",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxPrice",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "in": "query",
+            "name": "inStock",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fibre",
+            "schema": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/FibreGroup"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "color",
+            "schema": {
+              "maxItems": 12,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ColorFamily"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "pattern",
+            "schema": {
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Pattern"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "width",
+            "schema": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/WidthRange"
+              }
+            }
+          },
+          {
+            "in": "query",
+            "name": "density",
+            "schema": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DensityRange"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts, and the total with every filter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreProductFacets"
                 }
               }
             }
@@ -9627,6 +9883,65 @@
         "maxLength": 100,
         "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
       },
+      "FibreGroup": {
+        "type": "string",
+        "enum": [
+          "cotton",
+          "linen",
+          "viscose",
+          "polyester",
+          "wool",
+          "silk",
+          "elastane",
+          "polyamide",
+          "acrylic",
+          "mixed"
+        ]
+      },
+      "ColorFamily": {
+        "type": "string",
+        "enum": [
+          "white",
+          "beige",
+          "yellow",
+          "orange",
+          "red",
+          "pink",
+          "purple",
+          "blue",
+          "light_blue",
+          "green",
+          "grey",
+          "black"
+        ]
+      },
+      "Pattern": {
+        "type": "string",
+        "enum": [
+          "plain",
+          "stripes",
+          "check",
+          "dots",
+          "floral",
+          "print"
+        ]
+      },
+      "WidthRange": {
+        "type": "string",
+        "enum": [
+          "narrow",
+          "medium",
+          "wide"
+        ]
+      },
+      "DensityRange": {
+        "type": "string",
+        "enum": [
+          "light",
+          "medium",
+          "heavy"
+        ]
+      },
       "StoreProductSort": {
         "type": "string",
         "enum": [
@@ -10342,17 +10657,6 @@
           "acrylic"
         ]
       },
-      "Pattern": {
-        "type": "string",
-        "enum": [
-          "plain",
-          "stripes",
-          "check",
-          "dots",
-          "floral",
-          "print"
-        ]
-      },
       "VariantInput": {
         "oneOf": [
           {
@@ -10448,23 +10752,6 @@
         "items": {
           "$ref": "#/components/schemas/ColorFamily"
         }
-      },
-      "ColorFamily": {
-        "type": "string",
-        "enum": [
-          "white",
-          "beige",
-          "yellow",
-          "orange",
-          "red",
-          "pink",
-          "purple",
-          "blue",
-          "light_blue",
-          "green",
-          "grey",
-          "black"
-        ]
       },
       "SwatchHex": {
         "type": "string",
@@ -11636,11 +11923,17 @@
               "string",
               "null"
             ]
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "items",
-          "nextCursor"
+          "nextCursor",
+          "total"
         ],
         "additionalProperties": false
       },
@@ -11681,6 +11974,30 @@
           },
           "inStock": {
             "type": "boolean"
+          },
+          "composition": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompositionPart"
+            }
+          },
+          "widthCm": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "swatches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -11691,7 +12008,10 @@
           "measure",
           "priceFrom",
           "image",
-          "inStock"
+          "inStock",
+          "composition",
+          "widthCm",
+          "swatches"
         ],
         "additionalProperties": false
       },
@@ -11727,6 +12047,168 @@
           "variantId"
         ],
         "additionalProperties": false
+      },
+      "CompositionPart": {
+        "type": "object",
+        "properties": {
+          "fibre": {
+            "$ref": "#/components/schemas/Fibre"
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "fibre",
+          "percent"
+        ],
+        "additionalProperties": false
+      },
+      "StoreProductFacets": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "fibre": {
+            "$ref": "#/components/schemas/FibreFacet"
+          },
+          "color": {
+            "$ref": "#/components/schemas/ColorFacet"
+          },
+          "pattern": {
+            "$ref": "#/components/schemas/PatternFacet"
+          },
+          "width": {
+            "$ref": "#/components/schemas/WidthFacet"
+          },
+          "density": {
+            "$ref": "#/components/schemas/DensityFacet"
+          }
+        },
+        "required": [
+          "total",
+          "fibre",
+          "color",
+          "pattern",
+          "width",
+          "density"
+        ],
+        "additionalProperties": false
+      },
+      "FibreFacet": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/components/schemas/FibreGroup"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "value",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every option, in the filter order, with its count."
+      },
+      "ColorFacet": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/components/schemas/ColorFamily"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "value",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every option, in the filter order, with its count."
+      },
+      "PatternFacet": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/components/schemas/Pattern"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "value",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every option, in the filter order, with its count."
+      },
+      "WidthFacet": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/components/schemas/WidthRange"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "value",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every option, in the filter order, with its count."
+      },
+      "DensityFacet": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/components/schemas/DensityRange"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "value",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every option, in the filter order, with its count."
       },
       "ProductDetail": {
         "type": "object",
@@ -11856,39 +12338,6 @@
           "care"
         ],
         "additionalProperties": false
-      },
-      "CompositionPart": {
-        "type": "object",
-        "properties": {
-          "fibre": {
-            "$ref": "#/components/schemas/Fibre"
-          },
-          "percent": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          }
-        },
-        "required": [
-          "fibre",
-          "percent"
-        ],
-        "additionalProperties": false
-      },
-      "FibreGroup": {
-        "type": "string",
-        "enum": [
-          "cotton",
-          "linen",
-          "viscose",
-          "polyester",
-          "wool",
-          "silk",
-          "elastane",
-          "polyamide",
-          "acrylic",
-          "mixed"
-        ]
       },
       "ProductVariant": {
         "type": "object",
