@@ -90,6 +90,15 @@ test('a customer saves their details, and checkout fills them in @phone', async 
 
   // The code is fixed before the field (#405): a pasted one is not repeated.
   await expect(phone).toHaveAccessibleDescription(/\+380/);
+  // Grouped while it is typed, and a digit corrected in the middle keeps the caret there.
+  await phone.fill('');
+  await phone.pressSequentially('0501934567');
+  await expect(phone).toHaveValue('50 193 45 67');
+  for (let i = 0; i < 6; i += 1) await phone.press('ArrowLeft');
+  await phone.press('Backspace');
+  await phone.press('Backspace');
+  await phone.pressSequentially('23');
+  await expect(phone).toHaveValue('50 123 45 67');
   await phone.fill('+380501234567');
   await expect(phone).toHaveValue('50 123 45 67');
   await save.click();
