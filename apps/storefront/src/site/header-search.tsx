@@ -10,6 +10,7 @@ import { Suspense, useId, useRef, useState } from 'react';
 
 import { comboboxKey } from '../forms/combobox';
 import type { ComboboxState } from '../forms/combobox';
+import { CategoryImage } from '../images/category-image';
 import { getPathname, usePathname, useRouter } from '../i18n/navigation';
 import {
   addRecent,
@@ -320,7 +321,12 @@ function OptionContent({ item }: { item: SearchItem }) {
         </>
       );
     case 'category':
-      return <span>{item.name}</span>;
+      return (
+        <>
+          <CategoryImage src={item.imageUrl} sizes="40px" className="size-10" />
+          <span>{item.name}</span>
+        </>
+      );
     case 'catalog':
       return <span className="font-semibold underline underline-offset-4">{t('allCatalog')}</span>;
   }

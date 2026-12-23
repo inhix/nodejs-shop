@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { ProductCard } from '../../catalog/product-card';
 import { CategoryIndex } from '../../home/category-index';
+import { homeCategories } from '../../home/home-categories';
 import { HomeHero } from '../../home/home-hero';
 import { PrintSoon } from '../../home/print-soon';
 import { Link } from '../../i18n/navigation';
@@ -39,23 +40,19 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
     getPublicCategories(locale),
     getNewestProducts(locale, HERO_NEWEST + MORE),
   ]);
-  const topLevel = categories.ok
-    ? categories.data
-        .filter((category) => category.parentId === null)
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-    : [];
+  const listed = categories.ok ? homeCategories(categories.data) : [];
   const products = newest.ok ? newest.data.items : [];
   const more = products.slice(HERO_NEWEST);
   return (
     <div className="flex flex-col gap-14 max-md:gap-10">
       <JsonLd data={organizationData(sellerDetails(), tShop('name'))} />
       <HomeHero newest={products.slice(0, HERO_NEWEST)} />
-      {topLevel.length > 0 && (
+      {listed.length > 0 && (
         <section aria-labelledby="home-categories" className="flex flex-col gap-4">
           <h2 id="home-categories" className="text-[1.75rem] font-semibold max-md:text-[1.375rem]">
             {t('categories')}
           </h2>
-          <CategoryIndex categories={topLevel} />
+          <CategoryIndex categories={listed} />
         </section>
       )}
       {more.length > 0 && (

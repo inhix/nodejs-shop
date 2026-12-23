@@ -145,6 +145,12 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     slug: 'tkanyny',
     parentId: null,
   });
+  // Nothing in it: in the menu, but not on the home page (#392).
+  await call('POST', '/admin/categories', {
+    name: { uk: 'Нитки', en: 'Threads' },
+    slug: 'nytky',
+    parentId: null,
+  });
   let firstFabric: Created | undefined;
   for (let index = 1; index <= CATALOG_PAGE_SIZE; index += 1) {
     const number = String(index).padStart(2, '0');

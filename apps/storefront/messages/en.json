@@ -550,7 +550,8 @@
         "shortText": "card or on delivery"
       }
     },
-    "heroFactsLabel": "Cutting, samples and delivery"
+    "heroFactsLabel": "Cutting, samples and delivery",
+    "fabricTotal": "{count, plural, one {# fabric} other {# fabrics}}"
   },
   "Legal": {
     "titles": {
