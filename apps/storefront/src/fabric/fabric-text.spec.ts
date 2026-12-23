@@ -6,6 +6,7 @@ import {
   isFabricListing,
   keyFacts,
   specKeys,
+  specRowCount,
   visibleOptions,
 } from './fabric-text';
 
@@ -70,6 +71,7 @@ describe('fabric text (#381)', () => {
       densityGsm: 170,
       pattern: null,
       care: 'Прати при 40 °C',
+      extra: [{ label: 'Плетіння', value: 'Полотняне' }],
     };
     const text = { fibre, width, density: (gsm: number) => `${String(gsm)} г/м²` };
     expect(keyFacts(details, text)).toBe('55% льон, 45% бавовна · 150 см · 170 г/м²');
@@ -79,5 +81,7 @@ describe('fabric text (#381)', () => {
     expect(keyFacts(null, text)).toBeNull();
     expect(specKeys(details)).toEqual(['composition', 'width', 'density', 'care']);
     expect(specKeys(null)).toEqual([]);
+    expect(specRowCount(details)).toBe(5);
+    expect(specRowCount(null)).toBe(0);
   });
 });

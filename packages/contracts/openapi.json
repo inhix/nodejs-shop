@@ -10616,6 +10616,14 @@
                 "type": "null"
               }
             ]
+          },
+          "extra": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraSpecInput"
+            }
           }
         },
         "additionalProperties": false
@@ -10656,6 +10664,22 @@
           "polyamide",
           "acrylic"
         ]
+      },
+      "ExtraSpecInput": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/LocalizedTextInput"
+          },
+          "value": {
+            "$ref": "#/components/schemas/LocalizedTextInput"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false
       },
       "VariantInput": {
         "oneOf": [
@@ -12353,6 +12377,25 @@
               "string",
               "null"
             ]
+          },
+          "extra": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -12361,7 +12404,8 @@
           "widthCm",
           "densityGsm",
           "pattern",
-          "care"
+          "care",
+          "extra"
         ],
         "additionalProperties": false
       },
@@ -13486,6 +13530,25 @@
                 "type": "null"
               }
             ]
+          },
+          "extra": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "$ref": "#/components/schemas/LocalizedText"
+                },
+                "value": {
+                  "$ref": "#/components/schemas/LocalizedText"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -13494,7 +13557,8 @@
           "widthCm",
           "densityGsm",
           "pattern",
-          "care"
+          "care",
+          "extra"
         ],
         "additionalProperties": false
       },

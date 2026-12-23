@@ -28,6 +28,7 @@ const DETAIL_COLUMNS = {
   densityGsm: productDetails.densityGsm,
   pattern: productDetails.pattern,
   care: productDetails.care,
+  extra: productDetails.extra,
 };
 
 /** What staff sent, as it is stored; `null` when every field is empty. */
@@ -39,13 +40,15 @@ export function storedDetails(input: ProductDetailsInput | null): StoredDetails 
     densityGsm: input.densityGsm,
     pattern: input.pattern,
     care: input.care,
+    extra: input.extra,
   };
   const empty =
     details.composition.length === 0 &&
     details.widthCm === null &&
     details.densityGsm === null &&
     details.pattern === null &&
-    details.care === null;
+    details.care === null &&
+    details.extra.length === 0;
   return empty ? null : details;
 }
 
@@ -104,9 +107,17 @@ export function withoutGroup(details: AdminProductDetails | null): StoredDetails
     densityGsm: details.densityGsm,
     pattern: details.pattern,
     care: details.care,
+    extra: details.extra,
   };
 }
 
 export function toStoreDetails(details: AdminProductDetails, locale: Locale): ProductDetails {
-  return { ...details, care: details.care === null ? null : resolveText(details.care, locale) };
+  return {
+    ...details,
+    care: details.care === null ? null : resolveText(details.care, locale),
+    extra: details.extra.map((row) => ({
+      label: resolveText(row.label, locale),
+      value: resolveText(row.value, locale),
+    })),
+  };
 }

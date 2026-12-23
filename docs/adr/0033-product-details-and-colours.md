@@ -66,3 +66,16 @@ We store a product's details as typed fields and a variant's colour as typed col
   customers do not look for.
 - **Colour as one family per variant**: simpler, but a white fabric with blue dots could be found
   only as white or only as blue.
+
+## Amendments
+
+### 2026-12-23: extra spec rows (#385)
+
+Some products need facts the typed fields don't cover (weave, shrinkage, transparency). A product's
+details also hold `extra`: up to 20 rows of a label and a value, each in Ukrainian and optionally
+English, kept in staff's order and shown on the product page after the typed rows. They are not
+filtered by: a fact that becomes a filter still gets a typed field, as above. Stored as a JSON
+array on `product_details` (`product_details_extra_array` checks its type); the contracts check
+each row. This is the "additional information" table most shops have (Shopify metafields shown
+on the product page, WooCommerce product attributes), next to typed fields rather than instead
+of them.

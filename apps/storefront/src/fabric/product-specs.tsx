@@ -3,7 +3,7 @@ import { cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import type { SpecKey } from './fabric-text';
-import { compositionText, MAX_SIDE_SPECS, specKeys } from './fabric-text';
+import { compositionText, MAX_SIDE_SPECS, specKeys, specRowCount } from './fabric-text';
 
 /**
  * A product's details as a list (#381): Склад, Ширина, Щільність, Візерунок, Догляд, each only
@@ -14,7 +14,7 @@ import { compositionText, MAX_SIDE_SPECS, specKeys } from './fabric-text';
 export function ProductSpecs({ details }: { details: ProductDetails | null }) {
   const t = useTranslations('Fabric');
   const keys = specKeys(details);
-  if (details === null || keys.length === 0) return null;
+  if (details === null || specRowCount(details) === 0) return null;
   const value = (key: SpecKey): string => {
     switch (key) {
       case 'composition':
@@ -37,13 +37,23 @@ export function ProductSpecs({ details }: { details: ProductDetails | null }) {
       <dl
         className={cn(
           'border-t border-foreground text-[0.9375rem]',
-          keys.length > MAX_SIDE_SPECS && 'md:columns-2 md:gap-x-12',
+          specRowCount(details) > MAX_SIDE_SPECS && 'md:columns-2 md:gap-x-12',
         )}
       >
         {keys.map((key) => (
           <div key={key} className="flex break-inside-avoid justify-between gap-6 border-b py-3">
             <dt className="font-semibold">{t(`specs.${key}`)}</dt>
             <dd className="text-right text-muted-foreground">{value(key)}</dd>
+          </div>
+        ))}
+        {/* The product's extra rows, after the typed ones (#385). */}
+        {details.extra.map((row, index) => (
+          <div
+            key={`extra-${String(index)}`}
+            className="flex break-inside-avoid justify-between gap-6 border-b py-3"
+          >
+            <dt className="font-semibold">{row.label}</dt>
+            <dd className="text-right text-muted-foreground">{row.value}</dd>
           </div>
         ))}
       </dl>
