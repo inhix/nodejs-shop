@@ -1,17 +1,22 @@
 import type { Metadata } from 'next';
+import { cn } from '@shop/ui';
 import { hasLocale } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { routing } from '../../../../i18n/routing';
 import { Breadcrumbs } from '../../../../seo/breadcrumbs';
-import { getPublicCategories } from '../../../../seo/public-catalog';
+import { getPublicCategories, getSimilarProducts } from '../../../../seo/public-catalog';
 import { publicPageMetadata } from '../../../../seo/site-metadata';
 import { categoryTrail } from '../../../../seo/structured-data';
 import { getProduct } from '../../../../product/get-product';
 import { ProductGallery, SelectedVariantGallery } from '../../../../product/product-gallery';
 import { productJsonLd, serializeJsonLd } from '../../../../product/product-json-ld';
+import { ProductCard } from '../../../../catalog/product-card';
+import { keyFacts, MAX_SIDE_SPECS, specKeys } from '../../../../fabric/fabric-text';
 import { ProductSpecs } from '../../../../fabric/product-specs';
+import { ExpandableText } from '../../../../product/expandable-text';
 import { PurchasePanel } from '../../../../product/purchase-panel';
 import { SelectedVariantPanel } from '../../../../product/selected-variant-panel';
 
@@ -25,6 +30,9 @@ export const revalidate = 300;
 export function generateStaticParams() {
   return [];
 }
+
+/** "Схожі тканини": this many other products of the category (#383). */
+const SIMILAR_COUNT = 4;
 
 /** At most this many characters of the description go into the meta description. */
 const META_DESCRIPTION_LENGTH = 160;
@@ -62,42 +70,90 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
   const product = await getProduct(slug, locale);
   if (product === null) notFound();
 
-  const categories = await getPublicCategories(locale);
+  const [categories, similar, t, tFabric] = await Promise.all([
+    getPublicCategories(locale),
+    getSimilarProducts(locale, product.category.slug, product.id, SIMILAR_COUNT),
+    getTranslations({ locale, namespace: 'Product' }),
+    getTranslations({ locale, namespace: 'Fabric' }),
+  ]);
   const trail = categories.ok ? categoryTrail(categories.data, product.category.slug) : [];
   const panel = { productPath: `/product/${product.slug}`, variants: product.variants, locale };
   const gallery = { images: product.images, variants: product.variants, productName: product.name };
+  const facts = keyFacts(product.details, {
+    fibre: (fibre) => tFabric(`fibre.${fibre}`),
+    width: (width) => tFabric('widthValue', { width }),
+    density: (density) => tFabric('densityValue', { density }),
+  });
+  // Owner, #383: a short list of specs sits beside the gallery under the purchase area from
+  // 1024 px; a long one, and any list below 1024 px, goes under both columns.
+  const sideSpecs = specKeys(product.details).length <= MAX_SIDE_SPECS;
+  const fabric = product.variants.some((variant) => variant.measure === 'length');
   return (
     <div className="flex flex-col gap-6">
+      {/* The route to the product; its name is the heading beside the gallery (#383). */}
       <Breadcrumbs
         locale={locale}
+        parentsOnly
         trail={[
           ...trail.map((c) => ({ name: c.name, path: `/catalog/${c.slug}` as const })),
           { name: product.name, path: `/product/${product.slug}` },
         ]}
       />
-      <article className="grid gap-10 md:grid-cols-2 lg:gap-14">
+      <article className="grid items-start gap-x-12 gap-y-10 md:grid-cols-2 lg:grid-cols-[7fr_5fr]">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(productJsonLd(product)) }}
         />
-        <Suspense fallback={<ProductGallery {...gallery} requestedVariantId={null} />}>
-          <SelectedVariantGallery {...gallery} />
-        </Suspense>
+        {/*
+          The gallery stays in view while the purchase area and short specs scroll, on desktop
+          only: there nothing else is in its column. Where the specs span both columns (a long
+          list, or below 1024 px) it scrolls away, or it would slide over them.
+        */}
+        <div className={cn(sideSpecs && 'lg:sticky lg:top-6 lg:row-span-2')}>
+          <Suspense fallback={<ProductGallery {...gallery} requestedVariantId={null} />}>
+            <SelectedVariantGallery {...gallery} />
+          </Suspense>
+        </div>
         <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-4">
-            <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+          <div className="flex flex-col gap-2">
+            <h1 className="text-[2.25rem] leading-tight font-semibold max-md:text-[1.75rem]">
               {product.name}
             </h1>
-            {product.description !== null && (
-              <p className="whitespace-pre-line text-muted-foreground">{product.description}</p>
+            {facts !== null && (
+              <p className="font-mono text-[0.8125rem] text-muted-foreground">{facts}</p>
             )}
           </div>
           <Suspense fallback={<PurchasePanel {...panel} requestedVariantId={null} />}>
             <SelectedVariantPanel {...panel} />
           </Suspense>
+        </div>
+        <div className={cn('md:col-span-2', sideSpecs && 'lg:col-span-1 lg:col-start-2')}>
           <ProductSpecs details={product.details} />
         </div>
       </article>
+      {product.description !== null && (
+        <section aria-labelledby="product-description" className="flex flex-col gap-3">
+          <h2 id="product-description" className="text-2xl font-semibold">
+            {t('description.title')}
+          </h2>
+          <ExpandableText text={product.description} />
+        </section>
+      )}
+      {similar.length > 0 && (
+        <section aria-labelledby="similar-products" className="mt-4 flex flex-col gap-4">
+          <h2 id="similar-products" className="text-2xl font-semibold">
+            {fabric ? t('similarFabrics') : t('similarProducts')}
+          </h2>
+          <ul className="grid grid-cols-2 gap-4 max-md:gap-2.5 md:grid-cols-3 lg:grid-cols-4">
+            {similar.map((item, index) => (
+              // Three on a tablet's row, so the fourth waits for the desktop.
+              <li key={item.id} className={cn(index === 3 && 'md:max-lg:hidden')}>
+                <ProductCard product={item} heading="h3" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

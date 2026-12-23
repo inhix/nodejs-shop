@@ -131,7 +131,14 @@
       "quick": "Швидкий вибір довжини",
       "rule": "Від {min}, кроком {step} см",
       "total": "{length} × {price} = {total}"
-    }
+    },
+    "description": {
+      "title": "Опис",
+      "more": "Читати повністю",
+      "less": "Згорнути"
+    },
+    "similarFabrics": "Схожі тканини",
+    "similarProducts": "Схожі товари"
   },
   "Cart": {
     "title": "Кошик",
