@@ -21,14 +21,40 @@ VALUES ((now() AT TIME ZONE 'UTC')::date, 'uk', 'шапка', 9),
        ((now() AT TIME ZONE 'UTC')::date, 'uk', 'рідкісне', 4);
 `;
 
-interface Created {
-  id: string;
-  slug: string;
-  variants: { id: string }[];
-}
+/**
+ * Fabrics customers bought (ADR 0036), by number, with how many did. In stock, and named
+ * differently, so searching "тканина" still finds mostly sold-out ones.
+ */
+const POPULAR_FABRICS: Readonly<Record<number, number>> = { 3: 4, 4: 9, 5: 3, 6: 7 };
 
-/** Test data through the admin API, as staff would enter it (#342). */
-export async function seed(adminPassword: string): Promise<Omit<StackState, 'pids'>> {
+const skuOf = (fabric: number) => `E2E-FAB-${String(fabric).padStart(2, '0')}`;
+
+/**
+ * A cash-on-delivery order from each buyer, then their count. The worker's hourly job counts the
+ * same orders, so a run that crosses the hour finds the same numbers.
+ */
+const POPULAR_FABRICS_SQL = `
+CREATE TEMP TABLE sold AS
+SELECT v.id AS variant_id, v.product_id, v.sku, v.price_amount, fabric.buyers, buyer, uuidv7() AS order_id
+FROM (VALUES ${Object.entries(POPULAR_FABRICS)
+  .map(([fabric, buyers]) => `('${skuOf(Number(fabric))}', ${String(buyers)})`)
+  .join(', ')}) fabric (sku, buyers)
+JOIN product_variants v ON v.sku = fabric.sku
+CROSS JOIN LATERAL generate_series(1, fabric.buyers) buyer;
+INSERT INTO orders (id, access_token_hash, status, payment_method, customer_email, customer_phone,
+  customer_last_name, customer_first_name, subtotal_amount, total_amount)
+SELECT order_id, order_id::text, 'confirmed', 'cod', 'e2e-buyer@shop.example',
+  '+38050000' || lpad(buyer::text, 4, '0'), 'Тест', 'Покупець', price_amount * 10, price_amount * 10
+FROM sold;
+INSERT INTO order_items (order_id, variant_id, product_name, sku, variant_attributes,
+  unit_price_amount, quantity, line_total_amount, measure)
+SELECT order_id, variant_id, '{"uk": "Батист"}', sku, '{}', price_amount, 10, price_amount * 10, 'length'
+FROM sold;
+INSERT INTO product_popularity (product_id, buyers)
+SELECT product_id, count(*) FROM sold GROUP BY product_id;
+`;
+
+function runSql(sql: string): void {
   docker(
     [
       'exec',
@@ -43,8 +69,19 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       '-d',
       'shop',
     ],
-    PICKUP_POINTS_SQL + POPULAR_SEARCHES_SQL,
+    sql,
   );
+}
+
+interface Created {
+  id: string;
+  slug: string;
+  variants: { id: string }[];
+}
+
+/** Test data through the admin API, as staff would enter it (#342). */
+export async function seed(adminPassword: string): Promise<Omit<StackState, 'pids'>> {
+  runSql(PICKUP_POINTS_SQL + POPULAR_SEARCHES_SQL);
 
   const login = await fetch(`${API}/auth/login`, {
     method: 'POST',
@@ -145,7 +182,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     { colorFamilies: ['black'], swatchHex: '#1f1f1f' },
   ];
   // A full page of fabric, so the whole catalog has a second page for "Показати ще" (#359): at
-  // 500 ₴ and, but for the first, with no stock they stay out of the tests that filter by price or
+  // 500 ₴ and, but for the first and the popular ones, with no stock they stay out of the tests that filter by price or
   // stock. The first has 50 m, for buying by length (#374).
   const fabric = await call<{ id: string }>('POST', '/admin/categories', {
     name: { uk: 'Тканини', en: 'Fabric' },
@@ -161,14 +198,15 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
   let firstFabric: Created | undefined;
   for (let index = 1; index <= CATALOG_PAGE_SIZE; index += 1) {
     const number = String(index).padStart(2, '0');
+    const popular = POPULAR_FABRICS[index] !== undefined;
     const created = await product(
-      `Тканина ${number}`,
-      `Fabric ${number}`,
+      `${popular ? 'Батист' : 'Тканина'} ${number}`,
+      `${popular ? 'Batiste' : 'Fabric'} ${number}`,
       // Fabric sold by length (ADR 0032): 500 ₴ per metre, stored per 10 cm.
       [
         {
           measure: 'length',
-          sku: `E2E-FAB-${number}`,
+          sku: skuOf(index),
           pricePerMetre: { amount: 50_000, currency: 'UAH' },
           ...pick(FABRIC_COLOURS, index),
         },
@@ -196,6 +234,13 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       index === 1 ? { amount: 2_500, currency: 'UAH' } : null,
     );
     firstFabric ??= created;
+    if (popular) {
+      await call('PUT', `/admin/variants/${created.variants[0]?.id ?? ''}/stock`, {
+        onHand: 500,
+        expectedOnHand: 0,
+        reason: 'received',
+      });
+    }
   }
   const fabricVariant = firstFabric?.variants[0]?.id;
   if (firstFabric === undefined || fabricVariant === undefined)
@@ -206,6 +251,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     expectedOnHand: 0,
     reason: 'received',
   });
+  runSql(POPULAR_FABRICS_SQL);
   const hatVariant = hat.variants[0]?.id;
   if (hatVariant === undefined) throw new Error('The hat has no variant');
   return {

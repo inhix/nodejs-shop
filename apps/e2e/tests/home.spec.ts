@@ -36,3 +36,18 @@ test('the home page lists the categories with counts and lowest prices @phone', 
   await expect(page).toHaveURL(/\/catalog\/tkanyny$/);
   await expect(page.getByText('24 товари').first()).toBeAttached();
 });
+
+for (const [path, title, names] of [
+  ['/', 'Популярні тканини', ['Батист 04', 'Батист 06', 'Батист 03', 'Батист 05']],
+  ['/en', 'Popular fabrics', ['Batiste 04', 'Batiste 06', 'Batiste 03', 'Batiste 05']],
+] as const) {
+  test(`the home page shows ${title}, the most bought first @phone`, async ({ page }) => {
+    await page.goto(path);
+    const popular = page.getByRole('region', { name: title });
+    await expect(popular.getByRole('listitem').getByRole('heading')).toHaveText([...names]);
+    // One grid or the other, never both.
+    await expect(page.getByText(/^(Більше тканин|More fabric)$/)).toHaveCount(0);
+    await popular.getByRole('listitem').first().getByRole('link').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(names[0]);
+  });
+}

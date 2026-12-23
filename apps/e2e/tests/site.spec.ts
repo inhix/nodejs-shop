@@ -134,7 +134,7 @@ test('typing suggests categories and products, and a picked product opens @phone
   const panel = page.getByRole('listbox', { name: 'Підказки пошуку' });
   const products = panel.getByRole('group', { name: 'Товари' }).getByRole('option');
   await expect(products).toHaveCount(4);
-  // The only fabric with stock comes first; the rest say that they are sold out.
+  // The only "Тканина" with stock comes first; the rest say that they are sold out.
   await expect(products.first()).toHaveText('Тканина 01 від 500,00 ₴/м');
   await expect(products.nth(1)).toContainText('Немає в наявності');
   await expect(panel.getByRole('group', { name: 'Категорії' }).getByRole('option')).toHaveText([
