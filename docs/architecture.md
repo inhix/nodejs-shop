@@ -142,7 +142,8 @@ erDiagram
         text password_hash "Argon2id"
         text first_name
         text last_name
-        text phone "E.164, nullable; added with SMS verification"
+        text paternal_name "nullable"
+        text phone "E.164, nullable; unconfirmed, not unique, only fills in checkout"
         text role "customer | staff | admin"
         text locale "uk | en"
         timestamptz email_verified_at "null until verified; staff roles need it"

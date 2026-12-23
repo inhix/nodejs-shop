@@ -53,6 +53,8 @@ function stubApi(role: Role): Sent[] {
       role,
       locale: 'uk',
       emailVerified: true,
+      paternalName: null,
+      phone: null,
     };
     const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     return Promise.resolve(Response.json({ token: TOKEN, expiresAt, user }));

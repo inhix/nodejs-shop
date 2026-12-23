@@ -15,8 +15,7 @@ import { emailCheck, id, oneOf, timestamps } from '../database/columns.js';
 
 /**
  * Users tables (docs/architecture.md, "Users and catalog"), owned by the users module.
- * `phone` and `addresses` come later: an account phone with SMS verification, and saved
- * addresses with the pickup points they refer to (Phase 4).
+ * `addresses` come later: saved addresses with the pickup points they refer to.
  */
 export const users = pgTable(
   'users',
@@ -28,6 +27,13 @@ export const users = pgTable(
     passwordHash: text().notNull(),
     firstName: text().notNull(),
     lastName: text().notNull(),
+    /** По батькові, if given (#400). */
+    paternalName: text(),
+    /**
+     * E.164, or null. Unconfirmed until there is SMS verification, and not unique: it only
+     * fills in checkout, and proves nothing about who the user is (#400).
+     */
+    phone: text(),
     role: text({ enum: ROLES }).notNull().default('customer'),
     locale: text({ enum: LOCALES }).notNull().default('uk'),
     /** When the customer proved the address is theirs (#267); null until then. */
@@ -48,6 +54,7 @@ export const users = pgTable(
     // index cannot serve (#95). pg_trgm is installed by migration 0008.
     index('users_email_trgm_idx').using('gin', table.email.op('gin_trgm_ops')),
     emailCheck('users_email_format', table.email),
+    check('users_phone_e164', sql`${table.phone} IS NULL OR ${table.phone} ~ '^\\+380\\d{9}$'`),
     oneOf('users_role_valid', table.role, ROLES),
     oneOf('users_locale_valid', table.locale, LOCALES),
     // A token is found by its hash (#267).

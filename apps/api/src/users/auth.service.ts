@@ -10,7 +10,7 @@ import type {
   Session,
   User,
 } from '@shop/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -28,18 +28,8 @@ import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from '.
 import { invalidPasswordResetToken, PasswordResetService } from './password-reset.service.js';
 import { SESSION_STORE } from './session.store.js';
 import type { CreatedSession, SessionStore } from './session.store.js';
+import { USER_COLUMNS } from './user-columns.js';
 import { users } from './users.schema.js';
-
-/** The columns a `User` response is built from. */
-const USER_COLUMNS = {
-  id: users.id,
-  email: users.email,
-  firstName: users.firstName,
-  lastName: users.lastName,
-  role: users.role,
-  locale: users.locale,
-  emailVerified: sql<boolean>`${users.emailVerifiedAt} IS NOT NULL`,
-};
 
 function toSession(created: CreatedSession, user: User): Session {
   return { token: created.token, expiresAt: created.expiresAt.toISOString(), user };

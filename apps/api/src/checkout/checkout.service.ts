@@ -29,7 +29,7 @@ import { LOCKER_LIMITS } from '../shipping/locker-limits.js';
 import { ShippingService } from '../shipping/shipping.service.js';
 import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
-import { ukrainianPhone } from './phone.js';
+import { ukrainianPhone } from '../platform/phone.js';
 import { recipientName } from './recipient-name.js';
 
 /** #149, decision 6: a card order waits this long for its payment, then the stock is released. */

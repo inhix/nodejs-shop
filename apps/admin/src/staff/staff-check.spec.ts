@@ -12,6 +12,8 @@ function user(role: Role): CurrentUser {
     role,
     locale: 'uk',
     emailVerified: true,
+    paternalName: null,
+    phone: null,
     session: {
       expiresAt: '2026-12-21T12:00:00.000Z',
       absoluteExpiresAt: '2026-12-21T20:00:00.000Z',

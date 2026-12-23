@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Patch,
   Post,
 } from '@nestjs/common';
 import {
@@ -13,12 +14,15 @@ import {
   changePasswordRequestSchema,
   idParamsSchema,
   sessionSchema,
+  updateProfileRequestSchema,
+  userSchema,
 } from '@shop/contracts';
 import type {
   ActiveSessionList,
   ChangePasswordRequest,
   IdParams,
   Session,
+  UpdateProfileRequest,
   User,
 } from '@shop/contracts';
 import { z } from 'zod';
@@ -27,12 +31,26 @@ import { Authenticated, CurrentSessionId, CurrentUser } from '../http/access.js'
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams } from '../http/validation.js';
 import { AuthService } from './auth.service.js';
+import { ProfileService } from './profile.service.js';
 
-/** The signed-in user's own password and devices. */
+/** The signed-in user's own details, password and devices. */
 @Controller('me')
 @Authenticated()
 export class AccountController {
-  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(ProfileService) private readonly profile: ProfileService,
+  ) {}
+
+  /** Name, patronymic and phone (#400). The email and the role are not changed here. */
+  @Patch()
+  @ResponseSchema(userSchema)
+  updateProfile(
+    @CurrentUser() user: User,
+    @ValidBody(updateProfileRequestSchema) body: UpdateProfileRequest,
+  ): Promise<User> {
+    return this.profile.update(user, body);
+  }
 
   @Post('password')
   @HttpCode(HttpStatus.OK)

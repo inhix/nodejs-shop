@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { localizedTextSchema, slugSchema } from '../common/localized-text.js';
+import { adminUserSchema } from '../users/admin-users.js';
 import { sessionSchema, userSchema } from '../users/users.js';
 import {
   categorySchema,
@@ -185,7 +186,23 @@ describe('what the storefront and the user endpoints expose', () => {
     [
       'User',
       userSchema,
-      ['id', 'email', 'firstName', 'lastName', 'role', 'locale', 'emailVerified'],
+      [
+        'id',
+        'email',
+        'firstName',
+        'lastName',
+        'paternalName',
+        'phone',
+        'role',
+        'locale',
+        'emailVerified',
+      ],
+    ],
+    [
+      // Staff manage accounts without the patronymic and the phone (#400).
+      'AdminUser',
+      adminUserSchema,
+      ['id', 'email', 'firstName', 'lastName', 'role', 'locale', 'emailVerified', 'createdAt'],
     ],
     ['Session', sessionSchema, ['token', 'expiresAt', 'user']],
   ] as const)('%s has exactly its fields', (_name, schema, fields) => {

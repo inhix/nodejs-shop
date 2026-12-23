@@ -67,6 +67,8 @@ const user = {
   lastName: 'Коваль',
   role: 'customer',
   emailVerified: true,
+  paternalName: null,
+  phone: null,
   locale: 'uk',
 };
 const newSession = { token: SESSION_TOKEN, expiresAt: '2027-01-21T10:00:00.000Z', user };

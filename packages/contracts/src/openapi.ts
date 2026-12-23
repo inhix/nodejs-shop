@@ -38,6 +38,8 @@ import {
   passwordResetRequestSchema,
   sessionSchema,
   currentUserSchema,
+  updateProfileRequestSchema,
+  userSchema,
 } from './users/users.js';
 import {
   adminUserListQuerySchema,
@@ -359,6 +361,23 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
             'The user the session belongs to, and when the session ends. Calling it extends the session like any other request (ADR 0012).',
           content: { 'application/json': { schema: currentUserSchema } },
         },
+        '401': unauthenticated,
+      },
+    },
+    patch: {
+      operationId: 'updateProfile',
+      tags: ['auth'],
+      summary: 'Change the signed-in user’s name, patronymic or phone',
+      description:
+        'The phone is stored as +380… and is not confirmed; two accounts may have the same one. Orders already placed keep the contacts they were placed with.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: updateProfileRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The user after the change.',
+          content: { 'application/json': { schema: userSchema } },
+        },
+        '400': badRequest('A field is invalid (`validation_error`); a phone with `invalid_phone`.'),
         '401': unauthenticated,
       },
     },

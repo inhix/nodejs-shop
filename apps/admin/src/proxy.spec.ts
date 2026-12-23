@@ -71,6 +71,8 @@ describe('proxy (staff pages)', () => {
       role: 'staff',
       locale: 'uk',
       emailVerified: true,
+      paternalName: null,
+      phone: null,
     };
     vi.stubGlobal('fetch', () =>
       Promise.resolve(Response.json({ ...user, session: { expiresAt, absoluteExpiresAt: null } })),
