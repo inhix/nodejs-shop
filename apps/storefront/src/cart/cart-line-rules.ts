@@ -4,7 +4,7 @@ import type { CartLine } from '@shop/contracts';
 import { nearestFittingLength } from '../product/length';
 
 /** The keys under `Cart.lineNotices` in the messages. */
-export type LineNoticeKey = 'insufficientStock' | 'unavailable' | 'invalidLength';
+export type LineNoticeKey = 'insufficientStock' | 'unavailable' | 'invalidLength' | 'noSample';
 
 export interface LineRules {
   /** `−`: down to the line's minimum (1 piece); below that the customer removes the line. */
@@ -14,7 +14,7 @@ export interface LineRules {
   /** The quantities `−` and `+` set: one piece, or one step of fabric (ADR 0032). */
   readonly decreaseTo: number;
   readonly increaseTo: number;
-  /** A line off sale can only be removed (#312, decision 6). */
+  /** A line off sale can only be removed (#312, decision 6); so can a sample, always one. */
   readonly removeOnly: boolean;
   /** Why the line cannot be ordered as it is; never fixed silently. */
   readonly notice: LineNoticeKey | null;
@@ -27,12 +27,27 @@ export interface LineRules {
   readonly inTotal: boolean;
 }
 
-type RuledLine = Pick<CartLine, 'quantity' | 'status' | 'measure' | 'minQuantity' | 'quantityStep'>;
+type RuledLine = Pick<
+  CartLine,
+  'kind' | 'quantity' | 'status' | 'measure' | 'minQuantity' | 'quantityStep'
+>;
 
 export function lineRules(line: RuledLine): LineRules {
   const decreaseTo = line.quantity - line.quantityStep;
   const increaseTo = line.quantity + line.quantityStep;
   const unchanged = { decreaseTo, increaseTo, fixTo: null };
+  if (line.kind === 'sample') {
+    // ADR 0034: whether samples ended or the colour ran out, the customer can only remove it.
+    const ok = line.status === 'ok';
+    return {
+      ...unchanged,
+      canDecrease: false,
+      canIncrease: false,
+      removeOnly: true,
+      notice: ok ? null : 'noSample',
+      inTotal: ok,
+    };
+  }
   if (line.status === 'unavailable') {
     return {
       ...unchanged,

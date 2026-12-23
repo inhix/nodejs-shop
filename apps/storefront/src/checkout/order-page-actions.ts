@@ -129,11 +129,13 @@ export async function buyAgain(
   let cart: Cart | undefined;
   let skipped = 0;
   for (const item of order.data.items) {
+    const params = { header: token === undefined ? {} : { [CART_TOKEN_HEADER]: token } };
+    const { kind, variantId, quantity } = item;
+    // A sample comes back as a sample, never as 10 cm of the fabric (ADR 0034).
     const added = await load(cartSchema, () =>
-      client.POST('/store/cart/items', {
-        params: { header: token === undefined ? {} : { [CART_TOKEN_HEADER]: token } },
-        body: { variantId: item.variantId, quantity: item.quantity },
-      }),
+      kind === 'sample'
+        ? client.POST('/store/cart/samples', { params, body: { variantId } })
+        : client.POST('/store/cart/items', { params, body: { variantId, quantity } }),
     );
     if (!added.ok) {
       skipped += 1;

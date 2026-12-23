@@ -10,6 +10,7 @@ import { getApiClient } from '../../../../api-client';
 import { load } from '@shop/next-session/api-result';
 import { getOrder } from '../../../../checkout/order-access';
 import { OrderEmailLink } from '../../../../checkout/order-email-link';
+import { LineName } from '../../../../cart/line-name';
 import { BuyAgainForm, CancelOrderForm, SwitchToCodForm } from '../../../../checkout/order-forms';
 import { orderPageActions, orderTime } from '../../../../checkout/order-page-rules';
 import { OrderPayForm } from '../../../../checkout/order-pay-form';
@@ -106,9 +107,9 @@ export default async function OrderPage({
         </h2>
         <ul className="flex flex-col divide-y border-y border-t-foreground text-sm">
           {order.items.map((item) => (
-            <li key={item.variantId} className="flex justify-between gap-4 py-3">
+            <li key={`${item.kind}-${item.variantId}`} className="flex justify-between gap-4 py-3">
               <span>
-                {item.name}
+                <LineName kind={item.kind} name={item.name} />
                 {Object.values(item.attributes).length > 0 &&
                   ` (${Object.values(item.attributes).join(' / ')})`}{' '}
                 {formatQuantity(item.measure, item.quantity, locale)}

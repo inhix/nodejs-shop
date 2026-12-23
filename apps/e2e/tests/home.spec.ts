@@ -9,6 +9,9 @@ test('the home page leads to the printing preview and the catalog @phone', async
   );
   await expect(page.getByRole('heading', { name: 'Новинки' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Друк на тканині' })).toBeAttached();
+  const facts = page.getByRole('list', { name: 'Відріз, зразки й доставка' });
+  await expect(facts.getByRole('listitem')).toHaveCount(3);
+  await expect(facts).toContainText('25 ₴');
   await checkAccessibility(page, testInfo, `the home page (${testInfo.project.name})`);
 
   await page.getByRole('link', { name: 'Друк на тканині — скоро' }).click();

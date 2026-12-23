@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { addToCart, changeQuantity, removeFromCart } from './cart-actions';
+import { addSample, addToCart, changeQuantity, removeFromCart } from './cart-actions';
 
 interface SetCall {
   name: string;
@@ -198,6 +198,30 @@ describe('cart actions', () => {
         init: { params: { path: { variantId: VARIANT }, header: { 'x-cart-token': OLD_TOKEN } } },
       },
     ]);
+  });
+
+  it('adds and removes a sample by its own routes (ADR 0034)', async () => {
+    state.cartCookie = OLD_TOKEN;
+    const header = { 'x-cart-token': OLD_TOKEN };
+
+    await addSample(IDLE, form({ variantId: VARIANT }));
+    await removeFromCart(IDLE, form({ variantId: VARIANT, kind: 'sample' }));
+
+    expect(state.calls).toEqual([
+      {
+        method: 'POST',
+        path: '/store/cart/samples',
+        init: { params: { header }, body: { variantId: VARIANT } },
+      },
+      {
+        method: 'DELETE',
+        path: '/store/cart/samples/{variantId}',
+        init: { params: { path: { variantId: VARIANT }, header } },
+      },
+    ]);
+    expect(await addSample(IDLE, form({ variantId: 'x' }))).toMatchObject({
+      code: 'validation_error',
+    });
   });
 
   it('returns the API code of a refusal and writes no cookie', async () => {

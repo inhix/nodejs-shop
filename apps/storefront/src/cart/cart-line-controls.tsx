@@ -1,5 +1,6 @@
 'use client';
 
+import type { LineKind } from '@shop/contracts';
 import { Button } from '@shop/ui';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -12,6 +13,7 @@ import { cartErrorKey } from './cart-error';
 import type { LineRules } from './cart-line-rules';
 
 interface CartLineControlsProps {
+  kind: LineKind;
   variantId: string;
   name: string;
   /** The line's quantity as people read it: "2", or "1,3 м" for fabric (ADR 0032). */
@@ -37,6 +39,7 @@ function latest(a: CartActionState, b: CartActionState): CartActionState {
  * cart after each change.
  */
 export function CartLineControls({
+  kind,
   variantId,
   name,
   quantityText,
@@ -52,7 +55,7 @@ export function CartLineControls({
     if (doneAt !== null) announceCartChange();
   }, [doneAt]);
   const busy = changing || removing;
-  const statusId = `line-status-${variantId}`;
+  const statusId = `line-status-${kind}-${variantId}`;
 
   return (
     <div className="flex flex-col items-start gap-1">
@@ -108,6 +111,7 @@ export function CartLineControls({
           </form>
         )}
         <form action={remove}>
+          <input type="hidden" name="kind" value={kind} />
           <input type="hidden" name="variantId" value={variantId} />
           <Button
             type="submit"

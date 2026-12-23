@@ -309,6 +309,21 @@ describe('buyAgain', () => {
     expect(state.sets.find((write) => write.name === 'cart-count')?.value).toBe('3');
   });
 
+  it('orders a sample again as a sample, not as a length of the fabric (ADR 0034)', async () => {
+    const bought = order('completed');
+    const [first] = bought.items;
+    if (first === undefined) throw new Error('No item');
+    state.order = {
+      ok: true,
+      data: { ...bought, items: [{ ...first, kind: 'sample', quantity: 1 }] },
+    };
+    state.answers.set('POST /store/cart/samples', [{ status: 200, body: cart(1, NEW_CART_TOKEN) }]);
+
+    await redirectOf(() => buyAgain(IDLE, form({})));
+
+    expect(state.calls.map((call) => call.body)).toEqual([{ variantId: VARIANTS[0] }]);
+  });
+
   it('skips lines the cart refuses and says how many', async () => {
     state.cookies.set('__Host-cart', CART_TOKEN);
     state.order = { ok: true, data: order('completed') };

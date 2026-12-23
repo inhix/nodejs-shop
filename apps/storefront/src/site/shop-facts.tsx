@@ -3,15 +3,15 @@ import { useTranslations } from 'next-intl';
 import { Link } from '../i18n/navigation';
 
 /** The shop's three promises and where each is explained (#353, decision 1). */
-export const SHOP_FACTS = [
+const SHOP_FACTS = [
   ['delivery', '/delivery-payment'],
   ['payment', '/delivery-payment'],
   ['returns', '/returns'],
 ] as const;
 
 /**
- * The facts as a plain list under an ink rule, for the product page (#361, decision 5); the
- * home page's hero lays the same facts out for its widths.
+ * The facts as a plain list under an ink rule, for the product page (#361, decision 5). The home
+ * page's hero has its own, about buying fabric.
  */
 export function ShopFactsList() {
   const t = useTranslations('Home');

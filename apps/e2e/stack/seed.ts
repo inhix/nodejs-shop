@@ -69,6 +69,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     categoryId = shoes.id,
     details: object | null = null,
     description = { uk: `${uk} для тестів.`, en: `${en} for tests.` },
+    samplePrice: object | null = null,
   ) =>
     call<Created>('POST', '/admin/products', {
       categoryId,
@@ -76,6 +77,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       description,
       status: 'active',
       details,
+      samplePrice,
       variants,
     });
   const sneakers = await product('Кеди', 'Sneakers', [
@@ -177,6 +179,8 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       },
       // The first one's description is long enough to fold on the product page (#383).
       index === 1 ? LONG_DESCRIPTION : undefined,
+      // Samples (ADR 0034) of the one fabric in stock.
+      index === 1 ? { amount: 2_500, currency: 'UAH' } : null,
     );
     firstFabric ??= created;
   }

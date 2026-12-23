@@ -147,6 +147,11 @@
     "options": {
       "color": "Colour",
       "size": "Size"
+    },
+    "sample": {
+      "order": "Order a 10×10 cm sample for {price}",
+      "delivery": "Delivery of the sample is at Nova Poshta’s rates, paid on collection.",
+      "added": "The sample is in your cart."
     }
   },
   "Cart": {
@@ -163,7 +168,8 @@
     "lineNotices": {
       "insufficientStock": "Fewer are available than in your cart. Lower the quantity.",
       "unavailable": "No longer for sale.",
-      "invalidLength": "This fabric is now cut differently: change the length."
+      "invalidLength": "This fabric is now cut differently: change the length.",
+      "noSample": "There are no samples of this fabric right now. Remove it to check out."
     },
     "summary": "Summary",
     "subtotal": "Items",
@@ -176,7 +182,9 @@
       "cartLimit": "A cart holds up to 99 of one item, up to 100 m of one fabric and up to 50 different items.",
       "notFound": "This item is no longer for sale.",
       "generic": "The cart could not be changed. Try again.",
-      "invalidLength": "We cannot cut that length: choose one from the minimum, in 10 cm steps."
+      "invalidLength": "We cannot cut that length: choose one from the minimum, in 10 cm steps.",
+      "sampleLimit": "A cart holds up to 10 samples.",
+      "noSample": "There are no samples of this fabric right now."
     },
     "loadErrors": {
       "unavailable": "The cart is temporarily unavailable. Try again in a minute.",
@@ -187,7 +195,9 @@
     "fromReorder": "The order's items are in your cart at today's prices.",
     "fromReorderSkipped": "The order's items are in your cart at today's prices. Not added: {count}. They are off sale or short on stock.",
     "fixLength": "Change to {length}",
-    "unitPricePerMetre": "{price} per m"
+    "unitPricePerMetre": "{price} per m",
+    "sampleName": "Sample: {name}",
+    "sampleSize": "10×10 cm"
   },
   "Auth": {
     "signInTitle": "Sign in",
@@ -348,7 +358,8 @@
       "monobank": "Visa, Mastercard, Apple Pay, Google Pay.",
       "liqpay": "Visa, Mastercard, Apple Pay, Google Pay, Privat24.",
       "cod": "In cash or by card at the branch. Nova Poshta charges its own fee for the money transfer.",
-      "codLocker": "Not available for a parcel locker: lockers do not take cash on delivery. Choose a branch."
+      "codLocker": "Not available for a parcel locker: lockers do not take cash on delivery. Choose a branch.",
+      "codSamples": "Not available for an order of samples alone: pay by card, or add another item."
     },
     "placing": "Placing the order…",
     "payButton": "Pay",
@@ -381,7 +392,9 @@
       "discountMinimum": "This code works for orders from {amount}.",
       "discountExhausted": "This code has been used up.",
       "discountAlreadyUsed": "You have already used this code.",
-      "discountNotApplicable": "This code takes nothing off these items."
+      "discountNotApplicable": "This code takes nothing off these items.",
+      "codForSamples": "An order of samples alone is paid by card.",
+      "tooManySamples": "One order takes up to 10 samples. Remove the extra ones from the cart."
     },
     "fieldErrors": {
       "required": "Fill in this field.",
@@ -481,21 +494,15 @@
     "facts": {
       "delivery": {
         "title": "Nova Poshta",
-        "text": "branch or parcel locker across Ukraine",
-        "short": "Nova Poshta",
-        "shortText": "across Ukraine"
+        "text": "branch or parcel locker across Ukraine"
       },
       "payment": {
         "title": "Pay as you like",
-        "text": "card online or on delivery",
-        "short": "Payment",
-        "shortText": "card or cash"
+        "text": "card online or on delivery"
       },
       "returns": {
         "title": "14 days to return",
-        "text": "if it is not right",
-        "short": "14 days",
-        "shortText": "to return"
+        "text": "if it is not right"
       }
     },
     "factsLabel": "Delivery, payment and returns",
@@ -522,7 +529,28 @@
           "text": "From 0.5 m, printed in a few working days"
         }
       }
-    }
+    },
+    "heroFacts": {
+      "cut": {
+        "title": "Cut from 0.5 m",
+        "text": "in 10 cm steps",
+        "short": "From 0.5 m",
+        "shortText": "10 cm steps"
+      },
+      "sample": {
+        "title": "10×10 cm sample",
+        "text": "25 ₴",
+        "short": "Sample",
+        "shortText": "10×10 cm, 25 ₴"
+      },
+      "delivery": {
+        "title": "Nova Poshta",
+        "text": "branch or parcel locker, by card or on delivery",
+        "short": "Nova Poshta",
+        "shortText": "card or on delivery"
+      }
+    },
+    "heroFactsLabel": "Cutting, samples and delivery"
   },
   "Legal": {
     "titles": {

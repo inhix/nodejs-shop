@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import { lineRules } from './cart-line-rules';
 
-const piece = { measure: 'piece', minQuantity: 1, quantityStep: 1 } as const;
-const linen = { measure: 'length', minQuantity: 5, quantityStep: 1 } as const;
+const piece = { kind: 'product', measure: 'piece', minQuantity: 1, quantityStep: 1 } as const;
+const linen = { kind: 'product', measure: 'length', minQuantity: 5, quantityStep: 1 } as const;
 
 describe('lineRules', () => {
   it('lets an orderable line go down to 1 and up to the limit, with no notice', () => {
@@ -56,7 +56,12 @@ describe('lineRules', () => {
     expect(lineRules({ ...linen, quantity: MAX_LENGTH_QUANTITY, status: 'ok' }).canIncrease).toBe(
       false,
     );
-    const halfMetres = { measure: 'length', minQuantity: 10, quantityStep: 5 } as const;
+    const halfMetres = {
+      kind: 'product',
+      measure: 'length',
+      minQuantity: 10,
+      quantityStep: 5,
+    } as const;
     expect(lineRules({ ...halfMetres, quantity: 15, status: 'ok' })).toMatchObject({
       decreaseTo: 10,
       increaseTo: 20,
@@ -74,5 +79,21 @@ describe('lineRules', () => {
       fixTo: 10,
       inTotal: false,
     });
+  });
+
+  it('lets a sample only be removed, and leaves one no longer offered out of the total (ADR 0034)', () => {
+    const sample = { ...piece, kind: 'sample', quantity: 1 } as const;
+    expect(lineRules({ ...sample, status: 'ok' })).toMatchObject({
+      removeOnly: true,
+      notice: null,
+      inTotal: true,
+    });
+    for (const status of ['unavailable', 'insufficient_stock'] as const) {
+      expect(lineRules({ ...sample, status })).toMatchObject({
+        removeOnly: true,
+        notice: 'noSample',
+        inTotal: false,
+      });
+    }
   });
 });

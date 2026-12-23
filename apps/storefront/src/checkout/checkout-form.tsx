@@ -16,6 +16,7 @@ import { DiscountBox } from './discount-box';
 import { DeliveryPicker } from './delivery-picker';
 import { placeOrder } from './order-actions';
 import { PaymentChoice } from './payment-choice';
+import type { CodBlock } from './payment-choice';
 import { ProviderForm } from './provider-form';
 
 export interface CheckoutPrefill {
@@ -34,6 +35,8 @@ interface CheckoutFormProps {
   awaitingPayment?: AwaitingPayment | null;
   prefill: CheckoutPrefill;
   options: CheckoutOptions;
+  /** The cart holds samples alone: they are paid by card only (ADR 0034). */
+  samplesOnly: boolean;
   /** The total the customer is shown: checkout refuses another (`price_changed`, #245). */
   expected: Money;
   /** This attempt's `Idempotency-Key`, made by the server for the page. */
@@ -51,6 +54,7 @@ export function CheckoutForm({
   awaitingPayment = null,
   prefill,
   options,
+  samplesOnly,
   expected,
   initialKey,
   summary,
@@ -79,8 +83,9 @@ export function CheckoutForm({
   const toPay = discount?.total ?? expected;
   const [locker, setLocker] = useState(false);
   const [payment, setPayment] = useState('');
+  const codBlocked: CodBlock | null = samplesOnly ? 'samples' : locker ? 'locker' : null;
   // Cash on delivery cannot go to a locker: a choice made before picking one is dropped.
-  const chosenPayment = locker && payment === 'cod' ? '' : payment;
+  const chosenPayment = codBlocked !== null && payment === 'cod' ? '' : payment;
 
   const field = (name: string) => {
     const code = state.fieldErrors?.[name];
@@ -195,7 +200,7 @@ export function CheckoutForm({
         <PaymentChoice
           providers={options.cardProviders}
           cashOnDelivery={options.cashOnDelivery}
-          locker={locker}
+          codBlocked={codBlocked}
           value={chosenPayment}
           onChange={setPayment}
           error={field('payment')}
@@ -210,7 +215,7 @@ export function CheckoutForm({
             <Alert variant="destructive" role="alert" className="w-full">
               <AlertDescription className="flex flex-col items-start gap-1">
                 {refusalText}
-                {refusal.key === 'cartChanged' && (
+                {(refusal.key === 'cartChanged' || refusal.key === 'tooManySamples') && (
                   <Link href="/cart" className="font-medium underline underline-offset-4">
                     {t('toCart')}
                   </Link>

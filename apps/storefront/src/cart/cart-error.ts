@@ -9,6 +9,8 @@ export type CartErrorKey =
   | 'cartLimit'
   | 'notFound'
   | 'invalidLength'
+  | 'sampleLimit'
+  | 'noSample'
   | 'generic';
 
 const KEYS: Readonly<Record<string, CartErrorKey>> = {
@@ -26,4 +28,11 @@ const KEYS: Readonly<Record<string, CartErrorKey>> = {
 /** Which message a refused cart change shows; codes the customer cannot act on get the generic one. */
 export function cartErrorKey(error: Pick<ApiError, 'code'>): CartErrorKey {
   return KEYS[error.code] ?? 'generic';
+}
+
+/** The same for adding a sample (ADR 0034), whose limits and reasons are its own. */
+export function sampleErrorKey(error: Pick<ApiError, 'code'>): CartErrorKey {
+  if (error.code === 'cart_limit') return 'sampleLimit';
+  if (error.code === 'not_found' || error.code === 'insufficient_stock') return 'noSample';
+  return cartErrorKey(error);
 }

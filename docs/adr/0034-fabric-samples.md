@@ -46,6 +46,8 @@ rule applies at checkout and when an order is switched to cash on delivery.
 
 - Nothing changes for product lines: existing rows become `product`, and their routes, limits and
   prices are the same.
+- The home page's hero names a price (25 ₴) while each fabric has its own: the text in the
+  storefront's messages must be changed if the shop's usual sample price does.
 - Everything that identifies a line by variant alone must now use the kind too: the order's
   uniqueness, "buy again", and the storefront's line keys and controls.
 - On the receipt a sample has its own item code, the fabric's SKU with `-SAMPLE`, since the price

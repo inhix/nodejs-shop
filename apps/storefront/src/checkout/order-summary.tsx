@@ -2,6 +2,8 @@ import type { Cart, Locale } from '@shop/contracts';
 import { formatMoney, formatQuantity } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
+import { LineName } from '../cart/line-name';
+
 /**
  * The cart as the API priced it (#326): its lines and their subtotal. The checkout form adds the
  * discount and the total to pay below it (#330). Amounts are the API's.
@@ -15,9 +17,9 @@ export function OrderSummary({ cart, locale }: { cart: Cart; locale: Locale }) {
       </h2>
       <ul className="flex flex-col gap-2 text-sm">
         {cart.lines.map((line) => (
-          <li key={line.variantId} className="flex justify-between gap-4">
+          <li key={`${line.kind}-${line.variantId}`} className="flex justify-between gap-4">
             <span>
-              {line.name}
+              <LineName kind={line.kind} name={line.name} />
               {Object.values(line.attributes).length > 0 &&
                 ` (${Object.values(line.attributes).join(' / ')})`}{' '}
               {formatQuantity(line.measure, line.quantity, locale)}

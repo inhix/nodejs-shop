@@ -2,6 +2,7 @@
 
 import {
   addCartItemRequestSchema,
+  addCartSampleRequestSchema,
   CART_TOKEN_HEADER,
   cartItemParamsSchema,
   cartSchema,
@@ -60,6 +61,18 @@ export async function addToCart(
   );
 }
 
+/** Adds one sample of a fabric's colour (ADR 0034); one already in the cart stays one. */
+export async function addSample(
+  _previous: CartActionState,
+  form: FormData,
+): Promise<CartActionState> {
+  const body = addCartSampleRequestSchema.safeParse({ variantId: form.get('variantId') });
+  if (!body.success) return failed('validation_error');
+  return changeCart((client, header) =>
+    client.POST('/store/cart/samples', { params: { header }, body: body.data }),
+  );
+}
+
 /**
  * Sets a line's quantity: the cart page's − and + buttons, and "Змінити на …" for fabric. Pieces or
  * 10 cm steps (ADR 0032): the API checks each variant's own minimum, step and limit.
@@ -79,16 +92,20 @@ export async function changeQuantity(
   );
 }
 
-/** Removes a line. */
+/** Removes a line: the variant's own, or with `kind=sample` its sample's. */
 export async function removeFromCart(
   _previous: CartActionState,
   form: FormData,
 ): Promise<CartActionState> {
   const path = cartItemParamsSchema.safeParse({ variantId: form.get('variantId') });
   if (!path.success) return failed('validation_error');
-  return changeCart((client, header) =>
-    client.DELETE('/store/cart/items/{variantId}', { params: { path: path.data, header } }),
-  );
+  const sample = form.get('kind') === 'sample';
+  return changeCart((client, header) => {
+    const params = { path: path.data, header };
+    return sample
+      ? client.DELETE('/store/cart/samples/{variantId}', { params })
+      : client.DELETE('/store/cart/items/{variantId}', { params });
+  });
 }
 
 /**

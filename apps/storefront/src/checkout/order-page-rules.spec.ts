@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { orderErrorKey, orderPageActions, orderTime } from './order-page-rules';
 
-type Shape = Pick<Order, 'status' | 'paymentMethod' | 'payment' | 'delivery'>;
+type Shape = Parameters<typeof orderPageActions>[0];
 
 const branch: NonNullable<Order['delivery']> = {
   carrier: 'nova_poshta',
@@ -21,6 +21,7 @@ function order(overrides: Partial<Shape> = {}): Shape {
     paymentMethod: 'card',
     payment: { state: 'not_started' },
     delivery: branch,
+    items: [{ kind: 'product' }],
     ...overrides,
   };
 }
@@ -41,6 +42,17 @@ describe('orderPageActions', () => {
       false,
     );
     expect(orderPageActions(order({ delivery: null })).switchToCod).toBe(false);
+  });
+
+  it('offers no pay on delivery for samples alone, but does beside a product (ADR 0034)', () => {
+    const sample = { kind: 'sample' } as const;
+    expect(orderPageActions(order({ items: [sample] }))).toMatchObject({
+      pay: true,
+      switchToCod: false,
+    });
+    expect(orderPageActions(order({ items: [sample, { kind: 'product' }] })).switchToCod).toBe(
+      true,
+    );
   });
 
   it('waits after coming back from the bank, unless it declined', () => {
