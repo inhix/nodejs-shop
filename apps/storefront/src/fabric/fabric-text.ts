@@ -54,3 +54,13 @@ export function visibleOptions<T extends string>(
 ): { value: T; count: number }[] {
   return options.filter((option) => option.count > 0 || ticked.includes(option.value));
 }
+
+/**
+ * Whether the fabric filters belong on a listing (owner, #381): only when every product of the
+ * category or search is fabric sold by length, as shops set filters per category. Judged before
+ * any filter, so the groups never come and go as the customer ticks.
+ */
+export function isFabricListing(measure: readonly { value: string; count: number }[]): boolean {
+  const count = (value: string) => measure.find((option) => option.value === value)?.count ?? 0;
+  return count('length') > 0 && count('piece') === 0;
+}

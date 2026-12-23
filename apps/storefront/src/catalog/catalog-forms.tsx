@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Link } from '../i18n/navigation';
 import type { CatalogFilters, CatalogQuery, PriceField } from './catalog-params';
 import { toSearchParams } from './catalog-params';
+import { isFabricListing } from '../fabric/fabric-text';
 import { OptionFilters } from './filter-options';
 import { LiveFiltersForm } from './live-filters-form';
 
@@ -91,7 +92,10 @@ export function FiltersForm({
       className={cn('group/filters flex flex-col gap-6 text-sm', sheet && 'flex-1')}
     >
       <Hidden values={{ q: filters.q, sort: filters.sort }} />
-      {facets !== null && <OptionFilters facets={facets} filters={filters} idPrefix={idPrefix} />}
+      {/* The fabric filters, on a listing of fabric alone (owner, #381). */}
+      {facets !== null && isFabricListing(facets.measure) && (
+        <OptionFilters facets={facets} filters={filters} idPrefix={idPrefix} />
+      )}
       <fieldset className="flex flex-col gap-2">
         <legend className={`${groupTitle} mb-2`}>{t('price')}</legend>
         <div className="grid grid-cols-2 gap-2">

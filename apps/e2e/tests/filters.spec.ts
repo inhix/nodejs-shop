@@ -9,6 +9,15 @@ test('the catalog filters fabric by composition and colour, with counts and tota
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'the sidebar is for wide screens');
+  // The fabric filters only on a listing of fabric alone (owner, #381): not with the shoes.
+  await page.goto('/catalog');
+  await expect(
+    page.getByRole('complementary').getByRole('group', { name: 'Наявність' }),
+  ).toBeVisible();
+  await expect(page.getByRole('complementary').getByRole('group', { name: 'Склад' })).toHaveCount(
+    0,
+  );
+
   await page.goto('/catalog/tkanyny');
   await expect(page.getByText('24 товари', { exact: true })).toBeVisible();
   const sidebar = page.getByRole('complementary');

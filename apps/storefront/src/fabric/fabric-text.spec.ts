@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cardDetails, compositionText, visibleOptions } from './fabric-text';
+import { cardDetails, compositionText, isFabricListing, visibleOptions } from './fabric-text';
 
 const fibre = (name: string) => ({ cotton: 'бавовна', linen: 'льон' })[name] ?? name;
 const width = (cm: number) => `${String(cm)} см`;
@@ -39,5 +39,16 @@ describe('fabric text (#381)', () => {
     ];
     expect(visibleOptions(options, []).map((o) => o.value)).toEqual(['cotton']);
     expect(visibleOptions(options, ['wool']).map((o) => o.value)).toEqual(['cotton', 'wool']);
+  });
+
+  it('offers the fabric filters only on a listing of fabric alone', () => {
+    const measure = (length: number, piece: number) => [
+      { value: 'piece', count: piece },
+      { value: 'length', count: length },
+    ];
+    expect(isFabricListing(measure(11, 0))).toBe(true);
+    expect(isFabricListing(measure(11, 40))).toBe(false);
+    expect(isFabricListing(measure(0, 40))).toBe(false);
+    expect(isFabricListing(measure(0, 0))).toBe(false);
   });
 });

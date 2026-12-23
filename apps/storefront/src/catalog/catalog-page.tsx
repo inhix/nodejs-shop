@@ -1,6 +1,6 @@
 import { STORE_PRODUCT_SORTS } from '@shop/contracts';
 import type { Locale as SiteLocale, StoreProductList } from '@shop/contracts';
-import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
+import { Alert, AlertDescription, buttonVariants, cn } from '@shop/ui';
 import type { Metadata } from 'next';
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
@@ -17,6 +17,7 @@ import { FiltersForm } from './catalog-forms';
 import type { CatalogFilters, CatalogQuery } from './catalog-params';
 import {
   clearSheetParams,
+  filterChips,
   firstPageParams,
   hasFilters,
   isPlainCatalog,
@@ -107,12 +108,20 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           }))}
         />
       )}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">{heading}</h1>
-        {products.ok && (
-          // E1: "48 тканин" under the heading; the total with the filters (#381).
-          <p className="text-muted-foreground">{t('total', { count: products.data.total })}</p>
-        )}
+      {/* E1: the sort on the heading's line from 1024 px, so the products start right below. */}
+      <div className="flex items-end justify-between gap-6">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
+            {heading}
+          </h1>
+          {products.ok && (
+            // E1: "48 тканин" under the heading; the total with the filters (#381).
+            <p className="text-muted-foreground">{t('total', { count: products.data.total })}</p>
+          )}
+        </div>
+        <div className="w-56 shrink-0 max-lg:hidden">
+          <SortMenu path={path} current={sort} options={sortOptions} />
+        </div>
       </div>
       {/* `group`: the results dim while changed filters load (`data-pending`, #381). */}
       <div className="group grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
@@ -132,9 +141,12 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           aria-label={heading}
           className="flex min-w-0 flex-col gap-5 transition-opacity group-has-data-pending:opacity-50"
         >
-          <div className="flex flex-col gap-3 lg:flex-row-reverse lg:items-start lg:justify-between">
-            <div className="grid grid-cols-2 gap-2.5 lg:block lg:w-56 lg:shrink-0">
-              <div className="lg:hidden">
+          {/* From 1024 px only the chips are here: without them, no empty row above the products. */}
+          <div
+            className={cn('flex flex-col gap-3', filterChips(filters).length === 0 && 'lg:hidden')}
+          >
+            <div className="grid grid-cols-2 gap-2.5 lg:hidden">
+              <div>
                 {/* Keyed by the category: filters apply while it stays open; a category closes it. */}
                 <FilterSheet key={categorySlug ?? ''} count={sheetFilterCount(filters)}>
                   <div className="flex flex-1 flex-col">

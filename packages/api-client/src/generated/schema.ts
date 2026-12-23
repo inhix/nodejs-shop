@@ -1685,6 +1685,7 @@ export interface components {
             pattern: components["schemas"]["PatternFacet"];
             width: components["schemas"]["WidthFacet"];
             density: components["schemas"]["DensityFacet"];
+            measure: components["schemas"]["MeasureFacet"];
         };
         /** @description Every option, in the filter order, with its count. */
         FibreFacet: {
@@ -1709,6 +1710,11 @@ export interface components {
         /** @description Every option, in the filter order, with its count. */
         DensityFacet: {
             value: components["schemas"]["DensityRange"];
+            count: number;
+        }[];
+        /** @description Every option, in the filter order, with its count. */
+        MeasureFacet: {
+            value: components["schemas"]["Measure"];
             count: number;
         }[];
         ProductDetail: {
