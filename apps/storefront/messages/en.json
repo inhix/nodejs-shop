@@ -138,7 +138,11 @@
       "less": "Show less"
     },
     "similarFabrics": "Similar fabrics",
-    "similarProducts": "Similar products"
+    "similarProducts": "Similar products",
+    "specs": {
+      "all": "All details ({count})",
+      "less": "Show less"
+    }
   },
   "Cart": {
     "title": "Cart",

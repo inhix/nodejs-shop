@@ -201,6 +201,7 @@ erDiagram
         int density_gsm "fabric only"
         text pattern
         jsonb care "uk, en"
+        jsonb extra "label + value rows, uk/en (#385)"
     }
     product_images {
         uuid id PK

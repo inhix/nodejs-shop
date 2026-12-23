@@ -82,6 +82,11 @@ export function specKeys(details: ProductDetails | null): SpecKey[] {
   return SPEC_KEYS.filter((key) => present[key]);
 }
 
+/** All of a product's spec rows: the typed ones, then its extra rows (#385). */
+export function specRowCount(details: ProductDetails | null): number {
+  return specKeys(details).length + (details?.extra.length ?? 0);
+}
+
 /**
  * Up to this many rows the specs sit in the product page's right column from 1000 px; a longer
  * list goes under both columns at full width, in two columns (owner, #383).

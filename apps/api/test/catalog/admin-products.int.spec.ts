@@ -752,6 +752,7 @@ describe('admin products and variants (real Postgres)', () => {
         densityGsm: 170,
         pattern: 'stripes',
         care: { uk: 'Прати при 30 °C', en: 'Wash at 30 °C' },
+        extra: [],
       });
       expect(product.variants.map((item) => [item.colorFamilies, item.swatchHex])).toEqual([
         [['blue', 'white'], '#2f4f7a'],
@@ -849,6 +850,7 @@ describe('admin products and variants (real Postgres)', () => {
         densityGsm: null,
         pattern: null,
         care: null,
+        extra: [],
       });
       expect(await auditActions(product.id)).toContain('product.updated');
 
@@ -867,6 +869,38 @@ describe('admin products and variants (real Postgres)', () => {
           .from(productDetails)
           .where(eq(productDetails.productId, product.id)),
       ).toEqual([]);
+    });
+
+    it('keeps extra spec rows in order, records them, and shows them in the store (#385)', async () => {
+      const extra = [
+        { label: { uk: 'Плетіння', en: 'Weave' }, value: { uk: 'Полотняне', en: 'Plain' } },
+        { label: { uk: 'Усадка' }, value: { uk: 'До 3%' } },
+      ];
+      const product = await created({
+        status: 'active',
+        details: { ...linen, extra },
+        variants: [fabric({})],
+      });
+      expect(product.details?.extra).toEqual(extra);
+      const [audit] = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, product.id), eq(auditLog.action, 'product.created')));
+      expect(audit?.changes).toMatchObject({ details: { to: { extra } } });
+
+      const page = (locale: string) =>
+        app.inject({ method: 'GET', url: `/store/products/${product.slug}?locale=${locale}` });
+      expect(productDetailSchema.parse((await page('en')).json()).details?.extra).toEqual([
+        { label: 'Weave', value: 'Plain' },
+        // No English: the Ukrainian text.
+        { label: 'Усадка', value: 'До 3%' },
+      ]);
+
+      // Only extra rows still make details; more than 20 are refused.
+      const onlyExtra = await created({ details: { extra }, variants: [fabric({})] });
+      expect(onlyExtra.details?.extra).toHaveLength(2);
+      const tooMany = await createProduct({ details: { extra: Array(21).fill(extra[1]) } });
+      expect(tooMany.statusCode).toBe(400);
     });
 
     it("lets only staff change a product's details", async () => {

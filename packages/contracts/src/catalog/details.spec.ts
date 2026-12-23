@@ -93,7 +93,18 @@ describe('details input', () => {
       densityGsm: null,
       pattern: null,
       care: null,
+      extra: [],
     });
+  });
+
+  it('takes extra spec rows with a label and a value, up to 20 (#385)', () => {
+    const row = { label: { uk: 'Плетіння', en: 'Weave' }, value: { uk: 'Полотняне' } };
+    expect(productDetailsInputSchema.parse({ extra: [row] }).extra).toEqual([row]);
+    expect(productDetailsInputSchema.safeParse({ extra: Array(21).fill(row) }).success).toBe(false);
+    expect(
+      productDetailsInputSchema.safeParse({ extra: [{ label: { uk: '' }, value: { uk: 'x' } }] })
+        .success,
+    ).toBe(false);
   });
 
   it.each([

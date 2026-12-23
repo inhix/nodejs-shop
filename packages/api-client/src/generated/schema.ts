@@ -1329,6 +1329,8 @@ export interface components {
             pattern?: components["schemas"]["Pattern"] | null;
             /** @default null */
             care?: components["schemas"]["LocalizedTextInput"] | null;
+            /** @default [] */
+            extra?: components["schemas"]["ExtraSpecInput"][];
         };
         CompositionInput: {
             fibre: components["schemas"]["Fibre"];
@@ -1336,6 +1338,10 @@ export interface components {
         }[];
         /** @enum {string} */
         Fibre: "cotton" | "linen" | "viscose" | "polyester" | "wool" | "silk" | "elastane" | "polyamide" | "acrylic";
+        ExtraSpecInput: {
+            label: components["schemas"]["LocalizedTextInput"];
+            value: components["schemas"]["LocalizedTextInput"];
+        };
         VariantInput: components["schemas"]["PieceVariantInput"] | components["schemas"]["LengthVariantInput"];
         PieceVariantInput: {
             /**
@@ -1735,6 +1741,10 @@ export interface components {
             densityGsm: number | null;
             pattern: components["schemas"]["Pattern"] | null;
             care: string | null;
+            extra: {
+                label: string;
+                value: string;
+            }[];
         };
         ProductVariant: {
             /** Format: uuid */
@@ -1981,6 +1991,10 @@ export interface components {
             densityGsm: number | null;
             pattern: components["schemas"]["Pattern"] | null;
             care: components["schemas"]["LocalizedText"] | null;
+            extra: {
+                label: components["schemas"]["LocalizedText"];
+                value: components["schemas"]["LocalizedText"];
+            }[];
         };
         AdminVariant: {
             /** Format: uuid */

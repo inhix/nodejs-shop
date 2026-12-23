@@ -11,6 +11,7 @@ import type {
   CompositionPart,
   FibreGroup,
   Measure,
+  LocalizedText,
   Pattern,
   VariantAttributes,
 } from '@shop/contracts';
@@ -214,10 +215,13 @@ export const productDetails = pgTable(
     densityGsm: integer(),
     pattern: text().$type<Pattern>(),
     care: localizedText(),
+    /** Extra rows (#385): `[{ "label": { "uk": … }, "value": { "uk": … } }, ...]`; `[]` when none. */
+    extra: jsonb().$type<{ label: LocalizedText; value: LocalizedText }[]>().notNull().default([]),
     ...timestamps(),
   },
   (table) => [
     check('product_details_composition_array', sql`jsonb_typeof(${table.composition}) = 'array'`),
+    check('product_details_extra_array', sql`jsonb_typeof(${table.extra}) = 'array'`),
     oneOf('product_details_fibre_group_valid', table.fibreGroup, FIBRE_GROUPS),
     // The group is there exactly when the composition is.
     check(

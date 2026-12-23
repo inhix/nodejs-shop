@@ -307,6 +307,10 @@ describe('catalog schema (real Postgres)', () => {
       expect(
         await insertOther({ composition: { cotton: 100 } as unknown as [], fibreGroup: 'cotton' }),
       ).toEqual({ code: CHECK_VIOLATION, constraint: 'product_details_composition_array' });
+      expect(await insertOther({ extra: { label: 'x' } as unknown as [] })).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: 'product_details_extra_array',
+      });
       expect(await insertOther({ care: { en: 'Wash' } as unknown as LocalizedText })).toEqual({
         code: CHECK_VIOLATION,
         constraint: 'product_details_care_localized',

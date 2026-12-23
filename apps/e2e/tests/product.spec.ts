@@ -62,3 +62,30 @@ test('the gallery never covers the specs while scrolling (owner, #383)', async (
     g.y < s.y + s.height && s.y < g.y + g.height && g.x < s.x + s.width && s.x < g.x + g.width;
   expect(overlaps).toBe(false);
 });
+
+test('on a phone a long spec list shows five rows until "Усі характеристики" @phone', async ({
+  page,
+}, testInfo) => {
+  const { products } = stack();
+  await page.goto(`/product/${products.fabric}`);
+  const specs = page.getByRole('region', { name: 'Характеристики' });
+  const last = specs.getByText('Країна виробництва');
+  if (testInfo.project.name !== 'phone') {
+    // Wide screens show every row, in two columns, and no button.
+    await expect(last).toBeVisible();
+    await expect(specs.getByRole('button')).toHaveCount(0);
+    return;
+  }
+  const all = specs.getByRole('button', { name: 'Усі характеристики (8)' });
+  await hydrated(all);
+  await expect(all).toHaveAttribute('aria-expanded', 'false');
+  await expect(specs.getByRole('term')).toHaveCount(5);
+  await expect(last).toBeHidden();
+  await all.click();
+  await expect(last).toBeVisible();
+  await expect(specs.getByRole('button', { name: 'Згорнути' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  await checkAccessibility(page, testInfo, 'the unfolded specs');
+});

@@ -1,9 +1,9 @@
 import type { ProductDetails } from '@shop/contracts';
-import { cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 import type { SpecKey } from './fabric-text';
-import { compositionText, MAX_SIDE_SPECS, specKeys } from './fabric-text';
+import { compositionText, MAX_SIDE_SPECS, specKeys, specRowCount } from './fabric-text';
+import { SpecRows } from './spec-rows';
 
 /**
  * A product's details as a list (#381): Склад, Ширина, Щільність, Візерунок, Догляд, each only
@@ -14,7 +14,7 @@ import { compositionText, MAX_SIDE_SPECS, specKeys } from './fabric-text';
 export function ProductSpecs({ details }: { details: ProductDetails | null }) {
   const t = useTranslations('Fabric');
   const keys = specKeys(details);
-  if (details === null || keys.length === 0) return null;
+  if (details === null || specRowCount(details) === 0) return null;
   const value = (key: SpecKey): string => {
     switch (key) {
       case 'composition':
@@ -34,19 +34,19 @@ export function ProductSpecs({ details }: { details: ProductDetails | null }) {
       <h2 id="product-specs" className="text-2xl font-semibold">
         {t('specs.title')}
       </h2>
-      <dl
-        className={cn(
-          'border-t border-foreground text-[0.9375rem]',
-          keys.length > MAX_SIDE_SPECS && 'md:columns-2 md:gap-x-12',
-        )}
-      >
-        {keys.map((key) => (
-          <div key={key} className="flex break-inside-avoid justify-between gap-6 border-b py-3">
-            <dt className="font-semibold">{t(`specs.${key}`)}</dt>
-            <dd className="text-right text-muted-foreground">{value(key)}</dd>
-          </div>
-        ))}
-      </dl>
+      <SpecRows
+        rows={[
+          ...keys.map((key) => ({ key, label: t(`specs.${key}`), value: value(key) })),
+          // The product's extra rows, after the typed ones (#385).
+          ...details.extra.map((row, index) => ({
+            key: `extra-${String(index)}`,
+            label: row.label,
+            value: row.value,
+          })),
+        ]}
+        fold={MAX_SIDE_SPECS}
+        twoColumns={specRowCount(details) > MAX_SIDE_SPECS}
+      />
     </section>
   );
 }

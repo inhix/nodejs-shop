@@ -14,7 +14,7 @@ import { getProduct } from '../../../../product/get-product';
 import { ProductGallery, SelectedVariantGallery } from '../../../../product/product-gallery';
 import { productJsonLd, serializeJsonLd } from '../../../../product/product-json-ld';
 import { ProductCard } from '../../../../catalog/product-card';
-import { keyFacts, MAX_SIDE_SPECS, specKeys } from '../../../../fabric/fabric-text';
+import { keyFacts, MAX_SIDE_SPECS, specRowCount } from '../../../../fabric/fabric-text';
 import { ProductSpecs } from '../../../../fabric/product-specs';
 import { ExpandableText } from '../../../../product/expandable-text';
 import { PurchasePanel } from '../../../../product/purchase-panel';
@@ -86,7 +86,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
   });
   // Owner, #383: a short list of specs sits beside the gallery under the purchase area from
   // 1024 px; a long one, and any list below 1024 px, goes under both columns.
-  const sideSpecs = specKeys(product.details).length <= MAX_SIDE_SPECS;
+  const sideSpecs = specRowCount(product.details) <= MAX_SIDE_SPECS;
   const fabric = product.variants.some((variant) => variant.measure === 'length');
   return (
     <div className="flex flex-col gap-6">

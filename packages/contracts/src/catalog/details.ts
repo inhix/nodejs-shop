@@ -146,6 +146,17 @@ export const widthCmSchema = z.int().min(30).max(400);
 /** Weight in grams per square metre (fabric only). */
 export const densityGsmSchema = z.int().min(20).max(1000);
 
+/** At most this many extra spec rows on a product (#385). */
+export const MAX_EXTRA_SPECS = 20;
+
+/**
+ * Extra spec rows beyond the typed details (#385): a label and a value, each in Ukrainian and
+ * optionally English ("Плетіння: полотняне"). Shown on the product page, never filtered by.
+ */
+export const extraSpecInputSchema = z
+  .strictObject({ label: localizedTextInputSchema, value: localizedTextInputSchema })
+  .meta({ id: 'ExtraSpecInput' });
+
 /**
  * A product's details as staff set them: every field may be left out (`null`). Sent whole: it
  * replaces the product's details, and `null` instead of the object removes them.
@@ -158,6 +169,8 @@ export const productDetailsInputSchema = z
     pattern: patternSchema.nullable().default(null),
     /** How to wash and iron it, in a line. */
     care: localizedTextInputSchema.nullable().default(null),
+    /** Extra rows, in their order (#385); `[]` when none. */
+    extra: z.array(extraSpecInputSchema).max(MAX_EXTRA_SPECS).default([]),
   })
   .meta({ id: 'ProductDetailsInput' });
 
@@ -174,14 +187,23 @@ const detailsFields = {
 };
 
 export const adminProductDetailsSchema = z
-  .object({ ...detailsFields, care: localizedTextSchema.nullable() })
+  .object({
+    ...detailsFields,
+    care: localizedTextSchema.nullable(),
+    extra: z.array(z.object({ label: localizedTextSchema, value: localizedTextSchema })),
+  })
   .meta({ id: 'AdminProductDetails' });
 
 export type AdminProductDetails = z.infer<typeof adminProductDetailsSchema>;
 
 /** As the storefront reads them, in the request's language. */
 export const productDetailsSchema = z
-  .object({ ...detailsFields, care: z.string().nullable() })
+  .object({
+    ...detailsFields,
+    care: z.string().nullable(),
+    /** In the request's language (#385). */
+    extra: z.array(z.object({ label: z.string(), value: z.string() })),
+  })
   .meta({ id: 'ProductDetails' });
 
 export type ProductDetails = z.infer<typeof productDetailsSchema>;

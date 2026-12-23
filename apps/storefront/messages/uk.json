@@ -138,7 +138,11 @@
       "less": "Згорнути"
     },
     "similarFabrics": "Схожі тканини",
-    "similarProducts": "Схожі товари"
+    "similarProducts": "Схожі товари",
+    "specs": {
+      "all": "Усі характеристики ({count})",
+      "less": "Згорнути"
+    }
   },
   "Cart": {
     "title": "Кошик",
