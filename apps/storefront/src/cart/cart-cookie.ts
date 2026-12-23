@@ -1,4 +1,4 @@
-import type { Cart } from '@shop/contracts';
+import type { Cart, CartLine } from '@shop/contracts';
 import type { CookieWrite } from '@shop/next-session/session-cookie';
 
 /** The guest cart's token: kept by this server only, never readable by page scripts (ADR 0028). */
@@ -17,9 +17,17 @@ export const CART_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 // `__Host-`: Secure, Path=/ and no Domain, or browsers refuse the cookie.
 const tokenAttributes = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
 
-/** Total quantity across the cart's lines, as shops count items (2 + 1 shows "3"). */
-export function cartItemCount(cart: Pick<Cart, 'lines'>): number {
-  return cart.lines.reduce((total, line) => total + line.quantity, 0);
+/**
+ * The items across the cart's lines, as shops count them (2 + 1 pieces shows "3"); a fabric line
+ * counts once, whatever its length (ADR 0032), as the API counts an order's items.
+ */
+export function cartItemCount(cart: {
+  lines: readonly Pick<CartLine, 'measure' | 'quantity'>[];
+}): number {
+  return cart.lines.reduce(
+    (total, line) => total + (line.measure === 'length' ? 1 : line.quantity),
+    0,
+  );
 }
 
 /**

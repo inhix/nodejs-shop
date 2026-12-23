@@ -1,5 +1,27 @@
-import type { ProductDetail } from '@shop/contracts';
+import type { ProductDetail, ProductVariant } from '@shop/contracts';
 import { moneyToDecimal } from '@shop/ui';
+
+/**
+ * An offer's price: a piece's price, or a fabric's price per metre, said to be for one metre
+ * (UN/CEFACT unit code MTR) so search results show the unit (#374, decision 4).
+ */
+function offerPrice(variant: ProductVariant): Record<string, unknown> {
+  if (variant.measure !== 'length' || variant.pricePerMetre === null) {
+    return { price: moneyToDecimal(variant.price), priceCurrency: variant.price.currency };
+  }
+  const price = moneyToDecimal(variant.pricePerMetre);
+  const priceCurrency = variant.pricePerMetre.currency;
+  return {
+    price,
+    priceCurrency,
+    priceSpecification: {
+      '@type': 'UnitPriceSpecification',
+      price,
+      priceCurrency,
+      referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'MTR' },
+    },
+  };
+}
 
 /**
  * schema.org `Product` for search engines: one `Offer` per variant, with the API's price as a
@@ -15,8 +37,7 @@ export function productJsonLd(product: ProductDetail): Record<string, unknown> {
     offers: product.variants.map((variant) => ({
       '@type': 'Offer',
       sku: variant.sku,
-      price: moneyToDecimal(variant.price),
-      priceCurrency: variant.price.currency,
+      ...offerPrice(variant),
       availability: variant.inStock
         ? 'https://schema.org/InStock'
         : 'https://schema.org/OutOfStock',

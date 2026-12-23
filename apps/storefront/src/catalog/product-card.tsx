@@ -1,5 +1,5 @@
 import type { ProductSummary } from '@shop/contracts';
-import { formatMoney } from '@shop/ui';
+import { formatMoney, perMetre } from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
@@ -35,7 +35,9 @@ export function ProductCard({ product }: { product: ProductSummary }) {
           {product.name}
         </h2>
         <span className="mt-auto text-lg font-bold max-md:text-base">
-          {t('priceFrom', { price: formatMoney(product.priceFrom, locale) })}
+          {t('priceFrom', {
+            price: `${formatMoney(product.priceFrom, locale)}${product.measure === 'length' ? perMetre(locale) : ''}`,
+          })}
         </span>
         {!product.inStock && (
           <span className="text-sm text-muted-foreground">{t('outOfStock')}</span>

@@ -3,6 +3,7 @@ import {
   MAX_CART_LINE_QUANTITY,
   MAX_CART_LINES,
   MAX_LENGTH_QUANTITY,
+  lineTotal,
   maxLineQuantity,
   pricePerMetre,
   quantityFits,
@@ -447,10 +448,7 @@ export class CartService {
           variant.measure === 'length'
             ? { amount: pricePerMetre(variant.price.amount), currency: variant.price.currency }
             : null,
-        lineTotal: {
-          amount: variant.price.amount * item.quantity,
-          currency: variant.price.currency,
-        },
+        lineTotal: lineTotal(variant.price, item.quantity),
         status,
       });
     }

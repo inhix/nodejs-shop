@@ -85,15 +85,17 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     });
   }
   // A full page of fabric, so the whole catalog has a second page for "Показати ще" (#359): at
-  // 500 ₴ and with no stock they stay out of the tests that filter by price or stock.
+  // 500 ₴ and, but for the first, with no stock they stay out of the tests that filter by price or
+  // stock. The first has 50 m, for buying by length (#374).
   const fabric = await call<{ id: string }>('POST', '/admin/categories', {
     name: { uk: 'Тканини', en: 'Fabric' },
     slug: 'tkanyny',
     parentId: null,
   });
+  let firstFabric: Created | undefined;
   for (let index = 1; index <= CATALOG_PAGE_SIZE; index += 1) {
     const number = String(index).padStart(2, '0');
-    await product(
+    const created = await product(
       `Тканина ${number}`,
       `Fabric ${number}`,
       // Fabric sold by length (ADR 0032): 500 ₴ per metre, stored per 10 cm.
@@ -106,8 +108,21 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
       ],
       fabric.id,
     );
+    firstFabric ??= created;
   }
+  const fabricVariant = firstFabric?.variants[0]?.id;
+  if (firstFabric === undefined || fabricVariant === undefined)
+    throw new Error('The fabric has no variant');
+  // 500 steps of 10 cm: 50 m.
+  await call('PUT', `/admin/variants/${fabricVariant}/stock`, {
+    onHand: 500,
+    expectedOnHand: 0,
+    reason: 'received',
+  });
   const hatVariant = hat.variants[0]?.id;
   if (hatVariant === undefined) throw new Error('The hat has no variant');
-  return { adminToken: token, products: { sneakers: sneakers.slug, hat: hat.slug, hatVariant } };
+  return {
+    adminToken: token,
+    products: { sneakers: sneakers.slug, hat: hat.slug, hatVariant, fabric: firstFabric.slug },
+  };
 }

@@ -1,5 +1,5 @@
 import type { Cart, Locale } from '@shop/contracts';
-import { formatMoney } from '@shop/ui';
+import { formatMoney, formatQuantity } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
 /**
@@ -20,7 +20,7 @@ export function OrderSummary({ cart, locale }: { cart: Cart; locale: Locale }) {
               {line.name}
               {Object.values(line.attributes).length > 0 &&
                 ` (${Object.values(line.attributes).join(' / ')})`}{' '}
-              × {line.quantity}
+              {formatQuantity(line.measure, line.quantity, locale)}
             </span>
             <span className="tabular-nums">{formatMoney(line.lineTotal, locale)}</span>
           </li>

@@ -9,4 +9,5 @@ export * from './components/input.js';
 export * from './components/label.js';
 export * from './components/skeleton.js';
 export * from './lib/format-money.js';
+export * from './lib/format-quantity.js';
 export * from './lib/utils.js';

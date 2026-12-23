@@ -1,5 +1,12 @@
 import type { Cart } from '@shop/contracts';
-import { Alert, AlertDescription, Button, buttonVariants, formatMoney } from '@shop/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  buttonVariants,
+  formatLength,
+  formatMoney,
+} from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
@@ -72,11 +79,15 @@ export function CartView({ cart, locale }: CartViewProps) {
                       <p className="text-sm text-muted-foreground">{attributes.join(' / ')}</p>
                     )}
                     <p className="text-sm text-muted-foreground">
-                      {t('unitPrice', { price: formatMoney(line.unitPrice, locale) })}
+                      {line.pricePerMetre === null
+                        ? t('unitPrice', { price: formatMoney(line.unitPrice, locale) })
+                        : t('unitPricePerMetre', {
+                            price: formatMoney(line.pricePerMetre, locale),
+                          })}
                     </p>
                   </div>
                   <p className="text-lg font-bold tabular-nums">
-                    {rules.removeOnly ? '—' : formatMoney(line.lineTotal, locale)}
+                    {rules.inTotal ? formatMoney(line.lineTotal, locale) : '—'}
                   </p>
                 </div>
                 {rules.notice !== null && (
@@ -87,8 +98,17 @@ export function CartView({ cart, locale }: CartViewProps) {
                 <CartLineControls
                   variantId={line.variantId}
                   name={line.name}
-                  quantity={line.quantity}
+                  quantityText={
+                    line.measure === 'length'
+                      ? formatLength(line.quantity, locale)
+                      : String(line.quantity)
+                  }
                   rules={rules}
+                  fixLabel={
+                    rules.fixTo === null
+                      ? null
+                      : t('fixLength', { length: formatLength(rules.fixTo, locale) })
+                  }
                 />
               </div>
             </li>
