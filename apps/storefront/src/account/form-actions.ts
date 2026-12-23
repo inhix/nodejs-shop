@@ -38,6 +38,11 @@ const LONG_WAIT_MINUTES = 90;
 /** The fields sent back to refill a form; never the password. */
 export const REFILLED = ['email', 'firstName', 'lastName'] as const;
 
+/** The fields of "Особисті дані" (#400). */
+export const PROFILE_FIELDS = ['lastName', 'firstName', 'paternalName', 'phone'] as const;
+
+export type ProfileField = (typeof PROFILE_FIELDS)[number];
+
 export interface ApiAnswer {
   data?: unknown;
   error?: unknown;
@@ -101,9 +106,12 @@ export function byField(errors: readonly { path: string; code: string }[]): Reco
   return fields;
 }
 
-export function refill(form: FormData): Record<string, string> {
+export function refill(
+  form: FormData,
+  fields: readonly string[] = REFILLED,
+): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const name of REFILLED) {
+  for (const name of fields) {
     const value = form.get(name);
     if (typeof value === 'string') values[name] = value.slice(0, 254);
   }

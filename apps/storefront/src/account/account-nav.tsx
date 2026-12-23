@@ -9,6 +9,7 @@ import { signOut } from './auth-actions';
 const ITEMS = [
   ['/account', 'overview'],
   ['/account/orders', 'orders'],
+  ['/account/profile', 'profile'],
   ['/account/password', 'password'],
   ['/account/devices', 'devices'],
 ] as const;

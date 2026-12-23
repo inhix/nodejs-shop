@@ -35,6 +35,7 @@ export type FieldErrorKey =
   | 'nameMissing'
   | 'nameLong'
   | 'nameCharacters'
+  | 'phoneInvalid'
   | 'checkField';
 
 /** The fields with messages of their own: field → error code → message key. */
@@ -61,6 +62,9 @@ const FIELD_MESSAGES: Readonly<Record<string, Readonly<Record<string, FieldError
   },
   firstName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },
   lastName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },
+  // "Особисті дані" (#400); an empty one is removed, so it is never too short.
+  paternalName: { too_big: 'nameLong', custom: 'nameCharacters' },
+  phone: { invalid_phone: 'phoneInvalid', too_big: 'phoneInvalid' },
 };
 
 /**

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { changePassword, signOutDevice, signOutOtherDevices } from './account-actions';
+import {
+  changePassword,
+  signOutDevice,
+  signOutOtherDevices,
+  updateProfile,
+} from './account-actions';
 
 type Answer = { status: number; body?: unknown } | 'throw';
 
@@ -48,6 +53,7 @@ vi.mock('../api-client', () => ({
     Promise.resolve({
       GET: (path: string, init?: Record<string, unknown>) => answer('GET', path, init),
       POST: (path: string, init?: Record<string, unknown>) => answer('POST', path, init),
+      PATCH: (path: string, init?: Record<string, unknown>) => answer('PATCH', path, init),
       DELETE: (path: string, init?: Record<string, unknown>) => answer('DELETE', path, init),
     }),
 }));
@@ -237,5 +243,58 @@ describe('signOutOtherDevices', () => {
 
     expect(await signOutOtherDevices()).toMatchObject({ error: 'unauthenticated' });
     expect(state.calls.filter((call) => call.method === 'DELETE')).toEqual([]);
+  });
+});
+
+describe('updateProfile (#400)', () => {
+  const typed = {
+    lastName: 'Коваль',
+    firstName: 'Олена',
+    paternalName: 'Іванівна',
+    phone: '050 123 45 67',
+  };
+
+  it('saves the details and shows what the API stored', async () => {
+    const saved = { ...user, paternalName: 'Іванівна', phone: '+380501234567' };
+    state.answers.set('PATCH /me', [{ status: 200, body: saved }]);
+    const result = await updateProfile(IDLE, form({ ...typed, email: 'other@example.com' }));
+    // The email is not a field of this form, whatever was posted.
+    expect(state.calls[0]?.init).toEqual({ body: typed });
+    expect(result).toMatchObject({ done: true, values: { ...typed, phone: '+380501234567' } });
+    expect(state.refreshed).toBe(1);
+  });
+
+  it('removes an emptied patronymic and phone, and shows them empty', async () => {
+    state.answers.set('PATCH /me', [{ status: 200, body: user }]);
+    const result = await updateProfile(IDLE, form({ ...typed, paternalName: ' ', phone: '' }));
+    expect(state.calls[0]?.init).toMatchObject({ body: { paternalName: null, phone: null } });
+    expect(result.values).toMatchObject({ paternalName: '', phone: '' });
+  });
+
+  it('refuses an empty name without calling the API, keeping what was typed', async () => {
+    const result = await updateProfile(IDLE, form({ ...typed, firstName: ' ' }));
+    expect(result.fieldErrors).toEqual({ firstName: 'too_small' });
+    expect(result.values).toEqual({ ...typed, firstName: ' ' });
+    expect(state.calls).toEqual([]);
+  });
+
+  it('shows a refused phone at its field, keeping what was typed', async () => {
+    const errors = [{ in: 'body', pointer: '/phone', code: 'invalid_phone', detail: 'x' }];
+    state.answers.set('PATCH /me', [
+      { status: 400, body: problem(400, 'validation_error', { errors }) },
+    ]);
+    const result = await updateProfile(IDLE, form({ ...typed, phone: '044 123 45 67' }));
+    expect(result.done).toBeUndefined();
+    expect(result.fieldErrors).toEqual({ phone: 'invalid_phone' });
+    expect(result.values?.phone).toBe('044 123 45 67');
+    expect(state.refreshed).toBe(0);
+  });
+
+  it.each([
+    ['an unreachable API', 'throw' as const, 'unavailable'],
+    ['an ended session', { status: 401, body: problem(401, 'unauthenticated') }, 'unauthenticated'],
+  ])('keeps what was typed after %s', async (_name, response, formError) => {
+    state.answers.set('PATCH /me', [response]);
+    expect(await updateProfile(IDLE, form(typed))).toMatchObject({ formError, values: typed });
   });
 });

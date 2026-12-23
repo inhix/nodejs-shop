@@ -5,7 +5,7 @@ This policy explains what personal data the online shop {{shopUrl}} processes, w
 ## What we process
 
 - **For an order:** surname, first name, patronymic (if given), phone, email, the chosen Nova Poshta pickup point, the order's items and total.
-- **For an account:** email, name, surname, password (stored only as a one-way hash), order history.
+- **For an account:** email, name, surname, patronymic and phone (if given), password (stored only as a one-way hash), order history.
 - **Technical data:** IP address (to protect against abuse and limit request rates), browser and system details for the device list in your account.
 
 We never receive or store card details: you enter them on the payment provider's page.

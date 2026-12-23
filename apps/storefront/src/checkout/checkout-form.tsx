@@ -23,6 +23,9 @@ export interface CheckoutPrefill {
   readonly firstName?: string;
   readonly lastName?: string;
   readonly email?: string;
+  /** From "Особисті дані", if the customer saved them (#400). */
+  readonly paternalName?: string;
+  readonly phone?: string;
 }
 
 interface CheckoutFormProps {
@@ -92,8 +95,7 @@ export function CheckoutForm({
     return code === undefined ? undefined : t(`fieldErrors.${checkoutFieldError(name, code)}`);
   };
   const value = (name: 'lastName' | 'firstName' | 'paternalName' | 'email' | 'phone') =>
-    state.values?.[name] ??
-    (name === 'paternalName' || name === 'phone' ? undefined : prefill[name]);
+    state.values?.[name] ?? prefill[name];
   const refusal = state.formError === undefined ? undefined : checkoutError(state.formError);
   const refusalText =
     refusal === undefined

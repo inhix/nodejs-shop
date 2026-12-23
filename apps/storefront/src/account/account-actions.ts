@@ -4,6 +4,8 @@ import {
   activeSessionListSchema,
   changePasswordRequestSchema,
   sessionSchema,
+  updateProfileRequestSchema,
+  userSchema,
 } from '@shop/contracts';
 import { toApiError } from '@shop/next-session/api-error';
 import { load } from '@shop/next-session/api-result';
@@ -13,7 +15,7 @@ import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import type { AuthFormState } from './form-actions';
-import { invalid, refused, send } from './form-actions';
+import { invalid, PROFILE_FIELDS, refill, refused, send } from './form-actions';
 
 /** What a device form shows after its action (#336): `done`, or the API's code. */
 export interface DeviceActionState {
@@ -49,6 +51,40 @@ export async function changePassword(
   if (!session.success) return { at: Date.now(), formError: 'unauthenticated' };
   await setSession(session.data);
   return { at: Date.now(), done: true };
+}
+
+/**
+ * Saves the customer's name, patronymic and phone (#400). An emptied patronymic or phone is
+ * removed. The form then shows what the API stored, or what was typed when it was refused.
+ */
+export async function updateProfile(
+  _previous: AuthFormState,
+  form: FormData,
+): Promise<AuthFormState> {
+  const typed = refill(form, PROFILE_FIELDS);
+  const optional = (value: string | undefined) => (value?.trim() === '' ? null : value);
+  const body = updateProfileRequestSchema.safeParse({
+    ...typed,
+    paternalName: optional(typed.paternalName),
+    phone: optional(typed.phone),
+  });
+  if (!body.success) return invalid(body.error, typed);
+  const client = await getApiClient();
+  const answer = await send(() => client.PATCH('/me', { body: body.data }));
+  if (!('response' in answer)) return { at: Date.now(), formError: answer.code, values: typed };
+  if (!answer.response.ok) {
+    return refused(toApiError(answer.error, answer.response), answer.response, typed);
+  }
+  // The other account pages and checkout show the new details too.
+  refresh();
+  const user = userSchema.safeParse(answer.data);
+  if (!user.success) return { at: Date.now(), done: true };
+  const { firstName, lastName, paternalName, phone } = user.data;
+  return {
+    at: Date.now(),
+    done: true,
+    values: { firstName, lastName, paternalName: paternalName ?? '', phone: phone ?? '' },
+  };
 }
 
 /** Signs out one of the account's other devices (#336, decision 4). */
