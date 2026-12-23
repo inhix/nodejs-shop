@@ -1,4 +1,4 @@
-import { LOCALES, MEASURES, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
+import { LINE_KINDS, LOCALES, MEASURES, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
 import type { DeliverySnapshot, Measure, VariantAttributes } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
@@ -258,14 +258,21 @@ export const orderItems = pgTable(
     // ADR 0032: how the variant was counted when bought; fabric's quantity is in 10 cm steps
     // and its unit price per 10 cm, so the line total stays unit price × quantity.
     measure: text().$type<Measure>().notNull().default('piece'),
+    /** The variant itself, or one 10×10 cm sample of it, priced as a sample (ADR 0034). */
+    kind: text({ enum: LINE_KINDS }).notNull().default('product'),
     ...timestamps(),
   },
   (table) => [
     // Also serves as the index on order_id (leading column).
-    unique('order_items_order_variant_unique').on(table.orderId, table.variantId),
+    unique('order_items_order_variant_kind_unique').on(table.orderId, table.variantId, table.kind),
     index('order_items_variant_id_idx').on(table.variantId),
     check('order_items_quantity_positive', sql`${table.quantity} > 0`),
     oneOf('order_items_measure_known', table.measure, MEASURES),
+    oneOf('order_items_kind_valid', table.kind, LINE_KINDS),
+    check(
+      'order_items_one_sample',
+      sql`${table.kind} <> 'sample' OR (${table.quantity} = 1 AND ${table.measure} = 'piece')`,
+    ),
     nonNegative('order_items_unit_price_amount_non_negative', table.unitPriceAmount),
     check(
       'order_items_line_total_adds_up',

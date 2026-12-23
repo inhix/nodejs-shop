@@ -242,7 +242,7 @@ describe('orders and inventory schema (real Postgres)', () => {
     await db().insert(orderItems).values(item);
     expect(await rejection(db().insert(orderItems).values(item))).toEqual({
       code: UNIQUE_VIOLATION,
-      constraint: 'order_items_order_variant_unique',
+      constraint: 'order_items_order_variant_kind_unique',
     });
   });
 

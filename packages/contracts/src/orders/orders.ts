@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { lineKindSchema } from '../cart/cart.js';
 import { moneySchema, variantAttributesSchema } from '../catalog/catalog.js';
 import { measureSchema } from '../catalog/measure.js';
 import { uuidInputSchema } from '../common/ids.js';
@@ -39,6 +40,8 @@ export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
 
 export const orderItemSchema = z
   .object({
+    /** The variant itself, or a 10×10 cm sample of it (ADR 0034): one piece at its own price. */
+    kind: lineKindSchema,
     variantId: z.uuid(),
     /** The product's name when bought, in the requested language. */
     name: z.string(),

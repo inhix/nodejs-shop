@@ -9,7 +9,7 @@ import { OrdersService } from '../orders/orders.service.js';
 import type { OrderCaller, PayableOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
-import { MAX_OPEN_COD_ORDERS_PER_PHONE } from './checkout.service.js';
+import { MAX_OPEN_COD_ORDERS_PER_PHONE, samplesByCardOnly } from './checkout.service.js';
 
 /** Statuses a customer may cancel from (ADR 0011); later ones go through staff and refunds. */
 const CANCELLABLE = new Set(['pending_payment', 'confirmed']);
@@ -73,6 +73,10 @@ export class OrderActionsService {
     const order = await this.find(orderId, caller);
     if (order.paymentMethod !== 'cod') {
       if (order.status !== 'pending_payment') throw notSwitchable();
+      // An order's lines never change, so this needs no lock.
+      if (await this.orders.hasOnlySamples(order.id)) {
+        throw new ProblemException(HttpStatus.CONFLICT, samplesByCardOnly);
+      }
       await this.db.transaction(async (tx) => {
         await this.payments.lockOrderPayments(order.id, tx);
         // Their invoices are removed by a queued job after commit, not here (#228, V1).

@@ -13,6 +13,7 @@ const order: Order = {
   paymentDueAt: '2026-12-16T10:30:00.000Z',
   items: [
     {
+      kind: 'product',
       variantId: '01a27d00-0000-7000-8000-000000000002',
       name: 'Кеди <білі>',
       sku: 'SNK-1',
@@ -115,12 +116,39 @@ describe('order confirmation email (#263)', () => {
     );
   });
 
+  it('names a sample as one, with its colour (ADR 0034)', () => {
+    const withSample = {
+      ...order,
+      items: [
+        {
+          kind: 'sample' as const,
+          variantId: '01a27d00-0000-7000-8000-000000000004',
+          name: 'Льон <м’який>',
+          sku: 'FAB-2',
+          attributes: { color: 'синій' },
+          measure: 'piece' as const,
+          pricePerMetre: null,
+          unitPrice: { amount: 2_500, currency: 'UAH' },
+          quantity: 1,
+          lineTotal: { amount: 2_500, currency: 'UAH' },
+        },
+      ],
+    };
+    const uk = renderOrderPlaced({ ...input, order: withSample });
+    expect(uk.text).toContain('- Зразок: Льон <м’який>, синій × 1:');
+    expect(uk.html).toContain('Зразок: Льон &lt;м’який&gt;, синій × 1');
+    expect(renderOrderPlaced({ ...input, order: withSample, locale: 'en' }).text).toContain(
+      '- Sample: ',
+    );
+  });
+
   it("writes fabric as a length in the order's language, and pieces as a count (ADR 0032)", () => {
     const fabric = {
       ...order,
       items: [
         ...order.items,
         {
+          kind: 'product' as const,
           variantId: '01a27d00-0000-7000-8000-000000000003',
           name: 'Льон',
           sku: 'FAB-1',

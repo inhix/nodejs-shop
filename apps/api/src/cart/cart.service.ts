@@ -282,20 +282,17 @@ export class CartService {
   }
 
   /**
-   * Removes the product lines of these variants once their order is placed, in checkout's
-   * transaction (#167). Only those: a line added in another tab meanwhile stays in the cart.
+   * Removes these lines once their order is placed, in checkout's transaction (#167). Only those: a line added in another tab meanwhile stays in the cart.
    */
-  async removeLines(cartId: string, variantIds: readonly string[], tx: Transaction): Promise<void> {
-    if (variantIds.length === 0) return;
+  async removeLines(
+    cartId: string,
+    lines: readonly { variantId: string; kind: LineKind }[],
+    tx: Transaction,
+  ): Promise<void> {
+    if (lines.length === 0) return;
     await tx
       .delete(cartItems)
-      .where(
-        and(
-          eq(cartItems.cartId, cartId),
-          eq(cartItems.kind, 'product'),
-          inArray(cartItems.variantId, [...variantIds]),
-        ),
-      );
+      .where(or(...lines.map((line) => lineOf(cartId, line.variantId, line.kind))));
   }
 
   /**

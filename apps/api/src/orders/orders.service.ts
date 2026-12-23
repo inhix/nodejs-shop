@@ -4,6 +4,7 @@ import type {
   AdminOrder,
   AdminOrderList,
   DeliverySnapshot,
+  LineKind,
   Locale,
   LocalizedText,
   Measure,
@@ -39,6 +40,7 @@ import {
   orders,
   orderStatusHistory,
 } from './orders.schema.js';
+import { sampleCode, sampleName } from './sample-line.js';
 
 /** All prices are hryvnias (#112). */
 const CURRENCY = 'UAH';
@@ -56,6 +58,8 @@ export interface NewOrderLine {
   readonly quantity: number;
   /** How the variant is counted; a piece when left out, as every line was before fabric. */
   readonly measure?: Measure;
+  /** A sample (ADR 0034) is one piece; a line of the variant itself when left out. */
+  readonly kind?: LineKind;
 }
 
 export interface NewOrder {
@@ -141,6 +145,7 @@ export interface OrderForEmail {
 export interface ReceiptContents {
   readonly lines: readonly {
     readonly name: string;
+    /** The item code: the SKU, or a sample's own code. */
     readonly sku: string;
     readonly unitPrice: number;
     readonly quantity: number;
@@ -287,8 +292,11 @@ export class OrdersService {
    */
   async placeOrder(order: NewOrder, tx: Transaction): Promise<PlacedOrder> {
     if (order.lines.length === 0) throw new Error('An order needs at least one line');
-    if (new Set(order.lines.map((line) => line.variantId)).size !== order.lines.length) {
-      throw new Error('Each variant may appear once per order; add up quantities first');
+    const keys = order.lines.map((line) => `${line.kind ?? 'product'}:${line.variantId}`);
+    if (new Set(keys).size !== order.lines.length) {
+      throw new Error(
+        'Each variant, and its sample, may appear once per order; add up quantities first',
+      );
     }
     const subtotalAmount = order.lines.reduce(
       (sum, line) => sum + line.unitPriceAmount * line.quantity,
@@ -339,6 +347,7 @@ export class OrdersService {
         quantity: line.quantity,
         lineTotalAmount: line.unitPriceAmount * line.quantity,
         measure: line.measure ?? 'piece',
+        kind: line.kind ?? 'product',
       })),
     );
     await tx.insert(orderStatusHistory).values({
@@ -615,9 +624,18 @@ export class OrdersService {
     return rows.map((row) => row.id);
   }
 
+  /** Whether the order holds nothing but samples: it is paid by card only (ADR 0034). */
+  async hasOnlySamples(orderId: string): Promise<boolean> {
+    const kinds = await this.db
+      .selectDistinct({ kind: orderItems.kind })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId));
+    return kinds.length > 0 && kinds.every((row) => row.kind === 'sample');
+  }
+
   /**
    * What a fiscal receipt needs from an order (ADR 0021, #259): the snapshotted lines (Ukrainian
-   * name, SKU, unit price, quantity), the discount, the shipping charge and the customer's email.
+   * name, item code, unit price, quantity), the discount, the shipping charge and the customer's email.
    * Undefined when there is no such order.
    */
   async receiptContents(orderId: string): Promise<ReceiptContents | undefined> {
@@ -635,6 +653,8 @@ export class OrdersService {
       .select({
         productName: orderItems.productName,
         sku: orderItems.sku,
+        attributes: orderItems.variantAttributes,
+        kind: orderItems.kind,
         unitPriceAmount: orderItems.unitPriceAmount,
         quantity: orderItems.quantity,
         measure: orderItems.measure,
@@ -644,8 +664,12 @@ export class OrdersService {
       .orderBy(asc(orderItems.id));
     return {
       lines: lines.map((line) => ({
-        name: line.productName.uk,
-        sku: line.sku,
+        ...(line.kind === 'sample'
+          ? {
+              name: sampleName(line.productName.uk, line.attributes, 'uk'),
+              sku: sampleCode(line.sku),
+            }
+          : { name: line.productName.uk, sku: line.sku }),
         unitPrice: line.unitPriceAmount,
         quantity: line.quantity,
         measure: line.measure,
@@ -962,6 +986,7 @@ export class OrdersService {
       placedAt: order.createdAt.toISOString(),
       paymentDueAt: order.paymentDueAt?.toISOString() ?? null,
       items: items.map((item) => ({
+        kind: item.kind,
         variantId: item.variantId,
         name: resolveText(item.productName, locale),
         sku: item.sku,

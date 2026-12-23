@@ -16,8 +16,8 @@ none of these: it is a piece, has its own price, and uses a sliver of the roll.
 ## Decision
 
 **A line has a kind.** `cart_items.kind` is `product` (the default, so every existing line) or
-`sample`, and a line is unique per cart, variant and kind. Order items get the same column with
-checkout support (#388, S2). A sample line is always one piece; the database checks it.
+`sample`, and a line is unique per cart, variant and kind. Order items have
+the same column. A sample line is always one piece; the database checks it.
 
 **The price is the product's.** `products.sample_price_amount`, in kopiykas, above zero. Empty
 means the product has no samples. Every colour's sample costs the same. The API refuses a sample
@@ -38,7 +38,7 @@ on sale, with at least a minimum cut in stock. Staff correct the roll by hand if
 
 **Payment.** An order of samples alone is paid by card only: a 25 ₴ parcel left uncollected costs
 the shop more than it earns. Samples ordered together with products can use cash on delivery. The
-rule applies at checkout and when an order is switched to cash on delivery (S2).
+rule applies at checkout and when an order is switched to cash on delivery.
 
 **Discount codes** apply to samples as to any other line.
 
@@ -48,10 +48,9 @@ rule applies at checkout and when an order is switched to cash on delivery (S2).
   prices are the same.
 - Everything that identifies a line by variant alone must now use the kind too: the order's
   uniqueness, "buy again", and the storefront's line keys and controls.
-- The receipt needs an item code for a sample that differs from the fabric's SKU, since the price
-  and unit differ (S2).
+- On the receipt a sample has its own item code, the fabric's SKU with `-SAMPLE`, since the price
+  and unit differ, and is named "Зразок: <fabric>, <colour>"; emails name it the same way.
 - Stock on hand drifts by the samples cut from a roll until staff correct it.
-- Until S2, checkout refuses a cart with samples, so an order can never silently lose one.
 
 ## Alternatives considered
 

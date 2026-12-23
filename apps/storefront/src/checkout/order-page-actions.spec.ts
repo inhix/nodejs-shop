@@ -110,6 +110,7 @@ const order = (status = 'pending_payment') => ({
   placedAt: '2026-12-22T10:00:00.000Z',
   paymentDueAt: null,
   items: VARIANTS.map((variantId, index) => ({
+    kind: 'product',
     variantId,
     name: 'Кеди',
     sku: `SKU-${String(index)}`,

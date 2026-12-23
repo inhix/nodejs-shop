@@ -5,7 +5,7 @@ import type {
   FieldError,
   PlacedOrderResponse,
 } from '@shop/contracts';
-import { quantityFits } from '@shop/contracts';
+import { MAX_CART_SAMPLES, quantityFits } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 
 import { CartService } from '../cart/cart.service.js';
@@ -45,6 +45,12 @@ const CURRENCY = 'UAH';
 
 /** Injection token: seals guest order tokens for repeated checkouts (#182 H3). */
 export const ORDER_TOKEN_SEALER = Symbol('ORDER_TOKEN_SEALER');
+
+/** ADR 0034: a parcel of samples left uncollected costs more to send than it earns. */
+export const samplesByCardOnly = {
+  code: 'cod_not_available_for_samples',
+  detail: 'An order of samples alone is paid by card. Pay by card, or add something else.',
+} as const;
 
 const cartEmpty = () =>
   new ProblemException(HttpStatus.BAD_REQUEST, {
@@ -136,14 +142,16 @@ export class CheckoutService {
         const contents = await this.cart.lockForCheckout(owner, tx);
         if (contents === undefined || contents.lines.length === 0) throw cartEmpty();
 
-        // Orders cannot hold samples until #388 S2: refused, never silently left out.
-        const samples = contents.lines.filter((line) => line.kind === 'sample');
-        if (samples.length > 0) {
+        // ADR 0034: only a merge on sign-in can leave more than this; the customer picks.
+        const sampleCount = contents.lines.filter((line) => line.kind === 'sample').length;
+        if (sampleCount > MAX_CART_SAMPLES) {
           throw new ProblemException(HttpStatus.CONFLICT, {
-            code: 'cart_not_ready',
-            detail: 'Samples cannot be ordered yet. Remove them from the cart first.',
-            extensions: { variantIds: samples.map((line) => line.variantId) },
+            code: 'too_many_samples',
+            detail: `At most ${String(MAX_CART_SAMPLES)} samples per order. Remove some first.`,
           });
+        }
+        if (request.paymentMethod === 'cod' && sampleCount === contents.lines.length) {
+          throw new ProblemException(HttpStatus.BAD_REQUEST, samplesByCardOnly);
         }
 
         // #245: only a point customers can pick now; share-locked until the order is in.
@@ -161,7 +169,7 @@ export class CheckoutService {
             detail: 'Cash on delivery goes to a branch only. Choose a branch, or pay by card.',
           });
         }
-        const variantIds = contents.lines.map((line) => line.variantId);
+        const variantIds = [...new Set(contents.lines.map((line) => line.variantId))];
         const [variants, stock] = await Promise.all([
           this.catalog.variantsForOrder(variantIds, tx, { lockForShare: true }),
           this.inventory.stockFor(variantIds, tx),
@@ -172,19 +180,20 @@ export class CheckoutService {
           .filter((line) => {
             const variant = variants.get(line.variantId);
             const available = stock.get(line.variantId)?.available ?? 0;
+            if (variant?.buyable !== true) return true;
+            // A sample is offered only while a minimum cut could be bought (ADR 0034).
+            if (line.kind === 'sample') {
+              return variant.samplePrice === null || available < variant.minQuantity;
+            }
             // A fabric length off its minimum or step waits for the customer too (ADR 0032).
-            return (
-              variant?.buyable !== true ||
-              !quantityFits(variant, line.quantity) ||
-              line.quantity > available
-            );
+            return !quantityFits(variant, line.quantity) || line.quantity > available;
           })
           .map((line) => line.variantId);
         if (notReady.length > 0) {
           throw new ProblemException(HttpStatus.CONFLICT, {
             code: 'cart_not_ready',
             detail: 'Some items are no longer available in that quantity. Update the cart first.',
-            extensions: { variantIds: notReady },
+            extensions: { variantIds: [...new Set(notReady)] },
           });
         }
 
@@ -193,11 +202,24 @@ export class CheckoutService {
           // Checked above: every line's variant exists and is buyable.
           if (variant === undefined) throw new Error('Variant vanished between checks');
           if (variant.price.currency !== CURRENCY) throw new Error('Only hryvnia prices are sold');
-          return {
+          const snapshot = {
+            kind: line.kind,
             variantId: variant.variantId,
             productName: variant.productName,
             sku: variant.sku,
             attributes: variant.attributes,
+          };
+          if (line.kind === 'sample') {
+            if (variant.samplePrice === null) throw new Error('Sample price vanished');
+            return {
+              ...snapshot,
+              unitPriceAmount: variant.samplePrice.amount,
+              quantity: 1,
+              measure: 'piece' as const,
+            };
+          }
+          return {
+            ...snapshot,
             unitPriceAmount: variant.price.amount,
             quantity: line.quantity,
             measure: variant.measure,
@@ -304,7 +326,9 @@ export class CheckoutService {
           },
           tx,
         );
-        await this.inventory.reserve(order.id, lines, tx);
+        // Samples hold no stock (ADR 0034), so an order of samples alone reserves nothing.
+        const goods = lines.filter((line) => line.kind === 'product');
+        if (goods.length > 0) await this.inventory.reserve(order.id, goods, tx);
         if (discount !== undefined) {
           await this.discounts.redeem(
             discount,
@@ -318,7 +342,7 @@ export class CheckoutService {
         if (request.paymentMethod === 'cod') {
           await this.payments.createCodPayment(order.id, order.totalAmount, tx);
         }
-        await this.cart.removeLines(contents.cartId, variantIds, tx);
+        await this.cart.removeLines(contents.cartId, contents.lines, tx);
         return { kind: 'placed', order } as const;
       });
       placedNew = outcome.kind === 'placed';
