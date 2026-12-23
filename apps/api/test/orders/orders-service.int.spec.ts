@@ -225,6 +225,52 @@ describe('orders service and order pages (real Postgres)', () => {
       ).toEqual([]);
     });
 
+    it('keeps a sample beside its fabric, and tells them apart on the receipt (ADR 0034)', async () => {
+      const fabric = {
+        variantId,
+        productName: { uk: 'Льон', en: 'Linen' },
+        sku: 'FAB-1',
+        attributes: { color: 'синій' },
+        unitPriceAmount: 2_455,
+        quantity: 13,
+        measure: 'length',
+      } as const;
+      const sample = {
+        ...fabric,
+        kind: 'sample',
+        unitPriceAmount: 2_500,
+        quantity: 1,
+        measure: 'piece',
+      } as const;
+
+      const placed = await place(newOrder('card', { lines: [fabric, sample], discountAmount: 0 }));
+
+      expect((await service.receiptContents(placed.id))?.lines).toEqual([
+        { name: 'Льон', sku: 'FAB-1', unitPrice: 2_455, quantity: 13, measure: 'length' },
+        {
+          name: 'Зразок: Льон, синій',
+          sku: 'FAB-1-SAMPLE',
+          unitPrice: 2_500,
+          quantity: 1,
+          measure: 'piece',
+        },
+      ]);
+      expect(await service.hasOnlySamples(placed.id)).toBe(false);
+      await expect(place(newOrder('card', { lines: [sample, sample] }))).rejects.toThrow(
+        'may appear once per order',
+      );
+    });
+
+    it('is refused by the database for a sample of more than one piece', async () => {
+      const placed = await place(newOrder('card'));
+      const constraint = await database.db
+        .update(orderItems)
+        .set({ kind: 'sample', quantity: 2, unitPriceAmount: 1, lineTotalAmount: 2 })
+        .where(eq(orderItems.orderId, placed.id))
+        .catch((error: unknown) => pgError(error)?.constraint);
+      expect(constraint).toBe('order_items_one_sample');
+    });
+
     it('is refused by the database for a guest order without a token, or a customer’s with one', async () => {
       const buyer = await customer();
       const insert = (values: { userId: string | null; accessTokenHash: string | null }) =>

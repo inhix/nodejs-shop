@@ -332,6 +332,7 @@ erDiagram
         int quantity "> 0, pieces or 10 cm steps"
         int line_total_amount "= unit price x quantity"
         text measure "snapshot: piece | length"
+        text kind "product | sample; unique with order and variant (ADR 0034)"
     }
     order_status_history {
         uuid id PK
@@ -610,7 +611,9 @@ a phone may have at most 2 cash-on-delivery orders on their way (a per-phone adv
 the count exact under concurrency), and a customer or guest cart at most 3 card orders waiting
 for payment (`too_many_unpaid_orders`, counted under the cart lock; guest orders keep a hash of
 their cart token for it, #182 H4). A total larger than a money column holds is refused with
-`order_too_large` (#182 H7).
+`order_too_large` (#182 H7). Fabric samples (ADR 0034) reserve no stock, an order takes at most 10
+(`too_many_samples`), and an order of samples alone is paid by card only
+(`cod_not_available_for_samples`), also when switching it to cash on delivery.
 
 The ordered lines leave the cart inside that transaction, so the cart and the order never
 disagree. Checkout creates no invoice: for a card order the customer (or the storefront for

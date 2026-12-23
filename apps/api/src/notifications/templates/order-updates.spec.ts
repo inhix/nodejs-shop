@@ -21,6 +21,7 @@ const order: Order = {
   paymentDueAt: null,
   items: [
     {
+      kind: 'product',
       variantId: '01a27d00-0000-7000-8000-000000000002',
       name: 'Кеди',
       sku: 'SNK-1',

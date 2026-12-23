@@ -1,3 +1,6 @@
+import type { Locale } from '@shop/contracts';
+
+import { sampleName } from '../../orders/sample-line.js';
 import type { OrderEmailContext } from '../order-emails.service.js';
 import {
   escapeHtml,
@@ -49,6 +52,10 @@ const TEXT = {
   },
 } as const;
 
+function itemName(item: OrderPlacedInput['order']['items'][number], locale: Locale): string {
+  return item.kind === 'sample' ? sampleName(item.name, item.attributes, locale) : item.name;
+}
+
 /** The order confirmation (`order.placed`, ADR 0023). */
 export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
   const { order, locale } = input;
@@ -76,7 +83,7 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
     `${t.items}:`,
     ...order.items.map(
       (item) =>
-        `- ${item.name} ${formatLineQuantity(item.measure, item.quantity, locale)}: ${money(item.lineTotal)}`,
+        `- ${itemName(item, locale)} ${formatLineQuantity(item.measure, item.quantity, locale)}: ${money(item.lineTotal)}`,
     ),
     '',
     ...totals.map(([label, value]) => `${label}: ${value}`),
@@ -93,7 +100,7 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
   const rows = order.items
     .map(
       (item) =>
-        `<tr><td style="padding: 4px 0;">${escapeHtml(item.name)} ${escapeHtml(formatLineQuantity(item.measure, item.quantity, locale))}</td><td style="padding: 4px 0; text-align: right;">${escapeHtml(money(item.lineTotal))}</td></tr>`,
+        `<tr><td style="padding: 4px 0;">${escapeHtml(itemName(item, locale))} ${escapeHtml(formatLineQuantity(item.measure, item.quantity, locale))}</td><td style="padding: 4px 0; text-align: right;">${escapeHtml(money(item.lineTotal))}</td></tr>`,
     )
     .join('\n');
   const totalRows = totals

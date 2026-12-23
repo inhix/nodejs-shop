@@ -64,6 +64,7 @@ function order(id: string, status: string, paymentMethod: 'card' | 'cod' = 'card
     paymentDueAt: null,
     items: [
       {
+        kind: 'product',
         variantId: '0193b6d0-0000-7000-8000-000000000009',
         name: 'Кеди',
         sku: 'SKU-1',

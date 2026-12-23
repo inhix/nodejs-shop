@@ -53,6 +53,8 @@ export interface OrderableVariant {
   readonly measure: Measure;
   readonly minQuantity: number;
   readonly quantityStep: number;
+  /** What a sample of it costs (ADR 0034); `null` when its product has none. */
+  readonly samplePrice: Money | null;
   readonly buyable: boolean;
 }
 
@@ -154,6 +156,7 @@ export class CatalogService {
           measure: row.measure,
           minQuantity: row.minQuantity,
           quantityStep: row.quantityStep,
+          samplePrice: samplePriceOf(row.samplePriceAmount),
           buyable: isBuyable(row),
         },
       ]),
