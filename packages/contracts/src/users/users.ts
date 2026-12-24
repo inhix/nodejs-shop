@@ -63,10 +63,12 @@ export const currentSessionSchema = z
 export type CurrentSession = z.infer<typeof currentSessionSchema>;
 
 /**
- * The second factor of this session (ADR 0037). `off`: the account has none. `required`: staff
- * routes answer 403 `second_factor_required` until a code is entered. `verified`: it was.
+ * The second factor of this session (ADR 0037). `off`: a customer, who has none.
+ * `setup_required`: staff who have to set theirs up; until then staff routes answer 403
+ * `second_factor_setup_required`. `required`: they answer 403 `second_factor_required` until a
+ * code is entered. `verified`: it was.
  */
-export const SECOND_FACTOR_STATES = ['off', 'required', 'verified'] as const;
+export const SECOND_FACTOR_STATES = ['off', 'setup_required', 'required', 'verified'] as const;
 
 export const secondFactorStateSchema = z
   .enum(SECOND_FACTOR_STATES)

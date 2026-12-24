@@ -129,7 +129,11 @@ export class PostgresSessionStore implements SessionStore {
       user: row.user,
       sessionId: row.sessionId,
       expiry: { expiresAt: expiresAt ?? row.expiresAt, absoluteExpiresAt: row.absoluteExpiresAt },
-      secondFactor: secondFactorState(row.secondFactorSecret, row.secondFactorPassedAt),
+      secondFactor: secondFactorState(
+        row.user.role,
+        row.secondFactorSecret,
+        row.secondFactorPassedAt,
+      ),
     };
   }
 
@@ -203,8 +207,14 @@ export class PostgresSessionStore implements SessionStore {
   }
 }
 
-function secondFactorState(secretSealed: string | null, passedAt: Date | null): SecondFactorState {
-  if (secretSealed === null) return 'off';
+function secondFactorState(
+  role: Role,
+  secretSealed: string | null,
+  passedAt: Date | null,
+): SecondFactorState {
+  // Customers have none; a role change removes it and ends the sessions.
+  if (role === 'customer') return 'off';
+  if (secretSealed === null) return 'setup_required';
   return passedAt === null ? 'required' : 'verified';
 }
 

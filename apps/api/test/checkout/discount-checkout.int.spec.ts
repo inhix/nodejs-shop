@@ -28,6 +28,7 @@ import { addPickupPoint } from '../support/pickup-points.js';
 import type { TestPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 const PRICE = 10_000;
@@ -85,7 +86,7 @@ describe('discount codes at checkout (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return sessionSchema.parse(login.json()).token;
+    return await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
   function admin(method: 'POST' | 'PUT' | 'GET', url: string, payload?: object) {

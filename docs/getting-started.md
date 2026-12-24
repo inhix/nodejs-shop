@@ -185,7 +185,8 @@ After pulling changes, run `pnpm install` again; if `.nvmrc` changed, run `fnm i
 ### Create an admin account
 
 Staff accounts are never created through the API. Create the first admin from the command
-line (it asks for the password twice and does not echo it):
+line (it asks for the password twice and does not echo it). The admin app then has it set up a
+second factor, so have an authenticator app at hand:
 
 ```sh
 pnpm --filter @shop/api create-admin --email you@example.com --first-name Ім'я --last-name Прізвище
