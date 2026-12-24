@@ -11,6 +11,8 @@ describe('createPool (#183 I5)', () => {
         statement_timeout: 10_000,
         query_timeout: 15_000,
         keepAlive: true,
+        // Compiling catalog queries took longer than running them (#425 N4).
+        options: '-c jit=off',
       });
     } finally {
       await pool.end();

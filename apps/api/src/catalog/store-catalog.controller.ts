@@ -36,7 +36,7 @@ import { Public } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidParams, ValidQuery } from '../http/validation.js';
 import { PopularSearchesService } from './popular-searches.service.js';
-import { StoreCatalogService } from './store-catalog.service.js';
+import { searchesOrFilters, StoreCatalogService } from './store-catalog.service.js';
 
 /** The storefront's public catalog (#80). Called by the Next.js server, rate-limited per IP. */
 @Controller('store')
@@ -62,6 +62,7 @@ export class StoreCatalogController {
     @ValidQuery(storeProductListQuerySchema) query: StoreProductListQuery,
     @Req() request: FastifyRequest,
   ): Promise<StoreProductList> {
+    await this.limitSearches(query, request);
     const list = await this.service.products(query);
     // A search that found something counts towards the popular ones (ADR 0035); its next pages
     // do not. Not awaited: the customer never waits for it, and it never throws.
@@ -77,10 +78,21 @@ export class StoreCatalogController {
    */
   @Get('facets')
   @ResponseSchema(storeProductFacetsSchema)
-  facets(
+  async facets(
     @ValidQuery(storeProductFacetsQuerySchema) query: StoreProductFacetsQuery,
+    @Req() request: FastifyRequest,
   ): Promise<StoreProductFacets> {
+    await this.limitSearches(query, request);
     return this.service.facets(query);
+  }
+
+  /** Browsing by category is not counted: only the general limit applies to it. */
+  private async limitSearches(
+    query: StoreProductFacetsQuery,
+    request: FastifyRequest,
+  ): Promise<void> {
+    if (!searchesOrFilters(query)) return;
+    await this.rateLimiter.consume(RATE_LIMITS.catalogSearchesPerIp, clientKey(request.ip));
   }
 
   /** The search panel while a customer types (#395). */

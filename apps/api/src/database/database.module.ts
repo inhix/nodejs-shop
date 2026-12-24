@@ -44,6 +44,9 @@ export function createPool(connectionString: string, options: PoolOptions = {}):
     // connection forever (#105). Requests normally finish in milliseconds.
     statement_timeout: 10_000,
     lock_timeout: 5_000,
+    // No JIT: Postgres would compile a catalog query again on every request, which took up to ten
+    // times longer than running it (#425 N4). It pays off for reports of seconds, not for these.
+    options: '-c jit=off',
     // A connection left inside an open transaction (a bug, a hung await) keeps its row locks;
     // statement_timeout does not apply while idle. End it instead (#113, D9).
     idle_in_transaction_session_timeout: 60_000,

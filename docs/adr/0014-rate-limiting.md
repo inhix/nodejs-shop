@@ -47,6 +47,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Guest card orders placed | client IP | 10 per hour |
 | Cancels and switches to COD (`POST /store/orders/:id/...`) | client IP | 10 per minute |
 | New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
+| Searches and filters (`GET /store/products` and `/store/facets` with `q` or a filter, #425 N4) | client IP | 120 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
 | Wrong second factor codes (ADR 0037) | user | 5 per 15 minutes |
 | Password reset emails (`POST /auth/password-reset/request`) | client IP | 20 per hour |
