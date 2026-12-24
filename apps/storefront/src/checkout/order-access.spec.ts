@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { latestAwaitingPayment } from './order-access';
+import { getOrder, latestAwaitingPayment } from './order-access';
 
 interface MockState {
   cookie: string | undefined;
@@ -105,7 +105,62 @@ afterEach(() => {
   state.answers = new Map();
 });
 
+const ENDED = {
+  status: 401,
+  body: {
+    type: 'about:blank',
+    title: 'Unauthorized',
+    status: 401,
+    code: 'unauthenticated',
+    instance: '/me/orders',
+  },
+};
+const mine = `/me/orders/{id} ${NEWEST}`;
+const byToken = `/store/orders/{id} ${NEWEST}`;
+
+describe('getOrder', () => {
+  it.each([
+    ['an ended session (#430 P4)', ENDED],
+    ['an order placed before signing in', { status: 404, body: { ...ENDED.body, status: 404 } }],
+  ])('opens a guest order by its token with %s', async (_, answer) => {
+    state.session = 'session';
+    state.cookie = `${NEWEST}.${token('b')}`;
+    state.answers.set(mine, answer);
+    state.answers.set(byToken, { status: 200, body: order(NEWEST, 'paid') });
+
+    expect(await getOrder(NEWEST, 'uk')).toMatchObject({ ok: true, data: { id: NEWEST } });
+    expect(state.calls.at(-1)?.header).toEqual({ 'x-order-token': token('b') });
+  });
+
+  it("is null for a customer's own order once the session ended, so the page says how to open it", async () => {
+    state.session = 'session';
+    state.answers.set(mine, ENDED);
+
+    expect(await getOrder(NEWEST, 'uk')).toBeNull();
+  });
+
+  it("opens a customer's own order through the session, and reports a failing API as one", async () => {
+    state.session = 'session';
+    state.cookie = `${NEWEST}.${token('b')}`;
+    expect(await getOrder(NEWEST, 'uk')).toMatchObject({ ok: false, error: { status: 500 } });
+
+    state.answers.set(mine, { status: 200, body: order(NEWEST, 'paid') });
+    expect(await getOrder(NEWEST, 'uk')).toMatchObject({ ok: true });
+    expect(state.calls.map((call) => call.path)).toEqual(['/me/orders/{id}', '/me/orders/{id}']);
+  });
+});
+
 describe('latestAwaitingPayment', () => {
+  it("finds this browser's guest order when the session ended (#430 P4)", async () => {
+    state.session = 'session';
+    state.cookie = `${NEWEST}.${token('b')}`;
+    state.answers.set('/me/orders', ENDED);
+    state.answers.set(mine, ENDED);
+    state.answers.set(byToken, { status: 200, body: order(NEWEST, 'pending_payment') });
+
+    expect(await latestAwaitingPayment('uk')).toEqual({ id: NEWEST, number: 100002 });
+  });
+
   it("finds a guest's newest order when it waits for its card payment, with its token", async () => {
     state.cookie = `${OLDER}.${token('a')},${NEWEST}.${token('b')}`;
     state.answers.set(`/store/orders/{id} ${NEWEST}`, {
