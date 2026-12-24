@@ -249,6 +249,51 @@ describe('blocking cash on delivery (real Postgres)', () => {
     expect(view).toMatchObject({ codBlocked: true, status: 'confirmed' });
   });
 
+  it('tells staff why the order is blocked, by whom, and which block to lift (#429)', async () => {
+    const customer = await signIn('customer');
+    const blocked = phone();
+    const placed = placedOrderSchema.parse(
+      (await checkout(await cart(customer), 'cod', blocked)).json(),
+    );
+    const view = async () =>
+      adminOrderSchema.parse((await as(staff, 'GET', `/admin/orders/${placed.orderId}`)).json());
+    expect(await view()).toMatchObject({ codBlocked: false, codBlocks: [] });
+
+    // Neither a stranger's block nor a lifted one belongs to this order.
+    await block({ phone: phone() });
+    const lifted = adminCodBlockSchema.parse((await block({ phone: blocked })).json());
+    await as(staff, 'DELETE', `/admin/cod-blocks/${lifted.id}`);
+    expect(await view()).toMatchObject({ codBlocked: false, codBlocks: [] });
+
+    const byPhone = adminCodBlockSchema.parse((await block({ phone: blocked })).json());
+    const byAccount = adminCodBlockSchema.parse(
+      (await block({ userId: customer.id, reason: 'Не відповідає' })).json(),
+    );
+    const { codBlocked, codBlocks } = await view();
+    expect(codBlocked).toBe(true);
+    expect(codBlocks).toEqual([
+      {
+        id: byPhone.id,
+        target: 'phone',
+        reason: 'Двічі не забрав посилку',
+        createdAt: byPhone.createdAt,
+        createdByName: 'User Test',
+      },
+      {
+        id: byAccount.id,
+        target: 'account',
+        reason: 'Не відповідає',
+        createdAt: byAccount.createdAt,
+        createdByName: 'User Test',
+      },
+    ]);
+
+    // The customer's own page says nothing about it.
+    const own = await as(customer, 'GET', `/me/orders/${placed.orderId}`);
+    expect(own.statusCode).toBe(200);
+    expect(own.body).not.toMatch(/codBlock|Двічі не забрав|Не відповідає/);
+  });
+
   it('lifts a block, keeping its record: COD works again; lifting twice changes nothing', async () => {
     const blocked = phone();
     const created = adminCodBlockSchema.parse((await block({ phone: blocked })).json());

@@ -1,6 +1,7 @@
 import type { AdminOrder } from '@shop/contracts';
 import { useTranslations } from 'next-intl';
 
+import { CodBlockForms } from './cod-block-forms';
 import { OrderSection } from './order-section';
 import { PhoneLink } from './phone-link';
 
@@ -27,6 +28,7 @@ export function OrderCustomer({ order }: { order: AdminOrder }) {
       <p className="text-muted-foreground">
         {t(userId === null ? 'guest' : 'account')} · {t(`language.${order.locale}`)}
       </p>
+      <CodBlockForms phone={phone} blocks={order.codBlocks} />
     </OrderSection>
   );
 }
