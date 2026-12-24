@@ -161,6 +161,8 @@ changed: staff decide whether the order should be cancelled.
   actions in the checkout module (they combine orders, payments and audit in one transaction);
   the refund itself is changed only by `RefundsService`, so the money facts stay in payments.
 - **Refused refunds** are retried by the hourly catch-up at most once a day per order.
+  *Amended by #424:* once a day per payment. Excess payments are included (before, only orders in
+  `refund_pending` were), and so is an excess payment whose event was missed.
 - The staff order view lists the order's refunds, failed ones included.
 
 

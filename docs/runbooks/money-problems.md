@@ -48,7 +48,7 @@ money is still with the shop. The alert shows the provider's answer.
 1. Look the payment up in the provider's cabinet by the payment ID in the alert.
 2. Common causes: the payment is already refunded there (then the next webhook or reconciliation
    records it), the merchant balance cannot cover the refund, or the card was closed.
-3. The shop tries again once a day (`payments.refund_missing`). If the cause will not go away,
+3. The shop tries again once a day (`payments.refund_missing`), excess payments included. If the cause will not go away,
    refund by bank transfer and ask a developer to record it.
 
 ## "Фіскальний чек не видано" (fiscal receipt failed)
