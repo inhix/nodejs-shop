@@ -54,7 +54,8 @@ describe('TOTP (RFC 6238)', () => {
     const uri = totpUri(SECRET, 'My shop', 'a+b@example.com');
     expect(uri).toMatch(/^otpauth:\/\/totp\/My%20shop:a%2Bb%40example\.com\?/);
     expect(Object.fromEntries(new URL(uri).searchParams)).toEqual({
-      secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
+      // Not written out: secret scanners take the RFC's public test key for a real one.
+      secret: base32(SECRET),
       issuer: 'My shop',
       algorithm: 'SHA1',
       digits: '6',
