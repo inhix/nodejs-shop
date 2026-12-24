@@ -66,7 +66,9 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
 - `/orders`: the orders list (#418), `src/orders/`. It opens on the orders waiting for staff
   (`NEEDS_ACTION`); `?view=all` shows every order. The address holds the filters: `status`,
   `method`, `from` and `to` (Kyiv days, both included), `q` (an exact number, phone or email) and
-  `cursor`; a value that makes no sense is ignored. `/orders/{id}` is a placeholder until 6b-3.
+  `cursor`; a value that makes no sense is ignored.
+- `/orders/{id}`: one order (#421), read only: items, customer, pickup point and history with who
+  did each step. An unknown order is a 404. Staff's actions come in 6b-4.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker
