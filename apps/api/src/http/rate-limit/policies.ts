@@ -131,6 +131,17 @@ export const RATE_LIMITS = {
     windowMs: 15 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /**
+   * Wrong second factor codes, per staff account (ADR 0037). Only someone who knows the password
+   * gets to try, and a guess has 3 chances in a million (one per accepted 30-second step), so 5
+   * per 15 minutes keep guessing hopeless. In memory while Redis is down, like failed logins.
+   */
+  secondFactorFailuresPerUser: {
+    scope: 'second-factor-user',
+    limit: 5,
+    windowMs: 15 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
   /** Verification emails one user may ask for (#267): one a minute, five a day. */
   verificationEmailsPerUserMinute: {
     scope: 'verify-email-user-minute',

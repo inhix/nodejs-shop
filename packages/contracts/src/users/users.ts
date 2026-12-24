@@ -62,8 +62,20 @@ export const currentSessionSchema = z
 
 export type CurrentSession = z.infer<typeof currentSessionSchema>;
 
+/**
+ * The second factor of this session (ADR 0037). `off`: the account has none. `required`: staff
+ * routes answer 403 `second_factor_required` until a code is entered. `verified`: it was.
+ */
+export const SECOND_FACTOR_STATES = ['off', 'required', 'verified'] as const;
+
+export const secondFactorStateSchema = z
+  .enum(SECOND_FACTOR_STATES)
+  .meta({ id: 'SecondFactorState' });
+
+export type SecondFactorState = z.infer<typeof secondFactorStateSchema>;
+
 export const currentUserSchema = userSchema
-  .extend({ session: currentSessionSchema })
+  .extend({ session: currentSessionSchema, secondFactor: secondFactorStateSchema })
   .meta({ id: 'CurrentUser', description: 'The signed-in user and the session of this request.' });
 
 export type CurrentUser = z.infer<typeof currentUserSchema>;

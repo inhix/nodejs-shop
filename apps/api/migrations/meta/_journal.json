@@ -463,6 +463,13 @@
       "when": 1798102460897,
       "tag": "0065_payments_excess_index",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798124106524,
+      "tag": "0066_staff_second_factor",
+      "breakpoints": true
     }
   ]
 }
