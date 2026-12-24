@@ -133,7 +133,7 @@ shop/
 | Area | Choice |
 |---|---|
 | Storefront | Next.js App Router, Tailwind, shadcn/ui; server components and ISR for catalog pages |
-| Admin | Next.js with TanStack Table and TanStack Query |
+| Admin | Next.js server components and server actions; plain tables, because the API filters and pages (TanStack Table or Query only if a screen needs it, #323) |
 | Forms | React Hook Form with shared Zod schemas |
 | i18n | next-intl; `uk` default, `en` second |
 | Email templates | React Email |
@@ -348,7 +348,7 @@ Status as of December 2026, from the merged PRs in `git log`.
 | 3. Checkout and payments | The hard part | Guest/user carts and merge, stock reservation with locking, mono adapter, LiqPay adapter, idempotent webhooks, outbox, reservation expiry, payment reconciliation job, signed webhook simulator | Done |
 | 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email (with email verification, then required to promote an account to staff or admin, #88) | Done (phone verification and a time limit on COD stock holds wait for an SMS vendor decision, #344) |
 | 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility | Done (#307): catalog and product pages, cart, sign-in and password recovery, checkout (Nova Poshta pickup points, card or cash on delivery, discount codes), the order page (pay again, pay on delivery instead, cancel, buy again), the account (orders, password, devices), home page and SEO, legal and info pages (drafts to review before launch, #184), Playwright smoke tests with axe. Follow-ups, the design pass first: #344 |
-| 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | In progress (#323): staff sign-in and layout done (#332); orders, products, categories, waybills, users and the Claude text assistant remain |
+| 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | In progress (#323): staff sign-in and layout done (#332); next, in order: orders, waybills, categories, products, users, discount codes and hidden searches, overview and reports, Playwright tests, the Claude text assistant |
 | 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, OWASP review, WAF rules, IAM review, k6 load tests, index tuning, measured Redis caching | Not started |
 | 8. Deployment | Production | Full Terraform stack, ECS services, migration pipeline, staging and production, alarms, graceful shutdown, health checks | Not started (only the Terraform bootstrap stack exists) |
 | 9. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations | Not started |
