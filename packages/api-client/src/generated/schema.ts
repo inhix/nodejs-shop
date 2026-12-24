@@ -6099,7 +6099,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -5652,7 +5652,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
