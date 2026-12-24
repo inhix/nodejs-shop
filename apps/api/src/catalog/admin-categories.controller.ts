@@ -17,6 +17,7 @@ import {
   idParamsSchema,
   imageUploadRequestSchema,
   imageUploadSchema,
+  orderCategoriesRequestSchema,
   setCategoryImageRequestSchema,
   updateCategoryRequestSchema,
 } from '@shop/contracts';
@@ -28,6 +29,7 @@ import type {
   IdParams,
   ImageUpload,
   ImageUploadRequest,
+  OrderCategoriesRequest,
   SetCategoryImageRequest,
   UpdateCategoryRequest,
   User,
@@ -60,6 +62,17 @@ export class AdminCategoriesController {
     @RequestId() requestId: string,
   ): Promise<AdminCategory> {
     return this.service.create(body, { actorId: user.id, requestId });
+  }
+
+  @Put('order')
+  @RequirePermission('catalog:write')
+  @ResponseSchema(adminCategoryListSchema)
+  order(
+    @ValidBody(orderCategoriesRequestSchema) body: OrderCategoriesRequest,
+    @CurrentUser() user: User,
+    @RequestId() requestId: string,
+  ): Promise<AdminCategoryList> {
+    return this.service.order(body, { actorId: user.id, requestId });
   }
 
   @Patch(':id')
