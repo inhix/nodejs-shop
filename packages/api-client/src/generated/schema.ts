@@ -2375,6 +2375,7 @@ export interface components {
             codBlocked: boolean;
             receipts: components["schemas"]["AdminFiscalReceipt"][];
             shipment: components["schemas"]["AdminShipment"] | null;
+            allowedActions: components["schemas"]["AdminOrderAction"][];
             timeline: components["schemas"]["AdminOrderTimelineEntry"][];
         };
         AdminOrderCustomer: {
@@ -2461,6 +2462,11 @@ export interface components {
         };
         /** @enum {string} */
         ShipmentStatus: "queued" | "creating" | "needs_check" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
+        /**
+         * @description A staff action on an order: `start_fulfilment`, `cancel`, `return` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).
+         * @enum {string}
+         */
+        AdminOrderAction: "start_fulfilment" | "cancel" | "return" | "record_refund" | "create_shipment" | "delete_shipment";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */

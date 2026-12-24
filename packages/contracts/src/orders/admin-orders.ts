@@ -171,6 +171,27 @@ export const adminTimelineEntrySchema = z
   })
   .meta({ id: 'AdminOrderTimelineEntry' });
 
+/**
+ * What staff can do to an order right now (#415), so the admin shows only the buttons that work:
+ * the order's own steps, its waybill, and recording a cash-on-delivery refund.
+ */
+export const ADMIN_ORDER_ACTIONS = [
+  'start_fulfilment',
+  'cancel',
+  'return',
+  'record_refund',
+  'create_shipment',
+  'delete_shipment',
+] as const;
+
+export const adminOrderActionSchema = z.enum(ADMIN_ORDER_ACTIONS).meta({
+  id: 'AdminOrderAction',
+  description:
+    'A staff action on an order: `start_fulfilment`, `cancel`, `return` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).',
+});
+
+export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
+
 export const adminOrderSchema = orderSchema
   .omit({ timeline: true })
   .extend({
@@ -187,6 +208,11 @@ export const adminOrderSchema = orderSchema
     receipts: z.array(adminFiscalReceiptSchema),
     /** The latest waybill (#249); null before one is requested. */
     shipment: adminShipmentSchema.nullable(),
+    /**
+     * The actions the API would accept for the order as it is now. Each action checks again when
+     * it runs, so it can still answer 409 if the order changed meanwhile (#415).
+     */
+    allowedActions: z.array(adminOrderActionSchema),
     /** Oldest first. */
     timeline: z.array(adminTimelineEntrySchema).min(1),
   })

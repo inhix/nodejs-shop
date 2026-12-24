@@ -127,10 +127,16 @@ export interface AdminOrderFilter {
   readonly cursor?: string;
 }
 
-/** `AdminOrder` without payments and shipment, which checkout adds (#247, #249). */
+/** `AdminOrder` without what other modules know, which checkout adds (#247, #249, #415). */
 export type AdminOrderView = Omit<
   AdminOrder,
-  'payments' | 'refunds' | 'receipts' | 'shipment' | 'discountCode' | 'codBlocked'
+  | 'payments'
+  | 'refunds'
+  | 'receipts'
+  | 'shipment'
+  | 'allowedActions'
+  | 'discountCode'
+  | 'codBlocked'
 >;
 
 export interface OrderForEmail {

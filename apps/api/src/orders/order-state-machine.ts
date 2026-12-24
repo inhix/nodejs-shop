@@ -204,3 +204,11 @@ export function transition(order: OrderState, event: OrderEvent): TransitionResu
 
   return { ok: true, from: status, to: rule.to };
 }
+
+/** The events staff trigger with a button on the order. */
+export type StaffOrderEvent = 'fulfilment_started' | 'cancel_requested' | 'return_received';
+
+/** Whether staff may trigger `event` in the order's status (#415): the same table as `transition`. */
+export function staffMay(order: OrderState, event: StaffOrderEvent): boolean {
+  return transition(order, { type: event, actor: 'staff' }).ok;
+}

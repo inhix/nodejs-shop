@@ -1,32 +1,22 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type {
-  AdminOrder,
-  AdminOrderList,
-  AdminOrderListQuery,
-  OrderStatus,
-  User,
-} from '@shop/contracts';
+import type { AdminOrder, AdminOrderList, AdminOrderListQuery, User } from '@shop/contracts';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { staffMay } from '../orders/order-state-machine.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { AdminOrderFilter } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { FiscalReceiptsReader } from '../fiscalization/fiscal-receipts.reader.js';
 import { CodBlocksService } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
+import { allowedActions, orderState } from './admin-order-actions.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
-
-/**
- * Statuses staff may cancel (#247, decision 1). A paid order, or a card order in `fulfilling`,
- * is cancelled into `refund_pending`: the `payments.request_refund` job returns the money (#255).
- */
-const CANCELLABLE = new Set<OrderStatus>(['pending_payment', 'confirmed', 'paid', 'fulfilling']);
 
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
@@ -86,15 +76,31 @@ export class AdminOrdersService {
   async get(orderId: string): Promise<AdminOrder> {
     const order = await this.orders.adminView(orderId);
     if (order === undefined) throw notFound();
-    const [payments, refunds, receipts, shipment, discountCode, codBlocked] = await Promise.all([
-      this.payments.paymentsForOrder(orderId),
-      this.refunds.refundsForOrder(orderId),
-      this.receipts.receiptsForOrder(orderId),
-      this.shipments.shipmentForOrder(orderId),
-      this.discounts.codeForOrder(orderId),
-      this.codBlocks.isBlocked({ phone: order.customer.phone, userId: order.customer.userId }),
-    ]);
-    return { ...order, payments, refunds, receipts, shipment, discountCode, codBlocked };
+    const [payments, refunds, receipts, shipment, options, discountCode, codBlocked] =
+      await Promise.all([
+        this.payments.paymentsForOrder(orderId),
+        this.refunds.refundsForOrder(orderId),
+        this.receipts.receiptsForOrder(orderId),
+        this.shipments.shipmentForOrder(orderId),
+        this.shipments.staffOptions(orderId),
+        this.discounts.codeForOrder(orderId),
+        this.codBlocks.isBlocked({ phone: order.customer.phone, userId: order.customer.userId }),
+      ]);
+    return {
+      ...order,
+      payments,
+      refunds,
+      receipts,
+      shipment,
+      allowedActions: allowedActions({
+        order: orderState(order),
+        payments,
+        refunds,
+        shipment: options,
+      }),
+      discountCode,
+      codBlocked,
+    };
   }
 
   /** `paid` or `confirmed` → `fulfilling`. Repeating it on a `fulfilling` order is a no-op. */
@@ -127,8 +133,9 @@ export class AdminOrdersService {
   }
 
   /**
-   * Cancels an unpaid order (or a COD one being packed): stock released, open card attempts
-   * retired. A repeat on a cancelled order is a no-op. A paid order needs a refund (4h).
+   * Cancels an order that has not left the shop: stock released, open card attempts retired. A paid
+   * order goes to `refund_pending`, and the `payments.request_refund` job returns the money (#255).
+   * A repeat is a no-op.
    */
   async cancel(
     orderId: string,
@@ -140,7 +147,7 @@ export class AdminOrdersService {
     if (current === undefined) throw notFound();
     if (current.status === 'cancelled') return this.get(orderId);
     if (current.status === 'refund_pending') return this.get(orderId);
-    if (!CANCELLABLE.has(current.status)) {
+    if (!staffMay(orderState(current), 'cancel_requested')) {
       throw this.refused('order_not_cancellable', 'cancel', actor.id, orderId);
     }
     // #251: the parcel would still be with Nova Poshta.
