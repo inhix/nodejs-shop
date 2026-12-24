@@ -351,7 +351,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Product cards, filtered and sorted */
+        /**
+         * Product cards, filtered and sorted
+         * @description With a search or a filter, limited to 120 requests a minute per client IP, together with `GET /store/facets` (429 with `Retry-After`).
+         */
         get: operations["listStoreProducts"];
         put?: never;
         post?: never;
@@ -370,7 +373,7 @@ export interface paths {
         };
         /**
          * Counts for the catalog filters
-         * @description Every option of each filter group with how many products it would show: every filter of the query applies except the option's own group. Takes the product list's filters, without paging or sorting.
+         * @description Every option of each filter group with how many products it would show: every filter of the query applies except the option's own group. Takes the product list's filters, without paging or sorting. With a search or a filter it counts towards the product list's limit.
          */
         get: operations["getStoreProductFacets"];
         put?: never;

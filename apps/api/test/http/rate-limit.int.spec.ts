@@ -327,6 +327,25 @@ describe('rate limits (real Redis and Postgres)', () => {
     expectRateLimited(await ask());
   });
 
+  it('refuses the 121st search or filter from one IP within a minute, not browsing (#425 N4)', async () => {
+    const ip = nextIp();
+    const ask = (url: string) => app.inject({ method: 'GET', url, remoteAddress: ip });
+    // Lists and counts share the limit.
+    const urls = ['/store/products?q=lon', '/store/facets?inStock=true'];
+    const allowed = await Promise.all(
+      Array.from({ length: RATE_LIMITS.catalogSearchesPerIp.limit }, (_, index) =>
+        ask(urls[index % 2] ?? ''),
+      ),
+    );
+    expect(new Set(allowed.map((response) => response.statusCode))).toEqual(new Set([200]));
+    for (const url of [...urls, '/store/products?color=blue', '/store/facets?minPrice=100']) {
+      expectRateLimited(await ask(url));
+    }
+    for (const url of ['/store/products?sort=price_asc', '/store/facets']) {
+      expect((await ask(url)).statusCode, url).toBe(200);
+    }
+  });
+
   it('stores every counter with a TTL', async () => {
     const client = createClient({ url: redis.getConnectionUrl() });
     await client.connect();
