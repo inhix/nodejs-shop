@@ -15,6 +15,7 @@ import { TRACKING_BATCH } from './nova-poshta/nova-poshta.provider.js';
 import {
   shipmentAccepted,
   shipmentArrived,
+  shipmentCancelled,
   shipmentDelivered,
   shipmentLost,
   shipmentReturned,
@@ -155,6 +156,16 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
       await this.moveOrder(shipment, status, tx);
       if (status === 'cancelled') {
         this.logger.warn({ shipmentId: shipment.id }, 'Waybill deleted outside the shop');
+        // The same event as a cancellation by staff: the COD receipt draft goes (#423 M11).
+        await this.outbox.write(
+          shipmentCancelled,
+          {
+            aggregateType: 'shipment',
+            aggregateId: shipment.id,
+            payload: { shipmentId: shipment.id, orderId: shipment.orderId },
+          },
+          tx,
+        );
       }
       if (status === 'lost') {
         this.logger.error({ shipmentId: shipment.id, orderId: shipment.orderId }, 'Parcel lost');

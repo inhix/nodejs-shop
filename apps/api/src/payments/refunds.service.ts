@@ -28,7 +28,12 @@ import type {
   RefundRequestState,
   RefundResult,
 } from './payment-provider.js';
-import { refundFailed, refundRequested, refundSucceeded } from './payments.events.js';
+import {
+  refundFailed,
+  refundRequested,
+  refundReturnedToCard,
+  refundSucceeded,
+} from './payments.events.js';
 import { payments, refunds } from './payments.schema.js';
 
 /** How often reconciliation asks about a processing refund: soon at first, then hourly (#255). */
@@ -599,17 +604,19 @@ export class RefundsService {
         .update(refunds)
         .set({ status: 'failed', failureReason: 'returned_to_card' })
         .where(eq(refunds.id, open.id));
+      await this.tellReturnedToCard(open, 'waiting', tx);
       this.logger.error(
         { refundId: open.id, orderId: open.orderId },
         'Money returned to the card while a bank transfer was waiting',
       );
     }
     const [done] = await tx
-      .select({ id: refunds.id, method: refunds.method })
+      .select()
       .from(refunds)
       .where(and(eq(refunds.paymentId, payment.id), eq(refunds.status, 'succeeded')));
     if (done !== undefined) {
       if (done.method === 'bank_transfer') {
+        await this.tellReturnedToCard(done, 'recorded', tx);
         this.logger.error(
           { refundId: done.id, orderId: payment.orderId },
           'Money returned twice: by bank transfer and to the card',
@@ -848,6 +855,29 @@ export class RefundsService {
       );
     });
     this.logger.error({ refundId: refund.id, orderId: refund.orderId, reason }, 'Refund refused');
+  }
+
+  /** Staff may be about to send the transfer, or the customer has the money twice (#484 X3). */
+  private async tellReturnedToCard(
+    transfer: Refund,
+    state: 'waiting' | 'recorded',
+    tx: Transaction,
+  ): Promise<void> {
+    await this.outbox.write(
+      refundReturnedToCard,
+      {
+        aggregateType: 'refund',
+        aggregateId: transfer.id,
+        payload: {
+          refundId: transfer.id,
+          orderId: transfer.orderId,
+          paymentId: transfer.paymentId,
+          reason: transfer.reason,
+          transfer: state,
+        },
+      },
+      tx,
+    );
   }
 
   private async announce(refund: Refund, tx: Transaction): Promise<void> {

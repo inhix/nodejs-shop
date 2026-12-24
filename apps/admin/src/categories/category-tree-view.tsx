@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { SmallImage } from '../images/small-image';
+import { WHOLE_ROW } from '../staff/whole-row';
 import { moveCategory } from './category-order-actions';
 import type { CategoryOrderState } from './category-order-state';
 import { categoryTree, MOVES } from './category-tree';
@@ -67,13 +68,15 @@ function CategoryRow({ node, pending, first, last }: CategoryRowProps) {
   const { id, name, imageUrl } = node.category;
   const atEdge = { up: first, down: last };
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
+    <div
+      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 ${WHOLE_ROW.row}`}
+    >
       <div className="flex min-w-0 items-center gap-3">
         <SmallImage src={imageUrl} className="size-10" />
         <div className="min-w-0 text-sm">
           <Link
             href={`/categories/${id}`}
-            className="font-medium text-primary underline-offset-4 hover:underline"
+            className={`font-medium text-primary underline-offset-4 hover:underline ${WHOLE_ROW.link}`}
           >
             {name.uk}
           </Link>
@@ -85,7 +88,7 @@ function CategoryRow({ node, pending, first, last }: CategoryRowProps) {
       </div>
       {/* An only child has nowhere to go. */}
       {!(first && last) && (
-        <div className="flex gap-2">
+        <div className={`flex gap-2 ${WHOLE_ROW.above}`}>
           {MOVES.map((move) => (
             <Button
               key={move}

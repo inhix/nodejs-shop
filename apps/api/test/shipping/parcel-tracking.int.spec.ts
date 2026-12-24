@@ -331,6 +331,8 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
     expect((await shipmentOf(destroyed.shipmentId))?.status).toBe('lost');
     expect(await orderStatus(deleted.orderId)).toBe('fulfilling');
     expect(await events('shipment.lost', destroyed.orderId)).toHaveLength(1);
+    // As when staff cancel it: the COD receipt draft is dropped (#423 M11).
+    expect(await events('shipment.cancelled', deleted.orderId)).toHaveLength(1);
   });
 
   it('keeps the status for an unknown code, and changes nothing on a repeat', async () => {

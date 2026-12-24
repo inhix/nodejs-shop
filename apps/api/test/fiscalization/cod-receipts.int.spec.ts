@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -21,6 +21,8 @@ import { FiscalProviderError } from '../../src/fiscalization/fiscal-provider.js'
 import { FiscalReceiptsService } from '../../src/fiscalization/fiscal-receipts.service.js';
 import type { FiscalSettings } from '../../src/fiscalization/fiscal-receipts.service.js';
 import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
+import { fiscalSettings } from '../../src/fiscalization/fiscalization.module.js';
+import { LateCodReceiptJob } from '../../src/fiscalization/late-cod-receipt.job.js';
 import { RegisterCodDraftJob } from '../../src/fiscalization/register-cod-draft.job.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { payments, refunds } from '../../src/payments/payments.schema.js';
@@ -130,6 +132,7 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
       settings(overrides),
       app.get(OrdersService),
       app.get(PaymentsService),
+      app.get(RefundsService),
       app.get(ShipmentsService),
       receipts(overrides),
     );
@@ -226,6 +229,40 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
 
   async function collected(orderId: string): Promise<void> {
     await database.db.transaction((tx) => app.get(PaymentsService).markCodCollected(orderId, tx));
+  }
+
+  /** The order's money went back, as staff record it for cash on delivery. */
+  async function refunded(order: { orderId: string; paymentId: string }): Promise<string> {
+    const [refund] = await database.db
+      .insert(refunds)
+      .values({
+        paymentId: order.paymentId,
+        orderId: order.orderId,
+        reason: 'order',
+        method: 'bank_transfer',
+        status: 'succeeded',
+        amount: TOTAL,
+        currency: 'UAH',
+        providerModifiedAt: new Date(),
+      })
+      .returning({ id: refunds.id });
+    return refund?.id ?? '';
+  }
+
+  /** Staff cancel the waybill, here or in Nova Poshta's cabinet. */
+  async function cancelWaybill(shipmentId: string): Promise<void> {
+    await database.db
+      .update(shipments)
+      .set({ status: 'cancelled' })
+      .where(eq(shipments.id, shipmentId));
+  }
+
+  async function returnReceiptOf(refundId: string) {
+    const [row] = await database.db
+      .select()
+      .from(fiscalReceipts)
+      .where(eq(fiscalReceipts.refundId, refundId));
+    return row;
   }
 
   async function receiptOf(paymentId: string) {
@@ -339,6 +376,55 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
         draftRef: checkbox.draftFor(second.number)?.id,
       });
     });
+
+    it('keeps a refused draft failed, and tries again for a new waybill (#423 M5)', async () => {
+      const order = await codOrder();
+      const first = await waybill(order.orderId);
+      checkbox.draftRefusal = 'ettn.wrong_amount';
+      expect(await cod().registerDraft(first.shipmentId)).toBe('failed');
+      expect(await receiptOf(order.paymentId)).toMatchObject({
+        status: 'failed',
+        failureReason: 'ettn.wrong_amount',
+      });
+
+      // Staff fix the cause. The same waybill stays with them; a new one gets its draft.
+      checkbox.draftRefusal = undefined;
+      expect(await cod().registerDraft(first.shipmentId)).toBe('failed');
+      await cancelWaybill(first.shipmentId);
+      const second = await waybill(order.orderId);
+      expect(await cod().registerDraft(second.shipmentId)).toBe('registered');
+
+      expect(await receiptOf(order.paymentId)).toMatchObject({
+        status: 'pending',
+        failureReason: null,
+        waybillNumber: second.number,
+        draftRef: checkbox.draftFor(second.number)?.id,
+      });
+    });
+
+    it('leaves a failed receipt of a collected parcel to staff', async () => {
+      const order = await codOrder();
+      const first = await waybill(order.orderId);
+      checkbox.draftRefusal = 'ettn.wrong_amount';
+      await cod().registerDraft(first.shipmentId);
+      await collected(order.orderId);
+      checkbox.draftRefusal = undefined;
+      await cancelWaybill(first.shipmentId);
+      const second = await waybill(order.orderId);
+
+      expect(await cod().registerDraft(second.shipmentId)).toBe('failed');
+      expect(checkbox.draftCreates).toBe(0);
+    });
+
+    it('refuses to register on the wrong kind of register (#423 TM5)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      checkbox.isTest = false;
+
+      await expect(cod().registerDraft(parcel.shipmentId)).rejects.toThrow();
+
+      expect(checkbox.draftCreates).toBe(0);
+    });
   });
 
   describe('after the parcel is collected', () => {
@@ -402,9 +488,36 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
       },
     );
 
+    it('reads statuses in capitals too (#423 TM17)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      await cod().registerDraft(parcel.shipmentId);
+      await collected(order.orderId);
+      checkbox.collect(parcel.number);
+      checkbox.capitalStatuses = true;
+
+      expect(await cod().recordCollected(order.paymentId)).toBe('issued');
+    });
+
     it('skips a card payment and does nothing when switched off', async () => {
       const order = await codOrder();
       await collected(order.orderId);
+      const [card] = await database.db
+        .insert(payments)
+        .values({
+          orderId: order.orderId,
+          method: 'card',
+          provider: 'monobank',
+          providerRef: randomUUID(),
+          idempotencyKey: randomUUID(),
+          amount: TOTAL,
+          status: 'succeeded',
+          excessReason: 'duplicate',
+          expiresAt: new Date(),
+          settledAt: new Date(),
+        })
+        .returning({ id: payments.id });
+      expect(await cod().recordCollected(card?.id ?? '')).toBe('skipped');
 
       expect(await cod({ codReceipts: false }).recordCollected(order.paymentId)).toBe(
         'not_configured',
@@ -418,21 +531,9 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
       await collected(order.orderId);
       const checkboxReceiptId = checkbox.collect(parcel.number);
       await cod().recordCollected(order.paymentId);
-      const [refund] = await database.db
-        .insert(refunds)
-        .values({
-          paymentId: order.paymentId,
-          orderId: order.orderId,
-          reason: 'order',
-          method: 'bank_transfer',
-          status: 'succeeded',
-          amount: TOTAL,
-          currency: 'UAH',
-          providerModifiedAt: new Date(),
-        })
-        .returning();
+      const refundId = await refunded(order);
 
-      expect(await receipts().issueReturn(refund?.id ?? '')).toBe('issued');
+      expect(await receipts().issueReturn(refundId)).toBe('issued');
 
       const returned = [...checkbox.receipts.values()].find(
         (receipt) => receipt.payload.related_receipt_id !== undefined,
@@ -442,7 +543,106 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
     });
   });
 
+  describe('a receipt issued after the job gave up (#423 M12)', () => {
+    async function registered() {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      await cod().registerDraft(parcel.shipmentId);
+      return { ...order, ...parcel };
+    }
+
+    it('records it, and issues the return receipt that waited for it', async () => {
+      const order = await registered();
+      const travelling = await registered();
+      await collected(order.orderId);
+      const refundId = await refunded(order);
+      expect(await cod().recordLate()).toBe(0);
+      expect(await returnReceiptOf(refundId)).toBeUndefined();
+
+      checkbox.collect(order.number);
+      expect(await cod().recordLate()).toBe(1);
+
+      expect((await receiptOf(order.paymentId))?.status).toBe('issued');
+      expect((await returnReceiptOf(refundId))?.status).toBe('issued');
+      expect((await receiptOf(travelling.paymentId))?.status).toBe('pending');
+      expect(await cod().recordLate()).toBe(0);
+    });
+
+    it('finishes a return receipt that an outage interrupted', async () => {
+      const order = await registered();
+      await collected(order.orderId);
+      const refundId = await refunded(order);
+      checkbox.collect(order.number);
+      checkbox.sellFailure = { status: 503 };
+      await expect(cod().recordLate()).rejects.toMatchObject({ retryable: true });
+      expect((await returnReceiptOf(refundId))?.status).toBe('pending');
+      await database.db
+        .update(fiscalReceipts)
+        .set({ createdAt: sql`now() - interval '25 hours'` })
+        .where(eq(fiscalReceipts.refundId, refundId));
+
+      checkbox.sellFailure = undefined;
+      await cod().recordLate();
+
+      expect((await returnReceiptOf(refundId))?.status).toBe('issued');
+    });
+
+    it('goes on past a draft that Checkbox no longer has', async () => {
+      const gone = await registered();
+      const order = await registered();
+      await collected(gone.orderId);
+      await collected(order.orderId);
+      checkbox.drafts.delete(checkbox.draftFor(gone.number)?.id ?? '');
+      checkbox.collect(order.number);
+
+      expect(await cod().recordLate()).toBe(1);
+
+      expect((await receiptOf(order.paymentId))?.status).toBe('issued');
+      expect((await receiptOf(gone.paymentId))?.status).toBe('pending');
+    });
+  });
+
   describe('a waybill that will not be collected', () => {
+    it('drops only the draft of its own waybill (#423 TM3)', async () => {
+      const order = await codOrder();
+      const first = await waybill(order.orderId);
+      await cod().registerDraft(first.shipmentId);
+      await cancelWaybill(first.shipmentId);
+      const second = await waybill(order.orderId);
+      await cod().registerDraft(second.shipmentId);
+
+      expect(await cod().dropDraft(first.shipmentId)).toBe('none');
+
+      expect(checkbox.draftFor(second.number)).toBeDefined();
+      expect((await receiptOf(order.paymentId))?.waybillNumber).toBe(second.number);
+    });
+
+    it('keeps a receipt another worker moved to a new waybill meanwhile (#423 M10)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      await cod().registerDraft(parcel.shipmentId);
+      checkbox.duringDraftDelete = async () => {
+        await database.db
+          .update(fiscalReceipts)
+          .set({ waybillNumber: '20450000000001', draftRef: null })
+          .where(eq(fiscalReceipts.paymentId, order.paymentId));
+      };
+
+      await cod().dropDraft(parcel.shipmentId);
+
+      expect((await receiptOf(order.paymentId))?.waybillNumber).toBe('20450000000001');
+    });
+
+    it('drops our receipt when Checkbox has no such draft any more (#423 TM16)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      await cod().registerDraft(parcel.shipmentId);
+      checkbox.drafts.clear();
+
+      expect(await cod().dropDraft(parcel.shipmentId)).toBe('dropped');
+      expect(await receiptOf(order.paymentId)).toBeUndefined();
+    });
+
     it('deletes the draft at Checkbox and our pending receipt', async () => {
       const order = await codOrder();
       const parcel = await waybill(order.orderId);
@@ -491,6 +691,24 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 
+  it('is switched on by CHECKBOX_COD_RECEIPTS (#423 TM4)', () => {
+    const codReceipts = (value?: string) =>
+      fiscalSettings(
+        parseConfig({
+          ...UNUSED_STORAGE,
+          NODE_ENV: 'test',
+          DATABASE_URL: database.url,
+          REDIS_URL: 'redis://127.0.0.1:1',
+          ...(value !== undefined && { CHECKBOX_COD_RECEIPTS: value }),
+        }),
+      ).codReceipts;
+    expect([codReceipts('true'), codReceipts('false'), codReceipts()]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it('wires the jobs to their events, on the fiscalization queue', () => {
     const service = cod();
     const jobs = [
@@ -505,5 +723,6 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
     }
     // About a day of retries: Checkbox checks parcels on its own schedule.
     expect(new CodSaleReceiptJob(service).attempts).toBe(14);
+    expect(new LateCodReceiptJob(service).schedule.pattern).toBe('20 */6 * * *');
   });
 });

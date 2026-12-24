@@ -61,6 +61,19 @@ If the page says the bank gave no clear answer, wait: the money may already be o
 still says so the next day, look at the payment in the provider's cabinet. A partial refund made
 there by hand has the same effect: finish that refund in the cabinet instead of sending a transfer.
 
+## "Не надсилайте переказ" and "Кошти повернено двічі" (money back on the card)
+
+**What happened.** Staff chose to return the money by bank transfer, and then the card refund went
+through after all (the bank finished it late, or somebody refunded it in the cabinet).
+
+**What to do.**
+
+- **"Не надсилайте переказ":** the shop has called the transfer off and closed the refund. If
+  nobody sent the money from the bank yet, there is nothing to do. It can no longer be recorded.
+- **"Кошти повернено двічі", or you had already sent it:** check the payment in the provider's
+  cabinet. If the customer has the money twice, contact them and agree on returning one of the
+  two. Ask the accountant how to book it.
+
 ## "Фіскальний чек не видано" (fiscal receipt failed)
 
 **What happened.** Checkbox reported the receipt as `ERROR`, refused it (e.g. the test register's
@@ -72,7 +85,9 @@ the receipt is missing.
 
 **What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
 there by hand (every card and COD payment needs one, excess payments included). For a COD order,
-Checkbox's "Експрес-накладні" list shows the draft and its error. Keep the
+Checkbox's "Експрес-накладні" list shows the draft and its error. If the parcel was not collected
+yet, fix the cause, cancel the waybill and create a new one: the shop registers a new draft (#423).
+Keep the
 fiscal code with your own accounting records: the shop has no field for it, and the order page goes
 on showing the receipt as failed. A `total_mismatch` is a bug: report it to a developer with the order number.
 
@@ -115,6 +130,9 @@ together (a provider outage), one email stands for all of them.
    - `fiscalization.record_cod_receipt`: a COD parcel was collected a day ago and Checkbox has not
      issued its receipt. Check the draft in Checkbox's "Експрес-накладні" list: if it is still
      "створено", issue the receipt by hand and delete the draft there.
+     The shop goes on looking every 6 hours and records a receipt that comes from the draft
+     (`fiscalization.record_late_cod_receipts`). It cannot see one issued separately by hand: if
+     that order is refunded later, issue the return receipt by hand too.
    - `fiscalization.drop_cod_draft_cancelled`, `fiscalization.drop_cod_draft_returned`: a draft for
      a cancelled or returned parcel is still at Checkbox; delete it in the cabinet.
    - `payments.refund`: a refund is waiting; the daily catch-up also picks it up.

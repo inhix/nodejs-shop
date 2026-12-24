@@ -203,6 +203,8 @@ changed: staff decide whether the order should be cancelled.
 - **A reversal while a transfer waits** (someone refunded in the cabinet) settles the card refund
   and closes the transfer as `failed` with the reason `returned_to_card`. One that arrives after
   the transfer was recorded means the money went back twice, and is logged as an error.
+  *Amended by #484 (X3), approved 2026-12-24:* staff are also emailed at once in both cases
+  (`refund.returned_to_card`), because a transfer may be on its way.
 
 ### Unclear answers (#484 X1, #472 T7, #423; 2026-12-24)
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { PaymentMethod } from '@shop/contracts';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -231,6 +231,20 @@ describe('refunds (real Postgres, fake provider)', () => {
       .from(outboxEvents)
       .where(eq(outboxEvents.aggregateId, refundId));
     return rows.map((row) => row.type);
+  }
+
+  /** What staff are emailed about: money on the card although a transfer was to return it. */
+  async function returnedToCard(transferId: string | undefined) {
+    const rows = await database.db
+      .select({ payload: outboxEvents.payload })
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, transferId ?? ''),
+          eq(outboxEvents.eventType, 'refund.returned_to_card'),
+        ),
+      );
+    return rows.map((row) => row.payload);
   }
 
   it('creates one full card refund per order and announces it; a repeat creates none', async () => {
@@ -810,7 +824,7 @@ describe('refunds (real Postgres, fake provider)', () => {
       expect(await service.settleIfReversed(order.refundId)).toBe(false);
     });
 
-    it('changes nothing when the money returns to the card after the transfer (TX2)', async () => {
+    it('tells staff when the money returns to the card after the transfer (#484 X3)', async () => {
       const order = await refusedOrder();
       await inTx((tx) => service.switchToTransfer(order.refundId, tx));
       await inTx((tx) =>
@@ -828,6 +842,16 @@ describe('refunds (real Postgres, fake provider)', () => {
       expect(await refundsOfPayment(order.paymentId)).toMatchObject([
         { id: order.refundId, status: 'failed' },
         { method: 'bank_transfer', status: 'succeeded' },
+      ]);
+      const [, transfer] = await refundsOfPayment(order.paymentId);
+      expect(await returnedToCard(transfer?.id)).toEqual([
+        {
+          refundId: transfer?.id,
+          orderId: order.orderId,
+          paymentId: order.paymentId,
+          reason: 'order',
+          transfer: 'recorded',
+        },
       ]);
     });
 
@@ -869,6 +893,11 @@ describe('refunds (real Postgres, fake provider)', () => {
       ]);
       expect(await orderStatus(order.orderId)).toBe('refunded');
       expect(refusedRefund(await service.refundsForOrder(order.orderId))).toBeUndefined();
+      expect(await returnedToCard(transferId)).toMatchObject([{ transfer: 'waiting' }]);
+
+      // The bank reports it again: staff are told once.
+      await inTx((tx) => service.onReversed(payment, new Date(), tx));
+      expect(await returnedToCard(transferId)).toHaveLength(1);
     });
   });
 
