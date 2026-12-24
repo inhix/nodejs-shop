@@ -1,0 +1,86 @@
+'use client';
+
+import type { AdminOrder } from '@shop/contracts';
+import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@shop/ui';
+import { useTranslations } from 'next-intl';
+import { useActionState } from 'react';
+
+import { changeCodBlock } from './cod-block-actions';
+import { useOrderTime } from './use-order-time';
+
+interface CodBlockFormsProps {
+  /** The order's phone: what a new block is for. */
+  phone: string;
+  blocks: AdminOrder['codBlocks'];
+}
+
+/** Why the customer cannot pay on delivery, and the switch to block or allow it (#429). */
+export function CodBlockForms({ phone, blocks }: CodBlockFormsProps) {
+  const t = useTranslations('CodBlock');
+  const time = useOrderTime();
+  const [state, run, pending] = useActionState(changeCodBlock, {});
+  const { action: last, result } = state;
+  return (
+    <section aria-label={t('title')} className="mt-2 flex flex-col gap-3">
+      {/* Always there, so a screen reader hears the message when it appears. */}
+      <div aria-live="polite">
+        {result !== undefined && (
+          <Alert role="note" variant={result === 'done' ? 'default' : 'destructive'}>
+            <AlertDescription>
+              {result === 'done'
+                ? last !== undefined && t(`${last}.done`)
+                : t(`refusals.${result}`)}
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
+      {blocks.map((block) => (
+        <div key={block.id} className="flex flex-col gap-1 border-l-2 border-foreground pl-4">
+          <p className="font-medium">{t(`blocked.${block.target}`)}</p>
+          <p className="break-words">{t('reason', { reason: block.reason })}</p>
+          <p className="text-muted-foreground">
+            {block.createdByName === null
+              ? time(block.createdAt)
+              : t('by', { name: block.createdByName, date: time(block.createdAt) })}
+          </p>
+          <form action={run} className="mt-1">
+            <input type="hidden" name="blockId" value={block.id} />
+            <Button type="submit" variant="outline" className="h-10 px-4" disabled={pending}>
+              {pending ? t('working') : t(`lift.${block.target}`)}
+            </Button>
+          </form>
+        </div>
+      ))}
+      {/* Also with an account block: the same person can order from this phone as a guest. */}
+      {!blocks.some((block) => block.target === 'phone') && (
+        <details>
+          <summary
+            className={buttonVariants({
+              variant: 'outline',
+              className:
+                'h-auto min-h-10 cursor-pointer list-none px-4 py-2 whitespace-normal [&::-webkit-details-marker]:hidden',
+            })}
+          >
+            {t('block.button')}
+          </summary>
+          <form action={run} className="mt-3 flex flex-col gap-3 border-l-2 border-foreground pl-4">
+            <input type="hidden" name="phone" value={phone} />
+            <p className="text-sm">{t('block.advice')}</p>
+            <FormField
+              name="blockReason"
+              label={t('block.field')}
+              maxLength={500}
+              autoComplete="off"
+              required
+              defaultValue={last === 'block' ? state.typed : undefined}
+              error={last === 'block' && state.invalid ? t('block.invalid') : undefined}
+            />
+            <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
+              {pending ? t('working') : t('block.confirm')}
+            </Button>
+          </form>
+        </details>
+      )}
+    </section>
+  );
+}
