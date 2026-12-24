@@ -67,8 +67,9 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   (`NEEDS_ACTION`); `?view=all` shows every order. The address holds the filters: `status`,
   `method`, `from` and `to` (Kyiv days, both included), `q` (an exact number, phone or email) and
   `cursor`; a value that makes no sense is ignored.
-- `/orders/{id}`: one order (#421), read only: items, customer, pickup point and history with who
-  did each step. An unknown order is a 404. Staff's actions come in 6b-4.
+- `/orders/{id}`: one order (#421), read only: what is wrong with it (`order-problems.ts`), items,
+  customer, pickup point, waybill, payments, refunds, receipts and history with who did each step.
+  The shop's own failure codes are explained; a provider's are shown as they are. An unknown order is a 404. Staff's actions come in 6b-4.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker

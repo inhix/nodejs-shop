@@ -62,8 +62,9 @@ the receipt is missing.
 
 **What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
 there by hand (every card and COD payment needs one, excess payments included). For a COD order,
-Checkbox's "Експрес-накладні" list shows the draft and its error. Write the fiscal code
-on the order's note. A `total_mismatch` is a bug: report it to a developer with the order number.
+Checkbox's "Експрес-накладні" list shows the draft and its error. Keep the
+fiscal code with your own accounting records: the shop has no field for it, and the order page goes
+on showing the receipt as failed. A `total_mismatch` is a bug: report it to a developer with the order number.
 
 ## "Розбіжність виплат" (payouts differ)
 
