@@ -52,6 +52,7 @@ describe('runOrderAction', () => {
     ['start_fulfilment', undefined, 'fulfilment', null],
     ['cancel', '  Немає в наявності ', 'cancel', { reason: 'Немає в наявності' }],
     ['return', 'Брак', 'return', { reason: 'Брак' }],
+    ['refund_by_transfer', undefined, 'refund/bank-transfer', null],
     ['record_refund', 'ПН-1', 'refund/recorded', { reference: 'ПН-1' }],
     ['record_refund', ' ', 'refund/recorded', {}],
   ])('%s calls its route and loads the page again', async (action, text, path, body) => {

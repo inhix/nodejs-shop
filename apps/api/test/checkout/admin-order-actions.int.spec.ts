@@ -17,6 +17,7 @@ import type {
   PaymentMethod,
   ShipmentStatus,
 } from '@shop/contracts';
+import { eq } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
@@ -29,7 +30,7 @@ import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { InventoryService } from '../../src/inventory/inventory.service.js';
 import type { OrderEvent } from '../../src/orders/order-state-machine.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
-import { payments } from '../../src/payments/payments.schema.js';
+import { payments, refunds } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { shipments } from '../../src/shipping/shipping.schema.js';
@@ -64,6 +65,8 @@ interface Case {
   readonly withoutPoint?: boolean;
   /** Runs what `payments.request_refund` does on `order.refund_pending`. */
   readonly refundRequested?: boolean;
+  /** The provider refused that refund. */
+  readonly refundRefused?: boolean;
   readonly allowed: readonly AdminOrderAction[];
 }
 
@@ -179,6 +182,16 @@ const CASES: readonly Case[] = [
     shipment: 'delivered',
     refundRequested: true,
     allowed: [],
+  },
+  {
+    name: 'sent back, its card refund refused',
+    status: 'refund_pending',
+    method: 'card',
+    events: [...SENT.card, 'parcel_delivered', 'return_received'],
+    shipment: 'delivered',
+    refundRequested: true,
+    refundRefused: true,
+    allowed: ['refund_by_transfer'],
   },
   {
     name: 'refunded',
@@ -367,6 +380,12 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     for (const type of state.events ?? []) await apply(orderId, type);
     if (state.shipment !== undefined) await addShipment(orderId, point.id, state.shipment);
     if (state.refundRequested === true) await app.get(RefundsService).requestForOrder(orderId);
+    if (state.refundRefused === true) {
+      await database.db
+        .update(refunds)
+        .set({ status: 'failed', failureReason: 'refused' })
+        .where(eq(refunds.orderId, orderId));
+    }
     return orderId;
   }
 
@@ -417,6 +436,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     start_fulfilment: { method: 'POST', path: 'fulfilment' },
     cancel: { method: 'POST', path: 'cancel', payload: { reason: 'Покупець передумав' } },
     return: { method: 'POST', path: 'return', payload: { reason: 'Не підійшов колір' } },
+    refund_by_transfer: { method: 'POST', path: 'refund/bank-transfer' },
     record_refund: { method: 'POST', path: 'refund/recorded', payload: {} },
     create_shipment: {
       method: 'POST',
