@@ -7,6 +7,7 @@ import { OrderLink } from '../orders/order-link';
 import { PhoneLink } from '../orders/phone-link';
 import { useOrderTime } from '../orders/use-order-time';
 import { ListPages } from '../staff/list-pages';
+import { BulkForm } from './bulk-form';
 import { waybillsHref } from './waybills-view';
 import type { WaybillsView } from './waybills-view';
 
@@ -26,12 +27,13 @@ export function WaybillResults({ view, loaded }: WaybillResultsProps) {
     );
   }
   const { items, nextCursor } = loaded.data;
+  const empty = view.cursor === undefined ? t(`empty.${view.view}`) : t('noMore');
   return (
     <>
-      {items.length === 0 ? (
-        <p className="py-8 text-muted-foreground">
-          {view.cursor === undefined ? t(`empty.${view.view}`) : t('noMore')}
-        </p>
+      {view.view === 'none' ? (
+        <BulkForm key={view.cursor} orders={items} empty={empty} />
+      ) : items.length === 0 ? (
+        <p className="py-8 text-muted-foreground">{empty}</p>
       ) : (
         <WaybillTable orders={items} />
       )}
