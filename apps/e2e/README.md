@@ -12,6 +12,9 @@ E2E_KEEP_STACK=1 pnpm --filter @shop/e2e e2e  # leaves the stack running to look
 
 Needs Docker running, and Chromium once: `pnpm --filter @shop/e2e exec playwright install chromium`.
 
+The load tests live here too (`load/`, `pnpm load`) and share the code that starts the containers and
+services: see `docs/load-tests.md`.
+
 ## What runs
 
 The global setup (`stack/global-setup.ts`) starts its own stack and never touches the

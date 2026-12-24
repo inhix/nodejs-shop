@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "e2e": "playwright test",
+    "load": "node load/run.ts",
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "tsc --noEmit"
   },

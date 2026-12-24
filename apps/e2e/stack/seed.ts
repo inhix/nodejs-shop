@@ -1,9 +1,9 @@
-import { docker } from './processes.js';
+import { runSql } from './containers.ts';
 
 /** The storefront's catalog page size (apps/storefront catalog-params.ts). */
 const CATALOG_PAGE_SIZE = 24;
-import { API, CONTAINERS } from './stack-config.js';
-import type { StackState } from './stack-config.js';
+import { API, CONTAINERS } from './stack-config.ts';
+import type { StackState } from './stack-config.ts';
 
 /** Made-up Nova Poshta data: the directory sync needs a key the tests never have. */
 const PICKUP_POINTS_SQL = `
@@ -54,25 +54,6 @@ INSERT INTO product_popularity (product_id, buyers)
 SELECT product_id, count(*) FROM sold GROUP BY product_id;
 `;
 
-export function runSql(sql: string): void {
-  docker(
-    [
-      'exec',
-      '-i',
-      CONTAINERS.postgres,
-      'psql',
-      '-q',
-      '-v',
-      'ON_ERROR_STOP=1',
-      '-U',
-      'shop',
-      '-d',
-      'shop',
-    ],
-    sql,
-  );
-}
-
 interface Created {
   id: string;
   slug: string;
@@ -89,7 +70,7 @@ WHERE user_id = (SELECT id FROM users WHERE email = 'e2e-admin@shop.example');
 
 /** Test data through the admin API, as staff would enter it (#342). */
 export async function seed(adminPassword: string): Promise<Omit<StackState, 'pids'>> {
-  runSql(PICKUP_POINTS_SQL + POPULAR_SEARCHES_SQL);
+  runSql(CONTAINERS.postgres, PICKUP_POINTS_SQL + POPULAR_SEARCHES_SQL);
 
   const login = await fetch(`${API}/auth/login`, {
     method: 'POST',
@@ -98,7 +79,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
   });
   if (!login.ok) throw new Error(`Admin sign-in failed: ${String(login.status)}`);
   const { token } = (await login.json()) as { token: string };
-  runSql(ADMIN_PAST_SECOND_FACTOR_SQL);
+  runSql(CONTAINERS.postgres, ADMIN_PAST_SECOND_FACTOR_SQL);
   const call = async <T>(method: string, path: string, body: unknown): Promise<T> => {
     const response = await fetch(`${API}${path}`, {
       method,
@@ -260,7 +241,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     expectedOnHand: 0,
     reason: 'received',
   });
-  runSql(POPULAR_FABRICS_SQL);
+  runSql(CONTAINERS.postgres, POPULAR_FABRICS_SQL);
   const hatVariant = hat.variants[0]?.id;
   if (hatVariant === undefined) throw new Error('The hat has no variant');
   return {
