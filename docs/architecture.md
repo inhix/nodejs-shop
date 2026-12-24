@@ -496,7 +496,7 @@ erDiagram
         text status "pending | sent | failed"
         text provider_message_id "SES MessageId"
         timestamptz sent_at
-        text failure_reason "the provider's error name"
+        text failure_reason "the provider's error name, gave_up or outdated"
     }
     outbox_events {
         uuid id PK
@@ -741,7 +741,8 @@ An event is defined in the module that produces it (`defineEvent('order.placed',
 validates the payload. A consumer is a job handler that declares `consumes: orderPlaced`; the
 relay routes each event to every handler that consumes it. Payloads carry IDs and small facts,
 never personal data: consumers read the current state through the owning module's service
-(#157). Published events are deleted after 7 days; unpublished ones never are.
+(#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
+`notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 
 One consumer runs today, marked below; the others arrive with the phase named. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list
