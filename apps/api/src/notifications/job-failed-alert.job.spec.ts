@@ -38,14 +38,20 @@ function fakeRedis(options: { down?: boolean } = {}) {
       keys.set(key, value);
       return Promise.resolve('OK');
     },
+    get: (key: string) => Promise.resolve(keys.get(key) ?? null),
   } as unknown as RedisClient;
   return { redis, calls };
 }
 
-function fakeAlerts() {
+function fakeAlerts(options: { failures?: number } = {}) {
   const sent: { eventId: string; title: string; facts: unknown }[] = [];
+  let failures = options.failures ?? 0;
   const alerts = {
     send: (eventId: string, _orderId: null, alert: { title: string; facts: unknown }) => {
+      if (failures > 0) {
+        failures -= 1;
+        return Promise.reject(new Error('Mail service down'));
+      }
       sent.push({ eventId, title: alert.title, facts: alert.facts });
       return Promise.resolve('sent');
     },
@@ -70,6 +76,19 @@ describe('job failure alerts (#295)', () => {
       'evt-1',
       { NX: true, EX: 3600 },
     ]);
+  });
+
+  it('sends the alert on a retry when the first send failed (#423 M1)', async () => {
+    const { redis } = fakeRedis();
+    const { alerts, sent } = fakeAlerts({ failures: 1 });
+    const job = new JobFailedAlertJob(alerts, redis);
+
+    await expect(job.handle(envelope('evt-1'))).rejects.toThrow('Mail service down');
+    // Another failure of that job type meanwhile: the first event's alert is still on its way.
+    await job.handle(envelope('evt-2'));
+    await job.handle(envelope('evt-1'));
+
+    expect(sent.map((alert) => alert.eventId)).toEqual(['evt-1']);
   });
 
   it('alerts anyway while Redis is down', async () => {
