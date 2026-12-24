@@ -114,7 +114,7 @@ then is decided in the rate-limiting ADR.
 - Revocation is immediate and transactional, and "your devices" is a plain query.
 - The API's authentication is a bearer token, so the API itself needs no CSRF protection;
   the Next.js apps carry that responsibility, under the rules above.
-- **Known limitation:** staff have no second factor. TOTP for staff is planned for Phase 7.
+- Staff had no second factor when this was written; ADR 0037 adds one.
 - **Known limitation:** no email verification or password reset until SES (Phase 4). Both
   have since shipped: verification in ADR 0023 (#267), password reset in the amendment below.
 - Revisit if k6 load tests (Phase 7) show session lookups matter: add a Redis cache behind
@@ -161,8 +161,8 @@ then is decided in the rate-limiting ADR.
   out twice.
 - **Confirm:** the token must be live; then the new password passes the registration rules
   (length, Have I Been Pwned) and is hashed with Argon2id; then one transaction sets the hash,
-  clears the token only if it is still live (so two confirms cannot both succeed), and deletes
-  every session of the user. The token is checked before the slow work, so a dead link costs
+  clears the token only if it is still live (so two confirms cannot both succeed), marks the email
+  verified (#476, ADR 0023), and deletes every session of the user. The token is checked before the slow work, so a dead link costs
   no Argon2 time, and a breached password does not use the link up. A used, expired or unknown
   token answers 400 `invalid_password_reset_token`.
 - **A password change** (`POST /me/password`) also clears a pending reset token: the user

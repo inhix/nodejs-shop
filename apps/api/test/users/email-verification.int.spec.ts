@@ -116,8 +116,13 @@ describe('email verification (real Postgres and Redis)', () => {
     return decodeURIComponent(match[1]);
   }
 
-  function verify(token: string) {
-    return app.inject({ method: 'POST', url: '/auth/verify-email', payload: { token } });
+  function verify(token: string, sessionToken?: string) {
+    return app.inject({
+      method: 'POST',
+      url: '/auth/verify-email',
+      headers: sessionToken === undefined ? {} : { authorization: `Bearer ${sessionToken}` },
+      payload: { token },
+    });
   }
 
   function me(sessionToken: string) {
@@ -147,10 +152,10 @@ describe('email verification (real Postgres and Redis)', () => {
     expect(row?.emailVerificationTokenHash).not.toBe(token);
     expect(row?.emailVerificationTokenHash).toMatch(/^[0-9a-f]{64}$/);
 
-    expect((await verify(token)).statusCode).toBe(204);
+    expect((await verify(token, user.token)).statusCode).toBe(204);
 
     expect(userSchema.parse((await me(user.token)).json()).emailVerified).toBe(true);
-    const used = await verify(token);
+    const used = await verify(token, user.token);
     expect(used.statusCode).toBe(400);
     expect(problemDetailsSchema.parse(used.json()).code).toBe('invalid_verification_token');
     const [after] = await database.db.select().from(users).where(eq(users.id, user.id));
@@ -161,6 +166,42 @@ describe('email verification (real Postgres and Redis)', () => {
     expect(after?.emailVerifiedAt).toBeInstanceOf(Date);
   });
 
+  it("never verifies a stranger's account that used the customer's address (#476 U1)", async () => {
+    // Somebody signs up with the customer's address; the customer gets the email and opens it.
+    const stranger = await register();
+    const [request] = await requests(stranger.id);
+    await job.handle(request as EventEnvelope<{ userId: string }>);
+    const token = tokenFrom(sender.sent[0]);
+    const customer = await register();
+
+    const signedOut = await verify(token);
+    expect(signedOut.statusCode).toBe(401);
+    expect(problemDetailsSchema.parse(signedOut.json()).code).toBe('unauthenticated');
+    const elsewhere = await verify(token, customer.token);
+    expect(elsewhere.statusCode).toBe(403);
+    expect(problemDetailsSchema.parse(elsewhere.json()).code).toBe(
+      'verification_for_other_account',
+    );
+
+    for (const session of [stranger.token, customer.token]) {
+      expect(userSchema.parse((await me(session)).json()).emailVerified).toBe(false);
+    }
+    // The link was not used up: it still works in its own account.
+    expect((await verify(token, stranger.token)).statusCode).toBe(204);
+  });
+
+  it('works for a day', async () => {
+    const user = await register();
+    const [request] = await requests(user.id);
+    await job.handle(request as EventEnvelope<{ userId: string }>);
+
+    const [row] = await database.db.select().from(users).where(eq(users.id, user.id));
+
+    const lifetimeMs = (row?.emailVerificationExpiresAt?.getTime() ?? 0) - Date.now();
+    expect(lifetimeMs).toBeGreaterThan((24 * 60 - 1) * 60_000);
+    expect(lifetimeMs).toBeLessThanOrEqual(24 * 60 * 60_000);
+  });
+
   it('links an English account to the English page, and that link verifies (#310)', async () => {
     const user = await register('en');
     const [request] = await requests(user.id);
@@ -169,7 +210,7 @@ describe('email verification (real Postgres and Redis)', () => {
 
     const [email] = sender.sent;
     expect(email?.text).toContain(`${STOREFRONT}/en/verify-email#token=`);
-    expect((await verify(tokenFrom(email))).statusCode).toBe(204);
+    expect((await verify(tokenFrom(email), user.token)).statusCode).toBe(204);
   });
 
   it('refuses an expired token and an unknown one', async () => {
@@ -181,9 +222,9 @@ describe('email verification (real Postgres and Redis)', () => {
       .set({ emailVerificationExpiresAt: sql`now() - interval '1 second'` })
       .where(eq(users.id, user.id));
 
-    expect((await verify(tokenFrom(sender.sent[0]))).statusCode).toBe(400);
-    expect((await verify('x'.repeat(43))).statusCode).toBe(400);
-    const invalid = await verify('short');
+    expect((await verify(tokenFrom(sender.sent[0]), user.token)).statusCode).toBe(400);
+    expect((await verify('x'.repeat(43), user.token)).statusCode).toBe(400);
+    const invalid = await verify('short', user.token);
     expect(invalid.statusCode).toBe(400);
     expect(problemDetailsSchema.parse(invalid.json()).code).toBe('validation_error');
   });
@@ -202,8 +243,8 @@ describe('email verification (real Postgres and Redis)', () => {
     await job.handle(second as EventEnvelope<{ userId: string }>);
     const secondToken = tokenFrom(sender.sent[1]);
 
-    expect((await verify(firstToken)).statusCode).toBe(400);
-    expect((await verify(secondToken)).statusCode).toBe(204);
+    expect((await verify(firstToken, user.token)).statusCode).toBe(400);
+    expect((await verify(secondToken, user.token)).statusCode).toBe(204);
   });
 
   it('sends nothing for a user verified meanwhile', async () => {

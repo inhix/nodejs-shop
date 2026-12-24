@@ -160,7 +160,11 @@ log, and no server can read it either.
   to a server action as an argument or a hidden field, and the action checks it with the
   contract before calling the API. Nothing stores it: it is used once.
 - **The verification link confirms on its own** once the page has the token, with no extra click.
-  A mail scanner that runs scripts could confirm it first, which proves only what the click would.
+  Only in the account it was sent for (#476 U1): a visitor without a session, or in another
+  account, is asked to sign in, and `/login?next=/verify-email` brings them back to finish.
+  Meanwhile the token is kept in `sessionStorage` (this tab only) and removed as it is read: alone
+  it confirms nothing. Those who do not know the password are pointed to the password reset, which
+  confirms the email too. A mail scanner has no session, so it can no longer confirm anything.
   Run once per page even in development, where React runs effects twice.
 - **Without JavaScript** the token never reaches the server, so these pages say JavaScript is
   needed. The reset request form (email only) still works without it. This is the price of

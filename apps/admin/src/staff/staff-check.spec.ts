@@ -18,6 +18,7 @@ function user(role: Role): CurrentUser {
       expiresAt: '2026-12-21T12:00:00.000Z',
       absoluteExpiresAt: '2026-12-21T20:00:00.000Z',
     },
+    secondFactor: 'verified',
   };
 }
 

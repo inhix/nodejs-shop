@@ -45,7 +45,7 @@ The `payments` module owns `refunds`:
 | `reason` | `order` (from `refund_pending`) \| `excess` (an `excess_reason` payment) \| `manual` (a `reversed` we did not request) |
 | `amount`, `currency` | Kopiykas, always the full payment amount; the payment's currency |
 | `status` | `pending` \| `processing` \| `succeeded` \| `failed` |
-| `method` | `provider` (card) \| `bank_transfer` (COD, recorded by staff) |
+| `method` | `provider` (card) \| `bank_transfer` (COD, or a refused card refund; recorded by staff) |
 | `provider_modified_at` | For stale updates, as on payments |
 | `recorded_by` | Staff user for `bank_transfer` |
 
@@ -181,3 +181,24 @@ changed: staff decide whether the order should be cancelled.
   settles that refund (and so completes the order) instead of recording a `manual` one, which
   would block any new refund and leave the order in `refund_pending`. A `manual` refund is still
   recorded for a payment we never tried to refund.
+- **An order cancelled after a refund outside the shop** (#433 R1). Its payment already has a
+  succeeded `manual` refund, so no refund is created; the request completes the order instead
+  (`refund_completed`), without a second `refund.succeeded` or return receipt.
+
+### Refused card refunds by bank transfer (#472 T1, approved 2026-12-24)
+
+- **The problem.** A refused card refund is retried once a day. Staff who sent the money by bank
+  transfer meanwhile had no way to record it, so a later retry could pay the customer twice.
+- **First switch, then pay.** `POST /admin/orders/{id}/refund/bank-transfer` replaces the refused
+  refund by a `bank_transfer` refund in `pending`. The unique index allows one live refund per
+  payment, so from that moment no retry can start; one that started first makes the switch fail
+  with 409 `refund_not_refused`. Staff then send the money and record it as for cash on delivery.
+  A single "I have paid" button would leave the retry open between the payment and the click.
+- **Asked once more.** Before switching, the provider is asked for the payment's status. If the
+  money went back after all, the card refund is settled and there is nothing to send; if the
+  provider does not answer, the switch is refused with 503 `provider_unavailable`.
+- **Excess payments** work the same way, one refund at a time, so staff always know which money
+  they are recording. Their order is not changed.
+- **A reversal while a transfer waits** (someone refunded in the cabinet) settles the card refund
+  and closes the transfer as `failed` with the reason `returned_to_card`. One that arrives after
+  the transfer was recorded means the money went back twice, and is logged as an error.

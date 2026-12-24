@@ -102,6 +102,9 @@ function assertQuantityFits(variant: QuantityRule, quantity: number): void {
  * Carts (#159). Every change runs in one transaction with the cart row locked, so two tabs
  * adding at once cannot break the limits. Prices come from the catalog on every read; stock
  * is checked against what is available now, but nothing is reserved (checkout does that).
+ *
+ * Inside a transaction every query takes `tx`, the other modules' reads too: one that asked the
+ * pool for a second connection would wait on itself once enough changes run at once (#425 N1).
  */
 @Injectable()
 export class CartService {
@@ -150,7 +153,7 @@ export class CartService {
       if (line === undefined && (await this.lineCount(cart.id, 'product', tx)) >= MAX_CART_LINES) {
         throw cartLimit(`At most ${String(MAX_CART_LINES)} different items per cart.`);
       }
-      await this.requireStock(request.variantId, quantity);
+      await this.requireStock(request.variantId, quantity, tx);
 
       await tx
         .insert(cartItems)
@@ -194,7 +197,7 @@ export class CartService {
         if ((await this.lineCount(cart.id, 'sample', tx)) >= MAX_CART_SAMPLES) {
           throw cartLimit(`At most ${String(MAX_CART_SAMPLES)} samples per cart.`);
         }
-        await this.requireStock(variantId, variant.minQuantity);
+        await this.requireStock(variantId, variant.minQuantity, tx);
         await tx
           .insert(cartItems)
           .values({ cartId: cart.id, variantId, kind: 'sample', quantity: 1 });
@@ -216,7 +219,7 @@ export class CartService {
   ): Promise<Cart> {
     const cartId = await this.db.transaction(async (tx) => {
       const { cart, quantity } = await this.requireLine(owner, variantId, 'product', tx);
-      const variant = (await this.catalog.variantsForCart([variantId], locale)).get(variantId);
+      const variant = (await this.catalog.variantsForCart([variantId], locale, tx)).get(variantId);
       // A cart line's variant always exists: variants are never hard-deleted (FK RESTRICT).
       if (variant === undefined) throw notFound('No such variant, or it is not on sale.');
       // Any quantity must fit the variant's line limit, minimum and step (ADR 0032).
@@ -226,7 +229,7 @@ export class CartService {
       // (#182 H10), as adding one is, and fit what is in stock.
       if (request.quantity > quantity) {
         if (!variant.buyable) throw notFound('No such variant, or it is not on sale.');
-        await this.requireStock(variantId, request.quantity);
+        await this.requireStock(variantId, request.quantity, tx);
       }
       await tx
         .update(cartItems)
@@ -450,6 +453,7 @@ export class CartService {
     const variants = await this.catalog.variantsForCart(
       over.map((line) => line.variantId),
       'uk',
+      tx,
     );
     const pieces = over
       .map((line) => line.variantId)
@@ -468,8 +472,9 @@ export class CartService {
   }
 
   /** 409 when fewer than `quantity` are available now. Never says how many are (#80). */
-  private async requireStock(variantId: string, quantity: number): Promise<void> {
-    const available = (await this.inventory.stockFor([variantId])).get(variantId)?.available ?? 0;
+  private async requireStock(variantId: string, quantity: number, tx: Transaction): Promise<void> {
+    const stock = await this.inventory.stockFor([variantId], tx);
+    const available = stock.get(variantId)?.available ?? 0;
     if (quantity > available) {
       throw new ProblemException(HttpStatus.CONFLICT, {
         code: 'insufficient_stock',

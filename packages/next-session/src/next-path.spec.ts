@@ -16,6 +16,22 @@ describe('safeNextPath', () => {
     }
   });
 
+  it('refuses a path that would name another host once a locale prefix is dropped (#430 P1)', () => {
+    const localized = { ...options, locales: ['uk', 'en'] };
+    for (const value of [
+      '/en//evil.test/x',
+      '/en/en//evil.test/x',
+      '/uk/en//evil.test/x',
+      '/en/\\evil.test/x',
+      '/en/.//evil.test/x',
+    ]) {
+      expect(safeNextPath(value, localized), value).toBeNull();
+      expect(safeNextPath(value, options), value).toBeNull();
+    }
+    // Only the path: a query may hold an address.
+    expect(safeNextPath('/en/catalog?q=//x', localized)).toBe('/catalog?q=//x');
+  });
+
   it('keeps locale-looking segments when no locales are given', () => {
     expect(safeNextPath('/en/orders', options)).toBe('/en/orders');
     expect(safeNextPath('/en/orders', { ...options, locales: ['en'] })).toBe('/orders');

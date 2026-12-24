@@ -35,12 +35,10 @@ export const RATE_LIMITS = {
     whenRedisIsDown: 'count-in-memory',
   },
   /**
-   * Failed logins on one staff or admin account from all IPs together (ADR 0014). Customers
-   * have no such limit, so nobody can lock them out; staff accounts hold every order and
-   * customer, have no second factor yet, and are few, so for them distributed guessing is the
-   * bigger risk. Set high (NIST SP 800-63B allows up to 100), with a warning logged when it is
-   * reached. A success gives its own slot back but never clears the window: an attack under
-   * way must not get a fresh budget because the real person signed in meanwhile.
+   * Failed logins on one staff or admin account from all IPs together (ADR 0014). Reaching it
+   * only logs a warning and refuses nothing: a guessed password does not get past the second
+   * factor (ADR 0037), and a refusal would let anyone keep a staff member out (#423 M9). A success
+   * gives its own slot back but never clears the window, so an attack under way stays counted.
    */
   staffLoginFailuresPerAccount: {
     scope: 'login-staff',
@@ -128,6 +126,17 @@ export const RATE_LIMITS = {
   passwordChangeFailuresPerUser: {
     scope: 'password-user',
     limit: 10,
+    windowMs: 15 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /**
+   * Wrong second factor codes, per staff account (ADR 0037). Only someone who knows the password
+   * gets to try, and a guess has 3 chances in a million (one per accepted 30-second step), so 5
+   * per 15 minutes keep guessing hopeless. In memory while Redis is down, like failed logins.
+   */
+  secondFactorFailuresPerUser: {
+    scope: 'second-factor-user',
+    limit: 5,
     windowMs: 15 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },

@@ -41,13 +41,14 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Every route except `/health/*` | client IP | 600 per minute |
 | Failed logins | client IP | 100 per 15 minutes |
 | Failed logins | email + client IP (hashed) | 10 per 15 minutes |
-| Failed logins on a staff or admin account | user, all IPs together | 50 per hour |
+| Failed logins on a staff or admin account (only a warning, see below) | user, all IPs together | 50 per hour |
 | Sign-ups | client IP | 10 per hour |
 | Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
 | Guest card orders placed | client IP | 10 per hour |
 | Cancels and switches to COD (`POST /store/orders/:id/...`) | client IP | 10 per minute |
 | New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
+| Wrong second factor codes (ADR 0037) | user | 5 per 15 minutes |
 | Password reset emails (`POST /auth/password-reset/request`) | client IP | 20 per hour |
 | Password reset emails (`POST /auth/password-reset/request`) | email (hashed) | 3 per hour |
 
@@ -61,19 +62,13 @@ We limit requests in the API with our own fixed-window counters in Redis
   flooding their inbox.
 - Password reset requests count every attempt, whether or not the email has an account, so
   the limits reveal nothing about which emails exist.
-- **Staff and admin accounts do have one**, keyed by user ID, counted first like every
-  sign-in limit (ADR 0016). The trade-off is the other way round for them: they reach every
-  order and customer, have no second factor yet, and are few, so many IPs guessing one staff
-  password is the bigger risk, and an hour without a new sign-in (existing sessions keep
-  working) is the smaller cost. Hence a high threshold (NIST SP 800-63B allows up to 100
-  consecutive failures), a window that clears itself, and a structured warning
-  (`event: staff_login_failures_across_ips`, user ID and role, no email) when an account
-  reaches it, for staff to act on (block at the WAF, change the password). A success gives its
-  own slot back but never clears the window, so an attack does not get a fresh budget when the
-  real person signs in. Only accounts that exist and are staff get a window; unknown emails and
-  customers never do. A refusal (429 instead of 401) tells an attacker who has already failed
-  50 times that the email is a staff account; accepted. A second factor (planned) replaces
-  this as the main defence.
+- **Staff and admin accounts have a warning instead**, keyed by user ID: 50 failed logins in an hour
+  from all IPs together log `event: staff_login_failures_across_ips` (user ID and role, no email),
+  for staff to act on (block at the WAF, change the password). A success gives its own slot back
+  but never clears the window, so an attack under way stays counted. Until every staff account
+  needed a second factor (ADR 0037) the 51st attempt was refused; that let anyone who knew a staff
+  email keep the person from signing in (#423 M9), and a guessed password no longer opens anything.
+  Only accounts that exist and are staff get a window; unknown emails and customers never do.
 - **Guest card orders are limited per IP**, not only per cart (#182 H4 counts at most 3 unpaid
   card orders per guest cart, but a fresh cart token starts again at zero). The slot is taken
   before the checkout runs and given back unless it places a new guest card order, so refused
@@ -124,7 +119,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 - **Sliding windows** (Cloudflare's approximation) or **token buckets** (Stripe): smoother
   at window boundaries, more code; revisit if boundary bursts become a problem.
 - **Only at the edge (AWS WAF rate-based rules):** coarse IP limits only; WAF cannot count
-  failed logins or key on email + IP. Planned as an outer layer in Phase 7, not a substitute.
+  failed logins or key on email + IP. Planned as an outer layer in Phase 8, not a substitute.
 - **A per-email limit across all IPs:** stops distributed guessing on one account, but lets
   anyone lock a customer out.
 - **Rate-limit headers (`RateLimit`, `RateLimit-Policy`) on every response:** useful for

@@ -35,7 +35,7 @@ const RECHECK_UNCONFIRMED_MS = 24 * 60 * 60 * 1000;
 /** Processing refunds one reconciliation pass checks. */
 const RECONCILE_BATCH = 100;
 
-/** A cash-on-delivery refund staff still have to send and record (#257). */
+/** A refund staff still have to send from the bank and record: COD (#257), or a refused card one. */
 const WAITING_FOR_TRANSFER = { method: 'bank_transfer', status: 'pending' } as const;
 
 /** A refund as this module knows it: staff's names belong to the users module (#420). */
@@ -47,6 +47,26 @@ export function isWaitingForTransfer(refund: Pick<AdminRefund, 'method' | 'statu
     refund.method === WAITING_FOR_TRANSFER.method && refund.status === WAITING_FOR_TRANSFER.status
   );
 }
+
+/**
+ * The refund `switchToTransfer` would take over (#472 T1): the oldest payment whose card refund
+ * was refused and that has no other refund open or done. None while a transfer waits to be
+ * recorded, so staff always know which money they are recording.
+ */
+export function refusedRefund<Row extends Pick<AdminRefund, 'paymentId' | 'method' | 'status'>>(
+  refunds: readonly Row[],
+): Row | undefined {
+  if (refunds.some((refund) => isWaitingForTransfer(refund))) return undefined;
+  const settledOrOpen = new Set(
+    refunds.filter((refund) => refund.status !== 'failed').map((refund) => refund.paymentId),
+  );
+  const [first] = refunds.filter((refund) => !settledOrOpen.has(refund.paymentId));
+  // The latest try of that payment: the one a reversal would confirm.
+  return refunds.findLast(
+    (refund) => refund.paymentId === first?.paymentId && refund.method === 'provider',
+  );
+}
+
 /** Orders and stuck refunds one catch-up run handles; the next run takes the rest. */
 const CATCH_UP_BATCH = 200;
 /** After a refusal, the catch-up asks the provider again only this much later (#257, Q5). */
@@ -101,7 +121,8 @@ export class RefundsService {
   /**
    * The refund for an order in `refund_pending` (ADR 0011): its card payment through the
    * provider, or its COD payment by bank transfer (staff record it, 4h-2). Idempotent: an order
-   * whose payment already has a live refund is left alone. Returns whether it created one.
+   * whose payment already has a live refund is left alone, unless that refund was made outside the
+   * shop: the money is back, so the order is completed. Returns whether it created one.
    */
   async requestForOrder(orderId: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
@@ -136,11 +157,47 @@ export class RefundsService {
         })
         .onConflictDoNothing()
         .returning();
-      if (refund === undefined) return false;
+      if (refund === undefined) {
+        await this.completeIfRefundedOutside(orderId, payment.id, tx);
+        return false;
+      }
       if (refund.method === 'provider') await this.announce(refund, tx);
       this.logger.log({ orderId, refundId: refund.id, method: refund.method }, 'Refund requested');
       return true;
     });
+  }
+
+  /**
+   * An order cancelled after its payment was refunded in the provider's cabinet (a `manual`
+   * refund): nothing is left to send, and no later update would complete it (#433 R1). Its return
+   * receipt came with the `manual` refund, so `refund.succeeded` is not written again.
+   */
+  private async completeIfRefundedOutside(
+    orderId: string,
+    paymentId: string,
+    tx: Transaction,
+  ): Promise<void> {
+    const [outside] = await tx
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.paymentId, paymentId),
+          eq(refunds.reason, 'manual'),
+          eq(refunds.status, 'succeeded'),
+        ),
+      );
+    if (outside === undefined) return;
+    // Only an order still in `refund_pending` can complete, so a repeat changes nothing.
+    const result = await this.orders.applyEvent(
+      orderId,
+      { type: 'refund_completed', actor: 'system' },
+      null,
+      tx,
+    );
+    if (result.ok) {
+      this.logger.log({ orderId, refundId: outside.id }, 'Order completed by an outside refund');
+    }
   }
 
   /**
@@ -192,7 +249,72 @@ export class RefundsService {
   }
 
   /**
-   * Staff sent a COD order's money back by bank transfer (#257): its pending bank-transfer refund
+   * Whether the money of a refused card refund went back after all (staff refunded it in the
+   * cabinet, or the refusal was wrong): then the refund is settled. Asked before staff are told to
+   * send a transfer. Throws while the provider does not answer; a provider that refuses to answer
+   * (a closed merchant account) is no reason to keep the customer waiting.
+   */
+  async settleIfReversed(refundId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({
+        provider: payments.provider,
+        providerRef: payments.providerRef,
+        expiresAt: payments.expiresAt,
+      })
+      .from(refunds)
+      .innerJoin(payments, eq(payments.id, refunds.paymentId))
+      .where(eq(refunds.id, refundId));
+    if (row === undefined || row.providerRef === null || row.provider === 'nova_poshta') {
+      throw new Error(`Refund ${refundId} has no card payment to ask about`);
+    }
+    const client = this.providers.get(row.provider);
+    if (client === undefined) {
+      this.logger.error({ refundId, provider: row.provider }, 'No credentials to check a refund');
+      return false;
+    }
+    let current: Awaited<ReturnType<PaymentProvider['fetchStatus']>>;
+    try {
+      current = await client.fetchStatus({
+        providerRef: row.providerRef,
+        expiresAt: row.expiresAt,
+      });
+    } catch (error) {
+      if (!(error instanceof PaymentProviderError) || error.retryable) throw error;
+      this.logger.error({ refundId, err: error }, 'Provider refused a refund status check');
+      return false;
+    }
+    if (current?.status !== 'reversed') return false;
+    const { modifiedAt } = current;
+    await this.db.transaction((tx) => this.settle(refundId, modifiedAt, tx, ['failed']));
+    return true;
+  }
+
+  /**
+   * Replaces a refused card refund by a bank transfer that staff will send and record (#472 T1).
+   * As the payment's one live refund it stops the daily retries from this moment on, so the
+   * money cannot go back both ways. Undefined when the payment has a live refund again (a retry
+   * just started, or it was settled).
+   */
+  async switchToTransfer(refundId: string, tx: Transaction): Promise<string | undefined> {
+    const [refused] = await tx.select().from(refunds).where(eq(refunds.id, refundId));
+    if (refused === undefined) throw new Error(`No refund ${refundId}`);
+    const [transfer] = await tx
+      .insert(refunds)
+      .values({
+        paymentId: refused.paymentId,
+        orderId: refused.orderId,
+        reason: refused.reason,
+        ...WAITING_FOR_TRANSFER,
+        amount: refused.amount,
+        currency: refused.currency,
+      })
+      .onConflictDoNothing()
+      .returning({ id: refunds.id });
+    return transfer?.id;
+  }
+
+  /**
+   * Staff sent an order's money back by bank transfer (#257, #472): its pending bank-transfer refund
    * becomes `succeeded`, with who recorded it and the bank's reference; the order completes in
    * the same transaction (ADR 0022). The caller holds the transaction and writes the audit entry.
    */
@@ -429,15 +551,35 @@ export class RefundsService {
         and(eq(refunds.paymentId, payment.id), inArray(refunds.status, ['pending', 'processing'])),
       )
       .for('update');
-    if (open !== undefined) {
+    if (open?.method === 'provider') {
       await this.settle(open.id, modifiedAt, tx);
       return;
     }
+    if (open !== undefined) {
+      // The card refund went through while staff were to send a transfer (#472 T1): the transfer
+      // is called off, and the refused card refund below is the one that succeeded.
+      await tx
+        .update(refunds)
+        .set({ status: 'failed', failureReason: 'returned_to_card' })
+        .where(eq(refunds.id, open.id));
+      this.logger.error(
+        { refundId: open.id, orderId: open.orderId },
+        'Money returned to the card while a bank transfer was waiting',
+      );
+    }
     const [done] = await tx
-      .select({ id: refunds.id })
+      .select({ id: refunds.id, method: refunds.method })
       .from(refunds)
       .where(and(eq(refunds.paymentId, payment.id), eq(refunds.status, 'succeeded')));
-    if (done !== undefined) return;
+    if (done !== undefined) {
+      if (done.method === 'bank_transfer') {
+        this.logger.error(
+          { refundId: done.id, orderId: payment.orderId },
+          'Money returned twice: by bank transfer and to the card',
+        );
+      }
+      return;
+    }
     // Our latest refund of this payment was refused, yet the money went back (the refusal came
     // while an earlier send was still going through, or staff refunded it by hand after it): that
     // refund is settled, so an order refund completes the order. A `manual` row instead would

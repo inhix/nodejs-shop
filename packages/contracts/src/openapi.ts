@@ -42,6 +42,13 @@ import {
   userSchema,
 } from './users/users.js';
 import {
+  recoveryCodesSchema,
+  secondFactorCodeRequestSchema,
+  secondFactorConfirmedSchema,
+  secondFactorSetupSchema,
+  startSecondFactorRequestSchema,
+} from './users/second-factor.js';
+import {
   adminUserListQuerySchema,
   adminUserListSchema,
   adminUserSchema,
@@ -236,7 +243,13 @@ const DATABASE_BUSY =
 
 const unauthenticated = problem('No valid session (`unauthenticated`).');
 
-const forbidden = problem('Signed in, but missing the permission (`forbidden`).');
+const forbidden = problem(
+  'Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).',
+);
+
+const incorrectCode = badRequest(
+  'Invalid body, or the code is wrong, expired or already used (`incorrect_code`).',
+);
 
 const storageUnavailable = problem(
   'Image storage is not responding (`storage_unavailable`); nothing was saved. Retry after `Retry-After` seconds.',
@@ -282,12 +295,17 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['auth'],
       summary: 'Verify an email with the token from the verification link',
       description:
-        'The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. Staff roles require a verified email.',
+        'The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. It works only in a session of the account it was sent for: anyone can sign up with an address that is not theirs. Confirming a password reset verifies the email too. Staff roles require a verified email.',
+      security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: verifyEmailRequestSchema } } },
       responses: {
         '204': { description: 'The email is verified.' },
         '400': badRequest(
           'The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).',
+        ),
+        '401': unauthenticated,
+        '403': problem(
+          'The link belongs to another account (`verification_for_other_account`). It stays usable.',
         ),
       },
     },
@@ -400,6 +418,92 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Invalid body, wrong current password (`incorrect_password`), a breached new password (`password_breached`) or a new password that is the current one (`password_unchanged`).',
         ),
         '401': unauthenticated,
+      },
+    },
+  },
+  '/me/second-factor': {
+    post: {
+      operationId: 'startSecondFactor',
+      tags: ['auth'],
+      summary: 'Start setting up an authenticator app (staff and admins)',
+      description:
+        'Returns a new secret, which does nothing until `POST /me/second-factor/confirm`. An account that has a second factor keeps it until then; replacing it needs a session that passed it. A wrong password is limited to 10 per 15 minutes per user (429 with `Retry-After`).',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: startSecondFactorRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The secret, for a QR code or for typing in.',
+          content: { 'application/json': { schema: secondFactorSetupSchema } },
+        },
+        '400': badRequest('Invalid body, or a wrong current password (`incorrect_password`).'),
+        '401': unauthenticated,
+        '403': problem(
+          'The user is a customer (`forbidden`), or must pass the current second factor first (`second_factor_required`).',
+        ),
+      },
+    },
+  },
+  '/me/second-factor/confirm': {
+    post: {
+      operationId: 'confirmSecondFactor',
+      tags: ['auth'],
+      summary: 'Turn the second factor on with a first code from the app',
+      description:
+        'Ends every session of the user, returns a new one for this device that has passed the second factor, and the recovery codes, shown only here. Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: secondFactorCodeRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The second factor is on.',
+          content: { 'application/json': { schema: secondFactorConfirmedSchema } },
+        },
+        '400': incorrectCode,
+        '401': unauthenticated,
+        '403': problem(
+          'The user is a customer (`forbidden`), or must pass the current second factor first (`second_factor_required`).',
+        ),
+        '409': problem('No set-up was started (`second_factor_not_started`).'),
+      },
+    },
+  },
+  '/me/second-factor/verify': {
+    post: {
+      operationId: 'verifySecondFactor',
+      tags: ['auth'],
+      summary: 'Pass the second factor with a code from the app or a recovery code',
+      description:
+        'Replaces this session with a new one that staff routes accept. Every code works once. Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: secondFactorCodeRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The new session; the old token stops working.',
+          content: { 'application/json': { schema: sessionSchema } },
+        },
+        '400': incorrectCode,
+        '401': unauthenticated,
+        '409': problem('The account has no second factor (`second_factor_off`).'),
+      },
+    },
+  },
+  '/me/second-factor/recovery-codes': {
+    post: {
+      operationId: 'replaceRecoveryCodes',
+      tags: ['auth'],
+      summary: 'Get new recovery codes; the earlier ones stop working',
+      description:
+        'Needs a session that passed the second factor, and a new code from the app (not a recovery code). Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: secondFactorCodeRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The new codes, shown only here.',
+          content: { 'application/json': { schema: recoveryCodesSchema } },
+        },
+        '400': incorrectCode,
+        '401': unauthenticated,
+        '403': problem('This session has not passed the second factor (`second_factor_required`).'),
+        '409': problem('The account has no second factor (`second_factor_off`).'),
       },
     },
   },
@@ -1746,13 +1850,38 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/admin/orders/{id}/refund/bank-transfer': {
+    post: {
+      operationId: 'refundAdminOrderByTransfer',
+      tags: ['admin'],
+      summary: 'Replace a refused card refund by a bank transfer (permission `orders:write`)',
+      description:
+        'The provider refused the card refund. Call this **before** sending the money: the shop stops retrying the card, and a `bank_transfer` refund waits until staff record it (`/admin/orders/{id}/refund/recorded`). If the provider says the money already went back, the card refund is settled instead and nothing is left to send. Repeating it changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The order, with the refund to send or the settled one.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem('The order has no refused card refund (`refund_not_refused`).'),
+        '503': problem(
+          'The provider did not answer, so the money may already be back (`provider_unavailable`). Do not send it; try again later.',
+        ),
+      },
+    },
+  },
   '/admin/orders/{id}/refund/recorded': {
     post: {
       operationId: 'recordAdminOrderRefund',
       tags: ['admin'],
-      summary: 'Record a cash-on-delivery refund sent by bank transfer (permission `orders:write`)',
+      summary: 'Record a refund sent by bank transfer (permission `orders:write`)',
       description:
-        'Staff sent the money back by bank transfer outside the shop: the refund is recorded with the bank reference, and the order becomes `refunded`. Repeating it changes nothing.',
+        'Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it changes nothing.',
       security: SESSION_SECURITY,
       requestParams: { path: idParamsSchema },
       requestBody: { content: { 'application/json': { schema: recordRefundRequestSchema } } },
@@ -1879,7 +2008,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '401': unauthenticated,
         '403': problem(
-          'Missing the permission (`forbidden`), or the user is changing their own role (`own_role`).',
+          'Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or the user is changing their own role (`own_role`).',
         ),
         '404': problem('No such user (`not_found`).'),
         '409': problem(
@@ -1900,6 +2029,26 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '401': unauthenticated,
         '403': forbidden,
+        '404': problem('No such user (`not_found`).'),
+      },
+    },
+  },
+  '/admin/users/{id}/second-factor': {
+    delete: {
+      operationId: 'resetUserSecondFactor',
+      tags: ['admin'],
+      summary: "Remove a user's second factor, e.g. after a lost phone (permission `users:manage`)",
+      description:
+        'Also ends their sessions. They sign in with the password and set it up again. Nothing changes for a user without one.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '204': { description: 'The user has no second factor.' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': problem(
+          'Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or it is the admin’s own (`own_second_factor`).',
+        ),
         '404': problem('No such user (`not_found`).'),
       },
     },

@@ -24,6 +24,7 @@ import { users } from '../../src/users/users.schema.js';
 import { createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 const BACKFILL = new URL(
@@ -83,7 +84,7 @@ describe('stock levels (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return sessionSchema.parse(login.json()).token;
+    return await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
   async function call(

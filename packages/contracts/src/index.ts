@@ -29,4 +29,5 @@ export * from './catalog/store.js';
 export * from './cart/cart.js';
 export * from './inventory/stock.js';
 export * from './users/users.js';
+export * from './users/second-factor.js';
 export * from './users/admin-users.js';
