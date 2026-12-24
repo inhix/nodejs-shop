@@ -58,6 +58,7 @@ Not covered:
 
 Commit b73e793 (#425 N4: stock and colours only for the products asked for, no JIT, 120 searches and
 filters a minute per IP). Same computer and settings as below, one run of the scenarios that browse.
+A few lint runs of a few seconds each overlapped with it; they can only have made it slower.
 To be repeated after the other review fixes.
 
 **With 100 customers, everything in `mixed` meets its target except the suggestions while typing.**
