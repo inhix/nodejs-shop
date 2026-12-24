@@ -103,7 +103,8 @@ We limit requests in the API with our own fixed-window counters in Redis
   count in a bounded in-memory map in each instance (ADR 0012). With N instances, an attacker
   gets up to N times the login limit during an outage. The wrong-current-password and the two
   password reset limits count in memory too, so an outage does not turn the reset form into
-  an open mail relay.
+  an open mail relay. So do the two verification email limits (#484 Y2, 2026-12-24): the emails
+  wait in the outbox and would all go out when Redis returns.
 - The limiter logs a warning at most once a minute while Redis is down.
 
 ## Consequences

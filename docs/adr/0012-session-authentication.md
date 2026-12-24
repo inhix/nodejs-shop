@@ -165,8 +165,10 @@ then is decided in the rate-limiting ADR.
   verified (#476, ADR 0023), and deletes every session of the user. The token is checked before the slow work, so a dead link costs
   no Argon2 time, and a breached password does not use the link up. A used, expired or unknown
   token answers 400 `invalid_password_reset_token`.
-- **A password change** (`POST /me/password`) also clears a pending reset token: the user
-  plainly knows their password, and an old reset email should not outlive that.
+- **A password change** (`POST /me/password`) also cleared a pending reset token.
+  *Amended by #484 (Y1), approved 2026-12-24:* it no longer does. Somebody who knows the password
+  could change it every few seconds and so cancel every link the owner of the address asks for.
+  The link still works once, for an hour, and only the mailbox receives it.
 - **Not audited:** a reset is the customer's own action on their account, which
   `docs/api-conventions.md` (Auditing) leaves to structured logs. Request and reset are logged
   with the user ID (and the IP for a request), never the email or the token.

@@ -142,18 +142,21 @@ export const RATE_LIMITS = {
     windowMs: 15 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
-  /** Verification emails one user may ask for (#267): one a minute, five a day. */
+  /**
+   * Verification emails one user may ask for (#267): one a minute, five a day. In memory while
+   * Redis is down: the emails wait in the outbox and would all go out afterwards (#484 Y2).
+   */
   verificationEmailsPerUserMinute: {
     scope: 'verify-email-user-minute',
     limit: 1,
     windowMs: MINUTE_MS,
-    whenRedisIsDown: 'allow',
+    whenRedisIsDown: 'count-in-memory',
   },
   verificationEmailsPerUserDay: {
     scope: 'verify-email-user-day',
     limit: 5,
     windowMs: 24 * 60 * MINUTE_MS,
-    whenRedisIsDown: 'allow',
+    whenRedisIsDown: 'count-in-memory',
   },
   /**
    * Password reset emails asked for from one IP, whatever the email: stops one machine mailing

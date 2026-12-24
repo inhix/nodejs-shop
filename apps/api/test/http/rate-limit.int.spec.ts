@@ -744,6 +744,19 @@ describe('rate limits (real Redis and Postgres)', () => {
       );
     }, 30_000);
 
+    it('still sends one confirmation email a minute, counting in memory (#484 Y2)', async () => {
+      const session = sessionSchema.parse((await register(nextIp())).json());
+      const resend = () =>
+        app.inject({
+          method: 'POST',
+          url: '/me/email-verification',
+          remoteAddress: nextIp(),
+          headers: { authorization: `Bearer ${session.token}` },
+        });
+      expect((await resend()).statusCode).toBe(204);
+      expectRateLimited(await resend());
+    });
+
     it('still limits wrong current passwords, counting in memory (#91)', async () => {
       // Signed up before Redis stopped would be cleaner, but sign-ups fail open: fine here.
       const session = sessionSchema.parse((await register(nextIp())).json());
