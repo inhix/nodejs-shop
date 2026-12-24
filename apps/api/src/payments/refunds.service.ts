@@ -390,6 +390,21 @@ export class RefundsService {
     return { outcome: 'recorded', refundId: pending.id };
   }
 
+  /** Refunds that succeeded in this time, for missing return receipts (#472). */
+  async succeededBetween(from: Date, to: Date): Promise<{ id: string; paymentId: string }[]> {
+    return this.db
+      .select({ id: refunds.id, paymentId: refunds.paymentId })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.status, 'succeeded'),
+          gt(refunds.updatedAt, from),
+          lt(refunds.updatedAt, to),
+        ),
+      )
+      .orderBy(asc(refunds.updatedAt), asc(refunds.id));
+  }
+
   /** What a return receipt needs from a refund (ADR 0021, #261); undefined if there is none. */
   async refundForReceipt(refundId: string): Promise<RefundForReceipt | undefined> {
     const [row] = await this.db

@@ -131,7 +131,7 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
   });
 
-  it('schedules the nightly shift close (#261) and the late COD receipts (#423)', async () => {
+  it('schedules the nightly shift close (#261) and the late and missing receipts (#423, #472)', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('fiscalization').getJobSchedulers();
     expect(
       schedulers
@@ -145,8 +145,20 @@ describe('worker process (real Postgres and Redis)', () => {
     ).toEqual([
       { key: 'fiscalization.close_shift', pattern: '45 23 * * *', tz: 'Europe/Kyiv', attempts: 6 },
       {
+        key: 'fiscalization.issue_missing_receipts',
+        pattern: '5 * * * *',
+        tz: 'Europe/Kyiv',
+        attempts: 8,
+      },
+      {
         key: 'fiscalization.record_late_cod_receipts',
         pattern: '20 */6 * * *',
+        tz: 'Europe/Kyiv',
+        attempts: 8,
+      },
+      {
+        key: 'fiscalization.report_missing_receipts',
+        pattern: '35 8 * * *',
         tz: 'Europe/Kyiv',
         attempts: 8,
       },

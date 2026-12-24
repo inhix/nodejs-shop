@@ -64,6 +64,7 @@ import {
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
@@ -75,8 +76,10 @@ import { CodSaleReceiptJob } from '../fiscalization/cod-sale-receipt.job.js';
 import { DropCodDraftOnCancelJob } from '../fiscalization/drop-cod-draft-on-cancel.job.js';
 import { DropCodDraftOnReturnJob } from '../fiscalization/drop-cod-draft-on-return.job.js';
 import { ExcessSaleReceiptJob } from '../fiscalization/excess-sale-receipt.job.js';
+import { IssueMissingReceiptsJob } from '../fiscalization/issue-missing-receipts.job.js';
 import { LateCodReceiptJob } from '../fiscalization/late-cod-receipt.job.js';
 import { RegisterCodDraftJob } from '../fiscalization/register-cod-draft.job.js';
+import { ReportMissingReceiptsJob } from '../fiscalization/report-missing-receipts.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
@@ -160,6 +163,8 @@ export class WorkerModule {
             RegisterCodDraftJob,
             CodSaleReceiptJob,
             LateCodReceiptJob,
+            IssueMissingReceiptsJob,
+            ReportMissingReceiptsJob,
             DropCodDraftOnCancelJob,
             DropCodDraftOnReturnJob,
             ReturnReceiptJob,
@@ -175,6 +180,7 @@ export class WorkerModule {
             RefundFailedAlertJob,
             ReturnedToCardAlertJob,
             FiscalReceiptFailedAlertJob,
+            FiscalReceiptsOverdueAlertJob,
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
             PasswordResetEmailJob,

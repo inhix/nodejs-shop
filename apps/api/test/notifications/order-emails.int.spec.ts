@@ -29,6 +29,7 @@ import {
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
@@ -621,6 +622,26 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain('Відповідь провайдера: cash_register.receipts_limit');
       expect(sender.sent[1]?.text).toContain('Чек: чек продажу');
       expect(sender.sent[1]?.text).toContain('Причина: total_mismatch');
+    });
+
+    it('lists the receipts still missing in one alert, telling which to issue by hand (#472)', async () => {
+      const event = envelope('fiscal_receipt.overdue', randomUUID(), {
+        total: 3,
+        receipts: [
+          { orderNumber: 1007, kind: 'sale' as const, reason: 'receipt.unknown', givenUp: true },
+          { orderNumber: 1012, kind: 'return' as const, reason: 'no_answer', givenUp: false },
+        ],
+      });
+
+      await new FiscalReceiptsOverdueAlertJob(alerts()).handle(event);
+      await new FiscalReceiptsOverdueAlertJob(alerts()).handle(event);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toBe('[Магазин] Досі не видано фіскальні чеки');
+      const text = sender.sent[0]?.text;
+      expect(text).toContain('Замовлення №1007: чек продажу, видайте вручну (receipt.unknown)');
+      expect(text).toContain('Замовлення №1012: чек повернення, магазин ще пробує (no_answer)');
+      expect(text).toContain('…: ще 1');
     });
 
     it.each([

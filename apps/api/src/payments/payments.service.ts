@@ -810,6 +810,23 @@ export class PaymentsService {
     return new Map(rows.map((row) => [row.id, row.orderId]));
   }
 
+  /** Card payments that succeeded in this time, excess ones included, for missing receipts (#472). */
+  async cardPaymentsSucceeded(from: Date, to: Date): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.method, 'card'),
+          eq(payments.status, 'succeeded'),
+          gt(payments.updatedAt, from),
+          lt(payments.updatedAt, to),
+        ),
+      )
+      .orderBy(asc(payments.updatedAt), asc(payments.id));
+    return rows.map((row) => row.id);
+  }
+
   async paymentForReceipt(paymentId: string): Promise<PaymentForReceipt | undefined> {
     const [row] = await this.db
       .select({

@@ -29,6 +29,7 @@ import { MailpitEmailSender } from './senders/mailpit-email-sender.js';
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
@@ -89,6 +90,7 @@ export class NotificationsJobsModule {
         RefundFailedAlertJob,
         ReturnedToCardAlertJob,
         FiscalReceiptFailedAlertJob,
+        FiscalReceiptsOverdueAlertJob,
         ShipmentNeedsCheckAlertJob,
         { provide: EMAIL_SENDER, useValue: emailSender(config) },
         { provide: EMAIL_SETTINGS, useValue: emailSettings(config) },
@@ -109,6 +111,7 @@ export class NotificationsJobsModule {
         RefundFailedAlertJob,
         ReturnedToCardAlertJob,
         FiscalReceiptFailedAlertJob,
+        FiscalReceiptsOverdueAlertJob,
         ShipmentNeedsCheckAlertJob,
         EmailVerificationJob,
         JobFailedAlertJob,

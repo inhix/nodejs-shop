@@ -12,6 +12,16 @@ import { StaffAlerts } from './staff-alerts.service.js';
 /** One alert per job type per hour: an outage fails many jobs, and one email says enough. */
 const ALERT_EVERY_S = 60 * 60;
 
+/**
+ * Jobs whose work a scheduled one takes over, which tells staff itself: receipts still missing come
+ * in one email every morning, with the order numbers (`fiscal_receipt.overdue`, #472).
+ */
+const REPORTED_ELSEWHERE: ReadonlySet<string> = new Set([
+  'fiscalization.issue_sale_receipt',
+  'fiscalization.issue_excess_sale_receipt',
+  'fiscalization.issue_return_receipt',
+]);
+
 /** Staff alert for a job that ran out of retries (#295): a receipt, refund or waybill, say. */
 @Injectable()
 export class JobFailedAlertJob implements JobHandler<EventEnvelope<JobFailedPayload>> {
@@ -27,6 +37,7 @@ export class JobFailedAlertJob implements JobHandler<EventEnvelope<JobFailedPayl
 
   async handle(data: EventEnvelope<JobFailedPayload>): Promise<void> {
     const failure = data.payload;
+    if (REPORTED_ELSEWHERE.has(failure.jobName)) return;
     // `alert:job-failed:{name}` (CLAUDE.md key naming), with a TTL. Without Redis, alert anyway.
     const key = `alert:job-failed:${failure.jobName}`;
     const mayAlert = await this.redis
