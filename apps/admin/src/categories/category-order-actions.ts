@@ -1,26 +1,14 @@
 'use server';
 
-import { adminCategoryListSchema, uuidInputSchema } from '@shop/contracts';
+import { adminCategoryListSchema } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import { refresh } from 'next/cache';
-import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
+import { pressedSchema } from '../staff/list-order';
 import { orderProblemOf } from './category-order-state';
 import type { CategoryOrderState } from './category-order-state';
-import { droppedOrder, movedOrder, MOVES } from './category-tree';
-
-/** A pressed button, `up:<id>` or `down:<id>`, or a drop: `before:<id>:<sibling>`, `last:<id>`. */
-const pressedSchema = z
-  .string()
-  .transform((value) => value.split(':'))
-  .pipe(
-    z.union([
-      z.tuple([z.enum(MOVES), uuidInputSchema]),
-      z.tuple([z.literal('last'), uuidInputSchema]),
-      z.tuple([z.literal('before'), uuidInputSchema, uuidInputSchema]),
-    ]),
-  );
+import { droppedOrder, movedOrder } from './category-tree';
 
 /**
  * Moves a category among its siblings: one place (#442), or to where it was dropped (#450). The

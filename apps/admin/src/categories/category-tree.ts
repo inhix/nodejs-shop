@@ -1,6 +1,9 @@
 import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
 import type { AdminCategoryListItem } from '@shop/contracts';
 
+import { droppedIds, movedIds } from '../staff/list-order';
+import type { Move } from '../staff/list-order';
+
 export interface CategoryNode {
   readonly category: AdminCategoryListItem;
   readonly children: readonly CategoryNode[];
@@ -67,9 +70,6 @@ function heightOf(nodes: readonly CategoryNode[]): number {
   return Math.max(0, ...nodes.map((node) => heightOf(node.children) + 1));
 }
 
-export const MOVES = ['up', 'down'] as const;
-export type Move = (typeof MOVES)[number];
-
 export interface MovedOrder {
   readonly parentId: string | null;
   readonly ids: readonly string[];
@@ -84,14 +84,8 @@ export function movedOrder(
   move: Move,
 ): MovedOrder | null {
   const { parentId } = category;
-  const ids = items.filter((item) => item.parentId === parentId).map((item) => item.id);
-  const from = ids.indexOf(category.id);
-  const to = move === 'up' ? from - 1 : from + 1;
-  const neighbour = ids[to];
-  if (neighbour === undefined) return null;
-  ids[from] = neighbour;
-  ids[to] = category.id;
-  return { parentId, ids, place: to + 1 };
+  const ids = movedIds(siblingIds(items, parentId), category.id, move);
+  return ids === null ? null : { parentId, ids, place: ids.indexOf(category.id) + 1 };
 }
 
 /** The order after dropping a category before a sibling, or last; `null` if that one is gone. */
@@ -101,23 +95,10 @@ export function droppedOrder(
   beforeId: string | null,
 ): MovedOrder | null {
   const { parentId } = category;
-  const ids = items
-    .filter((item) => item.parentId === parentId && item.id !== category.id)
-    .map((item) => item.id);
-  const place = beforeId === null ? ids.length : ids.indexOf(beforeId);
-  if (place === -1) return null;
-  ids.splice(place, 0, category.id);
-  return { parentId, ids, place: place + 1 };
+  const ids = droppedIds(siblingIds(items, parentId), { id: category.id, beforeId });
+  return ids === null ? null : { parentId, ids, place: ids.indexOf(category.id) + 1 };
 }
 
-/** The list as it will be after a drop, to show until the shop has saved it. */
-export function withDrop(
-  items: readonly AdminCategoryListItem[],
-  { id, beforeId }: { readonly id: string; readonly beforeId: string | null },
-): readonly AdminCategoryListItem[] {
-  const category = items.find((item) => item.id === id);
-  const rest = items.filter((item) => item.id !== id);
-  const place = beforeId === null ? rest.length : rest.findIndex((item) => item.id === beforeId);
-  if (category === undefined || place === -1) return items;
-  return [...rest.slice(0, place), category, ...rest.slice(place)];
+function siblingIds(items: readonly AdminCategoryListItem[], parentId: string | null): string[] {
+  return items.filter((item) => item.parentId === parentId).map((item) => item.id);
 }

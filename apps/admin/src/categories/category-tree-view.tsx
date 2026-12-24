@@ -8,21 +8,22 @@ import { useTranslations } from 'next-intl';
 import { startTransition, useActionState, useOptimistic } from 'react';
 
 import { SmallImage } from '../images/small-image';
+import { MOVES, pressOf, withDrop } from '../staff/list-order';
 import { HELD, SortableItem, SortableList } from '../staff/sortable-list';
 import { WHOLE_ROW } from '../staff/whole-row';
 import { moveCategory } from './category-order-actions';
 import type { CategoryOrderState } from './category-order-state';
-import { categoryTree, MOVES, withDrop } from './category-tree';
+import { categoryTree } from './category-tree';
 import type { CategoryNode } from './category-tree';
 
 /** Every category with its subcategories under it; dragging or buttons change the order (#442). */
 export function CategoryTreeView({ items }: { items: readonly AdminCategoryListItem[] }) {
   const t = useTranslations('Categories');
   const [state, run, pending] = useActionState(moveCategory, {});
-  const [shown, showDrop] = useOptimistic(items, withDrop);
+  const [shown, showDrop] = useOptimistic(items, withDrop<AdminCategoryListItem>);
   const drop = (id: string, beforeId: string | null) => {
     const form = new FormData();
-    form.set('move', beforeId === null ? `last:${id}` : `before:${id}:${beforeId}`);
+    form.set('move', pressOf({ id, beforeId }));
     startTransition(() => {
       showDrop({ id, beforeId });
       run(form);

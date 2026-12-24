@@ -1,19 +1,23 @@
-import { Controller, Delete, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
+import { Controller, Delete, HttpCode, HttpStatus, Inject, Patch, Post, Put } from '@nestjs/common';
 import {
   addImageRequestSchema,
+  adminProductImageListSchema,
   adminProductImageSchema,
   idParamsSchema,
   imageUploadRequestSchema,
   imageUploadSchema,
+  orderImagesRequestSchema,
   updateImageRequestSchema,
   versionQuerySchema,
 } from '@shop/contracts';
 import type {
   AddImageRequest,
   AdminProductImage,
+  AdminProductImageList,
   IdParams,
   ImageUpload,
   ImageUploadRequest,
+  OrderImagesRequest,
   UpdateImageRequest,
   User,
   VersionQuery,
@@ -52,6 +56,18 @@ export class AdminImagesController {
     @RequestId() requestId: string,
   ): Promise<AdminProductImage> {
     return this.service.add(params.id, body, { actorId: user.id, requestId });
+  }
+
+  @Put('products/:id/images/order')
+  @RequirePermission('catalog:write')
+  @ResponseSchema(adminProductImageListSchema)
+  order(
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(orderImagesRequestSchema) body: OrderImagesRequest,
+    @CurrentUser() user: User,
+    @RequestId() requestId: string,
+  ): Promise<AdminProductImageList> {
+    return this.service.order(params.id, body, { actorId: user.id, requestId });
   }
 
   @Patch('product-images/:id')

@@ -4,8 +4,8 @@ import type { AdminProduct, AdminVariant } from '@shop/contracts';
 import { Button } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 
+import { PanelBox } from './panel-box';
 import { StockForm } from './stock-form';
 import { useProductWords } from './use-product-words';
 import { VariantDelete } from './variant-delete';
@@ -131,8 +131,4 @@ function VariantItem({ variant, only, panel, onOpen }: VariantItemProps) {
       )}
     </li>
   );
-}
-
-function PanelBox({ children }: { children: ReactNode }) {
-  return <div className="mt-1 border-l-2 border-foreground pl-4">{children}</div>;
 }

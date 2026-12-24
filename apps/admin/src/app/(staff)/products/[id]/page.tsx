@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: PageProps<'/products/[id]'>):
   return { title: loaded?.ok ? loaded.data.name.uk : t('untitled') };
 }
 
-/** One product: its texts, category and status (#455), its variants and stock (#465), and photos to read. */
+/** One product: its texts, category and status (#455), its photos (#466), variants and stock (#465). */
 export default async function ProductPage({ params, searchParams }: PageProps<'/products/[id]'>) {
   await requireStaff();
   const id = idParamsSchema.safeParse(await params);
@@ -40,7 +40,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<'/
         </Alert>
       )}
       <ProductForm product={product} categories={categoryOptions(tree.data.items)} />
-      <ProductPhotos images={product.images} />
+      <ProductPhotos product={product} />
       <ProductVariants product={product} />
       <ProductDelete product={product} />
     </ProductFrame>

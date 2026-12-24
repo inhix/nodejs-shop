@@ -67,7 +67,9 @@ import {
 } from './catalog/admin-products.js';
 import {
   addImageRequestSchema,
+  adminProductImageListSchema,
   adminProductImageSchema,
+  orderImagesRequestSchema,
   imageUploadRequestSchema,
   setCategoryImageRequestSchema,
   imageUploadSchema,
@@ -1515,6 +1517,31 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such product (`not_found`).'),
         '409': problem('This upload was already added (`image_exists`).'),
         '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/products/{id}/images/order': {
+    put: {
+      operationId: 'orderImages',
+      tags: ['admin'],
+      summary: "Put a product's images in a new order (permission `catalog:write`)",
+      description:
+        "All or nothing. `ids` are all the product's images, first to last; the first is its card. Versions stay: a new order does not refuse an edit of an image's text or variant.",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: orderImagesRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The images in their new order.',
+          content: { 'application/json': { schema: adminProductImageListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such product (`not_found`).'),
+        '409': problem(
+          "`ids` are no longer exactly the product's images (`images_changed`): load the product again.",
+        ),
       },
     },
   },

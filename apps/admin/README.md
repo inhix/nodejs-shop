@@ -87,7 +87,8 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   draft with its first variant; `/products/<id>` changes texts, category, status and address, or
   deletes it (#455). Going on sale without a photo or stock is asked about, not refused. The same form
   holds the fabric details and the sample price (#456, ADR 0033, ADR 0034). Variants and their stock
-  have forms of their own (#465); each form keeps the version its user has seen (`useSeen`).
+  have forms of their own (#465); each form keeps the version its user has seen (`useSeen`). Photos (#466) go
+  straight to storage like a category's, several at a time, and are put in order like categories.
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
   waybills at once (#439): sizes once for all, a weight for each order to include.

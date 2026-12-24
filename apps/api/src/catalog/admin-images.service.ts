@@ -2,8 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   AddImageRequest,
   AdminProductImage,
+  AdminProductImageList,
   ImageUpload,
   ImageUploadRequest,
+  OrderImagesRequest,
   UpdateImageRequest,
 } from '@shop/contracts';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -19,7 +21,7 @@ import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { productImages, products, productVariants } from './catalog.schema.js';
 import { changedFields, conflict, notFound, staleVersion } from './editing.js';
 import { ImageUploadsService } from './image-uploads.service.js';
-import { IMAGE_COLUMNS, toAdminImage } from './images.js';
+import { IMAGE_COLUMNS, imagesOf, toAdminImage } from './images.js';
 import type { ImageRow } from './images.js';
 
 /**
@@ -113,6 +115,45 @@ export class AdminImagesService {
       );
       return row;
     });
+  }
+
+  /**
+   * Puts all the product's images in a new order (#466). Versions stay as they are: an edit of an
+   * image's text or variant is not based on its place, so a new order must not refuse it.
+   */
+  async order(
+    productId: string,
+    request: OrderImagesRequest,
+    context: AuditContext,
+  ): Promise<AdminProductImageList> {
+    const images = await this.db.transaction(async (tx) => {
+      // Every image write locks the product first, so its images cannot change meanwhile.
+      await lockActiveProduct(tx, productId, 'product');
+      const current = new Map((await imagesOf(tx, productId)).map((image) => [image.id, image]));
+      if (current.size !== request.ids.length || request.ids.some((id) => !current.has(id))) {
+        throw conflict(
+          'images_changed',
+          "These are no longer exactly the product's images. Reload and try again.",
+        );
+      }
+      for (const [place, id] of request.ids.entries()) {
+        const before = current.get(id);
+        if (before === undefined || before.sortOrder === place) continue;
+        await tx.update(productImages).set({ sortOrder: place }).where(eq(productImages.id, id));
+        await this.audit.record(
+          {
+            action: 'product_image.updated',
+            entityType: 'product_image',
+            entityId: id,
+            changes: { sortOrder: { from: before.sortOrder, to: place } },
+          },
+          context,
+          tx,
+        );
+      }
+      return imagesOf(tx, productId);
+    });
+    return { items: images.map((image) => toAdminImage(image, this.storage)) };
   }
 
   async update(
