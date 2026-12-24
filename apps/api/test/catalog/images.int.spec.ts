@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
+
 import { HeadObjectCommand } from '@aws-sdk/client-s3';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminCategorySchema,
+  adminProductImageListSchema,
   adminProductImageSchema,
   adminProductSchema,
   imageUploadSchema,
@@ -19,7 +22,7 @@ import type {
   ImageUpload,
   Role,
 } from '@shop/contracts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -500,6 +503,57 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     });
   });
 
+  it('puts all the images in a new order at once, keeping their versions (#466)', async () => {
+    const product = await newProduct();
+    const other = await addImage((await newProduct()).id);
+    const [a, b, c] = [
+      await addImage(product.id),
+      await addImage(product.id),
+      await addImage(product.id),
+    ];
+    const order = (...ids: string[]) =>
+      call('PUT', `/admin/products/${product.id}/images/order`, { ids });
+    const placed = async () =>
+      adminProductSchema
+        .parse((await call('GET', `/admin/products/${product.id}`)).json())
+        .images.map(({ id, version }) => [id, version]);
+
+    const ordered = await order(c.id, b.id, a.id);
+    expect(ordered.statusCode).toBe(200);
+    const { items } = adminProductImageListSchema.parse(ordered.json());
+    expect(items.map((image) => image.id)).toEqual([c.id, b.id, a.id]);
+    const now = [c, b, a].map((image) => [image.id, 1]);
+    expect(await placed()).toEqual(now);
+    const audited = await database.db
+      .select({ id: auditLog.entityId, changes: auditLog.changes })
+      .from(auditLog)
+      .where(
+        and(
+          inArray(auditLog.entityId, [a.id, b.id, c.id]),
+          eq(auditLog.action, 'product_image.updated'),
+        ),
+      );
+    // The middle one stayed where it was.
+    expect(audited).toHaveLength(2);
+    expect(audited).toContainEqual({ id: c.id, changes: { sortOrder: { from: 2, to: 0 } } });
+
+    for (const ids of [
+      [a.id, b.id],
+      [a.id, b.id, other.id],
+      [a.id, b.id, c.id, other.id],
+    ]) {
+      const refused = await order(...ids);
+      expect(refused.statusCode).toBe(409);
+      expect(code(refused)).toBe('images_changed');
+    }
+    expect((await order(a.id, b.id, a.id)).statusCode).toBe(400);
+    expect(await placed()).toEqual(now);
+    const gone = await call('PUT', `/admin/products/${randomUUID()}/images/order`, {
+      ids: [a.id],
+    });
+    expect(gone.statusCode).toBe(404);
+  });
+
   it('deletes the row and the file', async () => {
     const product = await newProduct();
     const image = await addImage(product.id);
@@ -621,6 +675,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       [
         ['POST', `/admin/products/${productId}/images/uploads`, { contentType: 'image/png' }],
         ['POST', `/admin/products/${productId}/images`, { key: `products/${productId}/x.png` }],
+        ['PUT', `/admin/products/${productId}/images/order`, { ids: [imageId] }],
         ['PATCH', `/admin/product-images/${imageId}`, { version: 1 }],
         ['DELETE', `/admin/product-images/${imageId}?version=1`, undefined],
       ] as const;

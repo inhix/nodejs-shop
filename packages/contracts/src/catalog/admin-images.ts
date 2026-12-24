@@ -107,3 +107,23 @@ export const adminProductImageSchema = z
   .meta({ id: 'AdminProductImage' });
 
 export type AdminProductImage = z.infer<typeof adminProductImageSchema>;
+
+/** `PUT /admin/products/{id}/images/order`: all the product's images, in their new order (#466). */
+export const orderImagesRequestSchema = z
+  .strictObject({
+    ids: z
+      .array(uuidInputSchema)
+      .min(1)
+      .max(500)
+      .refine((ids) => new Set(ids).size === ids.length, { error: 'IDs must not repeat.' }),
+  })
+  .meta({ id: 'OrderImagesRequest' });
+
+export type OrderImagesRequest = z.infer<typeof orderImagesRequestSchema>;
+
+/** A product's images in the order customers see them. */
+export const adminProductImageListSchema = z
+  .object({ items: z.array(adminProductImageSchema) })
+  .meta({ id: 'AdminProductImageList' });
+
+export type AdminProductImageList = z.infer<typeof adminProductImageListSchema>;

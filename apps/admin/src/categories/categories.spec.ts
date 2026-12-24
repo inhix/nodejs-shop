@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { moveCategory } from './category-order-actions';
-import { categoryTree, droppedOrder, movedOrder, withDrop } from './category-tree';
+import { withDrop } from '../staff/list-order';
+import { categoryTree, droppedOrder, movedOrder } from './category-tree';
 import { CategoryTreeView } from './category-tree-view';
 
 const refresh = vi.hoisted(() => vi.fn());

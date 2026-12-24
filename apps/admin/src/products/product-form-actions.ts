@@ -5,18 +5,16 @@ import {
   createProductRequestSchema,
   skuSchema,
   updateProductRequestSchema,
-  uuidInputSchema,
-  versionSchema,
 } from '@shop/contracts';
 import type { ApiError } from '@shop/next-session/api-error';
 import { load } from '@shop/next-session/api-result';
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
 import { kopiykasOf } from '../staff/kopiykas';
+import { errorsOf, targetSchema, typedIn } from './form-input';
 import { detailsInput, localized, samplePriceInput } from './product-details-input';
 import {
   missingForSale,
@@ -33,12 +31,6 @@ import type {
   ProductField,
   ProductFormState,
 } from './product-form-state';
-
-/** The product being changed and the version the page showed. */
-const targetSchema = z.object({
-  id: uuidInputSchema,
-  version: z.coerce.number().pipe(versionSchema),
-});
 
 /** Starts a product as a draft with its first variant, then opens its page (#455). */
 export async function createProduct(
@@ -62,7 +54,7 @@ export async function createProduct(
     ],
   });
   if (!request.success) {
-    const errors = errorsOf<NewProductField>(request.error.issues, (path) => {
+    const errors = errorsOf<NewProductField, FieldProblem>(request.error.issues, (path) => {
       if (path.startsWith('name')) {
         return ['nameUk', typed.nameUk === '' ? 'name_required' : 'name_invalid'];
       }
@@ -209,29 +201,4 @@ function refused<Field extends string>(
     }
   }
   return { problem: productProblemOf(code) };
-}
-
-/** Each issue's field and message; `at` gets the issue's path as `variants.0.sku`. */
-function errorsOf<Field extends string>(
-  issues: readonly z.core.$ZodIssue[],
-  at: (path: string) => readonly [Field, FieldProblem],
-): Partial<Record<Field, FieldProblem>> {
-  const errors: Partial<Record<Field, FieldProblem>> = {};
-  for (const { path } of issues) {
-    const [field, problem] = at(path.join('.'));
-    errors[field] = problem;
-  }
-  return errors;
-}
-
-function typedIn<Field extends string>(
-  form: FormData,
-  fields: readonly Field[],
-): Record<Field, string> {
-  const text = (name: Field): string => {
-    const value = form.get(name);
-    // A form sends line breaks as CRLF. Cut above every field's limit, so too long is refused.
-    return typeof value === 'string' ? value.replaceAll('\r\n', '\n').trim().slice(0, 40_000) : '';
-  };
-  return Object.fromEntries(fields.map((name) => [name, text(name)])) as Record<Field, string>;
 }

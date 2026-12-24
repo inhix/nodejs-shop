@@ -223,6 +223,7 @@ describe('route markers', () => {
       'AdminSearchesController.show': 'catalog:write',
       'AdminImagesController.add': 'catalog:write',
       'AdminImagesController.createUpload': 'catalog:write',
+      'AdminImagesController.order': 'catalog:write',
       'AdminImagesController.remove': 'catalog:write',
       'AdminImagesController.update': 'catalog:write',
       'AdminCodBlocksController.create': 'orders:write',
