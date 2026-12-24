@@ -37,6 +37,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { composeImage } from '../support/images.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple 42';
 
@@ -125,7 +126,7 @@ describe('popular searches (#395, ADR 0035, real Postgres and Redis)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return sessionSchema.parse(login.json()).token;
+    return await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
   const search = async (query: string, ip = '203.0.113.1', target = app) => {

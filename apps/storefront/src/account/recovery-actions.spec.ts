@@ -204,6 +204,14 @@ describe('verifyEmail', () => {
     expect(state.calls).toEqual([]);
   });
 
+  it('asks to sign in without a session, or in another account (#476 U1)', async () => {
+    state.answer = { status: 401, body: problem(401, 'unauthenticated') };
+    expect(await verifyEmail(TOKEN)).toEqual({ result: 'signIn' });
+
+    state.answer = { status: 403, body: problem(403, 'verification_for_other_account') };
+    expect(await verifyEmail(TOKEN)).toEqual({ result: 'otherAccount' });
+  });
+
   it('answers an error, not invalid, when the API is busy or unreachable', async () => {
     state.answer = { status: 429, body: problem(429, 'rate_limited') };
     expect(await verifyEmail(TOKEN)).toEqual({ result: 'error', code: 'rate_limited' });

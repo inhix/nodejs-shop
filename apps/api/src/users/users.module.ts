@@ -13,6 +13,7 @@ import { BREACHED_PASSWORD_CHECKER, HibpPasswordChecker } from './breached-passw
 import { EmailVerificationService } from './email-verification.service.js';
 import { PasswordResetService } from './password-reset.service.js';
 import { ProfileService } from './profile.service.js';
+import { SecondFactorChanges } from './second-factor-changes.js';
 import { SecondFactorController } from './second-factor.controller.js';
 import { SECOND_FACTOR_SEALER, SecondFactorService } from './second-factor.service.js';
 import { SessionGuard } from './session.guard.js';
@@ -31,6 +32,7 @@ import { StaffNamesReader } from './staff-names.reader.js';
     EmailVerificationService,
     PasswordResetService,
     ProfileService,
+    SecondFactorChanges,
     SecondFactorService,
     StaffNamesReader,
     { provide: SESSION_STORE, useClass: PostgresSessionStore },

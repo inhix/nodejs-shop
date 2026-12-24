@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
@@ -10,10 +11,12 @@ import { outboxEvents } from '../src/platform/outbox/outbox.schema.js';
 import { JobRunner } from '../src/platform/queue/job-runner.js';
 import { createQueueRedisClient } from '../src/platform/queue/queue-redis.js';
 import { sessions, users } from '../src/users/users.schema.js';
+import { JOB_HANDLERS } from '../src/worker/worker.module.js';
 import { bootstrapWorker, createWorker } from '../src/worker/worker-bootstrap.js';
 import type { StartedWorker } from '../src/worker/worker-bootstrap.js';
 import { UNUSED_STORAGE } from './support/config.js';
 import { composeImage } from './support/images.js';
+import { filesEnding } from './support/source-files.js';
 import { cuttableProxy } from './support/tcp-proxy.js';
 import { createTestDatabase } from './support/postgres.js';
 import type { MigratedDatabase } from './support/postgres.js';
@@ -64,6 +67,23 @@ describe('worker process (real Postgres and Redis)', () => {
     expect((await fetch(`${base}/health/live`, { method: 'POST' })).status).toBe(405);
   });
 
+  // The list is written by hand: a job left out would compile, and its emails or receipts would
+  // silently never happen.
+  it('runs every job there is', async () => {
+    const jobs: string[] = [];
+    for (const file of filesEnding('.job.ts')) {
+      const module = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+      for (const exported of Object.values(module)) {
+        if (typeof exported === 'function' && 'handle' in Object(exported.prototype)) {
+          jobs.push(exported.name);
+        }
+      }
+    }
+    const running = worker.app.get<object[]>(JOB_HANDLERS).map((job) => job.constructor.name);
+    expect(jobs.length).toBeGreaterThan(40);
+    expect(running.sort()).toEqual(jobs.sort());
+  });
+
   it('schedules popular fabrics, session and sealed-token cleanup hourly, outbox retention and cart cleanup daily', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('housekeeping').getJobSchedulers();
     const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
@@ -111,17 +131,25 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
   });
 
-  it('closes the fiscal shift nightly at 23:45 Kyiv time, with 6 attempts (#261)', async () => {
+  it('schedules the nightly shift close (#261) and the late COD receipts (#423)', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('fiscalization').getJobSchedulers();
     expect(
-      schedulers.map(({ key, pattern, tz, template }) => ({
-        key,
-        pattern,
-        tz,
-        attempts: template?.opts?.attempts,
-      })),
+      schedulers
+        .toSorted((a, b) => a.key.localeCompare(b.key))
+        .map(({ key, pattern, tz, template }) => ({
+          key,
+          pattern,
+          tz,
+          attempts: template?.opts?.attempts,
+        })),
     ).toEqual([
       { key: 'fiscalization.close_shift', pattern: '45 23 * * *', tz: 'Europe/Kyiv', attempts: 6 },
+      {
+        key: 'fiscalization.record_late_cod_receipts',
+        pattern: '20 */6 * * *',
+        tz: 'Europe/Kyiv',
+        attempts: 8,
+      },
     ]);
   });
 

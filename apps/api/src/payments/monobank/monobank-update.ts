@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { monobankWebhookSchema } from '@shop/contracts';
 import type { MonobankWebhook } from '@shop/contracts';
+import { z } from 'zod';
 
-import type { ProviderUpdate } from '../payment-provider.js';
+import type { ProviderUpdate, RefundRequestState } from '../payment-provider.js';
 
 /** ISO 4217 numeric code for UAH (#113). */
 export const MONOBANK_UAH = 980;
@@ -40,6 +41,23 @@ const STORED_FIELDS = new Set([
   'destination',
 ]);
 
+/** `cancelList` (docs/vendor/monobank/acquiring.md): the refund requests of an invoice. */
+const cancelListSchema = z.array(
+  z.looseObject({ status: z.string(), extRef: z.string().nullish() }),
+);
+
+/** A status monobank adds later is not final as far as we know: `processing`. */
+function refundRequests(body: MonobankWebhook): RefundRequestState[] {
+  if (body.cancelList === undefined || body.cancelList === null) return [];
+  const list = cancelListSchema.safeParse(body.cancelList);
+  // There are requests, but we cannot read them: one may be running.
+  if (!list.success) return [{ refundId: null, status: 'processing' }];
+  return list.data.map(({ status, extRef }) => ({
+    refundId: extRef ?? null,
+    status: status === 'success' ? 'succeeded' : status === 'failure' ? 'failed' : 'processing',
+  }));
+}
+
 const logger = new Logger('MonobankUpdate');
 
 /** A verified monobank webhook, or an `invoice/status` answer, as a provider-neutral update. */
@@ -60,6 +78,7 @@ export function monobankUpdate(body: MonobankWebhook): ProviderUpdate {
     currency: body.ccy === MONOBANK_UAH ? 'UAH' : `ISO${String(body.ccy)}`,
     failureReason:
       body.status === 'failure' ? (body.errCode ?? body.failureReason ?? 'failure') : null,
+    refundRequests: refundRequests(body),
     // monobank sends no event ID; this triple identifies one update (ADR 0019).
     dedupKey: `${body.invoiceId}:${body.status}:${changedAt ?? 'undated'}`,
     payload: Object.fromEntries(Object.entries(body).filter(([key]) => STORED_FIELDS.has(key))),

@@ -36,6 +36,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
 const PASSWORD = 'correct horse battery staple';
@@ -168,7 +169,10 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+    return {
+      id: user?.id ?? '',
+      session: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   /** A one-item order to a fresh pickup point, as checkout places it; packing unless told otherwise. */

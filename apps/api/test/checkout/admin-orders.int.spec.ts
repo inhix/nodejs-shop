@@ -10,7 +10,7 @@ import {
 } from '@shop/contracts';
 import type { PaymentMethod, Role, ShipmentStatus } from '@shop/contracts';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -21,7 +21,8 @@ import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { OrderEvent } from '../../src/orders/order-state-machine.js';
 import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
-import { payments } from '../../src/payments/payments.schema.js';
+import { PaymentProviderError } from '../../src/payments/payment-provider.js';
+import { payments, refunds } from '../../src/payments/payments.schema.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
@@ -34,6 +35,7 @@ import { gate, waitForLockWaiters } from '../support/locks.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 const TOTAL = 90_000;
@@ -84,7 +86,10 @@ describe('staff orders (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+    return {
+      id: user?.id ?? '',
+      session: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   async function variant(onHand = 5): Promise<string> {
@@ -846,6 +851,92 @@ describe('staff orders (real Postgres)', () => {
       const invalid = await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: 'ok' });
       expect(invalid.statusCode).toBe(400);
       validationProblemSchema.parse(invalid.json());
+    });
+  });
+
+  describe('POST /admin/orders/{id}/refund/bank-transfer (#472)', () => {
+    const route = (id: string) => `/admin/orders/${id}/refund/bank-transfer`;
+
+    /** A returned card order; the provider refused its refund. */
+    async function refusedRefundOrder(options: { userId?: string } = {}) {
+      const order = await delivered('card', options);
+      await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: returnReason });
+      await app.get(RefundsService).requestForOrder(order.id);
+      await database.db
+        .update(refunds)
+        .set({ status: 'failed', failureReason: 'refused' })
+        .where(eq(refunds.orderId, order.id));
+      return order;
+    }
+
+    it('replaces the refused card refund by a transfer to send, then to record', async () => {
+      const order = await refusedRefundOrder();
+      // This app has no provider keys; refunds.int.spec.ts covers what the provider may answer.
+      const check = vi
+        .spyOn(app.get(RefundsService), 'settleIfReversed')
+        .mockResolvedValueOnce(false);
+
+      const response = await as(staff, 'POST', route(order.id));
+      check.mockRestore();
+
+      expect(response.statusCode).toBe(200);
+      const body = adminOrderSchema.parse(response.json());
+      expect(body.status).toBe('refund_pending');
+      expect(body.refunds).toMatchObject([
+        { method: 'provider', status: 'failed' },
+        { method: 'bank_transfer', status: 'pending', amount: { amount: TOTAL } },
+      ]);
+      expect(body.allowedActions).toEqual(['record_refund']);
+      const audits = await database.db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.entityId, body.refunds[1]?.id ?? ''));
+      expect(audits).toMatchObject([{ action: 'refund.switched_to_transfer', actorId: staff.id }]);
+
+      // A repeat (a double click, a colleague) changes nothing.
+      const repeat = await as(staff, 'POST', route(order.id));
+      expect(repeat.statusCode).toBe(200);
+      expect(adminOrderSchema.parse(repeat.json()).refunds).toHaveLength(2);
+
+      const recorded = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        reference: 'ПН-8',
+      });
+      expect(adminOrderSchema.parse(recorded.json()).status).toBe('refunded');
+    });
+
+    it('is staff-only (403), and answers 404 for no such order', async () => {
+      const order = await refusedRefundOrder({ userId: customer.id });
+      const response = await as(customer, 'POST', route(order.id));
+      expect(response.statusCode).toBe(403);
+      const view = await as(staff, 'GET', `/admin/orders/${order.id}`);
+      expect(adminOrderSchema.parse(view.json()).refunds).toHaveLength(1);
+      expect((await as(staff, 'POST', route(randomUUID()))).statusCode).toBe(404);
+    });
+
+    it('refuses a card refund that was not refused with 409 refund_not_refused', async () => {
+      const order = await delivered('card');
+      await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: returnReason });
+      await app.get(RefundsService).requestForOrder(order.id);
+
+      const response = await as(staff, 'POST', route(order.id));
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('refund_not_refused');
+    });
+
+    it('answers 503 and changes nothing while the provider cannot say where the money is', async () => {
+      const order = await refusedRefundOrder();
+      const check = vi
+        .spyOn(app.get(RefundsService), 'settleIfReversed')
+        .mockRejectedValueOnce(new PaymentProviderError('monobank', 'down', { retryable: true }));
+
+      const response = await as(staff, 'POST', route(order.id));
+      check.mockRestore();
+
+      expect(response.statusCode).toBe(503);
+      expect(code(response)).toBe('provider_unavailable');
+      const view = await as(staff, 'GET', `/admin/orders/${order.id}`);
+      expect(adminOrderSchema.parse(view.json()).refunds).toMatchObject([{ status: 'failed' }]);
     });
   });
 

@@ -1,6 +1,7 @@
 # Staff second factor: a lost phone
 
-Staff and admins turn on the second factor themselves in the admin app, under "Безпека" (ADR 0037).
+Every staff and admin account needs a second factor (ADR 0037). The admin app asks for it right after
+the first sign-in with the password; later it can be moved to another phone under "Безпека".
 
 ## They still have a recovery code
 
@@ -26,10 +27,13 @@ node dist/users/reset-second-factor.js --email you@example.com --yes     # in th
 It asks first; without a terminal it needs `--yes`. In AWS it runs as a one-off ECS task, like
 `create-admin` (added in Phase 8).
 
-It removes the second factor and the recovery codes, and signs the person out everywhere. They then
-sign in with the password alone, so they should turn it on again at once. If the phone was stolen, or
+It removes the second factor and the recovery codes, and signs the person out everywhere. At
+their next sign-in the admin app has them set it up again; until then whoever knows the password
+could do it instead, so they should do it at once. If the phone was stolen, or
 someone else may know the password, they change it too. After 5 wrong codes the limit still counts for
 up to 15 minutes, also while setting up again.
+
+They get an email about it, as after every change of a second factor.
 
 Audit entry: `second_factor.reset`, with no actor and the request ID `cli:reset-second-factor`.
 

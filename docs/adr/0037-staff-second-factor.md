@@ -19,11 +19,13 @@ check in the admin app alone would protect nothing.
 supports. About 60 lines on `node:crypto`, tested with the RFC's published values; no dependency.
 
 **The API checks it, on the session.** `sessions.second_factor_passed_at` says whether a session
-passed it. The guard refuses every route with `@RequirePermission` with 403
-`second_factor_required` while the account has a second factor and the session has not passed it.
+passed it. The guard refuses every route with `@RequirePermission` until it has: with 403
+`second_factor_setup_required` while the account has no second factor, else with 403
+`second_factor_required`. There is no transition period and no way to turn it off (owner's decision).
 The password still signs a person in, so `POST /auth/login` is unchanged, customers notice nothing,
 and staff can shop in the storefront with the password alone. `GET /me` reports `secondFactor`:
-`off`, `required` or `verified`.
+`off` (customers), `setup_required`, `required` or `verified`. The admin app sends staff without one
+from the password straight to setting it up.
 
 **Passing it replaces the session** with a new token (OWASP: a new session ID when rights grow),
 with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. There is no
@@ -69,14 +71,21 @@ with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. 
 **Audit log:** `second_factor.enabled`, `.replaced`, `.reset`, `.recovery_code_used` and
 `.recovery_codes_replaced`.
 
+**An email to the person** for each of these (#473), through the outbox (ADR 0018, ADR 0023): what
+changed, when, and to set a new password if it was not them. The entry and the event are written
+together in the transaction that makes the change (`SecondFactorChanges`). Never a code or key.
+
 **Rollout:** the API first, then the admin screens, then required for every staff and admin account
-(#446, 7d-2 and 7d-3). Until the last step an account without a second factor works as before.
+(#446, 7d-1 to 7d-3).
 
 ## Consequences
 
-- A stolen password no longer opens the admin, for accounts that have a second factor.
-- Until it is required, whoever has the password of an account without one can set up their own.
-  The person notices (all their sessions end), and an admin resets it.
+- A stolen password no longer opens the admin.
+- While an account has none (new, promoted or just reset), whoever has its password can set up
+  their own. The person notices (an email, and all their sessions end), and an admin resets it. So
+  new staff should set theirs up at once.
+- Failed logins on a staff account from many IPs only log a warning (ADR 0014).
+- Scripts that call staff routes, such as seeding, need a code too.
 - A session that has only the password can still act as a customer: see the person's own orders,
   change the password, end their sessions.
 - Someone who knows the password can use up the 5 attempts and keep the person from passing for 15

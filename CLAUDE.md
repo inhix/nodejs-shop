@@ -208,6 +208,7 @@ pnpm test                         # tests in every package
 pnpm test:coverage                # the same tests with V8 coverage (summary + coverage/lcov.info per package)
 pnpm test:ci                      # what CI runs: every test once, the API's with its coverage limits
 pnpm e2e                          # Playwright smoke tests + axe on the storefront (needs Docker; apps/e2e/README.md)
+pnpm load                         # k6 load tests against a shop of their own (needs Docker and a quiet computer; docs/load-tests.md)
 pnpm format / pnpm format:check   # Prettier write / check (docs/ is excluded)
 pnpm generate                     # rebuild openapi.json and the api-client types after a contract change
 pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @shop/config-eslint lint

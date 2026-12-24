@@ -62,8 +62,8 @@ default):
   (its expiry as this request left it, the second factor) with `@CurrentAuth()`.
 - `@RequirePermission('users:manage')`: a session whose role grants the permission
   (`src/users/permissions.ts`); otherwise 401 without a session, 403 `forbidden` without the
-  permission, and 403 `second_factor_required` when the account has a second factor this session
-  has not passed (ADR 0037). Guards check permissions, never roles. Add a permission in the PR whose route
+  permission, 403 `second_factor_setup_required` when the account has no second factor yet, and 403
+  `second_factor_required` when this session has not passed it (ADR 0037). Guards check permissions, never roles. Add a permission in the PR whose route
   first checks it, and decide there which roles get it.
 - Staff-only routes live under `/admin/...`.
 - A route without a marker answers 500, and `test/route-markers.spec.ts` fails on it.
@@ -160,13 +160,14 @@ filter in `src/http/problem-details.filter.ts`:
   `cod_not_available_for_samples` at checkout (409 when switching an order),
   `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`,
   `invalid_verification_token`, `invalid_password_reset_token`, the cart's line and quantity
-  limits);
+  limits); **403** `verification_for_other_account` for a confirmation link opened in another
+  account;
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_samples`,
   `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_blocked`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
-  `refund_not_recordable`, `order_not_ready_for_shipment`,
+  `refund_not_refused`, `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
   `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals

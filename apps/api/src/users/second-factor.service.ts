@@ -18,11 +18,11 @@ import { ProblemException } from '../http/problem-details.filter.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
-import { AuditService } from '../platform/audit/audit.service.js';
 import type { TokenSealer } from '../platform/sealed-token.js';
 import { incorrectCurrentPassword } from './current-password.js';
 import { verifyPassword } from './password.js';
 import { hashRecoveryCode, newRecoveryCodes, normalizeCode } from './recovery-codes.js';
+import { SecondFactorChanges } from './second-factor-changes.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
 import { base32, matchingStep, totpUri } from './totp.js';
@@ -63,6 +63,13 @@ export function secondFactorRequired(): ProblemException {
   });
 }
 
+export function secondFactorSetupRequired(): ProblemException {
+  return new ProblemException(HttpStatus.FORBIDDEN, {
+    code: 'second_factor_setup_required',
+    detail: 'Staff accounts need a second factor. Set yours up to continue.',
+  });
+}
+
 function secondFactorOff(): ProblemException {
   return new ProblemException(HttpStatus.CONFLICT, {
     code: 'second_factor_off',
@@ -91,7 +98,7 @@ export class SecondFactorService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
-    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SecondFactorChanges) private readonly changes: SecondFactorChanges,
     @Inject(SECOND_FACTOR_SEALER) private readonly sealer: TokenSealer,
   ) {}
 
@@ -146,9 +153,10 @@ export class SecondFactorService {
         const recoveryCodes = await this.replaceRecoveryCodes(factor.id, tx);
         await this.sessions.revokeAllForUser(userId, tx);
         const session = await this.newSession(user, request, tx);
-        await this.record(
+        await this.changes.record(
           factor.secretSealed === null ? 'enabled' : 'replaced',
-          { actorId: userId, userId, requestId: request.requestId },
+          userId,
+          { actorId: userId, requestId: request.requestId },
           tx,
         );
         return { session, recoveryCodes };
@@ -164,9 +172,10 @@ export class SecondFactorService {
         const { user } = await this.lockUser(userId, tx);
         const { usedRecoveryCode } = await this.useCode(userId, code, tx, { recoveryCodes: true });
         if (usedRecoveryCode) {
-          await this.record(
+          await this.changes.record(
             'recovery_code_used',
-            { actorId: userId, userId, requestId: request.requestId },
+            userId,
+            { actorId: userId, requestId: request.requestId },
             tx,
           );
         }
@@ -191,9 +200,10 @@ export class SecondFactorService {
         await this.requireLiveSession(auth, tx);
         const { factorId } = await this.useCode(userId, code, tx, { recoveryCodes: false });
         const recoveryCodes = await this.replaceRecoveryCodes(factorId, tx);
-        await this.record(
+        await this.changes.record(
           'recovery_codes_replaced',
-          { actorId: userId, userId, requestId: request.requestId },
+          userId,
+          { actorId: userId, requestId: request.requestId },
           tx,
         );
         return { recoveryCodes };
@@ -335,18 +345,6 @@ export class SecondFactorService {
         codes.map((code) => ({ secondFactorId: factorId, codeHash: hashRecoveryCode(code) })),
       );
     return codes;
-  }
-
-  private async record(
-    change: 'enabled' | 'replaced' | 'recovery_code_used' | 'recovery_codes_replaced',
-    who: { readonly actorId: string; readonly userId: string; readonly requestId: string },
-    tx: Transaction,
-  ): Promise<void> {
-    await this.audit.record(
-      { action: `second_factor.${change}`, entityType: 'user', entityId: who.userId },
-      { actorId: who.actorId, requestId: who.requestId },
-      tx,
-    );
   }
 
   private seal(userId: string, secret: Buffer): string {

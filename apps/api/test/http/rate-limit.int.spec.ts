@@ -432,7 +432,7 @@ describe('rate limits (real Redis and Postgres)', () => {
     return email;
   }
 
-  it('refuses a staff account after 50 failed logins from many IPs, and warns once', async () => {
+  it('warns once about 50 failed logins on a staff account from many IPs, and refuses nobody', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     try {
       const email = await userWithRole('staff');
@@ -444,9 +444,9 @@ describe('rate limits (real Redis and Postgres)', () => {
       ) {
         expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
       }
-      // From a fresh IP, even with the right password.
-      expectRateLimited(await login(app, nextIp(), email, PASSWORD));
-      expectRateLimited(await login(app, nextIp(), email, PASSWORD));
+      expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+      // Nobody can keep the real person out (#423 M9).
+      expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
       const alerts = warn.mock.calls.filter(
         ([fields]) =>
           (fields as { event?: string } | undefined)?.event === 'staff_login_failures_across_ips',
@@ -459,17 +459,29 @@ describe('rate limits (real Redis and Postgres)', () => {
     }
   }, 60_000);
 
-  it('limits admins across IPs too, and gives back the slot of a successful login', async () => {
+  it('warns about admins too, and a successful login neither counts nor clears the count', async () => {
     const email = await userWithRole('admin');
     const limit = RATE_LIMITS.staffLoginFailuresPerAccount.limit;
-    for (let attempt = 0; attempt < limit - 1; attempt += 1) {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const alerts = () =>
+        warn.mock.calls.filter(
+          ([fields]) =>
+            (fields as { event?: string } | undefined)?.event === 'staff_login_failures_across_ips',
+        ).length;
+      for (let attempt = 0; attempt < limit - 2; attempt += 1) {
+        expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+      }
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
+      }
       expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+      expect(alerts()).toBe(0);
+      expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+      expect(alerts()).toBe(1);
+    } finally {
+      warn.mockRestore();
     }
-    // Successes do not count, nor do they clear the failures already counted.
-    expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
-    expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
-    expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
-    expectRateLimited(await login(app, nextIp(), email, PASSWORD));
   }, 60_000);
 
   it('never locks a customer out across IPs, however many logins failed', async () => {
@@ -743,6 +755,19 @@ describe('rate limits (real Redis and Postgres)', () => {
         RATE_LIMITS.loginFailuresPerAccount.limit,
       );
     }, 30_000);
+
+    it('still sends one confirmation email a minute, counting in memory (#484 Y2)', async () => {
+      const session = sessionSchema.parse((await register(nextIp())).json());
+      const resend = () =>
+        app.inject({
+          method: 'POST',
+          url: '/me/email-verification',
+          remoteAddress: nextIp(),
+          headers: { authorization: `Bearer ${session.token}` },
+        });
+      expect((await resend()).statusCode).toBe(204);
+      expectRateLimited(await resend());
+    });
 
     it('still limits wrong current passwords, counting in memory (#91)', async () => {
       // Signed up before Redis stopped would be cleaner, but sign-ups fail open: fine here.

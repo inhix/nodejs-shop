@@ -7,7 +7,7 @@ import { ACCESS, IGNORES_STALE_SESSION } from '../http/access.js';
 import type { Access } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { hasPermission } from './permissions.js';
-import { secondFactorRequired } from './second-factor.service.js';
+import { secondFactorRequired, secondFactorSetupRequired } from './second-factor.service.js';
 import { bearerToken } from './session-policy.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
@@ -85,8 +85,11 @@ export class SessionGuard implements CanActivate {
     }
     // The storefront's sign-in gives staff the same session, so this is checked here, for every
     // staff route, and not by the admin app (ADR 0037).
-    if (access !== 'authenticated' && auth.secondFactor === 'required') {
-      throw secondFactorRequired();
+    // Anything but `verified` is refused, so a new state could only refuse too much.
+    if (access !== 'authenticated' && auth.secondFactor !== 'verified') {
+      throw auth.secondFactor === 'setup_required'
+        ? secondFactorSetupRequired()
+        : secondFactorRequired();
     }
     return true;
   }

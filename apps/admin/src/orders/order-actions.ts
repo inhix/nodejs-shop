@@ -64,6 +64,8 @@ async function request(
       if (!body.success) return null;
       return () => client.POST('/admin/orders/{id}/return', { params, body: body.data });
     }
+    case 'refund_by_transfer':
+      return () => client.POST('/admin/orders/{id}/refund/bank-transfer', { params });
     case 'record_refund': {
       const body = recordRefundRequestSchema.safeParse(typed === '' ? {} : { reference: typed });
       if (!body.success) return null;

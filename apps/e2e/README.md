@@ -12,6 +12,9 @@ E2E_KEEP_STACK=1 pnpm --filter @shop/e2e e2e  # leaves the stack running to look
 
 Needs Docker running, and Chromium once: `pnpm --filter @shop/e2e exec playwright install chromium`.
 
+The load tests live here too (`load/`, `pnpm load`) and share the code that starts the containers and
+services: see `docs/load-tests.md`.
+
 ## What runs
 
 The global setup (`stack/global-setup.ts`) starts its own stack and never touches the
@@ -32,7 +35,7 @@ to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes
   screen, `@phone`), and a card order through the fake monobank page whose order page turns
   "Оплачено" once the provider's webhook arrives.
 - `account.spec.ts`: saved personal details that checkout fills in (also `@phone`); register, sign out, sign in, order while signed in, find it in "Мої
-  замовлення".
+  замовлення"; a confirmation link opened signed out (#476).
 - `samples.spec.ts`: a fabric sample ordered alone (card only) and beside a length of the same
   fabric (cash on delivery works), and no sample button where there are none.
 - `accessibility.spec.ts` and the account test: axe (WCAG 2.1 A and AA) on the home page,

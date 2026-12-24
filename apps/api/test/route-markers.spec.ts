@@ -239,6 +239,7 @@ describe('route markers', () => {
       'AdminOrdersController.get': 'orders:read',
       'AdminOrdersController.list': 'orders:read',
       'AdminOrdersController.recordRefund': 'orders:write',
+      'AdminOrdersController.refundByTransfer': 'orders:write',
       'AdminOrdersController.returnOrder': 'orders:write',
       'AdminOrdersController.startFulfilment': 'orders:write',
       'AdminBulkShipmentsController.bulk': 'orders:write',
@@ -264,7 +265,7 @@ describe('route markers', () => {
       'AuthController.me': 'authenticated',
       'AuthController.register': 'public',
       'AuthController.requestPasswordReset': 'public',
-      'AuthController.verifyEmail': 'public',
+      'AuthController.verifyEmail': 'authenticated',
       'GuestOrdersController.get': 'public',
       'HealthController.live': 'public',
       // Guests pay too: the order's customer or the holder of its token (#169).

@@ -2,6 +2,10 @@ pnpm-lock.yaml
 dist
 .next
 coverage
+apps/e2e/.stack
+apps/e2e/.load
+apps/e2e/test-results
+apps/e2e/playwright-report
 .turbo
 
 # Long-form docs: Prettier pads every Markdown table, so a one-row edit rewrites the whole table.
