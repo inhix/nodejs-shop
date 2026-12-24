@@ -44,7 +44,9 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # Every test once: the API's with coverage, which fails below the limits in
+      # apps/api/vitest.config.ts (#451).
+      - run: pnpm test:ci
       - run: pnpm build
 
   # The storefront end to end (#342): the built API, worker, fake payment providers and the
@@ -128,6 +130,7 @@ jobs:
               --env S3_REGION=eu-central-1
               --env ASSETS_BASE_URL=http://127.0.0.1:1/ci-media
               --env ORDER_TOKEN_KEY
+              --env SECOND_FACTOR_KEY
               --env NOVA_POSHTA_API_KEY=ci-unused
               --env NOVA_POSHTA_SENDER_REF=ci-unused
               --env NOVA_POSHTA_SENDER_CONTACT_REF=ci-unused
@@ -169,13 +172,15 @@ jobs:
             config --ignorefile .trivyignore --severity MEDIUM,HIGH,CRITICAL --exit-code 1
             apps/${{ matrix.app }}/Dockerfile
 
-      # The image runs with NODE_ENV=production, which refuses the public development key
-      # (#182 H3). A throwaway key per run, never committed; `--env ORDER_TOKEN_KEY` passes it.
-      - name: Generate a throwaway order-token key
+      # The image runs with NODE_ENV=production, which refuses the public development keys
+      # (#182 H3). Throwaway keys per run, never committed; `--env ORDER_TOKEN_KEY` passes one.
+      - name: Generate throwaway encryption keys
         run: |
-          key="$(openssl rand -base64 32)"
-          echo "::add-mask::$key"
-          echo "ORDER_TOKEN_KEY=$key" >> "$GITHUB_ENV"
+          for name in ORDER_TOKEN_KEY SECOND_FACTOR_KEY; do
+            key="$(openssl rand -base64 32)"
+            echo "::add-mask::$key"
+            echo "$name=$key" >> "$GITHUB_ENV"
+          done
 
       - name: Build image
         run: docker build --file "apps/$APP/Dockerfile" --tag "shop-$APP:ci" .
@@ -269,6 +274,7 @@ jobs:
             --env STAFF_ALERT_EMAIL=staff@example.com \
             --env TRUST_PROXY=10.0.0.0/16 \
             --env ORDER_TOKEN_KEY \
+            --env SECOND_FACTOR_KEY \
             shop-api:ci node dist/worker.js
           healthy=false
           for _ in $(seq 1 30); do

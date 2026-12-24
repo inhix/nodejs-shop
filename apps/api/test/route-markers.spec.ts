@@ -252,6 +252,7 @@ describe('route markers', () => {
       'AdminProductsController.update': 'catalog:write',
       'AdminUsersController.changeRole': 'users:manage',
       'AdminUsersController.list': 'users:read',
+      'AdminUsersController.resetSecondFactor': 'users:manage',
       'AdminUsersController.revokeSessions': 'users:manage',
       'AdminVariantsController.getStock': 'inventory:read',
       'AdminVariantsController.remove': 'catalog:write',
@@ -270,6 +271,11 @@ describe('route markers', () => {
       'OrderPaymentsController.create': 'public',
       'HealthController.ready': 'public',
       // Guests have carts; each call reaches only the caller's own cart (#159).
+      // What a session that has not passed the second factor needs (ADR 0037).
+      'SecondFactorController.confirm': 'authenticated',
+      'SecondFactorController.recoveryCodes': 'authenticated',
+      'SecondFactorController.start': 'authenticated',
+      'SecondFactorController.verify': 'authenticated',
       'StoreCartController.addItem': 'public',
       'StoreCartController.get': 'public',
       'StoreCartController.removeItem': 'public',

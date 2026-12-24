@@ -173,6 +173,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/second-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start setting up an authenticator app (staff and admins)
+         * @description Returns a new secret, which does nothing until `POST /me/second-factor/confirm`. An account that has a second factor keeps it until then; replacing it needs a session that passed it. A wrong password is limited to 10 per 15 minutes per user (429 with `Retry-After`).
+         */
+        post: operations["startSecondFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/second-factor/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn the second factor on with a first code from the app
+         * @description Ends every session of the user, returns a new one for this device that has passed the second factor, and the recovery codes, shown only here. Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).
+         */
+        post: operations["confirmSecondFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/second-factor/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pass the second factor with a code from the app or a recovery code
+         * @description Replaces this session with a new one that staff routes accept. Every code works once. Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).
+         */
+        post: operations["verifySecondFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/second-factor/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get new recovery codes; the earlier ones stop working
+         * @description Needs a session that passed the second factor, and a new code from the app (not a recovery code). Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).
+         */
+        post: operations["replaceRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/orders": {
         parameters: {
             query?: never;
@@ -1331,6 +1411,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{id}/second-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a user's second factor, e.g. after a lost phone (permission `users:manage`)
+         * @description Also ends their sessions. They sign in with the password and set it up again. Nothing changes for a user without one.
+         */
+        delete: operations["resetUserSecondFactor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -1408,6 +1508,12 @@ export interface components {
         ChangePasswordRequest: {
             currentPassword: string;
             newPassword: string;
+        };
+        StartSecondFactorRequest: {
+            currentPassword: string;
+        };
+        SecondFactorCodeRequest: {
+            code: string;
         };
         Slug: string;
         /** @enum {string} */
@@ -1815,11 +1921,28 @@ export interface components {
             locale: components["schemas"]["Locale"];
             emailVerified: boolean;
             session: components["schemas"]["CurrentSession"];
+            secondFactor: components["schemas"]["SecondFactorState"];
         };
         CurrentSession: {
             /** Format: date-time */
             expiresAt: string;
             absoluteExpiresAt: string | null;
+        };
+        /** @enum {string} */
+        SecondFactorState: "off" | "required" | "verified";
+        /** @description Shown once. It does nothing until a code from the app confirms it. */
+        SecondFactorSetup: {
+            secret: string;
+            uri: string;
+        };
+        /** @description The recovery codes and this device's new session; every other one is ended. */
+        SecondFactorConfirmed: {
+            recoveryCodes: string[];
+            session: components["schemas"]["Session"];
+        };
+        /** @description Shown once; each works once. Earlier ones stop. */
+        RecoveryCodes: {
+            recoveryCodes: string[];
         };
         OrderList: {
             items: components["schemas"]["OrderSummary"][];
@@ -3292,6 +3415,388 @@ export interface operations {
             };
             /** @description No valid session (`unauthenticated`). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    startSecondFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartSecondFactorRequest"];
+            };
+        };
+        responses: {
+            /** @description The secret, for a QR code or for typing in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorSetup"];
+                };
+            };
+            /** @description Invalid body, or a wrong current password (`incorrect_password`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The user is a customer (`forbidden`), or must pass the current second factor first (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    confirmSecondFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecondFactorCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description The second factor is on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorConfirmed"];
+                };
+            };
+            /** @description Invalid body, or the code is wrong, expired or already used (`incorrect_code`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The user is a customer (`forbidden`), or must pass the current second factor first (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No set-up was started (`second_factor_not_started`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    verifySecondFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecondFactorCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description The new session; the old token stops working. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Invalid body, or the code is wrong, expired or already used (`incorrect_code`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The account has no second factor (`second_factor_off`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    replaceRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecondFactorCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description The new codes, shown only here. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description Invalid body, or the code is wrong, expired or already used (`incorrect_code`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description This session has not passed the second factor (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The account has no second factor (`second_factor_off`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5434,7 +5939,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5507,7 +6012,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5705,7 +6210,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5798,7 +6303,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5909,7 +6414,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6011,7 +6516,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6120,7 +6625,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6198,7 +6703,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6271,7 +6776,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6358,7 +6863,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6441,7 +6946,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6514,7 +7019,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6612,7 +7117,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6695,7 +7200,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6768,7 +7273,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6866,7 +7371,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6946,7 +7451,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7039,7 +7544,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7150,7 +7655,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7223,7 +7728,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7321,7 +7826,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7401,7 +7906,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7494,7 +7999,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7605,7 +8110,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7716,7 +8221,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7818,7 +8323,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8036,7 +8541,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8129,7 +8634,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8236,7 +8741,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8320,7 +8825,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8427,7 +8932,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8520,7 +9025,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8634,7 +9139,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8705,7 +9210,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8785,7 +9290,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8878,7 +9383,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8989,7 +9494,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9100,7 +9605,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9211,7 +9716,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9318,7 +9823,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9409,7 +9914,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9500,7 +10005,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9575,7 +10080,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Missing the permission (`forbidden`), or the user is changing their own role (`own_role`). */
+            /** @description Missing the permission (`forbidden`), the second factor is not passed (`second_factor_required`), or the user is changing their own role (`own_role`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9680,7 +10185,85 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Signed in, but missing the permission (`forbidden`). */
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such user (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    resetUserSecondFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user has no second factor. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Missing the permission (`forbidden`), the second factor is not passed (`second_factor_required`), or it is the admin’s own (`own_second_factor`). */
             403: {
                 headers: {
                     [name: string]: unknown;

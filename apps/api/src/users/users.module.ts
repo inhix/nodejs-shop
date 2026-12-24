@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
+import type { AppConfig } from '../config/config.js';
+import { TokenSealer } from '../platform/sealed-token.js';
 import { AccountController } from './account.controller.js';
 import { AdminUsersController } from './admin-users.controller.js';
 import { AdminUsersService } from './admin-users.service.js';
@@ -10,6 +13,8 @@ import { BREACHED_PASSWORD_CHECKER, HibpPasswordChecker } from './breached-passw
 import { EmailVerificationService } from './email-verification.service.js';
 import { PasswordResetService } from './password-reset.service.js';
 import { ProfileService } from './profile.service.js';
+import { SecondFactorController } from './second-factor.controller.js';
+import { SECOND_FACTOR_SEALER, SecondFactorService } from './second-factor.service.js';
 import { SessionGuard } from './session.guard.js';
 import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
 import { StaffNamesReader } from './staff-names.reader.js';
@@ -19,13 +24,14 @@ import { StaffNamesReader } from './staff-names.reader.js';
  * deny-by-default guard (ADR 0013).
  */
 @Module({
-  controllers: [AuthController, AccountController, AdminUsersController],
+  controllers: [AuthController, AccountController, SecondFactorController, AdminUsersController],
   providers: [
     AuthService,
     AdminUsersService,
     EmailVerificationService,
     PasswordResetService,
     ProfileService,
+    SecondFactorService,
     StaffNamesReader,
     { provide: SESSION_STORE, useClass: PostgresSessionStore },
     { provide: BREACHED_PASSWORD_CHECKER, useFactory: () => new HibpPasswordChecker() },
@@ -34,3 +40,24 @@ import { StaffNamesReader } from './staff-names.reader.js';
   exports: [StaffNamesReader],
 })
 export class UsersModule {}
+
+/** The users module's key, global so that `UsersModule` stays importable without a config. */
+@Module({})
+export class UsersKeysModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: UsersKeysModule,
+      global: true,
+      providers: [
+        {
+          provide: SECOND_FACTOR_SEALER,
+          useValue: TokenSealer.fromBase64(
+            config.SECOND_FACTOR_KEY,
+            config.SECOND_FACTOR_KEY_PREVIOUS,
+          ),
+        },
+      ],
+      exports: [SECOND_FACTOR_SEALER],
+    };
+  }
+}
