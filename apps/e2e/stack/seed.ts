@@ -54,7 +54,7 @@ INSERT INTO product_popularity (product_id, buyers)
 SELECT product_id, count(*) FROM sold GROUP BY product_id;
 `;
 
-function runSql(sql: string): void {
+export function runSql(sql: string): void {
   docker(
     [
       'exec',

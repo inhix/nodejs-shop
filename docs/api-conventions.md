@@ -160,7 +160,8 @@ filter in `src/http/problem-details.filter.ts`:
   `cod_not_available_for_samples` at checkout (409 when switching an order),
   `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`,
   `invalid_verification_token`, `invalid_password_reset_token`, the cart's line and quantity
-  limits);
+  limits); **403** `verification_for_other_account` for a confirmation link opened in another
+  account;
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_samples`,

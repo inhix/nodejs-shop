@@ -323,6 +323,11 @@
     "verified": "Your email is confirmed. Thank you!",
     "invalid": "This link is invalid or has expired. Sign in and send a new email from My account.",
     "error": "Your email could not be confirmed. Try again in a minute.",
+    "signIn": "Sign in to confirm your email: the link works only in the account it was sent for.",
+    "otherAccount": "This link is for another account. Sign in to the one whose address received the email.",
+    "toSignIn": "Sign in",
+    "noPassword": "Forgot your password, or was it not you who signed up? Set a new password: that confirms your email too and signs out every device.",
+    "toReset": "Set a new password",
     "toAccount": "Go to your account",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
   },

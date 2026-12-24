@@ -38,9 +38,9 @@ printf '%s' "$PASSWORD" | node dist/users/create-admin.js --email someone@exampl
 ```
 
 A promoted user **gets a new password**, asked for twice at a terminal or read with
-`--password-stdin`; their old one stops working (#93). Sign-up is public and emails are not
-verified yet, so the account may have been registered by someone else who knows its current
-password. Tell the person their new password through a channel you trust.
+`--password-stdin`; their old one stops working (#93). Sign-up is public and the command does not
+ask for a verified email, so the account may have been registered by someone else who knows its
+current password. Tell the person their new password through a channel you trust.
 
 Without `--yes`, it asks first; without a terminal it needs `--yes` and `--password-stdin`.
 The user's sessions end, so they sign in again with the staff session lifetime (ADR 0012).
@@ -49,11 +49,11 @@ changes their role), it stops without changing anything; run it again.
 
 ### Promoting through the admin API
 
-`PUT /admin/users/{id}/role` promotes an existing account without touching its password.
-Until email verification arrives (Phase 4), that account may belong to whoever signed up
-first with the email: only promote accounts whose owner you have confirmed yourself, or use
-`create-admin`, which replaces the password. Phase 4 makes a verified email a requirement
-for promotion to staff or admin (#88, decision D1).
+`PUT /admin/users/{id}/role` promotes an existing account without touching its password. It
+requires a verified email (#88, decision D1). Since #476 an email is verified only by someone who
+both reads that mailbox and is signed in to the account (or has just set its password through an
+emailed link), so a stranger's sign-up with a colleague's address cannot be promoted. Still check
+that the address is really your colleague's.
 
 ## What it records
 

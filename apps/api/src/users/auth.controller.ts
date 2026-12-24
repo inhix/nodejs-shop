@@ -59,13 +59,16 @@ export class AuthController {
     return this.auth.login(body, client);
   }
 
+  /** Only the signed-in account's own link (#476 U1). */
   @Post('auth/verify-email')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Public()
-  @IgnoresStaleSession()
+  @Authenticated()
   @ResponseSchema(z.undefined())
-  async verifyEmail(@ValidBody(verifyEmailRequestSchema) body: VerifyEmailRequest): Promise<void> {
-    await this.auth.verifyEmail(body.token);
+  async verifyEmail(
+    @CurrentAuth() { user }: RequestAuth,
+    @ValidBody(verifyEmailRequestSchema) body: VerifyEmailRequest,
+  ): Promise<void> {
+    await this.auth.verifyEmail(user.id, body.token);
   }
 
   /** The same 204 whether or not the email has an account (no enumeration). */
