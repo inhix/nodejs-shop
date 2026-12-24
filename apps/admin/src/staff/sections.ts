@@ -4,7 +4,7 @@ export const SECTIONS = [
   { key: 'orders', href: '/orders', ready: true },
   { key: 'products', href: '/products', ready: false },
   { key: 'categories', href: '/categories', ready: false },
-  { key: 'waybills', href: '/waybills', ready: false },
+  { key: 'waybills', href: '/waybills', ready: true },
   { key: 'users', href: '/users', ready: false },
 ] as const;
 

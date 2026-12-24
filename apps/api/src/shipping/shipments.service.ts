@@ -7,7 +7,7 @@ import type {
   User,
   ShipmentStatus,
 } from '@shop/contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -46,6 +46,9 @@ interface Claim {
   readonly shipment: Shipment;
   readonly until: Date;
 }
+
+/** What staff's lists say about an order's latest waybill (#438). */
+export type LatestShipment = Pick<AdminShipment, 'status' | 'waybillNumber' | 'carrierStatus'>;
 
 /** What staff can do about an order's waybill (#415). */
 export interface ShipmentOptions {
@@ -562,6 +565,22 @@ export class ShipmentsService {
       .orderBy(desc(shipments.createdAt), desc(shipments.id))
       .limit(1);
     return row === undefined ? null : toAdmin(row);
+  }
+
+  /** The latest waybill of each of these orders that has one, for staff's lists (#438). */
+  async latestForOrders(orderIds: readonly string[]): Promise<ReadonlyMap<string, LatestShipment>> {
+    if (orderIds.length === 0) return new Map();
+    const rows = await this.db
+      .selectDistinctOn([shipments.orderId], {
+        orderId: shipments.orderId,
+        status: shipments.status,
+        waybillNumber: shipments.waybillNumber,
+        carrierStatus: shipments.carrierStatus,
+      })
+      .from(shipments)
+      .where(inArray(shipments.orderId, [...orderIds]))
+      .orderBy(shipments.orderId, desc(shipments.createdAt), desc(shipments.id));
+    return new Map(rows.map(({ orderId, ...latest }) => [orderId, latest]));
   }
 
   private async live(orderId: string): Promise<Shipment | undefined> {

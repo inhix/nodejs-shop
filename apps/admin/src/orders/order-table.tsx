@@ -1,8 +1,8 @@
 import type { AdminOrderSummary } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
-import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
+import { OrderLink } from './order-link';
 import { OrderStatusBadge } from './order-status-badge';
 import { PhoneLink } from './phone-link';
 import { useOrderTime } from './use-order-time';
@@ -83,14 +83,3 @@ export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] })
 }
 
 const NUMERIC: ReadonlySet<(typeof HEADINGS)[number]> = new Set(['items', 'total']);
-
-function OrderLink({ order }: { order: AdminOrderSummary }) {
-  return (
-    <Link
-      href={`/orders/${order.id}`}
-      className="font-semibold text-primary underline-offset-4 hover:underline"
-    >
-      №{order.number}
-    </Link>
-  );
-}

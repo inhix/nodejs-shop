@@ -1665,6 +1665,11 @@ export interface components {
             colorFamilies?: components["schemas"]["ColorFamilies"];
             swatchHex?: components["schemas"]["SwatchHex"] | null;
         };
+        /**
+         * @description Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta).
+         * @enum {string}
+         */
+        WaybillFilter: "none" | "ready" | "attention" | "moving";
         CancelOrderRequest: {
             reason: string;
         };
@@ -2349,7 +2354,14 @@ export interface components {
                 phone: string;
             };
             city: string | null;
+            shipment: {
+                status: components["schemas"]["ShipmentStatus"];
+                waybillNumber: string | null;
+                carrierStatus: string | null;
+            } | null;
         };
+        /** @enum {string} */
+        ShipmentStatus: "queued" | "creating" | "needs_check" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
         AdminOrder: {
             /** Format: uuid */
             id: string;
@@ -2472,8 +2484,6 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @enum {string} */
-        ShipmentStatus: "queued" | "creating" | "needs_check" | "created" | "failed" | "cancelled" | "in_transit" | "arrived" | "delivered" | "returning" | "returned" | "lost";
         /**
          * @description A staff action on an order: `start_fulfilment`, `cancel`, `return` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).
          * @enum {string}
@@ -8306,6 +8316,7 @@ export interface operations {
                 placedFrom?: string;
                 placedTo?: string;
                 q?: string;
+                waybill?: components["schemas"]["WaybillFilter"];
             };
             header?: never;
             path?: never;

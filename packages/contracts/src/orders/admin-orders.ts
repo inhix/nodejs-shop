@@ -46,6 +46,24 @@ const statusListSchema = z
   })
   .meta({ description: `One or more of ${ORDER_STATUSES.join(', ')}, comma-separated.` });
 
+/**
+ * Orders by where their waybill stands (#438), for orders being packed or on their way:
+ *
+ * - `none`: being packed, with no waybill (or a deleted one);
+ * - `ready`: the waybill is made or queued and the parcel is still with the shop;
+ * - `attention`: Nova Poshta refused it, may have made it without telling, or lost the parcel;
+ * - `moving`: the parcel is with Nova Poshta, on its way there or back.
+ */
+export const WAYBILL_FILTERS = ['none', 'ready', 'attention', 'moving'] as const;
+
+export const waybillFilterSchema = z.enum(WAYBILL_FILTERS).meta({
+  id: 'WaybillFilter',
+  description:
+    'Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta).',
+});
+
+export type WaybillFilter = z.infer<typeof waybillFilterSchema>;
+
 export const adminOrderListQuerySchema = paginationQuerySchema.extend({
   status: statusListSchema.optional(),
   paymentMethod: paymentMethodSchema.optional(),
@@ -55,6 +73,7 @@ export const adminOrderListQuerySchema = paginationQuerySchema.extend({
   placedTo: z.iso.datetime({ offset: true }).optional(),
   /** An exact order number, a phone (any Ukrainian spelling), or an exact email. */
   q: z.string().trim().min(1).max(254).optional(),
+  waybill: waybillFilterSchema.optional(),
 });
 
 export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;
@@ -84,6 +103,10 @@ export const adminOrderSummarySchema = z
     customer: adminCustomerSchema.pick({ lastName: true, firstName: true, phone: true }),
     /** The delivery city; null for orders placed before pickup points (#245). */
     city: z.string().nullable(),
+    /** The latest waybill (#438); null before one is requested. */
+    shipment: adminShipmentSchema
+      .pick({ status: true, waybillNumber: true, carrierStatus: true })
+      .nullable(),
   })
   .meta({ id: 'AdminOrderSummary' });
 

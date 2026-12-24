@@ -1,5 +1,13 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type { AdminOrder, AdminOrderList, AdminOrderListQuery, User } from '@shop/contracts';
+import type {
+  AdminOrder,
+  AdminOrderList,
+  AdminOrderListQuery,
+  OrderStatus,
+  ShipmentStatus,
+  User,
+  WaybillFilter,
+} from '@shop/contracts';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -21,6 +29,20 @@ import { StaffNamesReader } from '../users/staff-names.reader.js';
 
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
+
+/** What each waybill filter looks for: the orders' statuses and their latest waybill's. */
+const WAYBILLS: Record<
+  WaybillFilter,
+  {
+    readonly orders: readonly OrderStatus[];
+    readonly shipments: readonly (ShipmentStatus | 'none')[];
+  }
+> = {
+  none: { orders: ['fulfilling'], shipments: ['none', 'cancelled'] },
+  ready: { orders: ['fulfilling'], shipments: ['queued', 'creating', 'created'] },
+  attention: { orders: ['fulfilling', 'shipped'], shipments: ['failed', 'needs_check', 'lost'] },
+  moving: { orders: ['shipped'], shipments: ['in_transit', 'arrived', 'returning'] },
+};
 
 type Refusal =
   | 'order_not_fulfillable'
@@ -63,16 +85,33 @@ export class AdminOrdersService {
     @Inject(StaffNamesReader) private readonly staffNames: StaffNamesReader,
   ) {}
 
-  list(query: AdminOrderListQuery): Promise<AdminOrderList> {
-    return this.orders.adminList({
+  async list(query: AdminOrderListQuery): Promise<AdminOrderList> {
+    const page = await this.orders.adminList({
       ...(query.status !== undefined && { statuses: query.status }),
       ...(query.paymentMethod !== undefined && { paymentMethod: query.paymentMethod }),
       ...(query.placedFrom !== undefined && { placedFrom: new Date(query.placedFrom) }),
       ...(query.placedTo !== undefined && { placedTo: new Date(query.placedTo) }),
       ...(query.q === undefined ? {} : search(query.q)),
+      ...(query.waybill !== undefined && { ids: await this.idsByWaybill(query.waybill) }),
       limit: query.limit,
       ...(query.cursor !== undefined && { cursor: query.cursor }),
     });
+    const waybills = await this.shipments.latestForOrders(page.items.map((order) => order.id));
+    return {
+      items: page.items.map((order) => ({ ...order, shipment: waybills.get(order.id) ?? null })),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  /**
+   * The orders a waybill filter means (#438). Only orders being packed or on their way are looked
+   * at: few at a time, so the shipping module is asked about each of them.
+   */
+  private async idsByWaybill(filter: WaybillFilter): Promise<string[]> {
+    const { orders, shipments } = WAYBILLS[filter];
+    const ids = await this.orders.allIdsInStatuses(orders);
+    const latest = await this.shipments.latestForOrders(ids);
+    return ids.filter((id) => shipments.includes(latest.get(id)?.status ?? 'none'));
   }
 
   async get(orderId: string): Promise<AdminOrder> {
