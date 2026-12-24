@@ -85,5 +85,6 @@ describe('staffNextPath', () => {
     expect(staffNextPath('/login')).toBeNull();
     expect(staffNextPath('/no-access')).toBeNull();
     expect(staffNextPath('/second-factor?next=%2Forders')).toBeNull();
+    expect(staffNextPath('/second-factor/set-up?next=%2Forders')).toBeNull();
   });
 });

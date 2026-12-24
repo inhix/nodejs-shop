@@ -16,9 +16,10 @@ The session code is shared with the storefront in `@shop/next-session` (ADR 0012
 - Each staff page and its layout call `requireStaff()` (one `GET /me` per request): an ended
   session goes to `/login?expired=1` ("сесія закінчилась"), a customer to `/no-access`. The API
   still decides every call (403 `forbidden` for customers).
-- With a second factor (ADR 0037), `/second-factor` asks for a code from the app, or a recovery
-  code, after the password. `requireStaff()` sends every session that has not passed it there; the
-  API refuses its staff calls anyway (403 `second_factor_required`).
+- Every staff account needs a second factor (ADR 0037). After the password, `/second-factor` asks for
+  a code from the app, or a recovery code; `/second-factor/set-up` has an account without one set it
+  up. `requireStaff()` sends every session that has not passed it to one of them; the API refuses its
+  staff calls anyway (403 `second_factor_required` or `second_factor_setup_required`).
 - `__Host-had-session` (set at sign-in, cleared at sign-out) lets the proxy say the session ended
   when the browser has already dropped an expired session cookie.
 
@@ -85,6 +86,7 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   `docs/runbooks/nova-poshta-sandbox.md`).
 - `/categories`: the category tree (#442), `src/categories/`. "Вище" / "нижче" work on the list as
   it is when pressed, and `PUT /admin/categories/order` saves a parent's whole order in one step.
+  `/categories/new` and `/categories/<id>` create, change, move and delete one (#443).
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
   waybills at once (#439): sizes once for all, a weight for each order to include.

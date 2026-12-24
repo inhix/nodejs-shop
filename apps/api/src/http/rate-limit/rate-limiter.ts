@@ -108,9 +108,14 @@ export class RateLimiter {
    * Returns the window as counted, or `undefined` when Redis is down and the policy allows.
    */
   async consume(policy: RateLimitPolicy, key: string): Promise<WindowCount | undefined> {
-    const window = await this.increment(policy, key);
+    const window = await this.count(policy, key);
     if (window !== undefined && window.count > policy.limit) throw rateLimited(window.remainingMs);
     return window;
+  }
+
+  /** Counts this attempt and refuses nothing: for a limit that only raises a warning. */
+  count(policy: RateLimitPolicy, key: string): Promise<WindowCount | undefined> {
+    return this.increment(policy, key);
   }
 
   /** Gives back a slot taken by `consume()`, for an attempt that did not fail. */

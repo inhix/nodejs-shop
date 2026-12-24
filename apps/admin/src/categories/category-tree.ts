@@ -1,3 +1,4 @@
+import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
 import type { AdminCategoryListItem } from '@shop/contracts';
 
 export interface CategoryNode {
@@ -19,6 +20,41 @@ export function categoryTree(
       const below = children.reduce((sum, child) => sum + child.totalProducts, 0);
       return { category, children, totalProducts: category.productCount + below };
     });
+}
+
+export interface ParentOption {
+  readonly id: string;
+  readonly name: string;
+  /** From 1, the top level. */
+  readonly level: number;
+}
+
+/**
+ * The categories another one can be put under, in tree order: not itself or what is below it,
+ * and none so deep that it, with everything below it, would pass the depth limit.
+ */
+export function parentOptions(
+  items: readonly AdminCategoryListItem[],
+  movingId?: string,
+): ParentOption[] {
+  const options: ParentOption[] = [];
+  let height = 1;
+  const visit = (nodes: readonly CategoryNode[], level: number) => {
+    for (const { category, children } of nodes) {
+      if (category.id === movingId) {
+        height = heightOf(children) + 1;
+      } else {
+        options.push({ id: category.id, name: category.name.uk, level });
+        visit(children, level + 1);
+      }
+    }
+  };
+  visit(categoryTree(items), 1);
+  return options.filter((option) => option.level + height <= MAX_CATEGORY_DEPTH);
+}
+
+function heightOf(nodes: readonly CategoryNode[]): number {
+  return Math.max(0, ...nodes.map((node) => heightOf(node.children) + 1));
 }
 
 export const MOVES = ['up', 'down'] as const;

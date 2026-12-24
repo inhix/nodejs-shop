@@ -4,7 +4,8 @@ Staff accounts are never created over HTTP: nobody can sign up as staff. An admi
 (or an existing user promoted) with the `create-admin` command, which is in the API image.
 After that, admins manage roles in the admin app (`PUT /admin/users/{id}/role`).
 
-Lost phone and recovery codes: [staff-second-factor.md](staff-second-factor.md).
+At the first sign-in the admin app has them set up a second factor, so have an authenticator app at
+hand. Lost phone and recovery codes: [staff-second-factor.md](staff-second-factor.md).
 
 ## Locally
 

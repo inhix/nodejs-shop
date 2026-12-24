@@ -1,0 +1,124 @@
+'use client';
+
+import type { AdminCategoryListItem } from '@shop/contracts';
+import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
+import { useTranslations } from 'next-intl';
+import { useActionState } from 'react';
+
+import { SelectField } from '../staff/select-field';
+import { saveCategory } from './category-form-actions';
+import type { CategoryField, TypedCategory } from './category-form-state';
+import type { ParentOption } from './category-tree';
+
+interface CategoryFormProps {
+  /** The category to change; a new one without it. */
+  category?: AdminCategoryListItem;
+  parents: readonly ParentOption[];
+  /** The parent a new category starts with. */
+  parentId?: string;
+}
+
+/** Both names, the parent and the page's address (#443). */
+export function CategoryForm({ category, parents, parentId = '' }: CategoryFormProps) {
+  const t = useTranslations('CategoryForm');
+  const [state, run, pending] = useActionState(saveCategory, {});
+  const values: TypedCategory = state.typed ?? {
+    nameUk: category?.name.uk ?? '',
+    nameEn: category?.name.en ?? '',
+    parentId: category === undefined ? parentId : (category.parentId ?? ''),
+    slug: category?.slug ?? '',
+  };
+  const field = (name: CategoryField) => {
+    const error = state.errors?.[name];
+    return { name, label: t(name), error: error === undefined ? undefined : t(`errors.${error}`) };
+  };
+  const slug = (
+    <FormField
+      {...field('slug')}
+      defaultValue={values.slug}
+      maxLength={100}
+      autoComplete="off"
+      spellCheck={false}
+      hint={category === undefined ? t('slugHint') : undefined}
+    />
+  );
+  return (
+    <form action={run} className="flex max-w-xl flex-col gap-4" noValidate>
+      {/* Always there, so a screen reader hears the result when it appears. */}
+      <div aria-live="polite" className="empty:hidden">
+        {state.saved === true && (
+          <Alert role="note">
+            <AlertDescription>{t('saved')}</AlertDescription>
+          </Alert>
+        )}
+        {(state.errors !== undefined || state.problem !== undefined) && (
+          <Alert role="note" variant="destructive">
+            <AlertDescription>
+              {state.problem === undefined ? t('invalid') : t(`problems.${state.problem}`)}
+              {state.problem === 'stale_version' && category !== undefined && (
+                <p>
+                  {t('now', {
+                    name: category.name.uk,
+                    english: category.name.en ?? t('noEnglish'),
+                    parent:
+                      parents.find((parent) => parent.id === category.parentId)?.name ?? t('top'),
+                    slug: category.slug,
+                  })}
+                </p>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
+      {category !== undefined && (
+        <>
+          <input type="hidden" name="id" value={category.id} />
+          <input type="hidden" name="version" value={category.version} />
+        </>
+      )}
+      <FormField
+        {...field('nameUk')}
+        defaultValue={values.nameUk}
+        maxLength={200}
+        autoComplete="off"
+        required
+      />
+      <FormField
+        {...field('nameEn')}
+        defaultValue={values.nameEn}
+        maxLength={200}
+        autoComplete="off"
+        lang="en"
+        hint={t('nameEnHint')}
+      />
+      <SelectField {...field('parentId')} value={values.parentId}>
+        <option value="">{t('top')}</option>
+        {parents.map(({ id, name, level }) => (
+          <option key={id} value={id}>
+            {`${'— '.repeat(level - 1)}${name}`}
+          </option>
+        ))}
+      </SelectField>
+      {category === undefined ? (
+        slug
+      ) : (
+        <details open={values.slug !== category.slug || state.errors?.slug !== undefined}>
+          <summary className="cursor-pointer py-1 text-sm underline underline-offset-4">
+            {t('slugChange')}
+          </summary>
+          <div className="mt-2 flex flex-col gap-3 border-l-2 border-foreground pl-4">
+            <p className="text-sm">
+              {t('slugNow', { slug: category.slug })}
+              <br />
+              {t('slugWarning')}
+            </p>
+            {slug}
+          </div>
+        </details>
+      )}
+      <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
+        {pending ? t('working') : category === undefined ? t('create') : t('save')}
+      </Button>
+    </form>
+  );
+}

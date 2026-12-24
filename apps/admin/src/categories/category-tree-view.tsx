@@ -2,6 +2,7 @@
 
 import type { AdminCategoryListItem } from '@shop/contracts';
 import { Alert, AlertDescription, Button } from '@shop/ui';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
@@ -67,7 +68,12 @@ function CategoryRow({ node, pending, first, last }: CategoryRowProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
       <div className="min-w-0 text-sm">
-        <div className="font-medium">{name.uk}</div>
+        <Link
+          href={`/categories/${id}`}
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          {name.uk}
+        </Link>
         <div className="text-muted-foreground">
           {name.en === undefined ? <em>{t('noEnglish')}</em> : <span lang="en">{name.en}</span>} ·{' '}
           {t('products', { count: node.totalProducts })}

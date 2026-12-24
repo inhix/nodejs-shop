@@ -35,6 +35,7 @@ import { gate, waitForLockWaiters } from '../support/locks.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 const TOTAL = 90_000;
@@ -85,7 +86,10 @@ describe('staff orders (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+    return {
+      id: user?.id ?? '',
+      session: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   async function variant(onHand = 5): Promise<string> {

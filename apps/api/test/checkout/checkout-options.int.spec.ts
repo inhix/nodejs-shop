@@ -24,6 +24,7 @@ import { addPickupPoint } from '../support/pickup-points.js';
 import type { TestPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 
@@ -85,7 +86,7 @@ describe('checkout options and card payments switched off (#310, real Postgres)'
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    staffToken = sessionSchema.parse(login.json()).token;
+    staffToken = await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
     const category = await asStaff('POST', '/admin/categories', {
       name: { uk: 'Опції', en: 'Options' },
       slug: `checkout-options-${randomUUID().slice(0, 8)}`,

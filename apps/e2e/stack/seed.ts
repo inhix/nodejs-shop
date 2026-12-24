@@ -79,6 +79,14 @@ interface Created {
   variants: { id: string }[];
 }
 
+/** Staff routes need a second factor (ADR 0037): gives the admin's one session one it passed. */
+const ADMIN_PAST_SECOND_FACTOR_SQL = `
+INSERT INTO second_factors (user_id, secret_sealed, last_used_step)
+SELECT id, 'not a real secret', 1 FROM users WHERE email = 'e2e-admin@shop.example';
+UPDATE sessions SET second_factor_passed_at = now()
+WHERE user_id = (SELECT id FROM users WHERE email = 'e2e-admin@shop.example');
+`;
+
 /** Test data through the admin API, as staff would enter it (#342). */
 export async function seed(adminPassword: string): Promise<Omit<StackState, 'pids'>> {
   runSql(PICKUP_POINTS_SQL + POPULAR_SEARCHES_SQL);
@@ -90,6 +98,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
   });
   if (!login.ok) throw new Error(`Admin sign-in failed: ${String(login.status)}`);
   const { token } = (await login.json()) as { token: string };
+  runSql(ADMIN_PAST_SECOND_FACTOR_SQL);
   const call = async <T>(method: string, path: string, body: unknown): Promise<T> => {
     const response = await fetch(`${API}${path}`, {
       method,
