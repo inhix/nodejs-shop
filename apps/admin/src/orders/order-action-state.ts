@@ -1,6 +1,6 @@
 import type { AdminOrderAction } from '@shop/contracts';
 
-/** The actions with a button on the order page. The waybill's two come with waybills (6e-1). */
+/** The actions with a button on the order page. The waybill's two are in its own section. */
 export const ORDER_PAGE_ACTIONS = [
   'start_fulfilment',
   'cancel',
