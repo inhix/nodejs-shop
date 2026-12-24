@@ -31,6 +31,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ReturnedToCardAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../../src/notifications/staff-alerts.job.js';
 import { StaffAlerts } from '../../src/notifications/staff-alerts.service.js';
@@ -620,6 +621,39 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain('Відповідь провайдера: cash_register.receipts_limit');
       expect(sender.sent[1]?.text).toContain('Чек: чек продажу');
       expect(sender.sent[1]?.text).toContain('Причина: total_mismatch');
+    });
+
+    it.each([
+      [
+        'waiting',
+        'Не надсилайте переказ: кошти вже повернулися на картку',
+        'Якщо ви вже надіслали',
+      ],
+      ['recorded', 'Кошти повернено двічі: переказом і на картку', 'Номер переказу: ?'],
+    ] as const)('alerts to card money back while a transfer is %s (#484)', async (...expected) => {
+      const [transfer, title, text] = expected;
+      const order = await placed();
+      const paymentId = await cardPayment(order.orderId);
+      const refundId = await refund(order.orderId, paymentId, {
+        reason: 'order',
+        status: transfer === 'recorded' ? 'succeeded' : 'failed',
+      });
+      const event = envelope('refund.returned_to_card', refundId, {
+        refundId,
+        orderId: order.orderId,
+        paymentId,
+        reason: 'order' as const,
+        transfer,
+      });
+
+      const job = new ReturnedToCardAlertJob(alerts(), app.get(RefundsService));
+      await job.handle(event);
+      await job.handle(event);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toContain(title);
+      expect(sender.sent[0]?.text).toContain(text);
+      expect(sender.sent[0]?.text).toContain(formatMoney(45_000, 'UAH', 'uk'));
     });
 
     it('alerts staff to a waybill Nova Poshta may hold (ADR 0020)', async () => {

@@ -31,6 +31,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ReturnedToCardAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from './staff-alerts.job.js';
 import { StaffAlerts } from './staff-alerts.service.js';
@@ -86,6 +87,7 @@ export class NotificationsJobsModule {
         ExcessPaymentAlertJob,
         ManualRefundAlertJob,
         RefundFailedAlertJob,
+        ReturnedToCardAlertJob,
         FiscalReceiptFailedAlertJob,
         ShipmentNeedsCheckAlertJob,
         { provide: EMAIL_SENDER, useValue: emailSender(config) },
@@ -105,6 +107,7 @@ export class NotificationsJobsModule {
         ExcessPaymentAlertJob,
         ManualRefundAlertJob,
         RefundFailedAlertJob,
+        ReturnedToCardAlertJob,
         FiscalReceiptFailedAlertJob,
         ShipmentNeedsCheckAlertJob,
         EmailVerificationJob,
