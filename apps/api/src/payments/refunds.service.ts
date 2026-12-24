@@ -1,6 +1,20 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AdminRefund, RefundStatus } from '@shop/contracts';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -513,6 +527,7 @@ export class RefundsService {
   /**
    * Refunds for orders already in `refund_pending` without one (decision 2): the catch-up job,
    * hourly. Covers orders that entered it before refunds existed, and any event missed later.
+   * Excess payments not given back are covered the same way (#424).
    */
   async requestMissing(now: Date = new Date()): Promise<{ created: number; resent: number }> {
     let created = 0;
@@ -520,6 +535,9 @@ export class RefundsService {
       // A provider that refused is asked again once a day, not hourly (#257, Q5).
       if (await this.failedRecently(orderId, now)) continue;
       if (await this.requestForOrder(orderId)) created += 1;
+    }
+    for (const paymentId of await this.excessToRefund(now)) {
+      if (await this.requestForExcess(paymentId)) created += 1;
     }
     // Card refunds still `pending` an hour on: their job ran out of retries (provider down for
     // hours) or never ran. Asked again; `process` checks the provider first, so never twice.
@@ -543,12 +561,48 @@ export class RefundsService {
     return { created, resent };
   }
 
-  /** Whether the order's latest refund failed within the last day. */
+  /**
+   * Excess card payments whose money is not on its way back: never asked for (a missed event), or
+   * last refused over a day ago.
+   */
+  private async excessToRefund(now: Date): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(
+        and(
+          isNotNull(payments.excessReason),
+          eq(payments.method, 'card'),
+          notExists(
+            this.db
+              .select({ id: refunds.id })
+              .from(refunds)
+              .where(
+                and(
+                  eq(refunds.paymentId, payments.id),
+                  or(
+                    ne(refunds.status, 'failed'),
+                    gt(refunds.updatedAt, new Date(now.getTime() - AFTER_FAILURE_MS)),
+                  ),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(payments.id))
+      .limit(CATCH_UP_BATCH);
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Whether the order's own latest refund failed within the last day. An excess payment's refund
+   * does not count: refused every day, it would hold up the order's for good (#424).
+   */
   private async failedRecently(orderId: string, now: Date): Promise<boolean> {
     const [latest] = await this.db
       .select({ status: refunds.status, updatedAt: refunds.updatedAt })
       .from(refunds)
-      .where(eq(refunds.orderId, orderId))
+      .where(and(eq(refunds.orderId, orderId), eq(refunds.reason, 'order')))
       .orderBy(desc(refunds.createdAt), desc(refunds.id))
       .limit(1);
     return (

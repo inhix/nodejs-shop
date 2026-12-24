@@ -44,8 +44,8 @@ describe('orderProblems', () => {
     expect(problems({ payments })).toEqual(['excess_payment']);
     expect(back('pending')).toEqual(['excess_payment']);
     expect(back('succeeded')).toEqual([]);
-    // Said once, and apart from an order's own refund: this one is never tried again.
-    expect(back('failed')).toEqual(['excess_refund_failed']);
+    // Said once: the refund is what needs doing.
+    expect(back('failed')).toEqual(['refund_failed']);
   });
 
   it('warns that the money is already back only while the goods could still be sent', () => {

@@ -4,7 +4,6 @@ import type { AdminOrder, OrderStatus } from '@shop/contracts';
 export const ORDER_PROBLEMS = [
   'refunded_outside',
   'refund_failed',
-  'excess_refund_failed',
   'waybill_lost',
   'waybill_needs_check',
   'waybill_failed',
@@ -48,9 +47,7 @@ export function orderProblems(order: Facts): OrderProblem[] {
     refunded_outside:
       BEFORE_SHIPPING.includes(status) &&
       refunds.some((refund) => refund.reason === 'manual' && !excess.has(refund.paymentId)),
-    refund_failed: [...refused].some((id) => !excess.has(id)),
-    // Apart from an order's own refund: the shop never tries this one again.
-    excess_refund_failed: [...refused].some((id) => excess.has(id)),
+    refund_failed: refused.size > 0,
     waybill_lost: shipment?.status === 'lost' && !CLOSED.includes(status),
     waybill_needs_check: shipment?.status === 'needs_check',
     waybill_failed: shipment?.status === 'failed' && status === 'fulfilling',
