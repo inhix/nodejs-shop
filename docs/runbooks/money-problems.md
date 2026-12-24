@@ -48,7 +48,9 @@ money is still with the shop. The alert shows the provider's answer.
 1. Look the payment up in the provider's cabinet by the payment ID in the alert.
 2. Common causes: the payment is already refunded there (then the next webhook or reconciliation
    records it), the merchant balance cannot cover the refund, or the card was closed.
-3. The shop tries again once a day (`payments.refund_missing`). If the cause will not go away,
+3. For a cancelled or returned order the shop tries again once a day (`payments.refund_missing`).
+   It never retries the refund of an excess payment: refund that one in the provider's cabinet, and
+   the shop records it from the provider's next update. If the cause will not go away,
    refund by bank transfer and ask a developer to record it.
 
 ## "Фіскальний чек не видано" (fiscal receipt failed)
@@ -62,8 +64,9 @@ the receipt is missing.
 
 **What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
 there by hand (every card and COD payment needs one, excess payments included). For a COD order,
-Checkbox's "Експрес-накладні" list shows the draft and its error. Write the fiscal code
-on the order's note. A `total_mismatch` is a bug: report it to a developer with the order number.
+Checkbox's "Експрес-накладні" list shows the draft and its error. Keep the
+fiscal code with your own accounting records: the shop has no field for it, and the order page goes
+on showing the receipt as failed. A `total_mismatch` is a bug: report it to a developer with the order number.
 
 ## "Розбіжність виплат" (payouts differ)
 

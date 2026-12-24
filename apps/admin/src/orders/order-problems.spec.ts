@@ -1,0 +1,100 @@
+import type { AdminOrder, OrderStatus, ShipmentStatus } from '@shop/contracts';
+import { ORDER_STATUSES, SHIPMENT_STATUSES } from '@shop/contracts';
+import { describe, expect, it } from 'vitest';
+
+import messages from '../../messages/uk.json';
+import { ORDER, payment, receipt, refund, shipment, shown } from './order-example';
+import { ORDER_PROBLEMS, orderProblems } from './order-problems';
+
+const problems = (over: Partial<AdminOrder>) => orderProblems({ ...ORDER, ...over });
+const parcel = (status: OrderStatus, at: ShipmentStatus) =>
+  problems({ status, shipment: shipment({ status: at }) });
+
+describe('orderProblems', () => {
+  it('finds nothing wrong with a normal order, whatever its status', () => {
+    for (const status of ORDER_STATUSES) {
+      expect(
+        problems({ status, payments: [payment()], receipts: [receipt()], shipment: shipment() }),
+      ).toEqual([]);
+    }
+  });
+
+  it('does not call a declined or replaced payment a problem: the customer tries again', () => {
+    expect(problems({ payments: [payment({ status: 'failed', failureReason: '59' })] })).toEqual(
+      [],
+    );
+  });
+
+  it('reports a refused refund until a later one of the same payment is on its way', () => {
+    const failed = refund({ status: 'failed' });
+    expect(problems({ status: 'refund_pending', refunds: [failed] })).toEqual(['refund_failed']);
+    for (const status of ['pending', 'processing', 'succeeded'] as const) {
+      expect(problems({ refunds: [failed, refund({ status })] })).toEqual([]);
+    }
+    // Another payment's refund does not help this one.
+    expect(problems({ refunds: [failed, refund({ paymentId: 'other' })] })).toEqual([
+      'refund_failed',
+    ]);
+  });
+
+  it('reports an excess payment until its money is back', () => {
+    const payments = [payment(), payment({ id: 'extra', excessReason: 'duplicate' })];
+    const back = (status: 'pending' | 'succeeded' | 'failed') =>
+      problems({ payments, refunds: [refund({ paymentId: 'extra', reason: 'excess', status })] });
+    expect(problems({ payments })).toEqual(['excess_payment']);
+    expect(back('pending')).toEqual(['excess_payment']);
+    expect(back('succeeded')).toEqual([]);
+    // Said once, and apart from an order's own refund: this one is never tried again.
+    expect(back('failed')).toEqual(['excess_refund_failed']);
+  });
+
+  it('warns that the money is already back only while the goods could still be sent', () => {
+    const manual = { payments: [payment()], refunds: [refund({ reason: 'manual' })] };
+    const warned = ORDER_STATUSES.filter((status) => problems({ status, ...manual }).length > 0);
+    expect(warned).toEqual(['confirmed', 'paid', 'fulfilling']);
+    // Someone gave an excess payment back by hand: the order itself is still paid.
+    expect(
+      problems({
+        status: 'paid',
+        payments: [payment({ id: 'counted' }), payment({ excessReason: 'duplicate' })],
+        refunds: [refund({ reason: 'manual' })],
+      }),
+    ).toEqual([]);
+  });
+
+  it('reports a waybill staff must act on, and no other', () => {
+    const reported = SHIPMENT_STATUSES.filter((at) => parcel('fulfilling', at).length > 0);
+    expect(reported).toEqual(['needs_check', 'failed', 'lost']);
+    expect(parcel('shipped', 'lost')).toEqual(['waybill_lost']);
+    expect(parcel('cancelled', 'lost')).toEqual([]);
+    expect(parcel('cancelled', 'failed')).toEqual([]);
+    // A waybill may exist at Nova Poshta even though the order is cancelled.
+    expect(parcel('cancelled', 'needs_check')).toEqual(['waybill_needs_check']);
+  });
+
+  it('reports a missing receipt and a cash-on-delivery block', () => {
+    expect(problems({ receipts: [receipt({ status: 'pending' })] })).toEqual([]);
+    expect(problems({ receipts: [receipt({ status: 'failed' })], codBlocked: true })).toEqual([
+      'receipt_failed',
+      'cod_blocked',
+    ]);
+  });
+});
+
+describe('the problems on the page', () => {
+  it('has a title and advice for each', () => {
+    for (const problem of ORDER_PROBLEMS) {
+      expect(messages.OrderProblems[problem].title).not.toBe('');
+      expect(messages.OrderProblems[problem].advice).not.toBe('');
+    }
+  });
+
+  it('shows them above the items, and no empty box when all is well', () => {
+    const page = shown({ codBlocked: true });
+    expect(page.indexOf(messages.OrderProblems.cod_blocked.title)).toBeGreaterThan(0);
+    expect(page.indexOf(messages.OrderProblems.cod_blocked.title)).toBeLessThan(
+      page.indexOf('id="order-items"'),
+    );
+    expect(shown()).not.toContain(messages.OrderProblems.title);
+  });
+});
