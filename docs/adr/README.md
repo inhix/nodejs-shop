@@ -53,5 +53,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0034](0034-fabric-samples.md) | Fabric samples as their own kind of line | Accepted |
 | [0035](0035-popular-searches.md) | Popular searches without knowing who searched | Accepted |
 | [0036](0036-popular-fabrics.md) | Popular fabrics by number of buyers | Accepted |
+| [0037](0037-staff-second-factor.md) | A second factor for staff, checked by the API on each session | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

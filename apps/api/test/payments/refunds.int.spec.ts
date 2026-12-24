@@ -454,6 +454,46 @@ describe('refunds (real Postgres, fake provider)', () => {
     ).rejects.toThrow();
   });
 
+  // The runbook's way after a refund in the provider's cabinet: the order is cancelled afterwards
+  // (#433 R1). Its money is already back, so no refund is created and none is sent.
+  it('completes an order cancelled after its payment was refunded outside the shop', async () => {
+    const order = await waitingForRefund();
+    const payment = { id: order.paymentId, orderId: order.orderId, amount: TOTAL, currency: 'UAH' };
+    await database.db.transaction((tx) => service.onReversed(payment, new Date(), tx));
+    expect(await orderStatus(order.orderId)).toBe('refund_pending');
+
+    expect(await service.requestForOrder(order.orderId)).toBe(false);
+
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+    const all = await refundsOf(order.orderId);
+    expect(all).toMatchObject([{ reason: 'manual', status: 'succeeded' }]);
+    // One `refund.succeeded` only, so one return receipt.
+    expect(await eventsOf(all[0]?.id ?? '')).toEqual(['refund.succeeded']);
+    // Asked again, nothing changes.
+    expect(await service.requestForOrder(order.orderId)).toBe(false);
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+    expect(monobank.refundCalls).toEqual([]);
+  });
+
+  it('catches up an order left waiting after a refund outside the shop', async () => {
+    const order = await waitingForRefund();
+    const payment = { id: order.paymentId, orderId: order.orderId, amount: TOTAL, currency: 'UAH' };
+    await database.db.transaction((tx) => service.onReversed(payment, new Date(), tx));
+
+    await service.requestMissing();
+
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+  });
+
+  it('leaves an order waiting while its own refund is still open', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+
+    expect(await service.requestForOrder(order.orderId)).toBe(false);
+
+    expect(await orderStatus(order.orderId)).toBe('refund_pending');
+  });
+
   it('catches up: orders waiting without a refund get one, stuck pending ones are re-sent', async () => {
     const waiting = await waitingForRefund();
     const stuck = await waitingForRefund();

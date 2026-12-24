@@ -140,6 +140,11 @@ export const shipments = pgTable(
     status: text().$type<ShipmentStatus>().notNull().default('queued'),
     /** Who claimed it for a Nova Poshta call, until when; a stale claim may be taken over. */
     claimedUntil: timestamp({ withTimezone: true }),
+    /**
+     * Set just before Nova Poshta is asked for the waybill, cleared when it surely made none. An
+     * expired claim with it set may have left a waybill there, so it is never taken over (#427 O1).
+     */
+    waybillCallAt: timestamp({ withTimezone: true }),
     /** The recipient from `Counterparty.save`, kept so a retry does not create another. */
     recipientRef: text(),
     recipientContactRef: text(),

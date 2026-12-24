@@ -40,6 +40,11 @@ export const DEV_ORDER_TOKEN_KEY = Buffer.from('dev-only-order-token-key-32bytes
   'base64',
 );
 
+/** The second-factor key for development and tests, refused in production for the same reason. */
+export const DEV_SECOND_FACTOR_KEY = Buffer.from('dev-only-second-factor-key-32byt').toString(
+  'base64',
+);
+
 /** LiqPay test keys start with this; they never move real money (docs/vendor/liqpay). */
 const LIQPAY_SANDBOX_PREFIX = 'sandbox_';
 
@@ -74,7 +79,7 @@ const SENDER_FIELDS = [
 ] as const;
 
 /** 32 bytes, base64: an AES-256 key. */
-const orderTokenKeySchema = z
+const encryptionKeySchema = z
   .base64()
   .refine((value) => Buffer.from(value, 'base64').length === 32, 'Expected 32 bytes');
 
@@ -206,9 +211,14 @@ export const configSchema = z.object({
   // Encrypts guest order tokens kept for repeated checkouts (#182 H3): 32 random bytes, base64
   // (`openssl rand -base64 32`). Never logged. Production must set its own (`parseConfig`): the
   // API seals tokens, the worker opens them for the guest's order email (#263, decision 2).
-  ORDER_TOKEN_KEY: orderTokenKeySchema.default(DEV_ORDER_TOKEN_KEY),
+  ORDER_TOKEN_KEY: encryptionKeySchema.default(DEV_ORDER_TOKEN_KEY),
   // The key before the last rotation, so tokens it sealed still open (#198 L3). Unset otherwise.
-  ORDER_TOKEN_KEY_PREVIOUS: orderTokenKeySchema.optional(),
+  ORDER_TOKEN_KEY_PREVIOUS: encryptionKeySchema.optional(),
+  // Encrypts the staff's authenticator secrets (ADR 0037): 32 random bytes, base64. Its own key,
+  // so a leak of the other one does not expose them. Production must set it (`parseConfig`).
+  SECOND_FACTOR_KEY: encryptionKeySchema.default(DEV_SECOND_FACTOR_KEY),
+  // The key before the last rotation. Secrets move to the new key as staff enter codes.
+  SECOND_FACTOR_KEY_PREVIOUS: encryptionKeySchema.optional(),
   // Where providers send webhooks: this API's public address, e.g. https://api.example.ua.
   PUBLIC_API_URL: z
     .url({ protocol: /^https?$/ })
@@ -395,6 +405,9 @@ export function parseConfig(env: Env): AppConfig {
   // #263, the worker opens them for the guest's order email.
   if (config.NODE_ENV === 'production' && config.ORDER_TOKEN_KEY === DEV_ORDER_TOKEN_KEY) {
     throw new ConfigValidationError(['ORDER_TOKEN_KEY: custom']);
+  }
+  if (config.NODE_ENV === 'production' && config.SECOND_FACTOR_KEY === DEV_SECOND_FACTOR_KEY) {
+    throw new ConfigValidationError(['SECOND_FACTOR_KEY: custom']);
   }
   return config;
 }

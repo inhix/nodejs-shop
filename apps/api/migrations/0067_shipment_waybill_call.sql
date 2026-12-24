@@ -1,0 +1,1 @@
+ALTER TABLE "shipments" ADD COLUMN "waybill_call_at" timestamp with time zone;
