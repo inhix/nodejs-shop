@@ -33,6 +33,13 @@ export class AdminUsersController {
     return this.adminUsers.list(query);
   }
 
+  @Get(':id')
+  @RequirePermission('users:read')
+  @ResponseSchema(adminUserSchema)
+  get(@ValidParams(idParamsSchema) params: IdParams): Promise<AdminUser> {
+    return this.adminUsers.get(params.id);
+  }
+
   @Put(':id/role')
   @RequirePermission('users:manage')
   @ResponseSchema(adminUserSchema)

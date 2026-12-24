@@ -1,8 +1,10 @@
 import type { AdminUser } from '@shop/contracts';
-import { Badge } from '@shop/ui';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
 import { useOrderTime } from '../orders/use-order-time';
+import { WHOLE_ROW } from '../staff/whole-row';
+import { AccountState } from './account-state';
 import type { UsersView } from './list-query';
 
 /** A customer has no role to tell apart and no second factor. */
@@ -37,17 +39,17 @@ export function UserTable({ users, view }: UserTableProps) {
         </thead>
         <tbody className="divide-y">
           {users.map((user) => (
-            <tr key={user.id} className="align-top">
+            <tr key={user.id} className={`align-top ${WHOLE_ROW.row}`}>
               <th scope="row" className="py-3 pr-4 font-normal">
                 <Person user={user} />
               </th>
               {staff && <td className="py-3 pr-4">{tShell(`roles.${user.role}`)}</td>}
               <td className="py-3 pr-4">
-                <State of="email" on={user.emailVerified} />
+                <AccountState of="email" on={user.emailVerified} />
               </td>
               {staff && (
                 <td className="py-3 pr-4">
-                  <State of="secondFactor" on={user.secondFactor} />
+                  <AccountState of="secondFactor" on={user.secondFactor} />
                 </td>
               )}
               <td className="py-3 pr-4 whitespace-nowrap">{time(user.createdAt)}</td>
@@ -57,12 +59,12 @@ export function UserTable({ users, view }: UserTableProps) {
       </table>
       <ul className="flex flex-col divide-y border-y lg:hidden">
         {users.map((user) => (
-          <li key={user.id} className="flex flex-col gap-2 py-3 text-sm">
+          <li key={user.id} className={`flex flex-col gap-2 py-3 text-sm ${WHOLE_ROW.row}`}>
             <Person user={user} />
             <div className="flex flex-wrap items-center gap-2">
               {staff && <span>{tShell(`roles.${user.role}`)}</span>}
-              <State of="email" on={user.emailVerified} named />
-              {staff && <State of="secondFactor" on={user.secondFactor} named />}
+              <AccountState of="email" on={user.emailVerified} named />
+              {staff && <AccountState of="secondFactor" on={user.secondFactor} named />}
             </div>
             <div className="text-muted-foreground">
               {t('sinceOn', { time: time(user.createdAt) })}
@@ -77,27 +79,13 @@ export function UserTable({ users, view }: UserTableProps) {
 function Person({ user }: { user: AdminUser }) {
   return (
     <>
-      <div className="font-medium break-words">
+      <Link
+        href={`/users/${user.id}`}
+        className={`font-medium break-words text-primary hover:underline ${WHOLE_ROW.link}`}
+      >
         {user.lastName} {user.firstName}
-      </div>
+      </Link>
       <div className="break-all text-muted-foreground">{user.email}</div>
     </>
-  );
-}
-
-interface StateProps {
-  of: 'email' | 'secondFactor';
-  on: boolean;
-  /** Says what it is about, where no column heading does. */
-  named?: boolean;
-}
-
-/** Filled when something is missing, so it stands out in a list. */
-function State({ of, on, named = false }: StateProps) {
-  const t = useTranslations('Users');
-  return (
-    <Badge variant={on ? 'outline' : 'secondary'}>
-      {t(`${named ? (`${of}Named` as const) : of}.${on ? 'on' : 'off'}`)}
-    </Badge>
   );
 }

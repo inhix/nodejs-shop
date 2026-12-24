@@ -130,6 +130,7 @@ describe('staff administration of users (real Postgres)', () => {
   describe('access', () => {
     const routes = [
       ['GET /admin/users', 'GET', () => '/admin/users'],
+      ['GET /admin/users/{id}', 'GET', () => `/admin/users/${randomUUID()}`],
       ['PUT /admin/users/{id}/role', 'PUT', () => `/admin/users/${randomUUID()}/role`],
       [
         'DELETE /admin/users/{id}/sessions',
@@ -274,6 +275,28 @@ describe('staff administration of users (real Postgres)', () => {
         headers: bearer(admin.token),
       });
       expect(response.statusCode).toBe(400);
+    });
+  });
+
+  describe('GET /admin/users/{id}', () => {
+    it('answers one user, and 404 for nobody (#482)', async () => {
+      const admin = await account('admin');
+      const target = await account('customer');
+      const get = (id: string) =>
+        app.inject({ method: 'GET', url: `/admin/users/${id}`, headers: bearer(admin.token) });
+
+      const found = await get(target.id);
+      expect(found.statusCode).toBe(200);
+      expect(adminUserSchema.parse(found.json())).toMatchObject({
+        id: target.id,
+        email: target.email,
+        role: 'customer',
+        secondFactor: false,
+      });
+
+      const missing = await get(randomUUID());
+      expect(missing.statusCode).toBe(404);
+      expect(problemDetailsSchema.parse(missing.json()).code).toBe('not_found');
     });
   });
 

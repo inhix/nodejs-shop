@@ -127,6 +127,12 @@ export class AdminUsersService {
     };
   }
 
+  async get(userId: string): Promise<AdminUser> {
+    const [user] = await this.db.select(ADMIN_USER_COLUMNS).from(users).where(eq(users.id, userId));
+    if (user === undefined) throw notFound();
+    return toAdminUser(user);
+  }
+
   /**
    * ADR 0013: nobody changes their own role, and the shop never loses its last admin. The
    * user's sessions end, so the new role's session lifetime applies (ADR 0012).

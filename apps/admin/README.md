@@ -101,7 +101,10 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   waybills at once (#439): sizes once for all, a weight for each order to include.
 - `/users`: accounts, newest first (#481), `src/users/`, for administrators only: other staff do not
   get the link, and the API refuses them. `view=customers` shows customers instead of staff; `q`
-  is words of the email or the name.
+  is words of the email or the name. `/users/<id>` (#482) shows the account and its latest five
+  orders, and changes the role, ends every session or removes a lost second factor, each after a
+  question. A new employee registers in the shop and confirms the email first; there are no
+  invitations.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker

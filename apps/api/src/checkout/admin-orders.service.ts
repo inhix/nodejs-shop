@@ -93,6 +93,7 @@ export class AdminOrdersService {
       ...(query.placedTo !== undefined && { placedTo: new Date(query.placedTo) }),
       ...(query.q === undefined ? {} : search(query.q)),
       ...(query.waybill !== undefined && { ids: await this.idsByWaybill(query.waybill) }),
+      ...(query.userId !== undefined && { userId: query.userId }),
       limit: query.limit,
       ...(query.cursor !== undefined && { cursor: query.cursor }),
     });
