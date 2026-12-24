@@ -5,6 +5,7 @@ import { refresh } from 'next/cache';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from './api-refusal';
+import { parcelNumber } from './parcel-number';
 import { PARCEL_FIELDS, waybillRefusalOf } from './waybill-state';
 import type { ParcelField, WaybillDone, WaybillState } from './waybill-state';
 
@@ -32,10 +33,10 @@ async function createWaybill(id: string, form: FormData): Promise<WaybillState> 
     heightCm: field(form, 'heightCm'),
   };
   const parcel = createShipmentRequestSchema.safeParse({
-    weightKg: number(typed.weightKg),
-    lengthCm: number(typed.lengthCm),
-    widthCm: number(typed.widthCm),
-    heightCm: number(typed.heightCm),
+    weightKg: parcelNumber(typed.weightKg),
+    lengthCm: parcelNumber(typed.lengthCm),
+    widthCm: parcelNumber(typed.widthCm),
+    heightCm: parcelNumber(typed.heightCm),
   });
   if (!parcel.success) {
     const wrong = new Set(parcel.error.issues.map((issue) => issue.path[0]));
@@ -75,9 +76,4 @@ function doneAs(status: string): WaybillDone {
 function field(form: FormData, name: ParcelField): string {
   const value = form.get(name);
   return typeof value === 'string' ? value.trim().slice(0, 20) : '';
-}
-
-/** A number as typed in Ukraine: `0,8` as well as `0.8`. Anything else is not a number. */
-function number(typed: string): number {
-  return /^\d+([.,]\d+)?$/.test(typed) ? Number(typed.replace(',', '.')) : Number.NaN;
 }

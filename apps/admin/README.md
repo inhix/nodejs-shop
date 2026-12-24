@@ -76,7 +76,8 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   waybill section creates and deletes the Nova Poshta waybill (#436; locally against the fake,
   `docs/runbooks/nova-poshta-sandbox.md`).
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
-  default), `ready`, `attention` or `moving`, the API's `waybill` filter.
+  default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
+  waybills at once (#439): sizes once for all, a weight for each order to include.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker
