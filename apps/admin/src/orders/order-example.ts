@@ -72,6 +72,7 @@ export const ORDER = adminOrderSchema.parse({
   refunds: [],
   discountCode: null,
   codBlocked: false,
+  codBlocks: [],
   receipts: [],
   shipment: null,
   allowedActions: [],

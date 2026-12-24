@@ -2496,6 +2496,7 @@ export interface components {
             refunds: components["schemas"]["AdminRefund"][];
             discountCode: string | null;
             codBlocked: boolean;
+            codBlocks: components["schemas"]["AdminOrderCodBlock"][];
             receipts: components["schemas"]["AdminFiscalReceipt"][];
             shipment: components["schemas"]["AdminShipment"] | null;
             allowedActions: components["schemas"]["AdminOrderAction"][];
@@ -2544,6 +2545,16 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        AdminOrderCodBlock: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            target: "phone" | "account";
+            reason: string;
+            /** Format: date-time */
+            createdAt: string;
+            createdByName: string | null;
         };
         AdminFiscalReceipt: {
             /** Format: uuid */

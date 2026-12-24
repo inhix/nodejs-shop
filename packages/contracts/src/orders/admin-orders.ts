@@ -160,6 +160,21 @@ export const adminFiscalReceiptSchema = z
 
 export type AdminFiscalReceipt = z.infer<typeof adminFiscalReceiptSchema>;
 
+/** An active cash-on-delivery block that applies to the order (#429); lift it by its ID. */
+export const adminOrderCodBlockSchema = z
+  .object({
+    id: z.uuid(),
+    /** What is blocked: the order's phone, or its customer's account. */
+    target: z.enum(['phone', 'account']),
+    reason: z.string(),
+    createdAt: z.iso.datetime({ offset: true }),
+    /** The staff member who blocked it, last name first. */
+    createdByName: z.string().nullable(),
+  })
+  .meta({ id: 'AdminOrderCodBlock' });
+
+export type AdminOrderCodBlock = z.infer<typeof adminOrderCodBlockSchema>;
+
 export const adminTimelineEntrySchema = z
   .object({
     status: orderStatusSchema,
@@ -208,6 +223,8 @@ export const adminOrderSchema = orderSchema
     discountCode: z.string().nullable(),
     /** Cash on delivery is blocked for the order's phone or account (#299). */
     codBlocked: z.boolean(),
+    /** Those blocks, oldest first: at most one for the phone and one for the account (#429). */
+    codBlocks: z.array(adminOrderCodBlockSchema),
     /** Fiscal receipts, oldest first (#261). */
     receipts: z.array(adminFiscalReceiptSchema),
     /** The latest waybill (#249); null before one is requested. */

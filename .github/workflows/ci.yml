@@ -44,7 +44,9 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # Every test once: the API's with coverage, which fails below the limits in
+      # apps/api/vitest.config.ts (#451).
+      - run: pnpm test:ci
       - run: pnpm build
 
   # The storefront end to end (#342): the built API, worker, fake payment providers and the
