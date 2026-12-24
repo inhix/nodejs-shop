@@ -1,22 +1,33 @@
 'use client';
 
+import type { DraggableSyntheticListeners } from '@dnd-kit/core';
 import type { AdminCategoryListItem } from '@shop/contracts';
 import { Alert, AlertDescription, Button } from '@shop/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useActionState } from 'react';
+import { startTransition, useActionState, useOptimistic } from 'react';
 
 import { SmallImage } from '../images/small-image';
+import { HELD, SortableItem, SortableList } from '../staff/sortable-list';
 import { WHOLE_ROW } from '../staff/whole-row';
 import { moveCategory } from './category-order-actions';
 import type { CategoryOrderState } from './category-order-state';
-import { categoryTree, MOVES } from './category-tree';
+import { categoryTree, MOVES, withDrop } from './category-tree';
 import type { CategoryNode } from './category-tree';
 
-/** Every category with its subcategories under it, and buttons that change their order (#442). */
+/** Every category with its subcategories under it; dragging or buttons change the order (#442). */
 export function CategoryTreeView({ items }: { items: readonly AdminCategoryListItem[] }) {
   const t = useTranslations('Categories');
   const [state, run, pending] = useActionState(moveCategory, {});
+  const [shown, showDrop] = useOptimistic(items, withDrop);
+  const drop = (id: string, beforeId: string | null) => {
+    const form = new FormData();
+    form.set('move', beforeId === null ? `last:${id}` : `before:${id}:${beforeId}`);
+    startTransition(() => {
+      showDrop({ id, beforeId });
+      run(form);
+    });
+  };
   return (
     <div className="flex flex-col gap-4">
       {/* Always there, so a screen reader hears the result when it appears. */}
@@ -24,35 +35,59 @@ export function CategoryTreeView({ items }: { items: readonly AdminCategoryListI
         <OrderResult state={state} />
       </div>
       <form action={run} aria-label={t('tree')}>
-        <CategoryLevel nodes={categoryTree(items)} pending={pending} top />
+        <CategoryLevel nodes={categoryTree(shown)} pending={pending} onDrop={drop} />
       </form>
     </div>
   );
 }
 
-function CategoryLevel({
-  nodes,
-  pending,
-  top = false,
-}: {
+interface CategoryLevelProps {
   nodes: readonly CategoryNode[];
+  /** The parent; the top level without it. */
+  parentId?: string;
   pending: boolean;
-  top?: boolean;
-}) {
+  onDrop: (id: string, beforeId: string | null) => void;
+}
+
+/** The subcategories of one parent: a list of its own, so nothing is dropped into another one. */
+function CategoryLevel({ nodes, parentId, pending, onDrop }: CategoryLevelProps) {
   return (
-    <ul className={top ? 'divide-y border-y' : 'ml-4 border-l pl-4 sm:ml-6'}>
-      {nodes.map((node) => (
-        <li key={node.category.id} className="py-1">
-          <CategoryRow
-            node={node}
-            pending={pending}
-            first={node === nodes[0]}
-            last={node === nodes.at(-1)}
-          />
-          {node.children.length > 0 && <CategoryLevel nodes={node.children} pending={pending} />}
-        </li>
-      ))}
-    </ul>
+    <SortableList
+      id={parentId ?? 'top'}
+      ids={nodes.map((node) => node.category.id)}
+      onDrop={onDrop}
+    >
+      <ul className={parentId === undefined ? 'divide-y border-y' : 'ml-4 border-l pl-4 sm:ml-6'}>
+        {nodes.map((node) => (
+          <SortableItem
+            key={node.category.id}
+            id={node.category.id}
+            disabled={pending || nodes.length === 1}
+            className="py-1"
+          >
+            {(handle) => (
+              <>
+                <CategoryRow
+                  node={node}
+                  pending={pending}
+                  first={node === nodes[0]}
+                  last={node === nodes.at(-1)}
+                  handle={handle}
+                />
+                {node.children.length > 0 && (
+                  <CategoryLevel
+                    nodes={node.children}
+                    parentId={node.category.id}
+                    pending={pending}
+                    onDrop={onDrop}
+                  />
+                )}
+              </>
+            )}
+          </SortableItem>
+        ))}
+      </ul>
+    </SortableList>
   );
 }
 
@@ -61,21 +96,26 @@ interface CategoryRowProps {
   pending: boolean;
   first: boolean;
   last: boolean;
+  /** What makes the row the part that is held to drag. */
+  handle: DraggableSyntheticListeners;
 }
 
-function CategoryRow({ node, pending, first, last }: CategoryRowProps) {
+function CategoryRow({ node, pending, first, last, handle }: CategoryRowProps) {
   const t = useTranslations('Categories');
   const { id, name, imageUrl } = node.category;
   const atEdge = { up: first, down: last };
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 ${WHOLE_ROW.row}`}
+      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 ${WHOLE_ROW.row} ${HELD}`}
+      {...handle}
     >
       <div className="flex min-w-0 items-center gap-3">
         <SmallImage src={imageUrl} className="size-10" />
         <div className="min-w-0 text-sm">
           <Link
             href={`/categories/${id}`}
+            // The browser's own dragging of links would get in the way.
+            draggable={false}
             className={`font-medium text-primary underline-offset-4 hover:underline ${WHOLE_ROW.link}`}
           >
             {name.uk}

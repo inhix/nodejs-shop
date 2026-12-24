@@ -83,3 +83,31 @@ export function movedOrder(
   ids[to] = category.id;
   return { parentId, ids, place: to + 1 };
 }
+
+/** The order after dropping a category before a sibling, or last; `null` if that one is gone. */
+export function droppedOrder(
+  items: readonly AdminCategoryListItem[],
+  category: AdminCategoryListItem,
+  beforeId: string | null,
+): MovedOrder | null {
+  const { parentId } = category;
+  const ids = items
+    .filter((item) => item.parentId === parentId && item.id !== category.id)
+    .map((item) => item.id);
+  const place = beforeId === null ? ids.length : ids.indexOf(beforeId);
+  if (place === -1) return null;
+  ids.splice(place, 0, category.id);
+  return { parentId, ids, place: place + 1 };
+}
+
+/** The list as it will be after a drop, to show until the shop has saved it. */
+export function withDrop(
+  items: readonly AdminCategoryListItem[],
+  { id, beforeId }: { readonly id: string; readonly beforeId: string | null },
+): readonly AdminCategoryListItem[] {
+  const category = items.find((item) => item.id === id);
+  const rest = items.filter((item) => item.id !== id);
+  const place = beforeId === null ? rest.length : rest.findIndex((item) => item.id === beforeId);
+  if (category === undefined || place === -1) return items;
+  return [...rest.slice(0, place), category, ...rest.slice(place)];
+}
