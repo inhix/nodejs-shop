@@ -1,24 +1,18 @@
 import type { AdminOrderSummary } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import Link from 'next/link';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 
 import { OrderStatusBadge } from './order-status-badge';
+import { PhoneLink } from './phone-link';
+import { useOrderTime } from './use-order-time';
 
 const HEADINGS = ['order', 'customer', 'city', 'items', 'total', 'payment', 'status'] as const;
 
 /** The orders as a table, or as cards where a table does not fit (a phone). */
 export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] }) {
   const t = useTranslations('Orders');
-  const format = useFormatter();
-  const placed = (order: AdminOrderSummary) =>
-    format.dateTime(new Date(order.placedAt), {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const time = useOrderTime();
   const name = ({ customer }: AdminOrderSummary) => `${customer.lastName} ${customer.firstName}`;
   return (
     <>
@@ -42,7 +36,7 @@ export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] })
             <tr key={order.id} className="align-top hover:bg-muted">
               <th scope="row" className="py-3 pr-4 font-normal whitespace-nowrap">
                 <OrderLink order={order} />
-                <div className="text-muted-foreground">{placed(order)}</div>
+                <div className="text-muted-foreground">{time(order.placedAt)}</div>
               </th>
               <td className="py-3 pr-4">
                 {name(order)}
@@ -78,7 +72,7 @@ export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] })
               {name(order)} · <PhoneLink phone={order.customer.phone} />
             </div>
             <div className="text-muted-foreground">
-              {placed(order)} · {order.city ?? t('noCity')} ·{' '}
+              {time(order.placedAt)} · {order.city ?? t('noCity')} ·{' '}
               {t('itemCount', { count: order.itemCount })}
             </div>
           </li>
@@ -98,16 +92,5 @@ function OrderLink({ order }: { order: AdminOrderSummary }) {
     >
       №{order.number}
     </Link>
-  );
-}
-
-function PhoneLink({ phone }: { phone: string }) {
-  return (
-    <a
-      href={`tel:${phone}`}
-      className="whitespace-nowrap text-muted-foreground tabular-nums underline underline-offset-4 hover:text-foreground"
-    >
-      {phone}
-    </a>
   );
 }
