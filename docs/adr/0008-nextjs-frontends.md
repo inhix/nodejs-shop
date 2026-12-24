@@ -39,7 +39,7 @@ Two Next.js apps, `apps/storefront` (customers) and `apps/admin` (staff), on the
 - Server components keep the API URL and future session cookies on the server; the browser
   talks only to the Next.js app.
 - **Accessibility lint is missing** until `eslint-plugin-jsx-a11y` supports ESLint 10.
-  Accessibility is checked by Playwright + axe end-to-end tests (Phase 7); revisit the lint
+  Accessibility is checked by Playwright + axe end-to-end tests (#342); revisit the lint
   plugin when a compatible release exists.
 - Next.js has a fast release cadence and opinionated caching; upgrades need reading release
   notes, and caching behavior must be explicit per page.
@@ -92,6 +92,6 @@ the crawl). The risk is someone requesting many made-up but well-formed slugs: e
 miss, and at 600 a minute the server's window fills, so other uncached product pages answer
 with the error page for the rest of that minute, while cached pages keep being served. Slugs
 the API would reject are a 404 without a request. Accepted for now, because the damage is
-bounded to uncached pages for a minute and the WAF rate rule planned for Phase 7 limits one
+bounded to uncached pages for a minute and the WAF rate rule planned for Phase 8 limits one
 client's requests to the storefront itself. If it shows up in practice: give the Next.js
 servers' subnets their own, higher limit for `GET /store/*` in the API.
