@@ -103,6 +103,17 @@ export const RATE_LIMITS = {
     whenRedisIsDown: 'allow',
   },
   /**
+   * Product lists and filter counts with a search or a filter, from one IP (#425 N4): they read
+   * much of the catalog. A page view makes two, so one customer has 60 searches or filter changes
+   * a minute. Browsing by category is not counted.
+   */
+  catalogSearchesPerIp: {
+    scope: 'catalog-search-ip',
+    limit: 120,
+    windowMs: MINUTE_MS,
+    whenRedisIsDown: 'allow',
+  },
+  /**
    * Searches from one IP that count towards the popular ones (ADR 0035): plenty for a person,
    * and a script cannot fill the table with texts of its own.
    */

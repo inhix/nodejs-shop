@@ -54,6 +54,42 @@ Not covered:
 
 ## Results
 
+### 2. After the first catalog fix: 2026-12-25
+
+Commit b73e793 (#425 N4: stock and colours only for the products asked for, no JIT, 120 searches and
+filters a minute per IP). Same computer and settings as below, one run of the scenarios that browse.
+A few lint runs of a few seconds each overlapped with it; they can only have made it slower.
+To be repeated after the other review fixes.
+
+**With 100 customers, everything in `mixed` meets its target except the suggestions while typing.**
+The shop answered 76 requests a second instead of 29. 95% of requests answered within (ms):
+
+| Request | `mixed` before | `mixed` now | Alone now, in `browse` or `suggest` | Target |
+|---|---|---|---|---|
+| Category page: products | 5,344 | 154 | 28 | 300 |
+| Category page: filter counts | 4,317 | 90 | 40 | 300 |
+| Filtered products | 5,335 | 134 | 40 | 300 |
+| Suggestions while typing | 5,640 | **589** | **2,029** | 300 |
+| Product page | 5,622 | 126 | 16 | 300 |
+| Add to cart | 7,593 | 219 | | 300 |
+| Checkout | 2,581 | 121 | | 1,000 |
+
+- **Suggestions** now take half of the database's time (0.1 seconds each): the first letters of a word
+  match thousands of products, and all of them are ranked to show a few. Next step for 7g (#446).
+- `suggest`, where all 100 customers type at once, still misses every target for that reason.
+- No server errors, also not in `shared-ip`.
+
+| Customers behind one address | Requests refused before | Now |
+|---|---|---|
+| 10 | 0% | 8% |
+| 25 | 40% | 56% |
+| 50 | 66% | 75% |
+| 100 | 71% | 86% |
+
+More is refused for two reasons: a faster shop lets people send more requests in a minute, and
+searches and filters now have their own limit. The test makes the most of it, as every customer
+searches and filters without a break. The limits are decided in 7i (#446).
+
 ### 1. Before the review fixes: 2026-12-24
 
 `main` at 6d69053, one run. MacBook with Apple M1 (8 cores, 8 GB), which also ran k6, Postgres and
