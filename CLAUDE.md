@@ -222,6 +222,7 @@ pnpm --filter @shop/api dev:worker   # worker with reload, after the API's dev b
 pnpm --filter @shop/storefront dev   # storefront on http://127.0.0.1:3001
 pnpm --filter @shop/admin dev        # admin on http://127.0.0.1:3002
 pnpm --filter @shop/api fake:payments   # fake monobank and LiqPay on :3009 (docs/runbooks/payment-sandbox.md)
+pnpm --filter @shop/api fake:nova-poshta   # fake Nova Poshta on :3010 (docs/runbooks/nova-poshta-sandbox.md)
 pnpm --filter @shop/api exec vitest run test/app.spec.ts   # a single test file
 pnpm --filter @shop/api exec vitest run test/health.int.spec.ts   # integration (needs Docker)
 docker build -f apps/api/Dockerfile -t shop-api .         # API image (from repo root)
