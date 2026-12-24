@@ -20,8 +20,9 @@ export const shipmentWaybillCreated = defineEvent(
 );
 
 /**
- * Staff cancelled the shipment (#303), or tracking found its waybill deleted at Nova Poshta: a COD receipt draft
- * under its waybill is dropped.
+ * Staff cancelled the shipment (#303), its order stopped being packed before the waybill was made
+ * (#470), or tracking found its waybill deleted at Nova Poshta: a COD receipt draft under its
+ * waybill is dropped.
  */
 export const shipmentCancelled = defineEvent('shipment.cancelled', shipmentPayloadSchema);
 
