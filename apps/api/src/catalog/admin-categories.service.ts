@@ -6,10 +6,11 @@ import type {
   CreateCategoryRequest,
   ImageUpload,
   ImageUploadRequest,
+  OrderCategoriesRequest,
   SetCategoryImageRequest,
   UpdateCategoryRequest,
 } from '@shop/contracts';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -98,11 +99,70 @@ export class AdminCategoriesService {
 
   async list(): Promise<AdminCategoryList> {
     const rows = await this.db
-      .select(COLUMNS)
+      .select({ ...COLUMNS, productCount: count(products.id) })
       .from(categories)
+      .leftJoin(products, and(eq(products.categoryId, categories.id), isNull(products.deletedAt)))
       .where(isNull(categories.deletedAt))
+      .groupBy(categories.id)
       .orderBy(asc(categories.sortOrder), asc(categories.id));
-    return { items: rows.map((row) => this.toAdminCategory(row)) };
+    return {
+      items: rows.map(({ productCount, ...row }) => ({
+        ...this.toAdminCategory(row),
+        productCount,
+      })),
+    };
+  }
+
+  /**
+   * One parent's subcategories in a new order (#442), numbered from 0. The request names all of
+   * them, so an order made from an old list never quietly places a category it did not know of.
+   */
+  async order(request: OrderCategoriesRequest, context: AuditContext): Promise<AdminCategoryList> {
+    await this.writeTree(async (tx) => {
+      const siblings = await tx
+        .select({
+          id: categories.id,
+          sortOrder: categories.sortOrder,
+          version: categories.version,
+        })
+        .from(categories)
+        .where(
+          and(
+            request.parentId === null
+              ? isNull(categories.parentId)
+              : eq(categories.parentId, request.parentId),
+            isNull(categories.deletedAt),
+          ),
+        )
+        .orderBy(asc(categories.id))
+        .for('update');
+      const current = new Map(siblings.map((sibling) => [sibling.id, sibling]));
+      if (current.size !== request.ids.length || request.ids.some((id) => !current.has(id))) {
+        throw conflict(
+          'categories_changed',
+          "These are no longer exactly the parent's subcategories. Reload and try again.",
+        );
+      }
+      for (const [place, id] of request.ids.entries()) {
+        const before = current.get(id);
+        if (before === undefined || before.sortOrder === place) continue;
+        await tx
+          .update(categories)
+          .set({ sortOrder: place, version: before.version + 1 })
+          .where(eq(categories.id, id));
+        await this.audit.record(
+          {
+            action: 'category.updated',
+            entityType: 'category',
+            entityId: id,
+            changes: { sortOrder: { from: before.sortOrder, to: place } },
+          },
+          context,
+          tx,
+        );
+      }
+    });
+    return this.list();
   }
 
   async create(request: CreateCategoryRequest, context: AuditContext): Promise<AdminCategory> {

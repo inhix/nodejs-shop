@@ -51,6 +51,7 @@ import {
   adminCategoryListSchema,
   adminCategorySchema,
   createCategoryRequestSchema,
+  orderCategoriesRequestSchema,
   versionQuerySchema,
   updateCategoryRequestSchema,
 } from './catalog/admin-categories.js';
@@ -1006,6 +1007,29 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '409': problem(
           'The slug is taken (`slug_taken`) or the parent is already at the deepest level (`category_too_deep`).',
+        ),
+      },
+    },
+  },
+  '/admin/categories/order': {
+    put: {
+      operationId: 'orderCategories',
+      tags: ['admin'],
+      summary: "Put one parent's subcategories in a new order (permission `catalog:write`)",
+      description:
+        'All or nothing. `ids` are all the subcategories of `parentId` (`null` = the top level), first to last. Each one whose place changes gets a new version.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: orderCategoriesRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'Every category, as `listCategories`.',
+          content: { 'application/json': { schema: adminCategoryListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem(
+          "`ids` are no longer exactly this parent's subcategories (`categories_changed`): load the list again.",
         ),
       },
     },
