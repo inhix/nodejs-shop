@@ -124,8 +124,9 @@ where those jobs cannot get in each other's way.
   newer events go on, however many such rows there are; it is tried again after that, and the
   backlog alarm keeps reporting it (#183 I10, #230). Completed jobs are kept
   for 1 day for debugging.
-- A staff screen for failed jobs comes with the admin app (Phase 6). Until then, logs and Redis
-  hold them.
+- A staff screen for failed jobs is not part of the admin app's first version (Phase 6). Staff get
+  an email when a job fails for good, and developers use the logs and Redis; the screen is
+  reconsidered in Phase 7 (amended 2026-12-24, #323).
 
 ### Rules for job code
 
