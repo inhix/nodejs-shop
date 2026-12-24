@@ -321,8 +321,9 @@ export class AuthService {
         // overwrite each other, and the role is the user's current one (#91).
         const [updated] = await tx
           .update(users)
-          // A reset link asked for earlier stops working: the user knows their password.
-          .set({ passwordHash, passwordResetTokenHash: null, passwordResetExpiresAt: null })
+          // An emailed reset link keeps working: whoever knows the password could otherwise
+          // change it again and again to keep the owner of the address out (#484 Y1).
+          .set({ passwordHash })
           .where(and(eq(users.id, user.id), eq(users.passwordHash, account.passwordHash)))
           .returning(USER_COLUMNS);
         if (updated === undefined) return undefined;
