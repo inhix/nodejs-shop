@@ -183,7 +183,7 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
 
 - **Verification email:** `user.verification_requested` is written at registration (in its
   transaction) and by `POST /me/email-verification` (one a minute and five a day per user,
-  allowed while Redis is down). The job makes the token as the email is sent: `EmailService`
+  counted in memory while Redis is down since #484, ADR 0014). The job makes the token as the email is sent: `EmailService`
   calls a template's render only for an email not sent yet, and render may be asynchronous, so a
   retried job never replaces the token in a link already delivered. Only the token's SHA-256 is
   stored, with a 24-hour expiry; a new one replaces the old; `POST /auth/verify-email` uses it

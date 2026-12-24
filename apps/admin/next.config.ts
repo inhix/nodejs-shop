@@ -5,6 +5,8 @@ import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 import createNextIntlPlugin from 'next-intl/plugin';
 
+import { contentSecurityPolicy } from './src/security/content-security-policy';
+
 // The monorepo root: standalone output must trace files outside this app (workspace packages).
 const repoRoot = join(import.meta.dirname, '../..');
 
@@ -14,26 +16,12 @@ const withNextIntl = createNextIntlPlugin();
 export const NOINDEX_HEADER = { key: 'X-Robots-Tag', value: 'noindex, nofollow' };
 
 /**
- * Browser security headers on every response (#128, F4; Q1). A static policy, as in the Next.js
- * guide ("Without Nonces"): no page may frame this app (clickjacking), scripts and styles come
- * from this origin, and nothing loads plugins or posts forms elsewhere. Next's own inline
- * scripts need 'unsafe-inline' without nonces; revisit with nonces when a third-party script
- * (the payment widget) arrives. Development adds 'unsafe-eval' for fast refresh and drops the
- * upgrade to https, which would break http://127.0.0.1.
+ * Browser security headers on every response (#128, F4; Q1). The Content-Security-Policy here is
+ * the strict baseline. Pages get it from the proxy, with the image origins added, which are only
+ * known at run time (ADR 0027); a header the proxy sets replaces this one.
  */
 export function securityHeaders(development: boolean) {
-  const policy = [
-    "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ''}`,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' blob: data:",
-    "font-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-    ...(development ? [] : ['upgrade-insecure-requests']),
-  ].join('; ');
+  const policy = contentSecurityPolicy({ development });
   return [
     { key: 'Content-Security-Policy', value: policy },
     // Two years, the usual value; browsers ignore it over plain http.

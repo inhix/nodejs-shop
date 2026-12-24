@@ -5,6 +5,16 @@ import { z } from 'zod';
 /** Server-only settings. Never prefix these with NEXT_PUBLIC_: they must not reach the browser. */
 export const configSchema = z.object({
   API_URL: z.url({ protocol: /^https?$/ }),
+  /**
+   * Where images are served from (ADR 0015): the same value the API has. Only its origin is
+   * used, to let pages load images from it (ADR 0027).
+   */
+  ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }),
+  /**
+   * Where the browser sends image files, when that is not where they are served from: in AWS the
+   * bucket's own address, while CloudFront serves the images.
+   */
+  IMAGE_UPLOAD_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 export type AdminConfig = z.infer<typeof configSchema>;
@@ -34,4 +44,15 @@ let config: AdminConfig | undefined;
 export function getConfig(): AdminConfig {
   config ??= parseConfig(process.env);
   return config;
+}
+
+/** The origins the browser shows images from and sends image files to. */
+export function imageOrigins({
+  ASSETS_BASE_URL,
+  IMAGE_UPLOAD_URL = ASSETS_BASE_URL,
+}: Pick<AdminConfig, 'ASSETS_BASE_URL' | 'IMAGE_UPLOAD_URL'>) {
+  return {
+    mediaOrigin: new URL(ASSETS_BASE_URL).origin,
+    uploadOrigin: new URL(IMAGE_UPLOAD_URL).origin,
+  };
 }

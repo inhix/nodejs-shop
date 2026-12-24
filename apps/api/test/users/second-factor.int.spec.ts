@@ -530,6 +530,39 @@ describe('second factor of staff (real Postgres)', () => {
     expect(await stateOf(sessionSchema.parse(response.json()).token)).toBe(state);
   });
 
+  it.each([
+    ['new recovery codes', '/me/second-factor/recovery-codes'],
+    ['a new set-up', '/me/second-factor'],
+  ])('gives %s to no session that ends during the request (#484 TY1, TY2)', async (_name, url) => {
+    const user = await enrolled();
+    const stored = async () => ({
+      factor: await database.db
+        .select()
+        .from(secondFactors)
+        .where(eq(secondFactors.userId, user.id)),
+      actions: await auditActions(user.id),
+    });
+    const before = await stored();
+    const other = await database.pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+      const payload = url.endsWith('codes')
+        ? { code: codeNow(user.secret) }
+        : { currentPassword: PASSWORD };
+      const settled = Promise.resolve(post(url, user.token, payload));
+      await waitForLockWait(database.pool);
+      await other.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+      await other.query('COMMIT');
+      const response = await settled;
+      expect([response.statusCode, codeOf(response)]).toEqual([401, 'session_expired']);
+      expect(await stored()).toEqual(before);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+  });
+
   describe('new recovery codes', () => {
     it('replaces the old ones for a code from the app', async () => {
       const user = await enrolled();

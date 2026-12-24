@@ -60,7 +60,8 @@ and delete it as soon as the job is done (`railway tcp-proxy delete`).
   the authenticator app, use the token it returns, then `POST /admin/categories`, `POST /admin/products`,
   `PUT /admin/variants/{id}/stock`), or the admin app once 6c is merged. No product images yet: the API presigns
   uploads for `S3_ENDPOINT`, SeaweedFS's private address, which no browser can reach. Images
-  need a public upload address for SeaweedFS (open with 6c).
+  need a public upload address for SeaweedFS (open with 6c); the admin then needs it as
+  `IMAGE_UPLOAD_URL`.
 
 ## Reset
 
