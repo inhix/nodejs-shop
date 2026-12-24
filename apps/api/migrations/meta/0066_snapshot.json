@@ -1,5 +1,5 @@
 {
-  "id": "ae79715b-d190-4415-b3de-ed3a3d610beb",
+  "id": "c1827801-d032-4928-9af7-d91de2170f3a",
   "prevId": "61f72811-3eb1-4b78-9979-e14416cbf81f",
   "version": "7",
   "dialect": "postgresql",
@@ -4628,6 +4628,170 @@
       },
       "isRLSEnabled": false
     },
+    "public.second_factor_recovery_codes": {
+      "name": "second_factor_recovery_codes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "second_factor_id": {
+          "name": "second_factor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "second_factor_recovery_codes_second_factor_id_second_factors_id_fk": {
+          "name": "second_factor_recovery_codes_second_factor_id_second_factors_id_fk",
+          "tableFrom": "second_factor_recovery_codes",
+          "tableTo": "second_factors",
+          "columnsFrom": [
+            "second_factor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "second_factor_recovery_codes_code_unique": {
+          "name": "second_factor_recovery_codes_code_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "second_factor_id",
+            "code_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.second_factors": {
+      "name": "second_factors",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_sealed": {
+          "name": "secret_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_secret_sealed": {
+          "name": "pending_secret_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_used_step": {
+          "name": "last_used_step",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "second_factors_user_id_users_id_fk": {
+          "name": "second_factors_user_id_users_id_fk",
+          "tableFrom": "second_factors",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "second_factors_user_id_unique": {
+          "name": "second_factors_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "second_factors_has_secret": {
+          "name": "second_factors_has_secret",
+          "value": "\"second_factors\".\"secret_sealed\" IS NOT NULL OR \"second_factors\".\"pending_secret_sealed\" IS NOT NULL"
+        },
+        "second_factors_active_has_step": {
+          "name": "second_factors_active_has_step",
+          "value": "(\"second_factors\".\"secret_sealed\" IS NULL) = (\"second_factors\".\"last_used_step\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.sessions": {
       "name": "sessions",
       "schema": "",
@@ -4673,6 +4837,12 @@
         "user_agent": {
           "name": "user_agent",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "second_factor_passed_at": {
+          "name": "second_factor_passed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -4795,12 +4965,6 @@
         },
         "claimed_until": {
           "name": "claimed_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "waybill_call_at": {
-          "name": "waybill_call_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

@@ -467,8 +467,15 @@
     {
       "idx": 66,
       "version": "7",
-      "when": 1798121401774,
-      "tag": "0066_shipment_waybill_call",
+      "when": 1798124106524,
+      "tag": "0066_staff_second_factor",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798127707992,
+      "tag": "0067_shipment_waybill_call",
       "breakpoints": true
     }
   ]

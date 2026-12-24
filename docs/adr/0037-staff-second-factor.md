@@ -1,0 +1,98 @@
+# 0037. A second factor for staff, checked by the API on each session
+
+- Status: Accepted
+- Date: 2026-12-24
+
+## Context
+
+A staff or admin password opens every order and customer. Rate limits slow guessing down
+(ADR 0014), but do nothing against a password that was reused elsewhere or typed into a fake page.
+ADR 0012 left this open until Phase 7 (#446).
+
+The storefront and the admin app sign in through the same `POST /auth/login`, and the role comes
+from the user. So a staff password typed into the storefront gives a session with staff rights. A
+check in the admin app alone would protect nothing.
+
+## Decision
+
+**An authenticator app (TOTP, RFC 6238):** SHA-1, 6 digits, 30 seconds, the settings every app
+supports. About 60 lines on `node:crypto`, tested with the RFC's published values; no dependency.
+
+**The API checks it, on the session.** `sessions.second_factor_passed_at` says whether a session
+passed it. The guard refuses every route with `@RequirePermission` with 403
+`second_factor_required` while the account has a second factor and the session has not passed it.
+The password still signs a person in, so `POST /auth/login` is unchanged, customers notice nothing,
+and staff can shop in the storefront with the password alone. `GET /me` reports `secondFactor`:
+`off`, `required` or `verified`.
+
+**Passing it replaces the session** with a new token (OWASP: a new session ID when rights grow),
+with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. There is no
+"remember this device" (owner's decision): it would let a stolen laptop skip the code.
+
+**Routes,** under `/me/second-factor`, for staff and admins only:
+
+| Route | Needs | Does |
+|---|---|---|
+| `POST /` | the password | returns a new secret, which does nothing yet |
+| `POST /confirm` | a code from the app | turns it on, ends every session, returns a new one and the recovery codes |
+| `POST /verify` | a code from the app, or a recovery code | replaces this session with one that passed |
+| `POST /recovery-codes` | a code from the app | replaces the recovery codes |
+
+- Replacing the app needs a session that passed the current one; the old app works until the new
+  one is confirmed.
+- An admin removes a colleague's with `DELETE /admin/users/{id}/second-factor`, which also signs
+  them out. Never their own. Making someone a customer removes it too.
+
+**Storage:**
+
+- The secret is encrypted with AES-256-GCM (`TokenSealer`) under its own key, `SECOND_FACTOR_KEY`,
+  and bound to the user. Production refuses to start with the development key.
+- To rotate the key, keep the old one as `SECOND_FACTOR_KEY_PREVIOUS`: each secret moves to the new
+  key when its owner next enters a code.
+- 10 recovery codes of 80 random bits, each used once. Only their SHA-256 is stored; with that much
+  randomness a slow hash adds nothing.
+
+**Limits:**
+
+- A code works once: the step of the last accepted code is stored, and it and earlier ones are
+  refused. The row is locked, so of two uses at the same moment one fails.
+- One step of clock drift either way is accepted.
+- 5 wrong codes per user in 15 minutes, counted before the check (ADR 0016), in memory while Redis
+  is down. Reaching it logs a warning (`event: second_factor_failures`): whoever is trying knows
+  the password.
+- Every wrong code gets the same answer, 400 `incorrect_code`.
+
+**Audit log:** `second_factor.enabled`, `.replaced`, `.reset`, `.recovery_code_used` and
+`.recovery_codes_replaced`.
+
+**Rollout:** the API first, then the admin screens, then required for every staff and admin account
+(#446, 7d-2 and 7d-3). Until the last step an account without a second factor works as before.
+
+## Consequences
+
+- A stolen password no longer opens the admin, for accounts that have a second factor.
+- Until it is required, whoever has the password of an account without one can set up their own.
+  The person notices (all their sessions end), and an admin resets it.
+- A session that has only the password can still act as a customer: see the person's own orders,
+  change the password, end their sessions.
+- Someone who knows the password can use up the 5 attempts and keep the person from passing for 15
+  minutes. The warning shows it, and changing the password stops it.
+- Guessing: 5 tries per 15 minutes with 3 valid codes in a million is about a 0.14% chance per day
+  of trying without a pause, with a warning in the log the whole time.
+- TOTP does not stop a fake page that passes the code on at once. Passkeys would; see below.
+- Losing `SECOND_FACTOR_KEY` makes every secret unreadable: checking a code then fails with 500, and
+  each second factor has to be removed and set up again. It belongs in the secrets backup.
+- The session lookup joins one more table, by a unique index.
+
+## Alternatives considered
+
+- **Passkeys (WebAuthn):** resist phishing and are easier to use, but need a library, a browser
+  flow bound to the admin's domain, and a fallback for lost devices. The session check and the
+  recovery codes here would stay the same, so they can be added later.
+- **Codes by SMS or email:** SMS needs a vendor we have not chosen (#344) and can be hijacked by a
+  SIM swap. Email is where password resets go, so one stolen mailbox would open everything.
+- **A login that returns no session until the code is entered:** a second kind of token and a
+  changed login contract for both apps, for the same protection.
+- **Reusing `ORDER_TOKEN_KEY`:** one secret less, but one leak would expose both.
+- **A library (`otplib`):** maintained, but the algorithm is small, fixed and has published test
+  values.

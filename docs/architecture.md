@@ -30,7 +30,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 
 | Module | Tables |
 |---|---|
-| users | `users`, `sessions`, `addresses` |
+| users | `users`, `sessions`, `second_factors`, `second_factor_recovery_codes`, `addresses` |
 | catalog | `categories`, `products`, `product_variants`, `product_images`, `product_details`, `product_popularity`, `search_counts`, `hidden_searches` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
@@ -132,6 +132,8 @@ keys, so they are not drawn.
 ```mermaid
 erDiagram
     users ||--o{ sessions : has
+    users ||--o| second_factors : has
+    second_factors ||--o{ second_factor_recovery_codes : has
     users ||--o{ addresses : has
     categories ||--o{ categories : parent_of
     categories ||--o{ products : contains
@@ -163,6 +165,20 @@ erDiagram
         timestamptz absolute_expires_at "staff only"
         timestamptz last_seen_at
         text user_agent "truncated, no IP"
+        timestamptz second_factor_passed_at "null: not passed (ADR 0037)"
+    }
+    second_factors {
+        uuid id PK
+        uuid user_id FK "unique; staff and admins only"
+        text secret_sealed "AES-256-GCM, SECOND_FACTOR_KEY; null until confirmed"
+        text pending_secret_sealed "a set-up in progress, nullable"
+        int last_used_step "a code works once"
+    }
+    second_factor_recovery_codes {
+        uuid id PK
+        uuid second_factor_id FK
+        text code_hash "SHA-256; unique per second factor"
+        timestamptz used_at "nullable"
     }
     addresses {
         uuid id PK
