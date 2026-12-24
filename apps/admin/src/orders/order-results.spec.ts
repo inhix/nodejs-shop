@@ -1,0 +1,120 @@
+import { ORDER_STATUSES } from '@shop/contracts';
+import type { AdminOrderList, AdminOrderSummary } from '@shop/contracts';
+import type { Loaded } from '@shop/next-session/api-result';
+import { NextIntlClientProvider } from 'next-intl';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import messages from '../../messages/uk.json';
+import type { OrdersView } from './list-query';
+import { OrderFilters } from './order-filters';
+import { OrderResults } from './order-results';
+
+const ORDER: AdminOrderSummary = {
+  id: '01937a5e-0000-7000-8000-000000000001',
+  number: 1042,
+  status: 'paid',
+  paymentMethod: 'card',
+  // 00:30 on 24 December in Kyiv.
+  placedAt: '2026-12-23T22:30:00.000Z',
+  total: { amount: 125_050, currency: 'UAH' },
+  itemCount: 3,
+  customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380501234567' },
+  city: 'Київ',
+};
+
+/** The rendered HTML, with every kind of space as a plain one. */
+function html(element: ReturnType<typeof createElement>): string {
+  const props = { locale: 'uk' as const, messages, timeZone: 'Europe/Kyiv', children: element };
+  return renderToStaticMarkup(createElement(NextIntlClientProvider, props)).replaceAll(
+    /[\u00a0\u202f]|&nbsp;/g,
+    ' ',
+  );
+}
+
+const results = (view: OrdersView, loaded: Loaded<AdminOrderList>) =>
+  html(createElement(OrderResults, { view, loaded }));
+const page = (items: AdminOrderSummary[], nextCursor: string | null = null) =>
+  ({ ok: true, data: { items, nextCursor } }) as const;
+
+describe('OrderResults', () => {
+  it('shows an order with Kyiv time, money and words, not codes', () => {
+    const shown = results({ view: 'action' }, page([ORDER]));
+    for (const text of [
+      '№1042',
+      `/orders/${ORDER.id}`,
+      '24.12.2026, 00:30',
+      'Коваль Олена',
+      'tel:+380501234567',
+      'Київ',
+      '1 250,50 ₴',
+      '3 товари',
+      'Картка',
+      'Оплачено',
+    ]) {
+      expect(shown).toContain(text);
+    }
+    expect(shown).not.toContain('Далі');
+  });
+
+  it('has a label for every status', () => {
+    for (const status of ORDER_STATUSES) {
+      expect(results({ view: 'all' }, page([{ ...ORDER, status }]))).toContain(
+        messages.OrderStatus[status],
+      );
+    }
+  });
+
+  it('says when an old order has no pickup point', () => {
+    expect(results({ view: 'all' }, page([{ ...ORDER, city: null }]))).toContain('Без відділення');
+  });
+
+  it.each([
+    ['nothing waits for staff', { view: 'action' }, 'nothingToDo'],
+    ['the shop has no orders', { view: 'all' }, 'empty'],
+    ['nothing matches', { view: 'all', q: '1042' }, 'notFound'],
+    ['the last page emptied', { view: 'all', cursor: 'abc' }, 'noMore'],
+  ] as const)('says so when %s', (_case, view, message) => {
+    expect(results(view, page([]))).toContain(messages.Orders[message]);
+  });
+
+  it('says so when the API is down, without calling the list empty', () => {
+    const shown = results(
+      { view: 'action' },
+      { ok: false, error: { status: null, code: 'unavailable' } },
+    );
+    expect(shown).toContain(messages.Orders.unavailable);
+    expect(shown).not.toContain(messages.Orders.nothingToDo);
+  });
+
+  it('pages forward and back to the start, keeping the filters', () => {
+    const first = results({ view: 'all', method: 'cod' }, page([ORDER], 'next1'));
+    expect(first).toContain('/orders?view=all&amp;method=cod&amp;cursor=next1');
+    expect(first).not.toContain('На початок');
+    const second = results({ view: 'all', method: 'cod', cursor: 'next1' }, page([ORDER]));
+    expect(second).toContain('href="/orders?view=all&amp;method=cod"');
+    expect(second).not.toContain('Далі');
+  });
+});
+
+describe('OrderFilters', () => {
+  it('keeps what was chosen, marks the view, and can be reset', () => {
+    const shown = html(
+      createElement(OrderFilters, {
+        view: { view: 'all', status: 'shipped', q: '1042', from: '2026-12-01' },
+      }),
+    );
+    expect(shown).toContain('value="1042"');
+    expect(shown).toContain('value="2026-12-01"');
+    expect(shown).toMatch(/<option value="shipped" selected="">/);
+    expect(/<a[^>]*aria-current="page"[^>]*>([^<]*)</.exec(shown)?.[1]).toBe('Усі');
+    expect(shown).toContain('Скинути');
+  });
+
+  it('has nothing to reset when nothing is chosen', () => {
+    expect(html(createElement(OrderFilters, { view: { view: 'action' } }))).not.toContain(
+      'Скинути',
+    );
+  });
+});
