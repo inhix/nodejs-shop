@@ -1,10 +1,11 @@
 import { PAYMENT_METHODS } from '@shop/contracts';
-import { Button, buttonVariants, cn, FormField, Label } from '@shop/ui';
+import { Button, buttonVariants, FormField, Label } from '@shop/ui';
 import Form from 'next/form';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
+import { ListTabs } from '../staff/list-tabs';
 import { isFiltered, ordersHref, statusOptions } from './list-query';
 import type { OrdersView } from './list-query';
 
@@ -14,24 +15,14 @@ export function OrderFilters({ view }: { view: OrdersView }) {
   const tStatus = useTranslations('OrderStatus');
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label={t('viewsLabel')}>
-        <ul className="flex gap-4 border-b">
-          {(['action', 'all'] as const).map((name) => (
-            <li key={name}>
-              <Link
-                href={ordersHref({ view: name })}
-                aria-current={view.view === name ? 'page' : undefined}
-                className={cn(
-                  '-mb-px block border-b-2 border-transparent py-2 text-sm hover:text-primary',
-                  view.view === name && 'border-primary font-semibold',
-                )}
-              >
-                {t(`views.${name}`)}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <ListTabs
+        label={t('viewsLabel')}
+        tabs={(['action', 'all'] as const).map((name) => ({
+          href: ordersHref({ view: name }),
+          text: t(`views.${name}`),
+          current: view.view === name,
+        }))}
+      />
       {/* The key resets the fields when a link, not the form, changed the filters. */}
       <Form
         key={ordersHref(view)}
