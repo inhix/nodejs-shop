@@ -124,7 +124,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 - **Sliding windows** (Cloudflare's approximation) or **token buckets** (Stripe): smoother
   at window boundaries, more code; revisit if boundary bursts become a problem.
 - **Only at the edge (AWS WAF rate-based rules):** coarse IP limits only; WAF cannot count
-  failed logins or key on email + IP. Planned as an outer layer in Phase 7, not a substitute.
+  failed logins or key on email + IP. Planned as an outer layer in Phase 8, not a substitute.
 - **A per-email limit across all IPs:** stops distributed guessing on one account, but lets
   anyone lock a customer out.
 - **Rate-limit headers (`RateLimit`, `RateLimit-Policy`) on every response:** useful for

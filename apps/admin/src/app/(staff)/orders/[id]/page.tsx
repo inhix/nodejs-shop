@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: PageProps<'/orders/[id]'>): P
   };
 }
 
-/** One order (#421). Read only: staff's actions come next (6b-4, #323). */
+/** One order (#421) and staff's actions on it (#428). */
 export default async function OrderPage({ params }: PageProps<'/orders/[id]'>) {
   await requireStaff();
   const id = idParamsSchema.safeParse(await params);
