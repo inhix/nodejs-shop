@@ -12,6 +12,7 @@ import { AuditService } from '../platform/audit/audit.service.js';
 import { hasPermission } from './permissions.js';
 import { roleChangeRefusal } from './role-change-policy.js';
 import type { RoleChangeRefusal } from './role-change-policy.js';
+import { SecondFactorChanges } from './second-factor-changes.js';
 import { removeSecondFactor } from './second-factor-reset.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
@@ -87,6 +88,7 @@ export class AdminUsersService {
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SecondFactorChanges) private readonly secondFactorChanges: SecondFactorChanges,
   ) {}
 
   async list(query: AdminUserListQuery): Promise<AdminUserList> {
@@ -237,7 +239,7 @@ export class AdminUsersService {
       await removeSecondFactor(userId, {
         tx,
         sessions: this.sessions,
-        audit: this.audit,
+        changes: this.secondFactorChanges,
         by: { actorId: actor.id, requestId },
       });
     });
