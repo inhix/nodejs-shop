@@ -765,6 +765,7 @@ must be empty before launch (ADR 0018, #184).
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
+| `refund.returned_to_card` | payments (money back on the card while a bank transfer waits, or after it was recorded) | **today:** `notifications.alert_returned_to_card` alerts staff (#484) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
 | `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295) |
 | `payment.payout_mismatch` | payments (the daily payout check, 06:00 Kyiv) | **today:** `notifications.alert_payout_mismatch` alerts staff (#297) |

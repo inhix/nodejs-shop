@@ -61,6 +61,19 @@ If the page says the bank gave no clear answer, wait: the money may already be o
 still says so the next day, look at the payment in the provider's cabinet. A partial refund made
 there by hand has the same effect: finish that refund in the cabinet instead of sending a transfer.
 
+## "Не надсилайте переказ" and "Кошти повернено двічі" (money back on the card)
+
+**What happened.** Staff chose to return the money by bank transfer, and then the card refund went
+through after all (the bank finished it late, or somebody refunded it in the cabinet).
+
+**What to do.**
+
+- **"Не надсилайте переказ":** the shop has called the transfer off and closed the refund. If
+  nobody sent the money from the bank yet, there is nothing to do. It can no longer be recorded.
+- **"Кошти повернено двічі", or you had already sent it:** check the payment in the provider's
+  cabinet. If the customer has the money twice, contact them and agree on returning one of the
+  two. Ask the accountant how to book it.
+
 ## "Фіскальний чек не видано" (fiscal receipt failed)
 
 **What happened.** Checkbox reported the receipt as `ERROR`, refused it (e.g. the test register's

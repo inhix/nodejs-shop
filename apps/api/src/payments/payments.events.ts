@@ -54,6 +54,17 @@ export const refundRequested = defineEvent('refund.requested', refundPayloadSche
 /** The provider refused a refund for good; the money is still with the shop (#265). */
 export const refundFailed = defineEvent('refund.failed', refundPayloadSchema);
 
+/**
+ * The money went back to the card although staff were to return it by bank transfer (#484 X3).
+ * `refundId` is the transfer's refund; `transfer` says whether staff had recorded it already.
+ */
+export const refundReturnedToCard = defineEvent(
+  'refund.returned_to_card',
+  refundPayloadSchema.extend({ transfer: z.enum(['waiting', 'recorded']) }).strict(),
+);
+
+export type RefundReturnedToCardPayload = z.infer<typeof refundReturnedToCard.schema>;
+
 /** The money is back with the customer: the return receipt (4i) consumes it. */
 export const refundSucceeded = defineEvent('refund.succeeded', refundPayloadSchema);
 
