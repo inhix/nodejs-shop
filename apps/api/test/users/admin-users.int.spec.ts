@@ -252,10 +252,11 @@ describe('staff administration of users (real Postgres)', () => {
       const admin = await account('admin', 'factor');
       const on = await account('staff', 'factor');
       const started = await account('staff', 'factor');
-      await database.db.insert(secondFactors).values([
-        { userId: on.id, secretSealed: 'sealed', lastUsedStep: 1 },
-        { userId: started.id, pendingSecretSealed: 'sealed' },
-      ]);
+      // `account` gives staff a second factor; this one has not confirmed theirs yet.
+      await database.db.delete(secondFactors).where(eq(secondFactors.userId, started.id));
+      await database.db
+        .insert(secondFactors)
+        .values({ userId: started.id, pendingSecretSealed: 'sealed' });
       const response = await app.inject({
         method: 'GET',
         url: '/admin/users?q=factor',
@@ -265,7 +266,7 @@ describe('staff administration of users (real Postgres)', () => {
       expect(items.map(({ id, secondFactor }) => [id, secondFactor])).toEqual([
         [started.id, false],
         [on.id, true],
-        [admin.id, false],
+        [admin.id, true],
       ]);
 
       const demoted = await changeRole(admin.token, on.id, 'customer');
