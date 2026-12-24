@@ -119,13 +119,16 @@ function rangeOf(column: SQL, bounds: Readonly<Record<string, { min: number; max
 const WIDTH_RANGE = rangeOf(sql`cards.width_cm`, WIDTH_RANGE_BOUNDS);
 const DENSITY_RANGE = rangeOf(sql`cards.density_gsm`, DENSITY_RANGE_BOUNDS);
 
-/** Values as a SQL `text[]` (bound parameters, never inlined). */
-function textArray(values: readonly string[]): SQL {
+/** Values as a SQL array (bound parameters, never inlined). */
+function sqlArray(values: readonly string[], type: 'text' | 'uuid'): SQL {
   return sql`ARRAY[${sql.join(
     values.map((value) => sql`${value}`),
     sql`, `,
-  )}]::text[]`;
+  )}]::${sql.raw(type)}[]`;
 }
+
+const textArray = (values: readonly string[]) => sqlArray(values, 'text');
+const uuidArray = (values: readonly string[]) => sqlArray(values, 'uuid');
 
 /**
  * The conditions on the cards for the query's filters, leaving out `except`'s own group: a
@@ -149,6 +152,11 @@ function cardFilters(query: StoreProductFacetsQuery, except?: FacetGroup): SQL[]
       sql`${DENSITY_RANGE} = ANY(${textArray(query.density ?? [])})`,
     ),
   ].filter((filter): filter is SQL => filter !== undefined);
+}
+
+/** A search or a filter, not just a category to browse: these have their own limit (ADR 0014). */
+export function searchesOrFilters(query: StoreProductFacetsQuery): boolean {
+  return query.q !== undefined || cardFilters(query).length > 0;
 }
 
 function whereAll(filters: readonly SQL[]): SQL {
@@ -387,7 +395,7 @@ export class StoreCatalogService {
    */
   async facets(query: StoreProductFacetsQuery): Promise<StoreProductFacets> {
     const search = query.q === undefined ? undefined : searchTerms(query.q);
-    const cards = await this.cards(query, search);
+    const cards = await this.cards(query, search, 'counts');
     const counted = (facet: FacetGroup, value: SQL, from: SQL = sql`cards`) => sql`
       SELECT ${facet} AS facet, ${value} AS value, count(*) AS count
       FROM ${from} ${whereAll(cardFilters(query, facet))}
@@ -421,48 +429,51 @@ export class StoreCatalogService {
 
   /**
    * `WITH cards AS (...)`: one row per product the storefront shows in the query's category and
-   * search, with what the card and the filters need. Filters apply to these rows.
+   * search, with what the card and the filters need. Filters apply to these rows. With `counts`,
+   * only what the filters read: Postgres would work out every other column too, because the
+   * counts read these rows several times (#425 N4).
    */
   private async cards(
     query: StoreProductFacetsQuery,
     search: { match: SQL; rank: SQL } | undefined,
+    columns: 'card' | 'counts' = 'card',
   ): Promise<SQL> {
-    // A category's list includes every category below it (#80, decision 3).
-    let scope: SQL | undefined;
-    if (query.category !== undefined) {
-      const [category] = await this.db
-        .select({ id: categories.id })
-        .from(categories)
-        .where(and(eq(categories.slug, query.category), isNull(categories.deletedAt)));
-      if (category === undefined) throw notFound('category');
-      scope = sql`p.category_id IN (${categoryScope(category.id)})`;
-    }
+    // The ids are looked up first: inside the query, Postgres worked out the colours or stock of
+    // every product in the shop before it looked at the category (#425 N4).
+    const scope =
+      query.category === undefined
+        ? undefined
+        : sql`p.category_id = ANY(${uuidArray(await this.categoryIds(query.category))})`;
+    // One quantity of a piece, one minimum cut of fabric (ADR 0032). An aggregate, not EXISTS:
+    // Postgres turns EXISTS into one scan of the whole shop's stock, even for a page of 24 (#425 N4).
+    const inStock = sql`(
+      SELECT coalesce(bool_or(stock.available >= v.min_quantity), false)
+      FROM product_variants v
+      JOIN (${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id
+      WHERE v.product_id = p.id AND v.deleted_at IS NULL
+    ) AS in_stock,`;
+    const cardOnly = sql`
+      p.slug, p.name, p.category_id, cheapest.currency,
+      ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
+      coalesce(d.composition, '[]'::jsonb) AS composition,
+      ARRAY(
+        SELECT v.swatch_hex FROM product_variants v
+        WHERE v.product_id = p.id AND v.deleted_at IS NULL AND v.swatch_hex IS NOT NULL
+        ORDER BY v.created_at, v.id
+      ) AS swatches,`;
     // Every outer column is written with its alias ("p.id"): inside a subquery, a bare "id"
     // would mean the subquery's own table (the bug found in #78).
     return sql`
       WITH cards AS (
-        SELECT p.id, p.slug, p.name, p.category_id,
-          ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
-          cheapest.price_amount, cheapest.currency, cheapest.measure,
-          -- In stock: one quantity of a piece, one minimum cut of fabric (ADR 0032).
-          EXISTS (
-            SELECT 1 FROM product_variants v
-            JOIN (${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id
-            WHERE v.product_id = p.id AND v.deleted_at IS NULL
-              AND stock.available >= v.min_quantity
-          ) AS in_stock,
+        SELECT p.id, cheapest.price_amount, cheapest.measure,
+          ${columns === 'card' ? cardOnly : sql``}
+          ${columns === 'card' || query.inStock === true ? inStock : sql``}
           -- Details and colours (ADR 0033); the join is on product_details' key.
-          coalesce(d.composition, '[]'::jsonb) AS composition,
           d.fibre_group, d.width_cm, d.density_gsm, d.pattern,
           ARRAY(
             SELECT DISTINCT family FROM product_variants v, unnest(v.color_families) family
             WHERE v.product_id = p.id AND v.deleted_at IS NULL
-          ) AS color_families,
-          ARRAY(
-            SELECT v.swatch_hex FROM product_variants v
-            WHERE v.product_id = p.id AND v.deleted_at IS NULL AND v.swatch_hex IS NOT NULL
-            ORDER BY v.created_at, v.id
-          ) AS swatches
+          ) AS color_families
         FROM products p
         JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
         LEFT JOIN product_details d ON d.product_id = p.id
@@ -482,6 +493,20 @@ export class StoreCatalogService {
           ${search === undefined ? sql`` : sql`AND ${search.match}`}
       )
     `;
+  }
+
+  /** The category and every category below it (#80, decision 3); 404 when there is none. */
+  private async categoryIds(slug: string): Promise<string[]> {
+    const [category] = await this.db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.slug, slug), isNull(categories.deletedAt)));
+    if (category === undefined) throw notFound('category');
+    const result = await this.db.execute(categoryScope(category.id));
+    return z
+      .array(z.object({ id: z.uuid() }))
+      .parse(result.rows)
+      .map(({ id }) => id);
   }
 
   async product(slug: string, locale: Locale): Promise<ProductDetail> {
