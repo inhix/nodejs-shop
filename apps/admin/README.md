@@ -99,6 +99,10 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
   waybills at once (#439): sizes once for all, a weight for each order to include.
+- `/discounts`: discount codes, newest first (#487), `src/discounts/`, with `q` (part of the code) and
+  `state` (`on` or `off`). One label says whether a code works now (`discount-state.ts`).
+  `/discounts/new` and `/discounts/<id>` create, change and delete one. Dates are Kyiv days, the last
+  one included. A used code keeps its value and can only be turned off.
 - `/users`: accounts, newest first (#481), `src/users/`, for administrators only: other staff do not
   get the link, and the API refuses them. `view=customers` shows customers instead of staff; `q`
   is words of the email or the name. `/users/<id>` (#482) shows the account and its latest five
