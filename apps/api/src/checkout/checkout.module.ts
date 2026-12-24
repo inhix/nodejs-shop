@@ -13,6 +13,8 @@ import { AdminCodBlocksController } from './admin-cod-blocks.controller.js';
 import { CodBlocksService } from './cod-blocks.service.js';
 import { AdminDiscountCodesController } from './admin-discount-codes.controller.js';
 import { AdminDiscountCodesService } from './admin-discount-codes.service.js';
+import { AdminOverviewController } from './admin-overview.controller.js';
+import { AdminOverviewService } from './admin-overview.service.js';
 import { AdminOrdersController } from './admin-orders.controller.js';
 import { DiscountsService } from './discounts.service.js';
 import { StoreDiscountCodesController } from './store-discount-codes.controller.js';
@@ -47,6 +49,7 @@ export class CheckoutModule {
         StoreCheckoutController,
         StoreOrderActionsController,
         AdminOrdersController,
+        AdminOverviewController,
         AdminDiscountCodesController,
         StoreDiscountCodesController,
         AdminCodBlocksController,
@@ -55,6 +58,7 @@ export class CheckoutModule {
         CheckoutService,
         OrderActionsService,
         AdminOrdersService,
+        AdminOverviewService,
         AdminDiscountCodesService,
         DiscountsService,
         CodBlocksService,

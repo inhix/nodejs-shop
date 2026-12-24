@@ -71,7 +71,8 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   phone, get new recovery codes. The key and the codes exist only in the page's memory: never in a
   URL, a cookie or a log. `qrcode.react` draws the QR code in the browser. This page needs
   JavaScript; signing in does not.
-- `/`: the overview, showing whether the API is reachable.
+- `/`: the overview (#493), `src/overview/`: `GET /admin/overview`'s counts, each a link to the list it
+  counts, and fabric that is running out. Only administrators see today's sales.
 - `/orders`: the orders list (#418), `src/orders/`. It opens on the orders waiting for staff
   (`NEEDS_ACTION`); `?view=all` shows every order. The address holds the filters: `status`,
   `method`, `from` and `to` (Kyiv days, both included), `q` (an exact number, phone or email) and

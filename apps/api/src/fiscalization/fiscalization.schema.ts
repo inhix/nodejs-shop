@@ -62,6 +62,10 @@ export const fiscalReceipts = pgTable(
     index('fiscal_receipts_pending_idx')
       .on(table.createdAt)
       .where(sql`${table.status} = 'pending'`),
+    // Staff's overview and order filter (#493).
+    index('fiscal_receipts_failed_idx')
+      .on(table.updatedAt)
+      .where(sql`${table.status} = 'failed'`),
     oneOf('fiscal_receipts_kind_valid', table.kind, FISCAL_RECEIPT_KINDS),
     oneOf('fiscal_receipts_status_valid', table.status, FISCAL_RECEIPT_STATUSES),
     check('fiscal_receipts_amount_positive', sql`${table.amount} > 0`),

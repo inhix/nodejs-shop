@@ -25,7 +25,14 @@ export function OrderResults({ view, loaded }: OrderResultsProps) {
   }
   const { items, nextCursor } = loaded.data;
   const { cursor, ...firstPage } = view;
-  const empty = isFiltered(view) ? 'notFound' : view.view === 'action' ? 'nothingToDo' : 'empty';
+  const empty =
+    view.problem !== undefined
+      ? 'problem.none'
+      : isFiltered(view)
+        ? 'notFound'
+        : view.view === 'action'
+          ? 'nothingToDo'
+          : 'empty';
   return (
     <>
       {items.length === 0 ? (

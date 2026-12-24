@@ -10270,6 +10270,95 @@
         }
       }
     },
+    "/admin/overview": {
+      "get": {
+        "operationId": "getAdminOverview",
+        "tags": [
+          "admin"
+        ],
+        "summary": "What needs a person now (permission `orders:read`)",
+        "description": "Today's sales are included only with permission `reports:read`.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts of orders to work on, and stock that is running out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/orders": {
       "get": {
         "operationId": "listAdminOrders",
@@ -10351,6 +10440,13 @@
             "name": "waybill",
             "schema": {
               "$ref": "#/components/schemas/WaybillFilter"
+            }
+          },
+          {
+            "in": "query",
+            "name": "problem",
+            "schema": {
+              "$ref": "#/components/schemas/OrderProblemFilter"
             }
           },
           {
@@ -13942,6 +14038,16 @@
         ],
         "description": "Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta)."
       },
+      "OrderProblemFilter": {
+        "type": "string",
+        "enum": [
+          "transfer_due",
+          "refund_refused",
+          "excess_payment",
+          "receipt_failed"
+        ],
+        "description": "Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days)."
+      },
       "CancelOrderRequest": {
         "type": "object",
         "properties": {
@@ -17201,6 +17307,200 @@
           "variantId"
         ],
         "additionalProperties": false
+      },
+      "AdminOverview": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "object",
+            "properties": {
+              "paid": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "confirmed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "paid",
+              "confirmed"
+            ],
+            "additionalProperties": false
+          },
+          "waybills": {
+            "type": "object",
+            "properties": {
+              "none": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "ready": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "attention": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "none",
+              "ready",
+              "attention"
+            ],
+            "additionalProperties": false
+          },
+          "problems": {
+            "type": "object",
+            "properties": {
+              "transfer_due": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "refund_refused": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "excess_payment": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "receipt_failed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "transfer_due",
+              "refund_refused",
+              "excess_payment",
+              "receipt_failed"
+            ],
+            "additionalProperties": false
+          },
+          "stock": {
+            "type": "object",
+            "properties": {
+              "low": {
+                "$ref": "#/components/schemas/OverviewStock"
+              },
+              "soldOut": {
+                "$ref": "#/components/schemas/OverviewStock"
+              }
+            },
+            "required": [
+              "low",
+              "soldOut"
+            ],
+            "additionalProperties": false
+          },
+          "today": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sales"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orders",
+          "waybills",
+          "problems",
+          "stock",
+          "today"
+        ],
+        "additionalProperties": false
+      },
+      "OverviewStock": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "items": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewVariant"
+            }
+          }
+        },
+        "required": [
+          "count",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "OverviewVariant": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "attributes": {
+            "$ref": "#/components/schemas/VariantAttributes"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "available": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "productId",
+          "productName",
+          "sku",
+          "attributes",
+          "measure",
+          "available"
+        ],
+        "additionalProperties": false
+      },
+      "Sales": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "orders",
+          "amount"
+        ],
+        "additionalProperties": false,
+        "description": "Card orders once paid and cash-on-delivery orders once accepted, on the Kyiv day they were placed. Cancelled, returned and refunded orders do not count."
       },
       "AdminOrderList": {
         "type": "object",

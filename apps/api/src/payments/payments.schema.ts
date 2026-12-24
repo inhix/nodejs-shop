@@ -226,6 +226,13 @@ export const refunds = pgTable(
     index('refunds_processing_idx')
       .on(table.lastCheckedAt)
       .where(sql`${table.status} = 'processing'`),
+    // Staff's overview and order filter (#493): refused refunds, and transfers still to be sent.
+    index('refunds_failed_idx')
+      .on(table.paymentId)
+      .where(sql`${table.status} = 'failed'`),
+    index('refunds_transfer_due_idx')
+      .on(table.orderId)
+      .where(sql`${table.method} = 'bank_transfer' AND ${table.status} = 'pending'`),
     oneOf('refunds_reason_valid', table.reason, REFUND_REASONS),
     oneOf('refunds_method_valid', table.method, REFUND_METHODS),
     oneOf('refunds_status_valid', table.status, REFUND_STATUSES),

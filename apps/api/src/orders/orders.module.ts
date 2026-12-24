@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { CompleteDeliveredJob } from './complete-delivered.job.js';
 import { AccountOrdersController, GuestOrdersController } from './orders.controllers.js';
 import { OrdersService } from './orders.service.js';
+import { SalesReader } from './sales.reader.js';
 import { SealedTokenCleanupJob } from './sealed-token-cleanup.job.js';
 
 /**
@@ -11,8 +12,8 @@ import { SealedTokenCleanupJob } from './sealed-token-cleanup.job.js';
  */
 @Module({
   controllers: [AccountOrdersController, GuestOrdersController],
-  providers: [OrdersService],
-  exports: [OrdersService],
+  providers: [OrdersService, SalesReader],
+  exports: [OrdersService, SalesReader],
 })
 export class OrdersModule {}
 

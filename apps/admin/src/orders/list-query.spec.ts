@@ -14,6 +14,7 @@ describe('parseOrdersView', () => {
       view: 'all',
       status: 'shipped',
       method: 'cod',
+      problem: 'refund_refused',
       from: '2026-12-01',
       to: '2026-12-24',
       q: ' 1042 ',
@@ -41,6 +42,17 @@ describe('parseOrdersView', () => {
 
   it('searches every order, even from the first view', () => {
     expect(parseOrdersView({ q: '1042' })).toEqual({ view: 'all', q: '1042' });
+  });
+
+  it('looks for money trouble among all orders', () => {
+    const view = parseOrdersView({ problem: 'excess_payment' });
+    expect(view).toEqual({ view: 'all', problem: 'excess_payment' });
+    expect(isFiltered(view)).toBe(true);
+    expect(toApiQuery(view)).toEqual({ limit: 40, problem: 'excess_payment' });
+    expect(
+      parseOrdersView(Object.fromEntries(new URL(ordersHref(view), 'http://a').searchParams)),
+    ).toEqual(view);
+    expect(parseOrdersView({ problem: 'late' })).toEqual({ view: 'action' });
   });
 
   it('offers the first view only its own statuses', () => {

@@ -23,6 +23,14 @@ export function OrderFilters({ view }: { view: OrdersView }) {
           current: view.view === name,
         }))}
       />
+      {view.problem !== undefined && (
+        <p className="text-sm">
+          {t(`problem.${view.problem}`)}{' '}
+          <Link href={ordersHref({ view: 'all' })} className="underline underline-offset-4">
+            {t('problem.all')}
+          </Link>
+        </p>
+      )}
       {/* The key resets the fields when a link, not the form, changed the filters. */}
       <Form
         key={ordersHref(view)}
@@ -30,6 +38,7 @@ export function OrderFilters({ view }: { view: OrdersView }) {
         className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[2fr_1.5fr_1fr_1fr_1fr_auto]"
       >
         {view.view === 'all' && <input type="hidden" name="view" value="all" />}
+        {view.problem !== undefined && <input type="hidden" name="problem" value={view.problem} />}
         <div className="col-span-2 lg:col-span-1">
           <FormField
             name="q"

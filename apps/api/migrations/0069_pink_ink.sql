@@ -1,0 +1,3 @@
+CREATE INDEX "fiscal_receipts_failed_idx" ON "fiscal_receipts" USING btree ("updated_at") WHERE "fiscal_receipts"."status" = 'failed';--> statement-breakpoint
+CREATE INDEX "refunds_failed_idx" ON "refunds" USING btree ("payment_id") WHERE "refunds"."status" = 'failed';--> statement-breakpoint
+CREATE INDEX "refunds_transfer_due_idx" ON "refunds" USING btree ("order_id") WHERE "refunds"."method" = 'bank_transfer' AND "refunds"."status" = 'pending';
