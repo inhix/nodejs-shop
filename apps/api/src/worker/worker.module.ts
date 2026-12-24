@@ -66,6 +66,7 @@ import {
   FiscalReceiptFailedAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  ReturnedToCardAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
@@ -172,6 +173,7 @@ export class WorkerModule {
             ExcessPaymentAlertJob,
             ManualRefundAlertJob,
             RefundFailedAlertJob,
+            ReturnedToCardAlertJob,
             FiscalReceiptFailedAlertJob,
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,

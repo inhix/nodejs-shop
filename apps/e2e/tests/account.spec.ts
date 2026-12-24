@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { runSql } from '../stack/seed.js';
+import { runSql } from '../stack/containers.js';
+import { CONTAINERS } from '../stack/stack-config.js';
 import {
   addToCart,
   checkAccessibility,
@@ -146,6 +147,7 @@ test('a confirmation link opened signed out asks to sign in, then confirms (#476
   const token = randomBytes(32).toString('base64url');
   const hash = createHash('sha256').update(token).digest('hex');
   runSql(
+    CONTAINERS.postgres,
     `UPDATE users SET email_verification_token_hash = '${hash}',
        email_verification_expires_at = now() + interval '1 hour' WHERE email = '${email}';`,
   );
