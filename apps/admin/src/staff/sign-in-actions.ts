@@ -1,7 +1,8 @@
 'use server';
 
-import { loginRequestSchema, sessionSchema } from '@shop/contracts';
+import { currentUserSchema, loginRequestSchema, sessionSchema } from '@shop/contracts';
 import { retryAfterMinutes, toApiError } from '@shop/next-session/api-error';
+import { load } from '@shop/next-session/api-result';
 import { clearSession, setSession } from '@shop/next-session/session';
 import type { CookieWrite } from '@shop/next-session/session-cookie';
 import { cookies } from 'next/headers';
@@ -9,7 +10,7 @@ import { redirect } from 'next/navigation';
 
 import { getApiClient } from '../api-client';
 import { clearedHadSessionCookie, hadSessionCookie } from './session-hint';
-import { invalidSignIn, refusedSignIn, staffNextPath } from './sign-in-state';
+import { invalidSignIn, refusedSignIn, secondFactorPath, staffNextPath } from './sign-in-state';
 import type { SignInState } from './sign-in-state';
 import { isStaffRole } from './staff-check';
 
@@ -47,8 +48,10 @@ export async function signIn(_previous: SignInState, form: FormData): Promise<Si
   }
   await setSession(session.data);
   await write([hadSessionCookie()]);
+  const next = staffNextPath(form.get('next'));
   // Outside any try: Next.js carries the redirect as a thrown value.
-  redirect(staffNextPath(form.get('next')) ?? '/');
+  if (await needsSecondFactor(session.data.token)) redirect(secondFactorPath(next));
+  redirect(next ?? '/');
 }
 
 /**
@@ -60,6 +63,16 @@ export async function signOut(): Promise<void> {
   await clearSession();
   await write([clearedHadSessionCookie()]);
   redirect('/login');
+}
+
+/**
+ * Asked here only to keep `next`: without an answer the staff page itself sends the person to
+ * the code (`requireStaff`), and the API refuses staff calls until it is entered.
+ */
+async function needsSecondFactor(sessionToken: string): Promise<boolean> {
+  const client = await getApiClient({ sessionToken });
+  const me = await load(currentUserSchema, () => client.GET('/me'));
+  return me.ok && me.data.secondFactor === 'required';
 }
 
 /** `POST /auth/logout`; a failure only leaves the session to end on its own. */
