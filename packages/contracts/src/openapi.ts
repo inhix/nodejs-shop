@@ -601,6 +601,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       operationId: 'listStoreProducts',
       tags: ['store'],
       summary: 'Product cards, filtered and sorted',
+      description:
+        'With a search or a filter, limited to 120 requests a minute per client IP, together with `GET /store/facets` (429 with `Retry-After`).',
       requestParams: { query: storeProductListQuerySchema },
       responses: {
         '200': {
@@ -618,7 +620,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['store'],
       summary: 'Counts for the catalog filters',
       description:
-        "Every option of each filter group with how many products it would show: every filter of the query applies except the option's own group. Takes the product list's filters, without paging or sorting.",
+        "Every option of each filter group with how many products it would show: every filter of the query applies except the option's own group. Takes the product list's filters, without paging or sorting. With a search or a filter it counts towards the product list's limit.",
       requestParams: { query: storeProductFacetsQuerySchema },
       responses: {
         '200': {

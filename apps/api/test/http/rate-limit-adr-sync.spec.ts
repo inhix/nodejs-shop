@@ -43,6 +43,7 @@ describe('rate limits and ADR 0014', () => {
       RATE_LIMITS.guestCardOrdersPerIp,
       RATE_LIMITS.orderActionsPerIp,
       RATE_LIMITS.guestCartsPerIp,
+      RATE_LIMITS.catalogSearchesPerIp,
       RATE_LIMITS.passwordChangeFailuresPerUser,
       RATE_LIMITS.secondFactorFailuresPerUser,
       RATE_LIMITS.passwordResetsPerIp,
