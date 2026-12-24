@@ -1,0 +1,1 @@
+CREATE INDEX "payments_excess_idx" ON "payments" USING btree ("id") WHERE "payments"."excess_reason" IS NOT NULL;
