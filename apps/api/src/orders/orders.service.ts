@@ -123,8 +123,16 @@ export interface AdminOrderFilter {
   readonly phone?: string;
   /** Lower-cased. */
   readonly email?: string;
+  /** Only these orders, e.g. those another module picked by waybill (#438). */
+  readonly ids?: readonly string[];
   readonly limit: number;
   readonly cursor?: string;
+}
+
+/** A page of staff's list without the waybills, which checkout adds (#438). */
+export interface AdminOrderPage {
+  readonly items: Omit<AdminOrderList['items'][number], 'shipment'>[];
+  readonly nextCursor: string | null;
 }
 
 /** `AdminOrder` without what other modules know, which checkout adds (#247, #249, #415). */
@@ -864,15 +872,25 @@ export class OrdersService {
     return row;
   }
 
+  /** Every order in these statuses: for statuses few orders are in at a time, like `fulfilling`. */
+  async allIdsInStatuses(statuses: readonly OrderStatus[]): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(inArray(orders.status, [...statuses]));
+    return rows.map((row) => row.id);
+  }
+
   /**
    * Staff's order list (#247): newest first, keyset by (placed at, id). Filters arrive already
    * normalized by the caller (the phone as E.164, the email lower-cased).
    */
-  async adminList(filter: AdminOrderFilter): Promise<AdminOrderList> {
+  async adminList(filter: AdminOrderFilter): Promise<AdminOrderPage> {
     const after =
       filter.cursor === undefined ? undefined : decodeCursor(filter.cursor, adminCursorSchema);
     const conditions: (SQL | undefined)[] = [
       filter.statuses === undefined ? undefined : inArray(orders.status, [...filter.statuses]),
+      filter.ids === undefined ? undefined : inArray(orders.id, [...filter.ids]),
       filter.paymentMethod === undefined
         ? undefined
         : eq(orders.paymentMethod, filter.paymentMethod),

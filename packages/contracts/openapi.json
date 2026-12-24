@@ -10031,6 +10031,13 @@
               "minLength": 1,
               "maxLength": 254
             }
+          },
+          {
+            "in": "query",
+            "name": "waybill",
+            "schema": {
+              "$ref": "#/components/schemas/WaybillFilter"
+            }
           }
         ],
         "responses": {
@@ -13419,6 +13426,16 @@
         ],
         "additionalProperties": false
       },
+      "WaybillFilter": {
+        "type": "string",
+        "enum": [
+          "none",
+          "ready",
+          "attention",
+          "moving"
+        ],
+        "description": "Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta)."
+      },
       "CancelOrderRequest": {
         "type": "object",
         "properties": {
@@ -16614,6 +16631,39 @@
               "string",
               "null"
             ]
+          },
+          "shipment": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "$ref": "#/components/schemas/ShipmentStatus"
+                  },
+                  "waybillNumber": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "carrierStatus": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "waybillNumber",
+                  "carrierStatus"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16625,9 +16675,27 @@
           "total",
           "itemCount",
           "customer",
-          "city"
+          "city",
+          "shipment"
         ],
         "additionalProperties": false
+      },
+      "ShipmentStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "creating",
+          "needs_check",
+          "created",
+          "failed",
+          "cancelled",
+          "in_transit",
+          "arrived",
+          "delivered",
+          "returning",
+          "returned",
+          "lost"
+        ]
       },
       "AdminOrder": {
         "type": "object",
@@ -17282,23 +17350,6 @@
           "createdAt"
         ],
         "additionalProperties": false
-      },
-      "ShipmentStatus": {
-        "type": "string",
-        "enum": [
-          "queued",
-          "creating",
-          "needs_check",
-          "created",
-          "failed",
-          "cancelled",
-          "in_transit",
-          "arrived",
-          "delivered",
-          "returning",
-          "returned",
-          "lost"
-        ]
       },
       "AdminOrderAction": {
         "type": "string",

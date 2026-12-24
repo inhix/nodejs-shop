@@ -8,7 +8,7 @@ import {
   sessionSchema,
   validationProblemSchema,
 } from '@shop/contracts';
-import type { PaymentMethod, Role } from '@shop/contracts';
+import type { PaymentMethod, Role, ShipmentStatus } from '@shop/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -26,10 +26,12 @@ import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { shipments } from '../../src/shipping/shipping.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
+import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -285,7 +287,89 @@ describe('staff orders (real Postgres)', () => {
       expect(await found('nothing like an order')).toEqual([]);
     });
 
+    it('sorts orders by where their waybill stands (#438)', async () => {
+      const phone = '+380501112299';
+      const point = await addPickupPoint(database.db);
+      let waybillNumber = 20_450_000_000_000;
+      const packing = async (...waybills: ShipmentStatus[]) => {
+        const { id } = await place('cod', { phone });
+        await apply(id, { type: 'fulfilment_started', actor: 'staff' });
+        for (const [index, status] of waybills.entries()) {
+          const hasWaybill = !['queued', 'needs_check', 'failed'].includes(status);
+          await database.db.insert(shipments).values({
+            orderId: id,
+            pickupPointId: point.id,
+            carrier: 'nova_poshta',
+            status,
+            waybillNumber: hasWaybill ? String((waybillNumber += 1)) : null,
+            weightGrams: 500,
+            lengthCm: 30,
+            widthCm: 20,
+            heightCm: 10,
+            declaredValueAmount: TOTAL,
+            createdAt: new Date(Date.now() + index * 1000),
+          });
+        }
+        return id;
+      };
+      const shipped = async (status: ShipmentStatus) => {
+        const id = await packing(status);
+        await apply(id, { type: 'parcel_accepted', actor: 'system' });
+        return id;
+      };
+      const waiting = await place('cod', { phone });
+      const [fresh, deleted] = [await packing(), await packing('cancelled')];
+      const [queued, retried] = [await packing('queued'), await packing('failed', 'created')];
+      const [failed, unsure] = [await packing('failed'), await packing('needs_check')];
+      const [lost, moving] = [await shipped('lost'), await shipped('in_transit')];
+      const [arrived, returning] = [await shipped('arrived'), await shipped('returning')];
+
+      const found = async (waybill: string) =>
+        adminOrderListSchema.parse(
+          (await as(staff, 'GET', `/admin/orders?q=0501112299&waybill=${waybill}`)).json(),
+        ).items;
+      const ids = async (waybill: string) => (await found(waybill)).map((item) => item.id);
+
+      expect(await ids('none')).toEqual([deleted, fresh]);
+      expect(await ids('ready')).toEqual([retried, queued]);
+      expect(await ids('attention')).toEqual([lost, unsure, failed]);
+      expect(await ids('moving')).toEqual([returning, arrived, moving]);
+
+      // The latest waybill, not an earlier one, and none for an order nobody packed yet.
+      expect((await found('ready'))[0]?.shipment).toMatchObject({
+        status: 'created',
+        waybillNumber: expect.stringMatching(/^2045/) as string,
+        carrierStatus: null,
+      });
+      const all = adminOrderListSchema.parse(
+        (await as(staff, 'GET', '/admin/orders?q=0501112299')).json(),
+      );
+      expect(all.items).toHaveLength(11);
+      expect(all.items.find((item) => item.id === waiting.id)?.shipment).toBeNull();
+    });
+
+    it('pages through a waybill filter without repeating or losing an order', async () => {
+      const phone = '+380501112288';
+      const packed: string[] = [];
+      for (let count = 0; count < 3; count += 1) {
+        const { id } = await place('cod', { phone });
+        await apply(id, { type: 'fulfilment_started', actor: 'staff' });
+        packed.unshift(id);
+      }
+      const page = async (cursor = '') =>
+        adminOrderListSchema.parse(
+          (
+            await as(staff, 'GET', `/admin/orders?q=0501112288&waybill=none&limit=2${cursor}`)
+          ).json(),
+        );
+      const first = await page();
+      const second = await page(`&cursor=${first.nextCursor ?? ''}`);
+      expect([...first.items, ...second.items].map((item) => item.id)).toEqual(packed);
+      expect(second.nextCursor).toBeNull();
+    });
+
     it.each([
+      ['an unknown waybill filter', 'waybill=printed'],
       ['an unknown status', 'status=lost'],
       ['an empty status list', 'status=,'],
       ['a bad date', 'placedFrom=yesterday'],

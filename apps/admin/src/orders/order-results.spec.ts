@@ -22,6 +22,7 @@ const ORDER: AdminOrderSummary = {
   itemCount: 3,
   customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380501234567' },
   city: 'Київ',
+  shipment: null,
 };
 
 /** The rendered HTML, with every kind of space as a plain one. */

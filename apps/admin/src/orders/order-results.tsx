@@ -1,9 +1,9 @@
 import type { AdminOrderList } from '@shop/contracts';
 import type { Loaded } from '@shop/next-session/api-result';
-import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
-import Link from 'next/link';
+import { Alert, AlertDescription } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
+import { ListPages } from '../staff/list-pages';
 import { isFiltered, ordersHref } from './list-query';
 import type { OrdersView } from './list-query';
 import { OrderTable } from './order-table';
@@ -33,23 +33,10 @@ export function OrderResults({ view, loaded }: OrderResultsProps) {
       ) : (
         <OrderTable orders={items} />
       )}
-      {(cursor !== undefined || nextCursor !== null) && (
-        <nav aria-label={t('pagesLabel')} className="flex gap-2">
-          {cursor !== undefined && (
-            <Link href={ordersHref(firstPage)} className={buttonVariants({ variant: 'outline' })}>
-              {t('firstPage')}
-            </Link>
-          )}
-          {nextCursor !== null && (
-            <Link
-              href={ordersHref({ ...view, cursor: nextCursor })}
-              className={buttonVariants({ variant: 'outline' })}
-            >
-              {t('nextPage')}
-            </Link>
-          )}
-        </nav>
-      )}
+      <ListPages
+        first={cursor === undefined ? undefined : ordersHref(firstPage)}
+        next={nextCursor === null ? undefined : ordersHref({ ...view, cursor: nextCursor })}
+      />
     </>
   );
 }
