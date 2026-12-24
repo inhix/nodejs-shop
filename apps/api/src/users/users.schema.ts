@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -95,6 +96,8 @@ export const sessions = pgTable(
     lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     /** Truncated; no IP address is stored. */
     userAgent: text(),
+    /** When this session passed the second factor (ADR 0037); null: it has not. */
+    secondFactorPassedAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (table) => [
@@ -106,5 +109,54 @@ export const sessions = pgTable(
       'sessions_expiry_within_absolute',
       sql`${table.absoluteExpiresAt} IS NULL OR ${table.expiresAt} <= ${table.absoluteExpiresAt}`,
     ),
+  ],
+);
+
+/**
+ * The authenticator app of a staff or admin account (ADR 0037). The secrets are encrypted with
+ * `SECOND_FACTOR_KEY` and bound to the user. The second factor is on once `secretSealed` is set.
+ */
+export const secondFactors = pgTable(
+  'second_factors',
+  {
+    id: id(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    secretSealed: text(),
+    /** A set-up in progress, until a code confirms it; `secretSealed` keeps working meanwhile. */
+    pendingSecretSealed: text(),
+    /** The 30-second step of the last accepted code: that code and earlier ones are refused. */
+    lastUsedStep: integer(),
+    ...timestamps(),
+  },
+  (table) => [
+    unique('second_factors_user_id_unique').on(table.userId),
+    check(
+      'second_factors_has_secret',
+      sql`${table.secretSealed} IS NOT NULL OR ${table.pendingSecretSealed} IS NOT NULL`,
+    ),
+    check(
+      'second_factors_active_has_step',
+      sql`(${table.secretSealed} IS NULL) = (${table.lastUsedStep} IS NULL)`,
+    ),
+  ],
+);
+
+/** One-time codes for a lost phone (ADR 0037). Only their SHA-256 is stored. */
+export const secondFactorRecoveryCodes = pgTable(
+  'second_factor_recovery_codes',
+  {
+    id: id(),
+    secondFactorId: uuid()
+      .notNull()
+      .references(() => secondFactors.id, { onDelete: 'cascade' }),
+    codeHash: text().notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  // Also the index for the foreign key, whose column comes first.
+  (table) => [
+    unique('second_factor_recovery_codes_code_unique').on(table.secondFactorId, table.codeHash),
   ],
 );

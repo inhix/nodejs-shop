@@ -26,4 +26,9 @@ export { deliveryCities, pickupPoints, shipments } from '../shipping/shipping.sc
 export { fiscalReceipts } from '../fiscalization/fiscalization.schema.js';
 export { emailMessages } from '../notifications/notifications.schema.js';
 export { codBlocks, discountCodes, discountRedemptions } from '../checkout/checkout.schema.js';
-export { sessions, users } from '../users/users.schema.js';
+export {
+  secondFactorRecoveryCodes,
+  secondFactors,
+  sessions,
+  users,
+} from '../users/users.schema.js';
