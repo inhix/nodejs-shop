@@ -1,7 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { resetSecondFactor } from '../../src/users/second-factor-command.js';
 import { newSessionToken, hashSessionToken } from '../../src/users/session-policy.js';
 import { secondFactors, sessions, users } from '../../src/users/users.schema.js';
@@ -57,10 +58,17 @@ describe('reset-second-factor (real Postgres)', () => {
       audit: (await db.select().from(auditLog).where(eq(auditLog.entityId, userId))).map(
         ({ action, actorId, requestId }) => ({ action, actorId, requestId }),
       ),
+      emails: await db.$count(
+        outboxEvents,
+        and(
+          eq(outboxEvents.aggregateId, userId),
+          eq(outboxEvents.eventType, 'user.second_factor_changed'),
+        ),
+      ),
     };
   }
 
-  const untouched = { secondFactors: 1, sessions: 1, audit: [] };
+  const untouched = { secondFactors: 1, sessions: 1, audit: [], emails: 0 };
 
   it('removes it, signs the person out and records it, for that person only', async () => {
     const [owner, colleague] = [await admin(), await admin()];
@@ -73,6 +81,7 @@ describe('reset-second-factor (real Postgres)', () => {
       audit: [
         { action: 'second_factor.reset', actorId: null, requestId: 'cli:reset-second-factor' },
       ],
+      emails: 1,
     });
     expect(await stateOf(colleague.id)).toEqual(untouched);
   });
@@ -100,7 +109,12 @@ describe('reset-second-factor (real Postgres)', () => {
     const { io, out } = fakeIo({ interactive: false });
     expect(await resetSecondFactor(['--email', owner.email, '--yes'], io, database.db)).toBe(0);
     expect(out.join('\n')).toContain('has no second factor');
-    expect(await stateOf(owner.id)).toEqual({ secondFactors: 0, sessions: 1, audit: [] });
+    expect(await stateOf(owner.id)).toEqual({
+      secondFactors: 0,
+      sessions: 1,
+      audit: [],
+      emails: 0,
+    });
   });
 
   it('says so when nobody has the email', async () => {

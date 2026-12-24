@@ -11,6 +11,7 @@ import { EmailVerificationJob } from './email-verification.job.js';
 import { JobFailedAlertJob } from './job-failed-alert.job.js';
 import { PayoutMismatchAlertJob } from './payout-mismatch-alert.job.js';
 import { PasswordResetEmailJob } from './password-reset-email.job.js';
+import { SecondFactorEmailJob } from './second-factor-email.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
 import { EMAIL_SETTINGS, EmailService } from './email.service.js';
@@ -81,6 +82,7 @@ export class NotificationsJobsModule {
         JobFailedAlertJob,
         PayoutMismatchAlertJob,
         PasswordResetEmailJob,
+        SecondFactorEmailJob,
         ExcessPaymentAlertJob,
         ManualRefundAlertJob,
         RefundFailedAlertJob,
@@ -109,6 +111,7 @@ export class NotificationsJobsModule {
         JobFailedAlertJob,
         PayoutMismatchAlertJob,
         PasswordResetEmailJob,
+        SecondFactorEmailJob,
       ],
     };
   }
