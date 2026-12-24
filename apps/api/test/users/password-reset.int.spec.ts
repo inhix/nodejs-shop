@@ -7,7 +7,7 @@ import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { and, eq, sql } from 'drizzle-orm';
 import type { SetupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
@@ -16,7 +16,10 @@ import { EmailService } from '../../src/notifications/email.service.js';
 import { PasswordResetEmailJob } from '../../src/notifications/password-reset-email.job.js';
 import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { EmailVerificationService } from '../../src/users/email-verification.service.js';
 import { PasswordResetService } from '../../src/users/password-reset.service.js';
+import { SESSION_STORE } from '../../src/users/session.store.js';
+import type { SessionStore } from '../../src/users/session.store.js';
 import { sessions, users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { hibpRange, startHibpMock } from '../support/hibp.js';
@@ -219,6 +222,24 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     expect(problemDetailsSchema.parse(used.json()).code).toBe('invalid_password_reset_token');
   });
 
+  it('verifies the email too: the owner of an address takes the account back (#476 U1)', async () => {
+    const user = await register();
+    const verification = app.get(EmailVerificationService);
+    const link = await verification.issueToken(user.id);
+
+    expect((await confirm(await emailedToken(user))).statusCode).toBe(204);
+
+    const [row] = await database.db.select().from(users).where(eq(users.id, user.id));
+    const verifiedAt = row?.emailVerifiedAt;
+    expect(verifiedAt).toBeInstanceOf(Date);
+    await expect(verification.verify(user.id, link?.token ?? '')).rejects.toThrow();
+    // Whoever signed up is out, and a second reset keeps the first date.
+    expect(await sessionCount(user.id)).toBe(0);
+    expect((await confirm(await emailedToken(user))).statusCode).toBe(204);
+    const [again] = await database.db.select().from(users).where(eq(users.id, user.id));
+    expect(again?.emailVerifiedAt).toEqual(verifiedAt);
+  });
+
   it('links an English account to the English page, and that link works (#310)', async () => {
     const user = await register('en');
 
@@ -294,7 +315,7 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     expect((await confirm(token)).statusCode).toBe(204);
   });
 
-  it('a password change ends a pending reset link', async () => {
+  it('keeps an emailed link working when the password changes meanwhile (#484 Y1)', async () => {
     const user = await register();
     const token = await emailedToken(user);
 
@@ -306,7 +327,30 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     });
     expect(changed.statusCode).toBe(200);
 
-    expect((await confirm(token, 'yet another long passphrase')).statusCode).toBe(400);
+    // The owner of the address takes the account back, and the other person is signed out.
+    expect((await confirm(token, 'yet another long passphrase')).statusCode).toBe(204);
+    expect(await sessionCount(user.id)).toBe(0);
+    expect((await login(user.email, NEW_PASSWORD)).statusCode).toBe(401);
+    expect((await login(user.email, 'yet another long passphrase')).statusCode).toBe(200);
+  });
+
+  it('changes the password and ends the sessions together, or neither (#484 TY5)', async () => {
+    const user = await register();
+    const token = await emailedToken(user);
+    const store = app.get<SessionStore>(SESSION_STORE);
+    const revoke = store.revokeAllForUser.bind(store);
+    const failing = vi.spyOn(store, 'revokeAllForUser').mockImplementationOnce(async (...args) => {
+      await revoke(...args);
+      throw new Error('connection lost');
+    });
+
+    expect((await confirm(token)).statusCode).toBe(500);
+    failing.mockRestore();
+
+    expect(await sessionCount(user.id)).toBe(1);
+    // The link was not used up, so trying again works.
+    expect((await confirm(token)).statusCode).toBe(204);
+    expect(await sessionCount(user.id)).toBe(0);
   });
 
   describe('rate limits', () => {

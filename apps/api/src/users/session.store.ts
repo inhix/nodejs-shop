@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_LISTED_SESSIONS } from '@shop/contracts';
-import type { ActiveSession, Role } from '@shop/contracts';
+import type { ActiveSession, Role, SecondFactorState } from '@shop/contracts';
 import { and, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -14,7 +14,7 @@ import {
   SESSION_LIFETIMES,
 } from './session-policy.js';
 import { USER_COLUMNS } from './user-columns.js';
-import { sessions, users } from './users.schema.js';
+import { secondFactors, sessions, users } from './users.schema.js';
 
 export const SESSION_STORE = Symbol('SESSION_STORE');
 
@@ -27,6 +27,8 @@ export interface NewSession {
   readonly userId: string;
   readonly role: Role;
   readonly userAgent: string | undefined;
+  /** Whether the session starts out past the second factor (ADR 0037). Default: it does not. */
+  readonly secondFactorPassed?: boolean;
 }
 
 export interface CreatedSession {
@@ -51,7 +53,9 @@ export interface SessionStore {
   authenticate(token: string): Promise<RequestAuth | undefined>;
   revoke(sessionId: string): Promise<void>;
   /** Ends a session only if it belongs to the user; false when it does not or is unknown. */
-  revokeOwn(userId: string, sessionId: string): Promise<boolean>;
+  revokeOwn(userId: string, sessionId: string, executor?: DbExecutor): Promise<boolean>;
+  /** Whether the session still exists and has not expired. */
+  isLive(sessionId: string, executor?: DbExecutor): Promise<boolean>;
   /** Ends every session of the user, e.g. on a password change. */
   revokeAllForUser(userId: string, executor?: DbExecutor): Promise<void>;
   /** The user's active sessions, most recently used first, at most `MAX_LISTED_SESSIONS`. */
@@ -80,6 +84,7 @@ export class PostgresSessionStore implements SessionStore {
         absoluteExpiresAt: expiry.absoluteExpiresAt,
         lastSeenAt: now,
         userAgent: session.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
+        secondFactorPassedAt: session.secondFactorPassed === true ? now : null,
       })
       .returning({ id: sessions.id });
     if (row === undefined) throw new Error('Session insert returned no row');
@@ -94,10 +99,14 @@ export class PostgresSessionStore implements SessionStore {
         expiresAt: sessions.expiresAt,
         absoluteExpiresAt: sessions.absoluteExpiresAt,
         lastSeenAt: sessions.lastSeenAt,
+        secondFactorPassedAt: sessions.secondFactorPassedAt,
+        // Null for an account without one, and while its first set-up is not confirmed.
+        secondFactorSecret: secondFactors.secretSealed,
         user: USER_COLUMNS,
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
+      .leftJoin(secondFactors, eq(secondFactors.userId, users.id))
       .where(and(eq(sessions.tokenHash, hashSessionToken(token)), isActiveAt(now)))
       .limit(1);
     if (row === undefined) return undefined;
@@ -120,6 +129,11 @@ export class PostgresSessionStore implements SessionStore {
       user: row.user,
       sessionId: row.sessionId,
       expiry: { expiresAt: expiresAt ?? row.expiresAt, absoluteExpiresAt: row.absoluteExpiresAt },
+      secondFactor: secondFactorState(
+        row.user.role,
+        row.secondFactorSecret,
+        row.secondFactorPassedAt,
+      ),
     };
   }
 
@@ -127,8 +141,20 @@ export class PostgresSessionStore implements SessionStore {
     await this.db.delete(sessions).where(eq(sessions.id, sessionId));
   }
 
-  async revokeOwn(userId: string, sessionId: string): Promise<boolean> {
-    const deleted = await this.db
+  async isLive(sessionId: string, executor: DbExecutor = this.db): Promise<boolean> {
+    const rows = await executor
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.id, sessionId), isActiveAt(new Date())));
+    return rows.length > 0;
+  }
+
+  async revokeOwn(
+    userId: string,
+    sessionId: string,
+    executor: DbExecutor = this.db,
+  ): Promise<boolean> {
+    const deleted = await executor
       .delete(sessions)
       .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
       .returning({ id: sessions.id });
@@ -179,6 +205,17 @@ export class PostgresSessionStore implements SessionStore {
       .returning({ id: sessions.id });
     return deleted.length;
   }
+}
+
+function secondFactorState(
+  role: Role,
+  secretSealed: string | null,
+  passedAt: Date | null,
+): SecondFactorState {
+  // Customers have none; a role change removes it and ends the sessions.
+  if (role === 'customer') return 'off';
+  if (secretSealed === null) return 'setup_required';
+  return passedAt === null ? 'required' : 'verified';
 }
 
 /** Not expired and not past the absolute limit. */

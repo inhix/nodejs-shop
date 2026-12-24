@@ -24,7 +24,6 @@ import { toApiError, UNKNOWN_ERROR_CODE } from '@shop/next-session/api-error';
 import { cartCookies } from '../cart/cart-cookie';
 import { getCartToken } from '../cart/cart-token';
 import { redirect } from '../i18n/navigation';
-import { getSessionToken } from '@shop/next-session/session';
 import { ORDERS_COOKIE, rememberOrder } from './order-cookie';
 import { orderTokenFromCookie } from './order-access';
 import { startPayment } from './start-payment';
@@ -32,7 +31,8 @@ import { startPayment } from './start-payment';
 /**
  * What the checkout and the order page's "Оплатити" show after a refusal (#328). Codes only, the
  * page translates them. `key` is the `Idempotency-Key` for the next try: a new one after any
- * refusal, so a corrected form is a new attempt, while a double click repeats the same one.
+ * refusal, so a corrected form is a new attempt, while a double click repeats the same one. So
+ * does a try after a lost answer: the API then answers with the order it may have placed.
  */
 export interface OrderFormState {
   readonly at: number;
@@ -120,7 +120,15 @@ export async function placeOrder(
       body: request.data,
     }),
   );
-  if (!('response' in answer)) return refusal({ formError: answer.code, values });
+  // No answer, or a server error: the order may be placed all the same, so the next try keeps the
+  // key and gets that order, with a guest's token (#430 P2).
+  if (!('response' in answer)) {
+    return { at: Date.now(), key: key.data, formError: answer.code, values };
+  }
+  if (answer.response.status >= 500) {
+    const { code } = toApiError(answer.error, answer.response);
+    return { at: Date.now(), key: key.data, formError: code, values };
+  }
   if (!answer.response.ok) {
     const priceChanged = priceChangedSchema.safeParse(answer.error);
     if (priceChanged.success) {
@@ -164,8 +172,9 @@ export async function payOrder(previous: OrderFormState, form: FormData): Promis
   const provider = cardPaymentProviderSchema.safeParse(form.get('provider'));
   if (!orderId.success || !provider.success)
     return refusal({ fieldErrors: { provider: 'required' } });
-  const token =
-    (await getSessionToken()) === undefined ? await orderTokenFromCookie(orderId.data) : undefined;
+  // Also for a signed-in customer: an order placed as a guest before signing in is only reachable
+  // by its token (#430 P3).
+  const token = await orderTokenFromCookie(orderId.data);
   const started = await startPayment(orderId.data, provider.data, token);
   if (!started.ok) return refusal({ formError: started.error.code });
   return toProvider(started.action, previous.key);

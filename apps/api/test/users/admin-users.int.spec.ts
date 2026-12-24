@@ -22,6 +22,7 @@ import { startHibpMock } from '../support/hibp.js';
 import { failInsertsInto, createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 
@@ -97,7 +98,11 @@ describe('staff administration of users (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user.id, email, token: sessionSchema.parse(login.json()).token };
+    return {
+      id: user.id,
+      email,
+      token: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   function bearer(token: string) {
@@ -273,7 +278,7 @@ describe('staff administration of users (real Postgres)', () => {
         url: '/auth/login',
         payload: { email: promoted.email, password: PASSWORD },
       });
-      const token = sessionSchema.parse(login.json()).token;
+      const token = await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
       const list = await app.inject({ method: 'GET', url: '/admin/users', headers: bearer(token) });
       expect(list.statusCode).toBe(200);
     });

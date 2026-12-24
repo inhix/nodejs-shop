@@ -252,7 +252,12 @@
           "auth"
         ],
         "summary": "Verify an email with the token from the verification link",
-        "description": "The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. Staff roles require a verified email.",
+        "description": "The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. It works only in a session of the account it was sent for: anyone can sign up with an address that is not theirs. Confirming a password reset verifies the email too. Staff roles require a verified email.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -280,6 +285,26 @@
                       "$ref": "#/components/schemas/ProblemDetails"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The link belongs to another account (`verification_for_other_account`). It stays usable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -964,6 +989,570 @@
           },
           "401": {
             "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/second-factor": {
+      "post": {
+        "operationId": "startSecondFactor",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start setting up an authenticator app (staff and admins)",
+        "description": "Returns a new secret, which does nothing until `POST /me/second-factor/confirm`. An account that has a second factor keeps it until then; replacing it needs a session that passed it. A wrong password is limited to 10 per 15 minutes per user (429 with `Retry-After`).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSecondFactorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The secret, for a QR code or for typing in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorSetup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body, or a wrong current password (`incorrect_password`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user is a customer (`forbidden`), or must pass the current second factor first (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/second-factor/confirm": {
+      "post": {
+        "operationId": "confirmSecondFactor",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Turn the second factor on with a first code from the app",
+        "description": "Ends every session of the user, returns a new one for this device that has passed the second factor, and the recovery codes, shown only here. Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The second factor is on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorConfirmed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body, or the code is wrong, expired or already used (`incorrect_code`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user is a customer (`forbidden`), or must pass the current second factor first (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No set-up was started (`second_factor_not_started`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/second-factor/verify": {
+      "post": {
+        "operationId": "verifySecondFactor",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Pass the second factor with a code from the app or a recovery code",
+        "description": "Replaces this session with a new one that staff routes accept. Every code works once. Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new session; the old token stops working.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body, or the code is wrong, expired or already used (`incorrect_code`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has no second factor (`second_factor_off`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/second-factor/recovery-codes": {
+      "post": {
+        "operationId": "replaceRecoveryCodes",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get new recovery codes; the earlier ones stop working",
+        "description": "Needs a session that passed the second factor, and a new code from the app (not a recovery code). Wrong codes are limited to 5 per 15 minutes per user (429 with `Retry-After`).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new codes, shown only here.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body, or the code is wrong, expired or already used (`incorrect_code`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This session has not passed the second factor (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has no second factor (`second_factor_off`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4829,7 +5418,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4942,7 +5531,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5088,7 +5677,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5245,7 +5834,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5401,7 +5990,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5549,7 +6138,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5707,7 +6296,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5871,7 +6460,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5979,7 +6568,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6095,7 +6684,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6225,7 +6814,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6381,7 +6970,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6495,7 +7084,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6642,7 +7231,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6798,7 +7387,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6912,7 +7501,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7059,7 +7648,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7195,7 +7784,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7351,7 +7940,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7522,7 +8111,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7635,7 +8224,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7782,7 +8371,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7917,7 +8506,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8073,7 +8662,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8220,7 +8809,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8388,7 +8977,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8546,7 +9135,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8713,7 +9302,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8869,7 +9458,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9006,7 +9595,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9141,7 +9730,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9308,7 +9897,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9464,7 +10053,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9661,7 +10250,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9778,7 +10367,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9906,7 +10495,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10054,7 +10643,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10222,7 +10811,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10316,14 +10905,152 @@
         }
       }
     },
+    "/admin/orders/{id}/refund/bank-transfer": {
+      "post": {
+        "operationId": "refundAdminOrderByTransfer",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace a refused card refund by a bank transfer (permission `orders:write`)",
+        "description": "The provider refused the card refund. Call this **before** sending the money: the shop stops retrying the card, and a `bank_transfer` refund waits until staff record it (`/admin/orders/{id}/refund/recorded`). If the provider says the money already went back, the card refund is settled instead and nothing is left to send. Repeating it changes nothing.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order, with the refund to send or the settled one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The order has no refused card refund (`refund_not_refused`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider gave no clear answer or still runs a card refund, so the money may already be on its way back (`provider_unavailable`). Do not send it; try again later. The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/orders/{id}/refund/recorded": {
       "post": {
         "operationId": "recordAdminOrderRefund",
         "tags": [
           "admin"
         ],
-        "summary": "Record a cash-on-delivery refund sent by bank transfer (permission `orders:write`)",
-        "description": "Staff sent the money back by bank transfer outside the shop: the refund is recorded with the bank reference, and the order becomes `refunded`. Repeating it changes nothing.",
+        "summary": "Record a refund sent by bank transfer (permission `orders:write`)",
+        "description": "Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it changes nothing.",
         "security": [
           {
             "session": []
@@ -10390,7 +11117,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10558,7 +11285,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10714,7 +11441,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10850,7 +11577,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11005,7 +11732,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11132,7 +11859,7 @@
             }
           },
           "403": {
-            "description": "Missing the permission (`forbidden`), or the user is changing their own role (`own_role`).",
+            "description": "Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or the user is changing their own role (`own_role`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11282,7 +12009,128 @@
             }
           },
           "403": {
-            "description": "Signed in, but missing the permission (`forbidden`).",
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/users/{id}/second-factor": {
+      "delete": {
+        "operationId": "resetUserSecondFactor",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove a user's second factor, e.g. after a lost phone (permission `users:manage`)",
+        "description": "Also ends their sessions. They sign in with the password and set it up again. Nothing changes for a user without one.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The user has no second factor."
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or it is the admin’s own (`own_second_factor`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11574,6 +12422,34 @@
         ],
         "additionalProperties": false,
         "description": "Ends every session of the user and returns a new one for this device."
+      },
+      "StartSecondFactorRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "currentPassword"
+        ],
+        "additionalProperties": false
+      },
+      "SecondFactorCodeRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
       },
       "Slug": {
         "type": "string",
@@ -13284,6 +14160,9 @@
           },
           "session": {
             "$ref": "#/components/schemas/CurrentSession"
+          },
+          "secondFactor": {
+            "$ref": "#/components/schemas/SecondFactorState"
           }
         },
         "required": [
@@ -13296,7 +14175,8 @@
           "role",
           "locale",
           "emailVerified",
-          "session"
+          "session",
+          "secondFactor"
         ],
         "additionalProperties": false,
         "description": "The signed-in user and the session of this request."
@@ -13327,6 +14207,72 @@
           "absoluteExpiresAt"
         ],
         "additionalProperties": false
+      },
+      "SecondFactorState": {
+        "type": "string",
+        "enum": [
+          "off",
+          "setup_required",
+          "required",
+          "verified"
+        ]
+      },
+      "SecondFactorSetup": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "uri"
+        ],
+        "additionalProperties": false,
+        "description": "Shown once. It does nothing until a code from the app confirms it."
+      },
+      "SecondFactorConfirmed": {
+        "type": "object",
+        "properties": {
+          "recoveryCodes": {
+            "minItems": 10,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "session": {
+            "$ref": "#/components/schemas/Session"
+          }
+        },
+        "required": [
+          "recoveryCodes",
+          "session"
+        ],
+        "additionalProperties": false,
+        "description": "The recovery codes and this device's new session; every other one is ended."
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "properties": {
+          "recoveryCodes": {
+            "minItems": 10,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "recoveryCodes"
+        ],
+        "additionalProperties": false,
+        "description": "Shown once; each works once. Earlier ones stop."
       },
       "OrderList": {
         "type": "object",
@@ -16828,11 +17774,12 @@
           "start_fulfilment",
           "cancel",
           "return",
+          "refund_by_transfer",
           "record_refund",
           "create_shipment",
           "delete_shipment"
         ],
-        "description": "A staff action on an order: `start_fulfilment`, `cancel`, `return` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`)."
+        "description": "A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`)."
       },
       "AdminOrderTimelineEntry": {
         "type": "object",

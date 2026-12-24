@@ -28,11 +28,18 @@ export class JobFailedAlertJob implements JobHandler<EventEnvelope<JobFailedPayl
   async handle(data: EventEnvelope<JobFailedPayload>): Promise<void> {
     const failure = data.payload;
     // `alert:job-failed:{name}` (CLAUDE.md key naming), with a TTL. Without Redis, alert anyway.
-    const first = await this.redis
-      .set(`alert:job-failed:${failure.jobName}`, data.eventId, { NX: true, EX: ALERT_EVERY_S })
-      .then((answer) => answer === 'OK')
+    const key = `alert:job-failed:${failure.jobName}`;
+    const mayAlert = await this.redis
+      .set(key, data.eventId, { NX: true, EX: ALERT_EVERY_S })
+      .then(async (answer) => {
+        if (answer === 'OK') return true;
+        // Our own key: an earlier try set it, but its email failed (#423 M1). `send` never sends
+        // one event's email twice. No key: it expired just now.
+        const holder = await this.redis.get(key);
+        return holder === null || holder === data.eventId;
+      })
       .catch(() => true);
-    if (!first) return;
+    if (!mayAlert) return;
     await this.alerts.send(data.eventId, null, {
       title: 'Фонова задача не виконалася',
       facts: [

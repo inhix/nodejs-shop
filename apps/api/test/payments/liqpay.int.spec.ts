@@ -275,6 +275,30 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
     expect(outbox).toEqual([{ type: 'payment.succeeded' }]);
   });
 
+  it('records a success dated before the decline it follows (#484 X2)', async () => {
+    const { order, attempt } = await liqpayAttempt();
+    const opened = Date.now() - 60_000;
+    const declined = payment(attempt.paymentId, 'failure', {
+      create_date: opened,
+      end_date: opened + 30_000,
+    });
+    await callback(encode(declined));
+    expect((await paymentRow(attempt.paymentId))?.status).toBe('failed');
+
+    // No `end_date`: we fall back to `create_date`, which is older than the decline.
+    const success = payment(attempt.paymentId, 'success', {
+      create_date: opened,
+      end_date: undefined,
+    });
+    await callback(encode(success));
+
+    expect((await paymentRow(attempt.paymentId))?.status).toBe('succeeded');
+    expect(await orderStatus(order.id)).toBe('paid');
+    // A decline reported again, newer than that success, changes nothing.
+    await callback(encode({ ...declined, end_date: opened + 40_000 }));
+    expect((await paymentRow(attempt.paymentId))?.status).toBe('succeeded');
+  });
+
   it('an older update arriving late is stale', async () => {
     const { attempt } = await liqpayAttempt();
     const verifying = encode(payment(attempt.paymentId, '3ds_verify'));
@@ -480,12 +504,34 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
       const { attempt: open } = await liqpayAttempt();
       const { attempt: closed } = await liqpayAttempt();
       await aged(open.paymentId);
-      await aged(closed.paymentId, new Date(Date.now() - MINUTE_MS));
+      await aged(closed.paymentId, new Date(Date.now() - 3 * MINUTE_MS));
+      // Just closed: a payment from its last second may not show yet (#484 X2).
+      const { attempt: closing } = await liqpayAttempt();
+      await aged(closing.paymentId, new Date(Date.now() - MINUTE_MS));
 
       await reconciliation.handle();
 
       expect((await paymentRow(open.paymentId))?.status).toBe('created');
       expect((await paymentRow(closed.paymentId))?.status).toBe('expired');
+      expect((await paymentRow(closing.paymentId))?.status).toBe('created');
+    });
+
+    it('records a payment made in the last second, reported after the page expired (#484 X2)', async () => {
+      const { order, attempt } = await liqpayAttempt();
+      const closedAt = new Date(Math.floor(Date.now() / 1000) * 1000 - 3 * MINUTE_MS);
+      await aged(attempt.paymentId, closedAt);
+      await reconciliation.handle();
+      expect((await paymentRow(attempt.paymentId))?.status).toBe('expired');
+
+      const paidAt = closedAt.getTime() - 1_000;
+      await callback(encode(payment(attempt.paymentId, 'success', { end_date: paidAt })));
+
+      expect(await paymentRow(attempt.paymentId)).toMatchObject({
+        status: 'succeeded',
+        excessReason: null,
+        settledAt: new Date(paidAt),
+      });
+      expect(await orderStatus(order.id)).toBe('paid');
     });
   });
 });

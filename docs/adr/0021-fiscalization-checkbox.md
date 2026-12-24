@@ -251,9 +251,15 @@ when the customer collects the parcel, opening a shift if needed.
   the job retries, 14 attempts, about 23 hours; then the job-failure alert and the runbook.
   `receipt_error` / `cancelled`: the receipt fails and staff are alerted (`cod_receipt_error`,
   `cod_cancelled`).
-- **Not collected:** staff cancelling the shipment (`shipment.cancelled`, new) or the parcel
+  *Amended by #423 (M12), 2026-12-24:* `fiscalization.record_late_cod_receipts` goes on looking
+  every 6 hours, for 90 days, so a receipt issued late, or by hand from the draft, is recorded.
+  It then issues the return receipt of a refund that waited for it.
+- **Not collected:** staff cancelling the shipment (`shipment.cancelled`, new; since #423 M11 also
+  written when tracking finds the waybill deleted in Nova Poshta's cabinet) or the parcel
   coming back (`shipment.returned`) delete the draft at Checkbox and our pending row. A new waybill
-  for the order moves the row to it, deleting the old draft first.
+  for the order moves the row to it, deleting the old draft first. Since #423 (M5) this also
+  revives a receipt whose draft was refused, as long as the parcel is not collected: staff have
+  fixed the cause. For the same waybill it stays failed.
 - **Returns:** a COD refund's return receipt links to `provider_receipt_id` (Checkbox's ID), not
   to our row's ID; Checkbox then marks the draft `returned`.
 - **Nightly close:** does not wait for COD drafts (they wait for parcels, not for the shift).

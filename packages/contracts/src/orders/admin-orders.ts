@@ -215,12 +215,13 @@ export const adminTimelineEntrySchema = z
 
 /**
  * What staff can do to an order right now (#415), so the admin shows only the buttons that work:
- * the order's own steps, its waybill, and recording a cash-on-delivery refund.
+ * the order's own steps, its waybill, and refunds by bank transfer.
  */
 export const ADMIN_ORDER_ACTIONS = [
   'start_fulfilment',
   'cancel',
   'return',
+  'refund_by_transfer',
   'record_refund',
   'create_shipment',
   'delete_shipment',
@@ -229,7 +230,7 @@ export const ADMIN_ORDER_ACTIONS = [
 export const adminOrderActionSchema = z.enum(ADMIN_ORDER_ACTIONS).meta({
   id: 'AdminOrderAction',
   description:
-    'A staff action on an order: `start_fulfilment`, `cancel`, `return` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).',
+    'A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).',
 });
 
 export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
@@ -282,7 +283,7 @@ export const returnOrderRequestSchema = z
 
 export type ReturnOrderRequest = z.infer<typeof returnOrderRequestSchema>;
 
-/** `POST /admin/orders/{id}/refund/recorded`: a COD refund sent by bank transfer (#257). */
+/** `POST /admin/orders/{id}/refund/recorded`: a refund sent by bank transfer (#257, #472). */
 export const recordRefundRequestSchema = z
   .strictObject({
     /** The bank's payment number, to find the transfer later. */

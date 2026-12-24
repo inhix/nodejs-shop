@@ -2,8 +2,6 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { STACK_DIR } from './stack-config.js';
-
 /** Docker's CLI: on PATH, else Docker Desktop's on macOS. */
 export function dockerBinary(): string {
   const desktop = '/Applications/Docker.app/Contents/Resources/bin/docker';
@@ -26,16 +24,17 @@ export function docker(args: string[], input?: string): string {
 
 /**
  * Starts a long-running Node process in its own process group. Its output goes to
- * `.stack/<name>.log`: inherited output would keep the test run's own output open.
+ * `<logs>/<name>.log`: inherited output would keep the test run's own output open.
  */
 export function start(
+  logs: string,
   name: string,
   script: string,
   env: Record<string, string>,
   cwd: string,
 ): number {
-  mkdirSync(STACK_DIR, { recursive: true });
-  const log = openSync(join(STACK_DIR, `${name}.log`), 'w');
+  mkdirSync(logs, { recursive: true });
+  const log = openSync(join(logs, `${name}.log`), 'w');
   const child = spawn(process.execPath, [script], {
     cwd,
     env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env },
@@ -69,4 +68,29 @@ export async function waitFor(
 export async function answers(url: string): Promise<boolean> {
   const response = await fetch(url);
   return response.status < 500;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stops what `start` started and waits for it to exit; kills what still runs after 15 s. */
+export async function stop(pids: readonly number[]): Promise<void> {
+  for (const pid of pids) {
+    try {
+      process.kill(-pid, 'SIGTERM');
+    } catch {
+      // Already gone.
+    }
+  }
+  const until = Date.now() + 15_000;
+  while (pids.some(alive) && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  for (const pid of pids.filter(alive)) process.kill(-pid, 'SIGKILL');
 }

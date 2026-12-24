@@ -97,6 +97,13 @@ export interface StatusQuery {
   readonly expiresAt: Date | null;
 }
 
+/** One refund request as the provider reports it. */
+export interface RefundRequestState {
+  /** Our refund ID (monobank `extRef`); null when it was asked for elsewhere (the cabinet). */
+  readonly refundId: string | null;
+  readonly status: 'processing' | 'succeeded' | 'failed';
+}
+
 /**
  * One status update from a provider, provider-neutral (ADR 0019): what a webhook, or later the
  * reconciliation job, reports about a payment. Applied by `PaymentsService.applyUpdate`.
@@ -120,6 +127,11 @@ export interface ProviderUpdate {
   readonly failureReason: string | null;
   /** Unique per provider for this exact update (monobank sends no event ID). */
   readonly dedupKey: string;
+  /**
+   * The refund requests the provider lists for the payment, oldest first (monobank `cancelList`).
+   * While one runs the payment itself still reads `succeeded` (#484 X1). LiqPay lists none.
+   */
+  readonly refundRequests?: readonly RefundRequestState[];
   /** The verified body without card or wallet details, to keep in `payment_events`. */
   readonly payload: Readonly<Record<string, unknown>>;
 }
@@ -127,9 +139,9 @@ export interface ProviderUpdate {
 /** The provider failed or did not answer; nothing was charged. */
 export class PaymentProviderError extends Error {
   /**
-   * True when the provider did not answer (a network error, a timeout, 5xx, 429), so the same
-   * call may work later; false when it answered and refused (#228, Q3). A queued job retries
-   * only the first kind.
+   * True when the provider gave no clear answer (a network error, a timeout, 5xx, 429, a body we
+   * cannot read), so the same call may work later and nothing may be concluded from it (#484 X1);
+   * false when it answered and refused (#228, Q3). A queued job retries only the first kind.
    */
   readonly retryable: boolean;
 
