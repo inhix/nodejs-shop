@@ -10,19 +10,19 @@ import {
   userSchema,
 } from '@shop/contracts';
 import type { AdminProduct, Cart } from '@shop/contracts';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { desc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { CART_CLEANUP_BATCH, CartCleanupJob } from '../../src/cart/cart-cleanup.job.js';
-import { hashCartToken } from '../../src/cart/cart-token.js';
+import { hashCartToken, newCartToken } from '../../src/cart/cart-token.js';
 import { cartItems, carts } from '../../src/cart/cart.schema.js';
 import { productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
-import { whileRowsLocked } from '../support/locks.js';
+import { gate, waitForLockWaiters, whileRowsLocked } from '../support/locks.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -519,6 +519,143 @@ describe('carts (real Postgres)', () => {
       const over = await add({ cart: guest }, variantId, 1);
       expect(over.statusCode).toBe(400);
       expect(problemCode(over)).toBe('cart_limit');
+    });
+  });
+
+  // Each change holds a database connection for its transaction. One that also waited for a second
+  // connection would block itself and every other request once the pool (10) was used up (#425 N1).
+  describe('more changes at once than the pool has connections', () => {
+    const AT_ONCE = 12;
+
+    /** Guests with a cart each, holding `quantity` of the variant; their tokens. */
+    async function guests(variantId: string, quantity: number): Promise<string[]> {
+      const tokens = Array.from({ length: AT_ONCE }, () => newCartToken());
+      const rows = await database.db
+        .insert(carts)
+        .values(
+          tokens.map((token) => ({
+            guestTokenHash: hashCartToken(token),
+            expiresAt: sql`now() + interval '1 day'`,
+          })),
+        )
+        .returning({ id: carts.id });
+      await database.db
+        .insert(cartItems)
+        .values(rows.map(({ id }) => ({ cartId: id, variantId, quantity })));
+      return tokens;
+    }
+
+    /**
+     * Runs the changes truly at once: every cart is locked until the pool's ten connections all
+     * wait for one, each inside its transaction.
+     */
+    async function atOnce<T>(start: () => Promise<T>[]): Promise<T[]> {
+      const locked = gate();
+      const release = gate();
+      const holder = database.db.transaction(async (tx) => {
+        await tx.select({ id: carts.id }).from(carts).for('update');
+        locked.open();
+        await release.opened;
+      });
+      await locked.opened;
+      const running = Promise.all(start());
+      try {
+        await waitForLockWaiters(database.db, 10);
+      } finally {
+        release.open();
+        await holder;
+      }
+      return running;
+    }
+
+    async function statuses(start: () => Promise<{ statusCode: number }>[]): Promise<number[]> {
+      return (await atOnce(start)).map((response) => response.statusCode);
+    }
+
+    const allOk = Array.from({ length: AT_ONCE }, () => 200);
+
+    it('adds an item for each', async () => {
+      const inCart = firstVariant(await product());
+      const added = firstVariant(await product());
+      const tokens = await guests(inCart, 1);
+
+      expect(await statuses(() => tokens.map((cart) => add({ cart }, added, 2)))).toEqual(allOk);
+    });
+
+    it('raises a quantity for each', async () => {
+      const variantId = firstVariant(await product());
+      const tokens = await guests(variantId, 1);
+
+      expect(
+        await statuses(() =>
+          tokens.map((cart) =>
+            call({ cart }, 'PATCH', `/store/cart/items/${variantId}`, { quantity: 3 }),
+          ),
+        ),
+      ).toEqual(allOk);
+    });
+
+    it('adds a sample for each', async () => {
+      const inCart = firstVariant(await product());
+      const fabric = adminProductSchema.parse(
+        (
+          await admin('POST', '/admin/products', {
+            categoryId,
+            name: { uk: unique('Тканина'), en: unique('Fabric') },
+            status: 'active',
+            samplePrice: { amount: 2_500, currency: 'UAH' },
+            variants: [
+              {
+                measure: 'length',
+                sku: unique('FAB'),
+                pricePerMetre: { amount: 50_000, currency: 'UAH' },
+              },
+            ],
+          })
+        ).json(),
+      );
+      const variantId = firstVariant(fabric);
+      await setStock(variantId, 0, 100);
+      const tokens = await guests(inCart, 1);
+
+      expect(
+        await statuses(() =>
+          tokens.map((cart) => call({ cart }, 'POST', '/store/cart/samples', { variantId })),
+        ),
+      ).toEqual(allOk);
+    });
+
+    it('merges a guest cart for each, bringing pieces back to 99', async () => {
+      const variantId = firstVariant(await product());
+      const tokens = await guests(variantId, 60);
+      const customers = await Promise.all(tokens.map(() => signIn('customer')));
+      const owners = await database.db
+        .select({ id: users.id })
+        .from(users)
+        .orderBy(desc(users.id))
+        .limit(AT_ONCE);
+      const own = await database.db
+        .insert(carts)
+        .values(owners.map(({ id }) => ({ userId: id })))
+        .returning({ id: carts.id });
+      await database.db
+        .insert(cartItems)
+        .values(own.map(({ id }) => ({ cartId: id, variantId, quantity: 60 })));
+
+      const merged = await atOnce(() =>
+        customers.map((token, index) =>
+          app.inject({
+            method: 'POST',
+            url: '/me/cart/merge',
+            headers: { authorization: `Bearer ${token}`, 'x-cart-token': tokens[index] ?? '' },
+          }),
+        ),
+      );
+
+      expect(merged.map((response) => response.statusCode)).toEqual(allOk);
+      expect(
+        merged.map((response) => cartSchema.parse(response.json()).lines[0]?.quantity),
+      ).toEqual(Array.from({ length: AT_ONCE }, () => 99));
     });
   });
 

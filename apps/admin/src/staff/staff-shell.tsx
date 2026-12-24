@@ -1,4 +1,5 @@
 import type { CurrentUser } from '@shop/contracts';
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
@@ -16,15 +17,18 @@ export async function StaffShell({ user, children }: StaffShellProps) {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b">
-        <div className="flex h-14 items-center justify-between gap-4 px-4">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
           <span className="text-lg font-semibold">{t('App.name')}</span>
-          <div className="flex items-center gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span>
               <span className="font-medium">
                 {user.firstName} {user.lastName}
               </span>
               <span className="text-muted-foreground"> · {t(`Shell.roles.${user.role}`)}</span>
             </span>
+            <Link href="/security" className="underline underline-offset-4">
+              {t('Shell.security')}
+            </Link>
             <SignOutButton />
           </div>
         </div>

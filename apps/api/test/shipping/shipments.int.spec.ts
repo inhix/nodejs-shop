@@ -11,11 +11,11 @@ import {
   validationProblemSchema,
 } from '@shop/contracts';
 import type { PaymentMethod, Role, ShipmentStatus } from '@shop/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -26,6 +26,7 @@ import { OrdersService } from '../../src/orders/orders.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { CreateWaybillJob } from '../../src/shipping/create-waybill.job.js';
 import { ShipmentsService } from '../../src/shipping/shipments.service.js';
 import { pickupPoints, shipments } from '../../src/shipping/shipping.schema.js';
@@ -141,6 +142,7 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     sent.length = 0;
     answers = {};
     duringWaybill = undefined;
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -507,6 +509,70 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       expect(waybillCalls()).toHaveLength(1);
     });
 
+    /** Ends the claim on an order's shipment, as three minutes without a result do. */
+    const expireClaim = (orderId: string) =>
+      database.db
+        .update(shipments)
+        .set({ claimedUntil: sql`now() - interval '1 second'` })
+        .where(eq(shipments.orderId, orderId));
+
+    /** A waybill Nova Poshta created, whose result the shop then failed to save. */
+    async function createdButNotSaved(orderId: string): Promise<string> {
+      duringWaybill = () => {
+        vi.spyOn(app.get(OutboxService), 'write').mockRejectedValueOnce(new Error('no database'));
+        return Promise.resolve();
+      };
+      expect((await ship(orderId)).statusCode).toBe(500);
+      const [row] = await shipmentRows(orderId);
+      expect(row).toMatchObject({ status: 'creating', waybillNumber: null });
+      return row?.id ?? '';
+    }
+
+    it('after a failed save, marks it for staff instead of creating a second one (#427 O1)', async () => {
+      const placed = await order('card');
+      const service = app.get(ShipmentsService);
+      const shipmentId = await createdButNotSaved(placed.id);
+      expect(await service.process(shipmentId)).toBe('busy');
+      expect(await checkEvents(shipmentId)).toEqual([]);
+
+      await expireClaim(placed.id);
+
+      expect(await service.process(shipmentId)).toBe('needs_check');
+      expect(await service.process(shipmentId)).toBe('needs_check');
+      expect(waybillCalls()).toHaveLength(1);
+      expect((await checkEvents(shipmentId)).map((event) => event.payload)).toEqual([
+        { shipmentId, orderId: placed.id, reason: 'outcome_unknown', waybillNumber: null },
+      ]);
+    });
+
+    it('tells staff to check before they delete one whose attempts ran out (#427 O1)', async () => {
+      const placed = await order('card');
+      const shipmentId = await createdButNotSaved(placed.id);
+      await expireClaim(placed.id);
+
+      const first = await remove(placed.id);
+
+      expect(first.statusCode).toBe(409);
+      expect(code(first)).toBe('shipment_busy');
+      expect((await shipmentRows(placed.id))[0]?.status).toBe('needs_check');
+      expect(await checkEvents(shipmentId)).toHaveLength(1);
+      expect((await remove(placed.id)).statusCode).toBe(200);
+    });
+
+    it('retries as before when Nova Poshta was surely not asked, or refused to answer', async () => {
+      const placed = await order('card');
+      answers['InternetDocumentGeneral.save'] = [new HttpResponse('busy', { status: 503 })];
+      const shipment = adminShipmentSchema.parse((await ship(placed.id)).json());
+      // The next attempt dies before its waybill call.
+      await database.db
+        .update(shipments)
+        .set({ status: 'creating', claimedUntil: sql`now() - interval '1 second'` })
+        .where(eq(shipments.id, shipment.id));
+
+      expect(await app.get(ShipmentsService).process(shipment.id)).toBe('created');
+      expect(await checkEvents(shipment.id)).toEqual([]);
+    });
+
     it('lets staff delete it after checking the cabinet, then request a new one', async () => {
       const placed = await order('card');
       answers['InternetDocumentGeneral.save'] = [new HttpResponse('timeout', { status: 504 })];
@@ -531,12 +597,11 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     });
   });
 
-  it('keeps a stale caller from overwriting the row, and alerts staff to its waybill', async () => {
+  it('never creates a second waybill while the first call is late, and alerts staff to its number', async () => {
     const placed = await order('card');
     const service = app.get(ShipmentsService);
     let takeover: string | undefined;
-    // While the first caller waits on Nova Poshta, its claim runs out and the job takes over,
-    // creating a waybill of its own.
+    // While the first caller waits on Nova Poshta, its claim runs out and the job looks at the row.
     duringWaybill = async () => {
       const [row] = await database.db
         .update(shipments)
@@ -548,17 +613,13 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
 
     const response = await ship(placed.id);
 
-    expect(takeover).toBe('created');
-    expect(waybillCalls()).toHaveLength(2);
+    expect(takeover).toBe('needs_check');
+    expect(waybillCalls()).toHaveLength(1);
     const [row] = await shipmentRows(placed.id);
-    // The job's waybill (numbered first) stands; the stale caller's answer changed nothing.
-    expect(row).toMatchObject({
-      status: 'created',
-      waybillNumber: String(20_600_000_000_000 + waybillCounter - 1),
-      claimedUntil: null,
-    });
-    expect(adminShipmentSchema.parse(response.json()).waybillNumber).toBe(row?.waybillNumber);
-    const [alert] = await database.db
+    // Staff were told to check; the late answer does not change the row under them.
+    expect(row).toMatchObject({ status: 'needs_check', waybillNumber: null, claimedUntil: null });
+    expect(adminShipmentSchema.parse(response.json()).status).toBe('needs_check');
+    const alerts = await database.db
       .select()
       .from(outboxEvents)
       .where(
@@ -566,13 +627,14 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
           eq(outboxEvents.eventType, 'shipment.needs_check'),
           eq(outboxEvents.aggregateId, row?.id ?? ''),
         ),
-      );
-    expect(alert?.payload).toEqual({
-      shipmentId: row?.id,
-      orderId: placed.id,
-      reason: 'claim_lost',
-      waybillNumber: String(20_600_000_000_000 + waybillCounter),
-    });
+      )
+      .orderBy(asc(outboxEvents.id));
+    const event = { shipmentId: row?.id, orderId: placed.id, reason: 'outcome_unknown' };
+    expect(alerts.map((alert) => alert.payload)).toEqual([
+      { ...event, waybillNumber: null },
+      // The second alert names the waybill to look for.
+      { ...event, waybillNumber: String(20_600_000_000_000 + waybillCounter) },
+    ]);
   });
 
   it('keeps a stale caller from putting the row back in the queue', async () => {
@@ -761,6 +823,22 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
 
       expect(response.statusCode).toBe(409);
       expect(code(response)).toBe('shipment_busy');
+    });
+
+    it('deletes one whose attempt died before asking for a waybill (#427 O1)', async () => {
+      const placed = await order('card');
+      answers.CounterpartyGeneral = [HttpResponse.error()];
+      const queued = adminShipmentSchema.parse((await ship(placed.id)).json());
+      await database.db
+        .update(shipments)
+        .set({ status: 'creating', claimedUntil: sql`now() - interval '1 second'` })
+        .where(eq(shipments.id, queued.id));
+
+      const response = await remove(placed.id);
+
+      expect(response.statusCode).toBe(200);
+      expect(adminShipmentSchema.parse(response.json()).status).toBe('cancelled');
+      expect(deleteCalls()).toEqual([]);
     });
 
     /** Puts the order's parcel in `status`, and moves the order on as tracking would have. */

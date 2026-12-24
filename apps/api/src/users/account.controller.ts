@@ -27,7 +27,8 @@ import type {
 } from '@shop/contracts';
 import { z } from 'zod';
 
-import { Authenticated, CurrentSessionId, CurrentUser } from '../http/access.js';
+import { Authenticated, CurrentAuth, CurrentSessionId, CurrentUser } from '../http/access.js';
+import type { RequestAuth } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams } from '../http/validation.js';
 import { AuthService } from './auth.service.js';
@@ -56,11 +57,11 @@ export class AccountController {
   @HttpCode(HttpStatus.OK)
   @ResponseSchema(sessionSchema)
   changePassword(
-    @CurrentUser() user: User,
+    @CurrentAuth() auth: RequestAuth,
     @ValidBody(changePasswordRequestSchema) body: ChangePasswordRequest,
     @Headers('user-agent') userAgent: string | undefined,
   ): Promise<Session> {
-    return this.auth.changePassword(user, body, userAgent);
+    return this.auth.changePassword(auth, body, userAgent);
   }
 
   /** A new verification link (#267): one a minute, five a day. */

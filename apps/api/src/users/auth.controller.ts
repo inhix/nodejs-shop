@@ -9,14 +9,12 @@ import {
   currentUserSchema,
 } from '@shop/contracts';
 import type {
-  // The name `CurrentUser` is the parameter decorator's here.
-  CurrentUser as CurrentUserResponse,
+  CurrentUser,
   LoginRequest,
   PasswordResetConfirmRequest,
   PasswordResetRequest,
   RegisterRequest,
   Session,
-  User,
   VerifyEmailRequest,
 } from '@shop/contracts';
 import { z } from 'zod';
@@ -24,17 +22,15 @@ import { z } from 'zod';
 import {
   Authenticated,
   Client,
-  CurrentSessionExpiry,
+  CurrentAuth,
   CurrentSessionId,
-  CurrentUser,
   Public,
   IgnoresStaleSession,
 } from '../http/access.js';
-import type { ClientInfo } from '../http/access.js';
+import type { ClientInfo, RequestAuth } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
 import { AuthService } from './auth.service.js';
-import type { SessionExpiry } from './session-policy.js';
 
 @Controller()
 export class AuthController {
@@ -108,16 +104,15 @@ export class AuthController {
   @Get('me')
   @Authenticated()
   @ResponseSchema(currentUserSchema)
-  me(
-    @CurrentUser() user: User,
-    @CurrentSessionExpiry() { expiresAt, absoluteExpiresAt }: SessionExpiry,
-  ): CurrentUserResponse {
+  me(@CurrentAuth() { user, expiry, secondFactor }: RequestAuth): CurrentUser {
+    const { expiresAt, absoluteExpiresAt } = expiry;
     return {
       ...user,
       session: {
         expiresAt: expiresAt.toISOString(),
         absoluteExpiresAt: absoluteExpiresAt?.toISOString() ?? null,
       },
+      secondFactor,
     };
   }
 }

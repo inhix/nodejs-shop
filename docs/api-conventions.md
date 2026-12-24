@@ -58,11 +58,12 @@ default):
   (`@IgnoresStaleSession()`), so a client still holding one can sign in again.
 - `@Authenticated()`: a valid session (`Authorization: Bearer <token>`, ADR 0012); otherwise
   401 `unauthenticated` with `WWW-Authenticate: Bearer`. Handlers read the user with
-  `@CurrentUser()`, the session with `@CurrentSessionId()` and its expiry, as this request
-  left it, with `@CurrentSessionExpiry()`.
+  `@CurrentUser()`, the session with `@CurrentSessionId()`, and everything the guard knows
+  (its expiry as this request left it, the second factor) with `@CurrentAuth()`.
 - `@RequirePermission('users:manage')`: a session whose role grants the permission
   (`src/users/permissions.ts`); otherwise 401 without a session, 403 `forbidden` without the
-  permission. Guards check permissions, never roles. Add a permission in the PR whose route
+  permission, and 403 `second_factor_required` when the account has a second factor this session
+  has not passed (ADR 0037). Guards check permissions, never roles. Add a permission in the PR whose route
   first checks it, and decide there which roles get it.
 - Staff-only routes live under `/admin/...`.
 - A route without a marker answers 500, and `test/route-markers.spec.ts` fails on it.
@@ -165,7 +166,7 @@ filter in `src/http/problem-details.filter.ts`:
   `too_many_samples`,
   `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_blocked`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
-  `refund_not_recordable`, `order_not_ready_for_shipment`,
+  `refund_not_refused`, `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
   `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals
@@ -235,7 +236,8 @@ together or not at all (#67).
 
 - **Audit:** changes by staff or the system to business data (roles, products, prices,
   stock, orders, refunds), and account-security actions done to a user by someone else
-  (an admin changing their role or signing them out).
+  (an admin changing their role or signing them out), and every change to a staff member's
+  second factor, their own included (ADR 0037).
 - **Do not audit:** logins and failed logins (structured logs and rate limits cover them),
   or customers' own actions on their account.
 - **Refused privileged attempts** are warnings in the structured log, not audit rows, since
