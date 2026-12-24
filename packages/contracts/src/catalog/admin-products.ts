@@ -7,6 +7,7 @@ import {
   slugSchema,
 } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
+import { httpUrlSchema } from '../common/text.js';
 import { versionSchema } from './admin-categories.js';
 import { adminProductImageSchema } from './admin-images.js';
 import { stockSchema } from '../inventory/stock.js';
@@ -136,12 +137,30 @@ export type AdminProduct = z.infer<typeof adminProductSchema>;
 
 /** A row in the staff product list. */
 export const adminProductSummarySchema = z
-  .object({ ...adminProductFields, variantCount: z.int().min(1) })
+  .object({
+    ...adminProductFields,
+    variantCount: z.int().min(1),
+    /** Its first photo; `null` without photos. */
+    imageUrl: httpUrlSchema.nullable(),
+    /** What all its variants are sold by. */
+    measure: measureSchema,
+    /** Its variants' lowest and highest price, as staff enter it: per piece, or per metre. */
+    price: z.object({ from: moneySchema, to: moneySchema }),
+    stock: z.object({
+      /** What can still be sold, all variants together: pieces, or 10 cm steps of fabric. */
+      available: z.int().min(0),
+      /** How many variants cannot be bought now: less is left than their smallest quantity. */
+      soldOutVariants: z.int().min(0),
+    }),
+  })
   .meta({ id: 'AdminProductSummary' });
 
 export type AdminProductSummary = z.infer<typeof adminProductSummarySchema>;
 
-/** `GET /admin/products`: newest first; `q` matches the Ukrainian name or a SKU. */
+/**
+ * `GET /admin/products`: newest first; `q` matches the Ukrainian name or a SKU, `categoryId` a
+ * category with every category below it (#454).
+ */
 export const adminProductListQuerySchema = paginationQuerySchema.extend({
   categoryId: uuidInputSchema.optional(),
   status: productStatusSchema.optional(),

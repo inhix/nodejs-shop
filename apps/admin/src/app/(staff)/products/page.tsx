@@ -1,0 +1,46 @@
+import { adminProductListSchema } from '@shop/contracts';
+import { load } from '@shop/next-session/api-result';
+import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { getTranslations } from 'next-intl/server';
+
+import { getApiClient } from '../../../api-client';
+import { categoryOptions } from '../../../categories/category-tree';
+import { loadCategories } from '../../../categories/load-categories';
+import { parseProductsView, productsHref, toApiQuery } from '../../../products/list-query';
+import { ProductFilters } from '../../../products/product-filters';
+import { ProductResults } from '../../../products/product-results';
+import { requireStaff } from '../../../staff/current-staff';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('Products');
+  return { title: t('title') };
+}
+
+/** Every product, newest first (#454); the address holds the filters. */
+export default async function ProductsPage({ searchParams }: PageProps<'/products'>) {
+  await requireStaff();
+  const t = await getTranslations('Products');
+  const view = parseProductsView(await searchParams);
+  const client = await getApiClient();
+  const [loaded, tree] = await Promise.all([
+    load(adminProductListSchema, () =>
+      client.GET('/admin/products', { params: { query: toApiQuery(view) } }),
+    ),
+    loadCategories(),
+  ]);
+  // Everything else in the query is checked above, so a 400 is a page marker the API cannot read.
+  const { cursor, ...firstPage } = view;
+  if (!loaded.ok && loaded.error.status === 400 && cursor !== undefined) {
+    redirect(productsHref(firstPage));
+  }
+  // Without the categories the list still works, only without their names.
+  const categories = tree.ok ? categoryOptions(tree.data.items) : [];
+  return (
+    <div className="flex flex-col gap-6">
+      <h1 className="text-2xl font-semibold">{t('title')}</h1>
+      <ProductFilters view={view} categories={categories} />
+      <ProductResults view={view} loaded={loaded} categories={categories} />
+    </div>
+  );
+}

@@ -1,0 +1,117 @@
+import type { AdminProductSummary } from '@shop/contracts';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+
+import type { CategoryOption } from '../categories/category-tree';
+import { SmallImage } from '../images/small-image';
+import { WHOLE_ROW } from '../staff/whole-row';
+import { ProductStatusBadge } from './product-status-badge';
+import { useProductWords } from './use-product-words';
+
+const HEADINGS = ['product', 'category', 'price', 'stock', 'status'] as const;
+const NUMERIC: ReadonlySet<(typeof HEADINGS)[number]> = new Set(['price', 'stock']);
+
+interface ProductTableProps {
+  products: readonly AdminProductSummary[];
+  categories: readonly CategoryOption[];
+}
+
+/** The products as a table, or as cards where a table does not fit (a phone). */
+export function ProductTable({ products, categories }: ProductTableProps) {
+  const t = useTranslations('Products');
+  const { priceRange } = useProductWords();
+  const names = new Map(categories.map(({ id, name }) => [id, name]));
+  return (
+    <>
+      <table className="hidden w-full text-left text-sm lg:table">
+        <caption className="sr-only">{t('title')}</caption>
+        <thead className="border-b border-foreground text-muted-foreground">
+          <tr>
+            {HEADINGS.map((heading) => (
+              <th
+                key={heading}
+                scope="col"
+                className={`py-2 pr-4 font-medium ${NUMERIC.has(heading) ? 'text-right' : ''}`}
+              >
+                {t(`columns.${heading}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {products.map((product) => (
+            <tr key={product.id} className={WHOLE_ROW.row}>
+              <th scope="row" className="py-2 pr-4 font-normal">
+                <div className="flex items-center gap-3">
+                  <SmallImage src={product.imageUrl} className="size-12" />
+                  <div className="min-w-0">
+                    <ProductLink product={product} />
+                    <div className="text-muted-foreground">
+                      {t('variants', { count: product.variantCount })}
+                    </div>
+                  </div>
+                </div>
+              </th>
+              <td className="py-2 pr-4">{names.get(product.categoryId) ?? '—'}</td>
+              <td className="py-2 pr-4 text-right whitespace-nowrap tabular-nums">
+                {priceRange(product)}
+              </td>
+              <td className="py-2 pr-4 text-right tabular-nums">
+                <ProductStock product={product} />
+              </td>
+              <td className="py-2 pr-4">
+                <ProductStatusBadge status={product.status} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ul className="flex flex-col divide-y border-y lg:hidden">
+        {products.map((product) => (
+          <li key={product.id} className={`flex gap-3 py-3 text-sm ${WHOLE_ROW.row}`}>
+            <SmallImage src={product.imageUrl} className="size-16" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <ProductLink product={product} />
+              <div className="text-muted-foreground">
+                {names.get(product.categoryId) ?? '—'} ·{' '}
+                {t('variants', { count: product.variantCount })}
+              </div>
+              <div className="flex flex-wrap justify-between gap-x-3 tabular-nums">
+                {priceRange(product)}
+                <div className="text-right">
+                  <ProductStock product={product} />
+                </div>
+              </div>
+              <div>
+                <ProductStatusBadge status={product.status} />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function ProductLink({ product }: { product: AdminProductSummary }) {
+  return (
+    <Link
+      href={`/products/${product.id}`}
+      className={`font-medium break-words text-primary hover:underline ${WHOLE_ROW.link}`}
+    >
+      {product.name.uk}
+    </Link>
+  );
+}
+
+/** What is left to sell, and under it how many variants have run out. */
+function ProductStock({ product }: { product: AdminProductSummary }) {
+  const { amount, soldOut } = useProductWords();
+  const out = soldOut(product);
+  return (
+    <>
+      {amount(product.measure, product.stock.available)}
+      {out !== undefined && <div className="whitespace-nowrap text-destructive">{out}</div>}
+    </>
+  );
+}

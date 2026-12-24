@@ -23,6 +23,19 @@ export const categorySummaryRowSchema = z.object({
   currency: z.string().nullable(),
 });
 
+/** The IDs of a category and every category below it, as a subquery. */
+export function categoryScope(id: string): SQL {
+  return sql`
+    WITH RECURSIVE scope AS (
+      SELECT c.id, 1 AS level FROM categories c WHERE c.id = ${id}
+      UNION ALL
+      SELECT c.id, s.level + 1 FROM categories c JOIN scope s ON c.parent_id = s.id
+      -- A tree is never deeper; the bound stops a cycle from running forever (#105).
+      WHERE c.deleted_at IS NULL AND s.level <= ${MAX_CATEGORY_DEPTH}
+    )
+    SELECT scope.id FROM scope`;
+}
+
 /**
  * Every category with its totals and image (#392). A category counts its own products and those
  * of every category below it. `visible` must match the storefront's cards

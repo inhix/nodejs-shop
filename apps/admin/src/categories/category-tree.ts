@@ -22,11 +22,21 @@ export function categoryTree(
     });
 }
 
-export interface ParentOption {
+export interface CategoryOption {
   readonly id: string;
   readonly name: string;
   /** From 1, the top level. */
   readonly level: number;
+}
+
+/** Every category to choose from, in tree order. */
+export function categoryOptions(items: readonly AdminCategoryListItem[]): CategoryOption[] {
+  const visit = (nodes: readonly CategoryNode[], level: number): CategoryOption[] =>
+    nodes.flatMap(({ category, children }) => [
+      { id: category.id, name: category.name.uk, level },
+      ...visit(children, level + 1),
+    ]);
+  return visit(categoryTree(items), 1);
 }
 
 /**
@@ -36,8 +46,8 @@ export interface ParentOption {
 export function parentOptions(
   items: readonly AdminCategoryListItem[],
   movingId?: string,
-): ParentOption[] {
-  const options: ParentOption[] = [];
+): CategoryOption[] {
+  const options: CategoryOption[] = [];
   let height = 1;
   const visit = (nodes: readonly CategoryNode[], level: number) => {
     for (const { category, children } of nodes) {

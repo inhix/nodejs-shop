@@ -2291,6 +2291,16 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             variantCount: number;
+            imageUrl: string | null;
+            measure: components["schemas"]["Measure"];
+            price: {
+                from: components["schemas"]["Money"];
+                to: components["schemas"]["Money"];
+            };
+            stock: {
+                available: number;
+                soldOutVariants: number;
+            };
         };
         AdminProduct: {
             /** Format: uuid */

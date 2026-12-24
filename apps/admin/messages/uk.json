@@ -556,5 +556,46 @@
       "unavailable": "Магазин не відповів. Оновіть сторінку й перевірте, чи змінилося фото.",
       "generic": "Не вдалося змінити фото. Спробуйте ще раз."
     }
+  },
+  "ProductStatus": {
+    "draft": "Чернетка",
+    "active": "У продажу",
+    "archived": "В архіві"
+  },
+  "Products": {
+    "title": "Товари",
+    "search": "Пошук",
+    "searchPlaceholder": "Назва або артикул",
+    "anyCategory": "Усі категорії",
+    "anyStatus": "Усі статуси",
+    "apply": "Показати",
+    "reset": "Скинути",
+    "columns": {
+      "product": "Товар",
+      "category": "Категорія",
+      "price": "Ціна",
+      "stock": "Залишок",
+      "status": "Статус"
+    },
+    "variants": "{count, plural, one {# варіант} few {# варіанти} many {# варіантів} other {# варіанта}}",
+    "pieces": "{count, number} шт.",
+    "priceRange": "{from} – {to}",
+    "soldOut": "закінчився",
+    "partlySoldOut": "закінчилось: {count} з {all}",
+    "empty": "Товарів ще немає.",
+    "notFound": "Нічого не знайдено. Пошук шукає в українській назві та артикулах.",
+    "noMore": "Більше товарів немає.",
+    "unavailable": "Не вдалося завантажити товари. Оновіть сторінку за хвилину."
+  },
+  "Product": {
+    "untitled": "Товар",
+    "back": "Усі товари",
+    "unavailable": "Не вдалося завантажити товар. Оновіть сторінку за хвилину.",
+    "variants": "Варіанти",
+    "onlyVariant": "Один варіант",
+    "available": "Можна продати: {amount}",
+    "reserved": "У замовленнях: {amount}",
+    "photos": "Фото",
+    "noPhotos": "Фото ще немає."
   }
 }
