@@ -292,6 +292,20 @@ describe('staff orders (real Postgres)', () => {
       expect(await found('nothing like an order')).toEqual([]);
     });
 
+    it("narrows to one account's own orders (#482)", async () => {
+      const buyer = await signIn('customer');
+      const other = await signIn('customer');
+      const phone = '+380661234599';
+      const first = await place('cod', { phone, userId: buyer.id });
+      const second = await place('card', { phone, userId: buyer.id });
+      await place('cod', { phone, userId: other.id });
+      await place('cod', { phone });
+      const response = await as(staff, 'GET', `/admin/orders?userId=${buyer.id}`);
+      const { items } = adminOrderListSchema.parse(response.json());
+      expect(items.map((item) => item.id)).toEqual([second.id, first.id]);
+      expect((await as(staff, 'GET', '/admin/orders?userId=me')).statusCode).toBe(400);
+    });
+
     it('sorts orders by where their waybill stands (#438)', async () => {
       const phone = '+380501112299';
       const point = await addPickupPoint(database.db);

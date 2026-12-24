@@ -1,5 +1,6 @@
 import { LOCALES, ROLES } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import {
   check,
   index,
@@ -11,8 +12,14 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { emailCheck, id, oneOf, timestamps } from '../database/columns.js';
+
+/** What the admin search looks in; the index below is on exactly this expression (#481). */
+export function fullName(table: { firstName: AnyPgColumn; lastName: AnyPgColumn }): SQL {
+  return sql`${table.firstName} || ' ' || ${table.lastName}`;
+}
 
 /**
  * Users tables (docs/architecture.md, "Users and catalog"), owned by the users module.
@@ -54,6 +61,8 @@ export const users = pgTable(
     // The admin user search matches any part of the email (`ILIKE '%…%'`), which a B-tree
     // index cannot serve (#95). pg_trgm is installed by migration 0008.
     index('users_email_trgm_idx').using('gin', table.email.op('gin_trgm_ops')),
+    // The same search looks in the name (#481).
+    index('users_full_name_trgm_idx').using('gin', sql`(${fullName(table)}) gin_trgm_ops`),
     emailCheck('users_email_format', table.email),
     check('users_phone_e164', sql`${table.phone} IS NULL OR ${table.phone} ~ '^\\+380\\d{9}$'`),
     oneOf('users_role_valid', table.role, ROLES),

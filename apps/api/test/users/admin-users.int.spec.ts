@@ -17,7 +17,7 @@ import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
-import { users } from '../../src/users/users.schema.js';
+import { secondFactors, users } from '../../src/users/users.schema.js';
 import { startHibpMock } from '../support/hibp.js';
 import { failInsertsInto, createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -135,6 +135,7 @@ describe('staff administration of users (real Postgres)', () => {
   describe('access', () => {
     const routes = [
       ['GET /admin/users', 'GET', () => '/admin/users'],
+      ['GET /admin/users/{id}', 'GET', () => `/admin/users/${randomUUID()}`],
       ['PUT /admin/users/{id}/role', 'PUT', () => `/admin/users/${randomUUID()}/role`],
       [
         'DELETE /admin/users/{id}/sessions',
@@ -175,7 +176,7 @@ describe('staff administration of users (real Postgres)', () => {
         const query: string = cursor === null ? '' : `&cursor=${cursor}`;
         const response = await app.inject({
           method: 'GET',
-          url: `/admin/users?limit=2&email=page${query}`,
+          url: `/admin/users?limit=2&q=page${query}`,
           headers: bearer(admin.token),
         });
         expect(response.statusCode).toBe(200);
@@ -197,7 +198,7 @@ describe('staff administration of users (real Postgres)', () => {
             (
               await app.inject({
                 method: 'GET',
-                url: `/admin/users?email=${encodeURIComponent(email)}`,
+                url: `/admin/users?q=${encodeURIComponent(email)}`,
                 headers: bearer(admin.token),
               })
             ).json(),
@@ -205,6 +206,71 @@ describe('staff administration of users (real Postgres)', () => {
           .items.map((item) => item.id);
       expect(await search(target.email.slice(1, 9).toUpperCase())).toEqual([target.id]);
       expect(await search('%')).toEqual([]);
+    });
+
+    it('finds a name by its words in any order, among the roles asked for (#481)', async () => {
+      const admin = await account('admin');
+      const olena = await account('staff', 'olena');
+      const other = await account('customer', 'other');
+      const named = { firstName: 'Олена', lastName: 'Коваль-Тестова' };
+      await database.db
+        .update(users)
+        .set(named)
+        .where(inArray(users.id, [olena.id, other.id]));
+      const list = async (query: Record<string, string>) => {
+        const response = await app.inject({
+          method: 'GET',
+          url: `/admin/users?${new URLSearchParams(query).toString()}`,
+          headers: bearer(admin.token),
+        });
+        expect(response.statusCode).toBe(200);
+        return adminUserListSchema.parse(response.json()).items.map((item) => item.id);
+      };
+      expect(await list({ q: 'коваль олен' })).toEqual([other.id, olena.id]);
+      expect(await list({ q: 'Коваль other' })).toEqual([other.id]);
+      expect(await list({ q: 'Коваль Ірина' })).toEqual([]);
+      expect(await list({ q: 'Коваль', role: 'staff,admin' })).toEqual([olena.id]);
+      expect(await list({ q: 'Коваль', role: 'customer' })).toEqual([other.id]);
+      const staff = await list({ role: 'staff,admin', limit: '100' });
+      expect(staff).toEqual(expect.arrayContaining([admin.id, olena.id]));
+      expect(staff).not.toContain(other.id);
+    });
+
+    it('refuses a role that does not exist', async () => {
+      const admin = await account('admin');
+      for (const role of ['owner', 'staff,', '']) {
+        const response = await app.inject({
+          method: 'GET',
+          url: `/admin/users?role=${role}`,
+          headers: bearer(admin.token),
+        });
+        expect(response.statusCode).toBe(400);
+      }
+    });
+
+    it('says who has the second factor on, not only started (#481)', async () => {
+      const admin = await account('admin', 'factor');
+      const on = await account('staff', 'factor');
+      const started = await account('staff', 'factor');
+      // `account` gives staff a second factor; this one has not confirmed theirs yet.
+      await database.db.delete(secondFactors).where(eq(secondFactors.userId, started.id));
+      await database.db
+        .insert(secondFactors)
+        .values({ userId: started.id, pendingSecretSealed: 'sealed' });
+      const response = await app.inject({
+        method: 'GET',
+        url: '/admin/users?q=factor',
+        headers: bearer(admin.token),
+      });
+      const { items } = adminUserListSchema.parse(response.json());
+      expect(items.map(({ id, secondFactor }) => [id, secondFactor])).toEqual([
+        [started.id, false],
+        [on.id, true],
+        [admin.id, true],
+      ]);
+
+      const demoted = await changeRole(admin.token, on.id, 'customer');
+      expect(adminUserSchema.parse(demoted.json()).secondFactor).toBe(false);
     });
 
     it('rejects a cursor that was not issued by the API', async () => {
@@ -215,6 +281,28 @@ describe('staff administration of users (real Postgres)', () => {
         headers: bearer(admin.token),
       });
       expect(response.statusCode).toBe(400);
+    });
+  });
+
+  describe('GET /admin/users/{id}', () => {
+    it('answers one user, and 404 for nobody (#482)', async () => {
+      const admin = await account('admin');
+      const target = await account('customer');
+      const get = (id: string) =>
+        app.inject({ method: 'GET', url: `/admin/users/${id}`, headers: bearer(admin.token) });
+
+      const found = await get(target.id);
+      expect(found.statusCode).toBe(200);
+      expect(adminUserSchema.parse(found.json())).toMatchObject({
+        id: target.id,
+        email: target.email,
+        role: 'customer',
+        secondFactor: false,
+      });
+
+      const missing = await get(randomUUID());
+      expect(missing.statusCode).toBe(404);
+      expect(problemDetailsSchema.parse(missing.json()).code).toBe('not_found');
     });
   });
 

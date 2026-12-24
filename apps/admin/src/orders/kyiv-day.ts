@@ -36,3 +36,9 @@ export function startOfKyivDay(day: string, daysLater = 0): string {
   const start = midnightUtc - kyivOffset(midnightUtc - 3 * 60 * 60 * 1000);
   return new Date(start).toISOString();
 }
+
+/** The day it is in Kyiv at a moment, as a date field holds it. */
+export function kyivDayOf(at: string): string {
+  const instant = Date.parse(at);
+  return new Date(instant + kyivOffset(instant)).toISOString().slice(0, 10);
+}

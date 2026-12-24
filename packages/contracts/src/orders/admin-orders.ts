@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { moneySchema } from '../catalog/catalog.js';
+import { uuidInputSchema } from '../common/ids.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { lineTextSchema } from '../common/text.js';
 import { FISCAL_RECEIPT_KINDS, FISCAL_RECEIPT_STATUSES } from '../fiscalization/fiscalization.js';
@@ -74,6 +75,8 @@ export const adminOrderListQuerySchema = paginationQuerySchema.extend({
   /** An exact order number, a phone (any Ukrainian spelling), or an exact email. */
   q: z.string().trim().min(1).max(254).optional(),
   waybill: waybillFilterSchema.optional(),
+  /** Placed from this account (#482); not the same person's guest orders. */
+  userId: uuidInputSchema.optional(),
 });
 
 export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;

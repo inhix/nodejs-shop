@@ -72,8 +72,7 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   phone, get new recovery codes. The key and the codes exist only in the page's memory: never in a
   URL, a cookie or a log. `qrcode.react` draws the QR code in the browser. This page needs
   JavaScript; signing in does not.
-- `/`: the overview, showing whether the API is reachable. The sidebar marks sections "незабаром"
-  until their step of Phase 6 (#323) builds them (`src/staff/sections.ts`).
+- `/`: the overview, showing whether the API is reachable.
 - `/orders`: the orders list (#418), `src/orders/`. It opens on the orders waiting for staff
   (`NEEDS_ACTION`); `?view=all` shows every order. The address holds the filters: `status`,
   `method`, `from` and `to` (Kyiv days, both included), `q` (an exact number, phone or email) and
@@ -101,6 +100,18 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
   waybills at once (#439): sizes once for all, a weight for each order to include.
+- `/discounts`: discount codes, newest first (#487), `src/discounts/`, with `q` (part of the code) and
+  `state` (`on` or `off`). One label says whether a code works now (`discount-state.ts`).
+  `/discounts/new` and `/discounts/<id>` create, change and delete one. Dates are Kyiv days, the last
+  one included. A used code keeps its value and can only be turned off.
+- `/searches`: what customers often search for and what staff hide (#488, ADR 0035),
+  `src/searches/`. Hiding takes one press, and one more brings it back.
+- `/users`: accounts, newest first (#481), `src/users/`, for administrators only: other staff do not
+  get the link, and the API refuses them. `view=customers` shows customers instead of staff; `q`
+  is words of the email or the name. `/users/<id>` (#482) shows the account and its latest five
+  orders, and changes the role, ends every session or removes a lost second factor, each after a
+  question. A new employee registers in the shop and confirms the email first; there are no
+  invitations.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker

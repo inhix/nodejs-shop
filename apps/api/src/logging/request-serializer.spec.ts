@@ -7,7 +7,7 @@ import { serializeRequest } from './request-serializer.js';
 const serializedByPino = {
   id: 'req-1',
   method: 'GET',
-  url: '/admin/users?email=someone%40example.com&limit=20',
+  url: '/admin/users?q=someone%40example.com&limit=20',
   query: { email: 'someone@example.com', limit: '20' },
   params: {},
   headers: {

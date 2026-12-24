@@ -252,6 +252,7 @@ describe('route markers', () => {
       'AdminProductsController.remove': 'catalog:write',
       'AdminProductsController.update': 'catalog:write',
       'AdminUsersController.changeRole': 'users:manage',
+      'AdminUsersController.get': 'users:read',
       'AdminUsersController.list': 'users:read',
       'AdminUsersController.resetSecondFactor': 'users:manage',
       'AdminUsersController.revokeSessions': 'users:manage',

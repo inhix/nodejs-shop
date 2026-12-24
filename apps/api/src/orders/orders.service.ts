@@ -125,6 +125,8 @@ export interface AdminOrderFilter {
   readonly email?: string;
   /** Only these orders, e.g. those another module picked by waybill (#438). */
   readonly ids?: readonly string[];
+  /** Placed from this account (#482). */
+  readonly userId?: string;
   readonly limit: number;
   readonly cursor?: string;
 }
@@ -891,6 +893,7 @@ export class OrdersService {
     const conditions: (SQL | undefined)[] = [
       filter.statuses === undefined ? undefined : inArray(orders.status, [...filter.statuses]),
       filter.ids === undefined ? undefined : inArray(orders.id, [...filter.ids]),
+      filter.userId === undefined ? undefined : eq(orders.userId, filter.userId),
       filter.paymentMethod === undefined
         ? undefined
         : eq(orders.paymentMethod, filter.paymentMethod),

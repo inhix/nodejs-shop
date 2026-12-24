@@ -2021,6 +2021,25 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/admin/users/{id}': {
+    get: {
+      operationId: 'getUser',
+      tags: ['admin'],
+      summary: 'One user (permission `users:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The user.',
+          content: { 'application/json': { schema: adminUserSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such user (`not_found`).'),
+      },
+    },
+  },
   '/admin/users/{id}/role': {
     put: {
       operationId: 'changeUserRole',

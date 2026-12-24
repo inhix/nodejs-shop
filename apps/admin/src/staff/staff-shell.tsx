@@ -35,7 +35,7 @@ export async function StaffShell({ user, children }: StaffShellProps) {
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
         <aside className="border-b p-3 md:w-56 md:shrink-0 md:border-r md:border-b-0">
-          <StaffNav />
+          <StaffNav role={user.role} />
         </aside>
         <main className="w-full max-w-6xl flex-1 px-4 py-8 md:px-8">{children}</main>
       </div>
