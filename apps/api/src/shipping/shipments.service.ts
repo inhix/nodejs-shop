@@ -7,7 +7,7 @@ import type {
   User,
   ShipmentStatus,
 } from '@shop/contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -159,8 +159,11 @@ export class ShipmentsService {
     }
     const order = await this.orders.orderForShipment(orderId);
     if (order === undefined) throw notFound();
-    const deletion = waybillDeletion(live.status, order.status);
-    if (deletion === 'busy') {
+    const deletion = waybillDeletion(live.status, order.status, claimExpired(live));
+    // An attempt that asked Nova Poshta for a waybill and never finished: staff first have to look
+    // for it, so the shipment turns into `needs_check` instead, which they can then delete.
+    const unconfirmed = live.status === 'creating' && (await this.markUnconfirmed(live.id));
+    if (deletion === 'busy' || unconfirmed) {
       throw new ProblemException(HttpStatus.CONFLICT, {
         code: 'shipment_busy',
         detail: 'The waybill is being created right now. Try again in a minute.',
@@ -208,7 +211,14 @@ export class ShipmentsService {
       const [row] = await tx
         .update(shipments)
         .set({ status: 'cancelled', claimedUntil: null })
-        .where(and(eq(shipments.id, live.id), eq(shipments.status, live.status)))
+        .where(
+          and(
+            eq(shipments.id, live.id),
+            live.status === 'creating'
+              ? and(abandoned(), isNull(shipments.waybillCallAt))
+              : eq(shipments.status, live.status),
+          ),
+        )
         .returning();
       if (row === undefined) return undefined;
       await this.audit.record(
@@ -267,7 +277,7 @@ export class ShipmentsService {
       live: true,
       create: false,
       delete:
-        waybillDeletion(live.status, order.status) === 'allowed' &&
+        waybillDeletion(live.status, order.status, claimExpired(live)) === 'allowed' &&
         (live.status !== 'created' || this.provider !== undefined),
     };
   }
@@ -343,8 +353,9 @@ export class ShipmentsService {
   /**
    * One attempt at Nova Poshta for a shipment, by the request or the job: claim it, register the
    * recipient once, create the waybill, record the result. Idempotent: a created, failed or
-   * unconfirmed shipment is left alone. Every write after the claim holds only while the claim is
-   * still this caller's (`claimed_until` as it set it).
+   * unconfirmed shipment is left alone, and so is one whose last attempt asked for a waybill and
+   * then died: Nova Poshta may hold it, so staff check. Every write after the claim holds only
+   * while the claim is still this caller's (`claimed_until` as it set it).
    */
   async process(shipmentId: string): Promise<ShipmentOutcome> {
     const provider = this.provider;
@@ -359,11 +370,12 @@ export class ShipmentsService {
       .where(
         and(
           eq(shipments.id, shipmentId),
-          sql`(${shipments.status} = 'queued' OR (${shipments.status} = 'creating' AND ${shipments.claimedUntil} < now()))`,
+          or(eq(shipments.status, 'queued'), and(abandoned(), isNull(shipments.waybillCallAt))),
         ),
       )
       .returning();
     if (claimed === undefined) {
+      if (await this.markUnconfirmed(shipmentId)) return 'needs_check';
       const current = await this.byId(shipmentId);
       if (current.status === 'created') return 'created';
       if (current.status === 'failed') return 'failed';
@@ -402,6 +414,14 @@ export class ShipmentsService {
           .returning({ id: shipments.id });
         if (kept.length === 0) return this.claimLost(claim, 'before creating the waybill');
       }
+      // Kept before the call: if this process dies during it, or the result cannot be saved, no
+      // later attempt asks for a second waybill.
+      const marked = await this.db
+        .update(shipments)
+        .set({ waybillCallAt: sql`now()` })
+        .where(held(claim))
+        .returning({ id: shipments.id });
+      if (marked.length === 0) return this.claimLost(claim, 'before creating the waybill');
       step = 'waybill';
       waybill = await provider.createWaybill({
         recipient,
@@ -421,7 +441,53 @@ export class ShipmentsService {
     } catch (error) {
       return this.recordFailure(claim, step, error);
     }
-    return this.recordCreated(claim, waybill);
+    try {
+      return await this.recordCreated(claim, waybill);
+    } catch (error) {
+      // The row still says the call was made, so staff will be asked to check; this is the only
+      // place that knows the number.
+      this.logger.error(
+        { shipmentId, orderId: claimed.orderId, waybillNumber: waybill.number, err: error },
+        'Waybill created at Nova Poshta but not saved',
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * A shipment whose claim ran out after Nova Poshta was asked for its waybill becomes
+   * `needs_check`, and staff are alerted. False when it is not such a shipment.
+   */
+  private async markUnconfirmed(shipmentId: string): Promise<boolean> {
+    const row = await this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(shipments)
+        .set({ status: 'needs_check', claimedUntil: null })
+        .where(and(eq(shipments.id, shipmentId), abandoned(), isNotNull(shipments.waybillCallAt)))
+        .returning({ orderId: shipments.orderId });
+      if (updated === undefined) return undefined;
+      await this.outbox.write(
+        shipmentNeedsCheck,
+        {
+          aggregateType: 'shipment',
+          aggregateId: shipmentId,
+          payload: {
+            shipmentId,
+            orderId: updated.orderId,
+            reason: 'outcome_unknown',
+            waybillNumber: null,
+          },
+        },
+        tx,
+      );
+      return updated;
+    });
+    if (row === undefined) return false;
+    this.logger.error(
+      { shipmentId, orderId: row.orderId },
+      'Waybill outcome unknown: the attempt that asked for it never finished; staff alerted',
+    );
+    return true;
   }
 
   private async recordCreated(claim: Claim, waybill: CreatedWaybill): Promise<ShipmentOutcome> {
@@ -453,15 +519,21 @@ export class ShipmentsService {
       this.logger.log({ shipmentId, orderId }, 'Waybill created');
       return 'created';
     }
-    // The claim ran out while Nova Poshta worked, and another attempt took the row over: it may
-    // be creating a second waybill now. This one exists at Nova Poshta, so it is never dropped
-    // silently: it is logged with its number and staff are alerted to compare and delete one.
+    // The claim ran out while Nova Poshta worked. This waybill exists there, so it is never
+    // dropped silently: it is logged and staff are told its number. Usually the row became
+    // `needs_check` meanwhile and staff are already looking for it; the row stays as they saw it.
+    const { status } = await this.byId(shipmentId);
     await this.outbox.write(
       shipmentNeedsCheck,
       {
         aggregateType: 'shipment',
         aggregateId: shipmentId,
-        payload: { shipmentId, orderId, reason: 'claim_lost', waybillNumber: waybill.number },
+        payload: {
+          shipmentId,
+          orderId,
+          reason: status === 'needs_check' ? 'outcome_unknown' : 'claim_lost',
+          waybillNumber: waybill.number,
+        },
       },
       this.db,
     );
@@ -520,7 +592,7 @@ export class ShipmentsService {
     // Unreachable or overloaded, and surely nothing created: hand it back for the job.
     const [row] = await this.db
       .update(shipments)
-      .set({ status: 'queued', claimedUntil: null })
+      .set({ status: 'queued', claimedUntil: null, waybillCallAt: null })
       .where(held(claim))
       .returning({ id: shipments.id });
     if (row === undefined) return this.claimLost(claim, 'after Nova Poshta did not answer');
@@ -619,11 +691,21 @@ export class ShipmentsService {
 
 type CreationRefusal = 'order_not_ready_for_shipment' | 'order_without_pickup_point';
 
+/** Whether the attempt creating it ran out of time. The write that follows checks it again. */
+function claimExpired(shipment: Shipment): boolean {
+  return shipment.claimedUntil !== null && shipment.claimedUntil.getTime() < Date.now();
+}
+
 /** Why the order cannot get a waybill as it is; undefined when it can. */
 function creationRefusal(order: OrderForShipment): CreationRefusal | undefined {
   if (order.status !== 'fulfilling') return 'order_not_ready_for_shipment';
   if (order.pickupPointId === null) return 'order_without_pickup_point';
   return undefined;
+}
+
+/** The row is `creating` under a claim that ran out: its attempt died or overran. */
+function abandoned() {
+  return and(eq(shipments.status, 'creating'), lt(shipments.claimedUntil, sql`now()`));
 }
 
 /** The row is still `creating` under this caller's claim. */
