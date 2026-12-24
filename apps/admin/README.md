@@ -61,9 +61,12 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
 ## Endpoints
 
 - `/login`, `/no-access`: sign-in, and the page for an account that is not staff.
-- `/`: the overview, showing whether the API is reachable. The sidebar links to orders, products,
-  categories, waybills and users, marked "незабаром" until their step of Phase 6 (#323) builds them
-  (`src/staff/sections.ts`).
+- `/`: the overview, showing whether the API is reachable. The sidebar marks sections "незабаром"
+  until their step of Phase 6 (#323) builds them (`src/staff/sections.ts`).
+- `/orders`: the orders list (#418), `src/orders/`. It opens on the orders waiting for staff
+  (`NEEDS_ACTION`); `?view=all` shows every order. The address holds the filters: `status`,
+  `method`, `from` and `to` (Kyiv days, both included), `q` (an exact number, phone or email) and
+  `cursor`; a value that makes no sense is ignored. `/orders/{id}` is a placeholder until 6b-3.
 - `GET /health/live`: liveness for the Docker `HEALTHCHECK`, no dependencies.
 
 ## Docker
