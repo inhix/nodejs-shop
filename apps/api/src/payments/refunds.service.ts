@@ -24,6 +24,9 @@ const RECONCILE_BATCH = 100;
 /** A cash-on-delivery refund staff still have to send and record (#257). */
 const WAITING_FOR_TRANSFER = { method: 'bank_transfer', status: 'pending' } as const;
 
+/** A refund as this module knows it: staff's names belong to the users module (#420). */
+export type OrderRefund = Omit<AdminRefund, 'recordedByName'>;
+
 /** Whether `recordBankTransfer` would record this refund (#415). */
 export function isWaitingForTransfer(refund: Pick<AdminRefund, 'method' | 'status'>): boolean {
   return (
@@ -239,7 +242,7 @@ export class RefundsService {
   }
 
   /** An order's refunds for the staff view, oldest first, failed ones included (#257). */
-  async refundsForOrder(orderId: string): Promise<AdminRefund[]> {
+  async refundsForOrder(orderId: string): Promise<OrderRefund[]> {
     const rows = await this.db
       .select()
       .from(refunds)

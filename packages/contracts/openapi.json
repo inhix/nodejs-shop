@@ -16191,6 +16191,12 @@
               }
             ]
           },
+          "recordedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -16212,6 +16218,7 @@
           "failureReason",
           "reference",
           "recordedBy",
+          "recordedByName",
           "createdAt",
           "updatedAt"
         ],
@@ -16506,6 +16513,12 @@
               }
             ]
           },
+          "actorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "note": {
             "type": [
               "string",
@@ -16519,6 +16532,7 @@
           "event",
           "actorType",
           "actorId",
+          "actorName",
           "note"
         ],
         "additionalProperties": false

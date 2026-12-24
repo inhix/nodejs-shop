@@ -2416,6 +2416,7 @@ export interface components {
             failureReason: string | null;
             reference: string | null;
             recordedBy: string | null;
+            recordedByName: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2474,6 +2475,7 @@ export interface components {
             event: string;
             actorType: components["schemas"]["OrderActor"];
             actorId: string | null;
+            actorName: string | null;
             note: string | null;
         };
         /** @enum {string} */

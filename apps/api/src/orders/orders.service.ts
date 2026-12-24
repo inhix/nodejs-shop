@@ -137,7 +137,11 @@ export type AdminOrderView = Omit<
   | 'allowedActions'
   | 'discountCode'
   | 'codBlocked'
->;
+  | 'timeline'
+> & {
+  /** Without staff's names: the users module knows them (#420). */
+  readonly timeline: Omit<AdminOrder['timeline'][number], 'actorName'>[];
+};
 
 export interface OrderForEmail {
   readonly order: Order;

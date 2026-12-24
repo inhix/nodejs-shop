@@ -5,13 +5,14 @@ import { staffMay } from '../orders/order-state-machine.js';
 import type { OrderState } from '../orders/order-state-machine.js';
 import { isAttemptInProgress } from '../payments/payments.service.js';
 import { isWaitingForTransfer } from '../payments/refunds.service.js';
+import type { OrderRefund } from '../payments/refunds.service.js';
 import type { ShipmentOptions } from '../shipping/shipments.service.js';
 
 /** The parts of an order its staff actions depend on. */
 export interface ActionFacts {
   readonly order: OrderState;
   readonly payments: AdminOrder['payments'];
-  readonly refunds: AdminOrder['refunds'];
+  readonly refunds: readonly OrderRefund[];
   readonly shipment: ShipmentOptions;
 }
 

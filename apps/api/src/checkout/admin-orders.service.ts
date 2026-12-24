@@ -17,6 +17,7 @@ import { RefundsService } from '../payments/refunds.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
+import { StaffNamesReader } from '../users/staff-names.reader.js';
 
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
@@ -59,6 +60,7 @@ export class AdminOrdersService {
     @Inject(FiscalReceiptsReader) private readonly receipts: FiscalReceiptsReader,
     @Inject(DiscountsService) private readonly discounts: DiscountsService,
     @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
+    @Inject(StaffNamesReader) private readonly staffNames: StaffNamesReader,
   ) {}
 
   list(query: AdminOrderListQuery): Promise<AdminOrderList> {
@@ -86,10 +88,23 @@ export class AdminOrdersService {
         this.discounts.codeForOrder(orderId),
         this.codBlocks.isBlocked({ phone: order.customer.phone, userId: order.customer.userId }),
       ]);
+    // Customers are named on the order itself; only staff need looking up.
+    const staffIdOf = (step: (typeof order.timeline)[number]) =>
+      step.actorType === 'staff' ? step.actorId : null;
+    const names = await this.staffNames.namesOf(
+      [...order.timeline.map(staffIdOf), ...refunds.map((refund) => refund.recordedBy)].filter(
+        (id) => id !== null,
+      ),
+    );
+    const nameOf = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
     return {
       ...order,
+      timeline: order.timeline.map((step) => ({ ...step, actorName: nameOf(staffIdOf(step)) })),
       payments,
-      refunds,
+      refunds: refunds.map((refund) => ({
+        ...refund,
+        recordedByName: nameOf(refund.recordedBy),
+      })),
       receipts,
       shipment,
       allowedActions: allowedActions({

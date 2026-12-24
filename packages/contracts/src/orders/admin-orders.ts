@@ -129,6 +129,8 @@ export const adminRefundSchema = z
     reference: z.string().nullable(),
     /** The staff member who recorded a bank transfer. */
     recordedBy: z.uuid().nullable(),
+    /** Their name, last name first (#420). */
+    recordedByName: z.string().nullable(),
     createdAt: z.iso.datetime({ offset: true }),
     updatedAt: z.iso.datetime({ offset: true }),
   })
@@ -166,6 +168,8 @@ export const adminTimelineEntrySchema = z
     actorType: orderActorSchema,
     /** The staff member or customer who acted; null for the system. */
     actorId: z.uuid().nullable(),
+    /** The staff member's name, last name first; null for a customer or the system (#420). */
+    actorName: z.string().nullable(),
     /** Staff's reason, e.g. for a cancel (#247). */
     note: z.string().nullable(),
   })

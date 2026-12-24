@@ -8,6 +8,7 @@ import { FiscalizationModule } from '../fiscalization/fiscalization.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { UsersModule } from '../users/users.module.js';
 import { AdminCodBlocksController } from './admin-cod-blocks.controller.js';
 import { CodBlocksService } from './cod-blocks.service.js';
 import { AdminDiscountCodesController } from './admin-discount-codes.controller.js';
@@ -34,7 +35,14 @@ export class CheckoutModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: CheckoutModule,
-      imports: [CartModule, CatalogModule, InventoryModule, OrdersModule, FiscalizationModule],
+      imports: [
+        CartModule,
+        CatalogModule,
+        InventoryModule,
+        OrdersModule,
+        FiscalizationModule,
+        UsersModule,
+      ],
       controllers: [
         StoreCheckoutController,
         StoreOrderActionsController,
