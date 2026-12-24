@@ -6,11 +6,11 @@ import {
   returnOrderRequestSchema,
   uuidInputSchema,
 } from '@shop/contracts';
-import { toApiError } from '@shop/next-session/api-error';
 import { refresh } from 'next/cache';
 import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
+import { refusalFrom } from './api-refusal';
 import { ORDER_PAGE_ACTIONS, refusalOf } from './order-action-state';
 import type { OrderActionState } from './order-action-state';
 
@@ -69,15 +69,5 @@ async function request(
       if (!body.success) return null;
       return () => client.POST('/admin/orders/{id}/refund/recorded', { params, body: body.data });
     }
-  }
-}
-
-/** The API's code when it refused or did not answer; `null` when it did as asked. */
-async function refusalFrom(send: Send): Promise<string | null> {
-  try {
-    const { error, response } = await send();
-    return response.ok ? null : toApiError(error, response).code;
-  } catch (thrown) {
-    return toApiError(thrown).code;
   }
 }

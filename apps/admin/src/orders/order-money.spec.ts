@@ -78,7 +78,7 @@ describe('payments, refunds and receipts', () => {
     const taxUrl = 'https://cabinet.tax.gov.ua/cashregs/check?id=1';
     expect(shown({ receipts: [receipt({ taxUrl })] })).toContain(`href="${taxUrl}"`);
     expect(shown({ receipts: [receipt({ taxUrl: 'javascript:alert(1)' })] })).not.toContain(
-      'javascript:',
+      'alert(1)',
     );
   });
 

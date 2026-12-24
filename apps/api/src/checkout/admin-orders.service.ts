@@ -78,7 +78,7 @@ export class AdminOrdersService {
   async get(orderId: string): Promise<AdminOrder> {
     const order = await this.orders.adminView(orderId);
     if (order === undefined) throw notFound();
-    const [payments, refunds, receipts, shipment, options, discountCode, codBlocked] =
+    const [payments, refunds, receipts, shipment, options, discountCode, blocks] =
       await Promise.all([
         this.payments.paymentsForOrder(orderId),
         this.refunds.refundsForOrder(orderId),
@@ -86,15 +86,17 @@ export class AdminOrdersService {
         this.shipments.shipmentForOrder(orderId),
         this.shipments.staffOptions(orderId),
         this.discounts.codeForOrder(orderId),
-        this.codBlocks.isBlocked({ phone: order.customer.phone, userId: order.customer.userId }),
+        this.codBlocks.activeBlocks({ phone: order.customer.phone, userId: order.customer.userId }),
       ]);
     // Customers are named on the order itself; only staff need looking up.
     const staffIdOf = (step: (typeof order.timeline)[number]) =>
       step.actorType === 'staff' ? step.actorId : null;
     const names = await this.staffNames.namesOf(
-      [...order.timeline.map(staffIdOf), ...refunds.map((refund) => refund.recordedBy)].filter(
-        (id) => id !== null,
-      ),
+      [
+        ...order.timeline.map(staffIdOf),
+        ...refunds.map((refund) => refund.recordedBy),
+        ...blocks.map((block) => block.createdBy),
+      ].filter((id) => id !== null),
     );
     const nameOf = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
     return {
@@ -114,7 +116,14 @@ export class AdminOrdersService {
         shipment: options,
       }),
       discountCode,
-      codBlocked,
+      codBlocked: blocks.length > 0,
+      codBlocks: blocks.map((block) => ({
+        id: block.id,
+        target: block.phone === null ? 'account' : 'phone',
+        reason: block.reason,
+        createdAt: block.createdAt,
+        createdByName: nameOf(block.createdBy),
+      })),
     };
   }
 
