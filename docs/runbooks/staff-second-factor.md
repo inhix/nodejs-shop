@@ -31,6 +31,8 @@ sign in with the password alone, so they should turn it on again at once. If the
 someone else may know the password, they change it too. After 5 wrong codes the limit still counts for
 up to 15 minutes, also while setting up again.
 
+They get an email about it, as after every change of a second factor.
+
 Audit entry: `second_factor.reset`, with no actor and the request ID `cli:reset-second-factor`.
 
 ## Exit codes
