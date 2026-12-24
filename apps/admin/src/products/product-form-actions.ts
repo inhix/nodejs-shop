@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
 import { kopiykasOf } from '../staff/kopiykas';
+import { detailsInput, localized, samplePriceInput } from './product-details-input';
 import {
   missingForSale,
   NEW_PRODUCT_FIELDS,
@@ -89,7 +90,7 @@ export async function createProduct(
   redirect(`/products/${created.data.id}?done=created`);
 }
 
-/** Saves a product's texts, category, status and address (#455). */
+/** Saves a product's texts, category, status, address (#455) and fabric details (#456). */
 export async function saveProduct(
   _previous: ProductFormState,
   form: FormData,
@@ -100,33 +101,23 @@ export async function saveProduct(
   if (typed.descriptionUk === '' && typed.descriptionEn !== '') {
     return { errors: { descriptionUk: 'description_uk_required' }, typed };
   }
+  if (typed.careUk === '' && typed.careEn !== '') {
+    return { errors: { careUk: 'care_uk_required' }, typed };
+  }
   const { id, version } = target.data;
   const request = updateProductRequestSchema.safeParse({
     version,
     categoryId: typed.categoryId,
-    name: { uk: typed.nameUk, ...(typed.nameEn !== '' && { en: typed.nameEn }) },
+    name: localized(typed.nameUk, typed.nameEn),
     description:
-      typed.descriptionUk === ''
-        ? null
-        : {
-            uk: typed.descriptionUk,
-            ...(typed.descriptionEn !== '' && { en: typed.descriptionEn }),
-          },
+      typed.descriptionUk === '' ? null : localized(typed.descriptionUk, typed.descriptionEn),
     slug: typed.slug,
     status: typed.status,
+    details: detailsInput(typed),
+    samplePrice: samplePriceInput(typed.samplePrice),
   });
   if (!request.success) {
-    const errors = errorsOf<ProductField>(request.error.issues, (path) => {
-      if (path === 'name.en') return ['nameEn', 'name_invalid'];
-      if (path.startsWith('name')) {
-        return ['nameUk', typed.nameUk === '' ? 'name_required' : 'name_invalid'];
-      }
-      if (path === 'description.en') return ['descriptionEn', 'description_invalid'];
-      if (path.startsWith('description')) return ['descriptionUk', 'description_invalid'];
-      if (path === 'categoryId') return ['categoryId', 'unknown_category'];
-      if (path === 'status') return ['status', 'status_required'];
-      return ['slug', typed.slug === '' ? 'slug_required' : 'slug_format'];
-    });
+    const errors = errorsOf(request.error.issues, (path) => savedFieldAt(path, typed));
     return { errors, typed };
   }
   const client = await getApiClient();
@@ -162,6 +153,38 @@ export async function deleteProduct(
   if (refusal !== null) return { problem: productProblemOf(refusal) };
   redirect('/products?done=deleted');
 }
+
+/** Which field of the product's page an issue is about, and what it says there. */
+function savedFieldAt(
+  path: string,
+  typed: Readonly<Record<ProductField, string>>,
+): readonly [ProductField, FieldProblem] {
+  if (path === 'name.en') return ['nameEn', 'name_invalid'];
+  if (path.startsWith('name')) {
+    return ['nameUk', typed.nameUk === '' ? 'name_required' : 'name_invalid'];
+  }
+  if (path === 'slug') return ['slug', typed.slug === '' ? 'slug_required' : 'slug_format'];
+  // The whole composition is refused only when its shares do not add up.
+  if (path === 'details.composition') return ['composition', 'composition_total'];
+  const [, field, problem] =
+    SAVED_FIELDS.find(([prefix]) => path.startsWith(prefix)) ??
+    (['', 'descriptionUk', 'description_invalid'] as const);
+  return [field, problem];
+}
+
+const SAVED_FIELDS: readonly (readonly [string, ProductField, FieldProblem])[] = [
+  ['description.en', 'descriptionEn', 'description_invalid'],
+  ['categoryId', 'categoryId', 'unknown_category'],
+  ['status', 'status', 'status_required'],
+  ['details.composition', 'composition', 'percent_format'],
+  ['details.widthCm', 'widthCm', 'width_range'],
+  ['details.densityGsm', 'densityGsm', 'density_range'],
+  ['details.pattern', 'pattern', 'pattern_unknown'],
+  ['details.care.en', 'careEn', 'care_invalid'],
+  ['details.care', 'careUk', 'care_invalid'],
+  ['details.extra', 'extra', 'extra_invalid'],
+  ['samplePrice', 'samplePrice', 'sample_price'],
+];
 
 /** The refusals that are about one field, by the API's code. */
 const REFUSED_FIELDS: Readonly<Partial<Record<string, [NewProductField, FieldProblem]>>> = {
@@ -208,7 +231,7 @@ function typedIn<Field extends string>(
   const text = (name: Field): string => {
     const value = form.get(name);
     // A form sends line breaks as CRLF. Cut above every field's limit, so too long is refused.
-    return typeof value === 'string' ? value.replaceAll('\r\n', '\n').trim().slice(0, 11_000) : '';
+    return typeof value === 'string' ? value.replaceAll('\r\n', '\n').trim().slice(0, 40_000) : '';
   };
   return Object.fromEntries(fields.map((name) => [name, text(name)])) as Record<Field, string>;
 }

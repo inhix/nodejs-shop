@@ -1,4 +1,7 @@
 import type { AdminProduct } from '@shop/contracts';
+import { moneyToDecimal } from '@shop/ui';
+
+import { detailFieldsOf } from './product-details-input';
 
 /** The fields of the short form that starts a product. */
 export const NEW_PRODUCT_FIELDS = [
@@ -18,6 +21,14 @@ export const PRODUCT_FIELDS = [
   'categoryId',
   'status',
   'slug',
+  'composition',
+  'widthCm',
+  'densityGsm',
+  'pattern',
+  'careUk',
+  'careEn',
+  'extra',
+  'samplePrice',
 ] as const;
 
 export type NewProductField = (typeof NEW_PRODUCT_FIELDS)[number];
@@ -40,7 +51,16 @@ export type FieldProblem =
   | 'slug_format'
   | 'slug_required'
   | 'slug_taken'
-  | 'status_required';
+  | 'status_required'
+  | 'percent_format'
+  | 'composition_total'
+  | 'width_range'
+  | 'density_range'
+  | 'pattern_unknown'
+  | 'care_uk_required'
+  | 'care_invalid'
+  | 'extra_invalid'
+  | 'sample_price';
 
 /** The API's other refusals staff can do something about; any other is `generic`. */
 const PROBLEMS = ['stale_version', 'not_found', 'forbidden', 'unavailable'] as const;
@@ -92,5 +112,8 @@ export function fieldsOf(product: AdminProduct): Record<ProductField, string> {
     categoryId: product.categoryId,
     status: product.status,
     slug: product.slug,
+    ...detailFieldsOf(product),
+    samplePrice:
+      product.samplePrice === null ? '' : moneyToDecimal(product.samplePrice).replace('.', ','),
   };
 }

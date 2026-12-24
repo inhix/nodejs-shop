@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { NewProductForm } from './new-product-form';
+import { detailsInput } from './product-details-input';
 import { createProduct, deleteProduct, saveProduct } from './product-form-actions';
-import { missingForSale } from './product-form-state';
+import { fieldsOf, missingForSale } from './product-form-state';
 import { ProductForm } from './product-form';
 
 const { refresh, redirect } = vi.hoisted(() => ({
@@ -84,12 +85,48 @@ it('missingForSale: a photo, and enough of some variant for its smallest cut', (
   expect(missingForSale(ready)).toEqual([]);
 });
 
+it('fieldsOf: saved details as the form holds and sends them back', () => {
+  const sentBack = {
+    composition: [
+      { fibre: 'linen' as const, percent: 55 },
+      { fibre: 'cotton' as const, percent: 45 },
+    ],
+    widthCm: 150,
+    densityGsm: null,
+    pattern: 'plain' as const,
+    care: { uk: 'Прати' },
+    extra: [{ label: { uk: 'Плетіння' }, value: { uk: 'полотняне', en: 'plain' } }],
+  };
+  const details = { ...sentBack, fibreGroup: 'mixed' as const };
+  const fields = fieldsOf({ ...PRODUCT, details, samplePrice: uah(2550) });
+  expect(fields).toMatchObject({ widthCm: '150', densityGsm: '', samplePrice: '25,50' });
+  expect(detailsInput(fields)).toEqual({
+    ...sentBack,
+    // In the fibre list's order; the API sorts them by share.
+    composition: details.composition.toReversed(),
+  });
+});
+
 describe('the product forms', () => {
   const categories = [{ id: id(2), name: 'Тканини', level: 1 }];
   const show = (children: ReactElement) => {
     const props = { locale: 'uk' as const, messages, timeZone: 'Europe/Kyiv', children };
     return renderToStaticMarkup(createElement(NextIntlClientProvider, props));
   };
+
+  it('asks for width, density and a sample price only for fabric', () => {
+    const fabric = show(createElement(ProductForm, { product: PRODUCT, categories }));
+    const piece = {
+      ...PRODUCT,
+      variants: [{ ...VARIANT, measure: 'piece' as const, pricePerMetre: null }],
+    };
+    const shown = show(createElement(ProductForm, { product: piece, categories }));
+    for (const name of ['widthCm', 'densityGsm', 'samplePrice']) {
+      expect(fabric).toContain(`name="${name}"`);
+      expect(shown).not.toContain(`name="${name}"`);
+    }
+    expect(shown).toContain(messages.ProductForm.composition);
+  });
 
   it('warns before the address of an existing product is changed, not for a new one', () => {
     const existing = show(createElement(ProductForm, { product: PRODUCT, categories }));
@@ -160,6 +197,14 @@ describe('product actions', () => {
     categoryId: id(2),
     status: 'draft',
     slug: 'lon',
+    composition: '[]',
+    widthCm: '',
+    densityGsm: '',
+    pattern: '',
+    careUk: '',
+    careEn: '',
+    extra: '[]',
+    samplePrice: '',
   };
 
   it('creates a draft with its first variant, then opens it', async () => {
@@ -236,6 +281,15 @@ describe('product actions', () => {
           description: { uk: 'Рядок\nще один' },
           slug: 'lon',
           status: 'draft',
+          details: {
+            composition: null,
+            widthCm: null,
+            densityGsm: null,
+            pattern: null,
+            care: null,
+            extra: [],
+          },
+          samplePrice: null,
         },
       },
       expect.objectContaining({
@@ -262,6 +316,58 @@ describe('product actions', () => {
     expect(await errors({ descriptionUk: 'x'.repeat(10_001) })).toEqual({
       descriptionUk: 'description_invalid',
     });
+    expect(sent).toEqual([]);
+  });
+
+  const ROW = { labelUk: 'Плетіння', valueUk: 'полотняне', labelEn: '', valueEn: '' };
+
+  it('saves the fabric details and the sample price', async () => {
+    const sent = stubApi(saved);
+    const fields = {
+      composition: '[["cotton","45"],["linen","55"]]',
+      widthCm: '150',
+      densityGsm: '185',
+      pattern: 'stripes',
+      careUk: 'Прати за 30°',
+      careEn: 'Wash at 30°',
+      extra: JSON.stringify([ROW, { ...ROW, labelEn: 'Weave', valueEn: 'plain' }]),
+      samplePrice: '25',
+    };
+    expect(await saveProduct({}, form({ ...OLD, ...fields }))).toEqual({ saved: true });
+    expect(sent[0]?.body).toMatchObject({
+      details: {
+        composition: [
+          { fibre: 'cotton', percent: 45 },
+          { fibre: 'linen', percent: 55 },
+        ],
+        widthCm: 150,
+        densityGsm: 185,
+        pattern: 'stripes',
+        care: { uk: 'Прати за 30°', en: 'Wash at 30°' },
+        extra: [
+          { label: { uk: 'Плетіння' }, value: { uk: 'полотняне' } },
+          { label: { uk: 'Плетіння', en: 'Weave' }, value: { uk: 'полотняне', en: 'plain' } },
+        ],
+      },
+      samplePrice: uah(2500),
+    });
+  });
+
+  it.each([
+    [{ composition: '[["cotton","95"]]' }, { composition: 'composition_total' }],
+    [{ composition: '[["cotton","99,5"]]' }, { composition: 'percent_format' }],
+    [
+      { widthCm: '29', densityGsm: 'важка' },
+      { widthCm: 'width_range', densityGsm: 'density_range' },
+    ],
+    [{ pattern: 'zebra' }, { pattern: 'pattern_unknown' }],
+    [{ careEn: 'Wash' }, { careUk: 'care_uk_required' }],
+    [{ extra: JSON.stringify([{ ...ROW, valueUk: ' ' }]) }, { extra: 'extra_invalid' }],
+    [{ samplePrice: '0' }, { samplePrice: 'sample_price' }],
+    [{ samplePrice: 'сто' }, { samplePrice: 'sample_price' }],
+  ])('refuses the details %j', async (fields, errors) => {
+    const sent = stubApi(saved);
+    expect((await saveProduct({}, form({ ...OLD, ...fields }))).errors).toEqual(errors);
     expect(sent).toEqual([]);
   });
 
