@@ -27,6 +27,8 @@ describe('safeNextPath', () => {
     ['another site', 'https://evil.example/cart'],
     ['a protocol-relative URL', '//evil.example/cart'],
     ['a backslash host', '/\\evil.example'],
+    ['a host behind a locale prefix', '/en//evil.example/x'],
+    ['a host behind two locale prefixes', '/en/en//evil.example/x'],
     ['a tab hiding //', '/\t/evil.example'],
     ['a newline', '/cart\n'],
     ['a scheme', 'javascript:alert(1)'],

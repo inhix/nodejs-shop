@@ -56,4 +56,16 @@ export class AdminUsersController {
   ): Promise<void> {
     await this.adminUsers.revokeSessions(actor, params.id, requestId);
   }
+
+  @Delete(':id/second-factor')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermission('users:manage')
+  @ResponseSchema(z.undefined())
+  async resetSecondFactor(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @RequestId() requestId: string,
+  ): Promise<void> {
+    await this.adminUsers.resetSecondFactor(actor, params.id, requestId);
+  }
 }

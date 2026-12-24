@@ -198,13 +198,14 @@ describe('auth actions', () => {
       expect(written()).not.toHaveProperty('cart-count');
     });
 
-    it('ignores a next that leaves the site', async () => {
-      const target = await redirectOf(() =>
-        signIn(IDLE, form({ ...credentials, next: '//evil.example/x' })),
-      );
+    it.each(['//evil.example/x', '/en//evil.example/x', '/en/en//evil.example/x'])(
+      'ignores a next that leaves the site: %s',
+      async (next) => {
+        const target = await redirectOf(() => signIn(IDLE, form({ ...credentials, next })));
 
-      expect(target).toEqual({ href: '/account', locale: 'uk' });
-    });
+        expect(target).toEqual({ href: '/account', locale: 'uk' });
+      },
+    );
 
     it('answers wrong credentials with one form error, refills the email only, writes nothing', async () => {
       state.answers.set('POST /auth/login', {

@@ -181,3 +181,6 @@ changed: staff decide whether the order should be cancelled.
   settles that refund (and so completes the order) instead of recording a `manual` one, which
   would block any new refund and leave the order in `refund_pending`. A `manual` refund is still
   recorded for a payment we never tried to refund.
+- **An order cancelled after a refund outside the shop** (#433 R1). Its payment already has a
+  succeeded `manual` refund, so no refund is created; the request completes the order instead
+  (`refund_completed`), without a second `refund.succeeded` or return receipt.

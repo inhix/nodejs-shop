@@ -1,6 +1,6 @@
 import { createParamDecorator, SetMetadata } from '@nestjs/common';
 import type { CustomDecorator, ExecutionContext } from '@nestjs/common';
-import type { User } from '@shop/contracts';
+import type { SecondFactorState, User } from '@shop/contracts';
 import type { FastifyRequest } from 'fastify';
 
 import type { Permission } from '../users/permissions.js';
@@ -36,7 +36,8 @@ export function Authenticated(): CustomDecorator {
 
 /**
  * A signed-in user whose role grants the permission (src/users/permissions.ts): 401
- * `unauthenticated` without a session, 403 `forbidden` without the permission.
+ * `unauthenticated` without a session, 403 `forbidden` without the permission, and 403
+ * `second_factor_required` while the account's second factor is not passed (ADR 0037).
  */
 export function RequirePermission(permission: Permission): CustomDecorator {
   return SetMetadata(ACCESS, { permission } satisfies Access);
@@ -48,6 +49,8 @@ export interface RequestAuth {
   readonly sessionId: string;
   /** The session's expiry after this request extended it, if it did (ADR 0012). */
   readonly expiry: SessionExpiry;
+  /** Whether the account has a second factor and this session passed it (ADR 0037). */
+  readonly secondFactor: SecondFactorState;
 }
 
 declare module 'fastify' {
@@ -65,6 +68,11 @@ function requireAuth(context: ExecutionContext): RequestAuth {
   return auth;
 }
 
+/** Everything the guard knows of the session. Prefer the narrower decorators below. */
+export const CurrentAuth = createParamDecorator((_data: unknown, context: ExecutionContext) =>
+  requireAuth(context),
+);
+
 /** The signed-in user. Use on `@Authenticated()` routes only. */
 export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext) => requireAuth(context).user,
@@ -73,11 +81,6 @@ export const CurrentUser = createParamDecorator(
 /** The ID of the current session, e.g. to end it on logout. */
 export const CurrentSessionId = createParamDecorator(
   (_data: unknown, context: ExecutionContext) => requireAuth(context).sessionId,
-);
-
-/** When the current session ends, as of this request (it may have just been extended). */
-export const CurrentSessionExpiry = createParamDecorator(
-  (_data: unknown, context: ExecutionContext) => requireAuth(context).expiry,
 );
 
 /** Who is calling: the client IP (ADR 0014, `TRUST_PROXY`) and the browser's user agent. */

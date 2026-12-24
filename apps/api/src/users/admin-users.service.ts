@@ -14,7 +14,7 @@ import { roleChangeRefusal } from './role-change-policy.js';
 import type { RoleChangeRefusal } from './role-change-policy.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
-import { users } from './users.schema.js';
+import { secondFactors, users } from './users.schema.js';
 
 const ADMIN_USER_COLUMNS = {
   id: users.id,
@@ -43,12 +43,19 @@ function notFound(): ProblemException {
   return new ProblemException(HttpStatus.NOT_FOUND, { detail: 'No such user.' });
 }
 
-function refusalProblem(refusal: RoleChangeRefusal): ProblemException {
+type Refusal = RoleChangeRefusal | 'own_second_factor';
+
+function refusalProblem(refusal: Refusal): ProblemException {
   switch (refusal) {
     case 'own_role':
       return new ProblemException(HttpStatus.FORBIDDEN, {
         code: 'own_role',
         detail: 'You cannot change your own role.',
+      });
+    case 'own_second_factor':
+      return new ProblemException(HttpStatus.FORBIDDEN, {
+        code: 'own_second_factor',
+        detail: 'You cannot remove your own second factor; set up a new one instead.',
       });
     case 'forbidden':
       return new ProblemException(HttpStatus.FORBIDDEN, {
@@ -116,8 +123,8 @@ export class AdminUsersService {
    * line, not an audit row: the audit log records changes, and nothing changed.
    */
   private refused(
-    refusal: RoleChangeRefusal,
-    action: 'change_role' | 'revoke_sessions',
+    refusal: Refusal,
+    action: 'change_role' | 'revoke_sessions' | 'reset_second_factor',
     actorId: string,
     targetId: string,
   ): ProblemException {
@@ -156,6 +163,10 @@ export class AdminUsersService {
         if (target.role === role) return toAdminUser(target);
 
         await tx.update(users).set({ role }).where(eq(users.id, userId));
+        // Customers have no second factor: a later promotion starts without an old one (0037).
+        if (role === 'customer') {
+          await tx.delete(secondFactors).where(eq(secondFactors.userId, userId));
+        }
         await this.sessions.revokeAllForUser(userId, tx);
         await this.audit.record(
           {
@@ -194,6 +205,43 @@ export class AdminUsersService {
       await this.sessions.revokeAllForUser(userId, tx);
       await this.audit.record(
         { action: 'user.sessions_revoked', entityType: 'user', entityId: userId },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+    });
+  }
+
+  /**
+   * Removes a colleague's second factor, e.g. after a lost phone, and signs them out (ADR 0037).
+   * Not one's own: whoever passed it can set up a new one, and nobody should be able to switch
+   * it off from a session left open.
+   */
+  async resetSecondFactor(actor: User, userId: string, requestId: string): Promise<void> {
+    if (actor.id === userId) {
+      throw this.refused('own_second_factor', 'reset_second_factor', actor.id, userId);
+    }
+    await this.db.transaction(async (tx) => {
+      // Both users in ID order (no deadlocks). The target's lock makes a set-up or a code being
+      // checked right now finish first, so its new session is ended here too.
+      const locked = await tx
+        .select({ id: users.id, role: users.role })
+        .from(users)
+        .where(inArray(users.id, [actor.id, userId]))
+        .orderBy(users.id)
+        .for('update');
+      const current = locked.find((row) => row.id === actor.id);
+      if (current === undefined || !hasPermission(current.role, 'users:manage')) {
+        throw this.refused('forbidden', 'reset_second_factor', actor.id, userId);
+      }
+      if (!locked.some((row) => row.id === userId)) throw notFound();
+      const removed = await tx
+        .delete(secondFactors)
+        .where(eq(secondFactors.userId, userId))
+        .returning({ id: secondFactors.id });
+      if (removed.length === 0) return;
+      await this.sessions.revokeAllForUser(userId, tx);
+      await this.audit.record(
+        { action: 'second_factor.reset', entityType: 'user', entityId: userId },
         { actorId: actor.id, requestId },
         tx,
       );

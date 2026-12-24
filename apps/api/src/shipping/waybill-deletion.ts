@@ -6,11 +6,13 @@ import type { OrderStatus, ShipmentStatus } from '@shop/contracts';
  * order's receipt draft. A parcel lost before the order shipped may be cleared, so staff can send
  * another; once the order is `shipped`, the lost parcel stays on record.
  *
- * `busy`: a waybill is being created right now; ask again in a minute.
+ * `busy`: a waybill is being created right now; ask again in a minute. Once that attempt's claim
+ * ran out (`claimExpired`) nobody is creating it any more, so it can be cleared (#427 O1).
  */
 export function waybillDeletion(
   shipment: ShipmentStatus,
   order: OrderStatus,
+  claimExpired: boolean,
 ): 'allowed' | 'busy' | 'refused' {
   switch (shipment) {
     case 'queued':
@@ -18,7 +20,7 @@ export function waybillDeletion(
     case 'created':
       return 'allowed';
     case 'creating':
-      return 'busy';
+      return claimExpired ? 'allowed' : 'busy';
     case 'lost':
       return order === 'fulfilling' ? 'allowed' : 'refused';
     case 'in_transit':
