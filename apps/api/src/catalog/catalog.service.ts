@@ -86,15 +86,20 @@ export class CatalogService {
 
   /**
    * The variants with these IDs, by ID, deleted or not on sale included (with `buyable` false),
-   * so a cart can still show what is no longer on sale. An unknown ID is simply absent.
+   * so a cart can still show what is no longer on sale. An unknown ID is simply absent. Inside a
+   * transaction, pass it as `executor`.
    */
   async variantsForCart(
     variantIds: readonly string[],
     locale: Locale,
+    executor: DbExecutor = this.db,
   ): Promise<ReadonlyMap<string, CatalogVariant>> {
     if (variantIds.length === 0) return new Map();
-    const rows = await this.variantRows(variantIds);
-    const images = await this.imagesFor(rows.map((row) => row.productId));
+    const rows = await this.variantRows(variantIds, executor);
+    const images = await this.imagesFor(
+      rows.map((row) => row.productId),
+      executor,
+    );
 
     return new Map(
       rows.map((row) => {
@@ -190,13 +195,13 @@ export class CatalogService {
   }
 
   /** Each product's images in display order. A cart holds at most 50 lines, so this stays small. */
-  private async imagesFor(productIds: readonly string[]) {
+  private async imagesFor(productIds: readonly string[], executor: DbExecutor) {
     const byProduct = new Map<
       string,
       { s3Key: string; alt: LocalizedText | null; variantId: string | null }[]
     >();
     if (productIds.length === 0) return byProduct;
-    const rows = await this.db
+    const rows = await executor
       .select({
         productId: productImages.productId,
         s3Key: productImages.s3Key,

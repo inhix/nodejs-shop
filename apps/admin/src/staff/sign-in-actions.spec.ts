@@ -1,4 +1,4 @@
-import type { Role } from '@shop/contracts';
+import type { CurrentUser, Role } from '@shop/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { signIn, signOut } from './sign-in-actions';
@@ -34,12 +34,14 @@ class Redirect extends Error {
 
 const TOKEN = 'b'.repeat(43);
 
+type SecondFactorState = CurrentUser['secondFactor'];
+
 interface Sent {
   path: string;
   authorization: string | null;
 }
 
-function stubApi(role: Role): Sent[] {
+function stubApi(role: Role, secondFactor: SecondFactorState = 'off'): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal('fetch', (request: Request) => {
     const path = new URL(request.url).pathname;
@@ -56,6 +58,10 @@ function stubApi(role: Role): Sent[] {
       paternalName: null,
       phone: null,
     };
+    if (path === '/me') {
+      const session = { expiresAt: '2026-12-25T00:00:00.000Z', absoluteExpiresAt: null };
+      return Promise.resolve(Response.json({ ...user, secondFactor, session }));
+    }
     const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     return Promise.resolve(Response.json({ token: TOKEN, expiresAt, user }));
   });
@@ -97,6 +103,16 @@ describe('sign-in actions', () => {
     expect(url).toBe('/orders');
     expect(state.sets).toContainEqual({ name: '__Host-session', value: TOKEN });
     expect(state.sets).toContainEqual({ name: '__Host-had-session', value: '1' });
+  });
+
+  it('asks for the second factor first, keeping next', async () => {
+    const sent = stubApi('staff', 'required');
+
+    const url = await redirectOf(signIn({ at: 0 }, form({ ...credentials, next: '/orders?q=1' })));
+
+    expect(url).toBe('/second-factor?next=%2Forders%3Fq%3D1');
+    // About the session just made, not one the browser had before.
+    expect(sent).toContainEqual({ path: '/me', authorization: `Bearer ${TOKEN}` });
   });
 
   it("ends a customer's new session at once and shows no access", async () => {

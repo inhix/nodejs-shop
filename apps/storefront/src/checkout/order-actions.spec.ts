@@ -343,6 +343,27 @@ describe('placeOrder', () => {
 
     expect(await placeOrder(IDLE, form())).toMatchObject({ formError: 'unavailable' });
   });
+
+  it.each<[string, Answer]>([
+    ['no answer', 'throw'],
+    ['a server error', { status: 500, body: problem(500, 'internal_error') }],
+    ["a proxy's error page", { status: 502, body: '<html></html>' }],
+  ])(
+    'reaches the order it placed when its first answer was lost: %s (#430 P2)',
+    async (_, lost) => {
+      state.answers.set('/store/checkout', lost);
+      const first = await placeOrder(IDLE, form());
+      expect(first.formError).toBeDefined();
+      state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
+
+      const target = await redirectOf(() => placeOrder(first, form({ idempotencyKey: first.key })));
+
+      // The same key, so the API answers with the order it placed, and the guest gets its token.
+      expect(state.calls.map((call) => call.header['idempotency-key'])).toEqual([KEY, KEY]);
+      expect(target).toEqual({ href: `/orders/${ORDER}`, locale: 'uk' });
+      expect(written()['__Host-orders']).toBe(`${ORDER}.${ORDER_TOKEN}`);
+    },
+  );
 });
 
 describe('payOrder', () => {
@@ -374,9 +395,22 @@ describe('payOrder', () => {
     expect(state.calls[0]?.header['x-order-token']).toBe(ORDER_TOKEN);
   });
 
-  it("sends no guest token for a signed-in customer's order", async () => {
+  it('pays an order placed as a guest after signing in, with its token (#430 P3)', async () => {
     state.session = 's'.repeat(43);
     state.cookies.set('__Host-orders', `${ORDER}.${ORDER_TOKEN}`);
+    state.answers.set(`/store/orders/{id}/payments`, {
+      status: 201,
+      body: attempt({ kind: 'redirect', url: 'https://pay.mbnk.biz/xyz' }),
+    });
+
+    await redirectOf(() => payOrder(IDLE, payForm()));
+
+    expect(state.calls[0]?.header['x-order-token']).toBe(ORDER_TOKEN);
+  });
+
+  it("sends no guest token for a customer's own order, which has none", async () => {
+    state.session = 's'.repeat(43);
+    state.cookies.set('__Host-orders', `${POINT}.${ORDER_TOKEN}`);
     state.answers.set(`/store/orders/{id}/payments`, {
       status: 201,
       body: attempt({ kind: 'redirect', url: 'https://pay.mbnk.biz/xyz' }),

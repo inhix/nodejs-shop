@@ -35,7 +35,7 @@ recorded it as a `manual` refund and issues the return receipt, but did not chan
 (ADR 0022).
 
 **What to do.** Find out who refunded it and why. If the order should not go ahead, cancel it in
-the admin. If it was a mistake and the goods were already sent, contact the customer: the shop
+the admin: it becomes "refunded" shortly after, and no money is sent again. If it was a mistake and the goods were already sent, contact the customer: the shop
 cannot take the money again.
 
 ## "Повернення коштів не вдалося" (refund refused)

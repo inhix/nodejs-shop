@@ -12,6 +12,15 @@ export default defineConfig({
       reportsDirectory: 'coverage',
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.spec.ts'],
+      // The modules where a mistake costs money or breaks the law (#451); CI fails below these.
+      // Set 1 to 3 points under the coverage measured on 2026-12-24. Only ever raise them.
+      thresholds: {
+        'src/checkout/**': { lines: 97, branches: 90 },
+        'src/payments/**': { lines: 96, branches: 88 },
+        'src/orders/**': { lines: 97, branches: 86 },
+        'src/inventory/**': { lines: 99, branches: 83 },
+        'src/fiscalization/**': { lines: 93, branches: 80 },
+      },
     },
     // Some integration tests still start containers of their own; the first run also pulls
     // images.

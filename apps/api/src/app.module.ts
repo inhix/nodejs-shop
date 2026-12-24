@@ -17,7 +17,7 @@ import { RateLimitModule } from './http/rate-limit/rate-limit.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { StorageModule } from './platform/storage/storage.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
-import { UsersModule } from './users/users.module.js';
+import { UsersKeysModule, UsersModule } from './users/users.module.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
@@ -42,6 +42,7 @@ export class AppModule {
         PlatformModule,
         StorageModule.forRoot(config),
         RateLimitModule,
+        UsersKeysModule.forRoot(config),
         UsersModule,
         CatalogKeysModule.forRoot(config),
         CatalogModule,

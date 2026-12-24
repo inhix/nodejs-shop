@@ -25,8 +25,9 @@ export async function getOrder(orderId: string, locale: Locale): Promise<Loaded<
     const mine = await load(orderSchema, () =>
       client.GET('/me/orders/{id}', { params: { path: { id: orderId }, query: { locale } } }),
     );
-    // A guest order placed before signing in is not the account's: try the guest token too.
-    if (mine.ok || mine.error.status !== 404) return mine;
+    // Try the guest token too: an order placed before signing in is not the account's (404), and
+    // a session ended elsewhere (401) leaves the visitor a guest (#430 P4).
+    if (mine.ok || (mine.error.status !== 404 && !sessionEnded(mine))) return mine;
   }
   const token = await orderTokenFromCookie(orderId);
   if (token === undefined) return null;
@@ -55,10 +56,12 @@ export async function latestAwaitingPayment(locale: Locale): Promise<AwaitingPay
     const mine = await load(orderListSchema, () =>
       client.GET('/me/orders', { params: { query: { limit: 1 } } }),
     );
-    const newest = mine.ok ? mine.data.items[0] : undefined;
-    return newest !== undefined && awaiting(newest)
-      ? { id: newest.id, number: newest.number }
-      : null;
+    if (!sessionEnded(mine)) {
+      const newest = mine.ok ? mine.data.items[0] : undefined;
+      return newest !== undefined && awaiting(newest)
+        ? { id: newest.id, number: newest.number }
+        : null;
+    }
   }
   const newest = parseOrdersCookie((await cookies()).get(ORDERS_COOKIE)?.value).at(-1);
   if (newest === undefined) return null;
@@ -66,6 +69,11 @@ export async function latestAwaitingPayment(locale: Locale): Promise<AwaitingPay
   return order?.ok === true && awaiting(order.data)
     ? { id: order.data.id, number: order.data.number }
     : null;
+}
+
+/** The API no longer accepts this browser's session, e.g. ended from another device. */
+function sessionEnded(answer: Loaded<unknown>): boolean {
+  return !answer.ok && answer.error.status === 401;
 }
 
 function awaiting(order: Pick<Order, 'status' | 'paymentMethod'>): boolean {
