@@ -75,6 +75,7 @@ import { CodSaleReceiptJob } from '../fiscalization/cod-sale-receipt.job.js';
 import { DropCodDraftOnCancelJob } from '../fiscalization/drop-cod-draft-on-cancel.job.js';
 import { DropCodDraftOnReturnJob } from '../fiscalization/drop-cod-draft-on-return.job.js';
 import { ExcessSaleReceiptJob } from '../fiscalization/excess-sale-receipt.job.js';
+import { LateCodReceiptJob } from '../fiscalization/late-cod-receipt.job.js';
 import { RegisterCodDraftJob } from '../fiscalization/register-cod-draft.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
@@ -158,6 +159,7 @@ export class WorkerModule {
             ExcessSaleReceiptJob,
             RegisterCodDraftJob,
             CodSaleReceiptJob,
+            LateCodReceiptJob,
             DropCodDraftOnCancelJob,
             DropCodDraftOnReturnJob,
             ReturnReceiptJob,
