@@ -213,6 +213,7 @@ describe('route markers', () => {
       'AdminCategoriesController.create': 'catalog:write',
       'AdminCategoriesController.createImageUpload': 'catalog:write',
       'AdminCategoriesController.list': 'catalog:read',
+      'AdminCategoriesController.order': 'catalog:write',
       'AdminCategoriesController.remove': 'catalog:write',
       'AdminCategoriesController.removeImage': 'catalog:write',
       'AdminCategoriesController.setImage': 'catalog:write',

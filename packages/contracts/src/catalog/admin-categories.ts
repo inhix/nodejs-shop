@@ -33,9 +33,19 @@ export const adminCategorySchema = z
 
 export type AdminCategory = z.infer<typeof adminCategorySchema>;
 
+/** A category in staff's list, with what is in it (#442). */
+export const adminCategoryListItemSchema = adminCategorySchema
+  .extend({
+    /** Its own products that are not deleted, drafts included; not those of its subcategories. */
+    productCount: z.int().min(0),
+  })
+  .meta({ id: 'AdminCategoryListItem' });
+
+export type AdminCategoryListItem = z.infer<typeof adminCategoryListItemSchema>;
+
 /** Every category, flat; the admin app builds the tree from `parentId` and `sortOrder`. */
 export const adminCategoryListSchema = z
-  .object({ items: z.array(adminCategorySchema) })
+  .object({ items: z.array(adminCategoryListItemSchema) })
   .meta({ id: 'AdminCategoryList' });
 
 export type AdminCategoryList = z.infer<typeof adminCategoryListSchema>;
@@ -66,6 +76,21 @@ export const updateCategoryRequestSchema = z
   .meta({ id: 'UpdateCategoryRequest' });
 
 export type UpdateCategoryRequest = z.infer<typeof updateCategoryRequestSchema>;
+
+/** `PUT /admin/categories/order`: all the subcategories of one parent, in their new order (#442). */
+export const orderCategoriesRequestSchema = z
+  .strictObject({
+    /** `null` = the top level. */
+    parentId: uuidInputSchema.nullable(),
+    ids: z
+      .array(uuidInputSchema)
+      .min(1)
+      .max(500)
+      .refine((ids) => new Set(ids).size === ids.length, { error: 'IDs must not repeat.' }),
+  })
+  .meta({ id: 'OrderCategoriesRequest' });
+
+export type OrderCategoriesRequest = z.infer<typeof orderCategoriesRequestSchema>;
 
 /** `DELETE /admin/<things>/{id}?version=N`: the version the delete is based on. */
 export const versionQuerySchema = z.strictObject({
