@@ -7,6 +7,7 @@ import { OrderLink } from '../orders/order-link';
 import { PhoneLink } from '../orders/phone-link';
 import { useOrderTime } from '../orders/use-order-time';
 import { ListPages } from '../staff/list-pages';
+import { WHOLE_ROW } from '../staff/whole-row';
 import { BulkForm } from './bulk-form';
 import { waybillsHref } from './waybills-view';
 import type { WaybillsView } from './waybills-view';
@@ -74,9 +75,9 @@ function WaybillTable({ orders }: { orders: readonly AdminOrderSummary[] }) {
         </thead>
         <tbody className="divide-y">
           {orders.map((order) => (
-            <tr key={order.id} className="align-top hover:bg-muted">
+            <tr key={order.id} className={`align-top ${WHOLE_ROW.row}`}>
               <th scope="row" className="py-3 pr-4 font-normal whitespace-nowrap">
-                <OrderLink order={order} />
+                <OrderLink order={order} wholeRow />
                 <div className="text-muted-foreground">{time(order.placedAt)}</div>
               </th>
               <td className="py-3 pr-4">
@@ -101,9 +102,9 @@ function WaybillTable({ orders }: { orders: readonly AdminOrderSummary[] }) {
       </table>
       <ul className="flex flex-col divide-y border-y lg:hidden">
         {orders.map((order) => (
-          <li key={order.id} className="flex flex-col gap-1 py-3 text-sm">
+          <li key={order.id} className={`flex flex-col gap-1 py-3 text-sm ${WHOLE_ROW.row}`}>
             <div className="flex items-baseline justify-between gap-3">
-              <OrderLink order={order} />
+              <OrderLink order={order} wholeRow />
               <span className="font-medium tabular-nums">{formatMoney(order.total, 'uk')}</span>
             </div>
             <OrderWaybillState shipment={order.shipment} />

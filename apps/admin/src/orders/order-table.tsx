@@ -2,6 +2,7 @@ import type { AdminOrderSummary } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
+import { WHOLE_ROW } from '../staff/whole-row';
 import { OrderLink } from './order-link';
 import { OrderStatusBadge } from './order-status-badge';
 import { PhoneLink } from './phone-link';
@@ -33,9 +34,9 @@ export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] })
         </thead>
         <tbody className="divide-y">
           {orders.map((order) => (
-            <tr key={order.id} className="align-top hover:bg-muted">
+            <tr key={order.id} className={`align-top ${WHOLE_ROW.row}`}>
               <th scope="row" className="py-3 pr-4 font-normal whitespace-nowrap">
-                <OrderLink order={order} />
+                <OrderLink order={order} wholeRow />
                 <div className="text-muted-foreground">{time(order.placedAt)}</div>
               </th>
               <td className="py-3 pr-4">
@@ -59,9 +60,9 @@ export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] })
       </table>
       <ul className="flex flex-col divide-y border-y lg:hidden">
         {orders.map((order) => (
-          <li key={order.id} className="flex flex-col gap-1 py-3 text-sm">
+          <li key={order.id} className={`flex flex-col gap-1 py-3 text-sm ${WHOLE_ROW.row}`}>
             <div className="flex items-baseline justify-between gap-3">
-              <OrderLink order={order} />
+              <OrderLink order={order} wholeRow />
               <span className="font-medium tabular-nums">{formatMoney(order.total, 'uk')}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
