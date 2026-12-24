@@ -75,6 +75,9 @@ export async function confirmPasswordReset(
 export type VerifyEmailResult =
   | { readonly result: 'verified' }
   | { readonly result: 'invalid' }
+  /** No session, or an ended one: the link works only in its own account (#476 U1). */
+  | { readonly result: 'signIn' }
+  | { readonly result: 'otherAccount' }
   | { readonly result: 'error'; readonly code: string };
 
 /**
@@ -89,9 +92,10 @@ export async function verifyEmail(token: unknown): Promise<VerifyEmailResult> {
   if (!('response' in answer)) return { result: 'error', code: answer.code };
   if (answer.response.ok) return { result: 'verified' };
   const error = toApiError(answer.error, answer.response);
-  return error.code === 'invalid_verification_token'
-    ? { result: 'invalid' }
-    : { result: 'error', code: error.code };
+  if (answer.response.status === 401) return { result: 'signIn' };
+  if (error.code === 'verification_for_other_account') return { result: 'otherAccount' };
+  if (error.code === 'invalid_verification_token') return { result: 'invalid' };
+  return { result: 'error', code: error.code };
 }
 
 /**

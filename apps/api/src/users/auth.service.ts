@@ -121,9 +121,9 @@ export class AuthService {
     await this.verification.resend(userId);
   }
 
-  /** The token from a verification link (#267). */
-  verifyEmail(token: string): Promise<void> {
-    return this.verification.verify(token);
+  /** The token from a verification link, for the signed-in user's own account (#267, #476). */
+  verifyEmail(userId: string, token: string): Promise<void> {
+    return this.verification.verify(userId, token);
   }
 
   /**

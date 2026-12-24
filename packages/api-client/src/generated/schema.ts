@@ -49,7 +49,7 @@ export interface paths {
         put?: never;
         /**
          * Verify an email with the token from the verification link
-         * @description The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. Staff roles require a verified email.
+         * @description The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. It works only in a session of the account it was sent for: anyone can sign up with an address that is not theirs. Confirming a password reset verifies the email too. Staff roles require a verified email.
          */
         post: operations["verifyEmail"];
         delete?: never;
@@ -2904,6 +2904,24 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The link belongs to another account (`verification_for_other_account`). It stays usable. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description The body is larger than the API accepts (`payload_too_large`). */
