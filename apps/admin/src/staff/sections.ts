@@ -8,6 +8,7 @@ const SECTIONS = [
   { key: 'categories', href: '/categories' },
   { key: 'waybills', href: '/waybills' },
   { key: 'discounts', href: '/discounts' },
+  { key: 'searches', href: '/searches' },
   { key: 'users', href: '/users', adminOnly: true },
 ] as const;
 

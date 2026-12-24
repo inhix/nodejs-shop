@@ -103,6 +103,8 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   `state` (`on` or `off`). One label says whether a code works now (`discount-state.ts`).
   `/discounts/new` and `/discounts/<id>` create, change and delete one. Dates are Kyiv days, the last
   one included. A used code keeps its value and can only be turned off.
+- `/searches`: what customers often search for and what staff hide (#488, ADR 0035),
+  `src/searches/`. Hiding takes one press, and one more brings it back.
 - `/users`: accounts, newest first (#481), `src/users/`, for administrators only: other staff do not
   get the link, and the API refuses them. `view=customers` shows customers instead of staff; `q`
   is words of the email or the name. `/users/<id>` (#482) shows the account and its latest five
