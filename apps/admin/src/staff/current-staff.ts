@@ -16,7 +16,8 @@ export const checkStaff = cache(async (): Promise<StaffCheck> => {
 });
 
 /**
- * For every staff page and the layout around them: a page renders only for a staff member.
+ * For every staff page and the layout around them: a page renders only for a staff member
+ * who passed their second factor, if they have one.
  * Layouts are not rendered again on client-side navigation, so each page calls this too; the
  * proxy has already sent requests without a session cookie to `/login`. Returns `null` when the
  * API could not answer.
@@ -25,5 +26,7 @@ export async function requireStaff(): Promise<CurrentUser | null> {
   const check = await checkStaff();
   if (check.kind === 'signed-out') redirect('/login?expired=1');
   if (check.kind === 'not-staff') redirect('/no-access');
+  // Signed in with the password alone, here or in the storefront (ADR 0037).
+  if (check.kind === 'staff' && check.user.secondFactor === 'required') redirect('/second-factor');
   return check.kind === 'staff' ? check.user : null;
 }

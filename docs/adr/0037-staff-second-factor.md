@@ -43,6 +43,10 @@ with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. 
 - An admin removes a colleague's with `DELETE /admin/users/{id}/second-factor`, which also signs
   them out. Never their own. Making someone a customer removes it too.
 
+- For someone no admin can help, above all the only admin, `reset-second-factor` does the same from
+  the server, like `create-admin` (`docs/runbooks/staff-second-factor.md`). Whoever can run it
+  already has the database.
+
 **Storage:**
 
 - The secret is encrypted with AES-256-GCM (`TokenSealer`) under its own key, `SECOND_FACTOR_KEY`,
@@ -94,5 +98,8 @@ with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. 
 - **A login that returns no session until the code is entered:** a second kind of token and a
   changed login contract for both apps, for the same protection.
 - **Reusing `ORDER_TOKEN_KEY`:** one secret less, but one leak would expose both.
+- **The QR code from the API, or typed keys only:** the admin app draws it in the browser with
+  `qrcode.react` (no dependencies of its own), so the key goes into no image URL or cache. Typing 32
+  characters by hand stays possible.
 - **A library (`otplib`):** maintained, but the algorithm is small, fixed and has published test
   values.

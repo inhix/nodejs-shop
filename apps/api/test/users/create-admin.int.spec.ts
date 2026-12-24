@@ -3,11 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { createAdmin } from '../../src/users/admin-bootstrap.js';
-import type { BootstrapIo } from '../../src/users/admin-bootstrap.js';
 import type { BreachedPasswordChecker } from '../../src/users/breached-passwords.js';
+import type { CommandIo } from '../../src/users/command-line.js';
 import { hashPassword, verifyPassword } from '../../src/users/password.js';
 import { newSessionToken, hashSessionToken } from '../../src/users/session-policy.js';
 import { sessions, users } from '../../src/users/users.schema.js';
+import { fakeIo } from '../support/command-io.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -15,25 +16,6 @@ const SECRET = 'a long admin passphrase';
 /** The password an existing account had before the operator promoted it. */
 const THEIRS = 'whoever signed up first';
 const BREACHED = 'known breached passphrase';
-
-/** A terminal with scripted answers, recording what the command printed. */
-function fakeIo(options: { interactive: boolean; answers?: string[]; stdin?: string }) {
-  const answers = [...(options.answers ?? [])];
-  const out: string[] = [];
-  const errors: string[] = [];
-  const prompts: { question: string; hidden: boolean }[] = [];
-  const io: BootstrapIo = {
-    interactive: options.interactive,
-    prompt: (question, { hidden }) => {
-      prompts.push({ question, hidden });
-      return Promise.resolve(answers.shift() ?? '');
-    },
-    readStdin: () => Promise.resolve(options.stdin ?? ''),
-    out: (line) => out.push(line),
-    error: (line) => errors.push(line),
-  };
-  return { io, out, errors, prompts };
-}
 
 const breachedPasswords: BreachedPasswordChecker = {
   check: (candidate) => Promise.resolve(candidate === BREACHED ? 'breached' : 'not_breached'),
@@ -56,7 +38,7 @@ describe('create-admin (real Postgres)', () => {
     return `owner${String(counter)}@example.com`;
   }
 
-  function run(argv: string[], io: BootstrapIo, checker = breachedPasswords) {
+  function run(argv: string[], io: CommandIo, checker = breachedPasswords) {
     return createAdmin(argv, io, { db: database.db, breachedPasswords: checker });
   }
 

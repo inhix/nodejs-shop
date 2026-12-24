@@ -3,11 +3,19 @@ import { UNAVAILABLE_CODE } from '@shop/next-session/api-error';
 import { safeNextPath } from '@shop/next-session/next-path';
 
 /** `?next=` never sends staff back to the form they just completed. */
-const FORM_PAGES: ReadonlySet<string> = new Set(['/login', '/no-access']);
+const FORM_PAGES: ReadonlySet<string> = new Set(['/login', '/no-access', '/second-factor']);
 
 /** Where to go after signing in: `?next=` when it is a path on this site, else `null`. */
 export function staffNextPath(value: unknown): string | null {
   return safeNextPath(value, { formPages: FORM_PAGES });
+}
+
+/** The page asking for the second factor's code, keeping where to go afterwards. */
+export function secondFactorPath(next: string | null, { recovery = false } = {}): string {
+  const query = new URLSearchParams();
+  if (next !== null) query.set('next', next);
+  if (recovery) query.set('recovery', '1');
+  return query.size === 0 ? '/second-factor' : `/second-factor?${query.toString()}`;
 }
 
 /** The keys under `Login.formErrors` in the messages. */
