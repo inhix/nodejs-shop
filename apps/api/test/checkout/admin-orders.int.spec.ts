@@ -380,6 +380,39 @@ describe('staff orders (real Postgres)', () => {
       ]);
     });
 
+    it('names the staff member behind each step, and nobody else (#420)', async () => {
+      const order = await place('card', { userId: customer.id });
+      await apply(order.id, paid);
+      await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+
+      const colleague = await signIn('staff');
+      const detail = adminOrderSchema.parse(
+        (await as(colleague, 'GET', `/admin/orders/${order.id}`)).json(),
+      );
+
+      expect(detail.timeline).toMatchObject([
+        { event: 'order_placed', actorType: 'customer', actorId: customer.id, actorName: null },
+        { event: 'payment_succeeded', actorType: 'system', actorId: null, actorName: null },
+        {
+          event: 'fulfilment_started',
+          actorType: 'staff',
+          actorId: staff.id,
+          actorName: 'staff Test',
+        },
+      ]);
+    });
+
+    it('never tells the customer who worked on their order (#420)', async () => {
+      const order = await place('cod', { userId: customer.id });
+      await as(staff, 'POST', `/admin/orders/${order.id}/fulfilment`);
+
+      const response = await as(customer, 'GET', `/me/orders/${order.id}`);
+
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toContain('actor');
+      expect(response.body).not.toContain('staff Test');
+    });
+
     it('answers 404 for an unknown order', async () => {
       const response = await as(staff, 'GET', `/admin/orders/${randomUUID()}`);
       expect(response.statusCode).toBe(404);
@@ -763,6 +796,7 @@ describe('staff orders (real Postgres)', () => {
           status: 'succeeded',
           reference: 'ПН-2026-00123',
           recordedBy: staff.id,
+          recordedByName: 'staff Test',
           amount: { amount: TOTAL, currency: 'UAH' },
         },
       ]);
@@ -800,7 +834,13 @@ describe('staff orders (real Postgres)', () => {
       );
       expect(view.status).toBe('refund_pending');
       expect(view.refunds).toMatchObject([
-        { method: 'bank_transfer', status: 'pending', reference: null, recordedBy: null },
+        {
+          method: 'bank_transfer',
+          status: 'pending',
+          reference: null,
+          recordedBy: null,
+          recordedByName: null,
+        },
       ]);
       const refundEvents = await database.db
         .select({ type: outboxEvents.eventType })
