@@ -15,7 +15,7 @@ import { and, eq } from 'drizzle-orm';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
-import type { ClientInfo } from '../http/access.js';
+import type { ClientInfo, RequestAuth } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { clientKey } from '../http/rate-limit/client-key.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
@@ -24,6 +24,7 @@ import { ValidationProblemException } from '../http/validation.js';
 import { BREACHED_PASSWORD_CHECKER } from './breached-passwords.js';
 import { EmailVerificationService } from './email-verification.service.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
+import { incorrectCurrentPassword } from './current-password.js';
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from './password.js';
 import { invalidPasswordResetToken, PasswordResetService } from './password-reset.service.js';
 import { SESSION_STORE } from './session.store.js';
@@ -41,17 +42,6 @@ function invalidCredentials(): ProblemException {
     code: 'invalid_credentials',
     detail: 'The email or password is incorrect.',
   });
-}
-
-function incorrectCurrentPassword(): ValidationProblemException {
-  return new ValidationProblemException([
-    {
-      in: 'body',
-      pointer: '/currentPassword',
-      code: PASSWORD_ERROR_CODES.incorrect,
-      detail: 'The current password is incorrect.',
-    },
-  ]);
 }
 
 /**
@@ -297,11 +287,10 @@ export class AuthService {
 
   /**
    * ADR 0012: a new password ends every session of the user, and this device gets a new one,
-   * in one transaction. A wrong current password is a field error (400), not a 401 or 403:
-   * the user is signed in and allowed to do this; one value they typed is wrong.
+   * in one transaction. The new one has passed the second factor only if this one had (0037).
    */
   async changePassword(
-    user: User,
+    { user, secondFactor }: RequestAuth,
     request: ChangePasswordRequest,
     userAgent: string | undefined,
   ): Promise<Session> {
@@ -339,7 +328,12 @@ export class AuthService {
         if (updated === undefined) return undefined;
         await this.sessions.revokeAllForUser(user.id, tx);
         const created = await this.sessions.create(
-          { userId: user.id, role: updated.role, userAgent },
+          {
+            userId: user.id,
+            role: updated.role,
+            userAgent,
+            secondFactorPassed: secondFactor === 'verified',
+          },
           tx,
         );
         return toSession(created, updated);
