@@ -13,6 +13,7 @@ import type { Database } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
+import type { CommandIo } from './command-line.js';
 import { hashPassword } from './password.js';
 import { PostgresSessionStore } from './session.store.js';
 import { users } from './users.schema.js';
@@ -33,16 +34,6 @@ A promoted user gets the new password too: their old one stops working.
 /** Recorded as the audit entry's request ID, so the log shows where the change came from. */
 const AUDIT_REQUEST_ID = 'cli:create-admin';
 
-export interface BootstrapIo {
-  /** True when a person is at the terminal; otherwise nothing can be asked. */
-  readonly interactive: boolean;
-  prompt(question: string, options: { readonly hidden: boolean }): Promise<string>;
-  /** Everything piped to stdin (`--password-stdin`). */
-  readStdin(): Promise<string>;
-  out(line: string): void;
-  error(line: string): void;
-}
-
 export interface BootstrapDeps {
   readonly db: Database;
   readonly breachedPasswords: BreachedPasswordChecker;
@@ -51,7 +42,7 @@ export interface BootstrapDeps {
 /** Exit codes: 0 done, 1 refused or failed, 2 wrong usage. */
 export async function createAdmin(
   argv: readonly string[],
-  io: BootstrapIo,
+  io: CommandIo,
   deps: BootstrapDeps,
 ): Promise<number> {
   let values;
@@ -240,7 +231,7 @@ async function saveAdmin(
 }
 
 /** The new password, or an exit code. Never from an argument or variable (shell history). */
-async function readNewSecret(io: BootstrapIo, fromStdin: boolean): Promise<string | number> {
+async function readNewSecret(io: CommandIo, fromStdin: boolean): Promise<string | number> {
   if (fromStdin) return (await io.readStdin()).replace(/\r?\n$/, '');
   if (!io.interactive) {
     io.error('No terminal to ask for the password. Pipe it in with --password-stdin.');

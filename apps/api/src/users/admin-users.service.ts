@@ -12,6 +12,7 @@ import { AuditService } from '../platform/audit/audit.service.js';
 import { hasPermission } from './permissions.js';
 import { roleChangeRefusal } from './role-change-policy.js';
 import type { RoleChangeRefusal } from './role-change-policy.js';
+import { removeSecondFactor } from './second-factor-reset.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
 import { secondFactors, users } from './users.schema.js';
@@ -221,8 +222,7 @@ export class AdminUsersService {
       throw this.refused('own_second_factor', 'reset_second_factor', actor.id, userId);
     }
     await this.db.transaction(async (tx) => {
-      // Both users in ID order (no deadlocks). The target's lock makes a set-up or a code being
-      // checked right now finish first, so its new session is ended here too.
+      // Both users in ID order (no deadlocks).
       const locked = await tx
         .select({ id: users.id, role: users.role })
         .from(users)
@@ -234,17 +234,12 @@ export class AdminUsersService {
         throw this.refused('forbidden', 'reset_second_factor', actor.id, userId);
       }
       if (!locked.some((row) => row.id === userId)) throw notFound();
-      const removed = await tx
-        .delete(secondFactors)
-        .where(eq(secondFactors.userId, userId))
-        .returning({ id: secondFactors.id });
-      if (removed.length === 0) return;
-      await this.sessions.revokeAllForUser(userId, tx);
-      await this.audit.record(
-        { action: 'second_factor.reset', entityType: 'user', entityId: userId },
-        { actorId: actor.id, requestId },
+      await removeSecondFactor(userId, {
         tx,
-      );
+        sessions: this.sessions,
+        audit: this.audit,
+        by: { actorId: actor.id, requestId },
+      });
     });
   }
 }
