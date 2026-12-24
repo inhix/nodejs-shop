@@ -1,7 +1,7 @@
 /** The sidebar's sections, in order: the keys under `Shell` in the messages and their paths. */
 export const SECTIONS = [
   { key: 'overview', href: '/', ready: true },
-  { key: 'orders', href: '/orders', ready: false },
+  { key: 'orders', href: '/orders', ready: true },
   { key: 'products', href: '/products', ready: false },
   { key: 'categories', href: '/categories', ready: false },
   { key: 'waybills', href: '/waybills', ready: false },
