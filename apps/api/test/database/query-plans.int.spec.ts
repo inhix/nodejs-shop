@@ -190,6 +190,12 @@ describe('hot queries use their indexes (real Postgres)', () => {
     );
   });
 
+  it('the refund catch-up finds excess payments by payments_excess_idx (#424)', async () => {
+    const refunds = new RefundsService(db, orders(), new OutboxService(db), new Map());
+    const plans = await plansFor('payments', () => refunds.requestMissing(new Date()));
+    expect(plans.flat()).toContain('payments_excess_idx');
+  });
+
   it('order expiry pages by orders_payment_due_idx, also past the first page', async () => {
     const plans = await plansFor('orders', () =>
       orders().unpaidPastDue(new Date(), 100, {

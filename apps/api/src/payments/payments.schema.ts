@@ -127,6 +127,10 @@ export const payments = pgTable(
     index('payments_open_idx')
       .on(table.id)
       .where(sql`${table.method} = 'card' AND ${table.status} IN ('created', 'processing')`),
+    // The refund catch-up looks for excess payments not given back (#424): very few rows.
+    index('payments_excess_idx')
+      .on(table.id)
+      .where(sql`${table.excessReason} IS NOT NULL`),
     // Reconciliation also asks about failed attempts, retired or declined, until shortly after
     // their page closed (#181 G2, #198 L4): a range on `expires_at`, so old rows cost nothing.
     index('payments_closed_idx')

@@ -448,7 +448,7 @@
       "paid": "Paid",
       "fulfilling": "Being packed",
       "shipped": "Shipped",
-      "delivered": "At the pickup point",
+      "delivered": "Collected",
       "completed": "Completed",
       "refund_pending": "Refund in progress",
       "cancelled": "Cancelled",

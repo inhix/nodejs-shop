@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { PaymentMethod } from '@shop/contracts';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -475,13 +475,13 @@ describe('refunds (real Postgres, fake provider)', () => {
     expect(monobank.refundCalls.map((call) => call.providerRef)).not.toContain(fresh.providerRef);
   });
 
-  it('refunds an excess payment through the provider, leaving the order alone (#257)', async () => {
-    const order = await waitingForRefund();
+  /** A second payment for the order, recorded as one to give back. */
+  async function payTwice(orderId: string): Promise<{ excessId: string; excessRef: string }> {
     const excessRef = `inv-${randomUUID()}`;
     const [excess] = await database.db
       .insert(payments)
       .values({
-        orderId: order.orderId,
+        orderId,
         method: 'card',
         provider: 'monobank',
         providerRef: excessRef,
@@ -493,7 +493,33 @@ describe('refunds (real Postgres, fake provider)', () => {
         excessReason: 'duplicate',
       })
       .returning();
-    const excessId = excess?.id ?? '';
+    return { excessId: excess?.id ?? '', excessRef };
+  }
+
+  const refundsOfPayment = (paymentId: string) =>
+    database.db
+      .select()
+      .from(refunds)
+      .where(eq(refunds.paymentId, paymentId))
+      .orderBy(asc(refunds.createdAt));
+
+  /** The provider refuses the payment's open refund, `hoursAgo` hours ago. */
+  async function refuse(paymentId: string, hoursAgo = 0): Promise<void> {
+    const open = (await refundsOfPayment(paymentId)).find((row) => row.status === 'pending');
+    monobank.answer = 'refused';
+    expect(await service.process(open?.id ?? '')).toBe('failed');
+    await database.db
+      .update(refunds)
+      .set({ updatedAt: sql`now() - make_interval(hours => ${hoursAgo})` })
+      .where(eq(refunds.id, open?.id ?? ''));
+  }
+
+  const statusesOf = async (paymentId: string) =>
+    (await refundsOfPayment(paymentId)).map((row) => row.status).sort();
+
+  it('refunds an excess payment through the provider, leaving the order alone (#257)', async () => {
+    const order = await waitingForRefund();
+    const { excessId, excessRef } = await payTwice(order.orderId);
 
     expect(await service.requestForExcess(excessId)).toBe(true);
     expect(await service.requestForExcess(excessId)).toBe(false);
@@ -533,6 +559,58 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     const after = await refundsOf(order.orderId);
     expect(after.map((row) => row.status).sort()).toEqual(['failed', 'pending']);
+  });
+
+  it('asks again for a refused excess payment too, once a day, until it is back (#424)', async () => {
+    const order = await waitingForRefund();
+    const { excessId } = await payTwice(order.orderId);
+    await service.requestForExcess(excessId);
+    await refuse(excessId, 23);
+
+    await service.requestMissing();
+    expect(await statusesOf(excessId)).toEqual(['failed']);
+
+    await database.db
+      .update(refunds)
+      .set({ updatedAt: sql`now() - interval '25 hours'` })
+      .where(eq(refunds.paymentId, excessId));
+    await service.requestMissing();
+    // The open one counts as asked: the next run adds nothing.
+    await service.requestMissing();
+    expect(await statusesOf(excessId)).toEqual(['failed', 'pending']);
+
+    const again = (await refundsOfPayment(excessId)).find((row) => row.status === 'pending');
+    expect(again).toMatchObject({ reason: 'excess', method: 'provider' });
+    expect(await eventsOf(again?.id ?? '')).toEqual(['refund.requested']);
+    monobank.answer = { status: 'succeeded', modifiedAt: new Date(), failureReason: null };
+    expect(await service.process(again?.id ?? '')).toBe('succeeded');
+    await service.requestMissing();
+    expect(await statusesOf(excessId)).toEqual(['failed', 'succeeded']);
+  });
+
+  it('refunds an excess payment whose event was missed, and no ordinary one (#424)', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const { excessId } = await payTwice(order.orderId);
+
+    await service.requestMissing();
+
+    expect(await statusesOf(excessId)).toEqual(['pending']);
+    expect(await refundsOfPayment(order.paymentId)).toHaveLength(1);
+  });
+
+  it("an excess refund refused every day does not hold up the order's own refund (#424)", async () => {
+    const order = await waitingForRefund();
+    const { excessId } = await payTwice(order.orderId);
+    await service.requestForOrder(order.orderId);
+    await refuse(order.paymentId, 25);
+    await service.requestForExcess(excessId);
+    await refuse(excessId);
+
+    await service.requestMissing();
+
+    expect(await statusesOf(order.paymentId)).toEqual(['failed', 'pending']);
+    expect(await statusesOf(excessId)).toEqual(['failed']);
   });
 
   describe('reconciliation of processing refunds', () => {
