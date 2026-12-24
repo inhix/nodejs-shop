@@ -1794,7 +1794,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order, or it has no waybill (`not_found`).'),
         '409': problem(
-          'Nova Poshta no longer lets it be deleted (`waybill_not_deletable`, with its `errorCodes`), or it is being created right now (`shipment_busy`).',
+          'The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`).',
         ),
         '503': problem('Nova Poshta did not answer; nothing changed (`carrier_unavailable`).'),
       },

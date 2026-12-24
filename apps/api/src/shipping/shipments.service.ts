@@ -30,6 +30,7 @@ import {
   ShippingProviderError,
 } from './shipping-provider.js';
 import type { CreatedWaybill, ShippingProvider } from './shipping-provider.js';
+import { waybillDeletion } from './waybill-deletion.js';
 
 /**
  * How long one claim lasts: the two provider calls (recipient, waybill) at their full limit,
@@ -138,7 +139,7 @@ export class ShipmentsService {
   /**
    * Staff delete the order's live waybill (#251): a queued one is cancelled here (the job then
    * finds nothing); a created one is deleted at Nova Poshta first. The order may then get a new
-   * shipment.
+   * shipment. Refused once the parcel is with Nova Poshta (`waybillDeletion`, #413).
    */
   async cancel(orderId: string, actor: User, requestId: string): Promise<AdminShipment> {
     const live = await this.live(orderId);
@@ -148,10 +149,24 @@ export class ShipmentsService {
         detail: 'This order has no waybill to delete.',
       });
     }
-    if (live.status === 'creating') {
+    const order = await this.orders.orderForShipment(orderId);
+    if (order === undefined) throw notFound();
+    const deletion = waybillDeletion(live.status, order.status);
+    if (deletion === 'busy') {
       throw new ProblemException(HttpStatus.CONFLICT, {
         code: 'shipment_busy',
         detail: 'The waybill is being created right now. Try again in a minute.',
+      });
+    }
+    if (deletion === 'refused') {
+      this.logger.warn(
+        { actorId: actor.id, orderId, reason: 'waybill_not_deletable', shipment: live.status },
+        'Staff action refused',
+      );
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'waybill_not_deletable',
+        detail: 'The parcel was already handed to Nova Poshta, so its waybill cannot be deleted.',
+        extensions: { errorCodes: [] },
       });
     }
     if (live.status === 'created') {

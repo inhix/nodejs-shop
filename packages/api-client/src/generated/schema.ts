@@ -9023,7 +9023,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Nova Poshta no longer lets it be deleted (`waybill_not_deletable`, with its `errorCodes`), or it is being created right now (`shipment_busy`). */
+            /** @description The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`). */
             409: {
                 headers: {
                     [name: string]: unknown;

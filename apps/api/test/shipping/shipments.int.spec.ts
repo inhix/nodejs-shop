@@ -10,7 +10,7 @@ import {
   sessionSchema,
   validationProblemSchema,
 } from '@shop/contracts';
-import type { PaymentMethod, Role } from '@shop/contracts';
+import type { PaymentMethod, Role, ShipmentStatus } from '@shop/contracts';
 import { and, eq, sql } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
@@ -59,6 +59,8 @@ const refusal = (code: string) => ({
 });
 
 const PARCEL = { weightKg: 1.5, lengthCm: 30, widthCm: 20, heightCm: 10 };
+
+type TrackingEvent = 'parcel_accepted' | 'parcel_delivered' | 'parcel_returned';
 
 interface Sent {
   modelName: string;
@@ -759,6 +761,67 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
 
       expect(response.statusCode).toBe(409);
       expect(code(response)).toBe('shipment_busy');
+    });
+
+    /** Puts the order's parcel in `status`, and moves the order on as tracking would have. */
+    async function track(orderId: string, status: ShipmentStatus, events: TrackingEvent[]) {
+      await database.db.update(shipments).set({ status }).where(eq(shipments.orderId, orderId));
+      for (const type of events) {
+        const result = await database.db.transaction((tx) =>
+          app.get(OrdersService).applyEvent(orderId, { type, actor: 'system' }, null, tx),
+        );
+        if (!result.ok) throw new Error(`${type} refused`);
+      }
+    }
+
+    const cancelledEvents = (shipmentId: string) =>
+      database.db
+        .select()
+        .from(outboxEvents)
+        .where(
+          and(
+            eq(outboxEvents.eventType, 'shipment.cancelled'),
+            eq(outboxEvents.aggregateId, shipmentId),
+          ),
+        );
+
+    it.each([
+      ['in_transit', ['parcel_accepted']],
+      ['arrived', ['parcel_accepted']],
+      ['returning', ['parcel_accepted']],
+      ['delivered', ['parcel_accepted', 'parcel_delivered']],
+      ['returned', ['parcel_accepted', 'parcel_returned']],
+      ['lost', ['parcel_accepted']],
+    ] satisfies [ShipmentStatus, TrackingEvent[]][])(
+      'refuses a parcel that is %s with 409, changing nothing (#413)',
+      async (status, events) => {
+        const placed = await order('cod');
+        const created = adminShipmentSchema.parse((await ship(placed.id)).json());
+        await track(placed.id, status, events);
+
+        const response = await remove(placed.id);
+
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toMatchObject({ code: 'waybill_not_deletable', errorCodes: [] });
+        expect(deleteCalls()).toEqual([]);
+        expect((await shipmentRows(placed.id))[0]?.status).toBe(status);
+        // The event would drop the COD order's receipt draft at Checkbox (#303).
+        expect(await cancelledEvents(created.id)).toEqual([]);
+      },
+    );
+
+    it('lets staff clear a parcel lost before the order shipped, and send another (#413)', async () => {
+      const placed = await order('card');
+      const created = adminShipmentSchema.parse((await ship(placed.id)).json());
+      await track(placed.id, 'lost', []);
+
+      const response = await remove(placed.id);
+
+      expect(response.statusCode).toBe(200);
+      expect(adminShipmentSchema.parse(response.json()).status).toBe('cancelled');
+      expect(deleteCalls()).toEqual([]);
+      expect(await cancelledEvents(created.id)).toHaveLength(1);
+      expect(adminShipmentSchema.parse((await ship(placed.id)).json()).status).toBe('created');
     });
 
     it('answers 404 when the order has no waybill, 403 for a customer', async () => {
