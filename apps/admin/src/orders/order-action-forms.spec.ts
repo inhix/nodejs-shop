@@ -32,6 +32,13 @@ describe('the buttons on the order page', () => {
     expect(page(['cancel'])).not.toContain(words.cancel.advicePaid);
   });
 
+  it('tells staff to switch to a transfer before paying, and asks for no text', () => {
+    const form = page(['refund_by_transfer']);
+    expect(form).toContain(words.refund_by_transfer.advice);
+    expect(form).not.toContain('name="text"');
+    expect(page(['record_refund'])).toContain('name="text"');
+  });
+
   it('says who returns the money of a returned order', () => {
     expect(page(['return'], { paymentMethod: 'card' })).toContain(words.return.advice.card);
     expect(page(['return'], { paymentMethod: 'cod' })).toContain(words.return.advice.cod);

@@ -4,7 +4,7 @@ import type { AdminOrder, AdminOrderAction } from '@shop/contracts';
 import { staffMay } from '../orders/order-state-machine.js';
 import type { OrderState } from '../orders/order-state-machine.js';
 import { isAttemptInProgress } from '../payments/payments.service.js';
-import { isWaitingForTransfer } from '../payments/refunds.service.js';
+import { isWaitingForTransfer, refusedRefund } from '../payments/refunds.service.js';
 import type { OrderRefund } from '../payments/refunds.service.js';
 import type { ShipmentOptions } from '../shipping/shipments.service.js';
 
@@ -30,6 +30,7 @@ export function allowedActions(facts: ActionFacts): AdminOrderAction[] {
       !shipment.live &&
       !payments.some((payment) => isAttemptInProgress(payment)),
     return: staffMay(order, 'return_received'),
+    refund_by_transfer: refusedRefund(refunds) !== undefined,
     record_refund: refunds.some((refund) => isWaitingForTransfer(refund)),
     create_shipment: shipment.create,
     delete_shipment: shipment.delete,

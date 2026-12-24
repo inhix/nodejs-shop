@@ -1845,13 +1845,38 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/admin/orders/{id}/refund/bank-transfer': {
+    post: {
+      operationId: 'refundAdminOrderByTransfer',
+      tags: ['admin'],
+      summary: 'Replace a refused card refund by a bank transfer (permission `orders:write`)',
+      description:
+        'The provider refused the card refund. Call this **before** sending the money: the shop stops retrying the card, and a `bank_transfer` refund waits until staff record it (`/admin/orders/{id}/refund/recorded`). If the provider says the money already went back, the card refund is settled instead and nothing is left to send. Repeating it changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The order, with the refund to send or the settled one.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem('The order has no refused card refund (`refund_not_refused`).'),
+        '503': problem(
+          'The provider did not answer, so the money may already be back (`provider_unavailable`). Do not send it; try again later.',
+        ),
+      },
+    },
+  },
   '/admin/orders/{id}/refund/recorded': {
     post: {
       operationId: 'recordAdminOrderRefund',
       tags: ['admin'],
-      summary: 'Record a cash-on-delivery refund sent by bank transfer (permission `orders:write`)',
+      summary: 'Record a refund sent by bank transfer (permission `orders:write`)',
       description:
-        'Staff sent the money back by bank transfer outside the shop: the refund is recorded with the bank reference, and the order becomes `refunded`. Repeating it changes nothing.',
+        'Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it changes nothing.',
       security: SESSION_SECURITY,
       requestParams: { path: idParamsSchema },
       requestBody: { content: { 'application/json': { schema: recordRefundRequestSchema } } },

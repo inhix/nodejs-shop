@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AccountContactReader } from './account-contact.reader.js';
 import { EmailVerificationService } from './email-verification.service.js';
 import { PasswordResetService } from './password-reset.service.js';
 import { SessionCleanupJob } from './session-cleanup.job.js';
@@ -15,7 +16,13 @@ import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
     SessionCleanupJob,
     EmailVerificationService,
     PasswordResetService,
+    AccountContactReader,
   ],
-  exports: [SessionCleanupJob, EmailVerificationService, PasswordResetService],
+  exports: [
+    SessionCleanupJob,
+    EmailVerificationService,
+    PasswordResetService,
+    AccountContactReader,
+  ],
 })
 export class UsersJobsModule {}

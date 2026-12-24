@@ -771,6 +771,7 @@ must be empty before launch (ADR 0018, #184).
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
 | `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
+| `user.second_factor_changed` | users (every `second_factor.*` audit entry: turned on, moved to another phone, reset, a recovery code used, new recovery codes) | **today:** `notifications.second_factor_changed` emails the person what changed and what to do if it was not them (#473) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.

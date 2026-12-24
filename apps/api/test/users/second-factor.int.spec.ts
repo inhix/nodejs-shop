@@ -10,13 +10,14 @@ import {
   validationProblemSchema,
 } from '@shop/contracts';
 import type { Role } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { SetupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { totpCode, totpStep } from '../../src/users/totp.js';
 import {
@@ -181,9 +182,26 @@ describe('second factor of staff (real Postgres)', () => {
     return currentUserSchema.parse((await get('/me', token)).json()).secondFactor;
   }
 
+  /** The recorded changes; each must also have written the event behind its email (#473). */
   async function auditActions(userId: string): Promise<string[]> {
     const rows = await database.db.select().from(auditLog).where(eq(auditLog.entityId, userId));
-    return rows.map((row) => row.action);
+    const actions = rows.map((row) => row.action);
+    const events = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, userId),
+          eq(outboxEvents.eventType, 'user.second_factor_changed'),
+        ),
+      )
+      .orderBy(outboxEvents.id);
+    expect(events.map((event) => event.payload)).toEqual(
+      actions
+        .filter((action) => action.startsWith('second_factor.'))
+        .map((action) => ({ userId, change: action.replace('second_factor.', '') })),
+    );
+    return actions;
   }
 
   function codeOf(response: { json: () => unknown }): string | undefined {

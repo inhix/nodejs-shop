@@ -1,21 +1,9 @@
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
 import { EVENTS_WITHOUT_CONSUMER } from '../src/platform/outbox/events-without-consumer.js';
-
-const SRC = fileURLToPath(new URL('../src/', import.meta.url));
-
-/** Every file under src/ whose name ends with `suffix`. */
-function filesEnding(suffix: string, dir = SRC): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return filesEnding(suffix, path);
-    return entry.name.endsWith(suffix) ? [path] : [];
-  });
-}
+import { filesEnding } from './support/source-files.js';
 
 /** An outbox event definition (`defineEvent`), wherever it is exported, nested in records too. */
 function eventTypesIn(value: unknown, found = new Set<string>()): Set<string> {

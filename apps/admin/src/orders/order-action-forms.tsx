@@ -9,8 +9,12 @@ import { ORDER_PAGE_ACTIONS } from './order-action-state';
 import type { OrderPageAction } from './order-action-state';
 import { runOrderAction } from './order-actions';
 
-/** Actions that ask before they run, and the most their text may hold (the API's limits). */
+/** Actions with a text, and the most it may hold (the API's limits). */
 const MAX_TEXT = { cancel: 500, return: 500, record_refund: 100 } as const;
+
+type ActionWithText = keyof typeof MAX_TEXT;
+
+const hasText = (action: OrderPageAction): action is ActionWithText => action in MAX_TEXT;
 
 interface OrderActionFormsProps {
   orderId: string;
@@ -35,6 +39,7 @@ export function OrderActionForms({ orderId, allowed, method, paid }: OrderAction
   const advice = {
     cancel: paid ? t('cancel.advicePaid') : t('cancel.advice'),
     return: t(`return.advice.${money}`),
+    refund_by_transfer: t('refund_by_transfer.advice'),
     record_refund: t('record_refund.advice'),
   };
   const fields = (action: OrderPageAction) => (
@@ -84,15 +89,17 @@ export function OrderActionForms({ orderId, allowed, method, paid }: OrderAction
               >
                 {fields(action)}
                 <p className="text-sm">{advice[action]}</p>
-                <FormField
-                  name="text"
-                  label={t(`${action}.field`)}
-                  maxLength={MAX_TEXT[action]}
-                  autoComplete="off"
-                  required={action !== 'record_refund'}
-                  defaultValue={last === action ? state.typed : undefined}
-                  error={last === action && state.invalid ? t(`${action}.invalid`) : undefined}
-                />
+                {hasText(action) && (
+                  <FormField
+                    name="text"
+                    label={t(`${action}.field`)}
+                    maxLength={MAX_TEXT[action]}
+                    autoComplete="off"
+                    required={action !== 'record_refund'}
+                    defaultValue={last === action ? state.typed : undefined}
+                    error={last === action && state.invalid ? t(`${action}.invalid`) : undefined}
+                  />
+                )}
                 <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
                   {pending ? t('working') : t(`${action}.confirm`)}
                 </Button>

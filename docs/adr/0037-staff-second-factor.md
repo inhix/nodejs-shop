@@ -69,6 +69,10 @@ with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. 
 **Audit log:** `second_factor.enabled`, `.replaced`, `.reset`, `.recovery_code_used` and
 `.recovery_codes_replaced`.
 
+**An email to the person** for each of these (#473), through the outbox (ADR 0018, ADR 0023): what
+changed, when, and to set a new password if it was not them. The entry and the event are written
+together in the transaction that makes the change (`SecondFactorChanges`). Never a code or key.
+
 **Rollout:** the API first, then the admin screens, then required for every staff and admin account
 (#446, 7d-2 and 7d-3). Until the last step an account without a second factor works as before.
 

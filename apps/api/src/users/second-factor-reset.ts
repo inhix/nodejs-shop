@@ -1,16 +1,15 @@
 import { eq } from 'drizzle-orm';
 
 import type { Transaction } from '../database/drizzle.js';
-import type { AuditService } from '../platform/audit/audit.service.js';
+import type { ChangedBy, SecondFactorChanges } from './second-factor-changes.js';
 import type { SessionStore } from './session.store.js';
 import { secondFactors } from './users.schema.js';
 
 export interface SecondFactorReset {
   readonly tx: Transaction;
   readonly sessions: SessionStore;
-  readonly audit: AuditService;
-  /** `actorId` is `null` for the operator's command. */
-  readonly by: { readonly actorId: string | null; readonly requestId: string };
+  readonly changes: SecondFactorChanges;
+  readonly by: ChangedBy;
 }
 
 /**
@@ -20,7 +19,7 @@ export interface SecondFactorReset {
  */
 export async function removeSecondFactor(
   userId: string,
-  { tx, sessions, audit, by }: SecondFactorReset,
+  { tx, sessions, changes, by }: SecondFactorReset,
 ): Promise<boolean> {
   const removed = await tx
     .delete(secondFactors)
@@ -28,10 +27,6 @@ export async function removeSecondFactor(
     .returning({ id: secondFactors.id });
   if (removed.length === 0) return false;
   await sessions.revokeAllForUser(userId, tx);
-  await audit.record(
-    { action: 'second_factor.reset', entityType: 'user', entityId: userId },
-    by,
-    tx,
-  );
+  await changes.record('reset', userId, by, tx);
   return true;
 }
