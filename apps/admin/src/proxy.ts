@@ -4,11 +4,23 @@ import { refreshSession } from '@shop/next-session/session-refresh';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-import { getConfig } from './config';
+import { getConfig, imageOrigins } from './config';
+import { contentSecurityPolicy } from './security/content-security-policy';
 import { HAD_SESSION_COOKIE } from './staff/session-hint';
 
 /** The pages anyone may open; every other page needs a staff session. */
 const PUBLIC_PAGES: ReadonlySet<string> = new Set(['/login', '/no-access']);
+
+let pagePolicy: string | undefined;
+
+/** `next.config.ts`'s baseline plus the image origins, which come from the environment (#444). */
+function pageContentSecurityPolicy(): string {
+  pagePolicy ??= contentSecurityPolicy({
+    development: process.env.NODE_ENV === 'development',
+    ...imageOrigins(getConfig()),
+  });
+  return pagePolicy;
+}
 
 /**
  * Staff only (#324). A request for a staff page without a session cookie goes to
@@ -16,7 +28,7 @@ const PUBLIC_PAGES: ReadonlySet<string> = new Set(['/login', '/no-access']);
  * only the cookie is read here, never the API, so prefetches stay cheap. Whether the session is
  * still valid and belongs to staff is the pages' check (`requireStaff`), and the API decides
  * every call anyway. Then the session cookie follows the API session's sliding expiry
- * (ADR 0012), as in the storefront.
+ * (ADR 0012), and pages get their Content-Security-Policy (ADR 0027), as in the storefront.
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
@@ -31,6 +43,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
   const response = NextResponse.next();
   await refreshSession(request, response, getConfig().API_URL);
+  response.headers.set('content-security-policy', pageContentSecurityPolicy());
   return response;
 }
 

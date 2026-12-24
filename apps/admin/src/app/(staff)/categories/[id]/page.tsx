@@ -7,6 +7,7 @@ import { getTranslations } from 'next-intl/server';
 import { CategoryDelete } from '../../../../categories/category-delete';
 import { CategoryForm } from '../../../../categories/category-form';
 import { CategoriesUnavailable, CategoryPage } from '../../../../categories/category-page';
+import { CategoryPhoto } from '../../../../categories/category-photo';
 import { parentOptions } from '../../../../categories/category-tree';
 import { loadCategories } from '../../../../categories/load-categories';
 import { requireStaff } from '../../../../staff/current-staff';
@@ -42,6 +43,7 @@ export default async function EditCategoryPage({ params }: Props) {
         </Link>
       )}
       <CategoryForm category={category} parents={parentOptions(items, id)} />
+      <CategoryPhoto category={category} />
       <CategoryDelete
         category={category}
         subcategories={items.filter((item) => item.parentId === id).length}

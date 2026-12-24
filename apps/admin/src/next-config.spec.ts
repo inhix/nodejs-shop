@@ -27,7 +27,7 @@ describe('next.config', () => {
     const headers = securityHeaders(false);
     expect(header(headers, 'Content-Security-Policy')).toBe(
       "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' blob: data:; font-src 'self'; object-src 'none'; base-uri 'self'; " +
+        "img-src 'self' blob: data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; " +
         "form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests",
     );
     expect(header(headers, 'Strict-Transport-Security')).toBe(
