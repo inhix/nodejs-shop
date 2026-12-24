@@ -10,6 +10,7 @@ import {
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 
 import type { AppConfig } from '../../config/config.js';
+import { awsTimeouts } from '../aws-timeouts.js';
 import type {
   ListedObject,
   ObjectStorage,
@@ -54,9 +55,9 @@ export class S3ObjectStorage implements ObjectStorage {
             secretAccessKey: config.S3_SECRET_ACCESS_KEY,
           },
         }),
-      // A staff member waits on these calls: fail within seconds, never hang (the SDK's
-      // default has no timeout).
-      requestHandler: { connectionTimeout: 2_000, requestTimeout: 5_000 },
+      // A staff member waits on these calls: about 15 seconds at most over the SDK's three
+      // attempts, never a hang.
+      requestHandler: awsTimeouts(5_000),
     });
   }
 
