@@ -1,5 +1,5 @@
 import type { AdminProductImage, ImageContentType, LocalizedText } from '@shop/contracts';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 
 import type { DbExecutor } from '../database/drizzle.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
@@ -85,6 +85,22 @@ export async function imagesOf(executor: DbExecutor, productId: string): Promise
     .from(productImages)
     .where(eq(productImages.productId, productId))
     .orderBy(asc(productImages.sortOrder), asc(productImages.id));
+}
+
+/** Each product's first image (its card picture), for one page of products. */
+export async function firstImages(executor: DbExecutor, productIds: readonly string[]) {
+  if (productIds.length === 0) return new Map<string, never>();
+  const rows = await executor
+    .selectDistinctOn([productImages.productId], {
+      productId: productImages.productId,
+      s3Key: productImages.s3Key,
+      alt: productImages.alt,
+      variantId: productImages.variantId,
+    })
+    .from(productImages)
+    .where(inArray(productImages.productId, [...productIds]))
+    .orderBy(productImages.productId, asc(productImages.sortOrder), asc(productImages.id));
+  return new Map(rows.map((row) => [row.productId, row]));
 }
 
 export function toAdminImage(row: ImageRow, storage: ObjectStorage): AdminProductImage {

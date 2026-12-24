@@ -86,10 +86,16 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   customer's section shows active cash-on-delivery blocks and changes them (#429); the
   waybill section creates and deletes the Nova Poshta waybill (#436; locally against the fake,
   `docs/runbooks/nova-poshta-sandbox.md`).
-- `/categories`: the category tree (#442), `src/categories/`. "Вище" / "нижче" work on the list as
-  it is when pressed, and `PUT /admin/categories/order` saves a parent's whole order in one step.
+- `/categories`: the category tree (#442), `src/categories/`. Dragging (`src/staff/sortable-list.tsx`,
+  on dnd-kit, #450) and "вище" / "нижче" work on the list as it is when used, and `PUT /admin/categories/order` saves a parent's whole order in one step.
   `/categories/new` and `/categories/<id>` create, change, move and delete one (#443),
   and set its photo: the browser sends the file straight to storage (ADR 0015, #444).
+- `/products`: every product, newest first (#454), `src/products/`: photo, category, price range,
+  stock and status. The address holds the filters: `q` (part of the Ukrainian name or a SKU),
+  `category` (an ID, subcategories included), `status` and `cursor`. `/products/new` keeps a
+  draft with its first variant; `/products/<id>` changes texts, category, status and address, or
+  deletes it (#455). Going on sale without a photo or stock is asked about, not refused. The same form
+  holds the fabric details and the sample price (#456, ADR 0033, ADR 0034).
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
   waybills at once (#439): sizes once for all, a weight for each order to include.

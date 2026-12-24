@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { moveCategory } from './category-order-actions';
-import { categoryTree, movedOrder } from './category-tree';
+import { categoryTree, droppedOrder, movedOrder, withDrop } from './category-tree';
 import { CategoryTreeView } from './category-tree-view';
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -63,6 +63,32 @@ describe('the category tree', () => {
     });
     expect(movedOrder(ITEMS, LINEN, 'up')).toBeNull();
     expect(movedOrder(ITEMS, SHOES, 'down')).toBeNull();
+  });
+});
+
+describe('dropping a category', () => {
+  const VISCOSE = category(5, 1, 'Віскоза');
+  const items = [...ITEMS, VISCOSE];
+
+  it('puts it before a sibling, or last, and nowhere when that sibling is gone', () => {
+    const order = (beforeId: string | null) => droppedOrder(items, LINEN, beforeId);
+    expect(order(id(5))).toEqual({ parentId: id(1), ids: [id(3), id(2), id(5)], place: 2 });
+    expect(order(null)).toEqual({ parentId: id(1), ids: [id(3), id(5), id(2)], place: 3 });
+    // A top-level category is not a sibling.
+    expect(order(id(4))).toBeNull();
+  });
+
+  it('shows the drop at once, with its subcategories', () => {
+    const names = (beforeId: string | null) =>
+      categoryTree(withDrop(items, { id: id(1), beforeId })).map((node) => [
+        node.category.name.uk,
+        node.children.length,
+      ]);
+    expect(names(null)).toEqual([
+      ['Взуття', 0],
+      ['Тканини', 3],
+    ]);
+    expect(withDrop(items, { id: id(9), beforeId: null })).toBe(items);
   });
 });
 
@@ -128,6 +154,24 @@ describe('moveCategory', () => {
 
     expect(sent).toEqual([['/admin/categories/order', { parentId: id(1), ids: [id(2), id(3)] }]]);
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('saves a drop against the list as it is now', async () => {
+    const sent = stubApi([FABRIC, COTTON, LINEN, SHOES]);
+    expect(await press(`before:${id(2)}:${id(3)}`)).toEqual({
+      moved: { name: 'Льон', place: 1, count: 2 },
+    });
+    expect(await press(`last:${id(3)}`)).toMatchObject({ moved: { place: 2 } });
+    expect(sent).toEqual([
+      ['/admin/categories/order', { parentId: id(1), ids: [id(2), id(3)] }],
+      ['/admin/categories/order', { parentId: id(1), ids: [id(2), id(3)] }],
+    ]);
+  });
+
+  it('sends nothing when the category it was dropped before is gone', async () => {
+    const sent = stubApi(ITEMS);
+    expect(await press(`before:${id(2)}:${id(9)}`)).toEqual({ problem: 'categories_changed' });
+    expect(sent).toEqual([]);
   });
 
   it('sends nothing at the edge, or for a category that is gone', async () => {

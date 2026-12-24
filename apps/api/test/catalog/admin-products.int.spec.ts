@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.factory.js';
 import { productDetails, productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
+import { productImages } from '../../src/catalog/catalog.schema.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -304,6 +305,77 @@ describe('admin products and variants (real Postgres)', () => {
       ]);
       const active = await call('GET', `/admin/products?status=active&categoryId=${listCategory}`);
       expect(adminProductListSchema.parse(active.json()).items).toEqual([]);
+    });
+
+    it('finds the products of every category below, but not of deleted ones (#454)', async () => {
+      const top = await newCategory();
+      const child = async (parentId: string) =>
+        adminCategorySchema.parse(
+          (
+            await call('POST', '/admin/categories', { name: { uk: unique('Під') }, parentId })
+          ).json(),
+        ).id;
+      const middle = await child(top);
+      const bottom = await child(middle);
+      const deep = await created({ categoryId: bottom });
+      const own = await created({ categoryId: top });
+      await created();
+      const found = async (id: string) =>
+        adminProductListSchema
+          .parse((await call('GET', `/admin/products?categoryId=${id}`)).json())
+          .items.map((item) => item.id);
+      expect(await found(top)).toEqual([own.id, deep.id]);
+      expect(await found(middle)).toEqual([deep.id]);
+      expect(await found(randomUUID())).toEqual([]);
+    });
+
+    it('shows the first photo, the prices as entered and what is left to sell (#454)', async () => {
+      const listCategory = await newCategory();
+      const fabric = await created({
+        categoryId: listCategory,
+        variants: [30_000, 25_050].map((amount, index) => ({
+          measure: 'length',
+          sku: unique('FAB'),
+          pricePerMetre: { amount, currency: 'UAH' },
+          minQuantity: 5,
+          attributes: { color: String(index) },
+        })),
+      });
+      const piece = await created({ categoryId: listCategory });
+      const setStock = (index: number, onHand: number) =>
+        app.inject({
+          method: 'PUT',
+          url: `/admin/variants/${fabric.variants[index]?.id ?? ''}/stock`,
+          headers: bearer(),
+          payload: { onHand, expectedOnHand: 0, reason: 'received' },
+        });
+      expect((await setStock(0, 453)).statusCode).toBe(200);
+      // 40 cm are left of the second, and its smallest cut is 50.
+      expect((await setStock(1, 4)).statusCode).toBe(200);
+      await database.db.insert(productImages).values([
+        { productId: fabric.id, s3Key: `products/${fabric.id}/second.webp`, sortOrder: 1 },
+        { productId: fabric.id, s3Key: `products/${fabric.id}/first.webp`, sortOrder: 0 },
+      ]);
+      const list = adminProductListSchema.parse(
+        (await call('GET', `/admin/products?categoryId=${listCategory}`)).json(),
+      );
+      const uah = (amount: number) => ({ amount, currency: 'UAH' });
+      expect(list.items).toMatchObject([
+        {
+          id: piece.id,
+          imageUrl: null,
+          measure: 'piece',
+          price: { from: uah(12_500), to: uah(12_500) },
+          stock: { available: 0, soldOutVariants: 1 },
+        },
+        {
+          id: fabric.id,
+          imageUrl: expect.stringMatching(/\/first\.webp$/) as string,
+          measure: 'length',
+          price: { from: uah(25_050), to: uah(30_000) },
+          stock: { available: 457, soldOutVariants: 1 },
+        },
+      ]);
     });
   });
 

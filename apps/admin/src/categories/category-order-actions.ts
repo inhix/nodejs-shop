@@ -8,17 +8,24 @@ import { z } from 'zod';
 import { getApiClient } from '../api-client';
 import { orderProblemOf } from './category-order-state';
 import type { CategoryOrderState } from './category-order-state';
-import { movedOrder, MOVES } from './category-tree';
+import { droppedOrder, movedOrder, MOVES } from './category-tree';
 
-/** The pressed button's value: `up:<id>` or `down:<id>`. */
+/** A pressed button, `up:<id>` or `down:<id>`, or a drop: `before:<id>:<sibling>`, `last:<id>`. */
 const pressedSchema = z
   .string()
   .transform((value) => value.split(':'))
-  .pipe(z.tuple([z.enum(MOVES), uuidInputSchema]));
+  .pipe(
+    z.union([
+      z.tuple([z.enum(MOVES), uuidInputSchema]),
+      z.tuple([z.literal('last'), uuidInputSchema]),
+      z.tuple([z.literal('before'), uuidInputSchema, uuidInputSchema]),
+    ]),
+  );
 
 /**
- * Moves a category one place among its siblings (#442). The place is worked out from the list as
- * it is now, not as the page showed it, so a press never undoes a colleague's change.
+ * Moves a category among its siblings: one place (#442), or to where it was dropped (#450). The
+ * new order is worked out from the list as it is now, not as the page showed it, so a move never
+ * undoes a colleague's change.
  */
 export async function moveCategory(
   _previous: CategoryOrderState,
@@ -26,7 +33,7 @@ export async function moveCategory(
 ): Promise<CategoryOrderState> {
   const pressed = pressedSchema.safeParse(form.get('move'));
   if (!pressed.success) return { problem: 'generic' };
-  const [move, id] = pressed.data;
+  const [move, id, beforeId = null] = pressed.data;
 
   const client = await getApiClient();
   const list = await load(adminCategoryListSchema, () => client.GET('/admin/categories'));
@@ -37,10 +44,13 @@ export async function moveCategory(
     refresh();
     return { problem: 'categories_changed' };
   }
-  const order = movedOrder(items, category, move);
+  const dropped = move === 'last' || move === 'before';
+  const order = dropped
+    ? droppedOrder(items, category, beforeId)
+    : movedOrder(items, category, move);
   if (order === null) {
     refresh();
-    return { edge: category.name.uk };
+    return dropped ? { problem: 'categories_changed' } : { edge: category.name.uk };
   }
   const saved = await load(adminCategoryListSchema, () =>
     client.PUT('/admin/categories/order', {

@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
 import {
   compositionPartSchema,
   DENSITY_RANGE_BOUNDS,
@@ -37,7 +36,7 @@ import type {
   StoreSuggestions,
   StoreSuggestionsQuery,
 } from '@shop/contracts';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -48,10 +47,14 @@ import { ValidationProblemException } from '../http/validation.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
-import { categories, productImages, products, productVariants } from './catalog.schema.js';
-import { categorySummaries, categorySummaryRowSchema } from './category-summaries.js';
+import { categories, products, productVariants } from './catalog.schema.js';
+import {
+  categoryScope,
+  categorySummaries,
+  categorySummaryRowSchema,
+} from './category-summaries.js';
 import { notFound } from './editing.js';
-import { imagesOf } from './images.js';
+import { firstImages, imagesOf } from './images.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
 import { samplePriceOf } from './sample-price.js';
 import { matchingCategories, searchTerms } from './search.js';
@@ -223,22 +226,6 @@ export class StoreCatalogService {
     };
   }
 
-  /** Each product's first image (the card picture), for one page of products. */
-  private async firstImages(productIds: readonly string[]) {
-    if (productIds.length === 0) return new Map<string, never>();
-    const rows = await this.db
-      .selectDistinctOn([productImages.productId], {
-        productId: productImages.productId,
-        s3Key: productImages.s3Key,
-        alt: productImages.alt,
-        variantId: productImages.variantId,
-      })
-      .from(productImages)
-      .where(inArray(productImages.productId, [...productIds]))
-      .orderBy(productImages.productId, asc(productImages.sortOrder), asc(productImages.id));
-    return new Map(rows.map((row) => [row.productId, row]));
-  }
-
   async categories(locale: Locale): Promise<StoreCategoryList> {
     return { items: await this.summariesOf(locale) };
   }
@@ -321,7 +308,10 @@ export class StoreCatalogService {
     rows: readonly z.infer<typeof cardRowSchema>[],
     locale: Locale,
   ): Promise<ProductSummary[]> {
-    const images = await this.firstImages(rows.map((row) => row.id));
+    const images = await firstImages(
+      this.db,
+      rows.map((row) => row.id),
+    );
     return rows.map((row) => {
       const image = images.get(row.id);
       return {
@@ -445,16 +435,7 @@ export class StoreCatalogService {
         .from(categories)
         .where(and(eq(categories.slug, query.category), isNull(categories.deletedAt)));
       if (category === undefined) throw notFound('category');
-      scope = sql`p.category_id IN (
-        WITH RECURSIVE scope AS (
-          SELECT c.id, 1 AS level FROM categories c WHERE c.id = ${category.id}
-          UNION ALL
-          SELECT c.id, s.level + 1 FROM categories c JOIN scope s ON c.parent_id = s.id
-          -- A tree is never deeper; the bound stops a cycle from running forever (#105).
-          WHERE c.deleted_at IS NULL AND s.level <= ${MAX_CATEGORY_DEPTH}
-        )
-        SELECT scope.id FROM scope
-      )`;
+      scope = sql`p.category_id IN (${categoryScope(category.id)})`;
     }
     // Every outer column is written with its alias ("p.id"): inside a subquery, a bare "id"
     // would mean the subquery's own table (the bug found in #78).
