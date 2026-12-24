@@ -814,6 +814,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/categories/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put one parent's subcategories in a new order (permission `catalog:write`)
+         * @description All or nothing. `ids` are all the subcategories of `parentId` (`null` = the top level), first to last. Each one whose place changes gets a new version.
+         */
+        put: operations["orderCategories"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/categories/{id}": {
         parameters: {
             query?: never;
@@ -1583,6 +1603,10 @@ export interface components {
             uk: string;
             en?: string;
         };
+        OrderCategoriesRequest: {
+            parentId: string | null;
+            ids: string[];
+        };
         UpdateCategoryRequest: {
             version: components["schemas"]["Version"];
             name?: components["schemas"]["LocalizedTextInput"];
@@ -2289,7 +2313,27 @@ export interface components {
             [key: string]: unknown;
         };
         AdminCategoryList: {
-            items: components["schemas"]["AdminCategory"][];
+            items: components["schemas"]["AdminCategoryListItem"][];
+        };
+        AdminCategoryListItem: {
+            /** Format: uuid */
+            id: string;
+            parentId: string | null;
+            slug: components["schemas"]["Slug"];
+            name: components["schemas"]["LocalizedText"];
+            sortOrder: number;
+            imageUrl: string | null;
+            version: components["schemas"]["Version"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            productCount: number;
+        };
+        /** @description Ukrainian is required; English is optional. */
+        LocalizedText: {
+            uk: string;
+            en?: string;
         };
         AdminCategory: {
             /** Format: uuid */
@@ -2304,11 +2348,6 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-        };
-        /** @description Ukrainian is required; English is optional. */
-        LocalizedText: {
-            uk: string;
-            en?: string;
         };
         ImageUpload: {
             key: components["schemas"]["ImageKey"];
@@ -5970,6 +6009,106 @@ export interface operations {
                 };
             };
             /** @description The slug is taken (`slug_taken`) or the parent is already at the deepest level (`category_too_deep`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    orderCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderCategoriesRequest"];
+            };
+        };
+        responses: {
+            /** @description Every category, as `listCategories`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategoryList"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `ids` are no longer exactly this parent's subcategories (`categories_changed`): load the list again. */
             409: {
                 headers: {
                     [name: string]: unknown;

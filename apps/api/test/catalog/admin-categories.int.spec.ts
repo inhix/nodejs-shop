@@ -8,7 +8,7 @@ import {
   sessionSchema,
   validationProblemSchema,
 } from '@shop/contracts';
-import type { AdminCategory, Role } from '@shop/contracts';
+import type { AdminCategory, AdminCategoryListItem, Role } from '@shop/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -340,6 +340,119 @@ describe('admin categories (real Postgres)', () => {
       const category = await created();
       await remove(category.id, 1);
       expect((await patch(category.id, { version: 2, sortOrder: 1 })).statusCode).toBe(404);
+    });
+  });
+
+  async function listed(): Promise<AdminCategoryListItem[]> {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/admin/categories',
+      headers: bearer(),
+    });
+    return adminCategoryListSchema.parse(response.json()).items;
+  }
+
+  describe('GET /admin/categories', () => {
+    it("counts a category's own products, drafts included and deleted ones not (#442)", async () => {
+      const parent = await created();
+      const child = await created({ parentId: parent.id });
+      const product = (categoryId: string, extra = {}) => ({
+        categoryId,
+        slug: unique('counted'),
+        name: { uk: 'Товар' },
+        ...extra,
+      });
+      await database.db
+        .insert(products)
+        .values([
+          product(child.id, { status: 'active' }),
+          product(child.id, { status: 'draft' }),
+          product(child.id, { deletedAt: new Date() }),
+        ]);
+      const items = await listed();
+      expect(items.find((item) => item.id === child.id)?.productCount).toBe(2);
+      expect(items.find((item) => item.id === parent.id)?.productCount).toBe(0);
+    });
+  });
+
+  describe('PUT /admin/categories/order', () => {
+    async function order(body: Record<string, unknown>, headers: Record<string, string>) {
+      return app.inject({ method: 'PUT', url: '/admin/categories/order', headers, payload: body });
+    }
+
+    async function family(): Promise<{ parentId: string; ids: [string, string, string] }> {
+      const { id: parentId } = await created();
+      // All with sort order 0, as `POST` leaves them when none is given.
+      const [a, b, c] = [
+        await created({ parentId }),
+        await created({ parentId }),
+        await created({ parentId }),
+      ];
+      return { parentId, ids: [a.id, b.id, c.id] };
+    }
+
+    const childrenOf = async (parentId: string) =>
+      (await listed()).filter((item) => item.parentId === parentId);
+
+    it('saves the order, with a new version and an audit entry only where a place changed', async () => {
+      const {
+        parentId,
+        ids: [a, b, c],
+      } = await family();
+      const response = await order({ parentId, ids: [a, c, b] }, bearer());
+      expect(response.statusCode).toBe(200);
+      const answered = adminCategoryListSchema.parse(response.json()).items;
+      expect(answered).toEqual(await listed());
+      expect(
+        (await childrenOf(parentId)).map(({ id, sortOrder, version }) => [id, sortOrder, version]),
+      ).toEqual([
+        [a, 0, 1],
+        [c, 1, 2],
+        [b, 2, 2],
+      ]);
+      expect(await auditFor(a)).toHaveLength(1);
+      expect((await auditFor(c)).map((entry) => entry.changes)).toContainEqual({
+        sortOrder: { from: 0, to: 1 },
+      });
+    });
+
+    it('orders the top level', async () => {
+      await created();
+      const top = (await listed()).filter((item) => item.parentId === null).map(({ id }) => id);
+      const reversed = top.toReversed();
+      expect((await order({ parentId: null, ids: reversed }, bearer())).statusCode).toBe(200);
+      expect((await listed()).filter((item) => item.parentId === null).map(({ id }) => id)).toEqual(
+        reversed,
+      );
+    });
+
+    it("refuses anything but all of the parent's subcategories, and changes nothing", async () => {
+      const {
+        parentId,
+        ids: [a, b, c],
+      } = await family();
+      const elsewhere = await created();
+      const gone = await created({ parentId });
+      await remove(gone.id, 1);
+      for (const ids of [
+        [c, b],
+        [c, b, a, gone.id],
+        [c, b, elsewhere.id],
+        [c, b, a, elsewhere.id],
+      ]) {
+        const response = await order({ parentId, ids }, bearer());
+        expect([response.statusCode, code(response)]).toEqual([409, 'categories_changed']);
+      }
+      expect((await childrenOf(parentId)).map(({ id }) => id)).toEqual([a, b, c]);
+      expect((await order({ parentId, ids: [a, a, b] }, bearer())).statusCode).toBe(400);
+    });
+
+    it('needs a session and catalog:write', async () => {
+      const { parentId, ids } = await family();
+      const body = { parentId, ids: ids.toReversed() };
+      expect((await order(body, {})).statusCode).toBe(401);
+      expect((await order(body, bearer(await tokenFor('customer')))).statusCode).toBe(403);
+      expect((await childrenOf(parentId)).map(({ id }) => id)).toEqual(ids);
     });
   });
 

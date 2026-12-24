@@ -3,7 +3,7 @@ export const SECTIONS = [
   { key: 'overview', href: '/', ready: true },
   { key: 'orders', href: '/orders', ready: true },
   { key: 'products', href: '/products', ready: false },
-  { key: 'categories', href: '/categories', ready: false },
+  { key: 'categories', href: '/categories', ready: true },
   { key: 'waybills', href: '/waybills', ready: true },
   { key: 'users', href: '/users', ready: false },
 ] as const;
