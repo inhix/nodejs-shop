@@ -4,12 +4,14 @@ import { PRODUCT_STATUSES } from '@shop/contracts';
 import type { AdminProduct } from '@shop/contracts';
 import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
-import { useActionState, useEffect, useRef } from 'react';
+import { useActionState } from 'react';
 
 import { CategoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { SelectField } from '../staff/select-field';
 import { TextAreaField } from '../staff/text-area-field';
+import { useFirstInvalid } from '../staff/use-first-invalid';
+import { useSeen } from '../staff/use-seen';
 import { DetailsFields } from './details-fields';
 import { FormResult } from './form-result';
 import { saveProduct } from './product-form-actions';
@@ -28,12 +30,8 @@ export function ProductForm({ product, categories }: ProductFormProps) {
   const t = useTranslations('ProductForm');
   const tStatus = useTranslations('ProductStatus');
   const [state, run, pending] = useActionState(saveProduct, {});
-  const form = useRef<HTMLFormElement>(null);
-  // Goes to the first field to correct, once the fields are open again.
-  useEffect(() => {
-    if (pending || state.errors === undefined) return;
-    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [state, pending]);
+  const version = useSeen(product.version, state, pending);
+  const form = useFirstInvalid(state, pending);
   const now = fieldsOf(product);
   const details = useDetailsText(product);
   const values = state.typed ?? now;
@@ -55,7 +53,7 @@ export function ProductForm({ product, categories }: ProductFormProps) {
       {/* Saving resets the form when it is done: what was changed meanwhile would be lost. */}
       <fieldset disabled={pending} className="contents">
         <input type="hidden" name="id" value={product.id} />
-        <input type="hidden" name="version" value={product.version} />
+        <input type="hidden" name="version" value={version} />
         <FormField
           {...field('nameUk')}
           defaultValue={values.nameUk}
@@ -99,7 +97,10 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           field={field}
         />
         {/* By the button: the top of this long form is out of sight. */}
-        <FormResult state={state}>
+        <FormResult
+          state={state}
+          problem={state.problem === undefined ? undefined : t(`problems.${state.problem}`)}
+        >
           {state.problem === 'stale_version' && (
             <>
               <p>{t('now')}</p>

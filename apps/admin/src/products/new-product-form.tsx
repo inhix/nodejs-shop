@@ -29,7 +29,10 @@ export function NewProductForm({ categories, categoryId = '' }: NewProductFormPr
   };
   return (
     <form action={run} className="flex max-w-xl flex-col gap-4" noValidate>
-      <FormResult state={state} />
+      <FormResult
+        state={state}
+        problem={state.problem === undefined ? undefined : t(`problems.${state.problem}`)}
+      />
       {/* Saving resets the form when it is done: what was changed meanwhile would be lost. */}
       <fieldset disabled={pending} className="contents">
         <FormField
