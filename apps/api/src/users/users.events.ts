@@ -20,3 +20,20 @@ export const userPasswordResetRequested = defineEvent(
   'user.password_reset_requested',
   z.object({ userId: z.uuid() }).strict(),
 );
+
+/** The audit log's `second_factor.*` actions (ADR 0037). */
+export const SECOND_FACTOR_CHANGES = [
+  'enabled',
+  'replaced',
+  'reset',
+  'recovery_code_used',
+  'recovery_codes_replaced',
+] as const;
+
+export type SecondFactorChange = (typeof SECOND_FACTOR_CHANGES)[number];
+
+/** Someone's second factor changed or a recovery code was used: they get an email (#473). */
+export const userSecondFactorChanged = defineEvent(
+  'user.second_factor_changed',
+  z.object({ userId: z.uuid(), change: z.enum(SECOND_FACTOR_CHANGES) }).strict(),
+);

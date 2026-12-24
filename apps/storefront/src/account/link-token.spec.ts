@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { takeTokenFromLocation, tokenFromHash } from './link-token';
+import {
+  keepVerificationToken,
+  takeKeptVerificationToken,
+  takeTokenFromLocation,
+  tokenFromHash,
+} from './link-token';
 
 const TOKEN = 'abcDEF0123456789_-xyzabcDEF0123456789_-xyz1';
 
@@ -46,5 +51,39 @@ describe('takeTokenFromLocation', () => {
 
     expect(takeTokenFromLocation()).toBeNull();
     expect(replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe('the verification token kept while signing in (#476 U1)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is handed back once', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('window', {
+      sessionStorage: {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => kept.set(key, value),
+        removeItem: (key: string) => kept.delete(key),
+      },
+    });
+
+    keepVerificationToken(TOKEN);
+
+    expect(takeKeptVerificationToken()).toBe(TOKEN);
+    expect(takeKeptVerificationToken()).toBeNull();
+  });
+
+  it('is simply not there when the browser refuses storage', () => {
+    vi.stubGlobal('window', {
+      get sessionStorage(): Storage {
+        throw new DOMException('denied', 'SecurityError');
+      },
+    });
+
+    keepVerificationToken(TOKEN);
+
+    expect(takeKeptVerificationToken()).toBeNull();
   });
 });

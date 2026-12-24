@@ -37,6 +37,9 @@ const TIMEOUT_MS = 10_000;
 const API_VERSION = 7;
 
 /** A request the API refused, or a payment it does not know. */
+/** For a payment made in the page's last second, and for clocks that differ. */
+const UNOPENED_GRACE_MS = 2 * 60 * 1000;
+
 const errorSchema = z.object({ result: z.literal('error'), err_code: z.string().optional() });
 
 /** `action: reports`: only the fields the payout check reads (#297). */
@@ -125,18 +128,20 @@ export class LiqpayProvider implements PaymentProvider {
   /**
    * `action: status` by our `order_id`. LiqPay knows no payment until the customer opens the
    * page (`payment_not_found`, checked in the sandbox): that is nothing to report until the
-   * attempt's own deadline passes, and then it expired unpaid (ADR 0019; #177, decision 3).
+   * attempt's own deadline passes, and then it expired unpaid (ADR 0019; #177, decision 3): two
+   * minutes later, because reconciliation never asks about an expired attempt again (#484 X2).
    */
   async fetchStatus(attempt: StatusQuery): Promise<ProviderUpdate | null> {
     const body = await this.request({ action: 'status', order_id: attempt.providerRef });
     const refused = errorSchema.safeParse(body);
     if (refused.success && refused.data.err_code === 'payment_not_found') {
-      if (attempt.expiresAt === null || attempt.expiresAt > new Date()) return null;
+      const closedAt = attempt.expiresAt?.getTime();
+      if (closedAt === undefined || Date.now() < closedAt + UNOPENED_GRACE_MS) return null;
       return {
         provider: 'liqpay',
         providerRef: attempt.providerRef,
         status: 'expired',
-        modifiedAt: attempt.expiresAt,
+        modifiedAt: new Date(closedAt),
         amount: 0,
         currency: 'UAH',
         failureReason: null,
@@ -154,6 +159,7 @@ export class LiqpayProvider implements PaymentProvider {
       throw new PaymentProviderError(
         'liqpay',
         `LiqPay refused or garbled a status check: ${refused.data?.err_code ?? 'unreadable answer'}`,
+        { retryable: !refused.success },
       );
     }
     if (payment.success && LIQPAY_WARNING_STATUSES.has(payment.data.status)) {
@@ -278,7 +284,11 @@ export class LiqpayProvider implements PaymentProvider {
     try {
       return await response.json();
     } catch (error) {
-      throw new PaymentProviderError('liqpay', 'LiqPay answered with no JSON', { cause: error });
+      // Cut off by the timeout, or a maintenance page: it says nothing about the payment.
+      throw new PaymentProviderError('liqpay', 'LiqPay answered with no JSON', {
+        cause: error,
+        retryable: true,
+      });
     }
   }
 }

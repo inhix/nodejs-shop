@@ -176,7 +176,9 @@ the raw body. They verify the signature first, then do the rest in one transacti
    in one second still end as succeeded (#181 G3), and so does a decline and a success in one
    second (#226). A `failed` or `expired` payment changes only
    to `succeeded` (money taken is always recorded); any other update for it is `ignored`
-   (#185 J4).
+   (#185 J4). For the same reason a first success is never stale, whatever its time (#484 X2):
+   LiqPay may date one before the decline or expiry already recorded. Reconciliation calls a
+   LiqPay page that nobody opened expired only two minutes after it closes.
 6. **Apply.** Update the payment's status and `provider_modified_at`. For `succeeded`:
    - check the amount and currency against the payment;
    - apply `payment_succeeded` to the order through the orders service, compare-and-set, in the

@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { answers, docker, start, waitFor } from './processes.js';
-import { seed } from './seed.js';
+import { startContainers } from './containers.ts';
+import { answers, start, waitFor } from './processes.ts';
+import { seed } from './seed.ts';
 import {
   API,
   apiEnv,
@@ -15,17 +16,8 @@ import {
   STATE_FILE,
   STOREFRONT,
   STOREFRONT_ENV,
-} from './stack-config.js';
-import type { StackState } from './stack-config.js';
-
-/** The image Docker Compose pins for a service, so the tests run what development runs. */
-function composeImage(prefix: string): string {
-  const line = readFileSync(join(REPO, 'docker-compose.yml'), 'utf8')
-    .split('\n')
-    .find((entry) => entry.trim().startsWith(`image: ${prefix}:`));
-  if (line === undefined) throw new Error(`No ${prefix} image in docker-compose.yml`);
-  return line.trim().slice('image: '.length);
-}
+} from './stack-config.ts';
+import type { StackState } from './stack-config.ts';
 
 /**
  * Starts the stack the tests run against (#342): Postgres and Redis containers with fresh
@@ -45,55 +37,7 @@ export default async function globalSetup(): Promise<void> {
   // Throwaway credentials for this run's containers, never written down.
   const databasePassword = randomBytes(18).toString('base64url');
   const apiSettings = apiEnv(databasePassword);
-  for (const name of Object.values(CONTAINERS)) {
-    try {
-      docker(['rm', '-f', name]);
-    } catch {
-      // Not there: nothing to remove.
-    }
-  }
-  docker([
-    'run',
-    '-d',
-    '--rm',
-    '--name',
-    CONTAINERS.postgres,
-    '-e',
-    'POSTGRES_USER=shop',
-    '-e',
-    `POSTGRES_PASSWORD=${databasePassword}`,
-    '-e',
-    'POSTGRES_DB=shop',
-    '-p',
-    `127.0.0.1:${String(PORTS.postgres)}:5432`,
-    composeImage('postgres'),
-  ]);
-  docker([
-    'run',
-    '-d',
-    '--rm',
-    '--name',
-    CONTAINERS.redis,
-    '-p',
-    `127.0.0.1:${String(PORTS.redis)}:6379`,
-    composeImage('redis'),
-  ]);
-  await waitFor('Postgres', () =>
-    Promise.resolve().then(() => {
-      docker([
-        'exec',
-        CONTAINERS.postgres,
-        'pg_isready',
-        '-U',
-        'shop',
-        '-d',
-        'shop',
-        '-h',
-        '127.0.0.1',
-      ]);
-      return true;
-    }),
-  );
+  await startContainers(CONTAINERS, PORTS, databasePassword);
 
   const env = { ...apiSettings, PATH: process.env.PATH ?? '' };
   execFileSync(process.execPath, [join(api, 'database', 'migrate.js')], { env, stdio: 'inherit' });
@@ -130,20 +74,28 @@ export default async function globalSetup(): Promise<void> {
   if (existsSync(publicDir)) cpSync(publicDir, join(storefront, 'public'), { recursive: true });
 
   const pids = [
-    start('api', join(api, 'main.js'), { ...apiSettings, PORT: String(PORTS.api) }, REPO),
     start(
+      STACK_DIR,
+      'api',
+      join(api, 'main.js'),
+      { ...apiSettings, PORT: String(PORTS.api) },
+      REPO,
+    ),
+    start(
+      STACK_DIR,
       'worker',
       join(api, 'worker.js'),
       { ...apiSettings, PORT: String(PORTS.worker), WORKER_PORT: String(PORTS.worker) },
       REPO,
     ),
     start(
+      STACK_DIR,
       'fake payment providers',
       join(api, 'dev', 'fake-payment-providers.main.js'),
       apiSettings,
       REPO,
     ),
-    start('storefront', join(storefront, 'server.js'), STOREFRONT_ENV, storefront),
+    start(STACK_DIR, 'storefront', join(storefront, 'server.js'), STOREFRONT_ENV, storefront),
   ];
   mkdirSync(dirname(STATE_FILE), { recursive: true });
   // Written now, so the teardown stops them even if a step below fails.

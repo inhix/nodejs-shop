@@ -17,6 +17,7 @@ import type {
   PaymentMethod,
   ShipmentStatus,
 } from '@shop/contracts';
+import { eq } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
@@ -29,7 +30,7 @@ import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { InventoryService } from '../../src/inventory/inventory.service.js';
 import type { OrderEvent } from '../../src/orders/order-state-machine.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
-import { payments } from '../../src/payments/payments.schema.js';
+import { payments, refunds } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { shipments } from '../../src/shipping/shipping.schema.js';
@@ -39,8 +40,10 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
+const MONOBANK = 'https://monobank.test';
 const PASSWORD = 'correct horse battery staple';
 const TOTAL = 90_000;
 const MINUTE_MS = 60_000;
@@ -64,6 +67,8 @@ interface Case {
   readonly withoutPoint?: boolean;
   /** Runs what `payments.request_refund` does on `order.refund_pending`. */
   readonly refundRequested?: boolean;
+  /** The provider refused that refund. */
+  readonly refundRefused?: boolean;
   readonly allowed: readonly AdminOrderAction[];
 }
 
@@ -181,6 +186,16 @@ const CASES: readonly Case[] = [
     allowed: [],
   },
   {
+    name: 'sent back, its card refund refused',
+    status: 'refund_pending',
+    method: 'card',
+    events: [...SENT.card, 'parcel_delivered', 'return_received'],
+    shipment: 'delivered',
+    refundRequested: true,
+    refundRefused: true,
+    allowed: ['refund_by_transfer'],
+  },
+  {
     name: 'refunded',
     status: 'refunded',
     method: 'card',
@@ -222,6 +237,16 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
   beforeAll(async () => {
     database = await createTestDatabase();
     novaPoshta = setupServer(
+      // monobank still has the money of a refused refund (#472 T1).
+      http.get(`${MONOBANK}/api/merchant/invoice/status`, ({ request }) =>
+        HttpResponse.json({
+          invoiceId: new URL(request.url).searchParams.get('invoiceId'),
+          status: 'success',
+          amount: TOTAL,
+          ccy: 980,
+        }),
+      ),
+      http.get(`${MONOBANK}/api/merchant/pubkey`, () => HttpResponse.json({ key: 'dGVzdA==' })),
       http.post(`${NOVA_POSHTA}/v2.0/json/`, async ({ request }) => {
         const body = (await request.json()) as {
           modelName: string;
@@ -243,6 +268,11 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     app = await createApp(
       parseConfig({
         ...config(),
+        CARD_PAYMENT_PROVIDERS: 'monobank',
+        MONOBANK_TOKEN: 'test',
+        MONOBANK_API_URL: MONOBANK,
+        PUBLIC_API_URL: 'https://api.shop.test',
+        STOREFRONT_URL: 'https://shop.test',
         NOVA_POSHTA_API_KEY: 'np-test-key',
         NOVA_POSHTA_API_URL: NOVA_POSHTA,
         NOVA_POSHTA_SENDER_REF: 'sender-ref',
@@ -267,7 +297,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    session = sessionSchema.parse(login.json()).token;
+    session = await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   });
 
   afterAll(async () => {
@@ -367,6 +397,12 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     for (const type of state.events ?? []) await apply(orderId, type);
     if (state.shipment !== undefined) await addShipment(orderId, point.id, state.shipment);
     if (state.refundRequested === true) await app.get(RefundsService).requestForOrder(orderId);
+    if (state.refundRefused === true) {
+      await database.db
+        .update(refunds)
+        .set({ status: 'failed', failureReason: 'refused' })
+        .where(eq(refunds.orderId, orderId));
+    }
     return orderId;
   }
 
@@ -417,6 +453,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     start_fulfilment: { method: 'POST', path: 'fulfilment' },
     cancel: { method: 'POST', path: 'cancel', payload: { reason: 'Покупець передумав' } },
     return: { method: 'POST', path: 'return', payload: { reason: 'Не підійшов колір' } },
+    refund_by_transfer: { method: 'POST', path: 'refund/bank-transfer' },
     record_refund: { method: 'POST', path: 'refund/recorded', payload: {} },
     create_shipment: {
       method: 'POST',

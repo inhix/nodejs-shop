@@ -5,15 +5,23 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
-import { takeTokenFromLocation } from './link-token';
+import {
+  keepVerificationToken,
+  takeKeptVerificationToken,
+  takeTokenFromLocation,
+} from './link-token';
 import { verifyEmail } from './recovery-actions';
+import type { VerifyEmailResult } from './recovery-actions';
 
-type Status = 'pending' | 'verified' | 'invalid' | 'error';
+type Status = 'pending' | VerifyEmailResult['result'];
 
 /**
  * `/verify-email` (#316, decisions 1 and 2): confirms as soon as the page opens, with the token
  * read from the link's fragment and removed from the address. Once only: a second call would
  * find the token used (React runs effects twice in development).
+ *
+ * The link works only in the account it was sent for (#476 U1), so a visitor without a session, or
+ * in another account, is sent to sign in and comes back here to finish.
  */
 export function VerifyEmail() {
   const t = useTranslations('Verify');
@@ -24,8 +32,11 @@ export function VerifyEmail() {
     started.current = true;
     // Whatever the link held goes to the server, which alone decides: a missing or malformed
     // token is an invalid link there, without a call to the API.
-    verifyEmail(takeTokenFromLocation()).then(
+    const token = takeTokenFromLocation() ?? takeKeptVerificationToken();
+    verifyEmail(token).then(
       (answer) => {
+        const signInFirst = answer.result === 'signIn' || answer.result === 'otherAccount';
+        if (signInFirst && token !== null) keepVerificationToken(token);
         setStatus(answer.result);
       },
       () => {
@@ -34,6 +45,7 @@ export function VerifyEmail() {
     );
   }, []);
 
+  const signInFirst = status === 'signIn' || status === 'otherAccount';
   return (
     <div className="flex flex-col gap-4" aria-live="polite">
       <noscript>
@@ -51,7 +63,26 @@ export function VerifyEmail() {
           <AlertDescription>{t(status)}</AlertDescription>
         </Alert>
       )}
-      {status !== 'pending' && (
+      {signInFirst && (
+        <>
+          <Alert role="status">
+            <AlertDescription>{t(status)}</AlertDescription>
+          </Alert>
+          <Link
+            href={{ pathname: '/login', query: { next: '/verify-email' } }}
+            className={buttonVariants({ className: 'h-11 px-5' })}
+          >
+            {t('toSignIn')}
+          </Link>
+          <p className="text-sm text-muted-foreground">
+            {t('noPassword')}{' '}
+            <Link href="/reset-password" className="font-medium underline underline-offset-4">
+              {t('toReset')}
+            </Link>
+          </p>
+        </>
+      )}
+      {status !== 'pending' && !signInFirst && (
         <Link
           href="/account"
           className={buttonVariants({ variant: 'outline', className: 'h-11 px-5' })}

@@ -26,6 +26,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 const MONOBANK = 'https://monobank.test';
@@ -148,7 +149,10 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user?.id ?? '', token: sessionSchema.parse(login.json()).token };
+    return {
+      id: user?.id ?? '',
+      token: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   function place(

@@ -2,6 +2,8 @@
 
 import type { SecondFactorSetup } from '@shop/contracts';
 import { Badge, Button, FormField } from '@shop/ui';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
@@ -20,13 +22,21 @@ type CurrentStep =
   | { readonly name: 'newCodes' }
   | { readonly name: 'codes'; readonly codes: readonly string[] };
 
+/** Setting it up for the first time, before the staff pages open. */
+interface FirstSetUp {
+  /** It is on already: nothing left but to go on. */
+  readonly done: boolean;
+  readonly next: string;
+}
+
 /**
  * Setting up and changing one's own second factor (ADR 0037). One component for the whole flow:
- * confirming refreshes the page with `enabled` now true, and the recovery codes, which exist only
- * in this component's state, must survive that. Needs JavaScript, unlike the sign-in forms.
+ * confirming refreshes the page with `setUp.done` now true, and the recovery codes, which exist
+ * only in this component's state, must survive that. Needs JavaScript, unlike the sign-in forms.
  */
-export function SecondFactorSettings({ enabled }: { enabled: boolean }) {
+export function SecondFactorSettings({ setUp }: { setUp?: FirstSetUp }) {
   const t = useTranslations('SecondFactor');
+  const router = useRouter();
   const [step, setStep] = useState<CurrentStep>({ name: 'overview' });
   const cancel = () => {
     setStep({ name: 'overview' });
@@ -37,10 +47,14 @@ export function SecondFactorSettings({ enabled }: { enabled: boolean }) {
 
   switch (step.name) {
     case 'overview':
-      return <Overview enabled={enabled} onStep={setStep} />;
+      return setUp === undefined ? (
+        <Overview onStep={setStep} />
+      ) : (
+        <SetUpOverview setUp={setUp} onStep={setStep} />
+      );
     case 'password':
       return (
-        <Step title={enabled ? t('overview.replace') : t('overview.setUp')}>
+        <Step title={setUp === undefined ? t('overview.replace') : t('setUp.start')}>
           <p className="max-w-prose">{t('password.intro')}</p>
           <StepForm
             send={startSetup}
@@ -92,7 +106,13 @@ export function SecondFactorSettings({ enabled }: { enabled: boolean }) {
     case 'codes':
       return (
         <Step title={t('codes.title')}>
-          <RecoveryCodes codes={step.codes} onSaved={cancel} />
+          <RecoveryCodes
+            codes={step.codes}
+            onSaved={() => {
+              if (setUp === undefined) cancel();
+              else router.replace(setUp.next);
+            }}
+          />
         </Step>
       );
   }
@@ -114,42 +134,67 @@ function PasswordField({ refused }: { refused: Refused | null }) {
 }
 
 interface OverviewProps {
-  enabled: boolean;
   onStep: (step: CurrentStep) => void;
 }
 
-function Overview({ enabled, onStep }: OverviewProps) {
+function SetUpOverview({ setUp, onStep }: OverviewProps & { setUp: FirstSetUp }) {
+  const t = useTranslations('SecondFactor.setUp');
+  if (setUp.done) {
+    return (
+      <section className="flex flex-col gap-4">
+        <p>{t('done')}</p>
+        <Link href={setUp.next} className="underline underline-offset-4">
+          {t('continue')}
+        </Link>
+      </section>
+    );
+  }
+  return (
+    <section className="flex flex-col items-start gap-4">
+      <p>{t('intro')}</p>
+      <Button
+        type="button"
+        className="h-10 px-4"
+        onClick={() => {
+          onStep({ name: 'password' });
+        }}
+      >
+        {t('start')}
+      </Button>
+    </section>
+  );
+}
+
+function Overview({ onStep }: OverviewProps) {
   const t = useTranslations('SecondFactor.overview');
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-lg font-semibold">{t('title')}</h2>
-        <Badge variant={enabled ? 'secondary' : 'outline'}>{enabled ? t('on') : t('off')}</Badge>
+        <Badge variant="secondary">{t('on')}</Badge>
       </div>
-      <p className="max-w-prose">{enabled ? t('introOn') : t('introOff')}</p>
+      <p className="max-w-prose">{t('intro')}</p>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          variant={enabled ? 'outline' : 'default'}
+          variant="outline"
           className="h-10 px-4"
           onClick={() => {
             onStep({ name: 'password' });
           }}
         >
-          {enabled ? t('replace') : t('setUp')}
+          {t('replace')}
         </Button>
-        {enabled && (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10 px-4"
-            onClick={() => {
-              onStep({ name: 'newCodes' });
-            }}
-          >
-            {t('newCodes')}
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 px-4"
+          onClick={() => {
+            onStep({ name: 'newCodes' });
+          }}
+        >
+          {t('newCodes')}
+        </Button>
       </div>
     </section>
   );

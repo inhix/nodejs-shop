@@ -150,7 +150,9 @@ export class MonobankProvider implements PaymentProvider {
     const path = `/api/merchant/invoice/status?invoiceId=${encodeURIComponent(invoiceId)}`;
     const body = monobankWebhookSchema.safeParse(await this.request('GET', path));
     if (!body.success || body.data.invoiceId !== invoiceId) {
-      throw new PaymentProviderError('monobank', 'monobank answered invoice/status with nonsense');
+      throw new PaymentProviderError('monobank', 'monobank answered invoice/status with nonsense', {
+        retryable: true,
+      });
     }
     return monobankUpdate(body.data);
   }

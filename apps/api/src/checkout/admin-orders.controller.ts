@@ -81,6 +81,18 @@ export class AdminOrdersController {
     return this.service.returnOrder(params.id, body.reason, actor, requestId);
   }
 
+  @Post(':id/refund/bank-transfer')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  refundByTransfer(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    return this.service.refundByTransfer(params.id, actor, requestId);
+  }
+
   @Post(':id/refund/recorded')
   @HttpCode(HttpStatus.OK)
   @RequirePermission('orders:write')

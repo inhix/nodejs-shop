@@ -1182,8 +1182,13 @@ function toAttempt(row: PaymentRow): PaymentAttempt {
   };
 }
 
-/** Older than what we have, or as old and not later in the lifecycle (#181, G3). */
+/**
+ * Older than what we have, or as old and not later in the lifecycle (#181, G3). Never a first
+ * success, whatever its time: money taken is always recorded (ADR 0019). LiqPay may date one
+ * before the decline or expiry we already have (#484 X2).
+ */
 function isStale(update: ProviderUpdate, payment: PaymentRow): boolean {
+  if (update.status === 'succeeded' && payment.status !== 'succeeded') return false;
   const known = payment.providerModifiedAt;
   if (known === null || update.modifiedAt > known) return false;
   if (update.modifiedAt < known || update.status === 'ignored' || update.status === 'reversed') {
