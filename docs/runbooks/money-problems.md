@@ -49,7 +49,15 @@ money is still with the shop. The alert shows the provider's answer.
 2. Common causes: the payment is already refunded there (then the next webhook or reconciliation
    records it), the merchant balance cannot cover the refund, or the card was closed.
 3. The shop tries again once a day (`payments.refund_missing`), excess payments included. If the cause will not go away,
-   refund by bank transfer and ask a developer to record it.
+   refund by bank transfer, **in this order**:
+   1. Press "Повернути переказом" on the order. The shop asks the provider once more whether the
+      money went back, and stops retrying the card. Never send a transfer before this: the next
+      retry could succeed, and the customer would be paid twice (#472).
+   2. Send the money from the bank.
+   3. Press "Записати переказ" and enter the transfer's number. The order becomes "refunded" and
+      the return receipt is issued. An excess payment's order stays as it is.
+
+If the page says the provider does not answer, wait: the money may already be on its way.
 
 ## "Фіскальний чек не видано" (fiscal receipt failed)
 

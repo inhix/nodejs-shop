@@ -21,7 +21,12 @@ import { FiscalReceiptsReader } from '../fiscalization/fiscal-receipts.reader.js
 import { CodBlocksService } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
 import { allowedActions, orderState } from './admin-order-actions.js';
-import { RefundsService } from '../payments/refunds.service.js';
+import { PaymentProviderError } from '../payments/payment-provider.js';
+import {
+  isWaitingForTransfer,
+  refusedRefund,
+  RefundsService,
+} from '../payments/refunds.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
@@ -50,6 +55,7 @@ type Refusal =
   | 'shipment_exists'
   | 'return_period_ended'
   | 'order_not_returnable'
+  | 'refund_not_refused'
   | 'refund_not_recordable';
 
 const REFUSALS: Record<Refusal, string> = {
@@ -58,6 +64,7 @@ const REFUSALS: Record<Refusal, string> = {
   shipment_exists: 'This order has a waybill. Delete the waybill first, then cancel the order.',
   return_period_ended: 'The 14-day return period has ended for this order.',
   order_not_returnable: 'Only a delivered order can be returned.',
+  refund_not_refused: 'This order has no refused card refund to replace by a bank transfer.',
   refund_not_recordable: 'This order has no bank-transfer refund waiting to be recorded.',
 };
 
@@ -310,7 +317,55 @@ export class AdminOrdersService {
   }
 
   /**
-   * Staff sent a COD order's refund by bank transfer (#257): the refund is recorded and the order
+   * The provider refused a card refund, so staff will send the money by bank transfer (#472 T1).
+   * Before they pay: from here on the shop no longer retries the card. They record the transfer
+   * with `recordRefund`. A repeat is a no-op.
+   */
+  async refundByTransfer(orderId: string, actor: User, requestId: string): Promise<AdminOrder> {
+    if ((await this.orders.adminView(orderId)) === undefined) throw notFound();
+    const refunds = await this.refunds.refundsForOrder(orderId);
+    if (refunds.some((refund) => isWaitingForTransfer(refund))) return this.get(orderId);
+    const refused = refusedRefund(refunds);
+    if (refused === undefined) {
+      throw this.refused('refund_not_refused', 'refund_by_transfer', actor.id, orderId);
+    }
+    if (await this.wentBack(refused.id)) return this.get(orderId);
+    await this.db.transaction(async (tx) => {
+      const transferId = await this.refunds.switchToTransfer(refused.id, tx);
+      if (transferId === undefined) {
+        throw this.refused('refund_not_refused', 'refund_by_transfer', actor.id, orderId);
+      }
+      await this.audit.record(
+        {
+          action: 'refund.switched_to_transfer',
+          entityType: 'refund',
+          entityId: transferId,
+          changes: { method: { from: 'provider', to: 'bank_transfer' } },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+    });
+    this.logger.log({ orderId, actorId: actor.id }, 'Refused refund switched to a bank transfer');
+    return this.get(orderId);
+  }
+
+  /** Whether a refused refund's money is back after all; 503 while the provider cannot say. */
+  private async wentBack(refundId: string): Promise<boolean> {
+    try {
+      return await this.refunds.settleIfReversed(refundId);
+    } catch (error) {
+      if (!(error instanceof PaymentProviderError)) throw error;
+      throw new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
+        code: 'provider_unavailable',
+        detail:
+          'The payment provider did not answer, so it is not known whether the money already went back. Do not send a transfer; try again later.',
+      });
+    }
+  }
+
+  /**
+   * Staff sent an order's refund by bank transfer (#257, #472): the refund is recorded and the order
    * becomes `refunded`. A repeat is a no-op.
    */
   async recordRefund(
