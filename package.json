@@ -17,6 +17,7 @@
     "test": "turbo run test && node --test scripts/*.test.mjs",
     "e2e": "turbo run e2e --filter=@shop/e2e",
     "test:coverage": "turbo run test:coverage",
+    "test:ci": "turbo run test --filter=!@shop/api && turbo run test:coverage --filter=@shop/api && node --test scripts/*.test.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "infra:up": "docker compose up -d --wait",
