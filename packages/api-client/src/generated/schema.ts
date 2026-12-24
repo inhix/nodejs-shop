@@ -1202,6 +1202,43 @@ export interface paths {
         patch: operations["updateVariant"];
         trace?: never;
     };
+    "/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What needs a person now (permission `orders:read`)
+         * @description Today's sales are included only with permission `reports:read`.
+         */
+        get: operations["getAdminOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reports/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sales by day and the best-selling products (permission `reports:read`) */
+        get: operations["getSalesReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/orders": {
         parameters: {
             query?: never;
@@ -1860,6 +1897,11 @@ export interface components {
          * @enum {string}
          */
         WaybillFilter: "none" | "ready" | "attention" | "moving";
+        /**
+         * @description Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days).
+         * @enum {string}
+         */
+        OrderProblemFilter: "transfer_due" | "refund_refused" | "excess_payment" | "receipt_failed";
         CancelOrderRequest: {
             reason: string;
         };
@@ -2568,6 +2610,67 @@ export interface components {
             available: number;
             /** Format: uuid */
             variantId: string;
+        };
+        AdminOverview: {
+            orders: {
+                paid: number;
+                confirmed: number;
+            };
+            waybills: {
+                none: number;
+                ready: number;
+                attention: number;
+            };
+            problems: {
+                transfer_due: number;
+                refund_refused: number;
+                excess_payment: number;
+                receipt_failed: number;
+            };
+            stock: {
+                low: components["schemas"]["OverviewStock"];
+                soldOut: components["schemas"]["OverviewStock"];
+            };
+            today: components["schemas"]["Sales"] | null;
+        };
+        OverviewStock: {
+            count: number;
+            items: components["schemas"]["OverviewVariant"][];
+        };
+        OverviewVariant: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            sku: string;
+            attributes: components["schemas"]["VariantAttributes"];
+            measure: components["schemas"]["Measure"];
+            available: number;
+        };
+        /** @description Card orders once paid and cash-on-delivery orders once accepted, on the Kyiv day they were placed. Cancelled, returned and refunded orders do not count. */
+        Sales: {
+            orders: number;
+            amount: components["schemas"]["Money"];
+        };
+        SalesReport: {
+            total: components["schemas"]["Sales"];
+            days: components["schemas"]["DaySales"][];
+            products: components["schemas"]["ProductSales"][];
+        };
+        DaySales: {
+            orders: number;
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: date
+             * @description The Kyiv day the orders were placed.
+             */
+            day: string;
+        };
+        ProductSales: {
+            productId: string | null;
+            name: string;
+            measure: components["schemas"]["Measure"];
+            quantity: number;
+            amount: components["schemas"]["Money"];
         };
         AdminOrderList: {
             items: components["schemas"]["AdminOrderSummary"][];
@@ -9153,6 +9256,138 @@ export interface operations {
             };
         };
     };
+    getAdminOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts of orders to work on, and stock that is running out. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverview"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSalesReport: {
+        parameters: {
+            query?: {
+                /** @description The last days to cover, today in Kyiv included. */
+                days?: "7" | "30" | "90";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The period day by day, its total, and up to 20 products. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesReport"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listAdminOrders: {
         parameters: {
             query?: {
@@ -9164,6 +9399,7 @@ export interface operations {
                 placedTo?: string;
                 q?: string;
                 waybill?: components["schemas"]["WaybillFilter"];
+                problem?: components["schemas"]["OrderProblemFilter"];
                 userId?: string;
             };
             header?: never;

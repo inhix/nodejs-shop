@@ -58,6 +58,19 @@ export interface OrderableVariant {
   readonly buyable: boolean;
 }
 
+/** A variant as staff's overview and reports name it (#493). */
+export interface StaffVariant {
+  readonly productId: string;
+  /** Ukrainian. */
+  readonly productName: string;
+  readonly productDeleted: boolean;
+  readonly sku: string;
+  readonly attributes: VariantAttributes;
+  readonly minQuantity: number;
+  readonly measure: Measure;
+  readonly buyable: boolean;
+}
+
 /** Active product, and nothing deleted: the product, its category, the variant. */
 function isBuyable(row: {
   productStatus: string;
@@ -162,6 +175,29 @@ export class CatalogService {
           minQuantity: row.minQuantity,
           quantityStep: row.quantityStep,
           samplePrice: samplePriceOf(row.samplePriceAmount),
+          buyable: isBuyable(row),
+        },
+      ]),
+    );
+  }
+
+  /** The variants with these IDs, deleted ones included, by ID; an unknown ID is absent. */
+  async variantsForStaff(
+    variantIds: readonly string[],
+  ): Promise<ReadonlyMap<string, StaffVariant>> {
+    if (variantIds.length === 0) return new Map();
+    const rows = await this.variantRows(variantIds);
+    return new Map(
+      rows.map((row) => [
+        row.variantId,
+        {
+          productId: row.productId,
+          productName: resolveText(row.name, 'uk'),
+          productDeleted: row.productDeletedAt !== null,
+          sku: row.sku,
+          attributes: row.attributes,
+          minQuantity: row.minQuantity,
+          measure: row.measure,
           buyable: isBuyable(row),
         },
       ]),

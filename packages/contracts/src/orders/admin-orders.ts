@@ -65,6 +65,30 @@ export const waybillFilterSchema = z.enum(WAYBILL_FILTERS).meta({
 
 export type WaybillFilter = z.infer<typeof waybillFilterSchema>;
 
+/**
+ * Orders with money trouble (#493, docs/runbooks/money-problems.md):
+ *
+ * - `transfer_due`: staff still have to send the refund from the bank and record it;
+ * - `refund_refused`: the bank refused the refund, and no other one is open or done;
+ * - `excess_payment`: money taken twice or too late, and not given back yet;
+ * - `receipt_failed`: a fiscal receipt failed in the last 30 days. A receipt issued by hand in
+ *   Checkbox does not clear the mark, so older ones would only pile up.
+ */
+export const ORDER_PROBLEM_FILTERS = [
+  'transfer_due',
+  'refund_refused',
+  'excess_payment',
+  'receipt_failed',
+] as const;
+
+export const orderProblemFilterSchema = z.enum(ORDER_PROBLEM_FILTERS).meta({
+  id: 'OrderProblemFilter',
+  description:
+    'Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days).',
+});
+
+export type OrderProblemFilter = z.infer<typeof orderProblemFilterSchema>;
+
 export const adminOrderListQuerySchema = paginationQuerySchema.extend({
   status: statusListSchema.optional(),
   paymentMethod: paymentMethodSchema.optional(),
@@ -75,6 +99,7 @@ export const adminOrderListQuerySchema = paginationQuerySchema.extend({
   /** An exact order number, a phone (any Ukrainian spelling), or an exact email. */
   q: z.string().trim().min(1).max(254).optional(),
   waybill: waybillFilterSchema.optional(),
+  problem: orderProblemFilterSchema.optional(),
   /** Placed from this account (#482); not the same person's guest orders. */
   userId: uuidInputSchema.optional(),
 });

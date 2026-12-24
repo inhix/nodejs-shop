@@ -874,6 +874,11 @@ export class OrdersService {
     return row;
   }
 
+  /** How many orders are in this status (#493). */
+  async countInStatus(status: OrderStatus): Promise<number> {
+    return this.db.$count(orders, eq(orders.status, status));
+  }
+
   /** Every order in these statuses: for statuses few orders are in at a time, like `fulfilling`. */
   async allIdsInStatuses(statuses: readonly OrderStatus[]): Promise<string[]> {
     const rows = await this.db

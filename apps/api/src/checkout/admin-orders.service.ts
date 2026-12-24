@@ -3,6 +3,7 @@ import type {
   AdminOrder,
   AdminOrderList,
   AdminOrderListQuery,
+  OrderProblemFilter,
   OrderStatus,
   ShipmentStatus,
   User,
@@ -34,6 +35,10 @@ import { StaffNamesReader } from '../users/staff-names.reader.js';
 
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A failed receipt keeps its mark for good, so the filter lists only recent ones (#493). */
+const FAILED_RECEIPT_DAYS = 30;
 
 /** What each waybill filter looks for: the orders' statuses and their latest waybill's. */
 const WAYBILLS: Record<
@@ -99,7 +104,7 @@ export class AdminOrdersService {
       ...(query.placedFrom !== undefined && { placedFrom: new Date(query.placedFrom) }),
       ...(query.placedTo !== undefined && { placedTo: new Date(query.placedTo) }),
       ...(query.q === undefined ? {} : search(query.q)),
-      ...(query.waybill !== undefined && { ids: await this.idsByWaybill(query.waybill) }),
+      ...(await this.idsFor(query)),
       ...(query.userId !== undefined && { userId: query.userId }),
       limit: query.limit,
       ...(query.cursor !== undefined && { cursor: query.cursor }),
@@ -111,11 +116,31 @@ export class AdminOrdersService {
     };
   }
 
+  /** Orders picked by what other modules know: by waybill (#438), by money trouble (#493). */
+  private async idsFor({ waybill, problem }: AdminOrderListQuery) {
+    const picked = await Promise.all([
+      ...(waybill === undefined ? [] : [this.idsByWaybill(waybill)]),
+      ...(problem === undefined ? [] : [this.idsByProblem(problem)]),
+    ]);
+    const [first, ...others] = picked;
+    if (first === undefined) return {};
+    return { ids: first.filter((id) => others.every((ids) => ids.includes(id))) };
+  }
+
+  /** The orders a problem filter means (#493). */
+  idsByProblem(problem: OrderProblemFilter): Promise<string[]> {
+    return problem === 'receipt_failed'
+      ? this.receipts.orderIdsWithFailedReceipts(
+          new Date(Date.now() - FAILED_RECEIPT_DAYS * DAY_MS),
+        )
+      : this.refunds.orderIdsWithProblem(problem);
+  }
+
   /**
    * The orders a waybill filter means (#438). Only orders being packed or on their way are looked
    * at: few at a time, so the shipping module is asked about each of them.
    */
-  private async idsByWaybill(filter: WaybillFilter): Promise<string[]> {
+  async idsByWaybill(filter: WaybillFilter): Promise<string[]> {
     const { orders, shipments } = WAYBILLS[filter];
     const ids = await this.orders.allIdsInStatuses(orders);
     const latest = await this.shipments.latestForOrders(ids);

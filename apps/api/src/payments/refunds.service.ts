@@ -5,6 +5,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -15,6 +16,9 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -404,6 +408,53 @@ export class RefundsService {
     const { providerModifiedAt, updatedAt, ...refund } = row;
     // The provider's time when it reported one; otherwise when we recorded it as succeeded.
     return { ...refund, settledAt: providerModifiedAt ?? updatedAt };
+  }
+
+  /**
+   * Orders whose refunds need staff (#493), as the order page tells it: a transfer still to be
+   * sent, a refused refund with no other one open or done, or excess money not given back yet
+   * (a refused refund of it is only listed as refused).
+   */
+  async orderIdsWithProblem(
+    problem: 'transfer_due' | 'refund_refused' | 'excess_payment',
+  ): Promise<string[]> {
+    const other = alias(refunds, 'other');
+    const refundOf = (paymentId: AnyPgColumn, condition: SQL) =>
+      this.db
+        .select({ found: sql`1` })
+        .from(other)
+        .where(and(eq(other.paymentId, paymentId), condition));
+    if (problem === 'excess_payment') {
+      const rows = await this.db
+        .selectDistinct({ orderId: payments.orderId })
+        .from(payments)
+        .where(
+          and(
+            isNotNull(payments.excessReason),
+            notExists(refundOf(payments.id, eq(other.status, 'succeeded'))),
+            or(
+              exists(refundOf(payments.id, ne(other.status, 'failed'))),
+              notExists(refundOf(payments.id, eq(other.status, 'failed'))),
+            ),
+          ),
+        );
+      return rows.map((row) => row.orderId);
+    }
+    const wanted =
+      problem === 'transfer_due'
+        ? and(
+            eq(refunds.method, WAITING_FOR_TRANSFER.method),
+            eq(refunds.status, WAITING_FOR_TRANSFER.status),
+          )
+        : and(
+            eq(refunds.status, 'failed'),
+            notExists(refundOf(refunds.paymentId, ne(other.status, 'failed'))),
+          );
+    const rows = await this.db
+      .selectDistinct({ orderId: refunds.orderId })
+      .from(refunds)
+      .where(wanted);
+    return rows.map((row) => row.orderId);
   }
 
   /** An order's refunds for the staff view, oldest first, failed ones included (#257). */

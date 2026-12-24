@@ -15,6 +15,8 @@ import {
   recordRefundRequestSchema,
   returnOrderRequestSchema,
 } from './orders/admin-orders.js';
+import { adminOverviewSchema } from './orders/overview.js';
+import { salesReportQuerySchema, salesReportSchema } from './orders/reports.js';
 import {
   adminShipmentSchema,
   bulkShipmentRequestSchema,
@@ -1764,6 +1766,41 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           "Changed since `version` was read (`stale_version`), or it is the product's last variant (`last_variant`).",
         ),
+      },
+    },
+  },
+  '/admin/overview': {
+    get: {
+      operationId: 'getAdminOverview',
+      tags: ['admin'],
+      summary: 'What needs a person now (permission `orders:read`)',
+      description: "Today's sales are included only with permission `reports:read`.",
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Counts of orders to work on, and stock that is running out.',
+          content: { 'application/json': { schema: adminOverviewSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/reports/sales': {
+    get: {
+      operationId: 'getSalesReport',
+      tags: ['admin'],
+      summary: 'Sales by day and the best-selling products (permission `reports:read`)',
+      security: SESSION_SECURITY,
+      requestParams: { query: salesReportQuerySchema },
+      responses: {
+        '200': {
+          description: 'The period day by day, its total, and up to 20 products.',
+          content: { 'application/json': { schema: salesReportSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
       },
     },
   },

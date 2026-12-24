@@ -238,6 +238,8 @@ describe('route markers', () => {
       'StoreDiscountCodesController.check': 'public',
       'AdminOrdersController.get': 'orders:read',
       'AdminOrdersController.list': 'orders:read',
+      'AdminOverviewController.get': 'orders:read',
+      'AdminReportsController.sales': 'reports:read',
       'AdminOrdersController.recordRefund': 'orders:write',
       'AdminOrdersController.refundByTransfer': 'orders:write',
       'AdminOrdersController.returnOrder': 'orders:write',

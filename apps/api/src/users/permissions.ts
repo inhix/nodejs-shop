@@ -23,6 +23,8 @@ export const PERMISSIONS = [
   'orders:write',
   /** See, create, edit and retire discount codes (#271). */
   'discounts:write',
+  /** See what the shop sells for: today's sales and the reports (#493). Administrators only. */
+  'reports:read',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

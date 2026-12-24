@@ -1,5 +1,5 @@
-import { ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
-import type { OrderStatus, PaymentMethod } from '@shop/contracts';
+import { ORDER_PROBLEM_FILTERS, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
+import type { OrderProblemFilter, OrderStatus, PaymentMethod } from '@shop/contracts';
 
 import { isDay, startOfKyivDay } from './kyiv-day';
 
@@ -18,6 +18,8 @@ export interface OrdersView {
   readonly view: 'action' | 'all';
   readonly status?: OrderStatus;
   readonly method?: PaymentMethod;
+  /** Money trouble, from the overview's counts (#493); always among all orders. */
+  readonly problem?: OrderProblemFilter;
   /** Kyiv days, `YYYY-MM-DD`, both included. */
   readonly from?: string;
   readonly to?: string;
@@ -45,7 +47,9 @@ export function parseOrdersView(params: SearchParams): OrdersView {
   };
   const typed = text('q');
   const q = typed !== undefined && typed.length <= 254 ? typed : undefined;
-  const view = q !== undefined || text('view') === 'all' ? 'all' : 'action';
+  const problem = ORDER_PROBLEM_FILTERS.find((option) => option === text('problem'));
+  const view =
+    q !== undefined || problem !== undefined || text('view') === 'all' ? 'all' : 'action';
   const status = statusOptions(view).find((option) => option === text('status'));
   const method = PAYMENT_METHODS.find((option) => option === text('method'));
   const from = day('from');
@@ -56,6 +60,7 @@ export function parseOrdersView(params: SearchParams): OrdersView {
     view,
     ...(status !== undefined && { status }),
     ...(method !== undefined && { method }),
+    ...(problem !== undefined && { problem }),
     ...(from !== undefined && { from }),
     ...(to !== undefined && { to }),
     ...(q !== undefined && { q }),
@@ -69,8 +74,8 @@ export function statusOptions(view: OrdersView['view']): readonly OrderStatus[] 
 }
 
 /** Whether staff narrowed the list, so an empty one means "nothing found". */
-export function isFiltered({ status, method, from, to, q }: OrdersView): boolean {
-  return [status, method, from, to, q].some((value) => value !== undefined);
+export function isFiltered({ status, method, problem, from, to, q }: OrdersView): boolean {
+  return [status, method, problem, from, to, q].some((value) => value !== undefined);
 }
 
 /** `GET /admin/orders`' query for the view. */
@@ -81,6 +86,7 @@ export function toApiQuery(view: OrdersView) {
     limit: PAGE_SIZE,
     ...(statuses !== undefined && { status: statuses.join(',') }),
     ...(view.method !== undefined && { paymentMethod: view.method }),
+    ...(view.problem !== undefined && { problem: view.problem }),
     ...(view.from !== undefined && { placedFrom: startOfKyivDay(view.from) }),
     // The API's end is not included, so the last day ends where the next one starts.
     ...(view.to !== undefined && { placedTo: startOfKyivDay(view.to, 1) }),

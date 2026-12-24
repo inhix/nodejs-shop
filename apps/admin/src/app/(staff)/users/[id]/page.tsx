@@ -8,7 +8,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { getApiClient } from '../../../../api-client';
 import { requireStaff } from '../../../../staff/current-staff';
-import { AdminsOnly } from '../../../../users/admins-only';
+import { AdminsOnly } from '../../../../staff/admins-only';
 import { usersHref } from '../../../../users/list-query';
 import { loadUser } from '../../../../users/load-user';
 import { UserAccount } from '../../../../users/user-account';
@@ -25,7 +25,10 @@ export async function generateMetadata({ params }: PageProps<'/users/[id]'>): Pr
 /** One account: its state, latest orders and what an administrator can do with it (#482). */
 export default async function UserPage({ params }: PageProps<'/users/[id]'>) {
   const staff = await requireStaff();
-  if (staff?.role !== 'admin') return <AdminsOnly />;
+  if (staff?.role !== 'admin') {
+    const t = await getTranslations('Users');
+    return <AdminsOnly title={t('title')} />;
+  }
   const id = idParamsSchema.safeParse(await params);
   if (!id.success) notFound();
   const client = await getApiClient();
