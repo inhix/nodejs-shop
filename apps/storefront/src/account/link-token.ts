@@ -29,3 +29,28 @@ export function takeTokenFromLocation(): string | null {
   }
   return token;
 }
+
+const VERIFICATION_KEY = 'verify-email-token';
+
+/**
+ * Keeps the verification token while the customer signs in (#476 U1), in this tab only. Alone it
+ * confirms nothing: the API also wants a session of the same account.
+ */
+export function keepVerificationToken(token: string): void {
+  try {
+    window.sessionStorage.setItem(VERIFICATION_KEY, token);
+  } catch {
+    // Storage is off: after signing in, the customer opens the link from the email again.
+  }
+}
+
+/** The kept token, if any, removed as it is read. */
+export function takeKeptVerificationToken(): string | null {
+  try {
+    const token = window.sessionStorage.getItem(VERIFICATION_KEY);
+    window.sessionStorage.removeItem(VERIFICATION_KEY);
+    return token;
+  } catch {
+    return null;
+  }
+}
