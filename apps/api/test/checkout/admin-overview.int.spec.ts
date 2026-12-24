@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { adminOrderListSchema, adminOverviewSchema, sessionSchema } from '@shop/contracts';
+import {
+  adminOrderListSchema,
+  adminOverviewSchema,
+  salesReportSchema,
+  sessionSchema,
+} from '@shop/contracts';
 import type {
   AdminOverview,
   FiscalReceiptStatus,
@@ -36,6 +41,15 @@ import type { MigratedDatabase } from '../support/postgres.js';
 
 const PASSWORD = 'correct horse battery staple';
 const PRICE = 90_000;
+
+interface OrderLine {
+  readonly variantId: string;
+  readonly unitPriceAmount?: number;
+  readonly quantity?: number;
+  readonly measure?: Measure;
+  readonly kind?: 'product' | 'sample';
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const STAFF_EVENTS: readonly OrderEventType[] = ['fulfilment_started', 'cancel_requested'];
@@ -60,7 +74,7 @@ const PATHS: Record<OrderStatus, OrderEventType[]> = {
   returned: ['fulfilment_started', 'parcel_accepted', 'parcel_returned'],
 };
 
-describe("the admin's overview (real Postgres)", () => {
+describe("the admin's overview and reports (real Postgres)", () => {
   let database: MigratedDatabase;
   let app: NestFastifyApplication;
   const sessions: Partial<Record<Role, string>> = {};
@@ -147,9 +161,13 @@ describe("the admin's overview (real Postgres)", () => {
   /** An order in a status, moved there by the state machine. `confirmed` and `returned` are COD. */
   async function order(
     status: OrderStatus,
-    options: { placedAt?: Date; discount?: number } = {},
+    options: { placedAt?: Date; discount?: number; lines?: OrderLine[] } = {},
   ): Promise<string> {
-    const { placedAt = new Date(), discount = 0 } = options;
+    const { placedAt = new Date(), discount = 0, lines = [{ variantId: plenty }] } = options;
+    const total = lines.reduce(
+      (sum, line) => sum + (line.unitPriceAmount ?? PRICE) * (line.quantity ?? 1),
+      0,
+    );
     const method: PaymentMethod = status === 'confirmed' || status === 'returned' ? 'cod' : 'card';
     const placed = await database.db.transaction((tx) =>
       app.get(OrdersService).placeOrder(
@@ -164,16 +182,15 @@ describe("the admin's overview (real Postgres)", () => {
             paternalName: 'Петрівна',
           },
           locale: 'uk',
-          lines: [
-            {
-              variantId: plenty,
-              productName: { uk: 'Льон' },
-              sku: 'LEN',
-              attributes: {},
-              unitPriceAmount: PRICE,
-              quantity: 1,
-            },
-          ],
+          lines: lines.map(({ variantId, unitPriceAmount = PRICE, quantity = 1, ...line }) => ({
+            variantId,
+            productName: { uk: 'Льон' },
+            sku: 'LEN',
+            attributes: {},
+            unitPriceAmount,
+            quantity,
+            ...line,
+          })),
           discountAmount: discount,
           shippingAmount: 0,
           paymentDueAt: method === 'card' ? new Date(Date.now() + DAY_MS) : null,
@@ -184,7 +201,7 @@ describe("the admin's overview (real Postgres)", () => {
     for (const type of PATHS[status]) {
       const event: OrderEvent =
         type === 'payment_succeeded'
-          ? { type, actor: 'system', amount: PRICE - discount, currency: 'UAH' }
+          ? { type, actor: 'system', amount: total - discount, currency: 'UAH' }
           : { type, actor: STAFF_EVENTS.includes(type) ? 'staff' : 'system' };
       const result = await database.db.transaction((tx) =>
         app.get(OrdersService).applyEvent(placed.id, event, null, tx),
@@ -413,5 +430,99 @@ describe("the admin's overview (real Postgres)", () => {
     expect(days.at(-1)?.day).toBe(
       new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date()),
     );
+  });
+
+  describe('GET /admin/reports/sales', () => {
+    const report = async (query = '') =>
+      salesReportSchema.parse((await get('admin', `/admin/reports/sales${query}`)).json());
+
+    it('is for administrators only', async () => {
+      expect((await get(undefined, '/admin/reports/sales')).statusCode).toBe(401);
+      expect((await get('customer', '/admin/reports/sales')).statusCode).toBe(403);
+      expect((await get('staff', '/admin/reports/sales')).statusCode).toBe(403);
+      expect((await get('admin', '/admin/reports/sales?days=365')).statusCode).toBe(400);
+    });
+
+    it('covers 30 days unless asked for 7 or 90, and adds them up', async () => {
+      await order('paid', { discount: 10_000 });
+      await order('completed', { placedAt: new Date(Date.now() - 8 * DAY_MS) });
+      await order('refunded');
+      const month = await report();
+      expect(month.days).toHaveLength(30);
+      expect(month.total).toEqual({
+        orders: 2,
+        amount: { amount: 2 * PRICE - 10_000, currency: 'UAH' },
+      });
+      const week = await report('?days=7');
+      expect(week.days).toHaveLength(7);
+      expect(week.total.orders).toBe(1);
+      expect(week.days.at(-1)).toMatchObject({ orders: 1, amount: { amount: PRICE - 10_000 } });
+      expect((await report('?days=90')).days).toHaveLength(90);
+    });
+
+    it('puts the best-selling products first, all their variants together', async () => {
+      const linen = await variant({ onHand: 0 });
+      const [row] = await database.db
+        .select({ productId: productVariants.productId })
+        .from(productVariants)
+        .where(eq(productVariants.id, linen.id));
+      const productId = row?.productId ?? '';
+      const [other] = await database.db
+        .insert(productVariants)
+        .values({ productId, sku: 'LEN-2', priceAmount: 9_000, measure: 'length' })
+        .returning();
+      const gone = await variant({ onHand: 0 });
+      const old = await variant({ onHand: 0 });
+      await order('paid', {
+        lines: [
+          { variantId: linen.id, unitPriceAmount: 9_000, quantity: 15, measure: 'length' },
+          { variantId: gone.id, unitPriceAmount: 200_000 },
+          // A sample is not a sale of the fabric.
+          { variantId: linen.id, unitPriceAmount: 900_000, kind: 'sample' },
+        ],
+      });
+      await order('confirmed', {
+        lines: [
+          { variantId: other?.id ?? '', unitPriceAmount: 10_000, quantity: 10, measure: 'length' },
+        ],
+      });
+      await order('refunded', { lines: [{ variantId: old.id }] });
+      await order('paid', {
+        lines: [{ variantId: old.id }],
+        placedAt: new Date(Date.now() - 31 * DAY_MS),
+      });
+      await database.db
+        .update(products)
+        .set({ deletedAt: new Date() })
+        .where(
+          eq(products.id, sql`(SELECT product_id FROM product_variants WHERE id = ${gone.id})`),
+        );
+
+      expect((await report()).products).toEqual([
+        {
+          productId,
+          name: 'Льон',
+          measure: 'length',
+          quantity: 25,
+          amount: { amount: 235_000, currency: 'UAH' },
+        },
+        {
+          productId: null,
+          name: 'Льон',
+          measure: 'piece',
+          quantity: 1,
+          amount: { amount: 200_000, currency: 'UAH' },
+        },
+      ]);
+    });
+
+    it('names at most 20 products', async () => {
+      const lines: OrderLine[] = [];
+      for (let count = 0; count < 21; count += 1) {
+        lines.push({ variantId: (await variant({ onHand: 0 })).id });
+      }
+      await order('paid', { lines });
+      expect((await report()).products).toHaveLength(20);
+    });
   });
 });

@@ -6,7 +6,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { getApiClient } from '../../../api-client';
 import { requireStaff } from '../../../staff/current-staff';
-import { AdminsOnly } from '../../../users/admins-only';
+import { AdminsOnly } from '../../../staff/admins-only';
 import { parseUsersView, toApiQuery, usersHref } from '../../../users/list-query';
 import { UserFilters } from '../../../users/user-filters';
 import { UserResults } from '../../../users/user-results';
@@ -19,8 +19,8 @@ export async function generateMetadata(): Promise<Metadata> {
 /** Accounts, newest first (#481): staff, or customers. For administrators; the API decides. */
 export default async function UsersPage({ searchParams }: PageProps<'/users'>) {
   const user = await requireStaff();
-  if (user?.role !== 'admin') return <AdminsOnly />;
   const t = await getTranslations('Users');
+  if (user?.role !== 'admin') return <AdminsOnly title={t('title')} />;
   const view = parseUsersView(await searchParams);
   const client = await getApiClient();
   const loaded = await load(adminUserListSchema, () =>

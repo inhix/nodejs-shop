@@ -73,6 +73,8 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   JavaScript; signing in does not.
 - `/`: the overview (#493), `src/overview/`: `GET /admin/overview`'s counts, each a link to the list it
   counts, and fabric that is running out. Only administrators see today's sales.
+- `/reports`: sales by day and the best sellers (#494), `src/reports/`, for administrators. The bars are plain
+  HTML; the table under them has the same numbers.
 - `/orders`: the orders list (#418), `src/orders/`. It opens on the orders waiting for staff
   (`NEEDS_ACTION`); `?view=all` shows every order. The address holds the filters: `status`,
   `method`, `from` and `to` (Kyiv days, both included), `q` (an exact number, phone or email) and

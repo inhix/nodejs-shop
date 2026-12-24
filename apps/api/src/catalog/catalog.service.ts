@@ -63,6 +63,7 @@ export interface StaffVariant {
   readonly productId: string;
   /** Ukrainian. */
   readonly productName: string;
+  readonly productDeleted: boolean;
   readonly sku: string;
   readonly attributes: VariantAttributes;
   readonly minQuantity: number;
@@ -192,6 +193,7 @@ export class CatalogService {
         {
           productId: row.productId,
           productName: resolveText(row.name, 'uk'),
+          productDeleted: row.productDeletedAt !== null,
           sku: row.sku,
           attributes: row.attributes,
           minQuantity: row.minQuantity,
