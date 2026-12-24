@@ -141,6 +141,23 @@ describe('applyDiscount', () => {
     });
   });
 
+  it('gives a refused code back as it was typed (#430 P11)', async () => {
+    expect(await applyDiscount(IDLE, form({ code: ' no spaces! ' }))).toMatchObject({
+      refusedCode: 'no spaces!',
+    });
+    for (const answer of [
+      { status: 409, body: problem(409, 'discount_code_invalid') },
+      { status: 409, body: problem(409, 'discount_code_minimum', { minOrder: money(1) }) },
+      { status: 200, body: {} },
+      'throw',
+    ] satisfies Answer[]) {
+      state.answer = answer;
+      expect(await applyDiscount(IDLE, form({ code: 'sumer10' }))).toMatchObject({
+        refusedCode: 'sumer10',
+      });
+    }
+  });
+
   it('refuses an answer of another shape', async () => {
     state.answer = { status: 200, body: { code: 'SUMMER10' } };
 

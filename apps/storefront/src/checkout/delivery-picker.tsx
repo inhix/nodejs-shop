@@ -1,13 +1,15 @@
 'use client';
 
-import type { DeliveryCity, PickupPoint, PickupPointKind } from '@shop/contracts';
+import type { DeliveryCity, PickupPoint } from '@shop/contracts';
 import { Button, Input, Label, cn } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useReducer, useRef, useState } from 'react';
 
 import { fetchJson } from '../fetch-json';
 import { comboboxKey } from '../forms/combobox';
 import type { ComboboxState } from '../forms/combobox';
+import { FIRST_POINTS, pointList } from './point-list';
+import type { KindFilter, PointsPage } from './point-list';
 import { scheduleLines, shortDayNames } from './schedule';
 
 /** Cities are searched from this many letters, after this long a pause (#326, decision 3). */
@@ -15,13 +17,6 @@ const MIN_CITY_QUERY = 2;
 const TYPING_PAUSE_MS = 250;
 const CITY_LIMIT = 10;
 const POINT_PAGE = 20;
-
-type KindFilter = 'all' | PickupPointKind;
-
-interface PointsPage {
-  readonly items: readonly PickupPoint[];
-  readonly nextCursor: string | null;
-}
 
 /**
  * The checkout's delivery choice (#326, decisions 3 and 4): a city search, then the city's Nova
@@ -196,34 +191,18 @@ function PointList({
 }) {
   const t = useTranslations('Checkout');
   const id = useId();
-  const [filter, setFilter] = useState('');
-  const [kind, setKind] = useState<KindFilter>('all');
-  const [pages, setPages] = useState<PointsPage | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [list, dispatch] = useReducer(pointList, FIRST_POINTS);
+  const { filter, kindFilter, cursor, request, loading, failed, pages } = list;
 
-  // A new filter or kind starts again from the first page.
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(
       () => {
         void fetchJson<PointsPage>(
-          pointsUrl(city.id, filter, kind, cursor),
+          pointsUrl(city.id, filter, kindFilter, cursor),
           controller.signal,
-        ).then((answer) => {
-          if (controller.signal.aborted) return;
-          setFailed(answer === null);
-          setLoading(false);
-          setPages((previous) =>
-            answer === null
-              ? previous
-              : {
-                  items:
-                    cursor === null ? answer.items : [...(previous?.items ?? []), ...answer.items],
-                  nextCursor: answer.nextCursor,
-                },
-          );
+        ).then((page) => {
+          if (!controller.signal.aborted) dispatch({ kind: 'answer', request, page });
         });
       },
       cursor === null ? TYPING_PAUSE_MS : 0,
@@ -232,12 +211,8 @@ function PointList({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [city.id, filter, kind, cursor]);
+  }, [city.id, filter, kindFilter, cursor, request]);
 
-  const restart = () => {
-    setCursor(null);
-    setLoading(true);
-  };
   const kinds: KindFilter[] = ['all', 'branch', 'locker'];
   return (
     <fieldset className="flex flex-col gap-3">
@@ -253,8 +228,7 @@ function PointList({
           placeholder={t('pointFilter')}
           value={filter}
           onChange={(event) => {
-            setFilter(event.target.value);
-            restart();
+            dispatch({ kind: 'search', filter: event.target.value });
           }}
         />
       </div>
@@ -264,11 +238,10 @@ function PointList({
             key={option}
             type="button"
             size="sm"
-            variant={kind === option ? 'default' : 'outline'}
-            aria-pressed={kind === option}
+            variant={kindFilter === option ? 'default' : 'outline'}
+            aria-pressed={kindFilter === option}
             onClick={() => {
-              setKind(option);
-              restart();
+              dispatch({ kind: 'search', kindFilter: option });
             }}
           >
             {t(`kinds.${option}`)}
@@ -310,7 +283,7 @@ function PointList({
             ))}
           </ul>
         )}
-        {pages?.nextCursor != null && (
+        {(failed || pages?.nextCursor != null) && (
           <Button
             type="button"
             variant="outline"
@@ -318,11 +291,10 @@ function PointList({
             className="self-start"
             disabled={loading}
             onClick={() => {
-              setCursor(pages.nextCursor);
-              setLoading(true);
+              dispatch({ kind: 'next' });
             }}
           >
-            {t('morePoints')}
+            {failed ? t('retryPoints') : t('morePoints')}
           </Button>
         )}
       </div>
