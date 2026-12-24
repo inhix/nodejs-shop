@@ -101,7 +101,8 @@ export class RefundsService {
   /**
    * The refund for an order in `refund_pending` (ADR 0011): its card payment through the
    * provider, or its COD payment by bank transfer (staff record it, 4h-2). Idempotent: an order
-   * whose payment already has a live refund is left alone. Returns whether it created one.
+   * whose payment already has a live refund is left alone, unless that refund was made outside the
+   * shop: the money is back, so the order is completed. Returns whether it created one.
    */
   async requestForOrder(orderId: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
@@ -136,11 +137,47 @@ export class RefundsService {
         })
         .onConflictDoNothing()
         .returning();
-      if (refund === undefined) return false;
+      if (refund === undefined) {
+        await this.completeIfRefundedOutside(orderId, payment.id, tx);
+        return false;
+      }
       if (refund.method === 'provider') await this.announce(refund, tx);
       this.logger.log({ orderId, refundId: refund.id, method: refund.method }, 'Refund requested');
       return true;
     });
+  }
+
+  /**
+   * An order cancelled after its payment was refunded in the provider's cabinet (a `manual`
+   * refund): nothing is left to send, and no later update would complete it (#433 R1). Its return
+   * receipt came with the `manual` refund, so `refund.succeeded` is not written again.
+   */
+  private async completeIfRefundedOutside(
+    orderId: string,
+    paymentId: string,
+    tx: Transaction,
+  ): Promise<void> {
+    const [outside] = await tx
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.paymentId, paymentId),
+          eq(refunds.reason, 'manual'),
+          eq(refunds.status, 'succeeded'),
+        ),
+      );
+    if (outside === undefined) return;
+    // Only an order still in `refund_pending` can complete, so a repeat changes nothing.
+    const result = await this.orders.applyEvent(
+      orderId,
+      { type: 'refund_completed', actor: 'system' },
+      null,
+      tx,
+    );
+    if (result.ok) {
+      this.logger.log({ orderId, refundId: outside.id }, 'Order completed by an outside refund');
+    }
   }
 
   /**

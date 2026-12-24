@@ -27,8 +27,9 @@ export function safeNextPath(value: unknown, options: NextPathOptions): string |
   } catch {
     return null;
   }
-  // The check that keeps the redirect on this site.
-  if (url.origin !== BASE) return null;
+  // Two checks keep the redirect on this site: the origin, and no `//` in the path. Without its
+  // locale prefix `/en//host` would be `//host`, another site (#430 P1). No page here has one.
+  if (url.origin !== BASE || url.pathname.includes('//')) return null;
   const path = withoutLocalePrefix(url.pathname, options.locales ?? []);
   if (options.formPages.has(path)) return null;
   return `${path}${url.search}`;

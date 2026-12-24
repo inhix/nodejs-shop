@@ -137,6 +137,7 @@ export type AdminOrderView = Omit<
   | 'allowedActions'
   | 'discountCode'
   | 'codBlocked'
+  | 'codBlocks'
   | 'timeline'
 > & {
   /** Without staff's names: the users module knows them (#420). */

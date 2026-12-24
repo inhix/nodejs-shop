@@ -5,7 +5,7 @@ import type {
   AdminCodBlockListQuery,
   CreateCodBlockRequest,
 } from '@shop/contracts';
-import { and, desc, eq, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -37,6 +37,18 @@ function toAdmin(row: CodBlockRow): AdminCodBlock {
   };
 }
 
+/** Whose cash on delivery is asked about: a phone (E.164), and the account if there is one. */
+interface CodCustomer {
+  readonly phone: string;
+  readonly userId?: string | null | undefined;
+}
+
+function activeFor(who: CodCustomer): SQL | undefined {
+  const matches: SQL[] = [eq(codBlocks.phone, who.phone)];
+  if (who.userId != null) matches.push(eq(codBlocks.userId, who.userId));
+  return and(isNull(codBlocks.liftedAt), or(...matches));
+}
+
 /** The neutral refusal customers see (#299, decision 2): it never says they were blocked. */
 export function codBlocked(): ProblemException {
   return new ProblemException(HttpStatus.CONFLICT, {
@@ -57,18 +69,23 @@ export class CodBlocksService {
   ) {}
 
   /** Whether cash on delivery is blocked for this phone (E.164) or this account. */
-  async isBlocked(
-    who: { readonly phone: string; readonly userId?: string | null | undefined },
-    tx?: Transaction,
-  ): Promise<boolean> {
-    const matches: SQL[] = [eq(codBlocks.phone, who.phone)];
-    if (who.userId != null) matches.push(eq(codBlocks.userId, who.userId));
+  async isBlocked(who: CodCustomer, tx?: Transaction): Promise<boolean> {
     const [row] = await (tx ?? this.db)
       .select({ id: codBlocks.id })
       .from(codBlocks)
-      .where(and(isNull(codBlocks.liftedAt), or(...matches)))
+      .where(activeFor(who))
       .limit(1);
     return row !== undefined;
+  }
+
+  /** The active blocks behind `isBlocked`, oldest first (#429). */
+  async activeBlocks(who: CodCustomer): Promise<AdminCodBlock[]> {
+    const rows = await this.db
+      .select()
+      .from(codBlocks)
+      .where(activeFor(who))
+      .orderBy(asc(codBlocks.id));
+    return rows.map(toAdmin);
   }
 
   async list(query: AdminCodBlockListQuery): Promise<AdminCodBlockList> {
