@@ -7,7 +7,7 @@ import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { CodReceiptsService } from './cod-receipts.service.js';
 
-/** Staff cancelled the shipment (#303): its COD receipt draft goes, so it can never be fiscalized. */
+/** The waybill is gone (#303): its COD receipt draft goes too, so it can never be fiscalized. */
 @Injectable()
 export class DropCodDraftOnCancelJob implements JobHandler<EventEnvelope<ShipmentEventPayload>> {
   readonly queue = 'fiscalization';

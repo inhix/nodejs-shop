@@ -158,6 +158,8 @@ it on a BullMQ queue.
 - Checkout and payments must cover: concurrent purchase of the last item, duplicate webhooks,
   payment failure, reservation expiry, provider outage with retry.
 - Do not weaken, skip, or delete a failing test to make CI pass. Fix the cause or ask.
+- CI enforces coverage limits for checkout, payments, orders, inventory and fiscalization
+  (`apps/api/vitest.config.ts`). Raise them when coverage grows; never lower them to pass.
 
 ## Security
 
@@ -204,7 +206,9 @@ pnpm lint                         # ESLint in every package, then root-level fil
 pnpm typecheck                    # tsc --noEmit in every package, then root-level files
 pnpm test                         # tests in every package
 pnpm test:coverage                # the same tests with V8 coverage (summary + coverage/lcov.info per package)
+pnpm test:ci                      # what CI runs: every test once, the API's with its coverage limits
 pnpm e2e                          # Playwright smoke tests + axe on the storefront (needs Docker; apps/e2e/README.md)
+pnpm load                         # k6 load tests against a shop of their own (needs Docker and a quiet computer; docs/load-tests.md)
 pnpm format / pnpm format:check   # Prettier write / check (docs/ is excluded)
 pnpm generate                     # rebuild openapi.json and the api-client types after a contract change
 pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @shop/config-eslint lint

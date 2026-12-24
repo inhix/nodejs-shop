@@ -9,6 +9,8 @@ export const SIZE_FIELDS = ['lengthCm', 'widthCm', 'heightCm'] as const;
 export const commonField = (size: (typeof SIZE_FIELDS)[number]) => `common.${size}`;
 export const orderField = (name: 'weightKg' | (typeof SIZE_FIELDS)[number], orderId: string) =>
   `${name}.${orderId}`;
+/** The order's number, sent along to name it in the result. */
+export const numberField = (orderId: string) => `number.${orderId}`;
 
 export interface BulkRefusal {
   readonly number: string;

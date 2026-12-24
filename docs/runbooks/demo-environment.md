@@ -32,7 +32,7 @@ point at the other services.
 
 | Service | Variables |
 | --- | --- |
-| `api`, `worker` | `NODE_ENV=test`, `HOST=::`, `DATABASE_URL`, `REDIS_URL`, `TRUST_PROXY` (Railway's private ranges), `S3_*` and `ASSETS_BASE_URL` (SeaweedFS), `EMAIL_SENDER=mailpit`, `MAILPIT_URL`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `STAFF_ALERT_EMAIL`, `STOREFRONT_URL`, `ORDER_TOKEN_KEY` (the same random value in both), `RAILWAY_DOCKERFILE_PATH=apps/api/Dockerfile`; `PORT=3000` on the API, `WORKER_PORT=3003` on the worker |
+| `api`, `worker` | `NODE_ENV=test`, `HOST=::`, `DATABASE_URL`, `REDIS_URL`, `TRUST_PROXY` (Railway's private ranges), `S3_*` and `ASSETS_BASE_URL` (SeaweedFS), `EMAIL_SENDER=mailpit`, `MAILPIT_URL`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `STAFF_ALERT_EMAIL`, `STOREFRONT_URL`, `ORDER_TOKEN_KEY` and `SECOND_FACTOR_KEY` (random values, the same in both services), `RAILWAY_DOCKERFILE_PATH=apps/api/Dockerfile`; `PORT=3000` on the API, `WORKER_PORT=3003` on the worker |
 | `storefront`, `admin` | `API_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:3000`, `ASSETS_BASE_URL`, `HOSTNAME=0.0.0.0`, `PORT=3000`, `RAILWAY_DOCKERFILE_PATH=apps/<app>/Dockerfile`; on the storefront also `STOREFRONT_URL` (its public address, as on the API). Never `STOREFRONT_INDEXABLE`: the demo stays out of search results. Optionally made-up `SELLER_*` details (never real ones); without them the legal pages show "[буде додано]" |
 | `postgres` | `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` |
 | `seaweedfs` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (its admin identity); the start command writes an `s3.json` like `docker/seaweedfs/s3.json` with that identity added |
@@ -53,8 +53,11 @@ and delete it as soon as the job is done (`railway tcp-proxy delete`).
 - **Demo admin:** `create-admin` from a local build of the API with `DATABASE_URL` pointing at
   the proxied database (`docs/runbooks/first-admin.md`), password through `--password-stdin`.
   Email `admin@shop-demo.example`; keep the password in a password manager, never in the repo.
+  Then sign in to the admin app once to set up the second factor, and keep its key and recovery
+  codes in the password manager too.
 - **Catalog:** categories, products, variants and stock through the admin API (sign in with
-  `POST /auth/login`, then `POST /admin/categories`, `POST /admin/products`,
+  `POST /auth/login`, pass the second factor with `POST /me/second-factor/verify` and a code from
+  the authenticator app, use the token it returns, then `POST /admin/categories`, `POST /admin/products`,
   `PUT /admin/variants/{id}/stock`), or the admin app once 6c is merged. No product images yet: the API presigns
   uploads for `S3_ENDPOINT`, SeaweedFS's private address, which no browser can reach. Images
   need a public upload address for SeaweedFS (open with 6c); the admin then needs it as

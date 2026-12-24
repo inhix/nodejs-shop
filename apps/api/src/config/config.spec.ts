@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ConfigValidationError,
   DEV_ORDER_TOKEN_KEY,
+  DEV_SECOND_FACTOR_KEY,
   isPublicHttpsUrl,
   parseConfig,
   parseMigrationConfig,
@@ -10,6 +11,7 @@ import {
 
 /** A production-shaped order-token key: 32 bytes, not the public development one. */
 const LIVE_ORDER_TOKEN_KEY = Buffer.alloc(32, 7).toString('base64');
+const LIVE_SECOND_FACTOR_KEY = Buffer.alloc(32, 8).toString('base64');
 
 /** The shop's Nova Poshta sender (#249): production needs all of it. */
 const SENDER = {
@@ -126,6 +128,7 @@ describe('production guards (#185 J2)', () => {
     ...PROXIES,
     NODE_ENV: 'production',
     ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+    SECOND_FACTOR_KEY: LIVE_SECOND_FACTOR_KEY,
     CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
     MONOBANK_TOKEN: 'live-token',
     LIQPAY_PUBLIC_KEY: 'i00000000000',
@@ -203,6 +206,16 @@ describe('production guards (#185 J2)', () => {
       Object.entries(PRODUCTION).filter(([name]) => name !== 'ORDER_TOKEN_KEY'),
     );
     expect(validationErrorFor(withoutKey).issues).toEqual(['ORDER_TOKEN_KEY: custom']);
+  });
+
+  it('refuses the public development second-factor key in production, set or by default (ADR 0037)', () => {
+    expect(
+      validationErrorFor({ ...PRODUCTION, SECOND_FACTOR_KEY: DEV_SECOND_FACTOR_KEY }).issues,
+    ).toEqual(['SECOND_FACTOR_KEY: custom']);
+    const withoutKey = Object.fromEntries(
+      Object.entries(PRODUCTION).filter(([name]) => name !== 'SECOND_FACTOR_KEY'),
+    );
+    expect(validationErrorFor(withoutKey).issues).toEqual(['SECOND_FACTOR_KEY: custom']);
   });
 
   it('needs the order-token key in the worker too: it opens guest tokens for order emails (#263)', () => {
@@ -342,6 +355,7 @@ describe('production guards (#185 J2)', () => {
         ...REQUIRED,
         NODE_ENV: 'production',
         ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+        SECOND_FACTOR_KEY: LIVE_SECOND_FACTOR_KEY,
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
         ...SENDER,
         ...CHECKBOX,
@@ -369,6 +383,7 @@ describe('parseConfig', () => {
       MAILPIT_URL: 'http://127.0.0.1:8025',
       SES_REGION: 'eu-central-1',
       ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY,
+      SECOND_FACTOR_KEY: DEV_SECOND_FACTOR_KEY,
       ...REQUIRED,
     });
   });
@@ -413,6 +428,7 @@ describe('parseConfig', () => {
         ...REQUIRED,
         NODE_ENV: 'production',
         ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+        SECOND_FACTOR_KEY: LIVE_SECOND_FACTOR_KEY,
         NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
         ...SENDER,
         ...CHECKBOX,
@@ -427,6 +443,7 @@ describe('parseConfig', () => {
       ...REQUIRED,
       NODE_ENV: 'production',
       ORDER_TOKEN_KEY: LIVE_ORDER_TOKEN_KEY,
+      SECOND_FACTOR_KEY: LIVE_SECOND_FACTOR_KEY,
       NOVA_POSHTA_API_KEY: 'live-nova-poshta-secret',
       ...SENDER,
       ...CHECKBOX,

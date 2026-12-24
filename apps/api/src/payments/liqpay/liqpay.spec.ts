@@ -199,7 +199,10 @@ describe('LiqPay status checks', () => {
     expect(
       await client.fetchStatus({ providerRef: 'pay-1', expiresAt: new Date(Date.now() + 60_000) }),
     ).toBeNull();
-    const closed = new Date(Date.now() - 60_000);
+    // Two minutes for a payment made in the last second (#484 X2).
+    const closing = new Date(Date.now() - 60_000);
+    expect(await client.fetchStatus({ providerRef: 'pay-1', expiresAt: closing })).toBeNull();
+    const closed = new Date(Date.now() - 180_000);
     expect(await client.fetchStatus({ providerRef: 'pay-1', expiresAt: closed })).toMatchObject({
       status: 'expired',
       modifiedAt: closed,
@@ -269,6 +272,23 @@ describe('LiqPay refunds (#255)', () => {
       modifiedAt: null,
       failureReason: 'payment_not_found',
     });
+  });
+
+  it('retries an answer it cannot read: it is no refusal (#472 T7, #484 X1)', async () => {
+    const status = () => client().fetchStatus({ providerRef: 'pay-1', expiresAt: null });
+    const answers = (response: Response) =>
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response);
+
+    answers(new Response('<html>maintenance</html>'));
+    await expect(client().refund({ providerRef: 'pay-1', amount: 1 })).rejects.toMatchObject({
+      retryable: true,
+    });
+    answers(new Response('{"result":"ok","sta'));
+    await expect(status()).rejects.toMatchObject({ retryable: true });
+    answers(Response.json({ result: 'ok' }));
+    await expect(status()).rejects.toMatchObject({ retryable: true });
+    answers(Response.json({ result: 'error', err_code: 'shop_blocked' }));
+    await expect(status()).rejects.toMatchObject({ retryable: false });
   });
 
   it('throws a retryable error when LiqPay does not answer, a final one for a 4xx', async () => {

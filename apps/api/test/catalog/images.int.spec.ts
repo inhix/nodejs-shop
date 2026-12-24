@@ -33,6 +33,7 @@ import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 import { postUpload, startStorage } from '../support/storage.js';
 import type { TestStorage } from '../support/storage.js';
 
@@ -112,7 +113,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return sessionSchema.parse(login.json()).token;
+    return await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
   async function call(

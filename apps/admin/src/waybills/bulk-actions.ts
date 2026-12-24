@@ -13,7 +13,7 @@ import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
 import { parcelNumber } from '../orders/parcel-number';
 import { waybillRefusalOf } from '../orders/waybill-state';
-import { commonField, orderField, SIZE_FIELDS } from './bulk-state';
+import { commonField, numberField, orderField, SIZE_FIELDS } from './bulk-state';
 import type { BulkState } from './bulk-state';
 
 /**
@@ -22,11 +22,9 @@ import type { BulkState } from './bulk-state';
  * worker creates the waybills. The page is loaded again after any answer.
  */
 export async function createWaybills(_previous: BulkState, form: FormData): Promise<BulkState> {
-  const typed: Record<string, string> = {};
-  for (const [name, value] of form) {
-    if (typeof value === 'string' && name.includes('.')) typed[name] = value.trim().slice(0, 20);
-  }
-  const { shipments, invalid } = readParcels(orderIds(form), typed);
+  const ids = orderIds(form);
+  const typed = typedIn(form, ids);
+  const { shipments, invalid } = readParcels(ids, typed);
   if (invalid.length > 0) return { problem: 'invalid', invalid, typed };
   if (shipments.length === 0) return { problem: 'empty', typed };
 
@@ -41,7 +39,7 @@ export async function createWaybills(_previous: BulkState, form: FormData): Prom
   if (refusal !== null) return { problem: waybillRefusalOf(refusal), typed };
   const parsed = bulkShipmentResponseSchema.safeParse(answer);
   if (!parsed.success) return { problem: 'generic', typed };
-  const number = (id: string) => typed[`number.${id}`] ?? '';
+  const number = (id: string) => typed[numberField(id)] ?? '';
   return {
     queued: parsed.data.results
       .filter((result) => result.error === null)
@@ -59,6 +57,24 @@ function orderIds(form: FormData): string[] {
     return id.success ? [id.data] : [];
   });
   return [...new Set(ids)].slice(0, MAX_BULK_SHIPMENTS);
+}
+
+/** What was typed in the form's own fields; any other name that was sent is left out. */
+function typedIn(form: FormData, ids: readonly string[]): Record<string, string> {
+  const names = [
+    ...SIZE_FIELDS.map(commonField),
+    ...ids.flatMap((id) => [
+      numberField(id),
+      orderField('weightKg', id),
+      ...SIZE_FIELDS.map((size) => orderField(size, id)),
+    ]),
+  ];
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const value = form.get(name);
+      return typeof value === 'string' ? [[name, value.trim().slice(0, 20)]] : [];
+    }),
+  );
 }
 
 /** The parcels to send and the names of the fields that make no sense. */

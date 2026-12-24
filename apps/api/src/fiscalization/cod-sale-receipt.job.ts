@@ -10,7 +10,8 @@ import { CodReceiptsService } from './cod-receipts.service.js';
 /**
  * Records the receipt the provider issued from a COD draft once the parcel is collected (#303).
  * The provider checks parcels on its own schedule, so 14 attempts: about 23 hours with the
- * default backoff; then the job-failure alert, and staff issue it by hand (money runbook).
+ * default backoff; then the job-failure alert (money runbook), and `LateCodReceiptJob` goes on
+ * looking for it.
  */
 @Injectable()
 export class CodSaleReceiptJob implements JobHandler<EventEnvelope<PaymentEventPayload>> {

@@ -25,6 +25,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const MONOBANK = 'https://monobank.test';
 const PASSWORD = 'correct horse battery staple';
@@ -115,7 +116,10 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+    return {
+      id: user?.id ?? '',
+      session: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   /** A reserved order for one item, placed the way checkout does (COD gets its payment row). */

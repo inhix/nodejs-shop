@@ -9,7 +9,7 @@ import { useActionState } from 'react';
 import { OrderLink } from '../orders/order-link';
 import { PhoneLink } from '../orders/phone-link';
 import { createWaybills } from './bulk-actions';
-import { commonField, orderField, SIZE_FIELDS } from './bulk-state';
+import { commonField, numberField, orderField, SIZE_FIELDS } from './bulk-state';
 import type { BulkState } from './bulk-state';
 import { waybillsHref } from './waybills-view';
 
@@ -64,7 +64,7 @@ export function BulkForm({ orders, empty }: BulkFormProps) {
               return (
                 <li key={id} className="grid gap-3 py-4 lg:grid-cols-[1fr_1fr_1fr]">
                   <input type="hidden" name="order" value={id} />
-                  <input type="hidden" name={`number.${id}`} value={order.number} />
+                  <input type="hidden" name={numberField(id)} value={order.number} />
                   <div>
                     <OrderLink order={order} />
                     <div>

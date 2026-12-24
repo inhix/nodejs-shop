@@ -16,6 +16,10 @@ The session code is shared with the storefront in `@shop/next-session` (ADR 0012
 - Each staff page and its layout call `requireStaff()` (one `GET /me` per request): an ended
   session goes to `/login?expired=1` ("сесія закінчилась"), a customer to `/no-access`. The API
   still decides every call (403 `forbidden` for customers).
+- Every staff account needs a second factor (ADR 0037). After the password, `/second-factor` asks for
+  a code from the app, or a recovery code; `/second-factor/set-up` has an account without one set it
+  up. `requireStaff()` sends every session that has not passed it to one of them; the API refuses its
+  staff calls anyway (403 `second_factor_required` or `second_factor_setup_required`).
 - `__Host-had-session` (set at sign-in, cleared at sign-out) lets the proxy say the session ended
   when the browser has already dropped an expired session cookie.
 
@@ -63,6 +67,11 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
 ## Endpoints
 
 - `/login`, `/no-access`: sign-in, and the page for an account that is not staff.
+- `/second-factor`: the code after the password; `?recovery=1` asks for a recovery code instead.
+- `/security`: one's own second factor (#467), `src/second-factor/`: turn it on, move it to another
+  phone, get new recovery codes. The key and the codes exist only in the page's memory: never in a
+  URL, a cookie or a log. `qrcode.react` draws the QR code in the browser. This page needs
+  JavaScript; signing in does not.
 - `/`: the overview, showing whether the API is reachable. The sidebar marks sections "незабаром"
   until their step of Phase 6 (#323) builds them (`src/staff/sections.ts`).
 - `/orders`: the orders list (#418), `src/orders/`. It opens on the orders waiting for staff
