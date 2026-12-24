@@ -1,11 +1,11 @@
 import { PAYMENT_METHODS } from '@shop/contracts';
-import { Button, buttonVariants, FormField, Label } from '@shop/ui';
+import { Button, buttonVariants, FormField } from '@shop/ui';
 import Form from 'next/form';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
 
 import { ListTabs } from '../staff/list-tabs';
+import { SelectField } from '../staff/select-field';
 import { isFiltered, ordersHref, statusOptions } from './list-query';
 import type { OrdersView } from './list-query';
 
@@ -70,30 +70,6 @@ export function OrderFilters({ view }: { view: OrdersView }) {
           )}
         </div>
       </Form>
-    </div>
-  );
-}
-
-interface SelectFieldProps {
-  name: string;
-  label: string;
-  value: string | undefined;
-  children: ReactNode;
-}
-
-function SelectField({ name, label, value, children }: SelectFieldProps) {
-  const id = `field-${name}`;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <select
-        id={id}
-        name={name}
-        defaultValue={value ?? ''}
-        className="h-8 w-full min-w-0 border border-input bg-background px-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-      >
-        {children}
-      </select>
     </div>
   );
 }
