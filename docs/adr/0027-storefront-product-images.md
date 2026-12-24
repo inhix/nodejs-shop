@@ -97,3 +97,11 @@ has no alt text.
 
 `GET /store/categories` returns it with the category's product count and lowest price, computed
 on request. The storefront caches the answer, and no counters have to be kept in step.
+
+### 2026-12-24: the admin (#444)
+
+The admin sets its pages' policy in the proxy too, with the same media origin in `img-src`. Staff's
+browsers also send image files straight to storage (ADR 0015), so `connect-src` allows one more
+origin: `IMAGE_UPLOAD_URL`, or the media origin when it is not set. They differ in AWS, where files
+go to the bucket's own address and CloudFront serves them; the bucket then needs a CORS rule that
+allows `POST` from the admin's origin, which comes with the infrastructure work (Phase 8).

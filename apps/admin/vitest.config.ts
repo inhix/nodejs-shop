@@ -12,6 +12,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.spec.ts'],
     environment: 'node',
+    // Every test that reads the config needs it; those about it pass their own.
+    env: { ASSETS_BASE_URL: 'https://media.test/m' },
     // Only with `pnpm test:coverage` (`--coverage`); plain `pnpm test` does not measure.
     coverage: {
       provider: 'v8',
