@@ -22,16 +22,20 @@ export const API = `http://127.0.0.1:${String(PORTS.api)}`;
 
 const FAKE_PAYMENTS = `http://127.0.0.1:${String(PORTS.fakePayments)}`;
 
+/** The ports the API and the worker reach; the load tests have their own (`load/`). */
+type ApiPorts = Readonly<Record<'postgres' | 'redis' | 'api' | 'fakePayments', number>>;
+
 /**
  * The API's and the worker's settings: fake card providers, no email, no storage. The database
  * password is made up per run by the setup and never written down.
  */
-export function apiEnv(databasePassword: string): Record<string, string> {
+export function apiEnv(databasePassword: string, ports: ApiPorts = PORTS): Record<string, string> {
+  const fakePayments = `http://127.0.0.1:${String(ports.fakePayments)}`;
   return {
-    DATABASE_URL: `postgres://shop:${databasePassword}@127.0.0.1:${String(PORTS.postgres)}/shop`,
+    DATABASE_URL: `postgres://shop:${databasePassword}@127.0.0.1:${String(ports.postgres)}/shop`,
     NODE_ENV: 'test',
     LOG_LEVEL: 'warn',
-    REDIS_URL: `redis://127.0.0.1:${String(PORTS.redis)}`,
+    REDIS_URL: `redis://127.0.0.1:${String(ports.redis)}`,
     S3_BUCKET: 'e2e-unused',
     S3_REGION: 'eu-central-1',
     S3_ENDPOINT: 'http://127.0.0.1:1',
@@ -40,13 +44,13 @@ export function apiEnv(databasePassword: string): Record<string, string> {
     ASSETS_BASE_URL: 'http://127.0.0.1:1/e2e-media',
     CARD_PAYMENT_PROVIDERS: 'monobank,liqpay',
     MONOBANK_TOKEN: 'e2e-fake',
-    MONOBANK_API_URL: `${FAKE_PAYMENTS}/monobank`,
-    LIQPAY_API_URL: `${FAKE_PAYMENTS}/liqpay`,
+    MONOBANK_API_URL: `${fakePayments}/monobank`,
+    LIQPAY_API_URL: `${fakePayments}/liqpay`,
     LIQPAY_PUBLIC_KEY: 'sandbox_e2e',
     LIQPAY_PRIVATE_KEY: 'sandbox_e2e_private',
-    PUBLIC_API_URL: API,
+    PUBLIC_API_URL: `http://127.0.0.1:${String(ports.api)}`,
     STOREFRONT_URL: STOREFRONT,
-    FAKE_PAYMENTS_PORT: String(PORTS.fakePayments),
+    FAKE_PAYMENTS_PORT: String(ports.fakePayments),
   };
 }
 
