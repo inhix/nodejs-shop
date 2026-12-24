@@ -202,7 +202,17 @@ describe('what the storefront and the user endpoints expose', () => {
       // Staff manage accounts without the patronymic and the phone (#400).
       'AdminUser',
       adminUserSchema,
-      ['id', 'email', 'firstName', 'lastName', 'role', 'locale', 'emailVerified', 'createdAt'],
+      [
+        'id',
+        'email',
+        'firstName',
+        'lastName',
+        'role',
+        'locale',
+        'emailVerified',
+        'secondFactor',
+        'createdAt',
+      ],
     ],
     ['Session', sessionSchema, ['token', 'expiresAt', 'user']],
   ] as const)('%s has exactly its fields', (_name, schema, fields) => {

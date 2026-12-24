@@ -2722,6 +2722,7 @@ export interface components {
             role: components["schemas"]["Role"];
             locale: components["schemas"]["Locale"];
             emailVerified: boolean;
+            secondFactor: boolean;
             /** Format: date-time */
             createdAt: string;
         };
@@ -9970,7 +9971,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
-                email?: string;
+                role?: string;
+                q?: string;
             };
             header?: never;
             path?: never;

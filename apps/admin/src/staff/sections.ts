@@ -1,20 +1,16 @@
+import type { Role } from '@shop/contracts';
+
 /** The sidebar's sections, in order: the keys under `Shell` in the messages and their paths. */
-export const SECTIONS = [
-  { key: 'overview', href: '/', ready: true },
-  { key: 'orders', href: '/orders', ready: true },
-  { key: 'products', href: '/products', ready: true },
-  { key: 'categories', href: '/categories', ready: true },
-  { key: 'waybills', href: '/waybills', ready: true },
-  { key: 'users', href: '/users', ready: false },
+const SECTIONS = [
+  { key: 'overview', href: '/' },
+  { key: 'orders', href: '/orders' },
+  { key: 'products', href: '/products' },
+  { key: 'categories', href: '/categories' },
+  { key: 'waybills', href: '/waybills' },
+  { key: 'users', href: '/users', adminOnly: true },
 ] as const;
 
-export type Section = (typeof SECTIONS)[number];
-
-/**
- * A section whose page comes in a later step of Phase 6 (#323): its link is shown, marked
- * "незабаром", and `app/(staff)/[section]/page.tsx` says so. A step that builds the page adds
- * its own route, which takes precedence, and sets `ready`.
- */
-export function upcomingSection(slug: string): Section | undefined {
-  return SECTIONS.find((section) => !section.ready && section.href === `/${slug}`);
+/** The sections a role can use. Only a tidy sidebar: the API decides each call. */
+export function sectionsFor(role: Role) {
+  return SECTIONS.filter((section) => role === 'admin' || !('adminOnly' in section));
 }

@@ -55,7 +55,7 @@ describe('error logs (real Postgres)', () => {
     lines.length = 0;
     const response = await app.inject({
       method: 'GET',
-      url: '/admin/users?email=query-marker%40example.com',
+      url: '/admin/users?q=query-marker%40example.com',
       headers: {
         authorization: 'Bearer token-marker-token-marker-token-marker-12',
         cookie: 'session=cookie-marker',

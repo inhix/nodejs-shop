@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { AdminUser, AdminUserList, AdminUserListQuery, Role, User } from '@shop/contracts';
 import { and, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -15,7 +16,7 @@ import type { RoleChangeRefusal } from './role-change-policy.js';
 import { removeSecondFactor } from './second-factor-reset.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
-import { secondFactors, users } from './users.schema.js';
+import { fullName, secondFactors, users } from './users.schema.js';
 
 const ADMIN_USER_COLUMNS = {
   id: users.id,
@@ -25,6 +26,8 @@ const ADMIN_USER_COLUMNS = {
   role: users.role,
   locale: users.locale,
   emailVerified: sql<boolean>`${users.emailVerifiedAt} IS NOT NULL`,
+  // The inner `sql` keeps the table names: Drizzle drops them from a select's own fields.
+  secondFactor: sql<boolean>`EXISTS (${sql`SELECT 1 FROM ${secondFactors} WHERE ${secondFactors.userId} = ${users.id} AND ${secondFactors.secretSealed} IS NOT NULL`})`,
   createdAt: users.createdAt,
 };
 
@@ -38,6 +41,16 @@ function toAdminUser(row: Omit<AdminUser, 'createdAt'> & { createdAt: Date }): A
 /** `%` and `_` in a search are literal characters, not wildcards. */
 function escapeLike(text: string): string {
   return text.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
+}
+
+/** Each word is somewhere in the email or the name, so "Олена Коваль" finds both orders. */
+function matches(q: string): SQL | undefined {
+  return and(
+    ...q.split(/\s+/).map((word) => {
+      const pattern = `%${escapeLike(word)}%`;
+      return or(ilike(users.email, pattern), sql`${fullName(users)} ILIKE ${pattern}`);
+    }),
+  );
 }
 
 function notFound(): ProblemException {
@@ -97,9 +110,8 @@ export class AdminUsersService {
       .from(users)
       .where(
         and(
-          query.email === undefined
-            ? undefined
-            : ilike(users.email, `%${escapeLike(query.email)}%`),
+          query.role === undefined ? undefined : inArray(users.role, query.role),
+          query.q === undefined ? undefined : matches(query.q),
           after === undefined ? undefined : lt(users.id, after),
         ),
       )
@@ -179,7 +191,11 @@ export class AdminUsersService {
           { actorId: actor.id, requestId },
           tx,
         );
-        return toAdminUser({ ...target, role });
+        return toAdminUser({
+          ...target,
+          role,
+          secondFactor: role !== 'customer' && target.secondFactor,
+        });
       }),
     );
   }

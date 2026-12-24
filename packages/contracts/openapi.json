@@ -11690,7 +11690,15 @@
           },
           {
             "in": "query",
-            "name": "email",
+            "name": "role",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -18044,6 +18052,9 @@
           "emailVerified": {
             "type": "boolean"
           },
+          "secondFactor": {
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -18058,6 +18069,7 @@
           "role",
           "locale",
           "emailVerified",
+          "secondFactor",
           "createdAt"
         ],
         "additionalProperties": false
