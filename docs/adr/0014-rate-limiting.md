@@ -41,7 +41,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Every route except `/health/*` | client IP | 600 per minute |
 | Failed logins | client IP | 100 per 15 minutes |
 | Failed logins | email + client IP (hashed) | 10 per 15 minutes |
-| Failed logins on a staff or admin account | user, all IPs together | 50 per hour, then a warning only |
+| Failed logins on a staff or admin account (only a warning, see below) | user, all IPs together | 50 per hour |
 | Sign-ups | client IP | 10 per hour |
 | Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
 | Guest card orders placed | client IP | 10 per hour |
