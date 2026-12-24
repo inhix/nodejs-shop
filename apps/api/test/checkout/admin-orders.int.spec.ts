@@ -867,8 +867,13 @@ describe('staff orders (real Postgres)', () => {
 
     it('replaces the refused card refund by a transfer to send, then to record', async () => {
       const order = await refusedRefundOrder();
+      // This app has no provider keys; refunds.int.spec.ts covers what the provider may answer.
+      const check = vi
+        .spyOn(app.get(RefundsService), 'settleIfReversed')
+        .mockResolvedValueOnce(false);
 
       const response = await as(staff, 'POST', route(order.id));
+      check.mockRestore();
 
       expect(response.statusCode).toBe(200);
       const body = adminOrderSchema.parse(response.json());

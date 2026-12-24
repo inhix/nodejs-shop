@@ -14,6 +14,7 @@ import { PaymentProviderError } from '../../src/payments/payment-provider.js';
 import type {
   PaymentProvider,
   ProviderUpdate,
+  RefundRequestState,
   RefundResult,
 } from '../../src/payments/payment-provider.js';
 import { payments, refunds } from '../../src/payments/payments.schema.js';
@@ -34,7 +35,9 @@ const TOTAL = 90_000;
 class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 'refund'> {
   readonly name = 'monobank' as const;
   /** What the status check reports about a payment. */
-  status: 'success' | 'reversed' | 'down' = 'success';
+  status: 'success' | 'reversed' | 'down' | 'refuses' = 'success';
+  /** Its `cancelList`. */
+  refundRequests: RefundRequestState[] = [];
   /** What `refund` does. */
   answer: RefundResult | 'down' | 'refused' = {
     status: 'succeeded',
@@ -52,6 +55,7 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
     if (this.status === 'down') {
       throw new PaymentProviderError('monobank', 'down', { retryable: true });
     }
+    if (this.status === 'refuses') throw new PaymentProviderError('monobank', 'HTTP 403');
     return {
       provider: 'monobank',
       providerRef: 'x',
@@ -60,6 +64,7 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
       amount: TOTAL,
       currency: 'UAH',
       failureReason: null,
+      refundRequests: this.refundRequests,
       dedupKey: randomUUID(),
       payload: {},
     };
@@ -303,6 +308,56 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     expect(monobank.refundCalls).toEqual([]);
     expect(await orderStatus(order.orderId)).toBe('refunded');
+  });
+
+  describe("the bank's own list of refund requests (#484)", () => {
+    async function requested() {
+      const order = await waitingForRefund();
+      await service.requestForOrder(order.orderId);
+      const [refund] = await refundsOf(order.orderId);
+      return { ...order, refundId: refund?.id ?? '' };
+    }
+
+    it('does not send a refund again whose answer was lost (#472 T7)', async () => {
+      const { refundId, orderId } = await requested();
+      monobank.refundRequests = [{ refundId, status: 'processing' }];
+
+      expect(await service.process(refundId)).toBe('processing');
+
+      expect(monobank.refundCalls).toEqual([]);
+      expect(await refundsOf(orderId)).toMatchObject([{ status: 'processing' }]);
+    });
+
+    it('does not call a refund refused while the bank still runs it (#472 T7)', async () => {
+      const { refundId, orderId } = await requested();
+      monobank.answer = 'refused';
+      monobank.duringStatusCheck = () => {
+        if (monobank.refundCalls.length > 0) {
+          monobank.refundRequests = [{ refundId, status: 'processing' }];
+        }
+        return Promise.resolve();
+      };
+
+      expect(await service.process(refundId)).toBe('processing');
+
+      expect(await refundsOf(orderId)).toMatchObject([{ status: 'processing' }]);
+      expect(await eventsOf(refundId)).toEqual(['refund.requested']);
+    });
+
+    it('notices a refund accepted first and refused by the bank later (#423)', async () => {
+      const { refundId, orderId } = await requested();
+      monobank.answer = { status: 'processing', modifiedAt: null, failureReason: null };
+      expect(await service.process(refundId)).toBe('processing');
+      monobank.refundRequests = [{ refundId, status: 'failed' }];
+
+      await service.reconcile(new Date(Date.now() + 10 * 60_000));
+
+      expect(await refundsOf(orderId)).toMatchObject([
+        { status: 'failed', failureReason: 'failure' },
+      ]);
+      expect(await eventsOf(refundId)).toEqual(['refund.requested', 'refund.failed']);
+      expect(refusedRefund(await service.refundsForOrder(orderId))?.id).toBe(refundId);
+    });
   });
 
   it('sends a refund once when two runs process it at the same time', async () => {
@@ -726,6 +781,74 @@ describe('refunds (real Postgres, fake provider)', () => {
       await expect(service.settleIfReversed(order.refundId)).rejects.toThrow(PaymentProviderError);
 
       expect(await statusesOf(order.paymentId)).toEqual(['failed']);
+    });
+
+    it('throws while a refund runs at the bank, or without credentials (#484 X1)', async () => {
+      const order = await refusedOrder();
+      for (const status of ['processing', 'succeeded'] as const) {
+        monobank.refundRequests = [{ refundId: null, status }];
+        await expect(service.settleIfReversed(order.refundId)).rejects.toMatchObject({
+          retryable: true,
+        });
+      }
+      const withoutKeys = new RefundsService(
+        database.db,
+        app.get(OrdersService),
+        app.get(OutboxService),
+        new Map(),
+      );
+      await expect(withoutKeys.settleIfReversed(order.refundId)).rejects.toMatchObject({
+        retryable: true,
+      });
+    });
+
+    it('lets staff go on when the bank refused the refund, or refuses to answer', async () => {
+      const order = await refusedOrder();
+      monobank.refundRequests = [{ refundId: order.refundId, status: 'failed' }];
+      expect(await service.settleIfReversed(order.refundId)).toBe(false);
+      monobank.status = 'refuses';
+      expect(await service.settleIfReversed(order.refundId)).toBe(false);
+    });
+
+    it('changes nothing when the money returns to the card after the transfer (TX2)', async () => {
+      const order = await refusedOrder();
+      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
+      await inTx((tx) =>
+        service.recordBankTransfer(order.orderId, { actorId: staffId, reference: null }, tx),
+      );
+      const payment = {
+        id: order.paymentId,
+        orderId: order.orderId,
+        amount: TOTAL,
+        currency: 'UAH',
+      };
+
+      await inTx((tx) => service.onReversed(payment, new Date(), tx));
+
+      expect(await refundsOfPayment(order.paymentId)).toMatchObject([
+        { id: order.refundId, status: 'failed' },
+        { method: 'bank_transfer', status: 'succeeded' },
+      ]);
+    });
+
+    it('records one transfer once when two staff members do it at the same time (TX3)', async () => {
+      const order = await refusedOrder();
+      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
+      const record = (reference: string, tx: Transaction) =>
+        service.recordBankTransfer(order.orderId, { actorId: staffId, reference }, tx);
+
+      let second: ReturnType<typeof inTx<Awaited<ReturnType<typeof record>>>> | undefined;
+      const first = await inTx(async (tx) => {
+        const recorded = await record('ПН-1', tx);
+        second = inTx((other) => record('ПН-2', other));
+        // Time for the second one to reach the row the first still holds.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return recorded;
+      });
+
+      expect([first.outcome, (await second)?.outcome]).toEqual(['recorded', 'already_recorded']);
+      const [, transfer] = await refundsOfPayment(order.paymentId);
+      expect(transfer?.reference).toBe('ПН-1');
     });
 
     it('calls the transfer off when the money returns to the card meanwhile', async () => {

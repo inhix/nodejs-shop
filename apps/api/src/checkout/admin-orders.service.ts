@@ -359,7 +359,7 @@ export class AdminOrdersService {
       throw new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
         code: 'provider_unavailable',
         detail:
-          'The payment provider did not answer, so it is not known whether the money already went back. Do not send a transfer; try again later.',
+          'The payment provider gave no clear answer, or a card refund is still running, so the money may already be on its way back. Do not send a transfer; try again later.',
       });
     }
   }
