@@ -1,0 +1,39 @@
+import type { AdminOrderAction } from '@shop/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import messages from '../../messages/uk.json';
+import { ORDER_PAGE_ACTIONS } from './order-action-state';
+import { shown } from './order-example';
+
+vi.mock('./order-actions', () => ({ runOrderAction: () => Promise.resolve({}) }));
+
+const words = messages.OrderActions;
+const page = (allowedActions: AdminOrderAction[], over: Parameters<typeof shown>[0] = {}) =>
+  shown({ allowedActions, ...over });
+
+describe('the buttons on the order page', () => {
+  it('shows exactly the actions the API allows', () => {
+    for (const allowed of ORDER_PAGE_ACTIONS) {
+      const shownButtons = ORDER_PAGE_ACTIONS.filter((action) =>
+        page([allowed]).includes(`value="${action}"`),
+      );
+      expect(shownButtons).toEqual([allowed]);
+    }
+  });
+
+  it('shows nothing when nothing is allowed, or only what has no button yet', () => {
+    expect(page([])).not.toContain(words.title);
+    expect(page(['create_shipment', 'delete_shipment'])).not.toContain(words.title);
+  });
+
+  it('says that cancelling gives money back only when the shop has it', () => {
+    expect(page(['cancel'], { payment: { state: 'paid' } })).toContain(words.cancel.advicePaid);
+    expect(page(['cancel'])).toContain(words.cancel.advice);
+    expect(page(['cancel'])).not.toContain(words.cancel.advicePaid);
+  });
+
+  it('says who returns the money of a returned order', () => {
+    expect(page(['return'], { paymentMethod: 'card' })).toContain(words.return.advice.card);
+    expect(page(['return'], { paymentMethod: 'cod' })).toContain(words.return.advice.cod);
+  });
+});
