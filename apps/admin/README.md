@@ -83,7 +83,9 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   and set its photo: the browser sends the file straight to storage (ADR 0015, #444).
 - `/products`: every product, newest first (#454), `src/products/`: photo, category, price range,
   stock and status. The address holds the filters: `q` (part of the Ukrainian name or a SKU),
-  `category` (an ID, subcategories included), `status` and `cursor`. `/products/<id>` shows one.
+  `category` (an ID, subcategories included), `status` and `cursor`. `/products/new` keeps a
+  draft with its first variant; `/products/<id>` changes texts, category, status and address, or
+  deletes it (#455). Going on sale without a photo or stock is asked about, not refused.
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
   waybills at once (#439): sizes once for all, a weight for each order to include.

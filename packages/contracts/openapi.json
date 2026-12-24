@@ -12518,10 +12518,7 @@
             "$ref": "#/components/schemas/LengthVariantInput"
           }
         ],
-        "type": "object",
-        "discriminator": {
-          "propertyName": "measure"
-        }
+        "type": "object"
       },
       "PieceVariantInput": {
         "type": "object",

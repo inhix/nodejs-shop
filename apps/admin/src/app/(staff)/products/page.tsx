@@ -1,6 +1,8 @@
 import { adminProductListSchema } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
+import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
@@ -21,7 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ProductsPage({ searchParams }: PageProps<'/products'>) {
   await requireStaff();
   const t = await getTranslations('Products');
-  const view = parseProductsView(await searchParams);
+  const params = await searchParams;
+  const view = parseProductsView(params);
   const client = await getApiClient();
   const [loaded, tree] = await Promise.all([
     load(adminProductListSchema, () =>
@@ -38,7 +41,24 @@ export default async function ProductsPage({ searchParams }: PageProps<'/product
   const categories = tree.ok ? categoryOptions(tree.data.items) : [];
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">{t('title')}</h1>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold">{t('title')}</h1>
+        <Link
+          href={
+            view.category === undefined
+              ? '/products/new'
+              : `/products/new?category=${view.category}`
+          }
+          className={buttonVariants({ className: 'mt-2 h-10 self-start px-4' })}
+        >
+          {t('add')}
+        </Link>
+      </div>
+      {params.done === 'deleted' && (
+        <Alert role="status">
+          <AlertDescription>{t('deleted')}</AlertDescription>
+        </Alert>
+      )}
       <ProductFilters view={view} categories={categories} />
       <ProductResults view={view} loaded={loaded} categories={categories} />
     </div>

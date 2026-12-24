@@ -205,7 +205,14 @@ export const lengthVariantInputSchema = z
  */
 export const variantInputSchema = z
   .discriminatedUnion('measure', [pieceVariantInputSchema, lengthVariantInputSchema])
-  .meta({ id: 'VariantInput' });
+  .meta({
+    id: 'VariantInput',
+    // No discriminator in the document: OpenAPI wants its field required and reads its values as
+    // schema names, so the generated client would send `measure: "PieceVariantInput"` (#455).
+    override: ({ jsonSchema }) => {
+      delete jsonSchema.discriminator;
+    },
+  });
 
 export type VariantInput = z.infer<typeof variantInputSchema>;
 

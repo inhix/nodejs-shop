@@ -1,13 +1,16 @@
 import { idParamsSchema } from '@shop/contracts';
 import { Alert, AlertDescription } from '@shop/ui';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
+import { categoryOptions } from '../../../../categories/category-tree';
+import { loadCategories } from '../../../../categories/load-categories';
 import { loadProduct } from '../../../../products/load-product';
+import { ProductDelete } from '../../../../products/product-delete';
+import { ProductForm } from '../../../../products/product-form';
+import { ProductFrame, ProductUnavailable } from '../../../../products/product-frame';
 import { ProductPhotos } from '../../../../products/product-photos';
-import { ProductStatusBadge } from '../../../../products/product-status-badge';
 import { ProductVariants } from '../../../../products/product-variants';
 import { requireStaff } from '../../../../staff/current-staff';
 
@@ -18,37 +21,28 @@ export async function generateMetadata({ params }: PageProps<'/products/[id]'>):
   return { title: loaded?.ok ? loaded.data.name.uk : t('untitled') };
 }
 
-/** One product (#454): for now its variants and photos, to read. */
-export default async function ProductPage({ params }: PageProps<'/products/[id]'>) {
+/** One product: its texts, category and status (#455), and its photos and variants to read. */
+export default async function ProductPage({ params, searchParams }: PageProps<'/products/[id]'>) {
   await requireStaff();
   const id = idParamsSchema.safeParse(await params);
   if (!id.success) notFound();
-  const loaded = await loadProduct(id.data.id);
+  const [loaded, tree] = await Promise.all([loadProduct(id.data.id), loadCategories()]);
   if (!loaded.ok && loaded.error.status === 404) notFound();
-  const t = await getTranslations('Product');
+  if (!loaded.ok || !tree.ok) return <ProductUnavailable />;
+  const t = await getTranslations('ProductForm');
+  const { done } = await searchParams;
+  const product = loaded.data;
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
-      <div className="flex flex-col items-start gap-2">
-        <Link href="/products" className="text-sm underline underline-offset-4">
-          {t('back')}
-        </Link>
-        {loaded.ok && (
-          <>
-            <h1 className="text-2xl font-semibold break-words">{loaded.data.name.uk}</h1>
-            <ProductStatusBadge status={loaded.data.status} />
-          </>
-        )}
-      </div>
-      {loaded.ok ? (
-        <>
-          <ProductPhotos images={loaded.data.images} />
-          <ProductVariants variants={loaded.data.variants} />
-        </>
-      ) : (
-        <Alert variant="destructive">
-          <AlertDescription>{t('unavailable')}</AlertDescription>
+    <ProductFrame title={product.name.uk} status={product.status}>
+      {done === 'created' && product.status === 'draft' && (
+        <Alert role="status">
+          <AlertDescription>{t('created')}</AlertDescription>
         </Alert>
       )}
-    </div>
+      <ProductForm product={product} categories={categoryOptions(tree.data.items)} />
+      <ProductPhotos images={product.images} />
+      <ProductVariants variants={product.variants} />
+      <ProductDelete product={product} />
+    </ProductFrame>
   );
 }
