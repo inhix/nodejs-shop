@@ -4,12 +4,14 @@ import type { Loaded } from '@shop/next-session/api-result';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { WaybillResults } from './waybill-results';
 import { parseWaybillsView, waybillsHref } from './waybills-view';
 import type { WaybillsView } from './waybills-view';
+
+vi.mock('./bulk-actions', () => ({ createWaybills: () => Promise.resolve({}) }));
 
 const ORDER: AdminOrderSummary = {
   id: '01937a5e-0000-7000-8000-000000000001',
@@ -67,7 +69,6 @@ describe('WaybillResults', () => {
       'Київ',
       '1 250,50 ₴',
       'При отриманні',
-      words.noWaybill,
     ]) {
       expect(shown).toContain(text);
     }
@@ -91,9 +92,16 @@ describe('WaybillResults', () => {
       waybillNumber: '20450000000001',
       carrierStatus: null,
     };
-    const shown = results({ view: 'none' }, page([{ ...ORDER, shipment }]));
+    const shown = results({ view: 'ready' }, page([{ ...ORDER, shipment }]));
     expect(shown).toContain(words.noWaybill);
     expect(shown).not.toContain('20450000000001');
+  });
+
+  it('asks for parcels only where a waybill is missing', () => {
+    const submit = messages.BulkWaybills.submit;
+    expect(results({ view: 'none' }, page([ORDER]))).toContain(submit);
+    expect(results({ view: 'none' }, page([]))).not.toContain(submit);
+    expect(results({ view: 'ready' }, page([ORDER]))).not.toContain(submit);
   });
 
   it('says what an empty list means, for each list', () => {
