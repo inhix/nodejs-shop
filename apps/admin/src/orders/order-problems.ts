@@ -21,8 +21,8 @@ type Facts = Pick<
 
 /** The goods are still with the shop, or could be. */
 const BEFORE_SHIPPING: readonly OrderStatus[] = ['paid', 'confirmed', 'fulfilling'];
-/** Nobody waits for the parcel any more. */
-const CLOSED: readonly OrderStatus[] = ['completed', 'cancelled', 'refunded', 'returned'];
+/** Nobody waits for the parcel, or for its money, any more. */
+export const CLOSED: readonly OrderStatus[] = ['completed', 'cancelled', 'refunded', 'returned'];
 
 /**
  * What a person has to look at (docs/runbooks/money-problems.md). Only what is still wrong: a

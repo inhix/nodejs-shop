@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
 import { useFailureReason } from './failure-reason';
+import { CLOSED } from './order-problems';
 import { OrderSection } from './order-section';
 import { useOrderTime } from './use-order-time';
 
@@ -22,7 +23,7 @@ export function OrderMoney({ order }: { order: AdminOrder }) {
             name={t(`providers.${payment.provider}`)}
             status={
               payment.method === 'cod' && payment.status === 'created'
-                ? t('codWaiting')
+                ? t(CLOSED.includes(order.status) ? 'codNeverPaid' : 'codWaiting')
                 : t(`paymentStatus.${payment.status}`)
             }
             amount={payment.amount}

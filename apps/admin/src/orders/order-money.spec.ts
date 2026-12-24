@@ -50,6 +50,12 @@ describe('payments, refunds and receipts', () => {
   it('tells a cash-on-delivery payment and transfer that wait from ones in progress', () => {
     const cod = payment({ method: 'cod', provider: 'nova_poshta', status: 'created' });
     expect(shown({ payments: [cod] })).toContain(money.codWaiting);
+    // A cancelled order, or a parcel nobody collected: that money will never come.
+    for (const status of ['cancelled', 'returned'] as const) {
+      const page = shown({ status, payments: [cod] });
+      expect(page).toContain(money.codNeverPaid);
+      expect(page).not.toContain(money.codWaiting);
+    }
     const transfer = refund({ method: 'bank_transfer', status: 'pending' });
     expect(shown({ refunds: [transfer] })).toContain(money.transferWaiting);
   });
