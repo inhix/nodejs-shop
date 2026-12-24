@@ -22,11 +22,21 @@ export function categoryTree(
     });
 }
 
-export interface ParentOption {
+export interface CategoryOption {
   readonly id: string;
   readonly name: string;
   /** From 1, the top level. */
   readonly level: number;
+}
+
+/** Every category to choose from, in tree order. */
+export function categoryOptions(items: readonly AdminCategoryListItem[]): CategoryOption[] {
+  const visit = (nodes: readonly CategoryNode[], level: number): CategoryOption[] =>
+    nodes.flatMap(({ category, children }) => [
+      { id: category.id, name: category.name.uk, level },
+      ...visit(children, level + 1),
+    ]);
+  return visit(categoryTree(items), 1);
 }
 
 /**
@@ -36,8 +46,8 @@ export interface ParentOption {
 export function parentOptions(
   items: readonly AdminCategoryListItem[],
   movingId?: string,
-): ParentOption[] {
-  const options: ParentOption[] = [];
+): CategoryOption[] {
+  const options: CategoryOption[] = [];
   let height = 1;
   const visit = (nodes: readonly CategoryNode[], level: number) => {
     for (const { category, children } of nodes) {
@@ -82,4 +92,32 @@ export function movedOrder(
   ids[from] = neighbour;
   ids[to] = category.id;
   return { parentId, ids, place: to + 1 };
+}
+
+/** The order after dropping a category before a sibling, or last; `null` if that one is gone. */
+export function droppedOrder(
+  items: readonly AdminCategoryListItem[],
+  category: AdminCategoryListItem,
+  beforeId: string | null,
+): MovedOrder | null {
+  const { parentId } = category;
+  const ids = items
+    .filter((item) => item.parentId === parentId && item.id !== category.id)
+    .map((item) => item.id);
+  const place = beforeId === null ? ids.length : ids.indexOf(beforeId);
+  if (place === -1) return null;
+  ids.splice(place, 0, category.id);
+  return { parentId, ids, place: place + 1 };
+}
+
+/** The list as it will be after a drop, to show until the shop has saved it. */
+export function withDrop(
+  items: readonly AdminCategoryListItem[],
+  { id, beforeId }: { readonly id: string; readonly beforeId: string | null },
+): readonly AdminCategoryListItem[] {
+  const category = items.find((item) => item.id === id);
+  const rest = items.filter((item) => item.id !== id);
+  const place = beforeId === null ? rest.length : rest.findIndex((item) => item.id === beforeId);
+  if (category === undefined || place === -1) return items;
+  return [...rest.slice(0, place), category, ...rest.slice(place)];
 }

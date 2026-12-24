@@ -1,0 +1,26 @@
+import type { AdminProductSummary, AdminVariant, Measure, Money } from '@shop/contracts';
+import { formatLength, formatMoney, perMetre } from '@shop/ui';
+import { useTranslations } from 'next-intl';
+
+/** Prices and amounts as staff read them: fabric in metres, everything else in pieces. */
+export function useProductWords() {
+  const t = useTranslations('Products');
+  const amount = (measure: Measure, quantity: number): string =>
+    measure === 'length' ? formatLength(quantity, 'uk') : t('pieces', { count: quantity });
+  const unit = (measure: Measure): string => (measure === 'length' ? perMetre('uk') : '');
+  const money = (value: Money) => formatMoney(value, 'uk');
+  return {
+    amount,
+    price: ({ pricePerMetre, price, measure }: AdminVariant): string =>
+      `${money(pricePerMetre ?? price)}${unit(measure)}`,
+    priceRange: ({ price: { from, to }, measure }: AdminProductSummary): string =>
+      `${from.amount === to.amount ? money(from) : t('priceRange', { from: money(from), to: money(to) })}${unit(measure)}`,
+    /** What cannot be bought now; `undefined` when everything can. */
+    soldOut: ({ stock, variantCount }: AdminProductSummary): string | undefined => {
+      if (stock.soldOutVariants === 0) return undefined;
+      return stock.soldOutVariants === variantCount
+        ? t('soldOut')
+        : t('partlySoldOut', { count: stock.soldOutVariants, all: variantCount });
+    },
+  };
+}

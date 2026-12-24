@@ -4,6 +4,7 @@ import type {
   AdminProduct,
   AdminProductList,
   AdminProductListQuery,
+  AdminProductSummary,
   AdminVariant,
   CreateProductRequest,
   UpdateProductRequest,
@@ -17,7 +18,7 @@ import type {
   VariantStock,
 } from '@shop/contracts';
 import { pricePerMetre, pricePerStep } from '@shop/contracts';
-import { and, asc, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -31,6 +32,7 @@ import type { AuditContext } from '../platform/audit/audit.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
+import { categoryScope } from './category-summaries.js';
 import {
   adminDetailsOf,
   assertDetailsFitMeasure,
@@ -47,7 +49,7 @@ import {
   staleVersion,
   unknownCategory,
 } from './editing.js';
-import { imagesOf, toAdminImage } from './images.js';
+import { firstImages, imagesOf, toAdminImage } from './images.js';
 import { samplePriceOf } from './sample-price.js';
 import { slugify } from './slug.js';
 
@@ -165,6 +167,32 @@ function toAdminProduct(
 
 function stockOf(stock: ReadonlyMap<string, Stock>, variantId: string): Stock {
   return stock.get(variantId) ?? { onHand: 0, reserved: 0, available: 0 };
+}
+
+/** What a row in the list says about a product's variants (#454). All share one measure. */
+function variantTotals(
+  variants: readonly VariantRow[],
+  stock: ReadonlyMap<string, Stock>,
+): Pick<AdminProductSummary, 'variantCount' | 'measure' | 'price' | 'stock'> {
+  const [cheapest, ...others] = variants
+    .map((variant) => toAdminVariant(variant, stockOf(stock, variant.id)))
+    .sort((a, b) => a.price.amount - b.price.amount);
+  if (cheapest === undefined) throw new Error('A product has no variants');
+  const all = [cheapest, ...others];
+  const dearest = all.at(-1) ?? cheapest;
+  return {
+    variantCount: all.length,
+    measure: cheapest.measure,
+    price: {
+      from: cheapest.pricePerMetre ?? cheapest.price,
+      to: dearest.pricePerMetre ?? dearest.price,
+    },
+    stock: {
+      available: all.reduce((sum, variant) => sum + variant.stock.available, 0),
+      soldOutVariants: all.filter((variant) => variant.stock.available < variant.minQuantity)
+        .length,
+    },
+  };
 }
 
 /** `%`, `_` and `\` in a search are literal characters, not wildcards. */
@@ -352,21 +380,17 @@ export class AdminProductsService {
     const after =
       query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema).id;
     const pattern = query.q === undefined ? undefined : likePattern(query.q);
-    // The subqueries name the outer column as "products"."id" on purpose: Drizzle renders
+    // The subquery names the outer column as "products"."id" on purpose: Drizzle renders
     // `${products.id}` here as a bare "id", which inside the subquery means the variant's id.
     const rows = await this.db
-      .select({
-        ...PRODUCT_COLUMNS,
-        variantCount: sql<number>`(
-          SELECT count(*) FROM ${productVariants} v
-          WHERE v.product_id = "products"."id" AND v.deleted_at IS NULL
-        )`.mapWith(Number),
-      })
+      .select(PRODUCT_COLUMNS)
       .from(products)
       .where(
         and(
           isNull(products.deletedAt),
-          query.categoryId === undefined ? undefined : eq(products.categoryId, query.categoryId),
+          query.categoryId === undefined
+            ? undefined
+            : sql`${products.categoryId} IN (${categoryScope(query.categoryId)})`,
           query.status === undefined ? undefined : eq(products.status, query.status),
           pattern === undefined
             ? undefined
@@ -386,10 +410,33 @@ export class AdminProductsService {
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
     return {
-      items: page.map(toProductFields),
+      items: await this.toSummaries(page),
       nextCursor:
         rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
     };
+  }
+
+  /** One page of products with what their rows show: a query each for variants, stock, photos. */
+  private async toSummaries(page: readonly ProductRow[]): Promise<AdminProductSummary[]> {
+    const ids = page.map((product) => product.id);
+    if (ids.length === 0) return [];
+    const [variants, images] = await Promise.all([
+      this.db
+        .select(VARIANT_COLUMNS)
+        .from(productVariants)
+        .where(and(inArray(productVariants.productId, ids), isNull(productVariants.deletedAt))),
+      firstImages(this.db, ids),
+    ]);
+    const stock = await this.inventory.stockFor(variants.map((variant) => variant.id));
+    const byProduct = Map.groupBy(variants, (variant) => variant.productId);
+    return page.map((product) => {
+      const image = images.get(product.id);
+      return {
+        ...toProductFields(product),
+        ...variantTotals(byProduct.get(product.id) ?? [], stock),
+        imageUrl: image === undefined ? null : this.storage.publicUrl(image.s3Key),
+      };
+    });
   }
 
   async get(id: string): Promise<AdminProduct> {

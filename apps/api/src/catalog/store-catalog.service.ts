@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { MAX_CATEGORY_DEPTH } from '@shop/contracts';
 import {
   compositionPartSchema,
   DENSITY_RANGE_BOUNDS,
@@ -37,7 +36,7 @@ import type {
   StoreSuggestions,
   StoreSuggestionsQuery,
 } from '@shop/contracts';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -48,10 +47,14 @@ import { ValidationProblemException } from '../http/validation.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
-import { categories, productImages, products, productVariants } from './catalog.schema.js';
-import { categorySummaries, categorySummaryRowSchema } from './category-summaries.js';
+import { categories, products, productVariants } from './catalog.schema.js';
+import {
+  categoryScope,
+  categorySummaries,
+  categorySummaryRowSchema,
+} from './category-summaries.js';
 import { notFound } from './editing.js';
-import { imagesOf } from './images.js';
+import { firstImages, imagesOf } from './images.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
 import { samplePriceOf } from './sample-price.js';
 import { matchingCategories, searchTerms } from './search.js';
@@ -231,22 +234,6 @@ export class StoreCatalogService {
     };
   }
 
-  /** Each product's first image (the card picture), for one page of products. */
-  private async firstImages(productIds: readonly string[]) {
-    if (productIds.length === 0) return new Map<string, never>();
-    const rows = await this.db
-      .selectDistinctOn([productImages.productId], {
-        productId: productImages.productId,
-        s3Key: productImages.s3Key,
-        alt: productImages.alt,
-        variantId: productImages.variantId,
-      })
-      .from(productImages)
-      .where(inArray(productImages.productId, [...productIds]))
-      .orderBy(productImages.productId, asc(productImages.sortOrder), asc(productImages.id));
-    return new Map(rows.map((row) => [row.productId, row]));
-  }
-
   async categories(locale: Locale): Promise<StoreCategoryList> {
     return { items: await this.summariesOf(locale) };
   }
@@ -329,7 +316,10 @@ export class StoreCatalogService {
     rows: readonly z.infer<typeof cardRowSchema>[],
     locale: Locale,
   ): Promise<ProductSummary[]> {
-    const images = await this.firstImages(rows.map((row) => row.id));
+    const images = await firstImages(
+      this.db,
+      rows.map((row) => row.id),
+    );
     return rows.map((row) => {
       const image = images.get(row.id);
       return {
@@ -453,7 +443,7 @@ export class StoreCatalogService {
     const scope =
       query.category === undefined
         ? undefined
-        : sql`p.category_id = ANY(${uuidArray(await this.categoryScope(query.category))})`;
+        : sql`p.category_id = ANY(${uuidArray(await this.categoryIds(query.category))})`;
     // One quantity of a piece, one minimum cut of fabric (ADR 0032). An aggregate, not EXISTS:
     // Postgres turns EXISTS into one scan of the whole shop's stock, even for a page of 24 (#425 N4).
     const inStock = sql`(
@@ -506,20 +496,17 @@ export class StoreCatalogService {
   }
 
   /** The category and every category below it (#80, decision 3); 404 when there is none. */
-  private async categoryScope(slug: string): Promise<string[]> {
-    const result = await this.db.execute(sql`
-      WITH RECURSIVE scope AS (
-        SELECT c.id, 1 AS level FROM categories c WHERE c.slug = ${slug} AND c.deleted_at IS NULL
-        UNION ALL
-        SELECT c.id, s.level + 1 FROM categories c JOIN scope s ON c.parent_id = s.id
-        -- A tree is never deeper; the bound stops a cycle from running forever (#105).
-        WHERE c.deleted_at IS NULL AND s.level <= ${MAX_CATEGORY_DEPTH}
-      )
-      SELECT scope.id FROM scope
-    `);
-    const ids = z.array(z.object({ id: z.uuid() })).parse(result.rows);
-    if (ids.length === 0) throw notFound('category');
-    return ids.map(({ id }) => id);
+  private async categoryIds(slug: string): Promise<string[]> {
+    const [category] = await this.db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.slug, slug), isNull(categories.deletedAt)));
+    if (category === undefined) throw notFound('category');
+    const result = await this.db.execute(categoryScope(category.id));
+    return z
+      .array(z.object({ id: z.uuid() }))
+      .parse(result.rows)
+      .map(({ id }) => id);
   }
 
   async product(slug: string, locale: Locale): Promise<ProductDetail> {

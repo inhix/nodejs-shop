@@ -1726,10 +1726,10 @@ export interface components {
         VariantInput: components["schemas"]["PieceVariantInput"] | components["schemas"]["LengthVariantInput"];
         PieceVariantInput: {
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * @default piece
+             * @constant
              */
-            measure: "PieceVariantInput";
+            measure?: "piece";
             sku: components["schemas"]["Sku"];
             price: components["schemas"]["PriceInput"];
             /** @default {} */
@@ -1751,11 +1751,8 @@ export interface components {
         ColorFamilies: components["schemas"]["ColorFamily"][];
         SwatchHex: string;
         LengthVariantInput: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            measure: "LengthVariantInput";
+            /** @constant */
+            measure: "length";
             sku: components["schemas"]["Sku"];
             pricePerMetre: components["schemas"]["PricePerMetreInput"];
             /** @default 5 */
@@ -2437,6 +2434,16 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             variantCount: number;
+            imageUrl: string | null;
+            measure: components["schemas"]["Measure"];
+            price: {
+                from: components["schemas"]["Money"];
+                to: components["schemas"]["Money"];
+            };
+            stock: {
+                available: number;
+                soldOutVariants: number;
+            };
         };
         AdminProduct: {
             /** Format: uuid */

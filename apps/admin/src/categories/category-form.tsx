@@ -7,13 +7,14 @@ import { useActionState } from 'react';
 
 import { SelectField } from '../staff/select-field';
 import { saveCategory } from './category-form-actions';
+import { CategoryOptions } from './category-options';
 import type { CategoryField, TypedCategory } from './category-form-state';
-import type { ParentOption } from './category-tree';
+import type { CategoryOption } from './category-tree';
 
 interface CategoryFormProps {
   /** The category to change; a new one without it. */
   category?: AdminCategoryListItem;
-  parents: readonly ParentOption[];
+  parents: readonly CategoryOption[];
   /** The parent a new category starts with. */
   parentId?: string;
 }
@@ -93,11 +94,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
       />
       <SelectField {...field('parentId')} value={values.parentId}>
         <option value="">{t('top')}</option>
-        {parents.map(({ id, name, level }) => (
-          <option key={id} value={id}>
-            {`${'— '.repeat(level - 1)}${name}`}
-          </option>
-        ))}
+        <CategoryOptions options={parents} />
       </SelectField>
       {category === undefined ? (
         slug
