@@ -27,6 +27,7 @@ import { addPickupPoint } from '../support/pickup-points.js';
 import type { TestPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 
@@ -89,7 +90,10 @@ describe('blocking cash on delivery (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user?.id ?? '', token: sessionSchema.parse(login.json()).token };
+    return {
+      id: user?.id ?? '',
+      token: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   function as(

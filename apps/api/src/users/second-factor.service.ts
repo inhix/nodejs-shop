@@ -63,6 +63,13 @@ export function secondFactorRequired(): ProblemException {
   });
 }
 
+export function secondFactorSetupRequired(): ProblemException {
+  return new ProblemException(HttpStatus.FORBIDDEN, {
+    code: 'second_factor_setup_required',
+    detail: 'Staff accounts need a second factor. Set yours up to continue.',
+  });
+}
+
 function secondFactorOff(): ProblemException {
   return new ProblemException(HttpStatus.CONFLICT, {
     code: 'second_factor_off',

@@ -24,7 +24,7 @@ function stubMe(over: Partial<CurrentUser>): void {
     emailVerified: true,
     paternalName: null,
     phone: null,
-    secondFactor: 'off',
+    secondFactor: 'verified',
     session: { expiresAt: '2026-12-25T00:00:00.000Z', absoluteExpiresAt: null },
     ...over,
   };
@@ -41,14 +41,19 @@ describe('requireStaff', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['off', 'verified'] as const)('lets staff in with the factor %s', async (factor) => {
-    stubMe({ secondFactor: factor });
-    expect((await requireStaff())?.secondFactor).toBe(factor);
+  it('lets staff in who passed their second factor', async () => {
+    stubMe({});
+    expect((await requireStaff())?.role).toBe('staff');
   });
 
   it('asks for the code before any staff page', async () => {
     stubMe({ secondFactor: 'required' });
-    await expect(requireStaff()).rejects.toThrow('redirect to /second-factor');
+    await expect(requireStaff()).rejects.toThrow(/^redirect to \/second-factor$/);
+  });
+
+  it('has a second factor set up before any staff page', async () => {
+    stubMe({ secondFactor: 'setup_required' });
+    await expect(requireStaff()).rejects.toThrow(/^redirect to \/second-factor\/set-up$/);
   });
 
   it('sends a customer to "no access"', async () => {

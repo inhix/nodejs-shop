@@ -17,6 +17,7 @@ import { users } from '../../src/users/users.schema.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 
@@ -92,7 +93,9 @@ describe('storefront search (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    const headers = { authorization: `Bearer ${sessionSchema.parse(login.json()).token}` };
+    const headers = {
+      authorization: `Bearer ${await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token)}`,
+    };
     staffHeaders = headers;
 
     const created = await app.inject({

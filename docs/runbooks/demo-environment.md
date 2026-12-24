@@ -53,8 +53,11 @@ and delete it as soon as the job is done (`railway tcp-proxy delete`).
 - **Demo admin:** `create-admin` from a local build of the API with `DATABASE_URL` pointing at
   the proxied database (`docs/runbooks/first-admin.md`), password through `--password-stdin`.
   Email `admin@shop-demo.example`; keep the password in a password manager, never in the repo.
+  Then sign in to the admin app once to set up the second factor, and keep its key and recovery
+  codes in the password manager too.
 - **Catalog:** categories, products, variants and stock through the admin API (sign in with
-  `POST /auth/login`, then `POST /admin/categories`, `POST /admin/products`,
+  `POST /auth/login`, pass the second factor with `POST /me/second-factor/verify` and a code from
+  the authenticator app, use the token it returns, then `POST /admin/categories`, `POST /admin/products`,
   `PUT /admin/variants/{id}/stock`), or the admin app once 6c is merged. No product images yet: the API presigns
   uploads for `S3_ENDPOINT`, SeaweedFS's private address, which no browser can reach. Images
   need a public upload address for SeaweedFS (open with 6c).

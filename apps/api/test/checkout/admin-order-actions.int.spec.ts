@@ -39,6 +39,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
 const PASSWORD = 'correct horse battery staple';
@@ -267,7 +268,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    session = sessionSchema.parse(login.json()).token;
+    session = await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   });
 
   afterAll(async () => {
