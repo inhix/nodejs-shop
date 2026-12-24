@@ -21,7 +21,13 @@ import type { Database, Transaction } from '../database/drizzle.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { PAYMENT_PROVIDERS, PaymentProviderError } from './payment-provider.js';
-import type { PaymentProvider, PaymentProviders, RefundResult } from './payment-provider.js';
+import type {
+  PaymentProvider,
+  PaymentProviders,
+  ProviderUpdate,
+  RefundRequestState,
+  RefundResult,
+} from './payment-provider.js';
 import { refundFailed, refundRequested, refundSucceeded } from './payments.events.js';
 import { payments, refunds } from './payments.schema.js';
 
@@ -65,6 +71,14 @@ export function refusedRefund<Row extends Pick<AdminRefund, 'paymentId' | 'metho
   return refunds.findLast(
     (refund) => refund.paymentId === first?.paymentId && refund.method === 'provider',
   );
+}
+
+/** The provider's latest word on this refund's own request; undefined when it lists none. */
+function requestState(
+  current: ProviderUpdate | null,
+  refundId: string,
+): RefundRequestState['status'] | undefined {
+  return current?.refundRequests?.findLast((request) => request.refundId === refundId)?.status;
 }
 
 /** Orders and stuck refunds one catch-up run handles; the next run takes the rest. */
@@ -251,8 +265,10 @@ export class RefundsService {
   /**
    * Whether the money of a refused card refund went back after all (staff refunded it in the
    * cabinet, or the refusal was wrong): then the refund is settled. Asked before staff are told to
-   * send a transfer. Throws while the provider does not answer; a provider that refuses to answer
-   * (a closed merchant account) is no reason to keep the customer waiting.
+   * send a transfer. Throws a retryable `PaymentProviderError` while that is not certain: no
+   * readable answer, a refund still running at the bank, or no credentials here (#484 X1). A
+   * provider that refuses to answer (a closed merchant account) is no reason to keep the customer
+   * waiting.
    */
   async settleIfReversed(refundId: string): Promise<boolean> {
     const [row] = await this.db
@@ -270,7 +286,7 @@ export class RefundsService {
     const client = this.providers.get(row.provider);
     if (client === undefined) {
       this.logger.error({ refundId, provider: row.provider }, 'No credentials to check a refund');
-      return false;
+      throw new PaymentProviderError(row.provider, 'No credentials here', { retryable: true });
     }
     let current: Awaited<ReturnType<PaymentProvider['fetchStatus']>>;
     try {
@@ -283,7 +299,15 @@ export class RefundsService {
       this.logger.error({ refundId, err: error }, 'Provider refused a refund status check');
       return false;
     }
-    if (current?.status !== 'reversed') return false;
+    if (current?.status !== 'reversed') {
+      // `succeeded`: done at the bank, and the payment is about to read `reversed`.
+      if (current?.refundRequests?.some((request) => request.status !== 'failed') === true) {
+        throw new PaymentProviderError(row.provider, 'A refund is still running at the provider', {
+          retryable: true,
+        });
+      }
+      return false;
+    }
     const { modifiedAt } = current;
     await this.db.transaction((tx) => this.settle(refundId, modifiedAt, tx, ['failed']));
     return true;
@@ -442,22 +466,22 @@ export class RefundsService {
         await this.db.transaction((tx) => this.settle(refund.id, current.modifiedAt, tx));
         return 'succeeded';
       }
+      const earlier = requestState(current, refund.id);
+      if (earlier === 'failed') {
+        // Accepted at first and refused by the bank later (#423), or the refusal never reached us.
+        await this.fail(refund, 'failure');
+        return 'failed';
+      }
       if (refund.status === 'processing') return 'processing';
+      // It got through and the answer was lost: sending it again would only be refused (#472 T7).
+      if (earlier !== undefined) return await this.markProcessing(refund.id, null);
       const result = await this.sendRefund(client, payment.providerRef, refund);
       if (result.status === 'succeeded') {
         await this.db.transaction((tx) => this.settle(refund.id, result.modifiedAt, tx));
         return 'succeeded';
       }
       if (result.status === 'processing') {
-        await this.db
-          .update(refunds)
-          .set({
-            status: 'processing',
-            providerModifiedAt: result.modifiedAt,
-            lastCheckedAt: sql`now()`,
-          })
-          .where(and(eq(refunds.id, refund.id), eq(refunds.status, 'pending')));
-        return 'processing';
+        return await this.markProcessing(refund.id, result.modifiedAt);
       }
       refusal = result.failureReason ?? 'refused';
       // The provider may refuse because the payment is already reversed (by an earlier run of
@@ -466,6 +490,10 @@ export class RefundsService {
       if (after?.status === 'reversed') {
         await this.db.transaction((tx) => this.settle(refund.id, after.modifiedAt, tx));
         return 'succeeded';
+      }
+      const own = requestState(after, refund.id);
+      if (own === 'processing' || own === 'succeeded') {
+        return await this.markProcessing(refund.id, null);
       }
     } catch (error) {
       if (refund.status === 'pending') await this.release(refund.id);
@@ -482,6 +510,15 @@ export class RefundsService {
     }
     await this.fail(refund, refusal);
     return 'failed';
+  }
+
+  /** The provider has the refund; reconciliation waits for the payment to read `reversed`. */
+  private async markProcessing(refundId: string, modifiedAt: Date | null): Promise<'processing'> {
+    await this.db
+      .update(refunds)
+      .set({ status: 'processing', providerModifiedAt: modifiedAt, lastCheckedAt: sql`now()` })
+      .where(and(eq(refunds.id, refundId), eq(refunds.status, 'pending')));
+    return 'processing';
   }
 
   /**

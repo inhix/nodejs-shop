@@ -1870,7 +1870,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such order (`not_found`).'),
         '409': problem('The order has no refused card refund (`refund_not_refused`).'),
         '503': problem(
-          'The provider did not answer, so the money may already be back (`provider_unavailable`). Do not send it; try again later.',
+          'The provider gave no clear answer or still runs a card refund, so the money may already be on its way back (`provider_unavailable`). Do not send it; try again later.',
         ),
       },
     },
