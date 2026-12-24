@@ -38,6 +38,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 const PRICE = 90_000;
@@ -125,7 +126,7 @@ describe("the admin's overview and reports (real Postgres)", () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return sessionSchema.parse(login.json()).token;
+    return pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
   async function variant(options: {
