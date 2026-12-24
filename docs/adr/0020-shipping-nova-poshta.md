@@ -113,7 +113,14 @@ returns only the fields we use.
   still holding the claim (`status = 'creating'` and the `claimed_until` this caller set); a
   caller whose claim ran out writes nothing and leaves the row to the attempt that took it over.
   If that late caller did create a waybill, it is not dropped: it is logged with its number and a
-  `shipment.needs_check` event (`claim_lost`) alerts staff to delete the duplicate.
+  `shipment.needs_check` event alerts staff to it.
+- **An attempt that dies after asking for a waybill is not repeated** (amended 2026-12-24, #427
+  O1). `waybill_call_at` is saved just before `InternetDocument.save` and cleared only when Nova
+  Poshta surely created nothing. An expired claim is taken over only without it; with it (the
+  process died, or the result could not be saved) the shipment becomes `needs_check` with a staff
+  alert, like a timed-out create. If the job has no attempts left, deleting the shipment in the
+  admin panel does the same first, and a second delete then clears it. An expired claim without
+  the mark can be deleted at once.
 - **A timed-out create is not retried.** `InternetDocument.save` is not idempotent, and the
   vendor pages we have document neither a client reference to send with it nor a way to list or
   search waybills by one (docs/vendor/nova-poshta/api.md, "Unclear"). So when the save call may
