@@ -1,0 +1,49 @@
+import { ADMIN_ORDER_ACTIONS } from '@shop/contracts';
+import type { AdminOrder, AdminOrderAction } from '@shop/contracts';
+
+import { staffMay } from '../orders/order-state-machine.js';
+import type { OrderState } from '../orders/order-state-machine.js';
+import { isAttemptInProgress } from '../payments/payments.service.js';
+import { isWaitingForTransfer } from '../payments/refunds.service.js';
+import type { ShipmentOptions } from '../shipping/shipments.service.js';
+
+/** The parts of an order its staff actions depend on. */
+export interface ActionFacts {
+  readonly order: OrderState;
+  readonly payments: AdminOrder['payments'];
+  readonly refunds: AdminOrder['refunds'];
+  readonly shipment: ShipmentOptions;
+}
+
+/**
+ * The staff actions the API would accept right now (#415). It decides nothing itself: each rule is
+ * the check the action makes, from the module that owns it. A test compares the list with what
+ * every route does, in every order status.
+ */
+export function allowedActions(facts: ActionFacts): AdminOrderAction[] {
+  const { order, payments, refunds, shipment } = facts;
+  const allowed: Record<AdminOrderAction, boolean> = {
+    start_fulfilment: staffMay(order, 'fulfilment_started'),
+    cancel:
+      staffMay(order, 'cancel_requested') &&
+      !shipment.live &&
+      !payments.some((payment) => isAttemptInProgress(payment)),
+    return: staffMay(order, 'return_received'),
+    record_refund: refunds.some((refund) => isWaitingForTransfer(refund)),
+    create_shipment: shipment.create,
+    delete_shipment: shipment.delete,
+  };
+  return ADMIN_ORDER_ACTIONS.filter((action) => allowed[action]);
+}
+
+/** An order as staff see it, as the state machine needs it. */
+export function orderState(
+  order: Pick<AdminOrder, 'status' | 'paymentMethod' | 'total'>,
+): OrderState {
+  return {
+    status: order.status,
+    paymentMethod: order.paymentMethod,
+    totalAmount: order.total.amount,
+    currency: order.total.currency,
+  };
+}

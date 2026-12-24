@@ -15959,6 +15959,12 @@
               }
             ]
           },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminOrderAction"
+            }
+          },
           "timeline": {
             "minItems": 1,
             "type": "array",
@@ -15989,6 +15995,7 @@
           "codBlocked",
           "receipts",
           "shipment",
+          "allowedActions",
           "timeline"
         ],
         "additionalProperties": false
@@ -16457,6 +16464,18 @@
           "returned",
           "lost"
         ]
+      },
+      "AdminOrderAction": {
+        "type": "string",
+        "enum": [
+          "start_fulfilment",
+          "cancel",
+          "return",
+          "record_refund",
+          "create_shipment",
+          "delete_shipment"
+        ],
+        "description": "A staff action on an order: `start_fulfilment`, `cancel`, `return` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`)."
       },
       "AdminOrderTimelineEntry": {
         "type": "object",
