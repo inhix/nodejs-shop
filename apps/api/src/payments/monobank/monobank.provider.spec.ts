@@ -120,3 +120,42 @@ describe('monobank statement (#297)', () => {
     });
   });
 });
+
+describe('monobank status answers (#484 X1)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const invoice = { invoiceId: 'inv-1', status: 'success', amount: 100, ccy: 980 };
+  const statusOf = (body: unknown) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body));
+    return provider().fetchStatus({ providerRef: 'inv-1', expiresAt: null });
+  };
+
+  it('lists the refund requests, a status we do not know as still running', async () => {
+    const update = await statusOf({
+      ...invoice,
+      cancelList: [
+        { status: 'failure', extRef: 'refund-1' },
+        { status: 'success' },
+        { status: 'something new', extRef: 'refund-2' },
+      ],
+    });
+    expect(update.refundRequests).toEqual([
+      { refundId: 'refund-1', status: 'failed' },
+      { refundId: null, status: 'succeeded' },
+      { refundId: 'refund-2', status: 'processing' },
+    ]);
+  });
+
+  it('takes a list it cannot read as a refund still running, and no list as none', async () => {
+    expect((await statusOf({ ...invoice, cancelList: 'x' })).refundRequests).toEqual([
+      { refundId: null, status: 'processing' },
+    ]);
+    expect((await statusOf(invoice)).refundRequests).toEqual([]);
+  });
+
+  it('retries an answer it cannot read', async () => {
+    await expect(statusOf({ unexpected: true })).rejects.toMatchObject({ retryable: true });
+  });
+});

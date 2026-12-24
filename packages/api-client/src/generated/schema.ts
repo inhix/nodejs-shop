@@ -9533,7 +9533,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The provider did not answer, so the money may already be back (`provider_unavailable`). Do not send it; try again later. The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            /** @description The provider gave no clear answer or still runs a card refund, so the money may already be on its way back (`provider_unavailable`). Do not send it; try again later. The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */
