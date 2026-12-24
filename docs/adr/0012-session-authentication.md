@@ -114,7 +114,7 @@ then is decided in the rate-limiting ADR.
 - Revocation is immediate and transactional, and "your devices" is a plain query.
 - The API's authentication is a bearer token, so the API itself needs no CSRF protection;
   the Next.js apps carry that responsibility, under the rules above.
-- **Known limitation:** staff have no second factor. TOTP for staff is planned for Phase 7.
+- Staff had no second factor when this was written; ADR 0037 adds one.
 - **Known limitation:** no email verification or password reset until SES (Phase 4). Both
   have since shipped: verification in ADR 0023 (#267), password reset in the amendment below.
 - Revisit if k6 load tests (Phase 7) show session lookups matter: add a Redis cache behind

@@ -53,7 +53,7 @@ export const MODULE_TABLES = {
   payments: ['payment_events', 'payments', 'refunds'],
   platform: ['audit_log', 'outbox_events'],
   shipping: ['delivery_cities', 'pickup_points', 'shipments'],
-  users: ['sessions', 'users'],
+  users: ['second_factor_recovery_codes', 'second_factors', 'sessions', 'users'],
 };
 
 const MESSAGE =
