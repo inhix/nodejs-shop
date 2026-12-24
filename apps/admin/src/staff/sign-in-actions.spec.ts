@@ -41,7 +41,7 @@ interface Sent {
   authorization: string | null;
 }
 
-function stubApi(role: Role, secondFactor: SecondFactorState = 'off'): Sent[] {
+function stubApi(role: Role, secondFactor: SecondFactorState = 'verified'): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal('fetch', (request: Request) => {
     const path = new URL(request.url).pathname;
@@ -113,6 +113,14 @@ describe('sign-in actions', () => {
     expect(url).toBe('/second-factor?next=%2Forders%3Fq%3D1');
     // About the session just made, not one the browser had before.
     expect(sent).toContainEqual({ path: '/me', authorization: `Bearer ${TOKEN}` });
+  });
+
+  it('has the second factor set up first when there is none, keeping next', async () => {
+    stubApi('staff', 'setup_required');
+
+    const url = await redirectOf(signIn({ at: 0 }, form({ ...credentials, next: '/orders?q=1' })));
+
+    expect(url).toBe('/second-factor/set-up?next=%2Forders%3Fq%3D1');
   });
 
   it("ends a customer's new session at once and shows no access", async () => {

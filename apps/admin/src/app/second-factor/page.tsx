@@ -7,7 +7,7 @@ import { getTranslations } from 'next-intl/server';
 import { CodeForm } from '../../second-factor/code-form';
 import { checkStaff } from '../../staff/current-staff';
 import { SignOutButton } from '../../staff/sign-out-button';
-import { secondFactorPath, staffNextPath } from '../../staff/sign-in-state';
+import { secondFactorPath, secondFactorSetUpPath, staffNextPath } from '../../staff/sign-in-state';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('SecondFactor.enter');
@@ -25,6 +25,9 @@ export default async function SecondFactorPage({ searchParams }: PageProps<'/sec
   const check = await checkStaff();
   if (check.kind === 'signed-out') redirect('/login?expired=1');
   if (check.kind === 'not-staff') redirect('/no-access');
+  if (check.kind === 'staff' && check.user.secondFactor === 'setup_required') {
+    redirect(secondFactorSetUpPath(next));
+  }
   if (check.kind === 'staff' && check.user.secondFactor !== 'required') redirect(next ?? '/');
   const t = await getTranslations();
   const kind = query.recovery === '1' ? 'recovery' : 'app';

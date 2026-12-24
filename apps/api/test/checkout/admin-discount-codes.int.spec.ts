@@ -21,6 +21,7 @@ import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { startMigratedDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple 42';
 
@@ -70,7 +71,10 @@ describe('staff discount codes (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return { id: user?.id ?? '', session: sessionSchema.parse(login.json()).token };
+    return {
+      id: user?.id ?? '',
+      session: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
+    };
   }
 
   function as(

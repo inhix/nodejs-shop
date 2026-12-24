@@ -40,8 +40,10 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const NOVA_POSHTA = 'https://novaposhta.test';
+const MONOBANK = 'https://monobank.test';
 const PASSWORD = 'correct horse battery staple';
 const TOTAL = 90_000;
 const MINUTE_MS = 60_000;
@@ -235,6 +237,16 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
   beforeAll(async () => {
     database = await createTestDatabase();
     novaPoshta = setupServer(
+      // monobank still has the money of a refused refund (#472 T1).
+      http.get(`${MONOBANK}/api/merchant/invoice/status`, ({ request }) =>
+        HttpResponse.json({
+          invoiceId: new URL(request.url).searchParams.get('invoiceId'),
+          status: 'success',
+          amount: TOTAL,
+          ccy: 980,
+        }),
+      ),
+      http.get(`${MONOBANK}/api/merchant/pubkey`, () => HttpResponse.json({ key: 'dGVzdA==' })),
       http.post(`${NOVA_POSHTA}/v2.0/json/`, async ({ request }) => {
         const body = (await request.json()) as {
           modelName: string;
@@ -256,6 +268,11 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     app = await createApp(
       parseConfig({
         ...config(),
+        CARD_PAYMENT_PROVIDERS: 'monobank',
+        MONOBANK_TOKEN: 'test',
+        MONOBANK_API_URL: MONOBANK,
+        PUBLIC_API_URL: 'https://api.shop.test',
+        STOREFRONT_URL: 'https://shop.test',
         NOVA_POSHTA_API_KEY: 'np-test-key',
         NOVA_POSHTA_API_URL: NOVA_POSHTA,
         NOVA_POSHTA_SENDER_REF: 'sender-ref',
@@ -280,7 +297,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    session = sessionSchema.parse(login.json()).token;
+    session = await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   });
 
   afterAll(async () => {

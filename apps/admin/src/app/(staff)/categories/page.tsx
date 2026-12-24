@@ -1,11 +1,10 @@
-import { adminCategoryListSchema } from '@shop/contracts';
-import { load } from '@shop/next-session/api-result';
-import { Alert, AlertDescription } from '@shop/ui';
+import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 
-import { getApiClient } from '../../../api-client';
 import { CategoryTreeView } from '../../../categories/category-tree-view';
+import { loadCategories } from '../../../categories/load-categories';
 import { requireStaff } from '../../../staff/current-staff';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -14,17 +13,28 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** The category tree in the order customers see (#442). */
-export default async function CategoriesPage() {
+export default async function CategoriesPage({ searchParams }: PageProps<'/categories'>) {
   await requireStaff();
   const t = await getTranslations('Categories');
-  const client = await getApiClient();
-  const loaded = await load(adminCategoryListSchema, () => client.GET('/admin/categories'));
+  const { done } = await searchParams;
+  const loaded = await loadCategories();
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold">{t('title')}</h1>
         <p className="text-sm text-muted-foreground">{t('about')}</p>
+        <Link
+          href="/categories/new"
+          className={buttonVariants({ className: 'mt-2 h-10 self-start px-4' })}
+        >
+          {t('add')}
+        </Link>
       </div>
+      {(done === 'created' || done === 'deleted') && (
+        <Alert role="status">
+          <AlertDescription>{t(`done.${done}`)}</AlertDescription>
+        </Alert>
+      )}
       {!loaded.ok ? (
         <Alert variant="destructive">
           <AlertDescription>{t('unavailable')}</AlertDescription>

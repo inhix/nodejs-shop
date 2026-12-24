@@ -57,7 +57,9 @@ money is still with the shop. The alert shows the provider's answer.
    3. Press "Записати переказ" and enter the transfer's number. The order becomes "refunded" and
       the return receipt is issued. An excess payment's order stays as it is.
 
-If the page says the provider does not answer, wait: the money may already be on its way.
+If the page says the bank gave no clear answer, wait: the money may already be on its way. If it
+still says so the next day, look at the payment in the provider's cabinet. A partial refund made
+there by hand has the same effect: finish that refund in the cabinet instead of sending a transfer.
 
 ## "Фіскальний чек не видано" (fiscal receipt failed)
 

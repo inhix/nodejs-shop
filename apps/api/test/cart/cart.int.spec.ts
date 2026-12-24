@@ -25,6 +25,7 @@ import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters, whileRowsLocked } from '../support/locks.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
+import { pastSecondFactor } from '../support/second-factor.js';
 
 const PASSWORD = 'correct horse battery staple';
 
@@ -84,7 +85,7 @@ describe('carts (real Postgres)', () => {
       url: '/auth/login',
       payload: { email, password: PASSWORD },
     });
-    return sessionSchema.parse(login.json()).token;
+    return await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
   function admin(method: 'POST' | 'PATCH' | 'PUT', url: string, payload: Record<string, unknown>) {
