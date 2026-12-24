@@ -1,26 +1,42 @@
-import type { AdminOrder } from '@shop/contracts';
+import type { AdminOrder, AdminShipment } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import { useFormatter, useTranslations } from 'next-intl';
 
+import { isKnownCarrierError } from './carrier-error';
 import { OrderSection } from './order-section';
 import { useOrderTime } from './use-order-time';
+import { WaybillForms } from './waybill-forms';
 
-/** The order's latest Nova Poshta waybill and where its parcel is. */
-export function OrderWaybill({ shipment }: Pick<AdminOrder, 'shipment'>) {
+/** The order's latest Nova Poshta waybill, where its parcel is, and what staff can do with it. */
+export function OrderWaybill({ order }: { order: AdminOrder }) {
+  const t = useTranslations('OrderWaybill');
+  const { shipment } = order;
+  return (
+    <OrderSection id="order-waybill" title={t('title')}>
+      {shipment === null ? (
+        <p className="text-muted-foreground">{t('none')}</p>
+      ) : (
+        <Waybill shipment={shipment} />
+      )}
+      {/* In one place with or without a waybill: the first one must not lose the form's result. */}
+      <WaybillForms
+        orderId={order.id}
+        allowed={order.allowedActions}
+        shipment={shipment}
+        toLocker={order.delivery?.kind === 'locker'}
+      />
+    </OrderSection>
+  );
+}
+
+function Waybill({ shipment }: { shipment: AdminShipment }) {
   const t = useTranslations('OrderWaybill');
   const time = useOrderTime();
   const format = useFormatter();
-  if (shipment === null) {
-    return (
-      <OrderSection id="order-waybill" title={t('title')}>
-        <p className="text-muted-foreground">{t('none')}</p>
-      </OrderSection>
-    );
-  }
   const { lengthCm, widthCm, heightCm } = shipment;
   const muted = 'text-muted-foreground';
   return (
-    <OrderSection id="order-waybill" title={t('title')}>
+    <>
       <p className="font-medium">
         {shipment.waybillNumber !== null && (
           <span className="tabular-nums">{shipment.waybillNumber} · </span>
@@ -36,7 +52,13 @@ export function OrderWaybill({ shipment }: Pick<AdminOrder, 'shipment'>) {
         </p>
       )}
       {shipment.errorCodes.length > 0 && (
-        <p className="break-words">{t('errors', { codes: shipment.errorCodes.join(', ') })}</p>
+        <ul>
+          {shipment.errorCodes.map((code) => (
+            <li key={code} className="break-words">
+              {isKnownCarrierError(code) ? t(`errors.${code}`) : t('unknownError', { code })}
+            </li>
+          ))}
+        </ul>
       )}
       {shipment.returnWaybillNumber !== null && (
         <p>{t('returnWaybill', { number: shipment.returnWaybillNumber })}</p>
@@ -62,6 +84,6 @@ export function OrderWaybill({ shipment }: Pick<AdminOrder, 'shipment'>) {
           })}
         </p>
       )}
-    </OrderSection>
+    </>
   );
 }

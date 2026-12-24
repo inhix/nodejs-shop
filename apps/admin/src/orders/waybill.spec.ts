@@ -1,0 +1,169 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import messages from '../../messages/uk.json';
+import { KNOWN_CARRIER_ERRORS } from './carrier-error';
+import { ORDER, shipment, shown } from './order-example';
+import { changeWaybill } from './waybill-actions';
+import { waybillRefusalOf } from './waybill-state';
+
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/cache', () => ({ refresh }));
+vi.mock('next/headers', () => ({
+  headers: () => Promise.resolve(new Headers()),
+  cookies: () => Promise.resolve({ get: () => undefined }),
+}));
+
+const words = messages.Waybill;
+const PATH = `/admin/orders/${ORDER.id}/shipment`;
+const PARCEL = { weightKg: '0,8', lengthCm: '30', widthCm: '20', heightCm: '10' };
+
+function stubApi(answer: () => Response | Promise<Response>) {
+  const sent: { call: string; body: unknown }[] = [];
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const text = await request.text();
+    sent.push({
+      call: `${request.method} ${new URL(request.url).pathname}`,
+      body: text === '' ? null : (JSON.parse(text) as unknown),
+    });
+    return answer();
+  });
+  return sent;
+}
+
+const refused = (status: number, code: string) => () =>
+  Response.json({ type: 'about:blank', title: 'x', status, code, instance: '/x' }, { status });
+
+function run(fields: Record<string, string>) {
+  const form = new FormData();
+  form.set('orderId', ORDER.id);
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
+  return changeWaybill({}, form);
+}
+
+describe('changeWaybill', () => {
+  beforeEach(() => {
+    vi.stubEnv('API_URL', 'http://api.test');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    refresh.mockClear();
+  });
+
+  it('sends the parcel as numbers, a decimal comma included', async () => {
+    const sent = stubApi(() => Response.json(shipment(), { status: 201 }));
+
+    expect(await run({ action: 'create', ...PARCEL })).toEqual({ done: 'created' });
+
+    const body = { weightKg: 0.8, lengthCm: 30, widthCm: 20, heightCm: 10 };
+    expect(sent).toEqual([{ call: `POST ${PATH}`, body }]);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['queued', 'queued'],
+    ['creating', 'queued'],
+    ['needs_check', 'needs_check'],
+  ] as const)('does not call a %s waybill created', async (status, done) => {
+    stubApi(() => Response.json(shipment({ status, waybillNumber: null }), { status: 201 }));
+
+    expect(await run({ action: 'create', ...PARCEL })).toEqual({ done });
+  });
+
+  it('names each field that makes no sense, and sends nothing', async () => {
+    const sent = stubApi(() => Response.json({}));
+    const typed = { weightKg: '0', lengthCm: '', widthCm: '20,5', heightCm: '10' };
+
+    expect(await run({ action: 'create', ...typed })).toEqual({
+      invalid: ['weightKg', 'lengthCm', 'widthCm'],
+      typed,
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('keeps the parcel after a refusal and loads the page again for the reason', async () => {
+    stubApi(refused(400, 'carrier_refused'));
+
+    const state = await run({ action: 'create', ...PARCEL });
+
+    expect(state).toEqual({ refusal: 'carrier_refused', typed: PARCEL });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('deletes the waybill, or says why not', async () => {
+    const sent = stubApi(() => Response.json(shipment({ status: 'cancelled' })));
+    expect(await run({ action: 'delete' })).toEqual({ done: 'deleted' });
+    expect(sent).toEqual([{ call: `DELETE ${PATH}`, body: null }]);
+
+    stubApi(refused(409, 'waybill_not_deletable'));
+    expect(await run({ action: 'delete' })).toEqual({ refusal: 'waybill_not_deletable' });
+  });
+
+  it('loads the page again when the answer was lost', async () => {
+    stubApi(() => Promise.reject(new TypeError('fetch failed')));
+
+    expect(await run({ action: 'delete' })).toEqual({ refusal: 'unavailable' });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('refuses an unknown action or order without calling the API', async () => {
+    const sent = stubApi(() => Response.json({}));
+
+    expect(await run({ action: 'print' })).toEqual({ refusal: 'generic' });
+    expect(await run({ action: 'delete', orderId: '../users' })).toEqual({ refusal: 'generic' });
+    expect(sent).toEqual([]);
+  });
+
+  it('knows every refusal it has words for, and calls the rest generic', () => {
+    for (const code of Object.keys(words.refusals)) expect(waybillRefusalOf(code)).toBe(code);
+    expect(waybillRefusalOf('something_new')).toBe('generic');
+  });
+});
+
+describe('the waybill section', () => {
+  it('has the form only when a waybill can be created, empty the first time', () => {
+    expect(shown()).not.toContain(words.create.button);
+    const page = shown({ allowedActions: ['create_shipment'] });
+    expect(page).toContain(words.create.button);
+    expect(page).not.toMatch(/name="weightKg"[^>]*value=/);
+  });
+
+  it('starts with the previous parcel after a refusal or a deletion', () => {
+    for (const status of ['failed', 'cancelled'] as const) {
+      const page = shown({
+        allowedActions: ['create_shipment'],
+        shipment: shipment({ status, weightKg: 0.8 }),
+      });
+      expect(page).toMatch(/name="weightKg"[^>]*value="0,8"/);
+      expect(page).toMatch(/name="lengthCm"[^>]*value="30"/);
+    }
+  });
+
+  it('names the limits only for a locker', () => {
+    const allowedActions = ['create_shipment' as const];
+    const { delivery } = ORDER;
+    if (delivery === null) throw new Error('The example order has a pickup point');
+    expect(shown({ allowedActions })).not.toContain(words.create.locker);
+    expect(shown({ allowedActions, delivery: { ...delivery, kind: 'locker' } })).toContain(
+      words.create.locker,
+    );
+  });
+
+  it('deletes a waybill, but asks to look in the cabinet for one nobody can confirm', () => {
+    const allowedActions = ['delete_shipment' as const];
+    expect(shown({ allowedActions, shipment: shipment() })).toContain(words.delete.button);
+    const unsure = shown({ allowedActions, shipment: shipment({ status: 'needs_check' }) });
+    expect(unsure).toContain(words.checked.advice);
+    expect(unsure).not.toContain(words.delete.button);
+  });
+
+  it('says a refusal in words where it can, else by its code', () => {
+    const codes = messages.OrderWaybill.errors;
+    expect(Object.keys(codes).sort()).toEqual([...KNOWN_CARRIER_ERRORS].sort());
+    const page = shown({
+      shipment: shipment({ status: 'failed', errorCodes: ['20000300434', '20009999999'] }),
+    });
+    expect(page).toContain(codes['20000300434']);
+    expect(page).toContain('Код помилки Нової пошти: 20009999999');
+  });
+});
