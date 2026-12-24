@@ -161,8 +161,8 @@ then is decided in the rate-limiting ADR.
   out twice.
 - **Confirm:** the token must be live; then the new password passes the registration rules
   (length, Have I Been Pwned) and is hashed with Argon2id; then one transaction sets the hash,
-  clears the token only if it is still live (so two confirms cannot both succeed), and deletes
-  every session of the user. The token is checked before the slow work, so a dead link costs
+  clears the token only if it is still live (so two confirms cannot both succeed), marks the email
+  verified (#476, ADR 0023), and deletes every session of the user. The token is checked before the slow work, so a dead link costs
   no Argon2 time, and a breached password does not use the link up. A used, expired or unknown
   token answers 400 `invalid_password_reset_token`.
 - **A password change** (`POST /me/password`) also clears a pending reset token: the user

@@ -1,5 +1,6 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
+import { runSql } from '../stack/seed.js';
 import {
   addToCart,
   checkAccessibility,
@@ -123,4 +124,47 @@ test('a customer saves their details, and checkout fills them in @phone', async 
   await page.goto('/checkout');
   await expect(page.getByLabel('Телефон')).toHaveValue('');
   await expect(page.getByLabel('По батькові')).toHaveValue('Іванівна');
+});
+
+test('a confirmation link opened signed out asks to sign in, then confirms (#476)', async ({
+  page,
+  context,
+}, testInfo) => {
+  const email = `e2e-${randomBytes(4).toString('hex')}@example.com`;
+  const password = randomBytes(12).toString('base64url');
+  await page.goto('/register');
+  const register = page.getByRole('button', { name: 'Зареєструватися' });
+  await hydrated(register);
+  await page.getByLabel("Ім'я").fill('Олена');
+  await page.getByLabel('Прізвище').fill('Коваль');
+  await page.getByLabel('Електронна пошта').fill(email);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await register.click();
+  await expect(page.getByText(/Підтвердіть пошту/)).toBeVisible();
+
+  // The stack sends no email: the link's token is put where the email job would store it.
+  const token = randomBytes(32).toString('base64url');
+  const hash = createHash('sha256').update(token).digest('hex');
+  runSql(
+    `UPDATE users SET email_verification_token_hash = '${hash}',
+       email_verification_expires_at = now() + interval '1 hour' WHERE email = '${email}';`,
+  );
+  await context.clearCookies();
+
+  await page.goto(`/verify-email#token=${token}`);
+  await expect(page.getByText(/Увійдіть, щоб підтвердити пошту/)).toBeVisible();
+  await expect(page).toHaveURL(/\/verify-email$/);
+  await checkAccessibility(page, testInfo, '/verify-email');
+  await page.getByRole('main').getByRole('link', { name: 'Увійти' }).click();
+
+  const signIn = page.getByRole('main').getByRole('button', { name: 'Увійти' });
+  await hydrated(signIn);
+  await page.getByLabel('Електронна пошта').fill(email);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await signIn.click();
+
+  await expect(page.getByText('Пошту підтверджено. Дякуємо!')).toBeVisible();
+  await page.getByRole('link', { name: 'Перейти до кабінету' }).click();
+  await expect(page.getByText('Вітаємо, Олена!')).toBeVisible();
+  await expect(page.getByText(/Підтвердіть пошту/)).toBeHidden();
 });

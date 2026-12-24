@@ -16,6 +16,7 @@ import { EmailService } from '../../src/notifications/email.service.js';
 import { PasswordResetEmailJob } from '../../src/notifications/password-reset-email.job.js';
 import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { EmailVerificationService } from '../../src/users/email-verification.service.js';
 import { PasswordResetService } from '../../src/users/password-reset.service.js';
 import { sessions, users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -217,6 +218,24 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     const used = await confirm(token, 'yet another long passphrase');
     expect(used.statusCode).toBe(400);
     expect(problemDetailsSchema.parse(used.json()).code).toBe('invalid_password_reset_token');
+  });
+
+  it('verifies the email too: the owner of an address takes the account back (#476 U1)', async () => {
+    const user = await register();
+    const verification = app.get(EmailVerificationService);
+    const link = await verification.issueToken(user.id);
+
+    expect((await confirm(await emailedToken(user))).statusCode).toBe(204);
+
+    const [row] = await database.db.select().from(users).where(eq(users.id, user.id));
+    const verifiedAt = row?.emailVerifiedAt;
+    expect(verifiedAt).toBeInstanceOf(Date);
+    await expect(verification.verify(user.id, link?.token ?? '')).rejects.toThrow();
+    // Whoever signed up is out, and a second reset keeps the first date.
+    expect(await sessionCount(user.id)).toBe(0);
+    expect((await confirm(await emailedToken(user))).statusCode).toBe(204);
+    const [again] = await database.db.select().from(users).where(eq(users.id, user.id));
+    expect(again?.emailVerifiedAt).toEqual(verifiedAt);
   });
 
   it('links an English account to the English page, and that link works (#310)', async () => {

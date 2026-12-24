@@ -188,10 +188,17 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   retried job never replaces the token in a link already delivered. Only the token's SHA-256 is
   stored, with a 24-hour expiry; a new one replaces the old; `POST /auth/verify-email` uses it
   once. Link: `{STOREFRONT_URL}/verify-email#token=…` (fragment, as for order links).
+  *Amended by #476 (U1), approved 2026-12-24:* anyone can sign up with an address that is not
+  theirs, and a link that confirmed without asking who opened it gave the stranger's account the
+  owner's guest orders. The link now works only in a session of the account it was sent for: 401
+  without one, 403 `verification_for_other_account` in another, and it stays usable. Confirming a
+  password reset verifies the email as well, since that link was emailed too, and ends every
+  session, so the owner of an address can always take the account back.
 - **Staff roles need a verified email:** moving a user up (customer to staff or admin, staff to
   admin) is refused with `email_not_verified`; moving down never is; current staff keep their
   roles. The admin created or promoted by the bootstrap command is marked verified.
-- **An email change** (no such feature yet) must clear `email_verified_at` and send a new link.
+- **An email change** (no such feature yet) must clear `email_verified_at` and any pending reset
+  link (it would verify the new address), and send a new link.
 
 
 ### Claiming an email before sending it (2026-12-18)

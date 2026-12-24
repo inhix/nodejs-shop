@@ -244,7 +244,7 @@ const DATABASE_BUSY =
 const unauthenticated = problem('No valid session (`unauthenticated`).');
 
 const forbidden = problem(
-  'Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`).',
+  'Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).',
 );
 
 const incorrectCode = badRequest(
@@ -295,12 +295,17 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['auth'],
       summary: 'Verify an email with the token from the verification link',
       description:
-        'The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. Staff roles require a verified email.',
+        'The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. It works only in a session of the account it was sent for: anyone can sign up with an address that is not theirs. Confirming a password reset verifies the email too. Staff roles require a verified email.',
+      security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: verifyEmailRequestSchema } } },
       responses: {
         '204': { description: 'The email is verified.' },
         '400': badRequest(
           'The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).',
+        ),
+        '401': unauthenticated,
+        '403': problem(
+          'The link belongs to another account (`verification_for_other_account`). It stays usable.',
         ),
       },
     },
@@ -2003,7 +2008,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '401': unauthenticated,
         '403': problem(
-          'Missing the permission (`forbidden`), the second factor is not passed (`second_factor_required`), or the user is changing their own role (`own_role`).',
+          'Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or the user is changing their own role (`own_role`).',
         ),
         '404': problem('No such user (`not_found`).'),
         '409': problem(
@@ -2042,7 +2047,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '401': unauthenticated,
         '403': problem(
-          'Missing the permission (`forbidden`), the second factor is not passed (`second_factor_required`), or it is the admin’s own (`own_second_factor`).',
+          'Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or it is the admin’s own (`own_second_factor`).',
         ),
         '404': problem('No such user (`not_found`).'),
       },

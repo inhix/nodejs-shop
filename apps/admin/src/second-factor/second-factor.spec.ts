@@ -12,6 +12,7 @@ import { ProblemAlert } from './problem-alert';
 import { RecoveryCodes } from './recovery-codes';
 import { SecondFactorSettings } from './second-factor-settings';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: () => undefined }) }));
 vi.mock('./actions', () => ({
   enterCode: () => Promise.resolve({ problem: 'generic' }),
   startSetup: () => Promise.resolve({ problem: 'generic' }),
@@ -26,14 +27,26 @@ const html = (element: ReactElement) =>
   );
 
 describe('second factor screens', () => {
-  it('offers to turn it on, or to change it once it is on', () => {
-    const off = html(createElement(SecondFactorSettings, { enabled: false }));
-    expect(off).toContain(words.overview.setUp);
-    expect(off).not.toContain(words.overview.newCodes);
-    const on = html(createElement(SecondFactorSettings, { enabled: true }));
-    expect(on).toContain(words.overview.replace);
-    expect(on).toContain(words.overview.newCodes);
-    expect(on).not.toContain(words.overview.setUp);
+  it('offers to change it, or to set it up when the person has none', () => {
+    const change = html(createElement(SecondFactorSettings));
+    expect(change).toContain(words.overview.replace);
+    expect(change).toContain(words.overview.newCodes);
+    expect(change).not.toContain(words.setUp.start);
+    const setUp = html(
+      createElement(SecondFactorSettings, { setUp: { done: false, next: '/orders' } }),
+    );
+    expect(setUp).toContain(words.setUp.start);
+    expect(setUp).not.toContain(words.overview.newCodes);
+    // No way past it.
+    expect(setUp).not.toContain('/orders');
+  });
+
+  it('leads on from the set-up page once it is on', () => {
+    const done = html(
+      createElement(SecondFactorSettings, { setUp: { done: true, next: '/orders' } }),
+    );
+    expect(done).toContain('href="/orders"');
+    expect(done).not.toContain(words.setUp.start);
   });
 
   it('draws the QR code itself and shows the key only as text to type', () => {
