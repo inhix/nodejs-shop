@@ -65,6 +65,9 @@ export function createBaseConfig(tsconfigRootDir) {
   );
 }
 
+/** For plain JavaScript that no tsconfig covers: switches the type-aware rules off. */
+export const withoutTypes = tseslint.configs.disableTypeChecked;
+
 /** Next.js files that the framework requires to have a default export. */
 const NEXT_DEFAULT_EXPORTS = [
   '**/next.config.{js,mjs,ts}',

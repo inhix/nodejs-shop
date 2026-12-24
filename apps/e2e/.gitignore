@@ -1,3 +1,4 @@
 .stack/
+.load/
 test-results/
 playwright-report/
