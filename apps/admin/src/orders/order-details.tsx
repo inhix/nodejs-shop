@@ -29,7 +29,7 @@ export function OrderDetails({ order }: { order: AdminOrder }) {
         <div className="flex flex-col gap-8">
           <OrderCustomer order={order} />
           <OrderDelivery delivery={order.delivery} />
-          <OrderWaybill shipment={order.shipment} />
+          <OrderWaybill order={order} />
         </div>
       </div>
       <OrderMoney order={order} />
