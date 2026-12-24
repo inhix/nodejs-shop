@@ -276,7 +276,8 @@ lookups or the category menu) is cached in Redis, with before/after response tim
 in the docs.
 
 Coverage thresholds are enforced in CI for core modules (checkout, payments, orders,
-inventory), not chased to 100% everywhere.
+inventory, fiscalization), not chased to 100% everywhere. They live in
+`apps/api/vitest.config.ts` and are only ever raised.
 
 ## 9. Development process
 
@@ -290,7 +291,7 @@ inventory), not chased to 100% everywhere.
   CHANGELOG and tags.
 - **Quality tooling:** ESLint (flat config, typescript-eslint), Prettier, Husky + lint-staged.
 - **CI/CD (GitHub Actions):** in place: install -> format check -> lint -> typecheck -> tests
-  (unit and integration) -> build -> Docker build + Trivy scan; static Terraform checks (fmt,
+  (unit and integration, with coverage limits) -> build -> Docker build + Trivy scan; static Terraform checks (fmt,
   validate, mock-provider tests, tflint, Trivy) without AWS credentials. Planned, not yet in
   place: `terraform plan` on PRs once the bootstrap stack is applied; on merge deploy to
   staging with migrations as a one-off ECS task; production on tagged releases (Phase 8).
