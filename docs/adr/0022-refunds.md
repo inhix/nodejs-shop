@@ -196,9 +196,23 @@ changed: staff decide whether the order should be cancelled.
   A single "I have paid" button would leave the retry open between the payment and the click.
 - **Asked once more.** Before switching, the provider is asked for the payment's status. If the
   money went back after all, the card refund is settled and there is nothing to send; if the
-  provider does not answer, the switch is refused with 503 `provider_unavailable`.
+  provider does not answer, the switch is refused with 503 `provider_unavailable`. *Amended by #484 (X1):*
+  see "Unclear answers" below.
 - **Excess payments** work the same way, one refund at a time, so staff always know which money
   they are recording. Their order is not changed.
 - **A reversal while a transfer waits** (someone refunded in the cabinet) settles the card refund
   and closes the transfer as `failed` with the reason `returned_to_card`. One that arrives after
   the transfer was recorded means the money went back twice, and is logged as an error.
+
+### Unclear answers (#484 X1, #472 T7, #423; 2026-12-24)
+
+- **An answer we cannot read is no answer.** A cut-off body or a maintenance page is retried, like
+  a timeout. Before, LiqPay's counted as a refusal: the refund was marked failed, and staff were
+  told to send the money themselves.
+- **monobank's `cancelList` is read.** While a refund runs at the bank, the invoice still says
+  `success`. A request with our refund ID (`extRef`) that is running or done keeps the refund
+  `processing` and is never sent again; one that failed fails the refund, also when the bank
+  first accepted it. A status we do not know, or a list we cannot read, counts as running.
+- **The switch to a bank transfer** is also refused (503) while any refund of the payment runs or
+  is done at the bank, and when the API has no credentials for the provider. A provider that
+  answers with a refusal (a closed merchant account) still lets staff go on.

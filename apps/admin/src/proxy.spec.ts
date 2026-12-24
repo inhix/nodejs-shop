@@ -61,6 +61,14 @@ describe('proxy (staff pages)', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('lets pages show stored images and send files to storage, and nothing else (#444)', async () => {
+    const response = await proxy(request('/login'));
+    const policy = response.headers.get('content-security-policy') ?? '';
+    expect(policy).toContain("img-src 'self' blob: data: https://media.test;");
+    expect(policy).toContain("connect-src 'self' https://media.test;");
+    expect(policy).toContain("script-src 'self' 'unsafe-inline';");
+  });
+
   it('refreshes a due session cookie', async () => {
     const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     const user = {

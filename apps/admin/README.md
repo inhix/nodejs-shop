@@ -46,9 +46,11 @@ a `.env` file.
 Validated with Zod when the server starts (`src/instrumentation.ts`). On invalid values the
 process prints the variable names (never the values) and exits with code 1.
 
-| Variable  | Required | Notes                                                |
-| --------- | -------- | ---------------------------------------------------- |
-| `API_URL` | yes      | `http(s)://` URL of the API, used on the server only |
+| Variable           | Required | Notes                                                                                             |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------- |
+| `API_URL`          | yes      | `http(s)://` URL of the API, used on the server only                                              |
+| `ASSETS_BASE_URL`  | yes      | Where images are served from, as on the API: pages may show images from its origin (ADR 0027)     |
+| `IMAGE_UPLOAD_URL` | no       | Where the browser sends image files, when that is another origin: in AWS the bucket's own address |
 
 ## Search engines
 
@@ -86,6 +88,8 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   `docs/runbooks/nova-poshta-sandbox.md`).
 - `/categories`: the category tree (#442), `src/categories/`. "Вище" / "нижче" work on the list as
   it is when pressed, and `PUT /admin/categories/order` saves a parent's whole order in one step.
+  `/categories/new` and `/categories/<id>` create, change, move and delete one (#443),
+  and set its photo: the browser sends the file straight to storage (ADR 0015, #444).
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
   waybills at once (#439): sizes once for all, a weight for each order to include.

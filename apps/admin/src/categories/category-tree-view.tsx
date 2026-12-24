@@ -2,9 +2,11 @@
 
 import type { AdminCategoryListItem } from '@shop/contracts';
 import { Alert, AlertDescription, Button } from '@shop/ui';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { SmallImage } from '../images/small-image';
 import { moveCategory } from './category-order-actions';
 import type { CategoryOrderState } from './category-order-state';
 import { categoryTree, MOVES } from './category-tree';
@@ -62,15 +64,23 @@ interface CategoryRowProps {
 
 function CategoryRow({ node, pending, first, last }: CategoryRowProps) {
   const t = useTranslations('Categories');
-  const { id, name } = node.category;
+  const { id, name, imageUrl } = node.category;
   const atEdge = { up: first, down: last };
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
-      <div className="min-w-0 text-sm">
-        <div className="font-medium">{name.uk}</div>
-        <div className="text-muted-foreground">
-          {name.en === undefined ? <em>{t('noEnglish')}</em> : <span lang="en">{name.en}</span>} ·{' '}
-          {t('products', { count: node.totalProducts })}
+      <div className="flex min-w-0 items-center gap-3">
+        <SmallImage src={imageUrl} className="size-10" />
+        <div className="min-w-0 text-sm">
+          <Link
+            href={`/categories/${id}`}
+            className="font-medium text-primary underline-offset-4 hover:underline"
+          >
+            {name.uk}
+          </Link>
+          <div className="text-muted-foreground">
+            {name.en === undefined ? <em>{t('noEnglish')}</em> : <span lang="en">{name.en}</span>} ·{' '}
+            {t('products', { count: node.totalProducts })}
+          </div>
         </div>
       </div>
       {/* An only child has nowhere to go. */}
