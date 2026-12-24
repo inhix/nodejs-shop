@@ -293,7 +293,7 @@ deprecated spelling of the same paths.
 |---|---|
 | `POST /api/v1/ettn` | Body `ETTNCreateReceiptSchema`: `receipt_body` with `goods[]` (as in a sale receipt), `payments[]` of one `{ type: "ETTN", label: "Експрес-накладна", value, ettn }` ("сума оплати у копійках - має відповідти сумі експрес-накладної НП": kopiykas, must equal the waybill's amount), optional `discounts`, `footer`, `rounding_mode`, `delivery` (`emails`, `phone`); and `senderPhone`. "Додавання проекту експрес-накладної дозволено у закритій касовій зміні" (adding a draft is allowed while the shift is closed). Answers `BaseEttnResponse` |
 | `GET /api/v1/ettn/{order_id}` | The draft: `status`, `receiptId` ("UUID v4 створеного чека після отримання покупцем експрес-накладної": the receipt created once the parcel is collected), `returnReceiptId`, `rawError`, `lastCheckDate`, `totalSum`, `ettnNumber`, `id` (the `order_id`) |
-| `GET /api/v1/ettn` | List of drafts |
+| `GET /api/v1/ettn` | List of drafts, as a plain array. Query: `date_from` (`YYYY-MM-DD HH:mm:ss`, time zone not stated), `provider` (`novapost`), `limit` (at most 1000), `offset`. Checked 2026-12-24 against the OpenAPI document 2.115.0 |
 | `PUT /api/v1/ettn/{order_id}` | Adds `delivery_phone` / `delivery_email` for sending the receipt |
 | `DELETE /api/v1/ettn/{order_id}` | Deletes the draft; "ЕТТН має бути у статусі 'скасовано' (cancelled) або 'створено' (created)" (only while `cancelled` or `created`) |
 | `PUT /api/v1/ettn/fiscalize-manually/{order_id}` | In the OpenAPI document only, with no description |
