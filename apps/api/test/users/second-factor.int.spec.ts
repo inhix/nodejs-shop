@@ -10,13 +10,15 @@ import {
   validationProblemSchema,
 } from '@shop/contracts';
 import type { Role } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { createOpenApiDocument } from '@shop/contracts/openapi';
+import { and, eq } from 'drizzle-orm';
 import type { SetupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { totpCode, totpStep } from '../../src/users/totp.js';
 import {
@@ -181,9 +183,26 @@ describe('second factor of staff (real Postgres)', () => {
     return currentUserSchema.parse((await get('/me', token)).json()).secondFactor;
   }
 
+  /** The recorded changes; each must also have written the event behind its email (#473). */
   async function auditActions(userId: string): Promise<string[]> {
     const rows = await database.db.select().from(auditLog).where(eq(auditLog.entityId, userId));
-    return rows.map((row) => row.action);
+    const actions = rows.map((row) => row.action);
+    const events = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, userId),
+          eq(outboxEvents.eventType, 'user.second_factor_changed'),
+        ),
+      )
+      .orderBy(outboxEvents.id);
+    expect(events.map((event) => event.payload)).toEqual(
+      actions
+        .filter((action) => action.startsWith('second_factor.'))
+        .map((action) => ({ userId, change: action.replace('second_factor.', '') })),
+    );
+    return actions;
   }
 
   function codeOf(response: { json: () => unknown }): string | undefined {
@@ -197,15 +216,47 @@ describe('second factor of staff (real Postgres)', () => {
     ]);
   }
 
+  describe('an account without one', () => {
+    it('is refused on every staff route until it is set up', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const token = await signIn(await account('admin'));
+      const routes = Object.entries(createOpenApiDocument().paths ?? {})
+        .filter(([path]) => path.startsWith('/admin/'))
+        .flatMap(([path, methods]) =>
+          Object.keys(methods).map((method) => ({ method: method.toUpperCase(), path })),
+        );
+      expect(routes.length).toBeGreaterThan(40);
+      const opened: string[] = [];
+      for (const { method, path } of routes) {
+        const response = await app.inject({
+          method: method as 'GET',
+          url: path.replaceAll(/\{\w+\}/g, '01890000-0000-7000-8000-000000000000'),
+          headers: { authorization: `Bearer ${token}` },
+        });
+        const code = response.statusCode === 403 ? codeOf(response) : String(response.statusCode);
+        if (code !== 'second_factor_setup_required')
+          opened.push(`${method} ${path}: ${code ?? ''}`);
+      }
+      expect(opened).toEqual([]);
+    });
+
+    it('still shops, and customers are never asked for one', async () => {
+      const staff = await signIn(await account());
+      expect(await stateOf(staff)).toBe('setup_required');
+      expect((await get('/me/orders', staff)).statusCode).toBe(200);
+      expect(await stateOf(await signIn(await account('customer')))).toBe('off');
+    });
+  });
+
   describe('setting it up', () => {
     it('needs a confirmed code before anything changes', async () => {
       const user = await account();
       const token = await signIn(user);
       await start(token);
-      expect(await stateOf(token)).toBe('off');
-      expect((await get(STAFF_ROUTE, token)).statusCode).toBe(200);
       expectIncorrectCode(await post('/me/second-factor/confirm', token, { code: WRONG_CODE }));
-      expect((await get(STAFF_ROUTE, await signIn(user))).statusCode).toBe(200);
+      expect(await stateOf(token)).toBe('setup_required');
+      const refused = await get(STAFF_ROUTE, token);
+      expect([refused.statusCode, codeOf(refused)]).toEqual([403, 'second_factor_setup_required']);
       expect(await auditActions(user.id)).toEqual([]);
     });
 
@@ -479,6 +530,39 @@ describe('second factor of staff (real Postgres)', () => {
     expect(await stateOf(sessionSchema.parse(response.json()).token)).toBe(state);
   });
 
+  it.each([
+    ['new recovery codes', '/me/second-factor/recovery-codes'],
+    ['a new set-up', '/me/second-factor'],
+  ])('gives %s to no session that ends during the request (#484 TY1, TY2)', async (_name, url) => {
+    const user = await enrolled();
+    const stored = async () => ({
+      factor: await database.db
+        .select()
+        .from(secondFactors)
+        .where(eq(secondFactors.userId, user.id)),
+      actions: await auditActions(user.id),
+    });
+    const before = await stored();
+    const other = await database.pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+      const payload = url.endsWith('codes')
+        ? { code: codeNow(user.secret) }
+        : { currentPassword: PASSWORD };
+      const settled = Promise.resolve(post(url, user.token, payload));
+      await waitForLockWait(database.pool);
+      await other.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+      await other.query('COMMIT');
+      const response = await settled;
+      expect([response.statusCode, codeOf(response)]).toEqual([401, 'session_expired']);
+      expect(await stored()).toEqual(before);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+  });
+
   describe('new recovery codes', () => {
     it('replaces the old ones for a code from the app', async () => {
       const user = await enrolled();
@@ -525,7 +609,7 @@ describe('second factor of staff (real Postgres)', () => {
       const [admin, user] = [await enrolled('admin'), await enrolled()];
       expect((await reset(admin.token, user.id)).statusCode).toBe(204);
       expect((await get('/me', user.token)).statusCode).toBe(401);
-      expect(await stateOf(await signIn(user))).toBe('off');
+      expect(await stateOf(await signIn(user))).toBe('setup_required');
       const rows = await database.db.select().from(auditLog).where(eq(auditLog.entityId, user.id));
       expect(rows.at(-1)).toMatchObject({
         action: 'second_factor.reset',
@@ -536,7 +620,7 @@ describe('second factor of staff (real Postgres)', () => {
       // Again: nothing left to remove, nothing recorded, nobody signed out.
       const token = await signIn(user);
       expect((await reset(admin.token, user.id)).statusCode).toBe(204);
-      expect(await stateOf(token)).toBe('off');
+      expect(await stateOf(token)).toBe('setup_required');
       expect(await auditActions(user.id)).toHaveLength(recorded);
     });
 

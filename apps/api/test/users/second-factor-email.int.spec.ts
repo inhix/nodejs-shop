@@ -1,0 +1,93 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Locale } from '@shop/contracts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
+import { EmailService } from '../../src/notifications/email.service.js';
+import { SecondFactorEmailJob } from '../../src/notifications/second-factor-email.job.js';
+import { AccountContactReader } from '../../src/users/account-contact.reader.js';
+import { users } from '../../src/users/users.schema.js';
+import { createTestDatabase } from '../support/postgres.js';
+import type { MigratedDatabase } from '../support/postgres.js';
+
+describe('the email about a second factor change (real Postgres)', () => {
+  let database: MigratedDatabase;
+  let sent: EmailMessage[];
+  let job: SecondFactorEmailJob;
+
+  beforeAll(async () => {
+    database = await createTestDatabase();
+  });
+
+  afterAll(async () => {
+    await database.stop();
+  });
+
+  beforeEach(() => {
+    sent = [];
+    const sender: EmailSender = {
+      send: (message) => {
+        sent.push(message);
+        return Promise.resolve({ messageId: `msg-${String(sent.length)}` });
+      },
+    };
+    job = new SecondFactorEmailJob(
+      new EmailService(database.db, sender, {
+        from: { address: 'no-reply@shop.example.ua', name: null },
+        storefrontUrl: 'https://shop.example.ua',
+        staffAlertEmail: null,
+      }),
+      new AccountContactReader(database.db),
+    );
+  });
+
+  async function staff(locale: Locale): Promise<{ id: string; email: string }> {
+    const email = `staff-${randomUUID()}@example.com`;
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        email,
+        passwordHash: 'not used',
+        firstName: 'Олена',
+        lastName: 'Коваль',
+        role: 'staff',
+        locale,
+      })
+      .returning({ id: users.id });
+    if (user === undefined) throw new Error('No user inserted');
+    return { id: user.id, email };
+  }
+
+  function event(userId: string) {
+    return job.schema.parse({
+      eventId: randomUUID(),
+      type: 'user.second_factor_changed',
+      aggregateType: 'user',
+      aggregateId: userId,
+      occurredAt: '2026-12-24T16:30:00.000Z',
+      payload: { userId, change: 'recovery_code_used' },
+    });
+  }
+
+  it('goes once to the person, in their language, however often the job runs', async () => {
+    const person = await staff('en');
+    const changed = event(person.id);
+    await job.handle(changed);
+    await job.handle(changed);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      to: person.email,
+      subject: 'Sign-in with a recovery code',
+      tags: { template: 'second_factor_changed' },
+    });
+    expect(sent[0]?.text).toContain('24/12/2026, 18:30');
+    // The storefront's English page: its reset form opens without a token.
+    expect(sent[0]?.text).toContain('https://shop.example.ua/en/reset-password');
+  });
+
+  it('goes to nobody when the account is gone', async () => {
+    await job.handle(event(randomUUID()));
+    expect(sent).toEqual([]);
+  });
+});

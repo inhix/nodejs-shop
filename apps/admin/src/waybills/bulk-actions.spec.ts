@@ -131,6 +131,15 @@ describe('createWaybills', () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it("reads only the form's own fields, whatever else is sent", async () => {
+    stubApi(() => Response.json({}));
+
+    const { typed } = await run({ ...COMMON, 'x.__proto__': '1', 'weightKg.other': '1' });
+
+    const own = [...Object.keys(COMMON), `number.${A}`, `number.${B}`];
+    expect(Object.keys(typed ?? {}).toSorted()).toEqual(own.toSorted());
+  });
+
   it('can take a whole page of orders', () => {
     expect(PAGE_SIZE).toBeLessThanOrEqual(MAX_BULK_SHIPMENTS);
   });

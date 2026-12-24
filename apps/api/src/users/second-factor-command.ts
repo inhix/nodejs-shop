@@ -5,7 +5,9 @@ import { eq } from 'drizzle-orm';
 
 import type { Database } from '../database/drizzle.js';
 import { AuditService } from '../platform/audit/audit.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import type { CommandIo } from './command-line.js';
+import { SecondFactorChanges } from './second-factor-changes.js';
 import { removeSecondFactor } from './second-factor-reset.js';
 import { PostgresSessionStore } from './session.store.js';
 import { secondFactors, users } from './users.schema.js';
@@ -85,7 +87,7 @@ export async function resetSecondFactor(
     return removeSecondFactor(user.id, {
       tx,
       sessions: new PostgresSessionStore(db),
-      audit: new AuditService(db),
+      changes: new SecondFactorChanges(new AuditService(db), new OutboxService(db)),
       by: { actorId: null, requestId: AUDIT_REQUEST_ID },
     });
   });

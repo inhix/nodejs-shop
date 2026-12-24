@@ -97,14 +97,23 @@ export class PasswordResetService {
   }
 
   /**
-   * Sets the new password hash and uses the token up, in the caller's transaction; the user's
+   * Sets the new password hash and uses the token up, in the caller's transaction. The link was
+   * emailed, so using it also verifies the email (#476 U1): this is how the owner of an address
+   * takes back an account somebody else signed up with; the caller ends every session. The user's
    * ID, or undefined when the token is no longer live (used or expired meanwhile). The token is
    * found by its SHA-256, so comparing it leaks nothing about the token itself.
    */
   async consume(token: string, passwordHash: string, tx: Transaction): Promise<string | undefined> {
     const [user] = await tx
       .update(users)
-      .set({ passwordHash, passwordResetTokenHash: null, passwordResetExpiresAt: null })
+      .set({
+        passwordHash,
+        passwordResetTokenHash: null,
+        passwordResetExpiresAt: null,
+        emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())`,
+        emailVerificationTokenHash: null,
+        emailVerificationExpiresAt: null,
+      })
       .where(liveToken(token))
       .returning({ id: users.id });
     return user?.id;

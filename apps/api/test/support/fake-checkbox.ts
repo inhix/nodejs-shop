@@ -53,6 +53,12 @@ export class FakeCheckbox {
   draftDeletes = 0;
   /** The next draft is created, but its answer is lost (a 503), as on a timeout. */
   loseNextDraftAnswer = false;
+  /** Refuse every new draft with this code. */
+  draftRefusal: string | undefined;
+  /** Statuses in capitals, as the OpenAPI document spells them (the wiki uses lower case). */
+  capitalStatuses = false;
+  /** Runs while a draft is being deleted, as another worker would. */
+  duringDraftDelete: (() => Promise<void>) | undefined;
   private shift: { id: string; status: 'CREATED' | 'OPENED' | 'CLOSING' | 'CLOSED' } | undefined;
 
   /** The current shift's status, for assertions. */
@@ -243,6 +249,12 @@ export class FakeCheckbox {
         if (payment?.type !== 'ETTN' || !payment.ettn) {
           return HttpResponse.json({ message: 'payments[0] must be ETTN' }, { status: 422 });
         }
+        if (this.draftRefusal !== undefined) {
+          return HttpResponse.json(
+            { code: this.draftRefusal, message: 'refused' },
+            { status: 400 },
+          );
+        }
         this.draftCreates += 1;
         const draft: FakeCodDraft = {
           id: randomUUID(),
@@ -278,9 +290,10 @@ export class FakeCheckbox {
         if (draft === undefined) return HttpResponse.json({ message: 'no' }, { status: 404 });
         return HttpResponse.json(this.draftView(draft));
       }),
-      http.delete(`${base}/ettn/:id`, ({ request, params }) => {
+      http.delete(`${base}/ettn/:id`, async ({ request, params }) => {
         const refused = this.auth(request) ?? this.license(request);
         if (refused) return refused;
+        await this.duringDraftDelete?.();
         const draft = this.drafts.get(String(params.id));
         if (draft === undefined) return HttpResponse.json({ message: 'no' }, { status: 404 });
         // "ЕТТН має бути у статусі 'скасовано' (cancelled) або 'створено' (created)".
@@ -320,7 +333,7 @@ export class FakeCheckbox {
     return {
       id: draft.id,
       ettnNumber: draft.ettnNumber,
-      status: draft.status,
+      status: this.capitalStatuses ? draft.status.toUpperCase() : draft.status,
       receiptId: draft.receiptId,
       returnReceiptId: null,
       rawError: draft.status === 'receipt_error' ? 'Помилка' : null,

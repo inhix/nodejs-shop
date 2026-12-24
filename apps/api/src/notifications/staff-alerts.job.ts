@@ -2,8 +2,17 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { fiscalReceiptFailed } from '../fiscalization/fiscalization.events.js';
 import type { FiscalReceiptEventPayload } from '../fiscalization/fiscalization.events.js';
-import { paymentExcess, refundFailed, refundSucceeded } from '../payments/payments.events.js';
-import type { PaymentEventPayload, RefundEventPayload } from '../payments/payments.events.js';
+import {
+  paymentExcess,
+  refundFailed,
+  refundReturnedToCard,
+  refundSucceeded,
+} from '../payments/payments.events.js';
+import type {
+  PaymentEventPayload,
+  RefundEventPayload,
+  RefundReturnedToCardPayload,
+} from '../payments/payments.events.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
@@ -106,7 +115,43 @@ export class RefundFailedAlertJob implements JobHandler<EventEnvelope<RefundEven
         ['Повернення', data.payload.refundId],
       ],
       action:
-        'Кошти ще в магазині. Перевірте платіж у кабінеті провайдера; система спробує ще раз через добу.',
+        'Кошти ще в магазині. Перевірте платіж у кабінеті провайдера; система спробує ще раз через добу. Не переказуйте гроші самостійно, доки не натиснете «Повернути переказом» на сторінці замовлення: інакше покупець може отримати їх двічі.',
+    });
+  }
+}
+
+/** The card refund went through while staff were to send, or had sent, a transfer (#484 X3). */
+@Injectable()
+export class ReturnedToCardAlertJob implements JobHandler<
+  EventEnvelope<RefundReturnedToCardPayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_returned_to_card';
+  readonly consumes = refundReturnedToCard;
+  readonly schema = envelopeSchema(refundReturnedToCard);
+
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+  ) {}
+
+  async handle(data: EventEnvelope<RefundReturnedToCardPayload>): Promise<void> {
+    const { orderId, paymentId, refundId, transfer } = data.payload;
+    const refund = (await this.refunds.refundsForOrder(orderId)).find((row) => row.id === refundId);
+    const recorded = transfer === 'recorded';
+    await this.alerts.send(data.eventId, orderId, {
+      title: recorded
+        ? 'Кошти повернено двічі: переказом і на картку'
+        : 'Не надсилайте переказ: кошти вже повернулися на картку',
+      facts: [
+        ['Сума', refund === undefined ? '?' : uah(refund.amount.amount)],
+        ...(recorded ? [['Номер переказу', refund?.reference ?? '?'] as const] : []),
+        ['Платіж', paymentId],
+        ['Повернення', refundId],
+      ],
+      action: recorded
+        ? 'Перевірте платіж у кабінеті провайдера. Якщо покупець справді отримав гроші двічі, зв’яжіться з ним і домовтеся про повернення зайвої суми.'
+        : 'Переказ скасовано в системі, більше нічого робити не потрібно. Якщо ви вже надіслали його з банку, покупець отримав гроші двічі: зв’яжіться з ним і домовтеся про повернення зайвої суми.',
     });
   }
 }

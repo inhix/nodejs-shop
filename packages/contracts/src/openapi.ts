@@ -248,7 +248,7 @@ const DATABASE_BUSY =
 const unauthenticated = problem('No valid session (`unauthenticated`).');
 
 const forbidden = problem(
-  'Signed in, but missing the permission (`forbidden`), or the account has a second factor and this session has not passed it (`second_factor_required`).',
+  'Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).',
 );
 
 const incorrectCode = badRequest(
@@ -299,12 +299,17 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['auth'],
       summary: 'Verify an email with the token from the verification link',
       description:
-        'The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. Staff roles require a verified email.',
+        'The token comes from the link emailed at registration (or on request), valid 24 hours and usable once. It works only in a session of the account it was sent for: anyone can sign up with an address that is not theirs. Confirming a password reset verifies the email too. Staff roles require a verified email.',
+      security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: verifyEmailRequestSchema } } },
       responses: {
         '204': { description: 'The email is verified.' },
         '400': badRequest(
           'The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).',
+        ),
+        '401': unauthenticated,
+        '403': problem(
+          'The link belongs to another account (`verification_for_other_account`). It stays usable.',
         ),
       },
     },
@@ -1909,13 +1914,38 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/admin/orders/{id}/refund/bank-transfer': {
+    post: {
+      operationId: 'refundAdminOrderByTransfer',
+      tags: ['admin'],
+      summary: 'Replace a refused card refund by a bank transfer (permission `orders:write`)',
+      description:
+        'The provider refused the card refund. Call this **before** sending the money: the shop stops retrying the card, and a `bank_transfer` refund waits until staff record it (`/admin/orders/{id}/refund/recorded`). If the provider says the money already went back, the card refund is settled instead and nothing is left to send. Repeating it changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      responses: {
+        '200': {
+          description: 'The order, with the refund to send or the settled one.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem('The order has no refused card refund (`refund_not_refused`).'),
+        '503': problem(
+          'The provider gave no clear answer or still runs a card refund, so the money may already be on its way back (`provider_unavailable`). Do not send it; try again later.',
+        ),
+      },
+    },
+  },
   '/admin/orders/{id}/refund/recorded': {
     post: {
       operationId: 'recordAdminOrderRefund',
       tags: ['admin'],
-      summary: 'Record a cash-on-delivery refund sent by bank transfer (permission `orders:write`)',
+      summary: 'Record a refund sent by bank transfer (permission `orders:write`)',
       description:
-        'Staff sent the money back by bank transfer outside the shop: the refund is recorded with the bank reference, and the order becomes `refunded`. Repeating it changes nothing.',
+        'Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it changes nothing.',
       security: SESSION_SECURITY,
       requestParams: { path: idParamsSchema },
       requestBody: { content: { 'application/json': { schema: recordRefundRequestSchema } } },
@@ -2061,7 +2091,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '401': unauthenticated,
         '403': problem(
-          'Missing the permission (`forbidden`), the second factor is not passed (`second_factor_required`), or the user is changing their own role (`own_role`).',
+          'Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or the user is changing their own role (`own_role`).',
         ),
         '404': problem('No such user (`not_found`).'),
         '409': problem(
@@ -2100,7 +2130,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '401': unauthenticated,
         '403': problem(
-          'Missing the permission (`forbidden`), the second factor is not passed (`second_factor_required`), or it is the admin’s own (`own_second_factor`).',
+          'Missing the permission (`forbidden`), the second factor is not set up or not passed (`second_factor_setup_required`, `second_factor_required`), or it is the admin’s own (`own_second_factor`).',
         ),
         '404': problem('No such user (`not_found`).'),
       },

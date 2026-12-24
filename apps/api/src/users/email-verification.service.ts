@@ -91,10 +91,18 @@ export class EmailVerificationService {
   }
 
   /**
-   * Marks the email verified for a valid, unexpired token, and uses the token up. The token is
-   * found by its SHA-256, so comparing it leaks nothing about the token itself.
+   * Marks the signed-in user's email verified for their own valid, unexpired token, and uses the
+   * token up. The token is found by its SHA-256, so comparing it leaks nothing about the token.
+   *
+   * Only their own account (#476 U1): anyone can sign up with somebody else's address. The link
+   * proves who reads the mailbox, the session who knows the password; without both, the owner of
+   * the address would confirm a stranger's account, which then sees the owner's guest orders.
    */
-  async verify(token: string): Promise<void> {
+  async verify(userId: string, token: string): Promise<void> {
+    const live = and(
+      eq(users.emailVerificationTokenHash, hashSecretToken(token)),
+      gt(users.emailVerificationExpiresAt, sql`now()`),
+    );
     const [user] = await this.db
       .update(users)
       .set({
@@ -102,14 +110,16 @@ export class EmailVerificationService {
         emailVerificationTokenHash: null,
         emailVerificationExpiresAt: null,
       })
-      .where(
-        and(
-          eq(users.emailVerificationTokenHash, hashSecretToken(token)),
-          gt(users.emailVerificationExpiresAt, sql`now()`),
-        ),
-      )
+      .where(and(eq(users.id, userId), live))
       .returning({ id: users.id });
     if (user === undefined) {
+      const [other] = await this.db.select({ id: users.id }).from(users).where(live).limit(1);
+      if (other !== undefined) {
+        throw new ProblemException(HttpStatus.FORBIDDEN, {
+          code: 'verification_for_other_account',
+          detail: 'This link confirms the email of another account. Sign in to that account.',
+        });
+      }
       throw new ProblemException(HttpStatus.BAD_REQUEST, {
         code: 'invalid_verification_token',
         detail: 'This verification link is invalid or has expired. Ask for a new one.',
