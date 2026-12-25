@@ -238,6 +238,19 @@ accountant on 2026-12-19:
 6. **When the receipt is due:** no later than the moment the customer receives the order. Card
    receipts, issued at payment, are earlier; a COD receipt is issued at collection.
 
+### Refunds by bank transfer (#433 R9, 2026-12-25)
+
+Answers passed on by the owner:
+
+- **A return receipt says how the money goes back.** Its payment is always cashless (`CASHLESS`). When
+  staff send a transfer from the shop's account, the label is "З поточного рахунку", not "Інтернет
+  еквайринг", which is only true for a card. The label is ours, from the list in Checkbox's API document
+  (version 2.115.0, read 2026-12-25); not tried on a register yet.
+- **A return act** (акт повернення коштів) goes with a return above 100 UAH. The shop only reminds staff:
+  it holds the buyer's passport details, which the shop does not store.
+- **No receipt when the parcel was refused** before it was paid: no refund exists, so none is issued.
+- **Our own money coming back** after a double refund is no sale: no receipt, no income. Runbook.
+
 ### Line names (#433 R7, 2026-12-25)
 
 A receipt line names the variant after the product: "Льон, синій". Two colours of one fabric were two
