@@ -10,6 +10,7 @@ import { SerialQueue } from '../database/serial-queue.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { AuditService } from '../platform/audit/audit.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 import { hasPermission } from './permissions.js';
 import { roleChangeRefusal } from './role-change-policy.js';
 import type { RoleChangeRefusal } from './role-change-policy.js';
@@ -123,6 +124,7 @@ export class AdminUsersService {
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SecondFactorChanges) private readonly secondFactorChanges: SecondFactorChanges,
+    @Inject(PasswordResetService) private readonly passwordReset: PasswordResetService,
   ) {}
 
   async list(query: AdminUserListQuery): Promise<AdminUserList> {
@@ -253,7 +255,8 @@ export class AdminUsersService {
   }
 
   /**
-   * Removes a colleague's second factor, e.g. after a lost phone, and signs them out (ADR 0037).
+   * Removes a colleague's second factor, e.g. after a lost phone, ends their password and signs
+   * them out (ADR 0037).
    * Not one's own: whoever passed it can set up a new one, and nobody should be able to switch
    * it off from a session left open.
    */
@@ -271,6 +274,7 @@ export class AdminUsersService {
         tx,
         sessions: this.sessions,
         changes: this.secondFactorChanges,
+        passwordReset: this.passwordReset,
         by: { actorId: actor.id, requestId },
       });
     });

@@ -13,12 +13,13 @@ export const userVerificationRequested = defineEvent(
 );
 
 /**
- * A password reset email is due: someone asked for one with this account's email. The user ID
- * only, as for verification: the token is made when the email is sent and stored as a hash.
+ * A password reset email is due: someone asked for one with this account's email, or the password
+ * was ended together with the second factor (`reason`, #575). The user ID only, as for
+ * verification: the token is made when the email is sent and stored as a hash.
  */
 export const userPasswordResetRequested = defineEvent(
   'user.password_reset_requested',
-  z.object({ userId: z.uuid() }).strict(),
+  z.object({ userId: z.uuid(), reason: z.literal('second_factor_reset').optional() }).strict(),
 );
 
 /** The audit log's `second_factor.*` actions (ADR 0037). */

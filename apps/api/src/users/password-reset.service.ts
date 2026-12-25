@@ -7,6 +7,7 @@ import type { Database, Transaction } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
+import { unusablePasswordHash } from './password.js';
 import { userPasswordResetRequested } from './users.events.js';
 import { users } from './users.schema.js';
 
@@ -60,6 +61,24 @@ export class PasswordResetService {
         tx,
       );
     });
+  }
+
+  /**
+   * Ends the password of someone whose second factor is removed, and has them emailed a link to set
+   * a new one (#575): until they set up a new phone, the old password alone would open the account.
+   */
+  async endPassword(userId: string, tx: Transaction): Promise<void> {
+    const passwordHash = await unusablePasswordHash();
+    await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
+    await this.outbox.write(
+      userPasswordResetRequested,
+      {
+        aggregateType: 'user',
+        aggregateId: userId,
+        payload: { userId, reason: 'second_factor_reset' },
+      },
+      tx,
+    );
   }
 
   /** Where the reset email goes and in which language; undefined when the user is gone. */

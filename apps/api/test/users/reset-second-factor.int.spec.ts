@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
@@ -52,23 +52,24 @@ describe('reset-second-factor (real Postgres)', () => {
 
   async function stateOf(userId: string) {
     const { db } = database;
+    const events = await db
+      .select({ type: outboxEvents.eventType, payload: outboxEvents.payload })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, userId))
+      .orderBy(outboxEvents.id);
+    const [user] = await db.select().from(users).where(eq(users.id, userId));
     return {
+      passwordKept: user?.passwordHash === 'not used',
       secondFactors: await db.$count(secondFactors, eq(secondFactors.userId, userId)),
       sessions: await db.$count(sessions, eq(sessions.userId, userId)),
       audit: (await db.select().from(auditLog).where(eq(auditLog.entityId, userId))).map(
         ({ action, actorId, requestId }) => ({ action, actorId, requestId }),
       ),
-      emails: await db.$count(
-        outboxEvents,
-        and(
-          eq(outboxEvents.aggregateId, userId),
-          eq(outboxEvents.eventType, 'user.second_factor_changed'),
-        ),
-      ),
+      emails: events,
     };
   }
 
-  const untouched = { secondFactors: 1, sessions: 1, audit: [], emails: 0 };
+  const untouched = { passwordKept: true, secondFactors: 1, sessions: 1, audit: [], emails: [] };
 
   it('removes it, signs the person out and records it, for that person only', async () => {
     const [owner, colleague] = [await admin(), await admin()];
@@ -76,12 +77,20 @@ describe('reset-second-factor (real Postgres)', () => {
     expect(await resetSecondFactor(['--email', owner.email, '--yes'], io, database.db)).toBe(0);
     expect(out.join('\n')).toContain('was removed');
     expect(await stateOf(owner.id)).toEqual({
+      // Whoever knows the old password could otherwise set up a phone of their own (#575).
+      passwordKept: false,
       secondFactors: 0,
       sessions: 0,
       audit: [
         { action: 'second_factor.reset', actorId: null, requestId: 'cli:reset-second-factor' },
       ],
-      emails: 1,
+      emails: [
+        { type: 'user.second_factor_changed', payload: { userId: owner.id, change: 'reset' } },
+        {
+          type: 'user.password_reset_requested',
+          payload: { userId: owner.id, reason: 'second_factor_reset' },
+        },
+      ],
     });
     expect(await stateOf(colleague.id)).toEqual(untouched);
   });
@@ -110,10 +119,11 @@ describe('reset-second-factor (real Postgres)', () => {
     expect(await resetSecondFactor(['--email', owner.email, '--yes'], io, database.db)).toBe(0);
     expect(out.join('\n')).toContain('has no second factor');
     expect(await stateOf(owner.id)).toEqual({
+      passwordKept: true,
       secondFactors: 0,
       sessions: 1,
       audit: [],
-      emails: 0,
+      emails: [],
     });
   });
 

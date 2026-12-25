@@ -43,6 +43,11 @@ export function needsRehash(passwordHash: string): boolean {
   );
 }
 
+/** The hash of random bytes nobody has seen: no password matches it. */
+export async function unusablePasswordHash(): Promise<string> {
+  return hashPassword(randomBytes(32).toString('base64url'));
+}
+
 let dummyHash: Promise<string> | undefined;
 
 /**
@@ -52,7 +57,7 @@ let dummyHash: Promise<string> | undefined;
  * a cached failure would answer unknown emails with 500 and known ones with 401 (#95).
  */
 export async function verifyAgainstDummy(password: string): Promise<void> {
-  dummyHash ??= hashPassword(randomBytes(32).toString('base64url')).catch((error: unknown) => {
+  dummyHash ??= unusablePasswordHash().catch((error: unknown) => {
     dummyHash = undefined;
     throw error;
   });
