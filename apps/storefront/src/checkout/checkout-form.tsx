@@ -1,7 +1,15 @@
 'use client';
 
 import type { CheckoutOptions, Money } from '@shop/contracts';
-import { Alert, AlertDescription, Button, buttonVariants, cn, formatMoney } from '@shop/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  buttonVariants,
+  cn,
+  DeliveryPicker,
+  formatMoney,
+} from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -16,7 +24,6 @@ import type { CheckoutSession } from './checkout-session';
 import { applyDiscount } from './discount-actions';
 import type { AwaitingPayment } from './order-access';
 import { DiscountBox } from './discount-box';
-import { DeliveryPicker } from './delivery-picker';
 import { placeOrder } from './order-actions';
 import { PaymentChoice } from './payment-choice';
 import type { CodBlock } from './payment-choice';
@@ -203,6 +210,8 @@ export function CheckoutForm({
               <p className="text-sm text-destructive">{t('needsScript')}</p>
             </noscript>
             <DeliveryPicker
+              t={t}
+              locale={locale}
               error={
                 field('pickupPointId') ?? (refusal?.place === 'delivery' ? refusalText : undefined)
               }

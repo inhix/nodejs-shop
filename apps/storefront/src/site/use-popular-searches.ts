@@ -4,7 +4,7 @@ import type { StorePopularSearches } from '@shop/contracts';
 import { useLocale } from 'next-intl';
 import { useEffect, useState } from 'react';
 
-import { fetchJson } from '../fetch-json';
+import { fetchJson } from '@shop/ui';
 
 /**
  * "Часто шукають" (#395), loaded when the panel first opens. Until then, or when it fails, there

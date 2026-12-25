@@ -1,42 +1,75 @@
 'use client';
 
 import type { DeliveryCity, PickupPoint } from '@shop/contracts';
-import { Button, Input, Label, cn } from '@shop/ui';
-import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 
-import { fetchJson } from '../fetch-json';
-import { comboboxKey } from '../forms/combobox';
-import type { ComboboxState } from '../forms/combobox';
-import { FIRST_POINTS, pointList } from './point-list';
-import type { KindFilter, PointsPage } from './point-list';
-import { scheduleLines, shortDayNames } from './schedule';
+import { comboboxKey } from '../lib/combobox.js';
+import type { ComboboxState } from '../lib/combobox.js';
+import { fetchJson } from '../lib/fetch-json.js';
+import { FIRST_POINTS, pointList, pointsUrl } from '../lib/point-list.js';
+import type { KindFilter, PointsPage } from '../lib/point-list.js';
+import { scheduleLines, shortDayNames } from '../lib/schedule.js';
+import { cn } from '../lib/utils.js';
+import { Button } from './button.js';
+import { Input } from './input.js';
+import { Label } from './label.js';
 
 /** Cities are searched from this many letters, after this long a pause (#326, decision 3). */
 const MIN_CITY_QUERY = 2;
 const TYPING_PAUSE_MS = 250;
 const CITY_LIMIT = 10;
-const POINT_PAGE = 20;
+
+/** The picker's own words: `@shop/ui` has no translations, so each app hands its own over. */
+export type DeliveryPickerKey =
+  | 'city'
+  | 'cityPlaceholder'
+  | 'cityFirst'
+  | 'searchFailed'
+  | 'noCities'
+  | 'region'
+  | 'point'
+  | 'pointFilter'
+  | 'kindLabel'
+  | `kinds.${KindFilter}`
+  | 'noPoints'
+  | `pointName.${PickupPoint['kind']}`
+  | 'retryPoints'
+  | 'morePoints'
+  | 'chosen'
+  | 'closed';
+
+export type DeliveryPickerText = (
+  key: DeliveryPickerKey,
+  values?: Record<string, string>,
+) => string;
 
 /**
- * The checkout's delivery choice (#326, decisions 3 and 4): a city search, then the city's Nova
- * Poshta branches and lockers. The chosen point travels with the form as `pickupPointId`. Search
- * needs JavaScript; the checkout page says so without it.
+ * The delivery choice of the checkout (#326, decisions 3 and 4) and of the admin's order page: a
+ * city search, then the city's Nova Poshta branches and lockers. The chosen point travels with the
+ * form as `pickupPointId`. Search needs JavaScript, and the app's own `/api/delivery` routes.
  */
 export function DeliveryPicker({
+  t,
+  locale,
+  branchesOnly = false,
   error,
   onPointChange,
 }: {
+  t: DeliveryPickerText;
+  /** For the names of the days in the opening hours. */
+  locale: string;
+  /** Leaves lockers out: an order paid on delivery cannot go to one. */
+  branchesOnly?: boolean;
   error?: string;
   /** The chosen point, or `null` when none is (a new city clears it). */
   onPointChange?: (point: PickupPoint | null) => void;
 }) {
-  const t = useTranslations('Checkout');
   const [city, setCity] = useState<DeliveryCity | null>(null);
   const [point, setPoint] = useState<PickupPoint | null>(null);
   return (
     <div className="flex flex-col gap-4">
       <CitySearch
+        t={t}
         city={city}
         onPick={(picked) => {
           setCity(picked);
@@ -47,7 +80,9 @@ export function DeliveryPicker({
       {city !== null && (
         <PointList
           key={city.id}
+          t={t}
           city={city}
+          branchesOnly={branchesOnly}
           selected={point}
           onSelect={(chosen) => {
             setPoint(chosen);
@@ -56,7 +91,7 @@ export function DeliveryPicker({
         />
       )}
       <input type="hidden" name="pickupPointId" value={point?.id ?? ''} />
-      {point !== null && <ChosenPoint point={point} />}
+      {point !== null && <ChosenPoint t={t} locale={locale} point={point} />}
       {error !== undefined && <p className="text-sm text-destructive">{error}</p>}
       {city === null && <p className="text-sm text-muted-foreground">{t('cityFirst')}</p>}
     </div>
@@ -64,13 +99,14 @@ export function DeliveryPicker({
 }
 
 function CitySearch({
+  t,
   city,
   onPick,
 }: {
+  t: DeliveryPickerText;
   city: DeliveryCity | null;
   onPick: (city: DeliveryCity) => void;
 }) {
-  const t = useTranslations('Checkout');
   const id = useId();
   const [query, setQuery] = useState(city?.name ?? '');
   const [cities, setCities] = useState<readonly DeliveryCity[]>([]);
@@ -130,8 +166,9 @@ function CitySearch({
         }}
         onKeyDown={(event) => {
           const action = comboboxKey(event.key, box, cities.length);
+          // Enter never sends the form from here: the city is not chosen yet.
+          if (action.kind !== 'none' || event.key === 'Enter') event.preventDefault();
           if (action.kind === 'none') return;
-          event.preventDefault();
           if (action.kind === 'pick') pick(action.index);
           else setBox(action.state);
         }}
@@ -181,15 +218,18 @@ function CitySearch({
 }
 
 function PointList({
+  t,
   city,
+  branchesOnly,
   selected,
   onSelect,
 }: {
+  t: DeliveryPickerText;
   city: DeliveryCity;
+  branchesOnly: boolean;
   selected: PickupPoint | null;
   onSelect: (point: PickupPoint) => void;
 }) {
-  const t = useTranslations('Checkout');
   const id = useId();
   const [list, dispatch] = useReducer(pointList, FIRST_POINTS);
   const { filter, kindFilter, cursor, request, loading, failed, pages } = list;
@@ -199,7 +239,7 @@ function PointList({
     const timer = setTimeout(
       () => {
         void fetchJson<PointsPage>(
-          pointsUrl(city.id, filter, kindFilter, cursor),
+          pointsUrl(city.id, { filter, kindFilter, cursor }, branchesOnly),
           controller.signal,
         ).then((page) => {
           if (!controller.signal.aborted) dispatch({ kind: 'answer', request, page });
@@ -211,7 +251,7 @@ function PointList({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [city.id, filter, kindFilter, cursor, request]);
+  }, [city.id, branchesOnly, filter, kindFilter, cursor, request]);
 
   const kinds: KindFilter[] = ['all', 'branch', 'locker'];
   return (
@@ -230,24 +270,29 @@ function PointList({
           onChange={(event) => {
             dispatch({ kind: 'search', filter: event.target.value });
           }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.preventDefault();
+          }}
         />
       </div>
-      <div role="group" aria-label={t('kindLabel')} className="flex flex-wrap gap-2">
-        {kinds.map((option) => (
-          <Button
-            key={option}
-            type="button"
-            size="sm"
-            variant={kindFilter === option ? 'default' : 'outline'}
-            aria-pressed={kindFilter === option}
-            onClick={() => {
-              dispatch({ kind: 'search', kindFilter: option });
-            }}
-          >
-            {t(`kinds.${option}`)}
-          </Button>
-        ))}
-      </div>
+      {!branchesOnly && (
+        <div role="group" aria-label={t('kindLabel')} className="flex flex-wrap gap-2">
+          {kinds.map((option) => (
+            <Button
+              key={option}
+              type="button"
+              size="sm"
+              variant={kindFilter === option ? 'default' : 'outline'}
+              aria-pressed={kindFilter === option}
+              onClick={() => {
+                dispatch({ kind: 'search', kindFilter: option });
+              }}
+            >
+              {t(`kinds.${option}`)}
+            </Button>
+          ))}
+        </div>
+      )}
       <div aria-live="polite" aria-busy={loading} className="flex flex-col gap-2">
         {failed && <p className="text-sm text-destructive">{t('searchFailed')}</p>}
         {!loading && pages !== null && pages.items.length === 0 && (
@@ -302,23 +347,15 @@ function PointList({
   );
 }
 
-function pointsUrl(
-  cityId: string,
-  filter: string,
-  kind: KindFilter,
-  cursor: string | null,
-): string {
-  const query = new URLSearchParams({ cityId, limit: String(POINT_PAGE) });
-  const term = filter.trim();
-  if (term !== '') query.set('q', term);
-  if (kind !== 'all') query.set('kind', kind);
-  if (cursor !== null) query.set('cursor', cursor);
-  return `/api/delivery/points?${query.toString()}`;
-}
-
-function ChosenPoint({ point }: { point: PickupPoint }) {
-  const t = useTranslations('Checkout');
-  const locale = useLocale();
+function ChosenPoint({
+  t,
+  locale,
+  point,
+}: {
+  t: DeliveryPickerText;
+  locale: string;
+  point: PickupPoint;
+}) {
   const days = shortDayNames(locale);
   return (
     <div className="flex flex-col gap-1 border border-foreground p-4 text-sm" aria-live="polite">

@@ -1,16 +1,23 @@
 'use client';
 
 import type { AdminOrder } from '@shop/contracts';
-import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@shop/ui';
-import { useTranslations } from 'next-intl';
-import { useActionState, useState, useTransition } from 'react';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  buttonVariants,
+  DeliveryPicker,
+  FormField,
+} from '@shop/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
 import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
-import { changeDelivery, findPoints } from './delivery-actions';
+import { changeDelivery } from './delivery-actions';
 import { RECIPIENT_FIELDS } from './delivery-state';
-import type { DeliveryState, FoundPoints } from './delivery-state';
+import type { DeliveryState } from './delivery-state';
 
 const send = keepingTyped<DeliveryState>(changeDelivery, (form) => ({
   result: 'unavailable',
@@ -77,7 +84,7 @@ export function DeliveryForm({ orderId, customer, delivery, cod, allowed }: Deli
               </div>
             ))}
             {/* A new search once the point changed; after a refusal the choice stays. */}
-            <PointSearch key={`${delivery?.city ?? ''} ${delivery?.name ?? ''}`} cod={cod} />
+            <NewPoint key={`${delivery?.city ?? ''} ${delivery?.name ?? ''}`} cod={cod} />
             <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
               {pending ? t('working') : t('confirm')}
             </Button>
@@ -88,91 +95,15 @@ export function DeliveryForm({ orderId, customer, delivery, cod, allowed }: Deli
   );
 }
 
-/** Finds a pickup point by city and number. The choice travels with the form as `pickupPointId`. */
-function PointSearch({ cod }: { cod: boolean }) {
+/** The checkout's own picker, so staff choose the place the way a customer does. */
+function NewPoint({ cod }: { cod: boolean }) {
   const t = useTranslations('Delivery.point');
-  const [city, setCity] = useState('');
-  const [point, setPoint] = useState('');
-  const [found, setFound] = useState<FoundPoints>();
-  const [chosen, setChosen] = useState('');
-  const [searching, startSearch] = useTransition();
-  const search = () => {
-    startSearch(async () => {
-      const answer = await findPoints({ city, point, cod }).catch(() => null);
-      setFound(answer);
-      setChosen('');
-    });
-  };
-  // Enter looks for points instead of saving the form.
-  const onKeyDown = (event: { key: string; preventDefault: () => void }) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    search();
-  };
+  const locale = useLocale();
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="font-medium">{t(cod ? 'titleCod' : 'title')}</legend>
       <p className="text-sm text-muted-foreground">{t('advice')}</p>
-      <FormField
-        name="pointCity"
-        label={t('city')}
-        autoComplete="off"
-        maxLength={100}
-        value={city}
-        onKeyDown={onKeyDown}
-        onChange={(event) => {
-          setCity(event.target.value);
-        }}
-      />
-      <FormField
-        name="pointNumber"
-        label={t('number')}
-        autoComplete="off"
-        maxLength={100}
-        value={point}
-        onKeyDown={onKeyDown}
-        onChange={(event) => {
-          setPoint(event.target.value);
-        }}
-      />
-      <Button
-        type="button"
-        variant="outline"
-        className="h-10 self-start px-4"
-        disabled={searching || city.trim().length < 2}
-        onClick={search}
-      >
-        {t('find')}
-      </Button>
-      <input type="hidden" name="pickupPointId" value={chosen} />
-      <div aria-live="polite" className="flex flex-col gap-3 text-sm">
-        {found === null && <p className="text-destructive">{t('failed')}</p>}
-        {found?.length === 0 && <p>{t('none')}</p>}
-        {found?.map((place) => (
-          <div key={place.id} className="flex flex-col gap-1">
-            <p className="font-medium">
-              {t('cityName', { city: place.name, region: place.region })}
-            </p>
-            {place.points.map(({ id, name }) => (
-              <label key={id} className="flex items-start gap-2 py-1">
-                <input
-                  type="radio"
-                  name="foundPoint"
-                  value={id}
-                  // Uncontrolled, so the reset after a refusal keeps the tick.
-                  defaultChecked={chosen === id}
-                  onChange={() => {
-                    setChosen(id);
-                  }}
-                  className="mt-0.5 size-4 shrink-0 accent-primary"
-                />
-                <span className="break-words">{name}</span>
-              </label>
-            ))}
-            {place.more && <p className="text-muted-foreground">{t('more')}</p>}
-          </div>
-        ))}
-      </div>
+      <DeliveryPicker t={t} locale={locale} branchesOnly={cod} />
     </fieldset>
   );
 }

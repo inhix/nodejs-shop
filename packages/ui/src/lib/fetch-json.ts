@@ -1,6 +1,6 @@
 /**
- * GETs one of the storefront's own route handlers from the browser, for searches that run while
- * a customer types; `null` when it failed. The handler checked the API's answer against the
+ * GETs one of the app's own route handlers from the browser, for searches that run while someone
+ * types; `null` when it failed. The handler checked the API's answer against the
  * contract, so it is not checked again here.
  */
 export async function fetchJson<T>(path: string, signal: AbortSignal): Promise<T | null> {

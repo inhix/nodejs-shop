@@ -1,5 +1,3 @@
-import type { PickupPoint } from '@shop/contracts';
-
 /** Who collects the parcel: the text fields, as in the contract's `ChangeDeliveryRequest`. */
 export const RECIPIENT_FIELDS = ['lastName', 'firstName', 'paternalName', 'phone'] as const;
 
@@ -30,16 +28,3 @@ export interface DeliveryState {
   /** What was typed, to refill the form after a refusal. */
   readonly typed?: Readonly<Record<RecipientField, string>>;
 }
-
-/** Pickup points found in one city. */
-export interface FoundCity {
-  readonly id: string;
-  readonly name: string;
-  readonly region: string;
-  readonly points: readonly Pick<PickupPoint, 'id' | 'name'>[];
-  /** There are more points than shown: staff should give the number. */
-  readonly more: boolean;
-}
-
-/** `null`: the search failed. */
-export type FoundPoints = readonly FoundCity[] | null;
