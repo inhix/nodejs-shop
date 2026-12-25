@@ -112,7 +112,7 @@ export function PurchasePanel({
         />
       )}
       <p className="font-mono text-xs text-muted-foreground">{t('sku', { sku: selected.sku })}</p>
-      <ShopFactsList />
+      <ShopFactsList measure={selected.measure} />
     </div>
   );
 }

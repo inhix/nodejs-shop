@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
-import { changeDelivery, findPoints } from './delivery-actions';
+import { GET as cities } from '../app/api/delivery/cities/route';
+import { GET as points } from '../app/api/delivery/points/route';
+import { changeDelivery } from './delivery-actions';
 import { deliveryRefusalOf } from './delivery-state';
 import { ORDER, shown } from './order-example';
 
@@ -14,7 +16,6 @@ vi.mock('next/headers', () => ({
 
 const words = messages.Delivery;
 const POINT = '01937a5e-0000-7000-8000-0000000000a1';
-const CITY = '01937a5e-0000-7000-8000-0000000000c1';
 
 function stubApi(answer: (url: URL) => Response) {
   const sent: { call: string; body: unknown }[] = [];
@@ -105,60 +106,6 @@ describe('changeDelivery (#470 S5)', () => {
   });
 });
 
-describe('findPoints', () => {
-  const point = {
-    id: POINT,
-    kind: 'branch',
-    number: '7',
-    name: 'Відділення №7',
-    shortAddress: 'Київ',
-    postalCode: null,
-    maxWeightKg: null,
-    schedule: null,
-    latitude: null,
-    longitude: null,
-  };
-  const directory = (url: URL) => {
-    if (url.pathname.endsWith('/cities')) {
-      const region = 'Київська';
-      const other = { id: ORDER.id, name: 'Київець', region };
-      return Response.json({ items: [{ id: CITY, name: 'Київ', region }, other] });
-    }
-    const here = url.searchParams.get('cityId') === CITY;
-    return Response.json({ items: here ? [point] : [], nextCursor: here ? 'next' : null });
-  };
-
-  it('looks in each city found, for branches only with cash on delivery', async () => {
-    const sent = stubApi(directory);
-    expect(await findPoints({ city: ' Ки ', point: '7', cod: true })).toEqual([
-      {
-        id: CITY,
-        name: 'Київ',
-        region: 'Київська',
-        points: [{ id: POINT, name: 'Відділення №7' }],
-        more: true,
-      },
-    ]);
-    expect(sent.map(({ call }) => decodeURIComponent(call))).toEqual([
-      'GET /store/delivery/cities?q=Ки&limit=5',
-      `GET /store/delivery/points?cityId=${CITY}&limit=10&q=7&cod=true`,
-      `GET /store/delivery/points?cityId=${ORDER.id}&limit=10&q=7&cod=true`,
-    ]);
-  });
-
-  it('offers lockers too for a card order, and any point without a number', async () => {
-    const sent = stubApi(directory);
-    await findPoints({ city: 'Київ', point: '', cod: false });
-    expect(sent[1]?.call).toBe(`GET /store/delivery/points?cityId=${CITY}&limit=10`);
-  });
-
-  it('tells a failed search from an empty one', async () => {
-    stubApi(refused(503, 'database_busy'));
-    expect(await findPoints({ city: 'Київ', point: '', cod: false })).toBeNull();
-    expect(await findPoints({ city: 'К', point: '', cod: false })).toEqual([]);
-  });
-});
-
 describe('the delivery section', () => {
   it('has the form only while the delivery can be changed, filled with the recipient', () => {
     expect(shown()).not.toContain(words.button);
@@ -173,5 +120,26 @@ describe('the delivery section', () => {
     const allowedActions = ['change_delivery' as const];
     expect(shown({ allowedActions, paymentMethod: 'cod' })).toContain(`>${words.point.titleCod}<`);
     expect(shown({ allowedActions, paymentMethod: 'card' })).toContain(`>${words.point.title}<`);
+  });
+
+  it('has the city search of the checkout, not a field of its own', () => {
+    const page = shown({ allowedActions: ['change_delivery'] });
+    expect(page).toContain('role="combobox"');
+    expect(page).toContain(words.point.cityPlaceholder);
+    expect(page).toContain('name="pickupPointId"');
+  });
+});
+
+describe('the picker’s routes', () => {
+  const asked = (path: string) => new Request(`http://127.0.0.1:3002/api/delivery/${path}`);
+
+  it('ask the API for cities and for branches only', async () => {
+    const sent = stubApi(() => Response.json({ items: [], nextCursor: null }));
+    expect((await cities(asked('cities?q=Lviv&limit=10'))).status).toBe(200);
+    expect((await points(asked(`points?cityId=${POINT}&cod=true`))).status).toBe(200);
+    expect(sent.map(({ call }) => call)).toEqual([
+      'GET /store/delivery/cities?q=Lviv&limit=10',
+      `GET /store/delivery/points?limit=20&cityId=${POINT}&cod=true`,
+    ]);
   });
 });

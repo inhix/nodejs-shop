@@ -75,6 +75,7 @@ describe('an answer lost between the browser and the admin app', () => {
 
   const order: ComponentProps<typeof OrderActionForms> = {
     orderId,
+    number: 1_042,
     allowed: ['cancel'],
     method: 'card',
     money: 'held',

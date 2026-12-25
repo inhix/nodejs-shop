@@ -66,11 +66,15 @@ export function saleReceipt(input: SaleReceiptInput): FiscalReceiptRequest {
  * returns every line of the sale, with the same discount, linked to the sale receipt.
  */
 export function returnReceipt(
-  input: SaleReceiptInput & { readonly relatedReceiptId: string },
+  input: SaleReceiptInput & {
+    readonly relatedReceiptId: string;
+    readonly byBankTransfer: boolean;
+  },
 ): FiscalReceiptRequest {
   return {
     ...saleReceipt(input),
     kind: 'return',
     relatedReceiptId: input.relatedReceiptId,
+    byBankTransfer: input.byBankTransfer,
   };
 }

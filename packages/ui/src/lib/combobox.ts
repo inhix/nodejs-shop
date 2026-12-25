@@ -1,7 +1,7 @@
 /**
  * The keyboard of a combobox, as the WAI-ARIA combobox pattern describes it: arrows move through
  * the suggestions (wrapping), Enter picks the active one, Escape closes the list. Used by the
- * checkout's city search (#326) and the header's search (#351). Pure, so it is tested without a
+ * delivery picker's city search (#326) and the header's search (#351). Pure, so it is tested without a
  * browser.
  */
 export interface ComboboxState {

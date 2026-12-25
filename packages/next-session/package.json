@@ -12,9 +12,17 @@
       "types": "./dist/api-result.d.ts",
       "default": "./dist/api-result.js"
     },
+    "./delivery-search": {
+      "types": "./dist/delivery-search.d.ts",
+      "default": "./dist/delivery-search.js"
+    },
     "./next-path": {
       "types": "./dist/next-path.d.ts",
       "default": "./dist/next-path.js"
+    },
+    "./route-answer": {
+      "types": "./dist/route-answer.d.ts",
+      "default": "./dist/route-answer.js"
     },
     "./same-origin": {
       "types": "./dist/same-origin.d.ts",

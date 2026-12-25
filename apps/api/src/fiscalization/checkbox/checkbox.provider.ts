@@ -17,8 +17,10 @@ const TIMEOUT_MS = 30_000;
 /** Sent on every request, as Checkbox requires (docs/vendor/checkbox/api.md, "Headers"). */
 const CLIENT_NAME = 'shop-api';
 const CLIENT_VERSION = '1';
-/** "Інтернет еквайринг": the payment label for both providers until the accountant says (#259, Q4). */
+/** The payment label for both card providers (accountant, 2026-12-19). */
 export const CARD_PAYMENT_LABEL = 'Інтернет еквайринг';
+/** Money sent from the shop's bank account: cashless, but not acquiring (#433 R9). */
+export const TRANSFER_PAYMENT_LABEL = 'З поточного рахунку';
 /** A COD draft's payment: "завжди має значення" (always) `ETTN` / "Експрес-накладна" (#303). */
 export const COD_PAYMENT_LABEL = 'Експрес-накладна';
 /** Drafts listed per page when looking for one by waybill (the maximum is 1000). */
@@ -462,7 +464,13 @@ export function sellPayload(receipt: FiscalReceiptRequest): Record<string, unkno
   return {
     id: receipt.id,
     ...goodsAndDiscount(receipt),
-    payments: [{ type: 'CASHLESS', value: receipt.cardPayment, label: CARD_PAYMENT_LABEL }],
+    payments: [
+      {
+        type: 'CASHLESS',
+        value: receipt.cardPayment,
+        label: receipt.byBankTransfer === true ? TRANSFER_PAYMENT_LABEL : CARD_PAYMENT_LABEL,
+      },
+    ],
     ...(receipt.email !== null && { delivery: { email: receipt.email } }),
     ...(receipt.relatedReceiptId !== null && { related_receipt_id: receipt.relatedReceiptId }),
   };

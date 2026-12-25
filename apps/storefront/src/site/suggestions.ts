@@ -2,7 +2,7 @@ import 'server-only';
 import { storeSuggestionsQuerySchema, storeSuggestionsSchema } from '@shop/contracts';
 
 import { getApiClient } from '../api-client';
-import { answer, problem, queryOf } from '../route-answer';
+import { answer, problem, queryOf } from '@shop/next-session/route-answer';
 
 /**
  * `GET /api/suggestions?q=…&locale=uk|en` for the search panel (#395). Asked with the visitor's

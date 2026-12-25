@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { scheduleLines, shortDayNames } from './schedule';
+import { scheduleLines, shortDayNames } from './schedule.js';
 
 describe('scheduleLines', () => {
   it('groups runs of days with the same hours, Monday first', () => {

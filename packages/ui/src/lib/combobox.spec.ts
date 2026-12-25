@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { comboboxKey } from './combobox';
+import { comboboxKey } from './combobox.js';
 
 const closed = { open: false, active: -1 };
 

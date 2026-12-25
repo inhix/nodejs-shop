@@ -189,6 +189,7 @@ export class FiscalReceiptsService {
         taxCodes: this.settings.taxCodes,
         // A COD receipt has Checkbox's own ID (#303).
         relatedReceiptId: sale.providerReceiptId ?? sale.id,
+        byBankTransfer: refund.method === 'bank_transfer',
       });
     } catch (error) {
       if (!(error instanceof ReceiptTotalMismatch)) throw error;
