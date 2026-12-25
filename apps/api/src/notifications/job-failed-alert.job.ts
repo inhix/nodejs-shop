@@ -14,15 +14,17 @@ const ALERT_EVERY_S = 60 * 60;
 
 /**
  * Jobs whose work a scheduled one takes over, which tells staff itself: receipts still missing come
- * in one email every morning, with the order numbers (`fiscal_receipt.overdue`, #472).
+ * in one email every morning, with the order numbers (`fiscal_receipt.overdue`, #472). A waybill
+ * is tried on for a day, then `shipment.failed` names its order (#470 S1, #477).
  */
 const REPORTED_ELSEWHERE: ReadonlySet<string> = new Set([
   'fiscalization.issue_sale_receipt',
   'fiscalization.issue_excess_sale_receipt',
   'fiscalization.issue_return_receipt',
+  'shipping.create_waybill',
 ]);
 
-/** Staff alert for a job that ran out of retries (#295): a receipt, refund or waybill, say. */
+/** Staff alert for a job that ran out of retries (#295): a refund or a receipt draft, say. */
 @Injectable()
 export class JobFailedAlertJob implements JobHandler<EventEnvelope<JobFailedPayload>> {
   readonly queue = 'notifications';
