@@ -257,7 +257,8 @@ describe('refunds (real Postgres, fake provider)', () => {
     const rows = await database.db
       .select({ type: outboxEvents.eventType })
       .from(outboxEvents)
-      .where(eq(outboxEvents.aggregateId, refundId));
+      .where(eq(outboxEvents.aggregateId, refundId))
+      .orderBy(outboxEvents.id);
     return rows.map((row) => row.type);
   }
 
