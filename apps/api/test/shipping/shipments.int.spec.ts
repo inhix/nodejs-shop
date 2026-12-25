@@ -568,7 +568,7 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       const first = await remove(placed.id);
 
       expect(first.statusCode).toBe(409);
-      expect(code(first)).toBe('shipment_busy');
+      expect(code(first)).toBe('waybill_unconfirmed');
       expect((await shipmentRows(placed.id))[0]?.status).toBe('needs_check');
       expect(await checkEvents(shipmentId)).toHaveLength(1);
       expect((await remove(placed.id)).statusCode).toBe(200);
@@ -677,7 +677,10 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       heightCm: 40,
     });
     expect(response.statusCode).toBe(201);
-    expect(waybillCalls()[0]?.methodProperties).toHaveProperty('OptionsSeat');
+    // As the limits name the sides, however staff measured the box (#470 S6).
+    expect(waybillCalls()[0]?.methodProperties.OptionsSeat).toMatchObject([
+      { volumetricLength: '60', volumetricWidth: '40', volumetricHeight: '30' },
+    ]);
   });
 
   it.each([
@@ -818,6 +821,29 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       const response = await remove(placed.id);
       expect(response.statusCode).toBe(200);
       expect(adminShipmentSchema.parse(response.json()).status).toBe('cancelled');
+    });
+
+    it('can be repeated when the shop failed to save a deletion Nova Poshta made (#470 S16)', async () => {
+      const placed = await order('cod');
+      const shipment = adminShipmentSchema.parse((await ship(placed.id)).json());
+      vi.spyOn(app.get(OutboxService), 'write').mockRejectedValueOnce(new Error('no database'));
+      expect((await remove(placed.id)).statusCode).toBe(500);
+      expect((await shipmentRows(placed.id))[0]?.status).toBe('created');
+
+      answers['InternetDocumentGeneral.delete'] = [refusal('20002102170')];
+      expect((await remove(placed.id)).statusCode).toBe(200);
+
+      // Its COD receipt draft goes with it.
+      const cancelled = await database.db
+        .select()
+        .from(outboxEvents)
+        .where(
+          and(
+            eq(outboxEvents.eventType, 'shipment.cancelled'),
+            eq(outboxEvents.aggregateId, shipment.id),
+          ),
+        );
+      expect(cancelled).toHaveLength(1);
     });
 
     it('refuses with 409 once Nova Poshta processed the parcel, changing nothing', async () => {

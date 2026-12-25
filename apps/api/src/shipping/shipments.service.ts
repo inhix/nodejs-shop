@@ -187,8 +187,14 @@ export class ShipmentsService {
     const deletion = waybillDeletion(live.status, order.status, claimExpired(live));
     // An attempt that asked Nova Poshta for a waybill and never finished: staff first have to look
     // for it, so the shipment turns into `needs_check` instead, which they can then delete.
-    const unconfirmed = live.status === 'creating' && (await this.markUnconfirmed(live.id));
-    if (deletion === 'busy' || unconfirmed) {
+    if (live.status === 'creating' && (await this.markUnconfirmed(live.id))) {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'waybill_unconfirmed',
+        detail:
+          'Nova Poshta may have made this waybill. Look for it in the Nova Poshta cabinet and delete it there, then delete it here again.',
+      });
+    }
+    if (deletion === 'busy') {
       throw new ProblemException(HttpStatus.CONFLICT, {
         code: 'shipment_busy',
         detail: 'The waybill is being created right now. Try again in a minute.',
