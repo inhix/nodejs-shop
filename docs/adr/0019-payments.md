@@ -179,6 +179,10 @@ the raw body. They verify the signature first, then do the rest in one transacti
    (#185 J4). For the same reason a first success is never stale, whatever its time (#484 X2):
    LiqPay may date one before the decline or expiry already recorded. Reconciliation calls a
    LiqPay page that nobody opened expired only two minutes after it closes.
+   *Amended by #484 (X5), 2026-12-25:* a `succeeded` update first takes the order's advisory lock, the
+   one a new attempt, a cancel, a switch to COD and the expiry job take. Before, a page could be handed
+   out while the success of an earlier, declined attempt was just being saved: neither saw the other,
+   and the customer could pay twice. The new attempt now waits and is told the order is paid.
 6. **Apply.** Update the payment's status and `provider_modified_at`. For `succeeded`:
    - check the amount and currency against the payment;
    - apply `payment_succeeded` to the order through the orders service, compare-and-set, in the
