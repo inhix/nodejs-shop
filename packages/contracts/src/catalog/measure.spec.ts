@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { pricePerMetreInputSchema, variantInputSchema } from './admin-products.js';
+import {
+  pricePerMetreInputSchema,
+  updateVariantRequestSchema,
+  variantInputSchema,
+} from './admin-products.js';
 import { MAX_LENGTH_QUANTITY, pricePerMetre, pricePerStep, quantityValue } from './measure.js';
 
 describe('fabric prices (ADR 0032)', () => {
@@ -59,6 +63,26 @@ describe('variantInputSchema', () => {
       colorFamilies: [],
       swatchHex: null,
     });
+  });
+
+  it.each([
+    [6, 3, true],
+    [3, 3, true],
+    [5, 1, true],
+    [5, 3, false],
+    // Below one step: the first length would be 0.2 m, the next 0.7 m.
+    [2, 5, false],
+  ])('a minimum of %i with a step of %i fits: %s (#425 N9)', (minQuantity, quantityStep, fits) => {
+    const cut = { minQuantity, quantityStep };
+    const added = variantInputSchema.safeParse({
+      measure: 'length',
+      sku,
+      pricePerMetre: { amount: 24_550, currency: 'UAH' },
+      ...cut,
+    });
+    const changed = updateVariantRequestSchema.safeParse({ version: 1, ...cut });
+    expect([added.success, changed.success]).toEqual([fits, fits]);
+    if (!fits) expect(changed.error?.issues.map((issue) => issue.path)).toEqual([['minQuantity']]);
   });
 
   it.each([

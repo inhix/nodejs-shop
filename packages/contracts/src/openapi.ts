@@ -759,7 +759,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': cartResponse('The whole cart after the change.'),
         '400': badRequest(
-          'Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines).',
+          'Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines).',
         ),
         '404': problem('No such variant, or not on sale (`not_found`).'),
         '409': problem('Not enough in stock for that quantity (`insufficient_stock`).'),
@@ -781,7 +781,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       requestBody: { content: { 'application/json': { schema: updateCartItemRequestSchema } } },
       responses: {
         '200': cartResponse('The whole cart after the change.'),
-        '400': invalidRequest,
+        '400': badRequest(
+          'Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric).',
+        ),
         '404': problem(
           'The variant is not in the cart, or a raised quantity is for one no longer on sale (`not_found`).',
         ),
@@ -907,7 +909,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '404': problem('No such order, or not the caller’s (`not_found`).'),
         '409': problem(
-          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this order (`cod_unavailable`).',
+          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this order (`cod_unavailable`).',
         ),
       },
     },
@@ -1059,6 +1061,11 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': cartProblem(
           'A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the cart has more than 10 samples (`too_many_samples`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this order (`cod_unavailable`), card payments are off (`card_payments_unavailable`), or a discount code that does not work (`discount_code_invalid`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`).',
         ),
+        '429': {
+          ...rateLimited,
+          description:
+            'Too many requests (`rate_limited`), or 30 orders in an hour from this IP by guests and accounts without a confirmed email (`order_limit`): a customer with a confirmed email can still order. Retry after `Retry-After` seconds.',
+        },
         '422': problem(
           'This `Idempotency-Key` was already used for a checkout with a different payment method, customer, pickup point or locale (`idempotency_key_reused`). Send a new key.',
         ),
@@ -1328,7 +1335,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['admin'],
       summary: 'Block cash on delivery for a phone or an account (permission `orders:write`)',
       description:
-        'Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account, which does not tell the customer about the block; card payment still works. Orders already open are left as they are.',
+        'Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account (also for a guest’s order with the account’s email), which does not tell the customer about the block; card payment still works. Orders already open are left as they are.',
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: createCodBlockRequestSchema } } },
       responses: {
@@ -2182,7 +2189,7 @@ const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 /**
  * What every operation shares, added in one place so no route can miss it (#128):
  * - 429 `rate_limited` and 503 `database_busy`, which any route but the health probes can
- *   answer. A route's own 503 (`storage_unavailable`) keeps its description, extended;
+ *   answer. A route's own 429 is kept, and its own 503 (`storage_unavailable`) extended;
  * - a request body, when there is one, is required: generated clients must not let a call
  *   without it compile.
  */
@@ -2203,7 +2210,7 @@ function withSharedResponses(all: NonNullable<ZodOpenApiObject['paths']>) {
 function withShared(operation: ZodOpenApiOperationObject): ZodOpenApiOperationObject {
   const responses = { ...operation.responses };
   const own = responses['503'] as ZodOpenApiResponseObject | undefined;
-  responses['429'] = rateLimited;
+  responses['429'] ??= rateLimited;
   // Fastify's own refusals of a body, before any route code runs (#185 J15).
   if (operation.requestBody !== undefined) {
     responses['413'] = problem('The body is larger than the API accepts (`payload_too_large`).');

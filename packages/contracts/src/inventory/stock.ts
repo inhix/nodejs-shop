@@ -8,13 +8,14 @@ export const stockSchema = z
     /** `onHand - reserved`. */
     available: z.int().min(0),
   })
-  .meta({ id: 'Stock' });
+  .meta({ id: 'Stock', description: 'In pieces, or in steps of 10 cm of fabric: 500 is 50 m.' });
 
 export type Stock = z.infer<typeof stockSchema>;
 
-export const variantStockSchema = stockSchema
-  .extend({ variantId: z.uuid() })
-  .meta({ id: 'VariantStock' });
+export const variantStockSchema = stockSchema.extend({ variantId: z.uuid() }).meta({
+  id: 'VariantStock',
+  description: 'In pieces, or in steps of 10 cm of fabric: 500 is 50 m.',
+});
 
 export type VariantStock = z.infer<typeof variantStockSchema>;
 
@@ -41,7 +42,7 @@ export const setStockRequestSchema = z
   .strictObject({
     available: quantitySchema.meta({
       description:
-        'Goods on the shelf without those of open orders. On hand becomes this plus what is reserved.',
+        'Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m.',
     }),
     // Without the limit above: on hand includes the reserved goods and may pass it.
     expectedOnHand: z.int().min(0),

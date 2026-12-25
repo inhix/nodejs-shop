@@ -215,7 +215,7 @@ export type AdminFiscalReceipt = z.infer<typeof adminFiscalReceiptSchema>;
 export const adminOrderCodBlockSchema = z
   .object({
     id: z.uuid(),
-    /** What is blocked: the order's phone, or its customer's account. */
+    /** What is blocked: the order's phone, or an account: the customer's, or the order's email's. */
     target: z.enum(['phone', 'account']),
     reason: z.string(),
     createdAt: z.iso.datetime({ offset: true }),
@@ -273,9 +273,9 @@ export const adminOrderSchema = orderSchema
     refunds: z.array(adminRefundSchema),
     /** The discount code the order used, if any (#293). */
     discountCode: z.string().nullable(),
-    /** Cash on delivery is blocked for the order's phone or account (#299). */
+    /** Cash on delivery is blocked for the order's phone, account or email's account (#299). */
     codBlocked: z.boolean(),
-    /** Those blocks, oldest first: at most one for the phone and one for the account (#429). */
+    /** Those blocks, oldest first: at most one for the phone and one for each account (#429). */
     codBlocks: z.array(adminOrderCodBlockSchema),
     /** Fiscal receipts, oldest first (#261). */
     receipts: z.array(adminFiscalReceiptSchema),

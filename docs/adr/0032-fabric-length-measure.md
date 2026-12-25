@@ -31,7 +31,11 @@ and every existing check keep working unchanged for both measures.
 (default 1 = 10 cm), both in 10 cm steps and set per variant by staff through the admin API. A
 fabric line's quantity must be at least the minimum and the minimum plus a whole number of
 steps. Pieces keep minimum 1 and step 1. At most 1000 (100 m) on a fabric line; at most 99 on a
-piece line, as today.
+piece line, as today. *Amended by #425 (N9), 2026-12-25:* the minimum must be a multiple of the
+step; staff cannot save another one. With a minimum of 0.5 m and a step of 30 cm, two cuts of
+0.5 m made 1.0 m, which could not be ordered. Now any two lengths that can be cut add up to one that
+can. Fabric saved before keeps working as it is, by the rule above, until staff change its minimum
+or step.
 
 **Prices.** The stored price stays "price for one quantity", as for every product: a fabric's
 price is per 10 cm. Staff and customers think in metres, so the API takes and returns a fabric's
