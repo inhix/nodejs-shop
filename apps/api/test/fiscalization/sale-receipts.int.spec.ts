@@ -789,6 +789,20 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       expect(checkbox.sells).toBe(sells);
     });
 
+    it('refuses the wrong register before any return (#427 TO9)', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      const sells = checkbox.sells;
+      checkbox.isTest = false;
+
+      // A new worker process: it has not checked the register yet.
+      await expect(service().issueReturn(refundId)).rejects.toBeInstanceOf(WrongRegisterError);
+
+      expect(checkbox.sells).toBe(sells);
+      expect((await returnOf(refundId))?.status).toBe('pending');
+    });
+
     it('waits while the sale receipt is not issued yet, then issues the return', async () => {
       const order = await paid();
       const refundId = await refunded(order);
