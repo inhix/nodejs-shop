@@ -19,6 +19,8 @@ Sources:
   - "Створити контрагента" (`CounterpartyGeneral` / `save`)
   - "Видалити експрес-накладну" (`InternetDocumentGeneral` / `delete`)
   - "Трекінг" (`TrackingDocumentGeneral` / `getStatusDocuments`)
+- **Three more portal pages the owner saved** on 2026-12-25, the whole section "Друковані форми"
+  (`PrintGeneral`): "Маркування", "Експрес-накладна" and "Реєстри" (#440).
 - **Two probes on 2026-12-16** (#249): one owner-approved write call, `Counterparty.save` with an
   empty `MiddleName`; and read-only `Counterparty.getCounterparties`,
   `getCounterpartyContactPersons`, `getCounterpartyAddresses` for the sender's references.
@@ -344,3 +346,36 @@ logged.
   `totalCount: 8140`, while `searchSettlements` lists 13,059 warehouses for Kyiv).
 - English names: the directory has Ukrainian and Russian only (`getSettlements` adds a
   transliteration); the `en` storefront shows Ukrainian names (ADR 0020).
+
+## Printing (#440)
+
+Not part of the JSON API: files at addresses on `https://my.novaposhta.ua`, **with the API key in the
+address**. So only the API may ask for them; the address never goes to a browser or a log.
+`<EN>` is a waybill number or its `Ref`.
+
+| What | Address after `https://my.novaposhta.ua` |
+| --- | --- |
+| Labels on A4, six to a sheet, PDF | `/orders/printMarking85x85/orders[]/<EN>/type/pdf8/apiKey/<key>` |
+| Labels 100 × 100 mm for a Zebra printer, PDF | `/orders/printMarking100x100/orders[]/<EN>/type/pdf/apiKey/<key>/zebra` |
+| Several labels, A4, PDF | `/orders/printMarking85x85/orders/<EN>,<EN>,.../type/pdf8/apiKey/<key>/limit/106/page/1` |
+| Several labels, Zebra, PDF | `/orders/printMarking100x100/orders/<EN>,<EN>,../type/pdf/zebra/zebra/apiKey/<key>/limit/106/page/1` |
+| The waybill itself, PDF | `/orders/printDocument/orders[]/<EN>/type/pdf/apiKey/<key>` |
+| Several waybills (only an HTML example) | `/orders/printDocument/orders/<EN>,<EN>/type/html/apiKey/<key>` |
+| A register, one per request, PDF | `/scanSheet/printScanSheet/refs[]/<Ref or number>/type/pdf/apiKey/<key>` |
+
+`type/html` instead of the PDF type gives a page. For A4 labels the PDF type is `pdf8`, not `pdf`.
+
+- How many: "За замовчуванням максимальна кількість маркувань становить 100. Для збільшення ліміту та
+  реалізації пагінації використовуються параметри limit та page."
+- Where labels go: "Маркування розміщується: на кожному місці відправлення, якщо клієнт здійснює
+  приймання-передачу відправлень за реєстром. на кожному місці відправлень, починаючи з другого,
+  якщо клієнт здійснює приймання-передачу без реєстру (на першому місці відправлення розміщується
+  друкована форма експрес-накладних)."
+
+Unclear in the docs:
+
+- What comes back for an unknown or deleted waybill, or a wrong key: no status or body is described.
+  Check that the answer really is a PDF before passing it on.
+- Whether several waybills can come as one PDF (`printDocument`): the only example is HTML.
+- Whether branches accept a label on a single-place parcel without a register. The rule above asks for
+  the printed waybill there.
