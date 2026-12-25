@@ -26,6 +26,7 @@ import {
   OrderRefundedEmailJob,
   OrderRefundPendingEmailJob,
   OrderShippedEmailJob,
+  OrderSwitchedToCodEmailJob,
 } from './order-update-emails.job.js';
 import { ParcelLostAlertJob, TrackingStoppedAlertJob } from './parcel-alerts.job.js';
 import { MailpitEmailSender } from './senders/mailpit-email-sender.js';
@@ -80,6 +81,7 @@ export function emailSettings(config: AppConfig): EmailSettings | undefined {
 const EVENT_EMAIL_JOBS = [
   OrderPlacedEmailJob,
   OrderPaidEmailJob,
+  OrderSwitchedToCodEmailJob,
   OrderShippedEmailJob,
   OrderCancelledEmailJob,
   OrderRefundPendingEmailJob,

@@ -4,8 +4,10 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminOrderListSchema,
   adminOverviewSchema,
+  attentionListSchema,
   salesReportSchema,
   sessionSchema,
+  WAYBILL_DELAYED_MINUTES,
 } from '@shop/contracts';
 import type {
   AdminOverview,
@@ -237,35 +239,70 @@ describe("the admin's overview and reports (real Postgres)", () => {
     paymentId: string,
     status: RefundStatus,
     method: RefundMethod = 'provider',
-  ) {
-    await database.db
+    at = new Date(),
+  ): Promise<string> {
+    const [row] = await database.db
       .insert(refunds)
-      .values({ orderId, paymentId, status, method, reason: 'order', amount: PRICE });
+      .values({
+        orderId,
+        paymentId,
+        status,
+        method,
+        reason: 'order',
+        amount: PRICE,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .returning();
+    return row?.id ?? '';
   }
 
-  async function receipt(orderId: string, status: FiscalReceiptStatus, failedAt = new Date()) {
-    await database.db.insert(fiscalReceipts).values({
-      orderId,
-      kind: 'sale',
-      paymentId: await payment(orderId, true),
-      amount: PRICE,
-      status,
-      updatedAt: failedAt,
-    });
+  async function receipt(
+    orderId: string,
+    status: FiscalReceiptStatus,
+    failedAt = new Date(),
+  ): Promise<string> {
+    const [row] = await database.db
+      .insert(fiscalReceipts)
+      .values({
+        orderId,
+        kind: 'sale',
+        paymentId: await payment(orderId, true),
+        amount: PRICE,
+        status,
+        updatedAt: failedAt,
+      })
+      .returning();
+    return row?.id ?? '';
   }
 
-  async function waybill(orderId: string, status: ShipmentStatus) {
-    await database.db.insert(shipments).values({
-      orderId,
-      pickupPointId,
-      carrier: 'nova_poshta',
-      status,
-      weightGrams: 500,
-      lengthCm: 30,
-      widthCm: 20,
-      heightCm: 10,
-      declaredValueAmount: PRICE,
-    });
+  /** Asked for at `createdAt`, and in this status since `at`. */
+  async function waybill(
+    orderId: string,
+    status: ShipmentStatus,
+    at = new Date(),
+    createdAt = at,
+  ): Promise<string> {
+    const withoutNumber: ShipmentStatus[] = ['queued', 'creating', 'needs_check', 'failed'];
+    const [row] = await database.db
+      .insert(shipments)
+      .values({
+        orderId,
+        pickupPointId,
+        carrier: 'nova_poshta',
+        status,
+        claimedUntil: status === 'creating' ? new Date(Date.now() + 60_000) : null,
+        waybillNumber: withoutNumber.includes(status) ? null : randomUUID().slice(0, 20),
+        weightGrams: 500,
+        lengthCm: 30,
+        widthCm: 20,
+        heightCm: 10,
+        declaredValueAmount: PRICE,
+        createdAt,
+        updatedAt: at,
+      })
+      .returning();
+    return row?.id ?? '';
   }
 
   const get = (role: Role | undefined, url: string) => {
@@ -359,6 +396,162 @@ describe("the admin's overview and reports (real Postgres)", () => {
     await receipt(await order('paid'), 'pending');
     expect((await overview()).problems.receipt_failed).toBe(1);
     expect(await listed('problem=receipt_failed')).toEqual([failed]);
+  });
+
+  describe('GET /admin/attention (#477 V3)', () => {
+    /** `n` minutes ago. */
+    const ago = (n: number) => new Date(Date.now() - n * 60_000);
+    const attention = async (query = '') =>
+      attentionListSchema.parse((await get('staff', `/admin/attention${query}`)).json());
+    const kinds = async () => (await attention()).items.map((item) => [item.kind, item.order.id]);
+
+    it('is for staff only, and refuses a page marker it did not give', async () => {
+      expect((await get(undefined, '/admin/attention')).statusCode).toBe(401);
+      expect((await get('customer', '/admin/attention')).statusCode).toBe(403);
+      expect((await get('staff', '/admin/attention?cursor=abc')).statusCode).toBe(400);
+      expect((await get('staff', '/admin/attention?kind=lost')).statusCode).toBe(400);
+      expect(await attention()).toEqual({ items: [], nextCursor: null });
+    });
+
+    it('puts everything that waits for a person in one list, the longest waiting first', async () => {
+      const packed = async (status: ShipmentStatus, at: Date, createdAt?: Date) => {
+        const id = await order('fulfilling');
+        await waybill(id, status, at, createdAt);
+        return id;
+      };
+      const receiptOrder = await order('completed');
+      await receipt(receiptOrder, 'failed', ago(300));
+      const refused = await packed('failed', ago(20), ago(1000));
+      const due = await order('refund_pending');
+      const transfer = await refund(due, await payment(due), 'pending', 'bank_transfer', ago(600));
+      const unsure = await packed('needs_check', ago(500));
+      const delayed = await packed('queued', ago(1), ago(WAYBILL_DELAYED_MINUTES + 10));
+      const stuck = await packed('creating', ago(1), ago(WAYBILL_DELAYED_MINUTES + 5));
+      const lost = await order('shipped');
+      await waybill(lost, 'lost', ago(400), ago(9000));
+      const failed = await order('refund_pending');
+      const paid = await payment(failed);
+      await refund(failed, paid, 'failed', 'provider', ago(700));
+      // Refused again a day later: still one thing to do, waiting since the first time.
+      await refund(failed, paid, 'failed', 'provider', ago(2));
+
+      const { items } = await attention();
+
+      expect(items.map((item) => [item.kind, item.order.id])).toEqual([
+        ['refund_refused', failed],
+        ['transfer_due', due],
+        ['waybill_needs_check', unsure],
+        ['waybill_lost', lost],
+        ['receipt_failed', receiptOrder],
+        ['waybill_delayed', delayed],
+        ['waybill_delayed', stuck],
+        ['waybill_failed', refused],
+      ]);
+      expect(items[1]).toMatchObject({
+        id: transfer,
+        amount: { amount: PRICE, currency: 'UAH' },
+        order: { status: 'refund_pending', customer: { lastName: 'Коваль', firstName: 'Олена' } },
+      });
+      expect(items[2]?.amount).toBeNull();
+      // Its page has the rest of the customer's details.
+      const { body } = await get('staff', '/admin/attention');
+      expect(body).not.toMatch(/\+380501234567|olena@example.com/);
+      const [first] = await database.db.select().from(orders).where(eq(orders.id, failed));
+      expect(items[0]?.order.number).toBe(first?.number);
+    });
+
+    it('leaves out what the shop does itself, and what is settled', async () => {
+      const again = await order('refund_pending');
+      const retried = await payment(again);
+      await refund(again, retried, 'failed');
+      await refund(again, retried, 'processing');
+      const asked = await order('refund_pending');
+      await refund(asked, await payment(asked), 'pending', 'provider', ago(500));
+      await payment(await order('paid'), true);
+      await receipt(await order('paid'), 'failed', new Date(Date.now() - 31 * DAY_MS));
+      await receipt(await order('paid'), 'pending', ago(500));
+      await waybill(await order('fulfilling'), 'queued', ago(WAYBILL_DELAYED_MINUTES - 5));
+      await waybill(await order('fulfilling'), 'created', ago(5000));
+      await waybill(await order('shipped'), 'in_transit', ago(5000));
+      await order('fulfilling');
+      // Refused once, then made.
+      const retriedWaybill = await order('fulfilling');
+      await waybill(retriedWaybill, 'failed', ago(90));
+      await waybill(retriedWaybill, 'created', ago(80));
+      await waybill(await order('cancelled'), 'failed', ago(90));
+      expect((await attention()).items).toEqual([]);
+    });
+
+    it('lists the waybill a cancelled order still has, until the parcel comes back', async () => {
+      const cancelled = await order('cancelled');
+      await waybill(cancelled, 'created', ago(50));
+      const refunding = await order('refund_pending');
+      await waybill(refunding, 'in_transit', ago(40));
+      const refunded = await order('refunded');
+      await waybill(refunded, 'arrived', ago(30));
+      await waybill(await order('cancelled'), 'cancelled', ago(30));
+      await waybill(await order('cancelled'), 'returning', ago(30));
+      // Collected, then sent back by the customer.
+      await waybill(await order('refund_pending'), 'delivered', ago(30));
+
+      expect(await kinds()).toEqual([
+        ['waybill_of_cancelled', cancelled],
+        ['waybill_of_cancelled', refunding],
+        ['waybill_of_cancelled', refunded],
+      ]);
+      expect((await overview()).waybills).toEqual({ none: 0, ready: 0, attention: 3 });
+    });
+
+    it('lists an order once for each problem, but counts it once', async () => {
+      const both = await order('fulfilling');
+      await waybill(both, 'failed', ago(10));
+      await receipt(both, 'failed', ago(30));
+      await receipt(both, 'failed', ago(20));
+      expect(await kinds()).toEqual([
+        ['receipt_failed', both],
+        ['receipt_failed', both],
+        ['waybill_failed', both],
+      ]);
+      expect((await overview()).problems.receipt_failed).toBe(1);
+    });
+
+    it('does not call a waybill ready that Nova Poshta has not made for a while (V24)', async () => {
+      const delayed = await order('fulfilling');
+      await waybill(delayed, 'queued', ago(1), ago(WAYBILL_DELAYED_MINUTES + 1));
+      const fresh = await order('fulfilling');
+      await waybill(fresh, 'queued');
+      expect((await overview()).waybills).toEqual({ none: 0, ready: 1, attention: 1 });
+      expect(await listed('waybill=ready')).toEqual([fresh]);
+      expect(await listed('waybill=attention')).toEqual([delayed]);
+    });
+
+    it('pages through mixed problems of the same moment, also when one is solved meanwhile', async () => {
+      const at = ago(100);
+      for (let count = 0; count < 2; count += 1) {
+        await waybill(await order('fulfilling'), 'failed', at);
+        await receipt(await order('paid'), 'failed', at);
+        const due = await order('refund_pending');
+        await refund(due, await payment(due), 'pending', 'bank_transfer', at);
+      }
+      const all = (await attention()).items.map((item) => item.id);
+      expect(all).toHaveLength(6);
+
+      const pages: string[][] = [];
+      let cursor: string | null = '';
+      while (cursor !== null) {
+        const page = await attention(`?limit=2${cursor === '' ? '' : `&cursor=${cursor}`}`);
+        pages.push(page.items.map((item) => item.id));
+        cursor = page.nextCursor;
+      }
+      expect(pages).toEqual([all.slice(0, 2), all.slice(2, 4), all.slice(4)]);
+
+      const first = await attention('?limit=2');
+      for (const table of [shipments, refunds, fiscalReceipts]) {
+        await database.db.delete(table).where(eq(table.id, all[0] ?? ''));
+      }
+      const second = await attention(`?limit=2&cursor=${first.nextCursor ?? ''}`);
+      expect(second.items.map((item) => item.id)).toEqual(all.slice(2, 4));
+    });
   });
 
   it('lists what is on sale and runs out, after reservations', async () => {

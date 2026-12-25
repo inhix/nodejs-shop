@@ -19,7 +19,7 @@ import { discountCodeTextSchema } from './discount-codes.js';
  * the names are in Cyrillic (ADR 0020), so the API accepts Ukrainian letters, apostrophe, hyphen
  * and space only; anything else is refused with `cyrillic_required`.
  */
-function namePartSchema(description: string) {
+export function namePartSchema(description: string) {
   return lineTextSchema(50).meta({
     description: `${description} In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup.`,
   });

@@ -3,6 +3,7 @@ import type { AdminOrder, AdminOrderAction } from '@shop/contracts';
 
 import { staffMay } from '../orders/order-state-machine.js';
 import type { OrderState } from '../orders/order-state-machine.js';
+import { deliveryChangeable } from '../orders/orders.service.js';
 import { isAttemptInProgress } from '../payments/payments.service.js';
 import { isRecordable, refusedRefund } from '../payments/refunds.service.js';
 import type { OrderRefund } from '../payments/refunds.service.js';
@@ -25,6 +26,7 @@ export function allowedActions(facts: ActionFacts): AdminOrderAction[] {
   const { order, payments, refunds, shipment } = facts;
   const allowed: Record<AdminOrderAction, boolean> = {
     start_fulfilment: staffMay(order, 'fulfilment_started'),
+    change_delivery: !shipment.live && deliveryChangeable(order.status),
     cancel:
       staffMay(order, 'cancel_requested') &&
       !shipment.live &&

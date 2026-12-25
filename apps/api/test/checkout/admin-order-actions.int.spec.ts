@@ -87,33 +87,38 @@ const SENT: Record<PaymentMethod, EventTypes> = {
 };
 
 const CASES: readonly Case[] = [
-  { name: 'unpaid', status: 'pending_payment', method: 'card', allowed: ['cancel'] },
+  {
+    name: 'unpaid',
+    status: 'pending_payment',
+    method: 'card',
+    allowed: ['change_delivery', 'cancel'],
+  },
   {
     name: 'being paid',
     status: 'pending_payment',
     method: 'card',
     payingNow: true,
-    allowed: [],
+    allowed: ['change_delivery'],
   },
   {
     name: 'paid',
     status: 'paid',
     method: 'card',
     events: ['payment_succeeded'],
-    allowed: ['start_fulfilment', 'cancel'],
+    allowed: ['start_fulfilment', 'change_delivery', 'cancel'],
   },
   {
     name: 'confirmed',
     status: 'confirmed',
     method: 'cod',
-    allowed: ['start_fulfilment', 'cancel'],
+    allowed: ['start_fulfilment', 'change_delivery', 'cancel'],
   },
   ...(['card', 'cod'] as const).map((method) => ({
     name: 'being packed',
     status: 'fulfilling' as const,
     method,
     events: PACKED[method],
-    allowed: ['cancel', 'create_shipment'] as const,
+    allowed: ['change_delivery', 'cancel', 'create_shipment'] as const,
   })),
   {
     name: 'being packed, placed without a pickup point',
@@ -121,7 +126,7 @@ const CASES: readonly Case[] = [
     method: 'cod',
     events: PACKED.cod,
     withoutPoint: true,
-    allowed: ['cancel'],
+    allowed: ['change_delivery', 'cancel'],
   },
   ...(['queued', 'needs_check', 'created', 'lost'] as const).map((shipment) => ({
     name: 'being packed',
@@ -145,7 +150,7 @@ const CASES: readonly Case[] = [
     method: 'cod' as const,
     events: PACKED.cod,
     shipment,
-    allowed: ['cancel', 'create_shipment'] as const,
+    allowed: ['change_delivery', 'cancel', 'create_shipment'] as const,
   })),
   ...(['in_transit', 'arrived', 'returning'] as const).map((shipment) => ({
     name: 'sent',
@@ -506,9 +511,10 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
 
   const ROUTES: Record<
     AdminOrderAction,
-    { method: 'POST' | 'DELETE'; path: string; payload?: object }
+    { method: 'POST' | 'PATCH' | 'DELETE'; path: string; payload?: object }
   > = {
     start_fulfilment: { method: 'POST', path: 'fulfilment' },
+    change_delivery: { method: 'PATCH', path: 'delivery', payload: { firstName: 'Ольга' } },
     cancel: { method: 'POST', path: 'cancel', payload: { reason: 'Покупець передумав' } },
     close_parcel: { method: 'POST', path: 'shipment/close', payload: { reason: 'Втрачено' } },
     return: { method: 'POST', path: 'return', payload: { reason: 'Не підійшов колір' } },
@@ -523,7 +529,12 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
   };
 
   /** What an action can change; a repeat answers 200 too, but changes none of it. */
-  const facts = ({ status, shipment, refunds }: AdminOrder) => ({ status, shipment, refunds });
+  const facts = ({ status, shipment, refunds, customer }: AdminOrder) => ({
+    status,
+    shipment,
+    refunds,
+    customer,
+  });
 
   /** Whether calling the action's route really did something. */
   async function works(action: AdminOrderAction, orderId: string): Promise<boolean> {
@@ -581,6 +592,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
       headers: { authorization: `Bearer ${session}` },
     });
     expect(adminOrderSchema.parse(response.json()).allowedActions).toEqual([
+      'change_delivery',
       'cancel',
       'create_shipment',
     ]);
@@ -594,7 +606,10 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     try {
       await without.init();
       await without.getHttpAdapter().getInstance().ready();
-      expect((await view(noWaybill, without)).allowedActions).toEqual(['cancel']);
+      expect((await view(noWaybill, without)).allowedActions).toEqual([
+        'change_delivery',
+        'cancel',
+      ]);
       expect((await view(withWaybill, without)).allowedActions).toEqual([]);
     } finally {
       await without.close();

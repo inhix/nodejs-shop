@@ -56,6 +56,8 @@ describe('order confirmation email (#263)', () => {
     expect(email.subject).toBe('Замовлення №100123 прийнято');
     expect(email.text).toContain('Вітаємо, Олена!');
     expect(email.text).toContain(`- Кеди <білі> × 2: ${formatMoney(90_000, 'UAH', 'uk')}`);
+    expect(email.html).toContain(`>${escapeHtml(formatMoney(90_000, 'UAH', 'uk'))}</td>`);
+    expect(email.html).not.toContain(escapeHtml(formatMoney(45_000, 'UAH', 'uk')));
     expect(email.text).toContain(`Знижка: −${formatMoney(5_000, 'UAH', 'uk')}`);
     expect(email.text).not.toContain('Доставка: 0');
     expect(email.text).toContain(`Разом: ${formatMoney(85_000, 'UAH', 'uk')}`);
