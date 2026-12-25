@@ -55,6 +55,7 @@ import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.j
 import { NotificationsJobsModule } from '../notifications/notifications.module.js';
 import { EmailVerificationJob } from '../notifications/email-verification.job.js';
 import { PasswordResetEmailJob } from '../notifications/password-reset-email.job.js';
+import { SecondFactorLimitAlertJob } from '../notifications/second-factor-alert.job.js';
 import { SecondFactorEmailJob } from '../notifications/second-factor-email.job.js';
 import { OrderPlacedEmailJob } from '../notifications/order-placed-email.job.js';
 import {
@@ -203,6 +204,7 @@ export class WorkerModule {
             EmailVerificationJob,
             PasswordResetEmailJob,
             SecondFactorEmailJob,
+            SecondFactorLimitAlertJob,
             LateEmailsJob,
             JobFailedAlertJob,
             PayoutMismatchAlertJob,

@@ -206,6 +206,19 @@ describe('second factor of staff (real Postgres)', () => {
     return actions;
   }
 
+  async function limitEvents(userId: string): Promise<unknown[]> {
+    const events = await database.db
+      .select({ payload: outboxEvents.payload })
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, userId),
+          eq(outboxEvents.eventType, 'user.second_factor_limit_reached'),
+        ),
+      );
+    return events.map((event) => event.payload);
+  }
+
   function codeOf(response: { json: () => unknown }): string | undefined {
     return problemDetailsSchema.parse(response.json()).code;
   }
@@ -477,8 +490,22 @@ describe('second factor of staff (real Postgres)', () => {
         expect.objectContaining({ event: 'second_factor_failures', userId: user.id }),
         expect.any(String),
       );
+      // One alert for the shop, whatever is tried until the window ends; the ID only (#477 V5).
+      await post('/me/second-factor/verify', token, { code: WRONG_CODE });
+      expect(await limitEvents(user.id)).toEqual([{ userId: user.id }]);
       // The sessions that passed it earlier keep working.
       expect((await get(STAFF_ROUTE, user.token)).statusCode).toBe(200);
+    });
+
+    it('tells nobody about 4 wrong codes, or about right ones after them (#477 V5)', async () => {
+      const user = await enrolled();
+      const token = await signIn(user);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        expectIncorrectCode(await post('/me/second-factor/verify', token, { code: WRONG_CODE }));
+      }
+      const passed = await post('/me/second-factor/verify', token, { code: codeNow(user.secret) });
+      expect(passed.statusCode).toBe(200);
+      expect(await limitEvents(user.id)).toEqual([]);
     });
 
     it('does not count right codes towards the limit', async () => {

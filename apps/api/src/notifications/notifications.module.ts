@@ -13,6 +13,7 @@ import { EMAIL_JOBS, LateEmailsJob } from './late-emails.job.js';
 import { JobFailedAlertJob } from './job-failed-alert.job.js';
 import { PayoutMismatchAlertJob } from './payout-mismatch-alert.job.js';
 import { PasswordResetEmailJob } from './password-reset-email.job.js';
+import { SecondFactorLimitAlertJob } from './second-factor-alert.job.js';
 import { SecondFactorEmailJob } from './second-factor-email.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
@@ -105,6 +106,7 @@ const EVENT_EMAIL_JOBS = [
   PayoutMismatchAlertJob,
   PasswordResetEmailJob,
   SecondFactorEmailJob,
+  SecondFactorLimitAlertJob,
 ];
 
 /** Email for the worker process (ADR 0023): the sender and the order emails. */
