@@ -24,12 +24,21 @@ describe('getPublicApiClient', () => {
     vi.unstubAllGlobals();
   });
 
-  it('asks Next.js to cache the answer, without the visitor’s IP or session', async () => {
-    const calls: { request: Request; init: RequestInit | undefined }[] = [];
-    vi.stubGlobal('fetch', (request: Request, init?: RequestInit) => {
+  let calls: { request: Request; init: RequestInit | undefined }[] = [];
+
+  function apiAnswers(answer: () => Response) {
+    calls = [];
+    vi.stubGlobal('fetch', async (request: Request, init?: RequestInit) => {
       calls.push({ request, init });
-      return Promise.resolve(Response.json({ status: 'ok' }));
+      await Promise.resolve();
+      return answer();
     });
+  }
+  const ok = (status: string) => () => Response.json({ status });
+  const status = async () => (await getPublicApiClient().GET('/health/ready')).data;
+
+  it('asks Next.js to cache the answer, without the visitor’s IP or session', async () => {
+    apiAnswers(ok('ok'));
 
     await getPublicApiClient().GET('/health/ready');
 
@@ -38,5 +47,45 @@ describe('getPublicApiClient', () => {
     expect(calls[0]?.request.headers.has('x-forwarded-for')).toBe(false);
     expect(calls[0]?.request.headers.has('authorization')).toBe(false);
     expect(calls[0]?.init).toEqual({ next: { revalidate: PUBLIC_REVALIDATE_SECONDS } });
+  });
+
+  it.each([
+    [
+      'cannot be reached',
+      () => {
+        throw new TypeError('fetch failed');
+      },
+    ],
+    ['fails', () => Response.json({}, { status: 503 })],
+    ['refuses this server for now', () => Response.json({}, { status: 429 })],
+  ])('uses the last answer, however old, when the API %s (#432, Q3)', async (_name, failure) => {
+    apiAnswers(ok('old'));
+    await status();
+    apiAnswers(failure);
+    expect(await status()).toEqual({ status: 'old' });
+    apiAnswers(ok('new'));
+    expect(await status()).toEqual({ status: 'new' });
+  });
+
+  it('takes "not found" for an answer: a product taken off sale does not come back', async () => {
+    apiAnswers(ok('old'));
+    await status();
+    apiAnswers(() => Response.json({}, { status: 404 }));
+    const { response } = await getPublicApiClient().GET('/health/ready');
+    expect(response.status).toBe(404);
+    // Not in a later outage either.
+    apiAnswers(() => Response.json({}, { status: 503 }));
+    expect(await status()).toBeUndefined();
+  });
+
+  it('passes a failure on when there is no earlier answer', async () => {
+    apiAnswers(() => Response.json({}, { status: 503 }));
+    const page = () =>
+      getPublicApiClient().GET('/store/categories', { params: { query: { locale: 'en' } } });
+    expect((await page()).response.status).toBe(503);
+    apiAnswers(() => {
+      throw new TypeError('fetch failed');
+    });
+    await expect(page()).rejects.toThrow('fetch failed');
   });
 });

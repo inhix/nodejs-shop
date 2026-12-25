@@ -35,9 +35,12 @@ process prints the variable names (never the values) and exits with code 1.
   are writable (ADR 0012, Amendments). It reads the request's headers, so its pages render per
   request.
 - `getPublicApiClient()` (`src/public-api-client.ts`): for public data that is the same for
-  everyone (catalog, products). It reads no headers or cookies and Next.js caches its answers
-  for five minutes, so its pages can be static and regenerated (ISR). The API counts these
-  calls against this server's IP, not the visitor's (ADR 0008, Amendments).
+  everyone, on pages Next.js keeps (the product page). It reads no headers or cookies and Next.js
+  caches its answers for five minutes, so its pages can be static and regenerated (ISR). The API
+  counts these calls against this server's IP, not the visitor's (ADR 0008, Amendments).
+- `getKeptApiClient()` (`src/kept-api-client.ts`): the same data on what renders per request (the
+  home page, the header's categories and popular searches). It keeps answers itself for five
+  minutes. Both go on with the last good answer while the API is down.
 - `src/session/`: the `__Host-session` cookie (httpOnly, Secure, SameSite=Lax, Max-Age from the
   API's `expiresAt`). Set and clear it only in server actions or route handlers.
 - `toApiError(error, response)` (`src/api-error/`): Problem Details to
@@ -100,7 +103,8 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
 - `/product/[slug]` and `/en/product/[slug]`: a product page with a photo gallery (the chosen
   variant's own photos first), its variants (`?variant=<id>` picks one), price, availability
   and the delivery note; an unknown slug is the 404 page.
-  Rendered on first visit, then cached and regenerated at most every five minutes (ISR); the
+  Rendered on first visit, then kept for five minutes and made again by the first
+  visit after that, which waits for it (ISR, `expireTime`); the
   build renders none and needs no API.
   "Додати в кошик" adds one of the chosen variant through a server action and says so on the
   page; it is disabled for a variant out of stock.
