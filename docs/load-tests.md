@@ -48,11 +48,14 @@ Not covered:
 
 - **The storefront itself.** k6 calls the API directly, as the storefront does. The storefront keeps
   some answers for a while, so real customers cause fewer API requests than these do.
-- **Sign-ups.** Their limit, 10 an hour per IP, needs no measuring: the 11th person behind one
+- **Sign-ups.** Their limit, 30 an hour per IP, needs no measuring: the 31st person behind one
   address is refused.
 - **Images,** which come from storage and CloudFront.
 
 ## Results
+
+Results 1 to 3 are from before #557, which raised searches and filters from 120 to 300 a minute per
+IP. `shared-ip` refuses more than the real shop does, see ADR 0024.
 
 ### 3. After the review fixes, before and after 7g: 2026-12-25
 

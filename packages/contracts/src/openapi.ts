@@ -646,7 +646,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['store'],
       summary: 'Product cards, filtered and sorted',
       description:
-        'With a search or a filter, limited to 120 requests a minute per client IP, together with `GET /store/facets` (429 with `Retry-After`).',
+        'With a search or a filter, limited to 300 requests a minute per client IP, together with `GET /store/facets` (429 with `Retry-After`).',
       requestParams: { query: storeProductListQuerySchema },
       responses: {
         '200': {
