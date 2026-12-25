@@ -132,7 +132,7 @@ export class NovaPoshtaProvider implements ShippingProvider {
       Page: String(page),
       Limit: String(CITY_PAGE_SIZE),
     });
-    return readPage(answer, (row) => {
+    return readPage('Address.getCities', answer, (row) => {
       const city = novaPoshtaCitySchema.safeParse(row);
       return city.success ? toDirectoryCity(city.data) : undefined;
     });
@@ -143,7 +143,7 @@ export class NovaPoshtaProvider implements ShippingProvider {
       Page: String(page),
       Limit: String(POINT_PAGE_SIZE),
     });
-    return readPage(answer, (row) => {
+    return readPage('Address.getWarehouses', answer, (row) => {
       const point = novaPoshtaPointSchema.safeParse(row);
       return point.success ? toDirectoryPoint(point.data) : undefined;
     });
@@ -175,6 +175,11 @@ export class NovaPoshtaProvider implements ShippingProvider {
   async createWaybill(waybill: NewWaybill): Promise<CreatedWaybill> {
     const weight = kilograms(waybill.weightGrams);
     const volume = cubicMetres(waybill.lengthCm, waybill.widthCm, waybill.heightCm);
+    // Nova Poshta limits a locker parcel side by side (width 40, length 60, height 30 cm), and staff
+    // may have measured the box lying another way (#470 S6).
+    const [height, width, length] = [waybill.lengthCm, waybill.widthCm, waybill.heightCm].sort(
+      (a, b) => a - b,
+    );
     const answer = await this.call('InternetDocumentGeneral', 'save', {
       PayerType: 'Recipient',
       PaymentMethod: 'Cash',
@@ -200,9 +205,9 @@ export class NovaPoshtaProvider implements ShippingProvider {
             OptionsSeat: [
               {
                 volumetricVolume: volume,
-                volumetricWidth: String(waybill.widthCm),
-                volumetricLength: String(waybill.lengthCm),
-                volumetricHeight: String(waybill.heightCm),
+                volumetricWidth: String(width),
+                volumetricLength: String(length),
+                volumetricHeight: String(height),
                 weight,
               },
             ],
@@ -411,13 +416,19 @@ function isoDate(value: string | undefined): string | null {
   return match === null ? null : `${match[3] ?? ''}-${match[2] ?? ''}-${match[1] ?? ''}`;
 }
 
-function readPage<T>(answer: Answer, read: (row: unknown) => T | undefined): DirectoryPage<T> {
+function readPage<T>(
+  method: string,
+  answer: Answer,
+  read: (row: unknown) => T | undefined,
+): DirectoryPage<T> {
+  // Without it nobody knows whether more pages follow (#470 S11).
+  const total = totalSchema.safeParse(answer.info).data?.totalCount;
+  if (total === undefined) throw nonsense(method);
   const items: T[] = [];
   for (const row of answer.data) {
     const item = read(row);
     if (item !== undefined) items.push(item);
   }
-  const total = totalSchema.safeParse(answer.info).data?.totalCount ?? items.length;
   return { items, total, skipped: answer.data.length - items.length };
 }
 

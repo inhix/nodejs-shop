@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Logger } from '@nestjs/common';
 import type { Locale, OrderStatus, PaymentMethod } from '@shop/contracts';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -25,6 +26,7 @@ import {
   OrderRefundedEmailJob,
   OrderRefundPendingEmailJob,
   OrderShippedEmailJob,
+  OrderSwitchedToCodEmailJob,
 } from '../../src/notifications/order-update-emails.job.js';
 import {
   ExcessPaymentAlertJob,
@@ -246,22 +248,27 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
 
   /** Polls until a run has claimed the event's email (`updated_at` moved past `created_at`). */
   async function claimed(eventId: string): Promise<void> {
-    for (let tries = 0; tries < 200; tries += 1) {
+    const held = async () => {
       const [row] = await database.db
         .select({ held: sql<boolean>`${emailMessages.updatedAt} > ${emailMessages.createdAt}` })
         .from(emailMessages)
         .where(eq(emailMessages.dedupKey, `${eventId}.order_placed`));
-      if (row?.held === true) return;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    throw new Error('The email was never claimed');
+      return row?.held;
+    };
+    await expect.poll(held, { timeout: 15_000, interval: 10 }).toBe(true);
   }
 
   it('emails a guest their order with the order link, its token in the fragment', async () => {
     const order = await placed();
     const envelope = event(order.orderId);
+    const log = vi.spyOn(Logger.prototype, 'log');
 
     await job.handle(envelope);
+
+    // The log names the email by its row and the recipient's hash only (#476 TU15).
+    expect(log).toHaveBeenCalledWith(expect.anything(), 'Email sent');
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/olena|#token/i);
+    log.mockRestore();
 
     expect(sender.sent).toHaveLength(1);
     const [email] = sender.sent;
@@ -272,9 +279,12 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       tags: { template: 'order_placed' },
     });
     expect(email?.subject).toMatch(/^Замовлення №\d+ прийнято$/);
-    expect(email?.text).toContain(
-      `${STOREFRONT}/orders/${order.orderId}#token=${encodeURIComponent(order.token)}`,
-    );
+    const link = `${STOREFRONT}/orders/${order.orderId}#token=${encodeURIComponent(order.token)}`;
+    expect(email?.text).toContain(link);
+    // Each part in its own place (#476 TU10).
+    expect(email?.text).not.toContain('<');
+    expect(email?.html).toMatch(/^<!DOCTYPE html>/);
+    expect(email?.html).toContain(`href="${link}"`);
     expect(await rowFor(envelope.eventId)).toMatchObject({
       template: 'order_placed',
       locale: 'uk',
@@ -354,6 +364,33 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
 
     expect(sender.sent).toHaveLength(1);
     expect((await rowFor(envelope.eventId))?.status).toBe('sent');
+  });
+
+  it('sends once when its row cannot be saved after the provider took it (#476 U7)', async () => {
+    const order = await placed();
+    const envelope = event(order.orderId);
+    // Postgres itself refuses the save, as it would while it restarts.
+    await database.db.execute(
+      sql`ALTER TABLE email_messages ADD CONSTRAINT no_sent CHECK (status <> 'sent') NOT VALID`,
+    );
+    try {
+      await expect(job.handle(envelope)).rejects.toThrow();
+      await expect(job.handle(envelope)).rejects.toThrow();
+      // Another worker knows nothing of it: it must find the claim still held.
+      await expect(jobWith(sender).handle(envelope)).rejects.toBeInstanceOf(EmailInProgressError);
+    } finally {
+      await database.db.execute(sql`ALTER TABLE email_messages DROP CONSTRAINT no_sent`);
+    }
+    await job.handle(envelope);
+    const saved = await rowFor(envelope.eventId);
+    expect(saved).toMatchObject({ status: 'sent', providerMessageId: 'msg-1' });
+
+    await job.handle(envelope);
+    await jobWith(sender).handle(envelope);
+
+    expect(sender.sent).toHaveLength(1);
+    // Saved once: nothing is remembered after that.
+    expect(await rowFor(envelope.eventId)).toEqual(saved);
   });
 
   it('links a customer to the order without a token, on the English page for an English order', async () => {
@@ -469,7 +506,13 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
   async function refund(
     orderId: string,
     paymentId: string,
-    values: { reason: 'order' | 'manual'; status: 'succeeded' | 'failed'; failureReason?: string },
+    values: {
+      reason: 'order' | 'manual';
+      status: 'succeeded' | 'failed';
+      failureReason?: string;
+      method?: 'provider' | 'bank_transfer';
+      amount?: number;
+    },
   ) {
     const [row] = await database.db
       .insert(refunds)
@@ -500,6 +543,20 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.subject).toMatch(/^Оплату замовлення №\d+ отримано$/);
       expect(sender.sent[0]?.text).toContain('Фіскальний чек надійде окремим листом.');
       expect(sender.sent[0]?.to).toBe('olena@example.com');
+    });
+
+    it('switched to cash on delivery: nothing to pay by card any more (#476 U8)', async () => {
+      const order = await placedIn({ paymentMethod: 'cod', status: 'confirmed' });
+      const switched = statusEvent(order.orderId, 'confirmed', 'pending_payment');
+      const job = new OrderSwitchedToCodEmailJob(emails());
+
+      await job.handle(switched);
+      await job.handle(switched);
+
+      expect(job.consumes.type).toBe('order.confirmed');
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toMatch(/^Замовлення №\d+: оплата при отриманні$/);
+      expect(sender.sent[0]?.text).toContain('Платити карткою на сайті більше не потрібно');
     });
 
     it('parcel on its way, with the waybill number', async () => {
@@ -579,11 +636,17 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain('Ми повернемо');
     });
 
-    it('money returned: the refunded amount, to the card', async () => {
+    it.each([
+      ['provider', 'на картку'],
+      ['bank_transfer', 'банківським переказом'],
+    ] as const)('money returned (%s): the refunded amount and how', async (method, how) => {
       const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
+      // Not the order's total, which the email must not use instead (#476 U13).
       await refund(order.orderId, await cardPayment(order.orderId), {
         reason: 'order',
         status: 'succeeded',
+        method,
+        amount: 44_900,
       });
 
       await new OrderRefundedEmailJob(emails(), app.get(RefundsService)).handle(
@@ -591,7 +654,8 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       );
 
       expect(sender.sent[0]?.subject).toMatch(/повернено$/);
-      expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
+      expect(sender.sent[0]?.text).toContain(`Ми повернули ${formatMoney(44_900, 'UAH', 'uk')}`);
+      expect(sender.sent[0]?.text).toContain(how);
     });
 
     it('money returned in the cabinet: the same email, not about an extra payment (#472 T5)', async () => {
@@ -653,6 +717,12 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         ['pending_payment', 'confirmed', 'paid', 'fulfilling', 'shipped'],
       ],
       ['order_paid', 'paid', 'pending_payment', ['paid', 'fulfilling']],
+      [
+        'order_switched_to_cod',
+        'confirmed',
+        'pending_payment',
+        ['confirmed', 'fulfilling', 'shipped'],
+      ],
       ['order_shipped', 'shipped', 'fulfilling', ['shipped']],
       ['order_cancelled', 'cancelled', 'confirmed', ['cancelled', 'refund_pending', 'refunded']],
       ['order_cancelled', 'refund_pending', 'paid', ['cancelled', 'refund_pending', 'refunded']],
@@ -664,6 +734,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         const jobs = {
           placed: job,
           paid: new OrderPaidEmailJob(emails()),
+          confirmed: new OrderSwitchedToCodEmailJob(emails()),
           shipped: new OrderShippedEmailJob(emails(), app.get(ShipmentsService)),
           cancelled: new OrderCancelledEmailJob(emails()),
           refund_pending: new OrderRefundPendingEmailJob(emails()),

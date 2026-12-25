@@ -18,7 +18,15 @@ const AUDIT_ACTIONS: Readonly<Record<StockChangeReason, string>> = {
   correction: 'stock.corrected',
 };
 
-const NO_STOCK: Stock = { onHand: 0, reserved: 0, available: 0 };
+/** Stock of a variant without a row: as `createStockLevel` would create it. */
+export const NO_STOCK: Stock = { onHand: 0, reserved: 0, available: 0, version: 1 };
+
+/** What a `Stock` is made of. */
+const STOCK_COLUMNS = {
+  onHand: stockLevels.onHand,
+  reserved: stockLevels.reserved,
+  version: stockLevels.version,
+};
 
 /** One variant and how many of it an order needs. */
 export interface ReservationLine {
@@ -38,8 +46,8 @@ export class InsufficientStockError extends Error {
   }
 }
 
-function toStock(row: { onHand: number; reserved: number }): Stock {
-  return { onHand: row.onHand, reserved: row.reserved, available: row.onHand - row.reserved };
+function toStock({ onHand, reserved, version }: Omit<Stock, 'available'>): Stock {
+  return { onHand, reserved, available: onHand - reserved, version };
 }
 
 /**
@@ -90,11 +98,7 @@ export class InventoryService {
   ): Promise<ReadonlyMap<string, Stock>> {
     if (variantIds.length === 0) return new Map();
     const rows = await executor
-      .select({
-        variantId: stockLevels.variantId,
-        onHand: stockLevels.onHand,
-        reserved: stockLevels.reserved,
-      })
+      .select({ variantId: stockLevels.variantId, ...STOCK_COLUMNS })
       .from(stockLevels)
       .where(inArray(stockLevels.variantId, [...variantIds]));
     const stock = new Map(rows.map((row) => [row.variantId, toStock(row)]));
@@ -241,9 +245,10 @@ export class InventoryService {
    * that count, packed or not, so they are added here, under the row lock: a parcel that leaves
    * later takes off only its own goods (#484 W1).
    *
-   * Refused when on hand or reserved is no longer what the count is based on. Comparing only what
-   * is free would miss goods that a colleague added and an order took. The caller has checked the
-   * variant exists and passes its transaction.
+   * Refused when the row's version is no longer the one the count is based on: any change since
+   * then may have moved goods while they were counted, even when the numbers are the same again
+   * (an order placed and cancelled). The caller has checked the variant exists and passes its
+   * transaction.
    */
   async setAvailable(
     variantId: string,
@@ -256,20 +261,17 @@ export class InventoryService {
     // one no-op insert on a rare staff action, instead of a 500 (#143).
     await this.createStockLevel(variantId, tx);
     const [current] = await tx
-      .select({ onHand: stockLevels.onHand, reserved: stockLevels.reserved })
+      .select(STOCK_COLUMNS)
       .from(stockLevels)
       .where(eq(stockLevels.variantId, variantId))
       .for('update');
     if (current === undefined) throw new Error('Stock row missing right after its upsert');
 
-    if (
-      current.onHand !== request.expectedOnHand ||
-      current.reserved !== request.expectedReserved
-    ) {
+    if (current.version !== request.version) {
       throw new ProblemException(HttpStatus.CONFLICT, {
         code: 'stock_changed',
         detail: 'The stock changed since you loaded it. Check your count against it and try again.',
-        extensions: { currentOnHand: current.onHand, currentReserved: current.reserved },
+        extensions: { currentVersion: current.version },
       });
     }
     const before = toStock(current);
@@ -279,7 +281,7 @@ export class InventoryService {
       .update(stockLevels)
       .set({ onHand: request.available + current.reserved })
       .where(eq(stockLevels.variantId, variantId))
-      .returning({ onHand: stockLevels.onHand, reserved: stockLevels.reserved });
+      .returning(STOCK_COLUMNS);
     if (updated === undefined) throw new Error('Stock update returned no row');
     const after = toStock(updated);
     await this.audit.record(
