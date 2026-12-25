@@ -1,4 +1,13 @@
-import { Controller, Delete, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Post,
+} from '@nestjs/common';
 import {
   adminShipmentSchema,
   bulkShipmentRequestSchema,
@@ -6,6 +15,7 @@ import {
   cancelShipmentQuerySchema,
   createShipmentRequestSchema,
   idParamsSchema,
+  printWaybillsQuerySchema,
 } from '@shop/contracts';
 import type {
   AdminShipment,
@@ -14,8 +24,10 @@ import type {
   CancelShipmentQuery,
   CreateShipmentRequest,
   IdParams,
+  PrintWaybillsQuery,
   User,
 } from '@shop/contracts';
+import { z } from 'zod';
 
 import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
@@ -58,6 +70,9 @@ export class AdminShipmentsController {
   }
 }
 
+/** The one answer that is a file, not JSON: checked to be bytes, sent as they are. */
+const fileSchema = z.instanceof(Buffer);
+
 /** Waybills for several orders at once (#251): queued, created by the worker. */
 @Controller('admin/shipments')
 export class AdminBulkShipmentsController {
@@ -73,5 +88,14 @@ export class AdminBulkShipmentsController {
     @RequestId() requestId: string,
   ): Promise<BulkShipmentResponse> {
     return this.shipments.bulk(body, actor, requestId);
+  }
+
+  /** Labels or waybills for parcels still with the shop, as one PDF made by Nova Poshta (#440). */
+  @Get('print')
+  @RequirePermission('orders:read')
+  @Header('content-type', 'application/pdf')
+  @ResponseSchema(fileSchema)
+  print(@ValidQuery(printWaybillsQuerySchema) query: PrintWaybillsQuery): Promise<Buffer> {
+    return this.shipments.print(query);
   }
 }

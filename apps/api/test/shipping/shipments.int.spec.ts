@@ -1435,6 +1435,99 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     });
   });
 
+  describe('printing (#440)', () => {
+    const PDF = '%PDF-1.4 labels';
+    const print = (query: string, who?: { session: string }) =>
+      app.inject({
+        method: 'GET',
+        url: `/admin/shipments/print?${query}`,
+        ...(who && { headers: { authorization: `Bearer ${who.session}` } }),
+      });
+    /** Nova Poshta's answer for these waybills; what it was asked for. */
+    function printer(respond: () => Response): string[] {
+      const asked: string[] = [];
+      novaPoshta.use(
+        http.get(`${NOVA_POSHTA}/orders/*`, ({ request }) => {
+          asked.push(new URL(request.url).pathname);
+          return respond();
+        }),
+      );
+      return asked;
+    }
+    async function withWaybill(status: ShipmentStatus = 'created') {
+      const placed = await order('cod');
+      expect((await ship(placed.id)).statusCode).toBe(201);
+      // Every waybill of the fixture has the same number, which is unique in the table.
+      const number = `2045${String(Math.floor(Math.random() * 1e10)).padStart(10, '0')}`;
+      await database.db
+        .update(shipments)
+        .set({ waybillNumber: number, status })
+        .where(eq(shipments.orderId, placed.id));
+      return { id: placed.id, number };
+    }
+
+    it('sends the PDF of several waybills, in the order asked for', async () => {
+      const first = await withWaybill();
+      const second = await withWaybill();
+      const asked = printer(() => new HttpResponse(PDF));
+
+      const response = await print(
+        `format=labels_a4&orderId=${second.id}&orderId=${first.id}`,
+        staff,
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe('application/pdf');
+      expect(response.body).toBe(PDF);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain(`/orders/${second.number},${first.number}/`);
+    });
+
+    it('prints nothing when one order has no waybill, or its parcel was handed over', async () => {
+      const ready = await withWaybill();
+      const gone = await withWaybill('in_transit');
+      const without = await order('card');
+      const asked = printer(() => new HttpResponse(PDF));
+
+      const response = await print(
+        `format=waybills&orderId=${ready.id}&orderId=${gone.id}&orderId=${without.id}`,
+        staff,
+      );
+
+      expect(response.statusCode).toBe(409);
+      expect(response.headers['content-type']).toContain('application/problem+json');
+      expect(response.json()).toMatchObject({
+        code: 'waybill_not_printable',
+        orderIds: [gone.id, without.id],
+      });
+      expect(asked).toEqual([]);
+    });
+
+    it('answers 503 when Nova Poshta sends something else, without its address', async () => {
+      const { id } = await withWaybill();
+      printer(() => HttpResponse.html('<p>Sign in</p>'));
+      const response = await print(`format=labels_100x100&orderId=${id}`, staff);
+      expect(response.statusCode).toBe(503);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('carrier_unavailable');
+      expect(response.body).not.toContain('apiKey');
+    });
+
+    it('refuses customers, guests, and a request that makes no sense', async () => {
+      const id = randomUUID();
+      expect((await print(`format=labels_a4&orderId=${id}`)).statusCode).toBe(401);
+      expect(
+        (await print(`format=labels_a4&orderId=${id}`, await signIn('customer'))).statusCode,
+      ).toBe(403);
+      for (const query of [
+        'format=labels_a4',
+        `format=a5&orderId=${id}`,
+        'format=waybills&orderId=1',
+      ]) {
+        expect((await print(query, staff)).statusCode).toBe(400);
+      }
+    });
+  });
+
   describe('bulk waybills (#251)', () => {
     const bulk = (entries: object[], who: { session: string } = staff) =>
       as(who, '/admin/shipments/bulk', { shipments: entries });

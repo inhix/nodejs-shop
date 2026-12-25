@@ -360,7 +360,8 @@ address**. So only the API may ask for them; the address never goes to a browser
 | Several labels, A4, PDF | `/orders/printMarking85x85/orders/<EN>,<EN>,.../type/pdf8/apiKey/<key>/limit/106/page/1` |
 | Several labels, Zebra, PDF | `/orders/printMarking100x100/orders/<EN>,<EN>,../type/pdf/zebra/zebra/apiKey/<key>/limit/106/page/1` |
 | The waybill itself, PDF | `/orders/printDocument/orders[]/<EN>/type/pdf/apiKey/<key>` |
-| Several waybills (only an HTML example) | `/orders/printDocument/orders/<EN>,<EN>/type/html/apiKey/<key>` |
+| Several waybills, PDF | `/orders/printDocument/orders[]/<EN>/orders[]/<EN>/type/pdf/apiKey/<key>` |
+| Several waybills, HTML | `/orders/printDocument/orders/<EN>,<EN>/type/html/apiKey/<key>` |
 | A register, one per request, PDF | `/scanSheet/printScanSheet/refs[]/<Ref or number>/type/pdf/apiKey/<key>` |
 
 `type/html` instead of the PDF type gives a page. For A4 labels the PDF type is `pdf8`, not `pdf`.
@@ -376,6 +377,7 @@ Unclear in the docs:
 
 - What comes back for an unknown or deleted waybill, or a wrong key: no status or body is described.
   Check that the answer really is a PDF before passing it on.
-- Whether several waybills can come as one PDF (`printDocument`): the only example is HTML.
+- Whether several waybills really come as one PDF (`printDocument`): the PDF example repeats
+  `orders[]/<Ref>`, but with the same `Ref` twice; the example with two numbers is HTML.
 - Whether branches accept a label on a single-place parcel without a register. The rule above asks for
   the printed waybill there.

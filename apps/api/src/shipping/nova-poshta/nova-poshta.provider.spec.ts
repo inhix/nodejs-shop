@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { inspect } from 'node:util';
 
 import { passthrough } from 'msw';
 import { http, HttpResponse } from 'msw/http';
@@ -508,5 +509,92 @@ describe('rateLimitWaitMs', () => {
     expect(rateLimitWaitMs(['Try again after 600 seconds'])).toBe(10_000);
     expect(rateLimitWaitMs([])).toBe(1_000);
     expect(rateLimitWaitMs({ totalCount: 3 })).toBe(1_000);
+  });
+});
+
+describe('NovaPoshtaProvider printing (#440)', () => {
+  const server = setupServer();
+  const PRINT_URL = 'https://print.novaposhta.test';
+  const provider = new NovaPoshtaProvider({
+    baseUrl: BASE_URL,
+    printUrl: PRINT_URL,
+    apiKey: API_KEY,
+  });
+  const ONE = '20600000002260';
+  const TWO = '20600000002310';
+  const PDF = Buffer.from('%PDF-1.4 a label');
+  const asked: string[] = [];
+
+  function answer(respond: () => Response): void {
+    server.use(
+      http.get(`${PRINT_URL}/*`, ({ request }) => {
+        asked.push(new URL(request.url).pathname);
+        return respond();
+      }),
+    );
+  }
+
+  beforeAll(() => {
+    server.listen({ onUnhandledFrame: 'error' });
+  });
+  afterEach(() => {
+    server.resetHandlers();
+    asked.length = 0;
+  });
+  afterAll(() => {
+    server.close();
+  });
+
+  // Word for word as in docs/vendor/nova-poshta/api.md, "Printing".
+  it.each([
+    ['labels_a4', [ONE], `/orders/printMarking85x85/orders[]/${ONE}/type/pdf8/apiKey/${API_KEY}`],
+    [
+      'labels_a4',
+      [ONE, TWO],
+      `/orders/printMarking85x85/orders/${ONE},${TWO}/type/pdf8/apiKey/${API_KEY}`,
+    ],
+    [
+      'labels_100x100',
+      [ONE],
+      `/orders/printMarking100x100/orders[]/${ONE}/type/pdf/apiKey/${API_KEY}/zebra`,
+    ],
+    [
+      'labels_100x100',
+      [ONE, TWO],
+      `/orders/printMarking100x100/orders/${ONE},${TWO}/type/pdf/zebra/zebra/apiKey/${API_KEY}`,
+    ],
+    ['waybills', [ONE], `/orders/printDocument/orders[]/${ONE}/type/pdf/apiKey/${API_KEY}`],
+    [
+      'waybills',
+      [ONE, TWO],
+      `/orders/printDocument/orders[]/${ONE}/orders[]/${TWO}/type/pdf/apiKey/${API_KEY}`,
+    ],
+  ] as const)('asks for %s of %j at the documented address', async (format, numbers, path) => {
+    answer(() => new HttpResponse(PDF, { headers: { 'content-type': 'application/pdf' } }));
+    expect(await provider.printWaybills(numbers, format)).toEqual(PDF);
+    expect(asked).toEqual([path]);
+  });
+
+  it.each([
+    ['a page instead of a file', () => HttpResponse.html('<p>Not found</p>'), false],
+    ['a sign-in page elsewhere', () => HttpResponse.redirect(`${PRINT_URL}/login`), false],
+    ['an unknown address', () => new HttpResponse(null, { status: 404 }), false],
+    ['a broken server', () => new HttpResponse(null, { status: 502 }), true],
+    ['no answer', () => HttpResponse.error(), true],
+  ])('refuses %s, and never says the key', async (_name, respond, retryable) => {
+    answer(respond);
+    const error: unknown = await provider
+      .printWaybills([ONE], 'labels_a4')
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ShippingProviderError);
+    expect(error).toMatchObject({ retryable });
+    // The key is in the address, which `fetch` errors may quote.
+    expect(inspect(error, { depth: 10 })).not.toContain(API_KEY);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('sends nothing for what is not a waybill number', async () => {
+    await expect(provider.printWaybills(['1/../../x'], 'labels_a4')).rejects.toThrow('digits');
+    await expect(provider.printWaybills([], 'labels_a4')).rejects.toThrow('digits');
   });
 });

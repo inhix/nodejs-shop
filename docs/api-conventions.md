@@ -178,11 +178,12 @@ filter in `src/http/problem-details.filter.ts`:
   `refund_not_refused`, `refund_not_recordable`, `refund_recorded_differently`,
   `receipt_not_recordable`, `receipt_recorded_differently`, `fiscal_code_taken`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
+  `waybill_not_printable` (with `orderIds`),
   `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals
   `discount_code_invalid`, `discount_code_expired`,
   `discount_code_minimum`, `discount_code_exhausted`, `discount_code_already_used`,
-  `discount_code_not_applicable`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
+  `discount_code_not_applicable`). 503 `carrier_unavailable` when a call staff wait for (deleting or printing a waybill)
   gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
   `Retry-After` on every operation but the health probes, 413 and 415 on every operation with

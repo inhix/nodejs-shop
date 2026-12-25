@@ -1,4 +1,4 @@
-import type { AdminOrder } from '@shop/contracts';
+import type { AdminOrder, WaybillPrintFormat } from '@shop/contracts';
 
 import { OrderActionForms } from './order-action-forms';
 import { OrderCustomer, OrderDelivery } from './order-customer';
@@ -15,13 +15,15 @@ interface OrderDetailsProps {
   order: AdminOrder;
   /** The list the order was opened from. */
   backTo: string;
+  /** What this browser printed last (#440). */
+  printFormat: WaybillPrintFormat;
 }
 
 /**
  * An order for the staff member handling it (#421): what is wrong and what can be done first,
  * then what to pack, for whom, its parcel, its money and its history.
  */
-export function OrderDetails({ order, backTo }: OrderDetailsProps) {
+export function OrderDetails({ order, backTo, printFormat }: OrderDetailsProps) {
   const returned = orderProblems(order).includes('refunded_outside');
   return (
     <div className="flex flex-col gap-8">
@@ -42,7 +44,7 @@ export function OrderDetails({ order, backTo }: OrderDetailsProps) {
         <div className="flex flex-col gap-8">
           <OrderCustomer order={order} />
           <OrderDelivery order={order} />
-          <OrderWaybill order={order} />
+          <OrderWaybill order={order} printFormat={printFormat} />
         </div>
       </div>
       <OrderMoney order={order} />

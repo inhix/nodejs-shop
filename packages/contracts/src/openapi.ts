@@ -29,6 +29,7 @@ import {
   createShipmentRequestSchema,
   deliveryCityListSchema,
   pickupPointListSchema,
+  printWaybillsQuerySchema,
   storeCitySearchQuerySchema,
   storePickupPointListQuerySchema,
 } from './shipping/shipping.js';
@@ -2201,6 +2202,32 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '401': unauthenticated,
         '403': forbidden,
         '503': problem('Nova Poshta is not set up for this shop (`shipping_not_configured`).'),
+      },
+    },
+  },
+  '/admin/shipments/print': {
+    get: {
+      operationId: 'printWaybills',
+      tags: ['admin'],
+      summary: 'Labels or waybills to print, as one PDF (permission `orders:read`)',
+      description:
+        'Made by Nova Poshta, for up to 50 orders whose parcels are still with the shop. `format`: `labels_a4` (six labels to a sheet), `labels_100x100` (for a label printer) or `waybills` (the waybill itself on A4). All or nothing: one order that cannot be printed stops the request, so no parcel is left without its label unnoticed.',
+      security: SESSION_SECURITY,
+      requestParams: { query: printWaybillsQuerySchema },
+      responses: {
+        '200': {
+          description: 'The PDF.',
+          content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem(
+          'Some orders have no waybill, or their parcel is already with Nova Poshta (`waybill_not_printable`, with their `orderIds`).',
+        ),
+        '503': problem(
+          'Nova Poshta sent no PDF (`carrier_unavailable`), or is not set up for this shop (`shipping_not_configured`).',
+        ),
       },
     },
   },

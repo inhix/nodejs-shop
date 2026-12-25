@@ -10,7 +10,7 @@ import {
 } from '../shop.js';
 import { test } from './admin.js';
 
-test('a cash on delivery order is packed, gets a waybill and is shipped', async ({
+test('a cash on delivery order is packed, gets a printed waybill and is shipped', async ({
   browser,
   staff,
 }) => {
@@ -52,6 +52,23 @@ test('a cash on delivery order is packed, gets a waybill and is shipped', async 
     .first()
     .textContent();
   const waybill = parcel?.match(/\d{14}/)?.[0] ?? 'missing';
+
+  // The label opens in a tab of its own; what is on it is Nova Poshta's (here: the fake's) business.
+  const printed = async (button: string | RegExp) => {
+    const file = office.waitForEvent('response', (one) => one.url().includes('/api/waybills/'));
+    await page.getByRole('button', { name: button }).click();
+    expect((await file).headers()['content-type']).toBe('application/pdf');
+  };
+  await printed('Надрукувати');
+  await page.goto('/waybills?view=ready');
+  const others = page.getByRole('checkbox', { name: 'Вибрати всі на цій сторінці' });
+  await hydrated(others);
+  await others.uncheck();
+  await expect(page.getByRole('button', { name: 'Надрукувати: 0' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: `Друкувати для замовлення №${number}` }).check();
+  await printed('Надрукувати: 1');
+  await page.getByRole('link', { name: `№${number}` }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Замовлення №${number}`);
 
   // The post office takes the parcel; the worker asks Nova Poshta where it is.
   const handedOver = await fetch(`${FAKE_NOVA_POSHTA}/move`, {

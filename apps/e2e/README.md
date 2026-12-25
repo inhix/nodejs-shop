@@ -55,7 +55,7 @@ written by SQL, because their jobs run once an hour or need five visitors.
 
 The admin's, in `tests/admin/`:
 
-- `orders.spec.ts`: a cash-on-delivery order placed in the storefront is packed, gets a waybill, and
+- `orders.spec.ts`: a cash-on-delivery order placed in the storefront is packed, gets a waybill with its label printed, and
   is shipped once the parcel is handed over.
 - `products.spec.ts`: a new fabric with two colours, stock and an uploaded photo appears in the shop.
 - `sign-in.spec.ts`: the second factor's set-up and the next sign-in with it; a customer is refused;

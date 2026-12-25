@@ -43,6 +43,8 @@ test('every page', async ({ browser, administrator }, testInfo) => {
     '/categories/new': 'Нова категорія',
     [`/categories/${idOf("SELECT id FROM categories WHERE slug = 'tkanyny';")}`]: 'Тканини',
     '/waybills': 'Накладні',
+    '/waybills?view=ready': 'Накладні',
+    '/waybills/not-printed?problem=carrier_unavailable': 'Не вдалося надрукувати',
     '/discounts': 'Знижки',
     '/discounts/new': 'Новий код знижки',
     [`/discounts/${discount.id}`]: code,

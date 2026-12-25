@@ -1,4 +1,4 @@
-import type { Carrier, PickupPointKind } from '@shop/contracts';
+import type { Carrier, PickupPointKind, WaybillPrintFormat } from '@shop/contracts';
 
 import type { WeeklySchedule } from './shipping.schema.js';
 
@@ -25,6 +25,8 @@ export interface ShippingProvider {
   deleteWaybill(ref: string): Promise<void>;
   /** The current status of up to 100 waybills (Nova Poshta `getStatusDocuments`). */
   track(numbers: readonly string[]): Promise<TrackedParcel[]>;
+  /** The labels or the waybills of these parcels, in this order, as one PDF (#440). */
+  printWaybills(numbers: readonly string[], format: WaybillPrintFormat): Promise<Buffer>;
 }
 
 export interface TrackedParcel {

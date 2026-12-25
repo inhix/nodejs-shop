@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import type { WaybillPrintFormat } from '@shop/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NovaPoshtaProvider } from '../shipping/nova-poshta/nova-poshta.provider.js';
@@ -163,5 +164,25 @@ describe('the fake Nova Poshta with our client', () => {
 
   it('says a number it does not know is not found', async () => {
     expect(await tracked('20450000000000')).toMatchObject({ statusCode: '3' });
+  });
+
+  it('prints labels six to a sheet, one to a page on a label printer, and whole waybills', async () => {
+    const numbers: string[] = [];
+    for (let index = 0; index < 7; index += 1) numbers.push((await create()).number);
+    const pages = async (format: WaybillPrintFormat) =>
+      /\/Count (\d+)/.exec((await provider.printWaybills(numbers, format)).toString('latin1'))?.[1];
+    expect(await pages('labels_a4')).toBe('2');
+    expect(await pages('labels_100x100')).toBe('7');
+    expect(await pages('waybills')).toBe('7');
+    const file = (await provider.printWaybills(numbers, 'labels_a4')).toString('latin1');
+    for (const number of numbers) expect(file).toContain(number);
+  });
+
+  it('prints nothing for a deleted waybill', async () => {
+    const { ref, number } = await create();
+    await provider.deleteWaybill(ref);
+    expect((await failure(provider.printWaybills([number], 'labels_a4'))).message).toContain(
+      'sent no PDF',
+    );
   });
 });
