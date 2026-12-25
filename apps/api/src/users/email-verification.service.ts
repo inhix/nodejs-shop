@@ -11,7 +11,7 @@ import { userVerificationRequested } from './users.events.js';
 import { users } from './users.schema.js';
 
 /** A link works for a day (#236 decision 11). */
-const TOKEN_LIFETIME = sql`interval '24 hours'`;
+export const VERIFICATION_LINK_MS = 24 * 60 * 60 * 1000;
 
 /** What the verification email needs: the fresh token and who to write to. */
 export interface VerificationToIssue {
@@ -83,7 +83,7 @@ export class EmailVerificationService {
       .update(users)
       .set({
         emailVerificationTokenHash: hashSecretToken(token),
-        emailVerificationExpiresAt: sql`now() + ${TOKEN_LIFETIME}`,
+        emailVerificationExpiresAt: sql`now() + ${VERIFICATION_LINK_MS} * interval '1 millisecond'`,
       })
       .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
       .returning({ email: users.email, firstName: users.firstName, locale: users.locale });

@@ -21,6 +21,7 @@ import {
   adminShipmentSchema,
   bulkShipmentRequestSchema,
   bulkShipmentResponseSchema,
+  cancelShipmentQuerySchema,
   createShipmentRequestSchema,
   deliveryCityListSchema,
   pickupPointListSchema,
@@ -1886,7 +1887,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order (`not_found`).'),
         '409': problem(
-          'The order can no longer be cancelled (`order_not_cancellable`), or the customer is paying right now (`payment_in_progress`).',
+          'The order can no longer be cancelled (`order_not_cancellable`), has a waybill to delete first (`shipment_exists`), or the customer is paying right now (`payment_in_progress`).',
         ),
       },
     },
@@ -2000,9 +2001,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['admin'],
       summary: 'Delete the order’s waybill (permission `orders:write`)',
       description:
-        'A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. The shipment becomes `cancelled`, and the order can get a new one.',
+        'A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. `shipmentId` names the shipment to delete, so a page loaded before a colleague made a new waybill cannot delete that one. The shipment becomes `cancelled`, and the order can get a new one.',
       security: SESSION_SECURITY,
-      requestParams: { path: idParamsSchema },
+      requestParams: { path: idParamsSchema, query: cancelShipmentQuerySchema },
       responses: {
         '200': {
           description: 'The shipment, now `cancelled`.',
@@ -2013,7 +2014,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order, or it has no waybill (`not_found`).'),
         '409': problem(
-          'The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`).',
+          'The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or the order has another waybill by now (`shipment_changed`).',
         ),
         '503': problem('Nova Poshta did not answer; nothing changed (`carrier_unavailable`).'),
       },

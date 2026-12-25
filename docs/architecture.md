@@ -69,7 +69,8 @@ exported service, which may take the caller's transaction, or reacts to its even
   area; up to six spec rows follow them from 1024 px, a longer list (and any below 1024 px) goes
   under both columns, in two columns when long; then the description, folded past four lines,
   and four other products of the category. Each attribute is its own choice (colour squares, size
-  buttons) linking to the variant that keeps the other choices; on a phone a bar with the length,
+  buttons) linking to the variant that keeps the other choices, else to one in stock, and struck out
+  only when every variant with it is sold out (#432); on a phone a bar with the length,
   the total and "Додати в кошик" follows once the main button scrolls away, submitting the same form.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299).
@@ -496,7 +497,7 @@ erDiagram
         text status "pending | sent | failed"
         text provider_message_id "SES MessageId"
         timestamptz sent_at
-        text failure_reason "the provider's error name"
+        text failure_reason "the provider's error name, gave_up or outdated"
     }
     outbox_events {
         uuid id PK
@@ -748,7 +749,8 @@ An event is defined in the module that produces it (`defineEvent('order.placed',
 validates the payload. A consumer is a job handler that declares `consumes: orderPlaced`; the
 relay routes each event to every handler that consumes it. Payloads carry IDs and small facts,
 never personal data: consumers read the current state through the owning module's service
-(#157). Published events are deleted after 7 days; unpublished ones never are.
+(#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
+`notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 
 One consumer runs today, marked below; the others arrive with the phase named. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list

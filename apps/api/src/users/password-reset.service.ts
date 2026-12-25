@@ -11,7 +11,7 @@ import { userPasswordResetRequested } from './users.events.js';
 import { users } from './users.schema.js';
 
 /** A reset link works for an hour (OWASP Forgot Password Cheat Sheet). */
-const TOKEN_LIFETIME = sql`interval '1 hour'`;
+export const RESET_LINK_MS = 60 * 60 * 1000;
 
 /** What the reset email needs: the fresh token and who to write to. */
 export interface PasswordResetToIssue {
@@ -79,7 +79,7 @@ export class PasswordResetService {
       .update(users)
       .set({
         passwordResetTokenHash: hashSecretToken(token),
-        passwordResetExpiresAt: sql`now() + ${TOKEN_LIFETIME}`,
+        passwordResetExpiresAt: sql`now() + ${RESET_LINK_MS} * interval '1 millisecond'`,
       })
       .where(eq(users.id, userId))
       .returning({ email: users.email, firstName: users.firstName, locale: users.locale });
