@@ -64,6 +64,7 @@ describe('email verification (real Postgres and Redis)', () => {
     job = new EmailVerificationJob(
       new EmailService(database.db, sender, {
         from: { address: 'no-reply@shop.example.ua', name: null },
+        replyTo: 'help@shop.example.ua',
         storefrontUrl: STOREFRONT,
         staffAlertEmail: null,
       }),
@@ -146,6 +147,10 @@ describe('email verification (real Postgres and Redis)', () => {
     expect(email?.to).toBe(user.email);
     expect(email?.subject).toBe('Підтвердіть свою електронну пошту');
     expect(email?.text).toContain(`${STOREFRONT}/verify-email#token=`);
+    // The address is not confirmed: the name may be a stranger's text for its owner (#476 U4).
+    expect(email?.text).toMatch(/^Вітаємо!\n/);
+    expect(email?.html).not.toContain('Олена');
+    expect(email?.replyTo).toBe('help@shop.example.ua');
     // Only a hash is stored.
     const token = tokenFrom(email);
     const [row] = await database.db.select().from(users).where(eq(users.id, user.id));

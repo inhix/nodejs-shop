@@ -97,7 +97,7 @@ The complete list; the code in the orders module implements exactly this table.
 | (new) | `order_placed` | `pending_payment` | customer | card payment; stock reserved |
 | (new) | `order_placed` | `confirmed` | customer | COD; stock reserved; COD limits pass |
 | `pending_payment` | `payment_succeeded` | `paid` | verified webhook, reconciliation job | amount and currency match the order |
-| `pending_payment` | `switched_to_cod` | `confirmed` | customer | no payment attempt in progress or succeeded; COD limits pass |
+| `pending_payment` | `switched_to_cod` | `confirmed` | customer | no payment attempt in progress or succeeded; COD limits pass; not to a parcel locker (ADR 0020) |
 | `paid`, `confirmed` | `fulfilment_started` | `fulfilling` | staff | none |
 | `fulfilling` | `parcel_accepted` | `shipped` | tracking job, staff | a shipment exists for the order |
 | `shipped` | `parcel_delivered` | `delivered` | tracking job | none |

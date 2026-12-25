@@ -15,13 +15,16 @@ import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import type { AuthFormState } from './form-actions';
-import { invalid, PROFILE_FIELDS, refill, refused, send } from './form-actions';
+import { invalid, PROFILE_FIELDS, refill, refused, send, waitOf } from './form-actions';
 
 /** What a device form shows after its action (#336): `done`, or the API's code. */
 export interface DeviceActionState {
   readonly at: number;
   readonly done?: boolean;
   readonly error?: string;
+  /** With `rate_limited`: how long to wait, as in `AuthFormState`. */
+  readonly retryAfterMinutes?: number;
+  readonly retryAfterHours?: number;
   /** "Вийти на всіх інших": how many devices could not be signed out. */
   readonly failed?: number;
 }
@@ -94,8 +97,8 @@ export async function signOutDevice(
 ): Promise<DeviceActionState> {
   const id = z.uuid().safeParse(form.get('sessionId'));
   if (!id.success) return { at: Date.now(), error: 'not_found' };
-  const error = await endSession(id.data);
-  if (error !== undefined) return { at: Date.now(), error };
+  const refusal = await endSession(id.data);
+  if (refusal !== undefined) return { at: Date.now(), ...refusal };
   refresh();
   return { at: Date.now(), done: true };
 }
@@ -106,8 +109,16 @@ export async function signOutDevice(
  */
 export async function signOutOtherDevices(): Promise<DeviceActionState> {
   const client = await getApiClient();
-  const sessions = await load(activeSessionListSchema, () => client.GET('/me/sessions'));
-  if (!sessions.ok) return { at: Date.now(), error: sessions.error.code };
+  let response: Response | undefined;
+  const sessions = await load(activeSessionListSchema, async () => {
+    const answer = await client.GET('/me/sessions');
+    response = answer.response;
+    return answer;
+  });
+  if (!sessions.ok) {
+    const { error } = sessions;
+    return { at: Date.now(), error: error.code, ...waitOf(error, response) };
+  }
   let failed = 0;
   for (const session of sessions.data.items) {
     if (session.current) continue;
@@ -117,11 +128,12 @@ export async function signOutOtherDevices(): Promise<DeviceActionState> {
   return failed === 0 ? { at: Date.now(), done: true } : { at: Date.now(), failed };
 }
 
-/** Ends one session; the API's code when it refused, `undefined` when it is gone. */
-async function endSession(id: string): Promise<string | undefined> {
+/** Ends one session; the API's code and wait when it refused, `undefined` when it is gone. */
+async function endSession(id: string): Promise<Omit<DeviceActionState, 'at'> | undefined> {
   const client = await getApiClient();
   const answer = await send(() => client.DELETE('/me/sessions/{id}', { params: { path: { id } } }));
-  if (!('response' in answer)) return answer.code;
+  if (!('response' in answer)) return { error: answer.code };
   if (answer.response.ok || answer.response.status === 404) return undefined;
-  return toApiError(answer.error, answer.response).code;
+  const error = toApiError(answer.error, answer.response);
+  return { error: error.code, ...waitOf(error, answer.response) };
 }

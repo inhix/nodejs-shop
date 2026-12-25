@@ -161,7 +161,7 @@ export class AdminOrdersService {
         this.shipments.shipmentForOrder(orderId),
         this.shipments.staffOptions(orderId),
         this.discounts.codeForOrder(orderId),
-        this.codBlocks.activeBlocks({ phone: order.customer.phone, userId: order.customer.userId }),
+        this.codBlocks.activeBlocks(order.customer),
       ]);
     // Customers are named on the order itself; only staff need looking up.
     const staffIdOf = (step: (typeof order.timeline)[number]) =>

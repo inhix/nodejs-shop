@@ -165,7 +165,8 @@ export interface OrderForEmail {
   readonly locale: Locale;
   readonly email: string;
   readonly firstName: string;
-  readonly guest: boolean;
+  /** `null`: a guest's order. */
+  readonly userId: string | null;
   /** The guest's order token, sealed with the checkout key as context; null once cleared. */
   readonly sealedToken: { readonly sealed: string; readonly context: string } | null;
 }
@@ -215,6 +216,8 @@ export interface PayableOrder {
   readonly locale: Locale;
   /** E.164; checkout's COD limit counts orders per phone (#174). */
   readonly customerPhone: string;
+  /** Lower-cased; an account's cash-on-delivery block also matches its email (#423 M7). */
+  readonly customerEmail: string;
 }
 
 /** Who acts on an order: its customer by session, or whoever holds a guest order's token. */
@@ -499,6 +502,7 @@ export class OrdersService {
         paymentDueAt: orders.paymentDueAt,
         locale: orders.locale,
         customerPhone: orders.customerPhone,
+        customerEmail: orders.customerEmail,
       })
       .from(orders)
       .where(and(eq(orders.id, orderId), callerAccess(caller) ?? sql`false`));
@@ -677,6 +681,15 @@ export class OrdersService {
     return kinds.length > 0 && kinds.every((row) => row.kind === 'sample');
   }
 
+  /** Whether the order goes to a parcel locker: it is paid by card only (ADR 0020). */
+  async goesToLocker(orderId: string): Promise<boolean> {
+    const [order] = await this.db
+      .select({ delivery: orders.deliverySnapshot })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    return order?.delivery?.kind === 'locker';
+  }
+
   /**
    * What a fiscal receipt needs from an order (ADR 0021, #259): the snapshotted lines (Ukrainian
    * name, item code, unit price, quantity), the discount, the shipping charge and the customer's email.
@@ -750,7 +763,7 @@ export class OrdersService {
       locale: row.locale,
       email: row.email,
       firstName: row.firstName,
-      guest: row.userId === null,
+      userId: row.userId,
       sealedToken:
         row.accessTokenSealed === null || row.checkoutKey === null
           ? null

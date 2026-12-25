@@ -1,12 +1,13 @@
 import type { Locale } from '@shop/contracts';
 
 import type { SecondFactorChange } from '../../users/users.events.js';
-import { escapeHtml, formatKyivTime, htmlLayout } from './format.js';
+import { escapeHtml, formatKyivTime, greeting, htmlLayout } from './format.js';
 import type { RenderedEmail } from './format.js';
 
 export interface SecondFactorChangedInput {
   readonly locale: Locale;
-  readonly firstName: string;
+  /** `null`: greeted without a name. */
+  readonly firstName: string | null;
   readonly change: SecondFactorChange;
   /** When it happened (ISO 8601); the email may arrive later. */
   readonly at: string;
@@ -15,7 +16,6 @@ export interface SecondFactorChangedInput {
 }
 
 interface Texts {
-  readonly greeting: (name: string) => string;
   /** The subject says what happened, for someone who reads only that. */
   readonly changes: Readonly<Record<SecondFactorChange, { subject: string; body: string }>>;
   readonly when: (time: string) => string;
@@ -27,7 +27,6 @@ interface Texts {
 
 const TEXT: Readonly<Record<Locale, Texts>> = {
   uk: {
-    greeting: (name) => `Вітаємо, ${name}!`,
     changes: {
       enabled: {
         subject: 'Двоетапний вхід увімкнено',
@@ -57,7 +56,6 @@ const TEXT: Readonly<Record<Locale, Texts>> = {
     tellAdmin: 'І повідомте адміністратора магазину.',
   },
   en: {
-    greeting: (name) => `Hello, ${name}!`,
     changes: {
       enabled: {
         subject: 'Two-step sign-in was turned on',
@@ -92,10 +90,10 @@ const TEXT: Readonly<Record<Locale, Texts>> = {
 export function renderSecondFactorChanged(input: SecondFactorChangedInput): RenderedEmail {
   const t = TEXT[input.locale];
   const { subject, body } = t.changes[input.change];
-  const greeting = t.greeting(input.firstName);
+  const hello = greeting(input.locale, input.firstName);
   const when = t.when(formatKyivTime(input.at, input.locale));
   const text = [
-    greeting,
+    hello,
     '',
     body,
     when,
@@ -109,7 +107,7 @@ export function renderSecondFactorChanged(input: SecondFactorChangedInput): Rend
   const html = htmlLayout(
     input.locale,
     subject,
-    `<p>${escapeHtml(greeting)}</p>
+    `<p>${escapeHtml(hello)}</p>
 <p>${escapeHtml(body)}<br>${escapeHtml(when)}</p>
 <p>${escapeHtml(t.wasYou)}</p>
 <p>${escapeHtml(t.notYou)}<br><a href="${escapeHtml(input.newPasswordUrl)}">${escapeHtml(t.button)}</a></p>

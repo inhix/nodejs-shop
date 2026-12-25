@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import en from '../../messages/en.json';
+import uk from '../../messages/uk.json';
 import { checkoutError, checkoutFieldError } from './checkout-errors';
 
 describe('checkoutError', () => {
@@ -13,6 +15,8 @@ describe('checkoutError', () => {
     ['order_too_valuable_for_locker', 'tooValuableForLocker', 'delivery'],
     ['cod_unavailable', 'codUnavailable', 'form'],
     ['cod_limit', 'codLimit', 'form'],
+    ['rate_limited', 'rateLimited', 'form'],
+    ['order_limit', 'orderLimit', 'form'],
     ['too_many_unpaid_orders', 'tooManyUnpaid', 'form'],
     ['card_payments_unavailable', 'cardsOff', 'form'],
     ['price_changed', 'priceChanged', 'form'],
@@ -28,6 +32,11 @@ describe('checkoutError', () => {
   ])('%s → %s (%s)', (code, key, place) => {
     expect(checkoutError(code)).toEqual({ key, place });
   });
+});
+
+it('tells who meets the hourly order limit how long to wait at most and what else works', () => {
+  expect(uk.Checkout.errors.orderLimit).toMatch(/не більше години.*підтвердженою поштою/);
+  expect(en.Checkout.errors.orderLimit).toMatch(/an hour at most.*confirmed email/);
 });
 
 describe('checkoutFieldError', () => {

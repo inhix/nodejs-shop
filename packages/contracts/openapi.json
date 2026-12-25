@@ -1063,6 +1063,102 @@
       }
     },
     "/me/second-factor": {
+      "get": {
+        "operationId": "getSecondFactor",
+        "tags": [
+          "auth"
+        ],
+        "summary": "How many recovery codes the signed-in user has left",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number of unused recovery codes, never the codes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This session has not passed the second factor (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has no second factor (`second_factor_off`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "startSecondFactor",
         "tags": [
@@ -3379,7 +3475,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines).",
+            "description": "Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3546,7 +3642,7 @@
             }
           },
           "400": {
-            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "description": "Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4392,7 +4488,7 @@
             }
           },
           "409": {
-            "description": "The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this order (`cod_unavailable`).",
+            "description": "The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this order (`cod_unavailable`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5219,7 +5315,7 @@
             }
           },
           "429": {
-            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "description": "Too many requests (`rate_limited`), or 30 orders in an hour from this IP by guests and accounts without a confirmed email (`order_limit`): a customer with a confirmed email can still order. Retry after `Retry-After` seconds.",
             "headers": {
               "Retry-After": {
                 "required": true,
@@ -7030,7 +7126,7 @@
           "admin"
         ],
         "summary": "Block cash on delivery for a phone or an account (permission `orders:write`)",
-        "description": "Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account, which does not tell the customer about the block; card payment still works. Orders already open are left as they are.",
+        "description": "Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account (also for a guest’s order with the account’s email), which does not tell the customer about the block; card payment still works. Orders already open are left as they are.",
         "security": [
           {
             "session": []
@@ -12974,12 +13070,14 @@
           "firstName": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Latin or Cyrillic letters, apostrophes, hyphens and spaces only."
           },
           "lastName": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Latin or Cyrillic letters, apostrophes, hyphens and spaces only."
           },
           "locale": {
             "default": "uk",
@@ -13109,7 +13207,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts."
+        "description": "Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts."
       },
       "ChangePasswordRequest": {
         "type": "object",
@@ -14197,7 +14295,8 @@
             "default": 5,
             "type": "integer",
             "minimum": 1,
-            "maximum": 1000
+            "maximum": 1000,
+            "description": "In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`."
           },
           "quantityStep": {
             "default": 1,
@@ -14407,7 +14506,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 1000000000,
-            "description": "Goods on the shelf without those of open orders. On hand becomes this plus what is reserved."
+            "description": "Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m."
           },
           "expectedOnHand": {
             "type": "integer",
@@ -14459,7 +14558,8 @@
           "minQuantity": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1000
+            "maximum": 1000,
+            "description": "In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`."
           },
           "quantityStep": {
             "type": "integer",
@@ -14961,6 +15061,20 @@
           "required",
           "verified"
         ]
+      },
+      "SecondFactorStatus": {
+        "type": "object",
+        "properties": {
+          "recoveryCodesLeft": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "recoveryCodesLeft"
+        ],
+        "additionalProperties": false
       },
       "SecondFactorSetup": {
         "type": "object",
@@ -17666,7 +17780,8 @@
           "reserved",
           "available"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "In pieces, or in steps of 10 cm of fabric: 500 is 50 m."
       },
       "AdminProductImage": {
         "type": "object",
@@ -17788,7 +17903,8 @@
           "available",
           "variantId"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "In pieces, or in steps of 10 cm of fabric: 500 is 50 m."
       },
       "AdminOverview": {
         "type": "object",

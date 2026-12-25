@@ -8,6 +8,13 @@ export const RECOVERY_CODE_COUNT = 10;
 /** Field error code of a wrong, already used or malformed code, in `errors[].code`. */
 export const INCORRECT_SECOND_FACTOR_CODE = 'incorrect_code';
 
+/** `GET /me/second-factor`: how many recovery codes still work, never the codes. */
+export const secondFactorStatusSchema = z
+  .object({ recoveryCodesLeft: z.int().min(0).max(RECOVERY_CODE_COUNT) })
+  .meta({ id: 'SecondFactorStatus' });
+
+export type SecondFactorStatus = z.infer<typeof secondFactorStatusSchema>;
+
 /** `POST /me/second-factor`: the password again, so a borrowed session cannot set one up. */
 export const startSecondFactorRequestSchema = z
   .strictObject({ currentPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH) })

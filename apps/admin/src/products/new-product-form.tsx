@@ -7,10 +7,18 @@ import { useActionState } from 'react';
 import { CategoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { SelectField } from '../staff/select-field';
+import { keepingTyped } from '../staff/lost-answer';
+import { typedIn } from './form-input';
 import { FormResult } from './form-result';
 import { createProduct } from './product-form-actions';
-import type { NewProductField } from './product-form-state';
+import { NEW_PRODUCT_FIELDS } from './product-form-state';
+import type { NewProductField, NewProductState } from './product-form-state';
 import { SlugField } from './slug-field';
+
+const send = keepingTyped<NewProductState>(createProduct, (form) => ({
+  problem: 'unavailable',
+  typed: typedIn(form, NEW_PRODUCT_FIELDS),
+}));
 
 interface NewProductFormProps {
   categories: readonly CategoryOption[];
@@ -21,7 +29,7 @@ interface NewProductFormProps {
 /** Only what the shop needs to keep a draft (#455); everything else is set on its page. */
 export function NewProductForm({ categories, categoryId = '' }: NewProductFormProps) {
   const t = useTranslations('ProductForm');
-  const [state, run, pending] = useActionState(createProduct, {});
+  const [state, run, pending] = useActionState(send, {});
   const { typed } = state;
   const field = (name: NewProductField) => {
     const error = state.errors?.[name];

@@ -180,7 +180,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** How many recovery codes the signed-in user has left */
+        get: operations["getSecondFactor"];
         put?: never;
         /**
          * Start setting up an authenticator app (staff and admins)
@@ -965,7 +966,7 @@ export interface paths {
         put?: never;
         /**
          * Block cash on delivery for a phone or an account (permission `orders:write`)
-         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account, which does not tell the customer about the block; card payment still works. Orders already open are left as they are.
+         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account (also for a guest’s order with the account’s email), which does not tell the customer about the block; card payment still works. Orders already open are left as they are.
          */
         post: operations["createCodBlock"];
         delete?: never;
@@ -1570,7 +1571,9 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             firstName: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             lastName: string;
             /** @default uk */
             locale?: components["schemas"]["Locale"];
@@ -1594,7 +1597,7 @@ export interface components {
             token: string;
             newPassword: string;
         };
-        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts. */
+        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts. */
         UpdateProfileRequest: {
             firstName?: string;
             lastName?: string;
@@ -1846,7 +1849,10 @@ export interface components {
             measure: "length";
             sku: components["schemas"]["Sku"];
             pricePerMetre: components["schemas"]["PricePerMetreInput"];
-            /** @default 5 */
+            /**
+             * @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`.
+             * @default 5
+             */
             minQuantity?: number;
             /** @default 1 */
             quantityStep?: number;
@@ -1889,7 +1895,7 @@ export interface components {
             sortOrder?: number;
         };
         SetStockRequest: {
-            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. */
+            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m. */
             available: number;
             expectedOnHand: number;
             expectedReserved: number;
@@ -1905,6 +1911,7 @@ export interface components {
             sku?: components["schemas"]["Sku"];
             price?: components["schemas"]["PriceInput"];
             pricePerMetre?: components["schemas"]["PricePerMetreInput"];
+            /** @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`. */
             minQuantity?: number;
             quantityStep?: number;
             attributes?: components["schemas"]["VariantAttributes"];
@@ -2034,6 +2041,9 @@ export interface components {
         };
         /** @enum {string} */
         SecondFactorState: "off" | "setup_required" | "required" | "verified";
+        SecondFactorStatus: {
+            recoveryCodesLeft: number;
+        };
         /** @description Shown once. It does nothing until a code from the app confirms it. */
         SecondFactorSetup: {
             secret: string;
@@ -2603,6 +2613,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         Stock: {
             onHand: number;
             reserved: number;
@@ -2628,6 +2639,7 @@ export interface components {
         AdminProductImageList: {
             items: components["schemas"]["AdminProductImage"][];
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         VariantStock: {
             onHand: number;
             reserved: number;
@@ -3619,6 +3631,75 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSecondFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number of unused recovery codes, never the codes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorStatus"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description This session has not passed the second factor (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The account has no second factor (`second_factor_off`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4916,7 +4997,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines). */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5081,7 +5162,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5497,7 +5578,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this order (`cod_unavailable`). */
+            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this order (`cod_unavailable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6007,7 +6088,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            /** @description Too many requests (`rate_limited`), or 30 orders in an hour from this IP by guests and accounts without a confirmed email (`order_limit`): a customer with a confirmed email can still order. Retry after `Retry-After` seconds. */
             429: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

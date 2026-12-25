@@ -244,7 +244,7 @@
       "passwordBreached": "This password appears in lists of breached passwords. Choose another one.",
       "nameMissing": "Fill in this field.",
       "nameLong": "Too long.",
-      "nameCharacters": "Contains characters that are not allowed.",
+      "nameCharacters": "Only letters, apostrophes, hyphens and spaces.",
       "checkField": "Check this field.",
       "passwordIncorrect": "The current password is wrong.",
       "required": "Fill in this field.",
@@ -335,6 +335,7 @@
     "noPassword": "Forgot your password, or was it not you who signed up? Set a new password: that confirms your email too and signs out every device.",
     "toReset": "Set a new password",
     "toAccount": "Go to your account",
+    "retry": "Try again",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
   },
   "Checkout": {
@@ -405,6 +406,7 @@
       "codLimit": "Two cash-on-delivery orders are already on their way to this phone. Pay by card or wait for one of them.",
       "codUnavailable": "Cash on delivery is not available for this order. Pay by card.",
       "tooManyUnpaid": "You already have three unpaid orders. Pay or cancel one of them.",
+      "orderLimit": "Too many orders were placed from your network in the last hour. Try again later (the wait is an hour at most), or sign in to an account with a confirmed email.",
       "cardsOff": "Card payment is not available right now. Choose pay on collection.",
       "priceChanged": "The total has changed: it is now {total}. Check your order and confirm again.",
       "orderTooLarge": "The total is too large for one order. Split it into several.",
@@ -508,6 +510,7 @@
       "codUnavailable": "Pay on delivery isn't available for this order. Pay by card.",
       "nothingAdded": "None of these items is on sale now.",
       "lengthChanged": "We no longer cut that length: the fabric's minimum or step has changed. Choose a length on the fabric's page.",
+      "codAtLocker": "Parcel lockers do not take cash on delivery. Pay for the order by card.",
       "notFound": "Order not found. Reload the page.",
       "tooMany": "Too many attempts. Wait a minute.",
       "busy": "The service is busy right now. Try again in a moment.",
