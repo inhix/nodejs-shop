@@ -301,7 +301,12 @@ export class JobRunner {
     // events it writes keep it. Scheduled jobs carry none.
     const trace = traceFrom(job.data);
     const run = (): Promise<void> =>
-      handler.handle(parsed.data, { jobId: job.id ?? '', attempt: job.attemptsMade + 1 });
+      handler.handle(parsed.data, {
+        jobId: job.id ?? '',
+        attempt: job.attemptsMade + 1,
+        // The time BullMQ planned this run for; it sets it for cron patterns only.
+        ...(job.opts.prevMillis !== undefined && { dueAt: new Date(job.opts.prevMillis) }),
+      });
     const bindings = { job: job.name, jobId: job.id, ...trace };
     const inLogContext = this.options.logContext ?? ((_bindings, fn) => fn());
     try {

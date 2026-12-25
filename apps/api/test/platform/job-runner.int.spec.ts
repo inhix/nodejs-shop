@@ -6,7 +6,7 @@ import { DrizzleQueryError } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import type { JobHandler } from '../../src/platform/queue/job-handler.js';
+import type { JobContext, JobHandler } from '../../src/platform/queue/job-handler.js';
 import { JobRunner } from '../../src/platform/queue/job-runner.js';
 import type { JobRunnerOptions } from '../../src/platform/queue/job-runner.js';
 import { createQueueRedisClient, queueConnection } from '../../src/platform/queue/queue-redis.js';
@@ -285,6 +285,36 @@ describe('JobRunner (real Redis)', () => {
     const [fired] = await runner.queue('housekeeping').getJobs(['completed']);
     expect(fired?.data).toEqual({});
     expect(fired?.opts.attempts).toBe(QUICK_RETRIES.attempts);
+  });
+
+  it('tells a cron job when it was due, on a retry too (#567)', async () => {
+    const seen: JobContext[] = [];
+    const runner = await startRunner(
+      [
+        {
+          ...recordingHandler('test.clock').handler,
+          schema: z.object({}).strict(),
+          schedule: { pattern: '* * * * * *', tz: 'Europe/Kyiv' },
+          handle: (_data: unknown, context: JobContext) => {
+            seen.push(context);
+            return context.attempt === 1
+              ? Promise.reject(new Error('fails once'))
+              : Promise.resolve();
+          },
+        },
+      ],
+      url,
+      { defaultJobOptions: QUICK_RETRIES },
+    );
+
+    await expect.poll(() => seen.some((run) => run.attempt === 2), { timeout: 10_000 }).toBe(true);
+    await runner.close();
+
+    const retry = seen.find((run) => run.attempt === 2);
+    const first = seen.find((run) => run.jobId === retry?.jobId);
+    expect(retry?.dueAt).toEqual(first?.dueAt);
+    // On the second, as the pattern says, not when it happened to run.
+    expect(retry?.dueAt?.getMilliseconds()).toBe(0);
   });
 
   it('removes a retired schedule on its periodic check, even one an older worker put back (#200)', async () => {

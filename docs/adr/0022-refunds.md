@@ -297,3 +297,15 @@ changed: staff decide whether the order should be cancelled.
   refunded. monobank's failed `cancelList` entries are ignored, and a partial refund is reported as
   a different amount; that the statement's list has the fields of `invoice/status` is an assumption.
   LiqPay's `wait_compensation` is paid, as in the webhook path.
+
+### Refunds that got stuck or finished too early (#567; 2026-12-25)
+
+- **A provider that refuses the status check** (a 4xx, say for a revoked token) no longer keeps a
+  refund `pending` for good. Until a day after the payment's first refund it is asked again, as
+  before; then the refund becomes `failed`, so staff are told and can send a transfer. An outage
+  still never fails a refund. This amends "a status check never fails a refund" above.
+- **"From later payments" goes for every refund.** One made in LiqPay's cabinet, or found reversed
+  after a refusal, also waits as `processing` until LiqPay confirms it. Before, it counted as paid
+  out: the order was completed and the return receipt issued while the customer had nothing.
+- **Money found back while staff switch to a transfer** is recorded the way a webhook does it, under
+  the payment's lock, so a retry that has just started is settled instead of clashing with it.

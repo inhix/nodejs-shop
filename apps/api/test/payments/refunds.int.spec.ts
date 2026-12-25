@@ -527,6 +527,40 @@ describe('refunds (real Postgres, fake provider)', () => {
     expect(await service.requestForOrder(order.orderId)).toBe(true);
   });
 
+  it('hands a refund to staff once the provider refused to answer about it for a day (#567)', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    const requestedHoursAgo = (hours: number) =>
+      database.db
+        .update(refunds)
+        .set({ createdAt: sql`now() - make_interval(hours => ${hours})` })
+        .where(eq(refunds.id, refund?.id ?? ''));
+    monobank.status = 'refuses';
+
+    await requestedHoursAgo(23);
+    expect(await service.process(refund?.id ?? '')).toBe('retry');
+    monobank.status = 'down';
+    await requestedHoursAgo(25);
+    // An outage is no refusal, however long.
+    expect(await service.process(refund?.id ?? '')).toBe('retry');
+    monobank.status = 'refuses';
+    expect(await service.process(refund?.id ?? '')).toBe('failed');
+
+    expect(monobank.refundCalls).toEqual([]);
+    expect(await eventsOf(refund?.id ?? '')).toEqual(['refund.requested', 'refund.failed']);
+    // Staff see it, and can send a transfer instead.
+    expect(refusedRefund(await service.refundsForOrder(order.orderId))?.id).toBe(refund?.id);
+    expect(await service.needingStaff()).toContainEqual(
+      expect.objectContaining({ orderId: order.orderId, kind: 'refund_refused' }),
+    );
+
+    // The next day's try does not hide it from them for another day.
+    expect(await service.requestForOrder(order.orderId)).toBe(true);
+    const again = (await refundsOf(order.orderId)).at(-1);
+    expect(await service.process(again?.id ?? '')).toBe('failed');
+  });
+
   it('records a COD refund as a bank transfer for staff, without calling a provider', async () => {
     const order = await waitingForRefund('cod');
 
@@ -928,6 +962,23 @@ describe('refunds (real Postgres, fake provider)', () => {
       expect(await statusesOf(order.paymentId)).toEqual(['succeeded']);
     });
 
+    it('settles the retry that started while the provider was asked (#567)', async () => {
+      const order = await refusedOrder();
+      monobank.status = 'reversed';
+      monobank.duringStatusCheck = () => service.requestMissing();
+      // Only the check made for staff starts the retry; the retry's own finds nothing to do.
+      const once = monobank.duringStatusCheck;
+      monobank.duringStatusCheck = () => {
+        monobank.duringStatusCheck = undefined;
+        return once();
+      };
+
+      expect(await service.settleIfReversed(order.refundId)).toBe(true);
+
+      expect(await statusesOf(order.paymentId)).toEqual(['failed', 'succeeded']);
+      expect(await orderStatus(order.orderId)).toBe('refunded');
+    });
+
     it('throws while the provider does not answer: the money may be on its way', async () => {
       const order = await refusedOrder();
       monobank.status = 'down';
@@ -1224,6 +1275,48 @@ describe('refunds (real Postgres, fake provider)', () => {
 
       expect((await refundsOf(order.orderId))[0]?.status).toBe('succeeded');
       expect(await eventsOf(order.refundId)).toEqual(['refund.requested', 'refund.succeeded']);
+    });
+
+    it('made in the cabinet: recorded, but not as money the customer has (#567)', async () => {
+      const order = await waitingForRefund();
+
+      await callback(order, true);
+
+      const [manual] = await refundsOf(order.orderId);
+      expect(manual).toMatchObject({
+        reason: 'manual',
+        status: 'processing',
+        failureReason: 'from_future_income',
+      });
+      expect(await eventsOf(manual?.id ?? '')).toEqual(['refund.waiting_for_income']);
+      expect(await service.requestForOrder(order.orderId)).toBe(false);
+      expect(await orderStatus(order.orderId)).toBe('refund_pending');
+
+      await callback(order);
+      expect(await eventsOf(manual?.id ?? '')).toEqual([
+        'refund.waiting_for_income',
+        'refund.succeeded',
+      ]);
+      // The hourly catch-up completes the order, as for any refund made outside the shop.
+      await service.requestMissing();
+      expect(await orderStatus(order.orderId)).toBe('refunded');
+      expect(await refundsOf(order.orderId)).toHaveLength(1);
+    });
+
+    it('after a refusal: the refused refund waits again, and the order with it (#567)', async () => {
+      const order = await requested();
+      monobank.answer = 'refused';
+      expect(await service.process(order.refundId)).toBe('failed');
+
+      await callback(order, true);
+
+      expect(await refundsOf(order.orderId)).toMatchObject([
+        { id: order.refundId, status: 'processing', failureReason: 'from_future_income' },
+      ]);
+      expect(await orderStatus(order.orderId)).toBe('refund_pending');
+
+      await callback(order);
+      expect(await orderStatus(order.orderId)).toBe('refunded');
     });
 
     it('can be confirmed by staff once 14 days passed without LiqPay, who are told once', async () => {

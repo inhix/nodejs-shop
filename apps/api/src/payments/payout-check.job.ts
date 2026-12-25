@@ -8,7 +8,7 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
-import type { JobHandler } from '../platform/queue/job-handler.js';
+import type { JobContext, JobHandler } from '../platform/queue/job-handler.js';
 import { PAYMENT_PROVIDERS } from './payment-provider.js';
 import type { PaymentProviders } from './payment-provider.js';
 import { comparePayouts, previousKyivDay } from './payout-check.js';
@@ -45,8 +45,9 @@ export class PayoutCheckJob implements JobHandler<Record<string, never>> {
     @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
-  async handle(): Promise<void> {
-    await this.check(new Date());
+  /** The day before it was due: run again days later, it still checks that day. */
+  async handle(_data: Record<string, never>, { dueAt }: JobContext): Promise<void> {
+    await this.check(dueAt ?? new Date());
   }
 
   /** Checks the Kyiv day before `now`; returns the differences found, per provider. */

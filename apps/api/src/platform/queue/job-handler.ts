@@ -12,6 +12,11 @@ export interface JobContext {
   readonly jobId: string;
   /** 1 for the first try, 2 for the first retry, and so on. */
   readonly attempt: number;
+  /**
+   * When a job with a cron `pattern` was due. A late run or a retry keeps it, so work about a
+   * certain day asks this, not the clock. Undefined for every other job.
+   */
+  readonly dueAt?: Date;
 }
 
 /**

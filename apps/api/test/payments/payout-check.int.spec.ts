@@ -156,6 +156,21 @@ describe('the daily payout check (real Postgres, scripted provider)', () => {
     return rows.map((row) => row.payload as Record<string, unknown>);
   }
 
+  it('run again days later, still checks the day it was due for (#567)', async () => {
+    const day = december(1);
+    const { paymentId } = await paid(45_000, day.inDay);
+
+    await job().handle({}, { jobId: 'late', attempt: 1, dueAt: day.now });
+
+    expect(await mismatchEvents()).toContainEqual(
+      expect.objectContaining({
+        day: day.label,
+        mismatches: [expect.objectContaining({ kind: 'missing_there', paymentId })],
+      }),
+    );
+    await database.db.delete(outboxEvents);
+  });
+
   it('alerts nothing when both sides agree, and leaves refunded payments out', async () => {
     const day = december(3);
     const matching = await paid(45_000, day.inDay);
