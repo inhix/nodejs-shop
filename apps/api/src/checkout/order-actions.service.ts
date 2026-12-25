@@ -9,11 +9,8 @@ import { OrdersService } from '../orders/orders.service.js';
 import type { OrderCaller, PayableOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { CodBlocksService, codUnavailable } from './cod-blocks.service.js';
-import {
-  lockersByCardOnly,
-  MAX_OPEN_COD_ORDERS_PER_PHONE,
-  samplesByCardOnly,
-} from './checkout.service.js';
+import { MAX_OPEN_COD_ORDERS_PER_PHONE, samplesByCardOnly } from './checkout.service.js';
+import { lockersByCardOnly } from './recipient-check.js';
 
 /** Statuses a customer may cancel from (ADR 0011); later ones go through staff and refunds. */
 const CANCELLABLE = new Set(['pending_payment', 'confirmed']);
@@ -77,12 +74,9 @@ export class OrderActionsService {
     const order = await this.find(orderId, caller);
     if (order.paymentMethod !== 'cod') {
       if (order.status !== 'pending_payment') throw notSwitchable();
-      // An order's lines and delivery never change, so these need no lock.
+      // An order's lines never change, so this needs no lock.
       if (await this.orders.hasOnlySamples(order.id)) {
         throw new ProblemException(HttpStatus.CONFLICT, samplesByCardOnly);
-      }
-      if (await this.orders.goesToLocker(order.id)) {
-        throw new ProblemException(HttpStatus.CONFLICT, lockersByCardOnly);
       }
       await this.db.transaction(async (tx) => {
         await this.payments.lockOrderPayments(order.id, tx);
@@ -106,6 +100,10 @@ export class OrderActionsService {
         );
         // Paid or expired meanwhile: the order machine refused under the order's row lock.
         if (!result.ok) throw notSwitchable();
+        // Under that lock too: staff may have just moved the parcel to a locker (#470 S5).
+        if (await this.orders.goesToLocker(order.id, tx)) {
+          throw new ProblemException(HttpStatus.CONFLICT, lockersByCardOnly);
+        }
         await this.payments.createCodPayment(order.id, order.totalAmount, tx);
       });
       this.logger.log({ orderId: order.id }, 'Order switched to cash on delivery');
