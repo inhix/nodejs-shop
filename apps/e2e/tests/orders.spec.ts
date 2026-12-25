@@ -105,3 +105,23 @@ test("LiqPay's form leaves checkout, and the order page sees the payment (#430 T
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}\?from=bank$/);
   await expect(page.getByText('Оплачено').first()).toBeVisible({ timeout: 30_000 });
 });
+
+test('a new city takes the old branch away, so no parcel goes to the wrong city (#430 TP3)', async ({
+  page,
+}) => {
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, phone: uniquePhone() });
+  await page.getByRole('combobox', { name: 'Місто' }).fill('Дослі');
+  await page.getByRole('option', { name: /Дослідне/ }).click();
+  const branch = page.getByRole('radio', { name: /Відділення №7/ });
+  await expect(branch).toBeVisible();
+
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page.getByText('Виберіть відділення або поштомат').first()).toBeVisible();
+  await expect(page).toHaveURL(/\/checkout$/);
+
+  await branch.check();
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  await expect(page.getByText('Дослідне, Нова, 7')).toBeVisible();
+});
