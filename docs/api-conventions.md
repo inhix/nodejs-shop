@@ -132,6 +132,8 @@ filter in `src/http/problem-details.filter.ts`:
   escapes, zero-width spaces, right-to-left overrides); long texts keep line breaks, tabs and
   the zero-width joiner. Use `lineTextSchema` / `longTextSchema` from `packages/contracts`
   for new text fields (#128).
+- A first, last or paternal name with anything but letters, apostrophes, hyphens and spaces is
+  `custom` at its field, at `POST /auth/register` and, when it changed, at `PATCH /me` (#476).
 - A rule across fields is reported at the field to fix, with Zod's `custom` code: e.g.
   `minPrice` above `maxPrice` on `GET /store/products` (#128).
 - Rules checked by a service are reported the same way, as a field error with its own

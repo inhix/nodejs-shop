@@ -240,7 +240,7 @@
       "passwordBreached": "This password appears in lists of breached passwords. Choose another one.",
       "nameMissing": "Fill in this field.",
       "nameLong": "Too long.",
-      "nameCharacters": "Contains characters that are not allowed.",
+      "nameCharacters": "Only letters, apostrophes, hyphens and spaces.",
       "checkField": "Check this field.",
       "passwordIncorrect": "The current password is wrong.",
       "required": "Fill in this field.",

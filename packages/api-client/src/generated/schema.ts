@@ -1550,7 +1550,9 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             firstName: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             lastName: string;
             /** @default uk */
             locale?: components["schemas"]["Locale"];
@@ -1574,7 +1576,7 @@ export interface components {
             token: string;
             newPassword: string;
         };
-        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts. */
+        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts. */
         UpdateProfileRequest: {
             firstName?: string;
             lastName?: string;
