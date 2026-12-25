@@ -17,7 +17,8 @@ export interface CuttableProxy {
 
 /**
  * A TCP proxy in front of a real server (Redis in these tests) that can cut every open
- * connection at once, and refuse new ones for a while, without changing its port.
+ * connection at once, and refuse new ones for a while, without changing its port. `target` is read
+ * on every connection, so a test can point it at the new port a container gets when it restarts.
  */
 export function cuttableProxy(target: { host: string; port: number }): CuttableProxy {
   const open = new Set<Socket>();

@@ -4,6 +4,7 @@ import type { IRedisClient } from 'bullmq';
 import { createClient } from 'redis';
 
 import { CONNECTION_WARNING_INTERVAL_MS } from '../../redis/redis.module.js';
+import { isMissingScript } from './redis-errors.js';
 
 const MAX_RECONNECT_DELAY_MS = 5_000;
 
@@ -52,14 +53,57 @@ export type QueueRedisClient = ReturnType<typeof createQueueRedisClient>;
  * underneath keeps reconnecting, and the adapter re-emits each failure. An `error` event with
  * no listener throws, so a Redis outage crashed the process. Found by the "connections cut"
  * test in job-runner.int.spec.ts (#155).
+ *
+ * It also keeps BullMQ's Lua scripts in Redis (`keepScripts`).
  */
 export function queueConnection(client: QueueRedisClient): IRedisClient {
-  return guard(createNodeRedisClient(client), rateLimitedWarning('Queue connection error'));
+  return guard(
+    keepScripts(createNodeRedisClient(client)),
+    rateLimitedWarning('Queue connection error'),
+  );
 }
 
 function guard(adapter: IRedisClient, onError: (error: unknown) => void): IRedisClient {
   adapter.on('error', onError);
   const duplicate = adapter.duplicate.bind(adapter);
   adapter.duplicate = (...args: unknown[]) => guard(duplicate(...args), onError);
+  return adapter;
+}
+
+/**
+ * Loads BullMQ's scripts again whenever the connection comes back, and when a `MULTI` finds one
+ * missing. BullMQ loads them once, when it registers them, and a restarted or replaced Redis has
+ * none. A single command falls back to sending the whole script, but one inside a `MULTI`
+ * (`addBulk`, so the outbox relay) cannot: every such add would fail until a restart (#565).
+ *
+ * Only the queue's own connection needs this: scripts belong to the server, not to a connection.
+ */
+function keepScripts(adapter: IRedisClient): IRedisClient {
+  const scripts = new Map<string, Parameters<IRedisClient['defineCommand']>[1]>();
+  const define = adapter.defineCommand.bind(adapter);
+  adapter.defineCommand = (name, definition) => {
+    scripts.set(name, definition);
+    define(name, definition);
+  };
+  // Registering a script again only sends `SCRIPT LOAD`, which is harmless for one already there.
+  const reload = (): void => {
+    for (const [name, definition] of scripts) define(name, definition);
+  };
+  adapter.on('ready', reload);
+
+  const multi = adapter.multi.bind(adapter);
+  adapter.multi = () => {
+    const transaction = multi();
+    const exec = transaction.exec.bind(transaction);
+    transaction.exec = async () => {
+      try {
+        return await exec();
+      } catch (error) {
+        if (isMissingScript(error)) reload();
+        throw error;
+      }
+    };
+    return transaction;
+  };
   return adapter;
 }

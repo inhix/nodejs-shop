@@ -122,7 +122,11 @@ where those jobs cannot get in each other's way.
   in Redis is cleaned like the logs, so query values never land there (#183 I4). An outbox row
   whose job Redis refuses for good is logged and set aside for 5 minutes (`next_attempt_at`), so
   newer events go on, however many such rows there are; it is tried again after that, and the
-  backlog alarm keeps reporting it (#183 I10, #230). Completed jobs are kept
+  backlog alarm keeps reporting it (#183 I10, #230). An answer that says Redis itself is in trouble
+  (out of memory, loading, read-only, scripts missing) refuses no row: the pass fails, every event
+  keeps its place, and readiness fails once no pass has succeeded for 2 minutes (#565). BullMQ loads
+  its Lua scripts only once, so the queue connection loads them again whenever it comes back: a
+  restarted Redis has none, and `addBulk` cannot work without them. Completed jobs are kept
   for 1 day for debugging.
 - There is no staff screen for failed jobs. Staff get an email when a job fails for good, and
   developers use the logs and the `retry-failed-jobs` command (`docs/runbooks/money-problems.md`),
