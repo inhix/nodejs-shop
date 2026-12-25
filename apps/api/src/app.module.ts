@@ -3,6 +3,7 @@ import type { DynamicModule } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import type { DestinationStream } from 'pino';
 
+import { AssistantModule } from './assistant/assistant.module.js';
 import type { AppConfig } from './config/config.js';
 import { DatabaseModule } from './database/database.module.js';
 import { pinoOptions } from './logging/pino-options.js';
@@ -51,6 +52,7 @@ export class AppModule {
         PaymentsModule.forRoot(config),
         CheckoutModule.forRoot(config),
         ShippingModule.forRoot(config),
+        AssistantModule.forRoot(config),
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_CONFIG, useValue: config }],

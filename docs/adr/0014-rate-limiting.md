@@ -55,6 +55,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Verification emails (`POST /me/email-verification`, #267) | user | 5 per day |
 | Password reset emails (`POST /auth/password-reset/request`) | client IP | 20 per hour |
 | Password reset emails (`POST /auth/password-reset/request`) | email (hashed) | 3 per hour |
+| Questions to the staff's helper (`POST /admin/assistant/questions`, ADR 0038) | user | 30 per hour |
 
 - Login and password limits count failures only: the API checks the window before the
   attempt and counts it only if it fails. A successful login clears the email + IP window.

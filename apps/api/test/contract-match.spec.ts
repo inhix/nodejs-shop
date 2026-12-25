@@ -100,14 +100,15 @@ function routes(app: NestFastifyApplication): Route[] {
 
 type Operation = NonNullable<(typeof API_PATHS)[string]['get']>;
 
-/** The body schema: JSON, a form for provider callbacks (LiqPay, #177), or a PDF to print (#440). */
+/** The body schema: JSON, a form for provider callbacks (LiqPay, #177), a PDF to print (#440) or a stream (#549). */
 function bodySchema(holder: unknown): unknown {
   const content = (holder as { content?: Record<string, { schema?: unknown }> } | undefined)
     ?.content;
   return (
     content?.['application/json'] ??
     content?.['application/x-www-form-urlencoded'] ??
-    content?.['application/pdf']
+    content?.['application/pdf'] ??
+    content?.['application/x-ndjson']
   )?.schema;
 }
 

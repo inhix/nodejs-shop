@@ -1,0 +1,32 @@
+import type { AssistantEvent, AssistantMessage } from '@shop/contracts';
+
+/** Something the assistant may look up while it answers. It only reads, never changes anything. */
+export interface AssistantLookup {
+  readonly name: string;
+  readonly description: string;
+  /** Its one argument, and every value it can have. */
+  readonly argument: { readonly name: string; readonly values: readonly string[] };
+  readonly run: (value: string) => string | Promise<string>;
+}
+
+export interface AssistantRequest {
+  /** The rules and what never changes between questions, so the provider can cache it. */
+  readonly instructions: string;
+  /** What belongs to this question only, e.g. the page the person is on. */
+  readonly context: string;
+  /** The conversation, ending with the question. */
+  readonly messages: readonly AssistantMessage[];
+  readonly lookups: readonly AssistantLookup[];
+  /** Aborted when nobody waits for the answer any more. */
+  readonly signal: AbortSignal;
+}
+
+/**
+ * Writes text with a language model (ADR 0038). Business code depends on this, never on Claude.
+ * The answer always ends with one `end` event; a failure is that event, never an exception.
+ */
+export interface TextAssistant {
+  answer(request: AssistantRequest): AsyncIterable<AssistantEvent>;
+}
+
+export const TEXT_ASSISTANT = Symbol('TEXT_ASSISTANT');

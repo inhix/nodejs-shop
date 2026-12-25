@@ -195,4 +195,14 @@ export const RATE_LIMITS = {
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /**
+   * Questions to the staff's helper (#549, decision 3): each one costs money. In memory while
+   * Redis is down, so an outage does not lift the limit.
+   */
+  assistantQuestionsPerUser: {
+    scope: 'assistant-user',
+    limit: 30,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
 } as const satisfies Record<string, RateLimitPolicy>;

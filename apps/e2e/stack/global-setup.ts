@@ -18,6 +18,7 @@ import {
   E2E_API_ENV,
   FAKE_LIQPAY,
   FAKE_MONOBANK,
+  FAKE_CLAUDE,
   FAKE_NOVA_POSHTA,
   MAILPIT,
   PORTS,
@@ -158,6 +159,7 @@ export async function startStack({ withAdmin }: { withAdmin: boolean }): Promise
   await waitFor('storefront', () => answers(`${STOREFRONT}/health/live`));
   if (withAdmin) {
     await waitFor('fake Nova Poshta', () => answers(`${FAKE_NOVA_POSHTA}/`));
+    await waitFor('fake Claude', () => answers(`${FAKE_CLAUDE}/`));
     await waitFor('admin', () => answers(`${ADMIN}/health/live`));
   }
 
@@ -171,6 +173,7 @@ function startAdmin(api: string, apiSettings: Record<string, string>): number[] 
   const fake = join(api, 'dev', 'fake-nova-poshta.main.js');
   return [
     start(STACK_DIR, 'fake Nova Poshta', fake, apiSettings, REPO),
+    start(STACK_DIR, 'fake Claude', join(api, 'dev', 'fake-claude.main.js'), apiSettings, REPO),
     start(STACK_DIR, 'admin', join(admin, 'server.js'), ADMIN_ENV, admin),
   ];
 }

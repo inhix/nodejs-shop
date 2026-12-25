@@ -40,6 +40,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | shipping | `shipments`, `delivery_cities`, `pickup_points` |
 | fiscalization | `fiscal_receipts` |
 | notifications | `email_messages` |
+| assistant | none: it answers from the staff guide and stores nothing (ADR 0038) |
 | platform (shared infrastructure) | `outbox_events`, `audit_log` |
 
 - **Sessions** live in Postgres, not Redis, so signing in keeps working during a Redis

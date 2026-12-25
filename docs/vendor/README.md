@@ -17,4 +17,5 @@ in the docs" and checked against the vendor's sandbox, not guessed.
 | Nova Poshta | [nova-poshta/api.md](nova-poshta/api.md) | Directory, recipients, waybills, tracking, printing | 2026-12-15, portal pages 2026-12-16 and 2026-12-25 |
 | Checkbox | [checkbox/api.md](checkbox/api.md) | Fiscal receipts: shifts, sale and return receipts | 2026-12-15 |
 | Amazon SES | [aws/ses.md](aws/ses.md) | Transactional email, bounces and complaints | 2026-12-15 |
+| Anthropic | [anthropic/messages-api.md](anthropic/messages-api.md) | The staff's helper: streamed answers from Claude (ADR 0038) | 2026-12-25 |
 | Mailpit | [mailpit/send-api.md](mailpit/send-api.md) | Local email catcher (development only) | 2026-12-15 |

@@ -163,6 +163,11 @@ import {
   webhookAckSchema,
 } from './payments/webhooks.js';
 import { secretTokenSchema } from './common/tokens.js';
+import {
+  assistantAnswerSchema,
+  assistantQuestionSchema,
+  assistantStatusSchema,
+} from './assistant/assistant.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -1849,6 +1854,44 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         },
         '401': unauthenticated,
         '403': forbidden,
+      },
+    },
+  },
+  '/admin/assistant': {
+    get: {
+      operationId: 'getAssistantStatus',
+      tags: ['admin'],
+      summary: "Whether the staff's helper is set up (permission `assistant:use`)",
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: '`available`: false without an Anthropic API key.',
+          content: { 'application/json': { schema: assistantStatusSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/assistant/questions': {
+    post: {
+      operationId: 'askAssistant',
+      tags: ['admin'],
+      summary: "Ask the staff's helper (permission `assistant:use`)",
+      description:
+        'Answers from the staff guide, in Ukrainian. `messages` is the whole conversation, ending with the question: the shop keeps none of it. At most 30 questions an hour for each person. The answer is streamed as `application/x-ndjson`, one `AssistantEvent` a line: `{"type":"text","text":"…"}` for each piece, then one `{"type":"end","reason":"…"}` with `complete`, `cut_off`, `refused` or `unavailable`. An answer without its `end` line was interrupted.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: assistantQuestionSchema } } },
+      responses: {
+        '200': {
+          description: 'The answer, as it is written.',
+          content: { 'application/x-ndjson': { schema: assistantAnswerSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '429': rateLimited,
+        '503': problem('The helper is not set up (`assistant_not_configured`).'),
       },
     },
   },
