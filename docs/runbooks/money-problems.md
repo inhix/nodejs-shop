@@ -104,7 +104,9 @@ money is still with the shop. The alert shows the provider's answer.
 
 1. Look the payment up in the provider's cabinet by the payment ID in the alert.
 2. Common causes: the payment is already refunded there (then the next webhook or reconciliation
-   records it), the merchant balance cannot cover the refund, or the card was closed.
+   records it), the merchant balance cannot cover the refund, or the card was closed. If the
+   provider refused even to say how the payment stands, for a day, the shop gives up as well: check
+   that its token or keys still work (#567).
 3. The shop tries again once a day (`payments.refund_missing`), excess payments included. If the cause will not go away,
    refund by bank transfer, **in this order**:
    1. Press "Повернути переказом" on the order. The shop asks the provider once more whether the
@@ -121,7 +123,8 @@ there by hand has the same effect: finish that refund in the cabinet instead of 
 ## "LiqPay поверне кошти з наступних оплат" (LiqPay pays the refund later)
 
 **What happened.** LiqPay took the refund, but pays it out of the shop's next payments (#472). The
-order stays "Повертаємо кошти", and the customer gets no "money returned" email yet.
+order stays "Повертаємо кошти", and the customer gets no "money returned" email yet. The same goes
+for a refund somebody made in LiqPay's cabinet (#567).
 
 **What to do.** Nothing, and never send a transfer: the customer would be paid twice. After 14 days
 without LiqPay's confirmation a second alert comes ("LiqPay понад 14 днів не підтверджує

@@ -358,6 +358,7 @@ export class RefundsService {
   async settleIfReversed(refundId: string): Promise<boolean> {
     const [row] = await this.db
       .select({
+        paymentId: payments.id,
         provider: payments.provider,
         providerRef: payments.providerRef,
         expiresAt: payments.expiresAt,
@@ -399,7 +400,15 @@ export class RefundsService {
       return false;
     }
     const { modifiedAt } = current;
-    await this.db.transaction((tx) => this.settle(refundId, modifiedAt, tx, ['failed']));
+    await this.db.transaction(async (tx) => {
+      const [payment] = await tx
+        .select()
+        .from(payments)
+        .where(eq(payments.id, row.paymentId))
+        .for('update');
+      // As a webhook would: meanwhile a retry or a transfer may have become the live refund.
+      if (payment !== undefined) await this.onReversed(payment, modifiedAt, tx);
+    });
     return true;
   }
 
@@ -701,6 +710,11 @@ export class RefundsService {
       if (error instanceof PaymentProviderError && !error.retryable) {
         // A status check the provider refused says nothing about the refund: ask again later.
         this.logger.error({ refundId, err: error }, 'Provider refused a refund status check');
+        // Not for ever: after a day of refusals a person has to see to it, as after a refused refund.
+        if (refund.status === 'pending' && (await this.waitedADay(refund.paymentId))) {
+          await this.fail(refund, error.message);
+          return 'failed';
+        }
       } else {
         this.logger.warn(
           { refundId, err: error },
@@ -711,6 +725,21 @@ export class RefundsService {
     }
     await this.fail(refund, refusal);
     return 'failed';
+  }
+
+  /** Whether this payment's money has waited a day to go back, counted from its first refund. */
+  private async waitedADay(paymentId: string): Promise<boolean> {
+    const [early] = await this.db
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.paymentId, paymentId),
+          lt(refunds.createdAt, new Date(Date.now() - AFTER_FAILURE_MS)),
+        ),
+      )
+      .limit(1);
+    return early !== undefined;
   }
 
   /** The provider's status says the payment went back: done, unless it says "from later income". */
@@ -725,9 +754,14 @@ export class RefundsService {
 
   /**
    * LiqPay has the refund and pays it from the shop's next payments (#472 T6): it stays
-   * `processing`, and staff are told once. A callback that already settled it wins.
+   * `processing`, and staff are told once. A callback that already settled it wins. `from` is the
+   * statuses it may leave, as for `settle`.
    */
-  private async waitForIncome(refundId: string, tx?: Transaction): Promise<'processing'> {
+  private async waitForIncome(
+    refundId: string,
+    tx?: Transaction,
+    from: readonly RefundStatus[] = ['pending', 'processing'],
+  ): Promise<'processing'> {
     if (tx === undefined) {
       return this.db.transaction((own) => this.waitForIncome(refundId, own));
     }
@@ -737,7 +771,7 @@ export class RefundsService {
       .where(
         and(
           eq(refunds.id, refundId),
-          inArray(refunds.status, ['pending', 'processing']),
+          inArray(refunds.status, [...from]),
           sql`${refunds.failureReason} IS DISTINCT FROM ${FROM_FUTURE_INCOME}`,
         ),
       )
@@ -808,8 +842,8 @@ export class RefundsService {
   /**
    * A `reversed` update for a payment (`PaymentsService.applyUpdate`, in its transaction): it
    * confirms our open refund, or our latest refund if the provider refused it, or records one
-   * made outside the shop (`manual`, staff alerted). With `fromFutureIncome` our own refund is not
-   * confirmed yet.
+   * made outside the shop (`manual`, staff alerted). With `fromFutureIncome` the customer has
+   * nothing yet, so whichever refund it is waits as `processing` until LiqPay confirms it.
    */
   async onReversed(
     payment: { id: string; orderId: string; amount: number; currency: string },
@@ -872,7 +906,8 @@ export class RefundsService {
         { refundId: latest.id, orderId: latest.orderId, failureReason: latest.failureReason },
         'Refused refund confirmed by a reversal',
       );
-      await this.settle(latest.id, modifiedAt, tx, ['failed']);
+      if (fromFutureIncome) await this.waitForIncome(latest.id, tx, ['failed']);
+      else await this.settle(latest.id, modifiedAt, tx, ['failed']);
       return;
     }
     const [manual] = await tx
@@ -882,15 +917,17 @@ export class RefundsService {
         orderId: payment.orderId,
         reason: 'manual',
         method: 'provider',
-        status: 'succeeded',
         amount: payment.amount,
         currency: payment.currency,
-        providerModifiedAt: modifiedAt,
+        ...(fromFutureIncome
+          ? { status: 'processing', failureReason: FROM_FUTURE_INCOME, lastCheckedAt: sql`now()` }
+          : { status: 'succeeded', providerModifiedAt: modifiedAt }),
       })
       .onConflictDoNothing()
       .returning();
     if (manual === undefined) return;
-    await this.tellSucceeded(manual, tx);
+    if (fromFutureIncome) await this.tellWaitingForIncome(manual, false, tx);
+    else await this.tellSucceeded(manual, tx);
     // ADR 0022: the order is left alone; staff decide whether to cancel it.
     this.logger.error(
       { paymentId: payment.id, orderId: payment.orderId, refundId: manual.id },
