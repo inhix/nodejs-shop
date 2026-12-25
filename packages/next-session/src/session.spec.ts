@@ -44,7 +44,9 @@ describe('session cookie', () => {
     );
 
     // The API extends the session once half of it is left: check again at noon.
-    const checkAt = String(Date.parse('2026-12-30T12:00:00.000Z') / 1000);
+    const checkAt = [Date.parse('2026-12-30T12:00:00.000Z'), Date.parse('2026-12-31T00:00:00.000Z')]
+      .map((ms) => String(ms / 1000))
+      .join('.');
     expect(jar.sets).toEqual([
       { name: '__Host-session', value: TOKEN, options: { ...attributes, maxAge: 86_400 } },
       { name: '__Host-session-check', value: checkAt, options: { ...attributes, maxAge: 86_400 } },
