@@ -205,7 +205,7 @@ describe('the daily payout check (real Postgres, scripted provider)', () => {
       refunded,
     });
     const transferred = await refund({ method: 'bank_transfer' });
-    // Done there, not confirmed here yet.
+    // LiqPay says `reversed` while it still owes the customer the money (#472 T6).
     const waiting = await refund({ status: 'processing' });
     const running = await refund({ status: 'processing' });
     statement = [entry(transferred, false), entry(waiting, true), entry(running, false)];

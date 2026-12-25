@@ -25,6 +25,7 @@ import { DiscountsService } from './discounts.service.js';
 import { allowedActions, orderState } from './admin-order-actions.js';
 import { PaymentProviderError } from '../payments/payment-provider.js';
 import {
+  isRecordable,
   isWaitingForTransfer,
   refusedRefund,
   RefundsService,
@@ -187,7 +188,7 @@ export class AdminOrdersService {
       payments,
       refunds: refunds.map((refund) => ({
         ...refund,
-        recordable: isWaitingForTransfer(refund),
+        recordable: isRecordable(refund),
         recordedByName: nameOf(refund.recordedBy),
       })),
       receipts,

@@ -34,6 +34,7 @@ import {
   FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
+  RefundWaitingAlertJob,
   ReturnedToCardAlertJob,
   ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
@@ -508,7 +509,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     paymentId: string,
     values: {
       reason: 'order' | 'manual';
-      status: 'succeeded' | 'failed';
+      status: 'processing' | 'succeeded' | 'failed';
       failureReason?: string;
       method?: 'provider' | 'bank_transfer';
       amount?: number;
@@ -915,6 +916,32 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent).toHaveLength(1);
       expect(sender.sent[0]?.subject).toContain(title);
       expect(sender.sent[0]?.text).toContain(text);
+      expect(sender.sent[0]?.text).toContain(formatMoney(45_000, 'UAH', 'uk'));
+    });
+
+    it.each([
+      [false, 'LiqPay поверне кошти з наступних оплат'],
+      [true, 'LiqPay понад 14 днів не підтверджує повернення'],
+    ])('alerts to a refund LiqPay pays later, overdue: %s (#472 T6)', async (overdue, title) => {
+      const order = await placed();
+      const paymentId = await cardPayment(order.orderId);
+      const refundId = await refund(order.orderId, paymentId, {
+        reason: 'order',
+        status: 'processing',
+      });
+
+      await new RefundWaitingAlertJob(alerts(), app.get(RefundsService)).handle(
+        envelope('refund.waiting_for_income', refundId, {
+          refundId,
+          orderId: order.orderId,
+          paymentId,
+          reason: 'order' as const,
+          overdue,
+        }),
+      );
+
+      expect(sender.sent[0]?.subject).toContain(title);
+      expect(sender.sent[0]?.text).toContain('Не переказуйте гроші самостійно');
       expect(sender.sent[0]?.text).toContain(formatMoney(45_000, 'UAH', 'uk'));
     });
 

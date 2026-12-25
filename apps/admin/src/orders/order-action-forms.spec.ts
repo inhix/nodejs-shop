@@ -62,6 +62,14 @@ describe('the buttons on the order page', () => {
     }
   });
 
+  it('asks only to confirm a refund LiqPay sends itself (#472 T6)', () => {
+    const waiting = refund({ status: 'processing', recordable: true });
+    const form = page(['record_refund'], { refunds: [waiting] });
+    expect(form).toContain(words.confirm_refund.advice);
+    expect(form).not.toContain(words.record_refund.advice);
+    expect(form).not.toContain('name="text"');
+  });
+
   it('warns to close only a parcel the customer will not get, and says what follows', () => {
     const { advice } = words.close_parcel;
     expect(page(['close_parcel'], { paymentMethod: 'card' })).toContain(advice.card);

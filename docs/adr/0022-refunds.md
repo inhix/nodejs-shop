@@ -250,8 +250,19 @@ changed: staff decide whether the order should be cancelled.
   returned" is sent for the refund of the payment that paid it, `manual` ones included. Until then
   the order goes on and the customer is told nothing.
 
-### Checks with a limit, and recorded transfers (#472 T10, T11, #484 X4, X7, #423; 2026-12-25)
+### Refunds LiqPay pays later, and checks with a limit (#472 T6, T10, T11, #484 X4, X7, #423; 2026-12-25)
 
+- **`wait_amount: true` is not done.** *Amends #255.* LiqPay then answers `reversed` at once but
+  pays the customer out of the shop's next payments. The refund stays `processing`, with
+  `from_future_income` as its `failure_reason`; the order stays `refund_pending`, and there is no
+  email to the customer and no return receipt yet. Staff are emailed once
+  (`refund.waiting_for_income`).
+- **What confirms it.** Only LiqPay's callback without `wait_amount: true`: its page names the
+  callback after the payout. The payment's status is not enough, as it says what the refund's
+  answer already said. After 14 days staff are emailed once more and can confirm on the order page
+  that the customer has the money (LiqPay's cabinet shows it). A late callback then changes nothing.
+  LiqPay does not document when the callback is sent. If it comes together with the answer, the
+  refund still completes too early; that loses no money and never refunds twice.
 - **A time limit.** Reconciliation of refunds and the hourly catch-up start no provider check after
   30 seconds, but always make one. The refunds that waited longest go first, so the next run goes on
   with the rest.

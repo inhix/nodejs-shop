@@ -69,6 +69,16 @@ If the page says the bank gave no clear answer, wait: the money may already be o
 still says so the next day, look at the payment in the provider's cabinet. A partial refund made
 there by hand has the same effect: finish that refund in the cabinet instead of sending a transfer.
 
+## "LiqPay поверне кошти з наступних оплат" (LiqPay pays the refund later)
+
+**What happened.** LiqPay took the refund, but pays it out of the shop's next payments (#472). The
+order stays "Повертаємо кошти", and the customer gets no "money returned" email yet.
+
+**What to do.** Nothing, and never send a transfer: the customer would be paid twice. After 14 days
+without LiqPay's confirmation a second alert comes ("LiqPay понад 14 днів не підтверджує
+повернення"). Then check the payment in LiqPay's cabinet. If the customer has the money, press
+"Підтвердити повернення" on the order; if not, ask LiqPay's support.
+
 ## "Не надсилайте переказ" and "Кошти повернено двічі" (money back on the card)
 
 **What happened.** Staff chose to return the money by bank transfer, and then the card refund went

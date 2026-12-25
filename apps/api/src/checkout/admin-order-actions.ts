@@ -5,7 +5,7 @@ import { staffMay } from '../orders/order-state-machine.js';
 import type { OrderState } from '../orders/order-state-machine.js';
 import { deliveryChangeable } from '../orders/orders.service.js';
 import { isAttemptInProgress } from '../payments/payments.service.js';
-import { isWaitingForTransfer, refusedRefund } from '../payments/refunds.service.js';
+import { isRecordable, refusedRefund } from '../payments/refunds.service.js';
 import type { OrderRefund } from '../payments/refunds.service.js';
 import type { ShipmentOptions } from '../shipping/shipments.service.js';
 
@@ -34,7 +34,7 @@ export function allowedActions(facts: ActionFacts): AdminOrderAction[] {
     close_parcel: shipment.close && staffMay(order, 'parcel_returned'),
     return: staffMay(order, 'return_received'),
     refund_by_transfer: refusedRefund(refunds) !== undefined,
-    record_refund: refunds.some((refund) => isWaitingForTransfer(refund)),
+    record_refund: refunds.some((refund) => isRecordable(refund)),
     create_shipment: shipment.create,
     delete_shipment: shipment.delete,
   };

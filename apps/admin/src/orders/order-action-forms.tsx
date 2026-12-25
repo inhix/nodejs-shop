@@ -61,6 +61,7 @@ export function OrderActionForms(props: OrderActionFormsProps) {
     return: t(`return.advice.${money}`),
     refund_by_transfer: t('refund_by_transfer.advice'),
     record_refund: t('record_refund.advice'),
+    confirm_refund: t('confirm_refund.advice'),
   };
   const fields = (action: OrderPageAction, refundId?: string) => (
     <>
@@ -95,6 +96,8 @@ export function OrderActionForms(props: OrderActionFormsProps) {
               </form>
             );
           }
+          // LiqPay sends this one itself: staff only confirm that it arrived (#472 T6).
+          const words = refund?.method === 'provider' ? 'confirm_refund' : action;
           const wasLast = last === action && state.refundId === refund?.id;
           return (
             // The browser's own disclosure: it opens on the page, also before scripts load.
@@ -106,7 +109,7 @@ export function OrderActionForms(props: OrderActionFormsProps) {
                     'h-10 cursor-pointer list-none px-4 [&::-webkit-details-marker]:hidden',
                 })}
               >
-                {t(`${action}.button`)}
+                {t(`${words}.button`)}
                 {refund !== undefined && `: ${formatMoney(refund.amount, 'uk')}`}
               </summary>
               <form
@@ -117,8 +120,8 @@ export function OrderActionForms(props: OrderActionFormsProps) {
                 {refund !== undefined && (
                   <p className="text-sm">{tMoney(`refundReason.${refund.reason}`)}</p>
                 )}
-                <p className="text-sm">{advice[action]}</p>
-                {hasText(action) && (
+                <p className="text-sm">{advice[words]}</p>
+                {hasText(action) && refund?.method !== 'provider' && (
                   <FormField
                     name="text"
                     id={`text-${refund?.id ?? action}`}
@@ -131,7 +134,7 @@ export function OrderActionForms(props: OrderActionFormsProps) {
                   />
                 )}
                 <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
-                  {pending ? t('working') : t(`${action}.confirm`)}
+                  {pending ? t('working') : t(`${words}.confirm`)}
                 </Button>
               </form>
             </details>

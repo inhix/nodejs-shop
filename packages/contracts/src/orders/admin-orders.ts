@@ -176,7 +176,10 @@ export const adminRefundSchema = z
     method: z.enum(REFUND_METHODS),
     status: z.enum(REFUND_STATUSES),
     amount: moneySchema,
-    /** The provider's code when it refused. */
+    /**
+     * The provider's code when it refused. On a `processing` refund, `from_future_income`: LiqPay
+     * pays it out of the shop's next payments (#472 T6).
+     */
     failureReason: z.string().nullable(),
     /** `POST /admin/orders/{id}/refund/recorded` would take it now. */
     recordable: z.boolean(),
