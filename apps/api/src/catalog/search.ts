@@ -64,6 +64,41 @@ export function searchTerms(q: string): { match: SQL; rank: SQL } {
 }
 
 /**
+ * A text's words with one space between them, spelled as the catalog's stored words: without
+ * punctuation, so staff hide "льон синій!" together with "льон синій" (#425 N3).
+ */
+export function wordsOf(text: SQL): SQL {
+  return sql`btrim(regexp_replace(lower(shop_unaccent(${text})), '[^[:alnum:]]+', ' ', 'g'))`;
+}
+
+/**
+ * Whether every one of `words` (from `wordsOf`) is a whole word of a product or category
+ * customers can see. Searching is more forgiving, so finding something does not show that a text
+ * is harmless: "льон синій купіть-деінде" finds a fabric through the typo tolerance (#425 N3).
+ */
+export function everyWordInCatalog(words: SQL): SQL {
+  const query = sql`plainto_tsquery('simple', word)`;
+  return sql`(${words} <> '' AND NOT EXISTS (
+    SELECT 1 FROM string_to_table(${words}, ' ') AS word
+    WHERE NOT EXISTS (
+        SELECT 1 FROM products p
+        WHERE p.status = 'active' AND p.deleted_at IS NULL AND p.search_vector @@ ${query}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM categories c
+        WHERE c.deleted_at IS NULL
+          AND to_tsvector('simple', ${categoryText(sql`c`)}) @@ ${query}
+      )
+  ))`;
+}
+
+/** What a category is found by: its name in both languages and its slug's words. */
+function categoryText(c: SQL): SQL {
+  return sql`lower(shop_unaccent(
+    concat_ws(' ', ${c}.name ->> 'uk', ${c}.name ->> 'en', replace(${c}.slug, '-', ' '))))`;
+}
+
+/**
  * The categories `q` names (#395), by the rules products are found by: words by their start,
  * then typos, in either language or the Latin slug. `by_word` tells the first from the second.
  * No index: a shop has tens of categories, not thousands.
@@ -74,8 +109,7 @@ export function matchingCategories(q: string): SQL {
     SELECT c.id, coalesce(to_tsvector('simple', named.text) @@ ${prefixes}, false) AS by_word
     FROM categories c
     CROSS JOIN LATERAL (
-      SELECT lower(shop_unaccent(
-        concat_ws(' ', c.name ->> 'uk', c.name ->> 'en', replace(c.slug, '-', ' ')))) AS text
+      SELECT ${categoryText(sql`c`)} AS text
     ) named
     WHERE c.deleted_at IS NULL
       AND (to_tsvector('simple', named.text) @@ ${prefixes}

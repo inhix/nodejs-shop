@@ -73,6 +73,8 @@ those pages use a second client instead.
   cache after that, and is regenerated in the background at most every five minutes. If
   regenerating fails, the last good page keeps being served. Unknown slugs are a cached 404 for
   the same time.
+  *Amended by #432 (Q3), 2026-12-25:* no longer in the background; see "No page older than five
+  minutes" below.
 - **Five minutes** because a price or stock change should reach the page quickly, while a page
   viewed by many customers should cost the API one request per language per five minutes.
   Checkout always reads current prices and stock from the API, so a stale page cannot charge an
@@ -95,3 +97,40 @@ the API would reject are a 404 without a request. Accepted for now, because the 
 bounded to uncached pages for a minute and the WAF rate rule planned for Phase 8 limits one
 client's requests to the storefront itself. If it shows up in practice: give the Next.js
 servers' subnets their own, higher limit for `GET /store/*` in the API.
+
+### No page older than five minutes (#432 Q3, 2026-12-25)
+
+With `revalidate` alone Next.js serves a page past its time once more and refreshes it afterwards.
+For a page nobody visited since yesterday, "once more" meant yesterday's price and stock. The same
+held for each cached `fetch` on the home page and in the header's menu.
+
+- **Product page:** `expireTime: 300` in `next.config.ts`, the same as `revalidate`. Past it Next.js
+  makes the page first and then answers. Its documentation describes `expireTime` only as the
+  `Cache-Control` value for CDNs (it no longer allows them `stale-while-revalidate` either); that
+  the server itself waits was read in the source of 16.4.6 and checked against a production build.
+  **Check it again when Next.js is upgraded:** a page left alone for longer than five minutes must
+  answer `x-nextjs-cache: REVALIDATED`, not `STALE`.
+- **What renders per request** (home page, header categories, popular searches, sitemap) uses
+  `getKeptApiClient()`: answers kept in this process for five minutes, then asked for again before
+  they are shown. Visitors who arrive together share one request.
+- **When the API is down pages are still served.** Both clients remember the last good answer of the
+  1,000 addresses refreshed last (some megabytes) and use it on no answer, a 5xx or a 429, never on
+  a 404. An API that hangs counts as down after 5 seconds. The home page tries again after 30
+  seconds; a product page remade from old answers stays for another five minutes. A product page
+  first visited during the outage, or after a restart, still shows the error page.
+- **The sitemap** (#432, Q13) leaves out what cannot be loaded and logs it: a page missing from it
+  for a while is not removed from search results. When no product loads at all it fails, so that
+  crawlers keep the sitemap they have.
+- **Cost:** as many API requests as before, one refresh per page and language in five minutes and
+  only when someone comes. The difference is who waits: the first visitor after five minutes waits
+  for the API (tens of milliseconds normally; when it hangs, up to 10 seconds on a product page,
+  which asks twice in a row) instead of nobody.
+- **Several storefront servers** need no coordination: each keeps to the five minutes on its own.
+- **What can still be older:** the browser keeps the menu's categories and popular searches for five
+  minutes more, and Next.js's router keeps pages it prefetched in an open tab. The cart and
+  checkout read current prices.
+- **Alternatives.** *The API tells the storefront when staff change a product* (approved on
+  2026-12-24 as Q1 in #432, not built here): a change would show at once instead of within five
+  minutes, but it needs an outbox event, a job, a secret and a shared cache once there are several
+  servers, and it does not cover stock that customers buy. It can be added on top. *Price and stock
+  read live on the product page:* one API request per view, and none to show while the API is down.

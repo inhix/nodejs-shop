@@ -7,7 +7,7 @@ import { Suspense } from 'react';
 
 import { routing } from '../../../../i18n/routing';
 import { Breadcrumbs } from '../../../../seo/breadcrumbs';
-import { getPublicCategories, getSimilarProducts } from '../../../../seo/public-catalog';
+import { getCachedPageCategories, getSimilarProducts } from '../../../../seo/public-catalog';
 import { publicPageMetadata } from '../../../../seo/site-metadata';
 import { categoryTrail } from '../../../../seo/structured-data';
 import { getProduct } from '../../../../product/get-product';
@@ -21,7 +21,7 @@ import { PurchasePanel } from '../../../../product/purchase-panel';
 import { SelectedVariantPanel } from '../../../../product/selected-variant-panel';
 
 /**
- * Generated on first request and regenerated at most every five minutes (ISR, ADR 0008
+ * Generated on first request and again when it is over five minutes old (ISR, ADR 0008
  * Amendments). Must equal `PUBLIC_REVALIDATE_SECONDS`: Next.js reads this export as a literal.
  */
 export const revalidate = 300;
@@ -71,7 +71,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
   if (product === null) notFound();
 
   const [categories, similar, t, tFabric] = await Promise.all([
-    getPublicCategories(locale),
+    getCachedPageCategories(locale),
     getSimilarProducts(locale, product.category.slug, product.id, SIMILAR_COUNT),
     getTranslations({ locale, namespace: 'Product' }),
     getTranslations({ locale, namespace: 'Fabric' }),

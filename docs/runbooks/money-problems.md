@@ -117,6 +117,36 @@ still making the receipt).
 3. **"видайте вручну":** the shop has stopped trying, and Checkbox does not have this receipt. Issue
    it as in the section above. The order page shows it as failed. The email names it only once.
 
+## "Нова пошта втратила посилку" and "Магазин більше не відстежує посилку" (a parcel without an end)
+
+**What happened.** The shop cannot follow a parcel any further, so its order waits for a person:
+
+- *Lost:* Nova Poshta reports it destroyed, on the way to the customer or back to us.
+- *No longer tracked:* it is unfinished after 60 days, or Nova Poshta no longer finds its waybill
+  (the return one included).
+
+Until somebody acts, a card order is not refunded, and a cash-on-delivery order counts towards the
+customer's limit of open orders.
+
+**What to do.**
+
+1. Ask Nova Poshta about the waybill (the number is on the order's page) and claim compensation if
+   they lost it. Tell the customer.
+2. If the customer did not get the parcel and will not, press "Закрити посилку" on the order and
+   write what happened. A card order is refunded automatically, and the customer gets an email. A
+   cash-on-delivery order is closed; nothing was paid, and **no email is sent**.
+3. If the goods came back, add them to the stock by hand after checking them. If they are lost, change
+   nothing: they left the stock when the parcel did.
+
+**If the customer did get the parcel, do not close it:** a card order would be refunded. There is no
+button for this case yet. The order stays "відправлено"; tell a developer.
+
+**No "Закрити посилку" button, and the order is still being packed:** the parcel was destroyed before
+the shop saw it leave, so the shop still counts its goods. Delete the waybill, then send the goods
+again or cancel the order. Then take the lost goods off the stock as damaged ("пошкоджено"), otherwise
+the shop sells goods it does not have. After "no longer tracked" it means that the parcel was never
+handed over: delete the waybill, and nothing is missing from the stock.
+
 ## "Розбіжність виплат" (payouts differ)
 
 **What happened.** The daily payout check (06:00 Kyiv, for the previous day) compared a
@@ -185,6 +215,15 @@ together (a provider outage), one email stands for all of them.
      despite what the alert says, the shop goes on trying every 15 minutes for 24 hours
      (`shipping.retry_waybills`), then sends "Накладну не створено" with the order number. To send
      the parcel another way sooner, delete the waiting waybill in the admin first.
+   - `shipping.sync_directory`: the nightly copy of Nova Poshta's branches. Checkout goes on with the
+     branches it has. If the log says "would close too many points", Nova Poshta's answer called more
+     than 20% of them gone or closed, so the shop closed none. Ask a developer to run
+     `pnpm --filter @shop/api shipping:sync` and, if it fails again, to compare a few branches with
+     Nova Poshta's site: they may have renamed a status. Until it is fixed, a customer can choose a
+     branch that has closed.
+   - `shipping.track_parcels`: Nova Poshta did not answer, or some parcels could not be updated. The
+     others were. The next run, at most 2 hours later, tries again; if the alert comes back, ask a
+     developer to look in the log for "Could not track a parcel".
    - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.
 
 A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail

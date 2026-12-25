@@ -28,6 +28,7 @@ import {
   OrderShippedEmailJob,
   OrderSwitchedToCodEmailJob,
 } from './order-update-emails.job.js';
+import { ParcelLostAlertJob, TrackingStoppedAlertJob } from './parcel-alerts.job.js';
 import { MailpitEmailSender } from './senders/mailpit-email-sender.js';
 import {
   ExcessPaymentAlertJob,
@@ -84,6 +85,8 @@ const EVENT_EMAIL_JOBS = [
   OrderRefundPendingEmailJob,
   OrderRefundedEmailJob,
   FiscalReceiptsOverdueAlertJob,
+  ParcelLostAlertJob,
+  TrackingStoppedAlertJob,
   ExcessPaymentAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,

@@ -65,6 +65,7 @@ import {
   OrderShippedEmailJob,
   OrderSwitchedToCodEmailJob,
 } from '../notifications/order-update-emails.job.js';
+import { ParcelLostAlertJob, TrackingStoppedAlertJob } from '../notifications/parcel-alerts.job.js';
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
@@ -184,6 +185,8 @@ export class WorkerModule {
             OrderRefundPendingEmailJob,
             OrderRefundedEmailJob,
             FiscalReceiptsOverdueAlertJob,
+            ParcelLostAlertJob,
+            TrackingStoppedAlertJob,
             ExcessPaymentAlertJob,
             ManualRefundAlertJob,
             RefundFailedAlertJob,

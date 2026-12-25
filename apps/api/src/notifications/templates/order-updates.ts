@@ -142,6 +142,22 @@ export function renderReturnReceived(context: OrderEmailContext): RenderedEmail 
       ]);
 }
 
+/** Staff closed the parcel (#433 R2): lost, or not followed to its end, so nothing "came back". */
+export function renderParcelUndelivered(context: OrderEmailContext): RenderedEmail {
+  const { number } = context.order;
+  const refundComing = isRefundComing(context);
+  const total = money(context, context.order.total.amount);
+  return context.locale === 'uk'
+    ? orderUpdate(context, `Замовлення №${String(number)} не доставлено`, [
+        `На жаль, посилку із замовленням №${String(number)} не вдалося доставити.`,
+        ...(refundComing ? [refundComingUk(total)] : []),
+      ])
+    : orderUpdate(context, `Order No. ${String(number)} was not delivered`, [
+        `Unfortunately, the parcel with order No. ${String(number)} could not be delivered.`,
+        ...(refundComing ? [refundComingEn(total)] : []),
+      ]);
+}
+
 /** `order.refunded`: the money is back. How depends on how it was paid. */
 export function renderOrderRefunded(
   context: OrderEmailContext,

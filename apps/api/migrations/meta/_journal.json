@@ -491,6 +491,20 @@
       "when": 1798146498995,
       "tag": "0069_pink_ink",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798170890208,
+      "tag": "0070_tearful_kylun",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798175820745,
+      "tag": "0071_smart_scarecrow",
+      "breakpoints": true
     }
   ]
 }

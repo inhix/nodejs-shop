@@ -6,13 +6,21 @@ import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
+import { typedIn } from './form-input';
 import { FormResult } from './form-result';
 import { useProductWords } from './use-product-words';
 import { setStock } from './variant-actions';
-import type { StockField } from './variant-input';
+import { STOCK_FIELDS } from './variant-input';
+import type { StockField, StockFormState } from './variant-input';
+
+const send = keepingTyped<StockFormState>(setStock, (form) => ({
+  problem: 'unavailable',
+  typed: typedIn(form, STOCK_FIELDS),
+}));
 
 /**
  * How much of a variant is free to sell, and why it changed (#465). Staff count without the goods
@@ -21,10 +29,10 @@ import type { StockField } from './variant-input';
 export function StockForm({ variant }: { variant: AdminVariant }) {
   const t = useTranslations('StockForm');
   const { amount } = useProductWords();
-  const [state, run, pending] = useActionState(setStock, {});
+  const [state, run, pending] = useActionState(send, {});
   const { measure, stock } = variant;
   const form = useFirstInvalid(state, pending);
-  const expected = useSeen(stock, state, pending);
+  const version = useSeen(stock.version, state, pending);
   const field = (name: StockField) => {
     const error = state.errors?.[name];
     return { name, error: error === undefined ? undefined : t(`errors.${error}`) };
@@ -34,8 +42,7 @@ export function StockForm({ variant }: { variant: AdminVariant }) {
       <fieldset disabled={pending} className="flex flex-col gap-4">
         <input type="hidden" name="id" value={variant.id} />
         <input type="hidden" name="measure" value={measure} />
-        <input type="hidden" name="expectedOnHand" value={expected.onHand} />
-        <input type="hidden" name="expectedReserved" value={expected.reserved} />
+        <input type="hidden" name="version" value={version} />
         <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-4 gap-y-1">
           {(['onHand', 'reserved', 'available'] as const).map((part) => (
             <div key={part} className="col-span-2 grid grid-cols-subgrid last:font-medium">
