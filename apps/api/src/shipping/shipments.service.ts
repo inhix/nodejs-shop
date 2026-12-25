@@ -810,6 +810,7 @@ export class ShipmentsService {
       status: shipments.status,
       createdAt: shipments.createdAt,
       updatedAt: shipments.updatedAt,
+      trackingStoppedAt: shipments.trackingStoppedAt,
     };
     const open = await this.orders.allIdsInStatuses(['fulfilling', 'shipped']);
     const [latest, tracked] = await Promise.all([
@@ -843,6 +844,9 @@ export class ShipmentsService {
     });
     return [
       ...latest.flatMap((row) => {
+        if (row.status !== 'lost' && row.trackingStoppedAt !== null && closableByStaff(row)) {
+          return [item(row, 'parcel_untracked', row.trackingStoppedAt)];
+        }
         const kind = waitingFor(row);
         if (kind === undefined) return [];
         // Every try at a delayed one writes the row; the other statuses are not written again.
@@ -915,7 +919,7 @@ const creationRefused = (code: CreationRefusal) =>
         : 'This order has no pickup point (placed before they were required).',
   });
 
-/** What staff have to do about an open order's latest waybill; undefined when nothing. */
+/** What an open order's latest waybill needs from staff by its status; undefined when nothing. */
 function waitingFor({
   status,
   createdAt,

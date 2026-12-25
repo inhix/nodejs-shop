@@ -2099,15 +2099,15 @@ export interface components {
             swatchHex?: components["schemas"]["SwatchHex"] | null;
         };
         /**
-         * @description Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, or left on a cancelled order), `moving` (with Nova Poshta).
+         * @description Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, no longer tracked, or left on a cancelled order), `moving` (with Nova Poshta).
          * @enum {string}
          */
         WaybillFilter: "none" | "ready" | "attention" | "moving";
         /**
-         * @description Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days, and none issued by hand is recorded).
+         * @description Orders with money trouble: `refunded_outside` (not sent yet, money returned in the provider’s cabinet), `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `refund_unconfirmed` (LiqPay has not confirmed it for 14 days), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days, and none issued by hand is recorded).
          * @enum {string}
          */
-        OrderProblemFilter: "transfer_due" | "refund_refused" | "excess_payment" | "receipt_failed";
+        OrderProblemFilter: "refunded_outside" | "transfer_due" | "refund_refused" | "refund_unconfirmed" | "excess_payment" | "receipt_failed";
         ChangeDeliveryRequest: {
             /** Format: uuid */
             pickupPointId?: string;
@@ -2871,10 +2871,10 @@ export interface components {
             };
         };
         /**
-         * @description What waits for a person: `transfer_due` (a bank transfer to send), `refund_refused` (the bank refused the refund), `receipt_failed` (a fiscal receipt failed in the last 30 days), `waybill_failed` (not made), `waybill_needs_check` (Nova Poshta may have made it), `waybill_delayed` (asked for over 30 minutes ago, not made yet), `waybill_lost` (the parcel is lost), `waybill_of_cancelled` (a cancelled order still has one).
+         * @description What waits for a person: `refunded_outside` (the money was returned in the provider’s cabinet, do not send the order), `transfer_due` (a bank transfer to send), `refund_refused` (the bank refused the refund), `refund_unconfirmed` (LiqPay has not confirmed a refund for 14 days), `receipt_failed` (a fiscal receipt failed in the last 30 days), `waybill_failed` (not made), `waybill_needs_check` (Nova Poshta may have made it), `waybill_delayed` (asked for over 30 minutes ago, not made yet), `waybill_lost` (the parcel is lost), `parcel_untracked` (the shop no longer tracks the parcel), `waybill_of_cancelled` (a cancelled order still has one).
          * @enum {string}
          */
-        AttentionKind: "transfer_due" | "refund_refused" | "receipt_failed" | "waybill_failed" | "waybill_needs_check" | "waybill_delayed" | "waybill_lost" | "waybill_of_cancelled";
+        AttentionKind: "refunded_outside" | "transfer_due" | "refund_refused" | "refund_unconfirmed" | "receipt_failed" | "waybill_failed" | "waybill_needs_check" | "waybill_delayed" | "waybill_lost" | "parcel_untracked" | "waybill_of_cancelled";
         AdminOverview: {
             orders: {
                 paid: number;
@@ -2886,8 +2886,10 @@ export interface components {
                 attention: number;
             };
             problems: {
+                refunded_outside: number;
                 transfer_due: number;
                 refund_refused: number;
+                refund_unconfirmed: number;
                 excess_payment: number;
                 receipt_failed: number;
             };
@@ -2910,7 +2912,7 @@ export interface components {
             measure: components["schemas"]["Measure"];
             available: number;
         };
-        /** @description Card orders once paid and cash-on-delivery orders once accepted, on the Kyiv day they were placed. Cancelled, returned and refunded orders do not count. */
+        /** @description Card orders once paid and cash-on-delivery orders once accepted, on the Kyiv day they were placed. Cancelled, returned and refunded orders do not count; one given back after its return period still does (ADR 0022). */
         Sales: {
             orders: number;
             amount: components["schemas"]["Money"];

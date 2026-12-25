@@ -10,7 +10,14 @@ import { Overview } from './overview';
 const NOTHING: AdminOverview = {
   orders: { paid: 0, confirmed: 0 },
   waybills: { none: 0, ready: 0, attention: 0 },
-  problems: { transfer_due: 0, refund_refused: 0, excess_payment: 0, receipt_failed: 0 },
+  problems: {
+    refunded_outside: 0,
+    transfer_due: 0,
+    refund_refused: 0,
+    refund_unconfirmed: 0,
+    excess_payment: 0,
+    receipt_failed: 0,
+  },
   stock: { low: { count: 0, items: [] }, soldOut: { count: 0, items: [] } },
   today: null,
 };

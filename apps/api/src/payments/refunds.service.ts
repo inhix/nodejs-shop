@@ -522,11 +522,14 @@ export class RefundsService {
   /**
    * Refunds that wait for a person (#477 V3), as the order page tells it: a transfer still to be
    * sent, and a payment whose refund was refused, with no other one open or done. That one waits
-   * since its first refusal: the daily tries only add to it.
+   * since its first refusal: the daily tries only add to it. Also what only staff can finish (#571):
+   * an order not sent yet whose money somebody returned in the provider's cabinet, and a refund
+   * LiqPay has not confirmed in 14 days (`isRecordable`).
    */
   async needingStaff(): Promise<Attention[]> {
     const other = alias(refunds, 'other');
-    const [transfers, refused] = await Promise.all([
+    const notSent = await this.orders.allIdsInStatuses(['paid', 'confirmed', 'fulfilling']);
+    const [transfers, refused, outside, unconfirmed] = await Promise.all([
       this.db
         .select({
           id: refunds.id,
@@ -556,10 +559,48 @@ export class RefundsService {
           ),
         )
         .orderBy(asc(refunds.paymentId), asc(refunds.updatedAt)),
+      this.db
+        .select({
+          id: refunds.paymentId,
+          orderId: refunds.orderId,
+          since: refunds.createdAt,
+          amount: refunds.amount,
+        })
+        .from(refunds)
+        .innerJoin(payments, eq(payments.id, refunds.paymentId))
+        .where(
+          and(
+            inArray(refunds.orderId, notSent),
+            eq(refunds.reason, 'manual'),
+            ne(refunds.status, 'failed'),
+            isNull(payments.excessReason),
+          ),
+        ),
+      this.db
+        .select({
+          id: refunds.id,
+          orderId: refunds.orderId,
+          createdAt: refunds.createdAt,
+          amount: refunds.amount,
+        })
+        .from(refunds)
+        .where(
+          and(
+            eq(refunds.status, 'processing'),
+            eq(refunds.failureReason, FROM_FUTURE_INCOME),
+            lt(refunds.createdAt, new Date(Date.now() - UNCONFIRMED_AFTER_MS)),
+          ),
+        ),
     ]);
     return [
       ...transfers.map((row) => ({ ...row, kind: 'transfer_due' as const })),
       ...refused.map((row) => ({ ...row, kind: 'refund_refused' as const })),
+      ...outside.map((row) => ({ ...row, kind: 'refunded_outside' as const })),
+      ...unconfirmed.map(({ createdAt, ...row }) => ({
+        ...row,
+        since: new Date(createdAt.getTime() + UNCONFIRMED_AFTER_MS),
+        kind: 'refund_unconfirmed' as const,
+      })),
     ];
   }
 
