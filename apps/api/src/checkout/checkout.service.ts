@@ -26,11 +26,11 @@ import type { CheckoutOrder, PlacedOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
-import { LOCKER_LIMITS } from '../shipping/locker-limits.js';
 import { ShippingService } from '../shipping/shipping.service.js';
 import { CodBlocksService, codUnavailable } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
+import { assertPointFits, assertValueFits, checkedName, checkedPhone } from './recipient-check.js';
 import { recipientName } from './recipient-name.js';
 
 /** #149, decision 6: a card order waits this long for its payment, then the stock is released. */
@@ -51,12 +51,6 @@ export const ORDER_TOKEN_SEALER = Symbol('ORDER_TOKEN_SEALER');
 export const samplesByCardOnly = {
   code: 'cod_not_available_for_samples',
   detail: 'An order of samples alone is paid by card. Pay by card, or add something else.',
-} as const;
-
-/** ADR 0020: Nova Poshta disables payment control at its lockers. */
-export const lockersByCardOnly = {
-  code: 'cod_not_available_at_locker',
-  detail: 'Cash on delivery goes to a branch only. Choose a branch, or pay by card.',
 } as const;
 
 const cartEmpty = () =>
@@ -170,15 +164,7 @@ export class CheckoutService {
 
         // #245: only a point customers can pick now; share-locked until the order is in.
         const point = await this.shipping.pointForOrder(request.delivery.pickupPointId, tx);
-        if (point === undefined) {
-          throw new ProblemException(HttpStatus.CONFLICT, {
-            code: 'pickup_point_unavailable',
-            detail: 'This pickup point is closed or no longer exists. Choose another one.',
-          });
-        }
-        if (request.paymentMethod === 'cod' && point.kind === 'locker') {
-          throw new ProblemException(HttpStatus.BAD_REQUEST, lockersByCardOnly);
-        }
+        assertPointFits(point, request.paymentMethod);
         const variantIds = [...new Set(contents.lines.map((line) => line.variantId))];
         const [variants, stock] = await Promise.all([
           this.catalog.variantsForOrder(variantIds, tx, { lockForShare: true }),
@@ -258,13 +244,7 @@ export class CheckoutService {
             : await this.discounts.evaluate(request.discountCode, subtotal, { tx, lock: true });
         // #245 (C5): the customer must see the total they agree to. Never priced from theirs.
         const total = subtotal - (discount?.amount ?? 0);
-        // #249: Nova Poshta takes a locker parcel worth up to 29,000 UAH.
-        if (point.kind === 'locker' && total > LOCKER_LIMITS.declaredValue) {
-          throw new ProblemException(HttpStatus.BAD_REQUEST, {
-            code: 'order_too_valuable_for_locker',
-            detail: 'A parcel locker takes orders up to 29,000 UAH. Choose a branch.',
-          });
-        }
+        assertValueFits(point, total);
         if (request.expectedTotal.amount !== total || request.expectedTotal.currency !== CURRENCY) {
           throw new ProblemException(HttpStatus.CONFLICT, {
             code: 'price_changed',
@@ -443,36 +423,17 @@ interface CustomerNames {
  */
 function validCustomer(request: CheckoutRequest): { phone: string; names: CustomerNames } {
   const errors: FieldError[] = [];
-  const phone = ukrainianPhone(request.customer.phone);
-  if (phone === undefined) {
-    errors.push({
-      in: 'body',
-      pointer: '/customer/phone',
-      code: 'invalid_phone',
-      detail: 'A Ukrainian mobile number, e.g. 050 123 45 67.',
-    });
-  }
-  const name = (field: 'lastName' | 'firstName' | 'paternalName', value: string) => {
-    const valid = recipientName(value);
-    if (valid === undefined) {
-      errors.push({
-        in: 'body',
-        pointer: `/customer/${field}`,
-        code: 'cyrillic_required',
-        detail: 'In Ukrainian letters, as on the recipient’s ID: Nova Poshta checks it at pickup.',
-      });
-    }
-    return valid ?? '';
-  };
+  const { customer } = request;
+  const phone = checkedPhone(customer.phone, '/customer/phone', errors);
   const names = {
-    lastName: name('lastName', request.customer.lastName),
-    firstName: name('firstName', request.customer.firstName),
+    lastName: checkedName(customer.lastName, '/customer/lastName', errors),
+    firstName: checkedName(customer.firstName, '/customer/firstName', errors),
     paternalName:
-      request.customer.paternalName === undefined
+      customer.paternalName === undefined
         ? null
-        : name('paternalName', request.customer.paternalName),
+        : checkedName(customer.paternalName, '/customer/paternalName', errors),
   };
-  if (phone === undefined || errors.length > 0) throw new ValidationProblemException(errors);
+  if (errors.length > 0) throw new ValidationProblemException(errors);
   return { phone, names };
 }
 

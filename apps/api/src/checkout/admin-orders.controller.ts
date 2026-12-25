@@ -1,9 +1,10 @@
-import { Controller, Get, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
 import {
   adminOrderListQuerySchema,
   adminOrderListSchema,
   adminOrderSchema,
   cancelOrderRequestSchema,
+  changeDeliveryRequestSchema,
   closeParcelRequestSchema,
   idParamsSchema,
   recordRefundRequestSchema,
@@ -14,6 +15,7 @@ import type {
   AdminOrderList,
   AdminOrderListQuery,
   CancelOrderRequest,
+  ChangeDeliveryRequest,
   CloseParcelRequest,
   IdParams,
   RecordRefundRequest,
@@ -25,11 +27,15 @@ import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams, ValidQuery } from '../http/validation.js';
 import { AdminOrdersService } from './admin-orders.service.js';
+import { OrderDeliveryService } from './order-delivery.service.js';
 
 /** Staff's orders (#247): look with `orders:read`, act with `orders:write`. */
 @Controller('admin/orders')
 export class AdminOrdersController {
-  constructor(@Inject(AdminOrdersService) private readonly service: AdminOrdersService) {}
+  constructor(
+    @Inject(AdminOrdersService) private readonly service: AdminOrdersService,
+    @Inject(OrderDeliveryService) private readonly delivery: OrderDeliveryService,
+  ) {}
 
   @Get()
   @RequirePermission('orders:read')
@@ -55,6 +61,19 @@ export class AdminOrdersController {
     @RequestId() requestId: string,
   ): Promise<AdminOrder> {
     return this.service.startFulfilment(params.id, actor, requestId);
+  }
+
+  @Patch(':id/delivery')
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  async changeDelivery(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(changeDeliveryRequestSchema) body: ChangeDeliveryRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    await this.delivery.change(params.id, body, actor, requestId);
+    return this.service.get(params.id);
   }
 
   @Post(':id/cancel')

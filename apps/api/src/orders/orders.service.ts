@@ -275,6 +275,26 @@ function callerAccess(caller: OrderCaller): SQL | undefined {
   return conditions.length === 0 ? undefined : or(...conditions);
 }
 
+/** Statuses in which the parcel has not left, so staff may still correct its delivery (#470 S5). */
+const NOT_SENT_YET: ReadonlySet<OrderStatus> = new Set([
+  'pending_payment',
+  'confirmed',
+  'paid',
+  'fulfilling',
+]);
+
+export const deliveryChangeable = (status: OrderStatus): boolean => NOT_SENT_YET.has(status);
+
+/** Who collects the parcel, and where when that changes (#470 S5). */
+export interface NewDelivery {
+  readonly lastName: string;
+  readonly firstName: string;
+  readonly paternalName: string | null;
+  /** E.164. */
+  readonly phone: string;
+  readonly point?: { readonly id: string; readonly snapshot: DeliverySnapshot };
+}
+
 /** `applyEvent`'s outcome: the state machine's result, or no such order. */
 export type ApplyEventResult =
   TransitionResult | { readonly ok: false; readonly error: { readonly kind: 'not_found' } };
@@ -685,8 +705,8 @@ export class OrdersService {
   }
 
   /** Whether the order goes to a parcel locker: it is paid by card only (ADR 0020). */
-  async goesToLocker(orderId: string): Promise<boolean> {
-    const [order] = await this.db
+  async goesToLocker(orderId: string, tx: Transaction): Promise<boolean> {
+    const [order] = await tx
       .select({ delivery: orders.deliverySnapshot })
       .from(orders)
       .where(eq(orders.id, orderId));
@@ -909,6 +929,23 @@ export class OrdersService {
       .where(eq(orders.id, orderId));
     const [row] = lockIn === undefined ? await query : await query.for('update');
     return row;
+  }
+
+  /** Staff's correction of an order the caller locked with `orderForShipment` and checked. */
+  async changeDelivery(orderId: string, delivery: NewDelivery, tx: Transaction): Promise<void> {
+    await tx
+      .update(orders)
+      .set({
+        customerLastName: delivery.lastName,
+        customerFirstName: delivery.firstName,
+        customerPaternalName: delivery.paternalName,
+        customerPhone: delivery.phone,
+        ...(delivery.point !== undefined && {
+          pickupPointId: delivery.point.id,
+          deliverySnapshot: delivery.point.snapshot,
+        }),
+      })
+      .where(eq(orders.id, orderId));
   }
 
   /** How many orders are in this status (#493). */
