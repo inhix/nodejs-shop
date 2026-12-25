@@ -17,6 +17,8 @@ interface MockState {
   answers: Map<string, Answer>;
   session: string | undefined;
   refreshed: number;
+  /** Answers of the next calls, before `answers`. */
+  next: Answer[];
 }
 
 const state = vi.hoisted((): MockState => ({
@@ -26,6 +28,7 @@ const state = vi.hoisted((): MockState => ({
   answers: new Map(),
   session: undefined,
   refreshed: 0,
+  next: [],
 }));
 
 vi.mock('next/headers', () => ({
@@ -75,7 +78,7 @@ vi.mock('../api-client', () => ({
         init: { params?: { header?: Record<string, string> }; body?: unknown },
       ) => {
         state.calls.push({ path, header: init.params?.header ?? {}, body: init.body });
-        const answer = state.answers.get(path) ?? { status: 500, body: {} };
+        const answer = state.next.shift() ?? state.answers.get(path) ?? { status: 500, body: {} };
         if (answer === 'throw') return Promise.reject(new TypeError('fetch failed'));
         const response = new Response(null, { status: answer.status });
         return Promise.resolve(
@@ -161,6 +164,7 @@ describe('placeOrder', () => {
     state.answers.clear();
     state.session = undefined;
     state.refreshed = 0;
+    state.next = [];
   });
 
   it("places a guest's cash-on-delivery order, keeps its token, and opens the order", async () => {
@@ -421,6 +425,78 @@ describe('placeOrder', () => {
       expect(written()['__Host-orders']).toBe(`${ORDER}.${ORDER_TOKEN}`);
     },
   );
+
+  describe('after lost answers and a changed form (#477 V9)', () => {
+    const REUSED: Answer = { status: 422, body: problem(422, 'idempotency_key_reused') };
+    const names = () =>
+      state.calls.map(
+        (call) => (call.body as { customer: { firstName: string } }).customer.firstName,
+      );
+
+    it('opens the order one of the earlier tries placed', async () => {
+      state.next = ['throw', 'throw', REUSED, REUSED, { status: 200, body: placed('card') }];
+      const first = await placeOrder(IDLE, form({ firstName: 'Олена' }));
+      const second = await placeOrder(first, form({ firstName: 'Олеся' }));
+
+      const target = await redirectOf(() => placeOrder(second, form({ firstName: 'Ольга' })));
+
+      // The third is refused, then the first two are repeated as they were, all with one key.
+      expect(names()).toEqual(['Олена', 'Олеся', 'Ольга', 'Олена', 'Олеся']);
+      expect(new Set(state.calls.map((call) => call.header['idempotency-key'])).size).toBe(1);
+      expect(target).toEqual({
+        href: { pathname: `/orders/${ORDER}`, query: { placed: 'earlier' } },
+        locale: 'uk',
+      });
+      expect(written()['__Host-orders']).toBe(`${ORDER}.${ORDER_TOKEN}`);
+      expect(written()['cart-count']).toBe('0');
+    });
+
+    it.each<[string, Answer]>([
+      ['no answer', 'throw'],
+      ['a server error', { status: 503, body: problem(503, 'internal_error') }],
+    ])('keeps looking when a repeat is lost too: %s', async (_, lost) => {
+      state.next = ['throw', REUSED, lost];
+      const first = await placeOrder(IDLE, form());
+      const second = await placeOrder(first, form({ firstName: 'Ольга' }));
+      expect(second).toMatchObject({ key: KEY, formError: 'unavailable' });
+
+      state.next = [REUSED, { status: 200, body: placed('cod') }];
+      expect(
+        await redirectOf(() => placeOrder(second, form({ firstName: 'Ольга' }))),
+      ).toMatchObject({
+        href: { query: { placed: 'earlier' } },
+      });
+    });
+
+    it('still finds it when a mistake in the form came between', async () => {
+      state.next = ['throw', REUSED, { status: 200, body: placed('cod') }];
+      const first = await placeOrder(IDLE, form());
+      const mistake = await placeOrder(first, form({ lastName: '' }));
+      expect(mistake.fieldErrors).toHaveProperty('lastName');
+
+      const again = form({ idempotencyKey: mistake.key, firstName: 'Ольга' });
+      expect(await redirectOf(() => placeOrder(mistake, again))).toMatchObject({
+        href: { query: { placed: 'earlier' } },
+      });
+    });
+
+    it('starts a new attempt when none of them placed it, or the browser sent nonsense', async () => {
+      state.next = ['throw', REUSED, REUSED];
+      const first = await placeOrder(IDLE, form());
+      const second = await placeOrder(first, form({ firstName: 'Ольга' }));
+      expect(second).toMatchObject({ formError: 'idempotency_key_reused' });
+      expect(second.key).not.toBe(KEY);
+      expect(second.unanswered).toBeUndefined();
+
+      state.calls = [];
+      state.next = [REUSED];
+      const forged = { ...IDLE, unanswered: [{ paymentMethod: 'free' }] } as never;
+      expect(await placeOrder(forged, form())).toMatchObject({
+        formError: 'idempotency_key_reused',
+      });
+      expect(state.calls).toHaveLength(1);
+    });
+  });
 });
 
 describe('payOrder', () => {

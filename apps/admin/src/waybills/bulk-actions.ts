@@ -12,7 +12,7 @@ import { refresh } from 'next/cache';
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
 import { parcelNumber } from '../orders/parcel-number';
-import { waybillRefusalOf } from '../orders/waybill-state';
+import { HEAVY_KG, isOtherParcel, waybillRefusalOf } from '../orders/waybill-state';
 import { commonField, numberField, orderField, SIZE_FIELDS } from './bulk-state';
 import type { BulkState } from './bulk-state';
 
@@ -25,7 +25,12 @@ export async function createWaybills(_previous: BulkState, form: FormData): Prom
   const ids = orderIds(form);
   const typed = typedIn(form, ids);
   const { shipments, invalid } = readParcels(ids, typed);
-  if (invalid.length > 0) return { problem: 'invalid', invalid, typed };
+  const heavy = shipments
+    .filter((parcel) => parcel.weightKg > HEAVY_KG)
+    .map((parcel) => orderField('weightKg', parcel.orderId));
+  if (invalid.length + heavy.length > 0) {
+    return { problem: 'invalid', invalid: [...invalid, ...heavy], heavy, typed };
+  }
   if (shipments.length === 0) return { problem: 'empty', typed };
 
   const client = await getApiClient();
@@ -40,13 +45,21 @@ export async function createWaybills(_previous: BulkState, form: FormData): Prom
   const parsed = bulkShipmentResponseSchema.safeParse(answer);
   if (!parsed.success) return { problem: 'generic', typed };
   const number = (id: string) => typed[numberField(id)] ?? '';
+  const sent = new Map(shipments.map((parcel) => [parcel.orderId, parcel]));
+  const reasonOf = ({ orderId, shipment, error }: (typeof parsed.data.results)[number]) => {
+    if (error !== null) return waybillRefusalOf(error.code);
+    const parcel = sent.get(orderId);
+    // Another colleague's waybill was first (#477 V14).
+    const other = shipment !== null && parcel !== undefined && isOtherParcel(shipment, parcel);
+    return other ? 'parcel_ignored' : undefined;
+  };
+  const results = parsed.data.results.map((result) => ({
+    number: number(result.orderId),
+    reason: reasonOf(result),
+  }));
   return {
-    queued: parsed.data.results
-      .filter((result) => result.error === null)
-      .map((result) => number(result.orderId)),
-    refused: parsed.data.results.flatMap(({ orderId, error }) =>
-      error === null ? [] : [{ number: number(orderId), reason: waybillRefusalOf(error.code) }],
-    ),
+    queued: results.filter(({ reason }) => reason === undefined).map((result) => result.number),
+    refused: results.flatMap(({ number, reason }) => (reason ? [{ number, reason }] : [])),
     typed,
   };
 }

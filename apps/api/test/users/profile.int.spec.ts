@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
+import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { startHibpMock } from '../support/hibp.js';
@@ -111,6 +112,34 @@ describe('PATCH /me (real Postgres, #400)', () => {
       payload: { email: session.user.email, password: PASSWORD },
     });
     expect(sessionSchema.parse(login.json()).user).toEqual(changed);
+  });
+
+  it('records a new name of staff, never the phone (#477 V8)', async () => {
+    const session = await registered();
+    const { id } = session.user;
+    const entries = () => database.db.select().from(auditLog).where(eq(auditLog.entityId, id));
+    await patch(session, { firstName: 'Олена' });
+    expect(await entries()).toEqual([]);
+
+    await database.db.update(users).set({ role: 'staff' }).where(eq(users.id, id));
+    // A new role needs a new session.
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: session.user.email, password: PASSWORD },
+    });
+    const staff = sessionSchema.parse(login.json());
+    expect((await patch(staff, { firstName: 'Олена', phone: '0501234567' })).statusCode).toBe(200);
+    expect(await entries()).toEqual([]);
+    await patch(staff, { firstName: 'Олена', lastName: 'Коваль', phone: '0671112233' });
+    expect(await entries()).toEqual([
+      expect.objectContaining({
+        action: 'user.renamed',
+        entityType: 'user',
+        actorId: id,
+        changes: { lastName: { from: 'Шевченко', to: 'Коваль' } },
+      }),
+    ]);
   });
 
   it('keeps the fields left out, and null removes the optional ones', async () => {

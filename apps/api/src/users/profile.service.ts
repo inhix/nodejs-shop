@@ -4,11 +4,14 @@ import type { UpdateProfileRequest, User } from '@shop/contracts';
 import { eq } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database } from '../database/drizzle.js';
+import type { Database, Transaction } from '../database/drizzle.js';
 import { ValidationProblemException } from '../http/validation.js';
+import { AuditService } from '../platform/audit/audit.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
 import { USER_COLUMNS } from './user-columns.js';
 import { users } from './users.schema.js';
+
+const NAME_FIELDS = ['firstName', 'lastName', 'paternalName'] as const;
 
 function invalidPhone(): ValidationProblemException {
   return new ValidationProblemException([
@@ -47,21 +50,62 @@ function checkNames(user: User, names: Omit<UpdateProfileRequest, 'phone'>): voi
  */
 @Injectable()
 export class ProfileService {
-  constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
 
   /** Fields left out stay as they are; `null` removes an optional one. */
-  async update(user: User, { phone: typed, ...names }: UpdateProfileRequest): Promise<User> {
+  async update(
+    user: User,
+    { phone: typed, ...names }: UpdateProfileRequest,
+    requestId: string,
+  ): Promise<User> {
     checkNames(user, names);
     const phone = typeof typed === 'string' ? ukrainianPhone(typed) : typed;
     if (typeof typed === 'string' && phone === undefined) throw invalidPhone();
     const changes = { ...names, phone };
     if (Object.values(changes).every((value) => value === undefined)) return user;
-    const [updated] = await this.db
-      .update(users)
-      .set(changes)
-      .where(eq(users.id, user.id))
-      .returning(USER_COLUMNS);
-    if (updated === undefined) throw new Error('The signed-in user no longer exists');
-    return updated;
+    return this.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select(USER_COLUMNS)
+        .from(users)
+        .where(eq(users.id, user.id))
+        .for('no key update');
+      const [updated] = await tx
+        .update(users)
+        .set(changes)
+        .where(eq(users.id, user.id))
+        .returning(USER_COLUMNS);
+      if (before === undefined || updated === undefined) {
+        throw new Error('The signed-in user no longer exists');
+      }
+      await this.recordRename(before, updated, requestId, tx);
+      return updated;
+    });
+  }
+
+  /** Orders' histories show the name staff have now, so a change of it must leave a trace. */
+  private async recordRename(
+    before: User,
+    after: User,
+    requestId: string,
+    tx: Transaction,
+  ): Promise<void> {
+    if (after.role === 'customer') return;
+    const renamed = NAME_FIELDS.filter((field) => before[field] !== after[field]);
+    if (renamed.length === 0) return;
+    await this.audit.record(
+      {
+        action: 'user.renamed',
+        entityType: 'user',
+        entityId: after.id,
+        changes: Object.fromEntries(
+          renamed.map((field) => [field, { from: before[field], to: after[field] }]),
+        ),
+      },
+      { actorId: after.id, requestId },
+      tx,
+    );
   }
 }

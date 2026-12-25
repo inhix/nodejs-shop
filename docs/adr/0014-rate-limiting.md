@@ -125,7 +125,9 @@ We limit requests in the API with our own fixed-window counters in Redis
   gets up to N times the login limit during an outage. The wrong-current-password and the two
   password reset limits count in memory too, so an outage does not turn the reset form into
   an open mail relay. So do the two verification email limits (#484 Y2, 2026-12-24): the emails
-  wait in the outbox and would all go out when Redis returns.
+  wait in the outbox and would all go out when Redis returns. *Amended by #477 (V25),
+  2026-12-25:* and so do failed logins per staff account, which only warn, and wrong second factor
+  codes (ADR 0037).
 - The limiter logs a warning at most once a minute while Redis is down.
 
 ## Consequences

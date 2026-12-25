@@ -7,6 +7,7 @@ import { getTranslations } from 'next-intl/server';
 import { cache } from 'react';
 
 import { getApiClient } from '../../../../api-client';
+import { listOf } from '../../../../orders/list-query';
 import { OrderDetails } from '../../../../orders/order-details';
 import { requireStaff } from '../../../../staff/current-staff';
 
@@ -28,12 +29,12 @@ export async function generateMetadata({ params }: PageProps<'/orders/[id]'>): P
 }
 
 /** One order (#421) and staff's actions on it (#428). */
-export default async function OrderPage({ params }: PageProps<'/orders/[id]'>) {
+export default async function OrderPage({ params, searchParams }: PageProps<'/orders/[id]'>) {
   await requireStaff();
   const id = idParamsSchema.safeParse(await params);
   if (!id.success) notFound();
   const loaded = await loadOrder(id.data.id);
-  if (loaded.ok) return <OrderDetails order={loaded.data} />;
+  if (loaded.ok) return <OrderDetails order={loaded.data} backTo={listOf(await searchParams)} />;
   if (loaded.error.status === 404) notFound();
   const t = await getTranslations('Order');
   return (

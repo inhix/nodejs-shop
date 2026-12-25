@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { ORDER_PAGE_ACTIONS, refusalOf } from './order-action-state';
+import { ORDER, step } from './order-example';
 import { runOrderAction } from './order-actions';
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -102,6 +103,35 @@ describe('runOrderAction', () => {
 
     expect(sent).toEqual([]);
   });
+
+  it.each([
+    ['cancel', 'cancel_requested', 'cancelled_before'],
+    ['return', 'return_received', 'returned_before'],
+  ] as const)(
+    '%s says so when a colleague was first and their reason stays (#477 V23)',
+    async (action, event, before) => {
+      const done = (over: Parameters<typeof step>[0]) =>
+        stubApi(() =>
+          Response.json({
+            ...ORDER,
+            timeline: [step({}), step({ event, actorType: 'staff', note: 'Немає', ...over })],
+          }),
+        );
+
+      done({});
+      expect(await run(action, ' Немає ')).toEqual({ action, result: 'done' });
+      done({ note: 'Брак' });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+      // The customer cancelled it: nobody of the staff gave a reason.
+      done({ actorType: 'customer', note: null });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+      // The same words, but not from staff, or about something else.
+      done({ actorType: 'customer' });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+      done({ event: 'packed' });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+    },
+  );
 
   it('says why the API refused, and shows the order as it is now', async () => {
     stubApi(refused(409, 'order_not_cancellable'));

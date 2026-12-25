@@ -27,7 +27,13 @@ import type {
 } from '@shop/contracts';
 import { z } from 'zod';
 
-import { Authenticated, CurrentAuth, CurrentSessionId, CurrentUser } from '../http/access.js';
+import {
+  Authenticated,
+  CurrentAuth,
+  CurrentSessionId,
+  CurrentUser,
+  RequestId,
+} from '../http/access.js';
 import type { RequestAuth } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams } from '../http/validation.js';
@@ -49,8 +55,9 @@ export class AccountController {
   updateProfile(
     @CurrentUser() user: User,
     @ValidBody(updateProfileRequestSchema) body: UpdateProfileRequest,
+    @RequestId() requestId: string,
   ): Promise<User> {
-    return this.profile.update(user, body);
+    return this.profile.update(user, body, requestId);
   }
 
   @Post('password')

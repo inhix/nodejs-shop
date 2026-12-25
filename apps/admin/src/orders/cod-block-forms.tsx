@@ -7,32 +7,41 @@ import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
+import { SelectField } from '../staff/select-field';
+import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { changeCodBlock } from './cod-block-actions';
+import { COD_BLOCK_TARGETS } from './cod-block-state';
 import type { CodBlockState } from './cod-block-state';
 import { useOrderTime } from './use-order-time';
 
 const send = keepingTyped<CodBlockState>(changeCodBlock, (form) => ({
   action: form.has('blockId') ? 'lift' : 'block',
   result: 'unavailable',
+  target: COD_BLOCK_TARGETS.find((option) => option === form.get('target')),
   typed: typedIn(form, ['blockReason']).blockReason,
 }));
 
 interface CodBlockFormsProps {
-  /** The order's phone: what a new block is for. */
+  /** The order's phone and, unless it was placed by a guest, its account: whom to block. */
   phone: string;
+  userId: string | null;
   blocks: AdminOrder['codBlocks'];
 }
 
 /** Why the customer cannot pay on delivery, and the switch to block or allow it (#429). */
-export function CodBlockForms({ phone, blocks }: CodBlockFormsProps) {
+export function CodBlockForms({ phone, userId, blocks }: CodBlockFormsProps) {
   const t = useTranslations('CodBlock');
   const time = useOrderTime();
   const [state, run, pending] = useActionState(send, {});
+  const area = useAnswerFocus<HTMLElement>(state, pending);
   const { action: last, result } = state;
+  const targets = COD_BLOCK_TARGETS.filter(
+    (target) =>
+      (target === 'phone' || userId !== null) && !blocks.some((block) => block.target === target),
+  );
   return (
-    <section aria-label={t('title')} className="mt-2 flex flex-col gap-3">
-      {/* Always there, so a screen reader hears the message when it appears. */}
-      <div aria-live="polite">
+    <section ref={area} aria-label={t('title')} className="mt-2 flex flex-col gap-3">
+      <div {...ANSWER} className="outline-none">
         {result !== undefined && (
           <Alert role="note" variant={result === 'done' ? 'default' : 'destructive'}>
             <AlertDescription>
@@ -60,8 +69,8 @@ export function CodBlockForms({ phone, blocks }: CodBlockFormsProps) {
           </form>
         </div>
       ))}
-      {/* Also with an account block: the same person can order from this phone as a guest. */}
-      {!blocks.some((block) => block.target === 'phone') && (
+      {/* One block may not be enough: another phone gets round the first, a guest's order the second. */}
+      {targets.length > 0 && (
         <details>
           <summary
             className={buttonVariants({
@@ -74,6 +83,23 @@ export function CodBlockForms({ phone, blocks }: CodBlockFormsProps) {
           </summary>
           <form action={run} className="mt-3 flex flex-col gap-3 border-l-2 border-foreground pl-4">
             <input type="hidden" name="phone" value={phone} />
+            {userId !== null && <input type="hidden" name="userId" value={userId} />}
+            {targets.length > 1 ? (
+              <SelectField name="target" label={t('block.target')} value={state.target ?? 'phone'}>
+                {targets.map((target) => (
+                  <option key={target} value={target}>
+                    {t(`targets.${target}`, { phone })}
+                  </option>
+                ))}
+              </SelectField>
+            ) : (
+              <>
+                <input type="hidden" name="target" value={targets[0]} />
+                {targets[0] !== undefined && (
+                  <p className="font-medium">{t(`targets.${targets[0]}`, { phone })}</p>
+                )}
+              </>
+            )}
             <p className="text-sm">{t('block.advice')}</p>
             <FormField
               name="blockReason"

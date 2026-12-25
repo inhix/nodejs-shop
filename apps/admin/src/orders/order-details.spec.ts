@@ -70,6 +70,11 @@ describe('OrderDetails', () => {
     expect(page).toContain('Без оплати замовлення скасується 24.12.2026, 01:00.');
   });
 
+  it('leads back to the list it was opened from (#477 V22)', () => {
+    const list = '/orders?view=all&amp;status=paid';
+    expect(shown({}, '/orders?view=all&status=paid')).toContain(`href="${list}"`);
+  });
+
   it('says when an old order has no pickup point', () => {
     expect(shown({ delivery: null })).toContain('Відділення не вказано.');
   });

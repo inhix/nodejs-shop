@@ -17,7 +17,7 @@ import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { hashPassword } from '../../src/users/password.js';
-import { secondFactors, users } from '../../src/users/users.schema.js';
+import { secondFactors, sessions, users } from '../../src/users/users.schema.js';
 import { startHibpMock } from '../support/hibp.js';
 import { failInsertsInto, createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -578,6 +578,39 @@ describe('staff administration of users (real Postgres)', () => {
         other.release();
       }
       expect(await statusOfMe(customer.token)).toBe(200);
+    });
+
+    it('also ends a session that a sign-in is creating right now (#477 V6)', async () => {
+      const [admin, customer] = [await account('admin'), await account('customer')];
+      const other = await database.pool.connect();
+      try {
+        await other.query('BEGIN');
+        // As a sign-in does: the person's row, then the new session.
+        await other.query('SELECT id FROM users WHERE id = $1 FOR SHARE', [customer.id]);
+        const signOut = Promise.resolve(
+          app.inject({
+            method: 'DELETE',
+            url: `/admin/users/${customer.id}/sessions`,
+            headers: bearer(admin.token),
+          }),
+        );
+        await waitForLockWait(database.pool);
+        await other.query(
+          `INSERT INTO sessions (id, token_hash, user_id, expires_at)
+           VALUES (gen_random_uuid(), 'made-during-sign-out', $1, now() + interval '1 day')`,
+          [customer.id],
+        );
+        await other.query('COMMIT');
+        expect((await signOut).statusCode).toBe(204);
+      } finally {
+        await other.query('ROLLBACK');
+        other.release();
+      }
+      const left = await database.db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.userId, customer.id));
+      expect(left).toEqual([]);
     });
 
     it('signs the user out everywhere and records who did it', async () => {

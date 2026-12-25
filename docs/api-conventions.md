@@ -247,7 +247,8 @@ together or not at all (#67).
 - **Audit:** changes by staff or the system to business data (roles, products, prices,
   stock, orders, refunds), and account-security actions done to a user by someone else
   (an admin changing their role or signing them out), and every change to a staff member's
-  second factor, their own included (ADR 0037).
+  second factor or name, their own included (ADR 0037; orders' histories show the name they have
+  now, #477).
 - **Do not audit:** logins and failed logins (structured logs and rate limits cover them),
   or customers' own actions on their account.
 - **Refused privileged attempts** are warnings in the structured log, not audit rows, since

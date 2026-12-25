@@ -9,6 +9,7 @@ import messages from '../../messages/uk.json';
 import { CategoryForm } from '../categories/category-form';
 import { DiscountForm } from '../discounts/discount-form';
 import { CodBlockForms } from '../orders/cod-block-forms';
+import { DeliveryForm } from '../orders/delivery-form';
 import { OrderActionForms } from '../orders/order-action-forms';
 import { WaybillForms } from '../orders/waybill-forms';
 import { NewProductForm } from '../products/new-product-form';
@@ -35,6 +36,7 @@ vi.mock('react', async (original) => {
 const noAnswer = vi.hoisted(() => () => Promise.reject(new TypeError('Failed to fetch')));
 vi.mock('../orders/order-actions', () => ({ runOrderAction: noAnswer }));
 vi.mock('../orders/cod-block-actions', () => ({ changeCodBlock: noAnswer }));
+vi.mock('../orders/delivery-actions', () => ({ changeDelivery: noAnswer, findPoints: noAnswer }));
 vi.mock('../orders/waybill-actions', () => ({ changeWaybill: noAnswer }));
 vi.mock('../waybills/bulk-actions', () => ({ createWaybills: noAnswer }));
 vi.mock('../products/product-form-actions', () => ({
@@ -75,7 +77,7 @@ describe('an answer lost between the browser and the admin app', () => {
     orderId,
     allowed: ['cancel'],
     method: 'card',
-    paid: true,
+    money: 'held',
     refunds: [],
   };
   const create = 'create_shipment' as const;
@@ -96,9 +98,21 @@ describe('an answer lost between the browser and the admin app', () => {
     ],
     [
       'a block',
-      createElement(CodBlockForms, { phone: '+380671234567', blocks: [] }),
-      { blockReason: 'Не забирає посилки' },
-      { action: 'block', result: 'unavailable', typed: 'Не забирає посилки' },
+      createElement(CodBlockForms, { phone: '+380671234567', userId: null, blocks: [] }),
+      { target: 'account', blockReason: 'Не забирає посилки' },
+      { action: 'block', target: 'account', result: 'unavailable', typed: 'Не забирає посилки' },
+    ],
+    [
+      'the delivery',
+      createElement(DeliveryForm, {
+        orderId,
+        customer: { lastName: 'Коваль', phone: '+380671234567' } as never,
+        delivery: null,
+        cod: false,
+        allowed: true,
+      }),
+      { lastName: 'Ковальчук' },
+      { result: 'unavailable', typed: { lastName: 'Ковальчук' } },
     ],
     [
       'a waybill',
@@ -190,7 +204,8 @@ describe('an answer lost between the browser and the admin app', () => {
   });
 
   it('tells staff to load an old page again before they repeat an action', () => {
-    const { OrderActions, CodBlock, Waybill } = messages;
+    const { OrderActions, CodBlock, Waybill, Delivery } = messages;
+    expect(Delivery.results.unavailable).toMatch(/оновіть сторінку/i);
     for (const { refusals } of [OrderActions, CodBlock, Waybill]) {
       expect(refusals.unavailable).toMatch(/оновіть сторінку/i);
     }
