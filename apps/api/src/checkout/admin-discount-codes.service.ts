@@ -7,7 +7,7 @@ import type {
   DiscountValue,
   UpdateDiscountCodeRequest,
 } from '@shop/contracts';
-import { and, desc, eq, ilike, lt } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, lt } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { conflict, notFound, sameValue, staleVersion } from '../catalog/editing.js';
@@ -17,7 +17,7 @@ import { isUniqueViolation } from '../database/errors.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
-import { discountCodes } from './checkout.schema.js';
+import { discountCodes, discountRedemptions } from './checkout.schema.js';
 
 type DiscountCodeRow = typeof discountCodes.$inferSelect;
 
@@ -36,7 +36,7 @@ function columnsOf(value: DiscountValue): Pick<DiscountCodeRow, 'kind' | 'value'
     : { kind: 'fixed', value: value.amount };
 }
 
-function toAdmin(row: DiscountCodeRow): AdminDiscountCode {
+function toAdmin(row: DiscountCodeRow, used: boolean): AdminDiscountCode {
   return {
     id: row.id,
     code: row.code,
@@ -46,6 +46,7 @@ function toAdmin(row: DiscountCodeRow): AdminDiscountCode {
     endsAt: row.endsAt?.toISOString() ?? null,
     maxRedemptions: row.maxRedemptions,
     redemptionCount: row.redemptionCount,
+    used,
     active: row.active,
     note: row.note,
     version: row.version,
@@ -63,6 +64,7 @@ function escapeLike(text: string): string {
  * Staff management of discount codes (#271). Every change is audit-logged and based on the
  * version staff loaded (409 `stale_version`). A code's text never changes; its kind and value
  * change only before its first use; a used code is retired by deactivating it, never deleted.
+ * Used means that any order ever took it, a cancelled one too (#423 M8).
  */
 @Injectable()
 export class AdminDiscountCodesService {
@@ -89,8 +91,9 @@ export class AdminDiscountCodesService {
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
+    const used = await usedCodes(this.db, page);
     return {
-      items: page.map(toAdmin),
+      items: page.map((row) => toAdmin(row, used.has(row.id))),
       nextCursor:
         rows.length > query.limit && last !== undefined ? encodeCursor({ id: last.id }) : null,
     };
@@ -99,7 +102,7 @@ export class AdminDiscountCodesService {
   async get(id: string): Promise<AdminDiscountCode> {
     const [row] = await this.db.select().from(discountCodes).where(eq(discountCodes.id, id));
     if (row === undefined) throw notFound('discount code');
-    return toAdmin(row);
+    return toAdmin(row, await isUsed(this.db, row));
   }
 
   async create(
@@ -136,7 +139,7 @@ export class AdminDiscountCodesService {
           context,
           tx,
         );
-        return toAdmin(row);
+        return toAdmin(row, false);
       });
     } catch (error) {
       if (isUniqueViolation(error, 'discount_codes_code_key')) {
@@ -183,8 +186,9 @@ export class AdminDiscountCodesService {
       for (const key of Object.keys(next) as (keyof typeof next)[]) {
         if (!sameValue(before[key], next[key])) changes[key] = { from: before[key], to: next[key] };
       }
-      if (Object.keys(changes).length === 0) return toAdmin(current);
-      if ('value' in changes && current.redemptionCount > 0) {
+      const used = await isUsed(tx, current);
+      if (Object.keys(changes).length === 0) return toAdmin(current, used);
+      if ('value' in changes && used) {
         throw conflict(
           'discount_code_used',
           'This code has been used: its value can no longer change. Deactivate it and create a new one.',
@@ -218,7 +222,7 @@ export class AdminDiscountCodesService {
         context,
         tx,
       );
-      return toAdmin(updated);
+      return toAdmin(updated, used);
     });
   }
 
@@ -227,7 +231,7 @@ export class AdminDiscountCodesService {
     await this.db.transaction(async (tx) => {
       const current = await lock(tx, id);
       if (current.version !== version) throw staleVersion('discount code', current.version);
-      if (current.redemptionCount > 0) {
+      if (await isUsed(tx, current)) {
         throw conflict(
           'discount_code_used',
           'This code has been used and cannot be deleted. Deactivate it instead.',
@@ -246,6 +250,30 @@ export class AdminDiscountCodesService {
       );
     });
   }
+}
+
+/**
+ * Which of these codes any order ever took. `redemptionCount` alone does not say: it goes back
+ * down when an order is cancelled before payment, while the redemption stays (#423 M8).
+ */
+async function usedCodes(
+  db: Database | Transaction,
+  codes: readonly DiscountCodeRow[],
+): Promise<Set<string>> {
+  const used = new Set(codes.filter((code) => code.redemptionCount > 0).map((code) => code.id));
+  const unsure = codes.filter((code) => !used.has(code.id)).map((code) => code.id);
+  if (unsure.length === 0) return used;
+  const rows = await db
+    .selectDistinct({ id: discountRedemptions.discountCodeId })
+    .from(discountRedemptions)
+    .where(inArray(discountRedemptions.discountCodeId, unsure));
+  for (const { id } of rows) used.add(id);
+  return used;
+}
+
+/** While the code's row is locked, no order can take it: checkout locks the same row. */
+async function isUsed(db: Database | Transaction, code: DiscountCodeRow): Promise<boolean> {
+  return (await usedCodes(db, [code])).has(code.id);
 }
 
 async function lock(tx: Transaction, id: string): Promise<DiscountCodeRow> {

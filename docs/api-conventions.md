@@ -144,7 +144,8 @@ filter in `src/http/problem-details.filter.ts`:
 - Database busy: a query that waits for a lock longer than 5 s or runs longer than 10 s
   (the pool's `lock_timeout` and `statement_timeout`) answers `503` with
   `code: database_busy` and `Retry-After`, and is logged as a warning (#105).
-- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). The limits
+- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). Only the hourly
+  limit of orders without a confirmed email has its own code, `order_limit` (#423). The limits
   and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
   (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over
   the limit. To limit only failures, call `release()` when the attempt does not fail; never
@@ -165,13 +166,13 @@ filter in `src/http/problem-details.filter.ts`:
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_samples`,
-  `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_blocked`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
+  `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_unavailable`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
   `refund_not_refused`, `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
   `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals
-  `discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`,
+  `discount_code_invalid`, `discount_code_expired`,
   `discount_code_minimum`, `discount_code_exhausted`, `discount_code_already_used`,
   `discount_code_not_applicable`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
   gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
