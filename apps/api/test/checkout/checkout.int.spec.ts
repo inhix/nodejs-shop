@@ -127,16 +127,16 @@ describe('checkout (real Postgres)', () => {
       ],
     });
     const created = adminProductSchema.parse(response.json());
-    await setStock(variantOf(created), 0, options.stock ?? 10);
+    await setStock(variantOf(created), options.stock ?? 10);
     return created;
   }
 
-  async function setStock(variantId: string, expectedOnHand: number, onHand: number) {
+  async function setStock(variantId: string, onHand: number) {
+    const { version } = await stockOf(variantId);
     const response = await admin('PUT', `/admin/variants/${variantId}/stock`, {
       available: onHand,
-      expectedOnHand,
-      expectedReserved: 0,
-      reason: onHand >= expectedOnHand ? 'received' : 'correction',
+      version,
+      reason: 'count',
     });
     expect(response.statusCode).toBe(200);
   }
@@ -934,7 +934,7 @@ describe('checkout (real Postgres)', () => {
       const guest = await guestWith(short, 3);
       await add({ cart: guest }, variantOf(gone), 1);
       await add({ cart: guest }, fine, 1);
-      await setStock(short, 5, 2);
+      await setStock(short, 2);
       await admin('PATCH', `/admin/products/${gone.id}`, {
         version: gone.version,
         status: 'archived',
@@ -1445,7 +1445,7 @@ describe('checkout (real Postgres)', () => {
         ],
       });
       const created = adminProductSchema.parse(response.json());
-      await setStock(variantOf(created), 0, stock);
+      await setStock(variantOf(created), stock);
       return created;
     }
 
@@ -1522,7 +1522,7 @@ describe('checkout (real Postgres)', () => {
         })),
       });
       const created = adminProductSchema.parse(response.json());
-      for (const variant of created.variants) await setStock(variant.id, 0, options.stock ?? 100);
+      for (const variant of created.variants) await setStock(variant.id, options.stock ?? 100);
       return created;
     }
 
@@ -1641,7 +1641,7 @@ describe('checkout (real Postgres)', () => {
       const soldOut = variantOf(await fabric({ min: 5 }));
       const ended = await fabric();
       const guests = [await addSample({}, soldOut), await addSample({}, variantOf(ended))];
-      await setStock(soldOut, 100, 4);
+      await setStock(soldOut, 4);
       await admin('PATCH', `/admin/products/${ended.id}`, { version: 1, samplePrice: null });
       const before = await ordersCount();
 

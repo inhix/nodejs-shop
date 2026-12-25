@@ -17,7 +17,8 @@ export const RESET_LINK_MS = 60 * 60 * 1000;
 export interface PasswordResetToIssue {
   readonly token: string;
   readonly email: string;
-  readonly firstName: string;
+  /** `null` while the address is unconfirmed: the name may be a stranger's text (#476 U4). */
+  readonly confirmedName: string | null;
   readonly locale: Locale;
 }
 
@@ -82,8 +83,15 @@ export class PasswordResetService {
         passwordResetExpiresAt: sql`now() + ${RESET_LINK_MS} * interval '1 millisecond'`,
       })
       .where(eq(users.id, userId))
-      .returning({ email: users.email, firstName: users.firstName, locale: users.locale });
-    return user === undefined ? undefined : { token, ...user };
+      .returning({
+        email: users.email,
+        firstName: users.firstName,
+        verifiedAt: users.emailVerifiedAt,
+        locale: users.locale,
+      });
+    if (user === undefined) return undefined;
+    const { email, firstName, verifiedAt, locale } = user;
+    return { token, email, confirmedName: verifiedAt === null ? null : firstName, locale };
   }
 
   /** Whether the token is live now: checked before the slow work (HIBP, Argon2) is done. */
@@ -99,11 +107,15 @@ export class PasswordResetService {
   /**
    * Sets the new password hash and uses the token up, in the caller's transaction. The link was
    * emailed, so using it also verifies the email (#476 U1): this is how the owner of an address
-   * takes back an account somebody else signed up with; the caller ends every session. The user's
-   * ID, or undefined when the token is no longer live (used or expired meanwhile). The token is
+   * takes back an account somebody else signed up with; the caller ends every session. The user,
+   * or undefined when the token is no longer live (used or expired meanwhile). The token is
    * found by its SHA-256, so comparing it leaks nothing about the token itself.
    */
-  async consume(token: string, passwordHash: string, tx: Transaction): Promise<string | undefined> {
+  async consume(
+    token: string,
+    passwordHash: string,
+    tx: Transaction,
+  ): Promise<{ readonly id: string; readonly email: string } | undefined> {
     const [user] = await tx
       .update(users)
       .set({
@@ -115,8 +127,8 @@ export class PasswordResetService {
         emailVerificationExpiresAt: null,
       })
       .where(liveToken(token))
-      .returning({ id: users.id });
-    return user?.id;
+      .returning({ id: users.id, email: users.email });
+    return user;
   }
 }
 

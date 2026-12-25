@@ -1,7 +1,7 @@
 'use client';
 
 import type { SecondFactorSetup } from '@shop/contracts';
-import { Badge, Button, FormField } from '@shop/ui';
+import { Alert, AlertDescription, Badge, Button, FormField } from '@shop/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -29,12 +29,18 @@ interface FirstSetUp {
   readonly next: string;
 }
 
+interface SettingsProps {
+  readonly setUp?: FirstSetUp;
+  /** Unused recovery codes; left out when the API could not say. */
+  readonly codesLeft?: number;
+}
+
 /**
  * Setting up and changing one's own second factor (ADR 0037). One component for the whole flow:
  * confirming refreshes the page with `setUp.done` now true, and the recovery codes, which exist
  * only in this component's state, must survive that. Needs JavaScript, unlike the sign-in forms.
  */
-export function SecondFactorSettings({ setUp }: { setUp?: FirstSetUp }) {
+export function SecondFactorSettings({ setUp, codesLeft }: SettingsProps) {
   const t = useTranslations('SecondFactor');
   const router = useRouter();
   const [step, setStep] = useState<CurrentStep>({ name: 'overview' });
@@ -48,7 +54,7 @@ export function SecondFactorSettings({ setUp }: { setUp?: FirstSetUp }) {
   switch (step.name) {
     case 'overview':
       return setUp === undefined ? (
-        <Overview onStep={setStep} />
+        <Overview codesLeft={codesLeft} onStep={setStep} />
       ) : (
         <SetUpOverview setUp={setUp} onStep={setStep} />
       );
@@ -58,6 +64,7 @@ export function SecondFactorSettings({ setUp }: { setUp?: FirstSetUp }) {
           <p className="max-w-prose">{t('password.intro')}</p>
           <StepForm
             send={startSetup}
+            lost="unavailable"
             onDone={(setup) => {
               setStep({ name: 'scan', setup });
             }}
@@ -74,6 +81,7 @@ export function SecondFactorSettings({ setUp }: { setUp?: FirstSetUp }) {
           <AuthenticatorKey setup={step.setup} />
           <StepForm
             send={confirmSetup}
+            lost="confirmLost"
             onDone={showCodes}
             onCancel={cancel}
             submit={t('scan.submit')}
@@ -95,6 +103,7 @@ export function SecondFactorSettings({ setUp }: { setUp?: FirstSetUp }) {
           <p className="max-w-prose">{t('newCodes.intro')}</p>
           <StepForm
             send={replaceRecoveryCodes}
+            lost="newCodesLost"
             onDone={showCodes}
             onCancel={cancel}
             submit={t('newCodes.submit')}
@@ -109,8 +118,13 @@ export function SecondFactorSettings({ setUp }: { setUp?: FirstSetUp }) {
           <RecoveryCodes
             codes={step.codes}
             onSaved={() => {
-              if (setUp === undefined) cancel();
-              else router.replace(setUp.next);
+              if (setUp !== undefined) {
+                router.replace(setUp.next);
+                return;
+              }
+              cancel();
+              // For the number left. Not before they are saved: they exist only on this page.
+              router.refresh();
             }}
           />
         </Step>
@@ -165,7 +179,7 @@ function SetUpOverview({ setUp, onStep }: OverviewProps & { setUp: FirstSetUp })
   );
 }
 
-function Overview({ onStep }: OverviewProps) {
+function Overview({ codesLeft, onStep }: OverviewProps & { codesLeft: number | undefined }) {
   const t = useTranslations('SecondFactor.overview');
   return (
     <section className="flex flex-col gap-4">
@@ -174,6 +188,14 @@ function Overview({ onStep }: OverviewProps) {
         <Badge variant="secondary">{t('on')}</Badge>
       </div>
       <p className="max-w-prose">{t('intro')}</p>
+      {codesLeft === 0 ? (
+        <Alert variant="destructive" role="note">
+          <AlertDescription>{t('noCodesLeft')}</AlertDescription>
+        </Alert>
+      ) : (
+        <p>{codesLeft === undefined ? t('codesUnknown') : t('codesLeft', { count: codesLeft })}</p>
+      )}
+      <p className="max-w-prose text-sm">{t('codesAdvice')}</p>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"

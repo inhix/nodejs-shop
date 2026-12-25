@@ -30,7 +30,13 @@ import type { PendingPaymentStates } from './order-payment-state.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
 import { initialStatus, transition } from './order-state-machine.js';
-import type { OrderEvent, TransitionError, TransitionResult } from './order-state-machine.js';
+import type {
+  Actor,
+  OrderEvent,
+  OrderEventType,
+  TransitionError,
+  TransitionResult,
+} from './order-state-machine.js';
 import { ORDER_STATUS_EVENTS, orderPlaced } from './orders.events.js';
 import type { OrderOutboxEvent } from './orders.events.js';
 import {
@@ -159,7 +165,8 @@ export interface OrderForEmail {
   readonly locale: Locale;
   readonly email: string;
   readonly firstName: string;
-  readonly guest: boolean;
+  /** `null`: a guest's order. */
+  readonly userId: string | null;
   /** The guest's order token, sealed with the checkout key as context; null once cleared. */
   readonly sealedToken: { readonly sealed: string; readonly context: string } | null;
 }
@@ -280,7 +287,10 @@ const COMPLETION_BATCH = 200;
 
 const cursorSchema = z.strictObject({ id: z.uuid() });
 
-/** The last order of a page of staff's list: placed at, then id (#247). */
+/**
+ * The last order of a page of staff's list: placed at, then id (#247). In microseconds, as Postgres
+ * keeps it: cut to milliseconds, it would skip orders placed in the same one (#470 S17).
+ */
 const adminCursorSchema = z.strictObject({ placedAt: z.iso.datetime(), id: z.uuid() });
 
 const notFound = () =>
@@ -756,7 +766,7 @@ export class OrdersService {
       locale: row.locale,
       email: row.email,
       firstName: row.firstName,
-      guest: row.userId === null,
+      userId: row.userId,
       sealedToken:
         row.accessTokenSealed === null || row.checkoutKey === null
           ? null
@@ -764,15 +774,20 @@ export class OrdersService {
     };
   }
 
-  /** Whether staff registered a return for the order (`return_received` in its history, #257). */
-  async wasReturned(orderId: string, tx: Transaction): Promise<boolean> {
-    const [row] = await tx
+  /** Whether the order's history has this event, from this actor if one is given (#257). */
+  async hadEvent(
+    orderId: string,
+    event: { readonly type: OrderEventType; readonly actor?: Actor },
+    executor: DbExecutor = this.db,
+  ): Promise<boolean> {
+    const [row] = await executor
       .select({ id: orderStatusHistory.id })
       .from(orderStatusHistory)
       .where(
         and(
           eq(orderStatusHistory.orderId, orderId),
-          eq(orderStatusHistory.event, 'return_received'),
+          eq(orderStatusHistory.event, event.type),
+          event.actor === undefined ? undefined : eq(orderStatusHistory.actorType, event.actor),
         ),
       )
       .limit(1);
@@ -950,6 +965,7 @@ export class OrdersService {
         status: orders.status,
         paymentMethod: orders.paymentMethod,
         placedAt: orders.createdAt,
+        placedAtMicros: sql<string>`to_char(${orders.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         totalAmount: orders.totalAmount,
         lastName: orders.customerLastName,
         firstName: orders.customerFirstName,
@@ -980,7 +996,7 @@ export class OrdersService {
       })),
       nextCursor:
         rows.length > filter.limit && last !== undefined
-          ? encodeCursor({ placedAt: last.placedAt.toISOString(), id: last.id })
+          ? encodeCursor({ placedAt: last.placedAtMicros, id: last.id })
           : null,
     };
   }

@@ -6,15 +6,22 @@ import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
+import { typedIn } from './form-input';
 import { FormResult } from './form-result';
 import { OtherOptionsField } from './other-options-field';
 import { SwatchField } from './swatch-field';
 import { saveVariant } from './variant-actions';
 import { VARIANT_FIELDS, variantFieldsOf } from './variant-input';
-import type { VariantField } from './variant-input';
+import type { VariantField, VariantFormState } from './variant-input';
+
+const send = keepingTyped<VariantFormState>(saveVariant, (form) => ({
+  problem: 'unavailable',
+  typed: typedIn(form, VARIANT_FIELDS),
+}));
 
 interface VariantFormProps {
   productId: string;
@@ -29,7 +36,7 @@ interface VariantFormProps {
 export function VariantForm({ productId, measure, variant, round = 0 }: VariantFormProps) {
   const t = useTranslations('VariantForm');
   const tFabric = useTranslations('Fabric');
-  const [state, run, pending] = useActionState(saveVariant, {});
+  const [state, run, pending] = useActionState(send, {});
   const form = useFirstInvalid(state, pending);
   const version = useSeen(variant?.version, state, pending);
   const now = variantFieldsOf(variant);

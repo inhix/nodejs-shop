@@ -38,7 +38,7 @@ export default async function OrderPage({
   if (!UUID.test(id)) notFound();
   const locale = await getLocale();
   const t = await getTranslations('Order');
-  const found = await getOrder(id, locale);
+  const [found, query] = await Promise.all([getOrder(id, locale), searchParams]);
   if (found === null || (!found.ok && found.error.status === 404)) {
     return (
       <div className="flex max-w-xl flex-col gap-4">
@@ -52,13 +52,15 @@ export default async function OrderPage({
   }
   if (!found.ok) {
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{t('unavailable')}</AlertDescription>
-      </Alert>
+      // One failed check must not end the checking of a payment (#430 P16).
+      <PaymentWait waiting={query.from === 'bank'}>
+        <Alert variant="destructive">
+          <AlertDescription>{t('unavailable')}</AlertDescription>
+        </Alert>
+      </PaymentWait>
     );
   }
   const order = found.data;
-  const query = await searchParams;
   const paymentFailed = query.payment === 'failed';
   const can = orderPageActions(order, query.from === 'bank');
   const canPay = can.pay;

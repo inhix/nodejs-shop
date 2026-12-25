@@ -25,6 +25,7 @@ import {
   shipmentFailed,
   shipmentNeedsCheck,
   shipmentRequested,
+  shipmentReturned,
   shipmentWaybillCreated,
 } from './shipping.events.js';
 import { deliveryCities, pickupPoints, shipments } from './shipping.schema.js';
@@ -34,6 +35,7 @@ import {
   ShippingProviderError,
 } from './shipping-provider.js';
 import type { CreatedWaybill, ShippingProvider } from './shipping-provider.js';
+import { closableByStaff } from './tracking.js';
 import { waybillDeletion } from './waybill-deletion.js';
 
 /**
@@ -60,6 +62,8 @@ export interface ShipmentOptions {
   readonly live: boolean;
   readonly create: boolean;
   readonly delete: boolean;
+  /** The parcel is lost or no longer tracked, so staff may close it (#433 R2). */
+  readonly close: boolean;
 }
 
 /** What one attempt at Nova Poshta came to. */
@@ -186,8 +190,14 @@ export class ShipmentsService {
     const deletion = waybillDeletion(live.status, order.status, claimExpired(live));
     // An attempt that asked Nova Poshta for a waybill and never finished: staff first have to look
     // for it, so the shipment turns into `needs_check` instead, which they can then delete.
-    const unconfirmed = live.status === 'creating' && (await this.markUnconfirmed(live.id));
-    if (deletion === 'busy' || unconfirmed) {
+    if (live.status === 'creating' && (await this.markUnconfirmed(live.id))) {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'waybill_unconfirmed',
+        detail:
+          'Nova Poshta may have made this waybill. Look for it in the Nova Poshta cabinet and delete it there, then delete it here again.',
+      });
+    }
+    if (deletion === 'busy') {
       throw new ProblemException(HttpStatus.CONFLICT, {
         code: 'shipment_busy',
         detail: 'The waybill is being created right now. Try again in a minute.',
@@ -294,11 +304,11 @@ export class ShipmentsService {
       this.orders.orderForShipment(orderId),
       this.live(orderId),
     ]);
-    if (order === undefined) return { live: false, create: false, delete: false };
+    if (order === undefined) return { live: false, create: false, delete: false, close: false };
     if (live === undefined) {
       const create =
         this.provider?.canCreateWaybills === true && creationRefusal(order) === undefined;
-      return { live: false, create, delete: false };
+      return { live: false, create, delete: false, close: false };
     }
     return {
       live: true,
@@ -306,7 +316,40 @@ export class ShipmentsService {
       delete:
         waybillDeletion(live.status, order.status, claimExpired(live)) === 'allowed' &&
         (live.status !== 'created' || this.provider !== undefined),
+      close: closableByStaff(live),
     };
+  }
+
+  /**
+   * The order's parcel, locked, when staff may close it by hand (#433 R2); undefined otherwise.
+   * Call it before anything locks the order: tracking locks a shipment and then its order.
+   */
+  async lockParcelToClose(orderId: string, tx: Transaction): Promise<ClosableParcel | undefined> {
+    const [row] = await tx.select().from(shipments).where(liveShipmentOf(orderId)).for('update');
+    return row !== undefined && closableByStaff(row) ? row : undefined;
+  }
+
+  /**
+   * Ends a parcel locked by `lockParcelToClose`, whose order has just been moved on. A lost one
+   * stays `lost`: it never came back. `shipment.returned` drops a COD order's receipt draft.
+   */
+  async closeParcel(
+    parcel: ClosableParcel,
+    tx: Transaction,
+  ): Promise<{ readonly from: ShipmentStatus; readonly to: ShipmentStatus }> {
+    const { id: shipmentId, orderId, status: from } = parcel;
+    const to = from === 'lost' ? 'lost' : 'returned';
+    await tx.update(shipments).set({ status: to }).where(eq(shipments.id, shipmentId));
+    await this.outbox.write(
+      shipmentReturned,
+      {
+        aggregateType: 'shipment',
+        aggregateId: shipmentId,
+        payload: { shipmentId, orderId, carrierStatusCode: parcel.carrierStatusCode ?? '' },
+      },
+      tx,
+    );
+    return { from, to };
   }
 
   /**
@@ -780,15 +823,7 @@ export class ShipmentsService {
     orderId: string,
     db: Database | Transaction = this.db,
   ): Promise<Shipment | undefined> {
-    const [row] = await db
-      .select()
-      .from(shipments)
-      .where(
-        and(
-          eq(shipments.orderId, orderId),
-          sql`${shipments.status} NOT IN ('failed', 'cancelled')`,
-        ),
-      );
+    const [row] = await db.select().from(shipments).where(liveShipmentOf(orderId));
     return row;
   }
 
@@ -825,6 +860,13 @@ export class ShipmentsService {
     return creationRefused(code);
   }
 }
+
+/** A parcel staff may close, locked by the caller's transaction. */
+export type ClosableParcel = Pick<Shipment, 'id' | 'orderId' | 'status' | 'carrierStatusCode'>;
+
+/** The order's one live shipment: failed and cancelled ones are only records. */
+const liveShipmentOf = (orderId: string) =>
+  and(eq(shipments.orderId, orderId), sql`${shipments.status} NOT IN ('failed', 'cancelled')`);
 
 type CreationRefusal = 'order_not_ready_for_shipment' | 'order_without_pickup_point';
 

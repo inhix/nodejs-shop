@@ -9,6 +9,7 @@ import { SesEmailSender } from './ses-email-sender.js';
 
 const message: EmailMessage = {
   from: { address: 'no-reply@shop.example.ua', name: 'Магазин, ТОВ' },
+  replyTo: 'help@shop.example.ua',
   to: 'olena@example.com',
   subject: 'Замовлення №1 прийнято',
   text: 'Текст',
@@ -57,8 +58,9 @@ describe('SES sender (#263)', () => {
 
     expect(result).toEqual({ messageId: 'ses-message-1' });
     expect(sent[0]).toEqual({
-      FromEmailAddress: '"Магазин, ТОВ" <no-reply@shop.example.ua>',
+      FromEmailAddress: '=?UTF-8?B?0JzQsNCz0LDQt9C40L0sINCi0J7Qkg==?= <no-reply@shop.example.ua>',
       Destination: { ToAddresses: ['olena@example.com'] },
+      ReplyToAddresses: ['help@shop.example.ua'],
       Content: {
         Simple: {
           Subject: { Data: 'Замовлення №1 прийнято', Charset: 'UTF-8' },
@@ -71,6 +73,33 @@ describe('SES sender (#263)', () => {
       EmailTags: [{ Name: 'template', Value: 'order_placed' }],
       ConfigurationSetName: 'shop-transactional',
     });
+  });
+
+  async function fromName(name: string): Promise<string> {
+    answer(200, { MessageId: 'ses-message' });
+    await new SesEmailSender(client, undefined).send({
+      ...message,
+      from: { ...message.from, name },
+    });
+    const { FromEmailAddress } = sent.at(-1) as { FromEmailAddress: string };
+    return FromEmailAddress.replace(' <no-reply@shop.example.ua>', '');
+  }
+
+  it('quotes a sender name in ASCII and leaves it readable', async () => {
+    expect(await fromName('Shop, "Fabrics" Ltd')).toBe('"Shop, \\"Fabrics\\" Ltd"');
+  });
+
+  // Amazon: a name in Unicode "must" be MIME encoded words; RFC 2047 allows 75 characters each.
+  it('cuts a long Ukrainian sender name into whole encoded words (#476 U6)', async () => {
+    const name = `${'Тканини та фурнітура '.repeat(4)}€ 🧵`;
+    const words = (await fromName(name)).split(' ');
+    expect(words.length).toBeGreaterThan(2);
+    const decoded = words.map((word) => {
+      expect(word.length).toBeLessThanOrEqual(75);
+      const [, base64 = ''] = /^=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/.exec(word) ?? [];
+      return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(base64, 'base64'));
+    });
+    expect(decoded.join('')).toBe(name);
   });
 
   it('leaves the configuration set out until there is one', async () => {
@@ -133,6 +162,7 @@ describe('Mailpit sender (#263)', () => {
     expect(url).toBe('http://127.0.0.1:8025/api/v1/send');
     expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toEqual({
       From: { Email: 'no-reply@shop.example.ua', Name: 'Магазин, ТОВ' },
+      ReplyTo: [{ Email: 'help@shop.example.ua' }],
       To: [{ Email: 'olena@example.com' }],
       Subject: 'Замовлення №1 прийнято',
       Text: 'Текст',

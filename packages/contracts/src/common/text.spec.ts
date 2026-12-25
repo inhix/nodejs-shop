@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { personNameSchema } from '../users/users.js';
+import { newPersonNameSchema, personNameSchema } from '../users/users.js';
 import { localizedLongTextInputSchema, localizedTextInputSchema } from './localized-text.js';
 import { httpUrlSchema } from './text.js';
 
@@ -38,6 +38,42 @@ describe('names and texts', () => {
     ).toBe(true);
     expect(localizedLongTextInputSchema.safeParse({ uk: 'Опис ‮текст' }).success).toBe(false);
     expect(localizedLongTextInputSchema.safeParse({ uk: 'Опис\u0000' }).success).toBe(false);
+  });
+});
+
+// They stand in the shop's emails, so they carry no link and no phone number (#476 U4).
+describe('names of new accounts', () => {
+  it.each([
+    'Олена',
+    "Мар'яна",
+    'Мар’яна',
+    'Лук\u02bcян',
+    'Анна-Марія',
+    'Нечуй-Левицький',
+    'Ґалаґан Їжакевич',
+    'Ёлкин',
+    'José María',
+    "O'Neill",
+    'Łukasz Żółć',
+    'Nguyễn',
+    // Typed on a Mac or an iPhone, letters can come apart from their accents.
+    'Андрій'.normalize('NFD'),
+  ])('accept %j', (name) => {
+    expect(newPersonNameSchema.safeParse(name).success).toBe(true);
+  });
+
+  it.each([
+    'evil.example',
+    'https://evil.example/a',
+    'evil。example',
+    'evil․example',
+    'name@evil.example',
+    'Олена 0501234567',
+    'www:evil',
+    'Олена 👟',
+    "-'-",
+  ])('refuse %j', (name) => {
+    expect(newPersonNameSchema.safeParse(name).success).toBe(false);
   });
 });
 
