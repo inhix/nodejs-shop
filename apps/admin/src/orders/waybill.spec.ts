@@ -15,6 +15,7 @@ vi.mock('next/headers', () => ({
 
 const words = messages.Waybill;
 const PATH = `/admin/orders/${ORDER.id}/shipment`;
+const DELETE = { action: 'delete', shipmentId: shipment().id };
 const PARCEL = { weightKg: '0,8', lengthCm: '30', widthCm: '20', heightCm: '10' };
 
 function stubApi(answer: () => Response | Promise<Response>) {
@@ -22,7 +23,7 @@ function stubApi(answer: () => Response | Promise<Response>) {
   vi.stubGlobal('fetch', async (request: Request) => {
     const text = await request.text();
     sent.push({
-      call: `${request.method} ${new URL(request.url).pathname}`,
+      call: `${request.method} ${request.url.replace('http://api.test', '')}`,
       body: text === '' ? null : (JSON.parse(text) as unknown),
     });
     return answer();
@@ -90,27 +91,44 @@ describe('changeWaybill', () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it('deletes the waybill, or says why not', async () => {
-    const sent = stubApi(() => Response.json(shipment({ status: 'cancelled' })));
-    expect(await run({ action: 'delete' })).toEqual({ done: 'deleted' });
-    expect(sent).toEqual([{ call: `DELETE ${PATH}`, body: null }]);
+  it.each(['created', 'needs_check'] as const)(
+    'deletes the %s waybill the page shows, and no other',
+    async (status) => {
+      const sent = stubApi(() => Response.json(shipment({ status: 'cancelled' })));
+      const page = shown({
+        allowedActions: ['delete_shipment'],
+        shipment: shipment({ status, waybillNumber: null }),
+      });
+      // The fields the page really sends, not ones made up here.
+      const fields = Object.fromEntries(
+        [...page.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1], m[2]]),
+      ) as Record<string, string>;
 
-    stubApi(refused(409, 'waybill_not_deletable'));
-    expect(await run({ action: 'delete' })).toEqual({ refusal: 'waybill_not_deletable' });
+      expect(await run(fields)).toEqual({ done: 'deleted' });
+
+      expect(sent).toEqual([{ call: `DELETE ${PATH}?shipmentId=${shipment().id}`, body: null }]);
+    },
+  );
+
+  it.each(['waybill_not_deletable', 'shipment_changed'])('says why not: %s', async (code) => {
+    stubApi(refused(409, code));
+    expect(await run(DELETE)).toEqual({ refusal: code });
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it('loads the page again when the answer was lost', async () => {
     stubApi(() => Promise.reject(new TypeError('fetch failed')));
 
-    expect(await run({ action: 'delete' })).toEqual({ refusal: 'unavailable' });
+    expect(await run(DELETE)).toEqual({ refusal: 'unavailable' });
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it('refuses an unknown action or order without calling the API', async () => {
+  it('refuses an unknown action, order or waybill without calling the API', async () => {
     const sent = stubApi(() => Response.json({}));
 
     expect(await run({ action: 'print' })).toEqual({ refusal: 'generic' });
-    expect(await run({ action: 'delete', orderId: '../users' })).toEqual({ refusal: 'generic' });
+    expect(await run({ ...DELETE, orderId: '../users' })).toEqual({ refusal: 'generic' });
+    expect(await run({ action: 'delete' })).toEqual({ refusal: 'generic' });
     expect(sent).toEqual([]);
   });
 
