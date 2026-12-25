@@ -1,7 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { fiscalReceiptFailed } from '../fiscalization/fiscalization.events.js';
-import type { FiscalReceiptEventPayload } from '../fiscalization/fiscalization.events.js';
+import {
+  fiscalReceiptFailed,
+  fiscalReceiptsOverdue,
+} from '../fiscalization/fiscalization.events.js';
+import type {
+  FiscalReceiptEventPayload,
+  FiscalReceiptsOverduePayload,
+} from '../fiscalization/fiscalization.events.js';
 import {
   paymentExcess,
   refundFailed,
@@ -185,6 +191,46 @@ export class FiscalReceiptFailedAlertJob implements JobHandler<
         ['Запис', data.payload.receiptId],
       ],
       action: 'Перевірте касу в кабінеті Checkbox і видайте чек вручну, якщо потрібно.',
+    });
+  }
+}
+
+/**
+ * The morning report of receipts still missing (`fiscal_receipt.overdue`, #472): one email for all
+ * of them. It must say which ones staff may issue by hand: the shop still sends the others.
+ */
+@Injectable()
+export class FiscalReceiptsOverdueAlertJob implements JobHandler<
+  EventEnvelope<FiscalReceiptsOverduePayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_fiscal_receipts_overdue';
+  readonly consumes = fiscalReceiptsOverdue;
+  readonly schema = envelopeSchema(fiscalReceiptsOverdue);
+
+  constructor(@Inject(StaffAlerts) private readonly alerts: StaffAlerts) {}
+
+  async handle(data: EventEnvelope<FiscalReceiptsOverduePayload>): Promise<void> {
+    const { total, receipts } = data.payload;
+    await this.alerts.send(data.eventId, null, {
+      title: 'Досі не видано фіскальні чеки',
+      facts: [
+        ['Чеків', String(total)],
+        ...receipts.map(
+          (receipt) =>
+            [
+              receipt.orderNumber === null
+                ? 'Замовлення ?'
+                : `Замовлення №${String(receipt.orderNumber)}`,
+              `${RECEIPT_KINDS[receipt.kind] ?? receipt.kind}, ${receipt.givenUp ? 'видайте вручну' : 'магазин ще пробує'} (${receipt.reason})`,
+            ] as const,
+        ),
+        ...(total > receipts.length
+          ? ([['…', `ще ${String(total - receipts.length)}`]] as const)
+          : []),
+      ],
+      action:
+        'Перевірте касу, зміну і касира в кабінеті Checkbox. Чеки з позначкою «магазин ще пробує» не видавайте вручну: магазин видасть їх сам, інакше чеків буде два. Чеки з позначкою «видайте вручну» магазин більше не надсилатиме. Інструкція: docs/runbooks/money-problems.md.',
     });
   }
 }
