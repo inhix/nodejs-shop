@@ -13,6 +13,13 @@ import { ShopLookups } from './shop-lookups.js';
 import { TEXT_ASSISTANT } from './text-assistant.js';
 import type { TextAssistant } from './text-assistant.js';
 
+export function assistantNotConfigured(): ProblemException {
+  return new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
+    code: 'assistant_not_configured',
+    detail: 'The helper is not set up for this shop.',
+  });
+}
+
 /** The staff's helper (#549, ADR 0038): answers from the guide, and keeps no conversation. */
 @Injectable()
 export class AssistantService {
@@ -34,10 +41,7 @@ export class AssistantService {
   async ask({ page, messages }: AssistantQuestion, user: User): Promise<Readable> {
     const { id, role } = user;
     if (this.assistant === undefined) {
-      throw new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
-        code: 'assistant_not_configured',
-        detail: 'The helper is not set up for this shop.',
-      });
+      throw assistantNotConfigured();
     }
     await this.limiter.consume(RATE_LIMITS.assistantQuestionsPerUser, id);
     const requests = this.requests.accessOf(user);

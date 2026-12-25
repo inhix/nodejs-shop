@@ -53,6 +53,7 @@ describe('rate limits and ADR 0014', () => {
       RATE_LIMITS.passwordResetsPerIp,
       RATE_LIMITS.passwordResetsPerEmail,
       RATE_LIMITS.assistantQuestionsPerUser,
+      RATE_LIMITS.productTextsPerUser,
       RATE_LIMITS.developerRequestsPerUser,
     ];
     expect(policies.map(({ limit, windowMs }) => ({ limit, windowMs }))).toEqual(adrLimits());

@@ -36,3 +36,4 @@ export * from './users/users.js';
 export * from './users/second-factor.js';
 export * from './users/admin-users.js';
 export * from './assistant/assistant.js';
+export * from './assistant/product-texts.js';

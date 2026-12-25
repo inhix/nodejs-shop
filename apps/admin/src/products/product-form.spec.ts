@@ -115,21 +115,30 @@ describe('the product forms', () => {
   };
 
   it('asks for width, density and a sample price only for fabric', () => {
-    const fabric = show(createElement(ProductForm, { product: PRODUCT, categories }));
+    const fabric = show(
+      createElement(ProductForm, { product: PRODUCT, categories, canSuggest: true }),
+    );
     const piece = {
       ...PRODUCT,
       variants: [{ ...VARIANT, measure: 'piece' as const, pricePerMetre: null }],
     };
-    const shown = show(createElement(ProductForm, { product: piece, categories }));
+    const shown = show(
+      createElement(ProductForm, { product: piece, categories, canSuggest: false }),
+    );
     for (const name of ['widthCm', 'densityGsm', 'samplePrice']) {
       expect(fabric).toContain(`name="${name}"`);
       expect(shown).not.toContain(`name="${name}"`);
     }
     expect(shown).toContain(messages.ProductForm.composition);
+    // The helper's buttons are there only when the shop has the helper.
+    expect(fabric).toContain(messages.ProductTexts.actions.write);
+    expect(shown).not.toContain(messages.ProductTexts.actions.write);
   });
 
   it('warns before the address of an existing product is changed, not for a new one', () => {
-    const existing = show(createElement(ProductForm, { product: PRODUCT, categories }));
+    const existing = show(
+      createElement(ProductForm, { product: PRODUCT, categories, canSuggest: true }),
+    );
     expect(existing).toContain(messages.ProductForm.slugWarning);
     expect(existing).toContain('value="Linen"');
     const fresh = show(createElement(NewProductForm, { categories, categoryId: id(2) }));

@@ -25,6 +25,9 @@ this machine.
 The stand-in looks things up in the shop when asked exactly like this: "Замовлення 100018",
 "Це замовлення" (on an order's page), "Товар: льон", "Що потребує уваги?", "Що закінчується?".
 
+Product texts: open a product; the buttons are under both descriptions. The stand-in only puts the
+form's words together, so it shows how the buttons work, not how good a text is.
+
 To try requests to the developer too (ADR 0039), also start a stand-in for GitHub, on
 `http://127.0.0.1:3012` (`FAKE_GITHUB_PORT` changes it), and give the shop its address:
 
@@ -45,7 +48,8 @@ requests are at http://127.0.0.1:3012 until the stand-in stops.
 3. Create an API key. Never send it to anyone or put it in a chat.
 4. Put it in `.env` as `ANTHROPIC_API_KEY=…` (in production: the secret store) and restart the API.
    Leave `ANTHROPIC_API_URL` unset.
-5. Ask it a few questions whose answers you know, before telling staff about it.
+5. Ask it a few questions whose answers you know, before telling staff about it. Also let it write,
+   shorten and translate a few descriptions: is the Ukrainian natural, and is nothing made up?
 
 ## Turn on requests to the developer
 
@@ -71,6 +75,7 @@ Who sent a request is in the audit log (`developer_request.sent`).
 - "За останню годину було забагато запитань": 30 an hour for each person (ADR 0014).
 - A wrong answer about how to do something: fix the guide's text first. About an order or a product:
   compare it with that page. The helper sees only what `order-facts.ts` and `shop-lookups.ts` write.
+- A product text that reads badly or adds facts: change the rules in `product-text-prompt.ts`.
 - "Could not be looked up": look for `A lookup of the helper failed` in the API's log.
 
 What it costs is in the log line `Claude answered`: token counts for each call, never the texts.

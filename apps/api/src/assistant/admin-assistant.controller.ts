@@ -5,12 +5,16 @@ import {
   assistantAnswerSchema,
   assistantQuestionSchema,
   assistantStatusSchema,
+  productTextRequestSchema,
+  productTextSchema,
   sendRequestSchema,
   sentRequestSchema,
 } from '@shop/contracts';
 import type {
   AssistantQuestion,
   AssistantStatus,
+  ProductText,
+  ProductTextRequest,
   SendRequest,
   SentRequest,
   User,
@@ -20,6 +24,7 @@ import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
 import { AssistantService } from './assistant.service.js';
+import { ProductTextsService } from './product-texts.service.js';
 import { RequestsService } from './requests.service.js';
 
 /** The staff's helper in the admin panel (#549). */
@@ -28,6 +33,7 @@ export class AdminAssistantController {
   constructor(
     @Inject(AssistantService) private readonly assistant: AssistantService,
     @Inject(RequestsService) private readonly requests: RequestsService,
+    @Inject(ProductTextsService) private readonly productTexts: ProductTextsService,
   ) {}
 
   @Get()
@@ -49,6 +55,18 @@ export class AdminAssistantController {
     @ValidBody(assistantQuestionSchema) question: AssistantQuestion,
   ): Promise<Readable> {
     return this.assistant.ask(question, user);
+  }
+
+  /** Suggests a text for the product form. It reads and saves nothing. */
+  @Post('product-texts')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('catalog:write')
+  @ResponseSchema(productTextSchema)
+  suggestProductText(
+    @CurrentUser() user: User,
+    @ValidBody(productTextRequestSchema) request: ProductTextRequest,
+  ): Promise<ProductText> {
+    return this.productTexts.suggest(request, user);
   }
 
   /** Sends a request to the developer, once the administrator has checked the draft. */

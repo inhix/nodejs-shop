@@ -35,12 +35,20 @@ page's section and what the lookups give, never a name or an order's ID. For "th
 The shop stores no conversation: the browser holds it and sends it along. Logs have token counts,
 never texts. Anthropic keeps requests for 30 days, which this model requires.
 
+**It suggests product texts** (added 2026-12-25, #563), from buttons in the product form: write, improve
+or shorten the Ukrainian description, or translate the name and description into English. Route:
+`POST /admin/assistant/product-texts`, permission `catalog:write`, a limit of its own. Claude gets only
+what the form says and must not add facts; a field left empty or half typed is not sent. It answers in
+a fixed shape (`TextAssistant.compose`), checked against our contract. The API saves nothing: the
+person inserts the suggestion and saves the form. Photos are not sent: dearer, and a shade or a fibre
+is easily misread.
+
 **The API calls Claude**, in a module of its own (`assistant`, no tables), behind the interface
 `TextAssistant`, with Anthropic's official library. Route: `POST /admin/assistant/questions`,
 permission `assistant:use` (staff and administrators), streamed as one JSON event a line. An answer
 that fails half-way ends with an event saying so, because the status code has already been sent.
 
-**Limits:** 30 questions an hour for each person (ADR 0014), three rounds of lookups and 90 seconds an
+**Limits:** 30 questions and 30 product texts an hour for each person (ADR 0014), three rounds of lookups and 90 seconds an
 answer, and a monthly limit in the Anthropic account. When the browser goes away, Claude is stopped.
 Without `ANTHROPIC_API_KEY` there is no helper, in production too: nothing else depends on it.
 

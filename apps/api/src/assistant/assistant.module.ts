@@ -7,6 +7,7 @@ import { AdminAssistantController } from './admin-assistant.controller.js';
 import { AssistantService } from './assistant.service.js';
 import { ClaudeAssistant } from './claude.assistant.js';
 import { GithubRequestTracker } from './github-request-tracker.js';
+import { ProductTextsService } from './product-texts.service.js';
 import { REQUEST_TRACKER } from './request-tracker.js';
 import type { RequestTracker } from './request-tracker.js';
 import { RequestsService } from './requests.service.js';
@@ -46,6 +47,7 @@ export class AssistantModule {
       providers: [
         AssistantService,
         RequestsService,
+        ProductTextsService,
         ShopLookups,
         { provide: TEXT_ASSISTANT, useValue: textAssistant(config) },
         { provide: REQUEST_TRACKER, useValue: requestTracker(config) },

@@ -271,6 +271,7 @@ describe('route markers', () => {
       'AdminAssistantController.ask': 'assistant:use',
       'AdminAssistantController.sendRequest': 'requests:send',
       'AdminAssistantController.status': 'assistant:use',
+      'AdminAssistantController.suggestProductText': 'catalog:write',
       'AdminAttentionController.list': 'orders:read',
       'AdminBulkShipmentsController.bulk': 'orders:write',
       'AdminBulkShipmentsController.print': 'orders:read',

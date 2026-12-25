@@ -145,7 +145,11 @@ describe('an answer lost between the browser and the admin app', () => {
     ],
     [
       'a product',
-      createElement(ProductForm, { product: PRODUCT as never, categories: [] }),
+      createElement(ProductForm, {
+        product: PRODUCT as never,
+        categories: [],
+        canSuggest: false,
+      }),
       { nameUk: 'Льон', descriptionUk: 'Щільний льон' },
       { problem: 'unavailable', typed: { nameUk: 'Льон', descriptionUk: 'Щільний льон' } },
     ],

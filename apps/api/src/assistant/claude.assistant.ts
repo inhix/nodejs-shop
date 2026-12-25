@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { Logger } from '@nestjs/common';
 import type { AssistantEnd, AssistantEvent, RequestDraft } from '@shop/contracts';
 import { z } from 'zod';
@@ -7,6 +8,8 @@ import type {
   AssistantDrafting,
   AssistantLookup,
   AssistantRequest,
+  Composition,
+  CompositionRequest,
   TextAssistant,
 } from './text-assistant.js';
 
@@ -22,6 +25,10 @@ const MAX_TOKENS = 8000;
 const MAX_LOOKUP_ROUNDS = 3;
 /** For the whole answer, lookups included: a person is waiting. */
 const ANSWER_LIMIT_MS = 90_000;
+/** For a text that is sent whole: load balancers drop a connection silent for a minute. */
+const COMPOSITION_LIMIT_MS = 55_000;
+/** If Claude's safety check declines something harmless, another model answers. */
+const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
 
 export interface ClaudeOptions {
   readonly apiKey: string;
@@ -57,6 +64,37 @@ export class ClaudeAssistant implements TextAssistant {
     }
   }
 
+  async compose<T>({ instructions, task, schema }: CompositionRequest<T>): Promise<Composition<T>> {
+    try {
+      const message = await this.client.beta.messages
+        .stream(
+          {
+            model: MODEL,
+            max_tokens: MAX_TOKENS,
+            output_config: {
+              effort: 'medium',
+              // Only its schema: its own parsing would hide why an answer broke off.
+              format: { type: 'json_schema', schema: betaZodOutputFormat(schema).schema },
+            },
+            ...FALLBACK,
+            system: instructions,
+            messages: [{ role: 'user', content: task }],
+          },
+          { signal: AbortSignal.timeout(COMPOSITION_LIMIT_MS) },
+        )
+        .finalMessage();
+      this.logUsage(message, 0);
+      const end = endOf(message.stop_reason);
+      if (end !== 'complete') return { ok: false, reason: end };
+      const value = schema.safeParse(JSON.parse(answerIn(message.content)));
+      if (value.success) return { ok: true, value: value.data };
+      this.logger.warn('Claude broke the rules for a text');
+    } catch (error) {
+      this.logger.warn(failureOf(error), 'Claude wrote no text');
+    }
+    return { ok: false, reason: 'unavailable' };
+  }
+
   /** Streams the text; between rounds it runs the lookups Claude asked for. */
   private async *converse(
     request: AssistantRequest,
@@ -73,9 +111,7 @@ export class ClaudeAssistant implements TextAssistant {
           max_tokens: MAX_TOKENS,
           // Finding the right page of a guide is simple work, and the person is waiting.
           output_config: { effort: 'low' },
-          // If Claude's safety check declines a harmless question, another model answers it.
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
+          ...FALLBACK,
           system: [
             { type: 'text', text: request.instructions, cache_control: { type: 'ephemeral' } },
             { type: 'text', text: request.context },
@@ -144,6 +180,14 @@ function toolOf({ name, description, argument }: AssistantLookup) {
 function jsonSchemaOf(schema: z.ZodType) {
   // The library's type wants the literal `object`, which every one of these schemas is.
   return z.toJSONSchema(schema, { io: 'input' }) as { type: 'object' };
+}
+
+/** The text of the model that finished: one that declined may have begun its own. */
+function answerIn(content: Content[]): string {
+  return content
+    .slice(content.findLastIndex(({ type }) => type === 'fallback') + 1)
+    .map((block) => (block.type === 'text' ? block.text : ''))
+    .join('');
 }
 
 function draftToolOf({ name, description, schema }: AssistantDrafting) {

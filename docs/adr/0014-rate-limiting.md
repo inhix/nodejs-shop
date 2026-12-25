@@ -56,6 +56,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Password reset emails (`POST /auth/password-reset/request`) | client IP | 20 per hour |
 | Password reset emails (`POST /auth/password-reset/request`) | email (hashed) | 3 per hour |
 | Questions to the staff's helper (`POST /admin/assistant/questions`, ADR 0038) | user | 30 per hour |
+| Product texts (`POST /admin/assistant/product-texts`, ADR 0038) | user | 30 per hour |
 | Requests to the developer (`POST /admin/assistant/requests`, ADR 0039) | user | 10 per day |
 
 - Login and password limits count failures only: the API checks the window before the
