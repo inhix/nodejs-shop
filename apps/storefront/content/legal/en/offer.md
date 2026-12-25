@@ -22,7 +22,7 @@ This document is a public offer by {{sellerName}} (the Seller) to conclude a dis
 
 ## 4. Payment
 
-1. The Buyer pays by card online through a payment provider, or on delivery at a Nova Poshta branch, as described in "Delivery and payment".
+1. The Buyer pays by card online through a payment provider, or on delivery at a Nova Poshta branch, as described in "Delivery and payment". An order of fabric samples alone is paid by card online only.
 2. A card order not paid by the deadline shown on its page is cancelled, and its goods go back on sale.
 3. The Seller issues an electronic fiscal receipt for every payment.
 
