@@ -63,6 +63,29 @@ test('the catalog filters fabric by composition and colour, with counts and tota
   await expect(page.getByText('Показано 3 із 3')).toBeVisible();
 });
 
+test('the price fields follow the address, also the one that keeps the focus (#579)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'the sidebar is for wide screens');
+  await page.goto('/catalog');
+  const min = page.getByRole('complementary').getByLabel('Ціна від, грн');
+  const max = page.getByRole('complementary').getByLabel('Ціна до, грн');
+  await hydrated(min);
+  await min.fill('900');
+  await min.press('Enter');
+  await expect(page).toHaveURL((url) => url.searchParams.get('minPrice') === '900');
+  // The wrong way round: the page takes them as 100 to 900, and the fields say so.
+  await max.fill('100');
+  await max.press('Enter');
+  await expect(page).toHaveURL((url) => url.searchParams.get('maxPrice') === '100');
+  await expect(min).toHaveValue('100');
+  await expect(max).toHaveValue('900');
+
+  await page.goBack();
+  await expect(max).toHaveValue('');
+  await expect(min).toHaveValue('900');
+});
+
 test('on the phone the filter sheet ticks a fibre and counts it @phone', async ({
   page,
 }, testInfo) => {

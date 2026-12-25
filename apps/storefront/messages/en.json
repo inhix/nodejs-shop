@@ -200,7 +200,9 @@
     "backFromCheckout": "To check out, the cart must not be empty and every item must be in stock.",
     "fromReorder": "The order's items are in your cart at today's prices.",
     "reorderSkipped": {
-      "gone": "Not added: {count}. They are off sale or short on stock.",
+      "gone": "Not added: {count}. They are not on sale now.",
+      "stock": "Not added because there is not that much in stock: {count}. The product page shows how much you can still buy.",
+      "limit": "Not added because the cart cannot hold that much: {count}. Order what is in it first.",
       "length": "Not added because of the length: {count}. This fabric is now cut differently: choose a length on its page.",
       "busy": "Not added because the service did not answer: {count}. Add them again from the product page."
     },
@@ -510,6 +512,8 @@
       "codLimit": "This phone already has several pay-on-delivery orders. Pay by card, or wait for those.",
       "codUnavailable": "Pay on delivery isn't available for this order. Pay by card.",
       "nothingAdded": "None of these items is on sale now.",
+      "lessInStock": "There is not that much in stock now. The product page shows how much you can still buy.",
+      "cartFull": "The cart cannot hold that much, so nothing was added. Order what is in it first, or remove something.",
       "lengthChanged": "We no longer cut that length: the fabric's minimum or step has changed. Choose a length on the fabric's page.",
       "codAtLocker": "Parcel lockers do not take cash on delivery. Pay for the order by card.",
       "notFound": "Order not found. Reload the page.",
