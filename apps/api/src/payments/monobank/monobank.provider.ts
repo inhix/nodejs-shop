@@ -51,7 +51,15 @@ const statementSchema = z.object({
       status: z.string(),
       amount: z.int().min(0),
       date: z.iso.datetime({ offset: true }),
-      cancelList: z.array(z.unknown()).optional(),
+      // Documented for `invoice/status` only; an entry without these fields counts as a full refund.
+      cancelList: z
+        .array(
+          z.looseObject({
+            status: z.string().optional().catch(undefined),
+            amount: z.int().min(0).optional().catch(undefined),
+          }),
+        )
+        .optional(),
     }),
   ),
 });
@@ -186,7 +194,9 @@ export class MonobankProvider implements PaymentProvider {
 
   /**
    * `GET /api/merchant/statement` (docs/vendor/monobank/acquiring.md, "Statement"): payments by
-   * `date`; a `success` with a non-empty `cancelList` was refunded. Card data is never read.
+   * `date`. The refunds in a `success`'s `cancelList` that did not fail are taken off its amount:
+   * nothing left is a full refund, a rest is reported as the amount we have (#423 M14). Card data is
+   * never read.
    */
   async settledPayments(from: Date, to: Date): Promise<SettledPayment[]> {
     const seconds = (date: Date) => String(Math.floor(date.getTime() / 1000));
@@ -200,12 +210,18 @@ export class MonobankProvider implements PaymentProvider {
     }
     return body.data.list
       .filter((item) => item.status === 'success' && item.reference !== undefined)
-      .map((item) => ({
-        paymentId: item.reference ?? '',
-        amount: item.amount,
-        at: new Date(item.date),
-        refunded: (item.cancelList?.length ?? 0) > 0,
-      }));
+      .map((item) => {
+        const returned = (item.cancelList ?? [])
+          .filter((refund) => refund.status !== 'failure')
+          .reduce((sum, refund) => sum + (refund.amount ?? item.amount), 0);
+        const refunded = returned > 0 && returned >= item.amount;
+        return {
+          paymentId: item.reference ?? '',
+          amount: refunded ? item.amount : item.amount - returned,
+          at: new Date(item.date),
+          refunded,
+        };
+      });
   }
 
   private post(path: string, payload: unknown): Promise<unknown> {

@@ -337,6 +337,13 @@ describe('LiqPay payment archive (#297)', () => {
           },
           { order_id: 'pay-2', status: 'reversed', amount: 100, create_date: 1_766_131_200_000 },
           { order_id: 'pay-3', status: 'failure', amount: 5, create_date: 1_766_131_200_000 },
+          // Paid, credited in the next settlement (#423 M4).
+          {
+            order_id: 'pay-4',
+            status: 'wait_compensation',
+            amount: 7,
+            create_date: 1_766_131_200_000,
+          },
         ],
       }),
     );
@@ -352,6 +359,7 @@ describe('LiqPay payment archive (#297)', () => {
     expect(settled).toEqual([
       { paymentId: 'pay-1', amount: 45_050, at: new Date(1_766_131_260_000), refunded: false },
       { paymentId: 'pay-2', amount: 10_000, at: new Date(1_766_131_200_000), refunded: true },
+      { paymentId: 'pay-4', amount: 700, at: new Date(1_766_131_200_000), refunded: false },
     ]);
     expect(JSON.stringify(settled)).not.toMatch(/Тест|424242|203\.0/);
   });
