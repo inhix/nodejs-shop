@@ -244,7 +244,7 @@
       "passwordBreached": "This password appears in lists of breached passwords. Choose another one.",
       "nameMissing": "Fill in this field.",
       "nameLong": "Too long.",
-      "nameCharacters": "Contains characters that are not allowed.",
+      "nameCharacters": "Only letters, apostrophes, hyphens and spaces.",
       "checkField": "Check this field.",
       "passwordIncorrect": "The current password is wrong.",
       "required": "Fill in this field.",
@@ -335,6 +335,7 @@
     "noPassword": "Forgot your password, or was it not you who signed up? Set a new password: that confirms your email too and signs out every device.",
     "toReset": "Set a new password",
     "toAccount": "Go to your account",
+    "retry": "Try again",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
   },
   "Checkout": {

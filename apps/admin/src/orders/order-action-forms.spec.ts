@@ -62,6 +62,12 @@ describe('the buttons on the order page', () => {
     }
   });
 
+  it('warns to close only a parcel the customer will not get, and says what follows', () => {
+    const { advice } = words.close_parcel;
+    expect(page(['close_parcel'], { paymentMethod: 'card' })).toContain(advice.card);
+    expect(page(['close_parcel'], { paymentMethod: 'cod' })).toContain(advice.cod);
+  });
+
   it('says who returns the money of a returned order', () => {
     expect(page(['return'], { paymentMethod: 'card' })).toContain(words.return.advice.card);
     expect(page(['return'], { paymentMethod: 'cod' })).toContain(words.return.advice.cod);

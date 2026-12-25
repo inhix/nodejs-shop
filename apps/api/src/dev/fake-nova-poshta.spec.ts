@@ -110,6 +110,20 @@ describe('the fake Nova Poshta with our client', () => {
     expect(returnStatus((await tracked(back))?.statusCode ?? '')).toBe('returned');
   });
 
+  it('can lose a parcel, or its waybill, also on the way back', async () => {
+    for (const [to, code] of [
+      ['lost', '124'],
+      ['deleted', '2'],
+    ] as const) {
+      const { number } = await create();
+      for (const step of ['in_transit', 'arrived', 'refused']) await move(number, step);
+      const back = (await tracked(number))?.basisNumber ?? '';
+      expect(await move(back, to)).toBe(303);
+      expect((await tracked(back))?.statusCode).toBe(code);
+      expect(await move(back, 'arrived')).toBe(400);
+    }
+  });
+
   it('deletes a waybill only until the parcel is handed over', async () => {
     const deleted = await create();
     await provider.deleteWaybill(deleted.ref);

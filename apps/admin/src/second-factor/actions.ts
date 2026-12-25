@@ -18,7 +18,7 @@ import type { z } from 'zod';
 import { getApiClient } from '../api-client';
 import { staffNextPath } from '../staff/sign-in-state';
 import { refusedBy } from './problem';
-import type { Refused } from './problem';
+import type { Refused, SecondFactorProblem } from './problem';
 
 /**
  * The step after the password (ADR 0037): the API answers with a new session, one that passed
@@ -49,8 +49,10 @@ export async function confirmSetup(form: FormData): Promise<readonly string[] | 
   const body = typedCode(form);
   if ('problem' in body) return body;
   const client = await getApiClient();
-  const answer = await ask(secondFactorConfirmedSchema, () =>
-    client.POST('/me/second-factor/confirm', { body }),
+  const answer = await ask(
+    secondFactorConfirmedSchema,
+    () => client.POST('/me/second-factor/confirm', { body }),
+    'confirmLost',
   );
   if ('problem' in answer) return answer;
   await setSession(answer.session);
@@ -61,8 +63,10 @@ export async function replaceRecoveryCodes(form: FormData): Promise<readonly str
   const body = typedCode(form);
   if ('problem' in body) return body;
   const client = await getApiClient();
-  const answer = await ask(recoveryCodesSchema, () =>
-    client.POST('/me/second-factor/recovery-codes', { body }),
+  const answer = await ask(
+    recoveryCodesSchema,
+    () => client.POST('/me/second-factor/recovery-codes', { body }),
+    'newCodesLost',
   );
   return 'problem' in answer ? answer : answer.recoveryCodes;
 }
@@ -79,6 +83,7 @@ function typedCode(form: FormData): SecondFactorCodeRequest | Refused {
 async function ask<T extends object>(
   schema: z.ZodType<T>,
   call: () => Promise<{ data?: unknown; error?: unknown; response: Response }>,
+  lost?: SecondFactorProblem,
 ): Promise<T | Refused> {
   let minutes = 1;
   const loaded = await load(schema, async () => {
@@ -88,5 +93,5 @@ async function ask<T extends object>(
   });
   if (loaded.ok) return loaded.data;
   if (loaded.error.status === 401) redirect('/login?expired=1');
-  return refusedBy(loaded.error, minutes);
+  return refusedBy(loaded.error, minutes, lost);
 }

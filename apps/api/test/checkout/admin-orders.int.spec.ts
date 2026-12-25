@@ -9,7 +9,7 @@ import {
   validationProblemSchema,
 } from '@shop/contracts';
 import type { PaymentMethod, Role, ShipmentStatus } from '@shop/contracts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -217,9 +217,10 @@ describe('staff orders (real Postgres)', () => {
       ['POST', `/admin/orders/${randomUUID()}/fulfilment`],
       ['POST', `/admin/orders/${randomUUID()}/cancel`],
       ['POST', `/admin/orders/${randomUUID()}/return`],
+      ['POST', `/admin/orders/${randomUUID()}/shipment/close`],
       ['POST', `/admin/orders/${randomUUID()}/refund/recorded`],
     ] as const)('%s %s: 401 without a session, 403 for a customer', async (method, url) => {
-      const payload = url.endsWith('/cancel') || url.endsWith('/return') ? { reason: 'Тест' } : {};
+      const payload = /\/(cancel|return|close)$/.test(url) ? { reason: 'Тест' } : {};
       expect((await as(undefined, method, url, payload)).statusCode).toBe(401);
       const forbidden = await as(customer, method, url, payload);
       expect(forbidden.statusCode).toBe(403);
@@ -863,6 +864,175 @@ describe('staff orders (real Postgres)', () => {
       expect(missing.statusCode).toBe(404);
       const order = await delivered('card');
       const invalid = await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: 'ok' });
+      expect(invalid.statusCode).toBe(400);
+      validationProblemSchema.parse(invalid.json());
+    });
+  });
+
+  describe('POST /admin/orders/{id}/shipment/close (#433 R2)', () => {
+    const reason = 'Нова пошта підтвердила втрату';
+    let waybillNumber = 20_460_000_000_000;
+
+    /** An order whose parcel left the shop, and stands as given. */
+    async function sent(
+      method: PaymentMethod,
+      parcel: { status: ShipmentStatus; trackingStoppedAt?: Date },
+      options: { userId?: string } = {},
+    ) {
+      const order = await place(method, options);
+      if (method === 'card') await apply(order.id, paid);
+      await apply(order.id, { type: 'fulfilment_started', actor: 'staff' });
+      await database.db.transaction((tx) => app.get(InventoryService).consume(order.id, tx));
+      await apply(order.id, { type: 'parcel_accepted', actor: 'system' });
+      const point = await addPickupPoint(database.db);
+      const [row] = await database.db
+        .insert(shipments)
+        .values({
+          orderId: order.id,
+          pickupPointId: point.id,
+          carrier: 'nova_poshta',
+          waybillNumber: String((waybillNumber += 1)),
+          weightGrams: 500,
+          lengthCm: 30,
+          widthCm: 20,
+          heightCm: 10,
+          declaredValueAmount: TOTAL,
+          ...parcel,
+        })
+        .returning({ id: shipments.id });
+      return { ...order, shipmentId: row?.id ?? '' };
+    }
+    const lost = { status: 'lost' } as const;
+    const close = (orderId: string, who = staff, why = reason) =>
+      as(who, 'POST', `/admin/orders/${orderId}/shipment/close`, { reason: why });
+
+    /** Events that move money, stock or receipts, and the audit entries: once, whatever happens. */
+    async function traces({ id, shipmentId }: { id: string; shipmentId: string }) {
+      const events = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(inArray(outboxEvents.aggregateId, [id, shipmentId]));
+      const audits = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, id), eq(auditLog.action, 'order.parcel_closed')));
+      return {
+        audits,
+        events: events
+          .map((event) => event.type)
+          .filter((type) =>
+            ['order.refund_pending', 'order.returned', 'shipment.returned'].includes(type),
+          )
+          .sort(),
+      };
+    }
+    const stockOf = async (variantId: string) =>
+      (await app.get(InventoryService).stockFor([variantId])).get(variantId);
+
+    it.each([
+      ['card', lost, 'refund_pending', 'lost'],
+      ['cod', lost, 'returned', 'lost'],
+      [
+        'card',
+        { status: 'returning', trackingStoppedAt: new Date() },
+        'refund_pending',
+        'returned',
+      ],
+      ['cod', { status: 'in_transit', trackingStoppedAt: new Date() }, 'returned', 'returned'],
+    ] as const)(
+      'ends a %s order whose parcel is %o as %s, once, and leaves the stock alone',
+      async (method, parcel, status, shipment) => {
+        const order = await sent(method, parcel);
+        const before = await stockOf(order.variantId);
+
+        const response = await close(order.id);
+
+        expect(response.statusCode).toBe(200);
+        const body = adminOrderSchema.parse(response.json());
+        expect(body).toMatchObject({ status, shipment: { status: shipment } });
+        expect(body.allowedActions).not.toContain('close_parcel');
+        expect(body.timeline.at(-1)).toMatchObject({
+          event: 'parcel_returned',
+          actorType: 'staff',
+          actorId: staff.id,
+          note: reason,
+        });
+
+        const repeat = await close(order.id, staff, 'Ще раз');
+        expect(repeat.statusCode).toBe(200);
+        expect(adminOrderSchema.parse(repeat.json()).timeline.at(-1)?.note).toBe(reason);
+        const { audits, events } = await traces(order);
+        expect(events).toEqual([`order.${status}`, 'shipment.returned']);
+        expect(audits).toMatchObject([
+          {
+            actorId: staff.id,
+            changes: {
+              status: { from: 'shipped', to: status },
+              shipment: { from: parcel.status, to: shipment },
+              reason: { from: null, to: reason },
+            },
+          },
+        ]);
+        expect(await stockOf(order.variantId)).toEqual(before);
+        expect(before).toMatchObject({ onHand: 4, reserved: 0 });
+      },
+    );
+
+    it('closes it once when two staff members press at the same moment', async () => {
+      const order = await sent('card', { status: 'returning', trackingStoppedAt: new Date() });
+      const held = gate();
+      const locked = gate();
+      const holder = database.db.transaction(async (tx) => {
+        await tx.select().from(shipments).where(eq(shipments.id, order.shipmentId)).for('update');
+        locked.open();
+        await held.opened;
+        // Neither holds the order yet: tracking locks a parcel, then its order, and must not deadlock.
+        await tx
+          .select()
+          .from(orders)
+          .where(eq(orders.id, order.id))
+          .for('update', { noWait: true });
+      });
+      await locked.opened;
+      const both = Promise.all([close(order.id), close(order.id)]);
+      await waitForLockWaiters(database.db, 2);
+      held.open();
+      await holder;
+
+      expect((await both).map((response) => response.statusCode)).toEqual([200, 200]);
+      const { audits, events } = await traces(order);
+      expect(events).toEqual(['order.refund_pending', 'shipment.returned']);
+      expect(audits).toHaveLength(1);
+    });
+
+    it('refuses a parcel the shop still follows, or an order without one, with 409', async () => {
+      const cancelled = await place('card');
+      await apply(cancelled.id, paid);
+      await apply(cancelled.id, { type: 'cancel_requested', actor: 'staff' });
+      const packed = await place('cod');
+      await apply(packed.id, { type: 'fulfilment_started', actor: 'staff' });
+      const refused = [
+        await sent('cod', { status: 'in_transit' }),
+        await sent('card', { status: 'returning' }),
+        { ...cancelled, shipmentId: randomUUID() },
+        { ...packed, shipmentId: randomUUID() },
+      ];
+
+      for (const order of refused) {
+        const response = await close(order.id);
+        expect(response.statusCode).toBe(409);
+        expect(code(response)).toBe('parcel_not_closable');
+        expect((await traces(order)).audits).toEqual([]);
+      }
+    });
+
+    it('is staff-only (403, nothing changes), and answers 404 and 400', async () => {
+      const order = await sent('card', lost, { userId: customer.id });
+      const forbidden = await close(order.id, customer);
+      expect(forbidden.statusCode).toBe(403);
+      expect(await traces(order)).toEqual({ audits: [], events: [] });
+      expect((await close(randomUUID())).statusCode).toBe(404);
+      const invalid = await close(order.id, staff, 'ok');
       expect(invalid.statusCode).toBe(400);
       validationProblemSchema.parse(invalid.json());
     });
