@@ -60,10 +60,9 @@ export interface VariantDeleteState {
   readonly problem?: VariantProblem;
 }
 
-export const STOCK_FIELDS = ['onHand', 'reason'] as const;
+export const STOCK_FIELDS = ['available', 'reason'] as const;
 export type StockField = (typeof STOCK_FIELDS)[number];
-export type StockFieldProblem =
-  'length_format' | 'pieces_format' | 'below_reserved' | 'reason_required';
+export type StockFieldProblem = 'length_format' | 'pieces_format' | 'reason_required';
 
 const STOCK_PROBLEMS = ['stock_changed', 'not_found', 'forbidden', 'unavailable'] as const;
 export type StockProblem = (typeof STOCK_PROBLEMS)[number] | 'generic';
