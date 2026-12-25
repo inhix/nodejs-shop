@@ -31,6 +31,7 @@ import { MailpitEmailSender } from './senders/mailpit-email-sender.js';
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
@@ -76,6 +77,7 @@ const EVENT_EMAIL_JOBS = [
   OrderCancelledEmailJob,
   OrderRefundPendingEmailJob,
   OrderRefundedEmailJob,
+  FiscalReceiptsOverdueAlertJob,
   ExcessPaymentAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,

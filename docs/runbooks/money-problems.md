@@ -84,8 +84,8 @@ through after all (the bank finished it late, or somebody refunded it in the cab
 
 ## "Фіскальний чек не видано" (fiscal receipt failed)
 
-**What happened.** Checkbox reported the receipt as `ERROR`, refused it (e.g. the test register's
-monthly limit), or the shop refused to send it because its total did not match the payment
+**What happened.** Checkbox reported the receipt as `ERROR`, refused the receipt itself (e.g. its
+goods were already returned), or the shop refused to send it because its total did not match the payment
 (`total_mismatch`) or its sale receipt had failed (`sale_receipt_failed`). For a COD order (#303),
 Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`), or marked the
 parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
@@ -98,6 +98,24 @@ yet, fix the cause, cancel the waybill and create a new one: the shop registers 
 Keep the
 fiscal code with your own accounting records: the shop has no field for it, and the order page goes
 on showing the receipt as failed. A `total_mismatch` is a bug: report it to a developer with the order number.
+
+## "Досі не видано фіскальні чеки" (receipts still missing)
+
+**What happened.** One email every morning at 8:35 while card or return receipts are over 6 hours
+late, for all of them at once: Checkbox was down, or its register, shift, cashier PIN or license is
+not in order. The shop tries each receipt every hour for 3 days (#472). Each line has the order, the
+receipt and Checkbox's reason (`no_answer`: it did not answer; `not_issued`: it gave no code, or is
+still making the receipt).
+
+**What to do.**
+
+1. Open the Checkbox cabinet and put the register, the shift or the cashier in order. If the PIN or
+   the license key has changed, ask a developer to update the shop's settings.
+2. **"магазин ще пробує": do not issue it by hand.** The shop issues it within the hour once
+   Checkbox works, and the customer would then have two receipts. If the same order is there after
+   3 days, find its receipt in the cabinet: Checkbox may be stuck making it (ask its support).
+3. **"видайте вручну":** the shop has stopped trying, and Checkbox does not have this receipt. Issue
+   it as in the section above. The order page shows it as failed. The email names it only once.
 
 ## "Розбіжність виплат" (payouts differ)
 
@@ -144,8 +162,11 @@ together (a provider outage), one email stands for all of them.
 2. Most failures are a provider being down for hours. Once it is back, a developer can retry the
    failed jobs (BullMQ keeps them for 30 days).
 3. Job names and what they affect:
-   - `fiscalization.issue_sale_receipt`, `fiscalization.issue_return_receipt`: a receipt is
-     missing; see the receipt section above.
+   - `fiscalization.issue_missing_receipts`, `fiscalization.report_missing_receipts`: the hourly
+     and the morning search for missing receipts failed itself. The next run tries again; if the
+     alert comes back, ask a developer. The receipt jobs themselves (`issue_sale_receipt`,
+     `issue_excess_sale_receipt`, `issue_return_receipt`) send no such alert: see "Досі не видано
+     фіскальні чеки" above.
    - `fiscalization.register_cod_draft`: a COD order's waybill has no receipt draft at Checkbox,
      so no receipt will come when the parcel is collected. Ask a developer to retry the job; if
      the parcel is already collected, issue the receipt by hand (receipt section above).
