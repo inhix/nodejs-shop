@@ -14,8 +14,11 @@ anything by itself, and it can be talked into things.
 
 **The helper drafts, a person sends.** Claude gets one more tool, `draft_request`, which only puts a
 draft in front of the administrator: idea or problem, a title, the text, a short English version. The
-form also shows what they wrote in the chat, which goes along unless they remove it. Everything the
-developer will get can be read and changed there. Only the button «Надіслати» calls
+form shows everything the developer will get, and it can be changed there. *Amended by #573,
+2026-12-25:* what they wrote in the chat goes along only if they tick a box; before, it went along
+from a closed section unless they removed it, and it can name a customer. Once they change the title
+or the text, the English version is left out, because it may still say what they removed. A phone
+number or an email address in the request gets a warning. Only the button «Надіслати» calls
 `POST /admin/assistant/requests`; that route knows nothing of Claude.
 
 **It checks the guide first,** so a request for something the shop can already do becomes an
@@ -28,7 +31,8 @@ get the tool and sends them to an administrator. At most 10 a day each (ADR 0014
 number (`developer_request.sent`).
 
 **Sent at once, never retried.** A person is waiting, and GitHub has no idempotency key. A refusal is
-"not sent"; no answer is "may have been sent, ask before sending again".
+"not sent"; no answer is "may have been sent, ask before sending again", and that warning stays while
+the request is changed or drafted anew (#573).
 
 **Settings:** `REQUESTS_GITHUB_REPOSITORY` and `REQUESTS_GITHUB_TOKEN`, a token that may only write
 that repository's issues. Without them there are no requests, and the helper says to tell the owner.

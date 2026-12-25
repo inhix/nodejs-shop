@@ -1,10 +1,10 @@
 'use client';
 
-import { sendRequestSchema, sentRequestSchema } from '@shop/contracts';
+import { sendRequestSchema, sentRequestSchema, withoutInvisible } from '@shop/contracts';
 import type { AssistantMessage, RequestDraft } from '@shop/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { messagesFor, originalOf, refusalOf, requestProblemOf } from './conversation';
+import { drafted, messagesFor, refusalOf, requestProblemOf, toSend } from './conversation';
 import type { DraftedRequest, Exchange } from './conversation';
 import { post } from './post';
 import { readAnswer } from './read-answer';
@@ -33,7 +33,9 @@ export function useAssistant(page: string) {
   );
 
   const ask = useCallback(
-    async (question: string) => {
+    async (typed: string) => {
+      const question = withoutInvisible(typed).trim();
+      if (question === '') return;
       // Aborted already when React runs effects twice in development.
       if (talk.current.signal.aborted) talk.current = new AbortController();
       const { signal } = talk.current;
@@ -45,7 +47,7 @@ export function useAssistant(page: string) {
           change(at, signal, (exchange) => ({ ...exchange, answer: exchange.answer + piece }));
         },
         onDraft: (draft) => {
-          const request = { draft, original: originalOf(messages), state: 'draft' } as const;
+          const request = drafted(draft, messages, exchanges);
           change(at, signal, (exchange) => ({ ...exchange, request }));
         },
       });
@@ -66,7 +68,11 @@ export function useAssistant(page: string) {
     async (at: number, request: DraftedRequest) => {
       const { signal } = talk.current;
       const show = (state: DraftedRequest['state']) => {
-        change(at, signal, (exchange) => ({ ...exchange, request: { ...request, state } }));
+        const maybeSent = request.maybeSent || state === 'maybe';
+        change(at, signal, (exchange) => ({
+          ...exchange,
+          request: { ...request, state, maybeSent },
+        }));
       };
       show('sending');
       show(await sendToDeveloper(request));
@@ -99,14 +105,8 @@ async function send(
 }
 
 /** Not aborted with the conversation: the request may be on its way already. */
-async function sendToDeveloper({
-  draft,
-  original,
-}: DraftedRequest): Promise<DraftedRequest['state']> {
-  const request = sendRequestSchema.safeParse({
-    ...draft,
-    original: original.trim() === '' ? undefined : original,
-  });
+async function sendToDeveloper(drafted: DraftedRequest): Promise<DraftedRequest['state']> {
+  const request = sendRequestSchema.safeParse(toSend(drafted));
   if (!request.success) return 'invalid';
   try {
     const response = await post('/api/assistant/requests', request.data);

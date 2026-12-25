@@ -13,6 +13,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 
 import { TextAreaField } from '../staff/text-area-field';
+import { changed, hasContacts } from './conversation';
 import type { DraftedRequest } from './conversation';
 
 interface RequestFormProps {
@@ -23,17 +24,17 @@ interface RequestFormProps {
 
 /**
  * The request the helper drafted (#549): the administrator reads it, changes it and sends it.
- * Everything the developer will get is here, so nothing goes out unseen.
+ * Everything the developer will get is in plain sight, so nothing goes out unseen.
  */
 export function RequestForm({ request, onChange, onSend }: RequestFormProps) {
   const t = useTranslations('Assistant.request');
-  const { draft, original, state } = request;
+  const { draft, edited, original, withOriginal, maybeSent, state } = request;
   if (typeof state === 'object') {
     return <Sent number={state.number} url={state.url} />;
   }
   const sending = state === 'sending';
   const change = (part: Partial<RequestDraft>) => {
-    onChange({ ...request, draft: { ...draft, ...part }, state: 'draft' });
+    onChange(changed(request, part));
   };
   return (
     <form
@@ -82,34 +83,54 @@ export function RequestForm({ request, onChange, onSend }: RequestFormProps) {
             change({ text: event.target.value });
           }}
         />
-        <details>
-          <summary className="cursor-pointer underline underline-offset-4">{t('more')}</summary>
-          <div className="mt-3 flex flex-col gap-3">
-            <TextAreaField
-              name="request-original"
-              label={t('original')}
-              hint={t('originalHint')}
-              className="min-h-16"
-              value={original}
-              maxLength={REQUEST_ORIGINAL_MAX}
-              onChange={(event) => {
-                onChange({ ...request, original: event.target.value, state: 'draft' });
-              }}
-            />
-            <TextAreaField
-              name="request-english"
-              label={t('english')}
-              className="min-h-16"
-              value={draft.english}
-              maxLength={REQUEST_ENGLISH_MAX}
-              onChange={(event) => {
-                change({ english: event.target.value });
-              }}
-            />
-          </div>
-        </details>
+        {edited ? (
+          <p className="text-muted-foreground">{t('noEnglish')}</p>
+        ) : (
+          <TextAreaField
+            name="request-english"
+            label={t('english')}
+            className="min-h-16"
+            value={draft.english}
+            maxLength={REQUEST_ENGLISH_MAX}
+            onChange={(event) => {
+              change({ english: event.target.value });
+            }}
+          />
+        )}
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="size-5 shrink-0"
+            checked={withOriginal}
+            onChange={(event) => {
+              onChange({ ...request, withOriginal: event.target.checked, state: 'draft' });
+            }}
+          />
+          {t('withOriginal')}
+        </label>
+        {withOriginal && (
+          <TextAreaField
+            name="request-original"
+            label={t('original')}
+            hint={t('originalHint')}
+            className="min-h-16"
+            value={original}
+            maxLength={REQUEST_ORIGINAL_MAX}
+            onChange={(event) => {
+              onChange({ ...request, original: event.target.value, state: 'draft' });
+            }}
+          />
+        )}
       </fieldset>
-      {state !== 'draft' && state !== 'sending' && (
+      <p role="status" className="empty:hidden">
+        {hasContacts(request) && t('contacts')}
+      </p>
+      {maybeSent && (
+        <p role="alert" className="text-destructive">
+          {t('problems.maybe')}
+        </p>
+      )}
+      {state !== 'draft' && state !== 'sending' && state !== 'maybe' && (
         <p role="alert" className="text-destructive">
           {t(`problems.${state}`)}
         </p>

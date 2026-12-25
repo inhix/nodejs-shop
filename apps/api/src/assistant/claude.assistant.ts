@@ -104,7 +104,10 @@ export class ClaudeAssistant implements TextAssistant {
       role,
       content: text,
     }));
+    let written = false;
     for (let round = 0; ; round++) {
+      // What Claude says after a lookup is a new paragraph, not the end of its last sentence.
+      let gap = written ? '\n\n' : '';
       const stream = this.client.beta.messages.stream(
         {
           model: MODEL,
@@ -127,7 +130,9 @@ export class ClaudeAssistant implements TextAssistant {
       );
       for await (const event of stream) {
         if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-          yield { type: 'text', text: event.delta.text };
+          yield { type: 'text', text: gap + event.delta.text };
+          gap = '';
+          written = true;
         }
       }
       const message = await stream.finalMessage();
