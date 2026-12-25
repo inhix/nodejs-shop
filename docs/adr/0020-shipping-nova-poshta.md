@@ -180,6 +180,10 @@ returns only the fields we use.
   - `shipment.failed` alerts staff with the order number: `gave_up` after the 24 hours, `refused`
     when Nova Poshta refused a waybill for a job (a bulk request, say). A refusal shown to the staff
     member who asked sends no alert.
+  - *Amended by #477 (V24), 2026-12-25:* the general job-failure alert (#295) is no longer sent for
+    `shipping.create_waybill`: it named no order, and the shop was still trying. The failure stays
+    in the log. Until the 24 hours are over, staff see such a waybill under "needs attention" from
+    30 minutes on (`WAYBILL_DELAYED_MINUTES`), and no longer among those ready to send.
 - **Bulk waybills** are queued, one job per shipment: the consumer of its `shipment.requested` event,
   so the job ID is `{eventId}.shipping.create_waybill` (ADR 0018).
 - **Waybill fields:** service type `WarehouseWarehouse`, for a locker too, as Nova Poshta's locker page

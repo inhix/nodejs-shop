@@ -1203,6 +1203,26 @@ export interface paths {
         patch: operations["updateVariant"];
         trace?: never;
     };
+    "/admin/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything that waits for a person (permission `orders:read`)
+         * @description Refused refunds, bank transfers to send, failed receipts and waybills to look at, the longest waiting first. An order is listed once for each problem.
+         */
+        get: operations["listAttention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/overview": {
         parameters: {
             query?: never;
@@ -1938,7 +1958,7 @@ export interface components {
             swatchHex?: components["schemas"]["SwatchHex"] | null;
         };
         /**
-         * @description Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta).
+         * @description Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, or left on a cancelled order), `moving` (with Nova Poshta).
          * @enum {string}
          */
         WaybillFilter: "none" | "ready" | "attention" | "moving";
@@ -2678,6 +2698,33 @@ export interface components {
             /** Format: uuid */
             variantId: string;
         };
+        AttentionList: {
+            items: components["schemas"]["AttentionItem"][];
+            nextCursor: string | null;
+        };
+        AttentionItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AttentionKind"];
+            /** Format: date-time */
+            since: string;
+            amount: components["schemas"]["Money"] | null;
+            order: {
+                /** Format: uuid */
+                id: string;
+                number: number;
+                status: components["schemas"]["OrderStatus"];
+                customer: {
+                    lastName: string;
+                    firstName: string;
+                };
+            };
+        };
+        /**
+         * @description What waits for a person: `transfer_due` (a bank transfer to send), `refund_refused` (the bank refused the refund), `receipt_failed` (a fiscal receipt failed in the last 30 days), `waybill_failed` (not made), `waybill_needs_check` (Nova Poshta may have made it), `waybill_delayed` (asked for over 30 minutes ago, not made yet), `waybill_lost` (the parcel is lost), `waybill_of_cancelled` (a cancelled order still has one).
+         * @enum {string}
+         */
+        AttentionKind: "transfer_due" | "refund_refused" | "receipt_failed" | "waybill_failed" | "waybill_needs_check" | "waybill_delayed" | "waybill_lost" | "waybill_of_cancelled";
         AdminOverview: {
             orders: {
                 paid: number;
@@ -9361,6 +9408,78 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listAttention: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of problems. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttentionList"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

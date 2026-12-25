@@ -52,8 +52,9 @@ const statusListSchema = z
  * Orders by where their waybill stands (#438), for orders being packed or on their way:
  *
  * - `none`: being packed, with no waybill (or a deleted one);
- * - `ready`: the waybill is made or queued and the parcel is still with the shop;
- * - `attention`: Nova Poshta refused it, may have made it without telling, or lost the parcel;
+ * - `ready`: the waybill is made, or was asked for just now, and the parcel is still with the shop;
+ * - `attention`: Nova Poshta refused it, has not made it for `WAYBILL_DELAYED_MINUTES`, may have
+ *   made it without telling, or lost the parcel; or the order is cancelled and its waybill is not;
  * - `moving`: the parcel is with Nova Poshta, on its way there or back.
  */
 export const WAYBILL_FILTERS = ['none', 'ready', 'attention', 'moving'] as const;
@@ -61,7 +62,7 @@ export const WAYBILL_FILTERS = ['none', 'ready', 'attention', 'moving'] as const
 export const waybillFilterSchema = z.enum(WAYBILL_FILTERS).meta({
   id: 'WaybillFilter',
   description:
-    'Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta).',
+    'Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, or left on a cancelled order), `moving` (with Nova Poshta).',
 });
 
 export type WaybillFilter = z.infer<typeof waybillFilterSchema>;
