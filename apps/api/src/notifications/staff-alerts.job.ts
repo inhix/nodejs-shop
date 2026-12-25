@@ -23,6 +23,7 @@ import type {
   RefundReturnedToCardPayload,
   RefundWaitingForIncomePayload,
 } from '../payments/payments.events.js';
+import { OrdersService } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
@@ -43,6 +44,15 @@ const EXCESS_REASONS: Readonly<Record<string, string>> = {
   order_not_payable: 'оплата надійшла, коли замовлення вже не можна було оплатити',
 };
 
+/** What staff do about a failed receipt: the same advice as on the order's page. */
+const RECEIPT_ADVICE = {
+  byHand:
+    'Відкрийте замовлення. Якщо чек там уже «видано вручну», робити нічого не треба. Якщо ні, видайте його в кабінеті Checkbox і запишіть номер у замовленні кнопкою «Чек видано вручну».',
+  // A new waybill gets a new draft: a receipt made by hand as well would be the customer's second.
+  notDue:
+    'Поки що не видавайте чек вручну: покупець ще не забрав посилку. Якщо вона ще у вас, з’ясуйте причину, видаліть накладну й створіть нову: магазин спробує видати чек ще раз. Якщо посилка вже в дорозі, дочекайтеся, поки покупець її забере. Тоді видайте чек у кабінеті Checkbox і запишіть номер у замовленні кнопкою «Чек видано вручну».',
+};
+
 /** Money the order could not use (`payment.excess`): it is refunded automatically (#257). */
 @Injectable()
 export class ExcessPaymentAlertJob implements JobHandler<EventEnvelope<PaymentEventPayload>> {
@@ -54,21 +64,34 @@ export class ExcessPaymentAlertJob implements JobHandler<EventEnvelope<PaymentEv
   constructor(
     @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
     @Inject(PaymentsService) private readonly payments: PaymentsService,
+    @Inject(OrdersService) private readonly orders: OrdersService,
   ) {}
 
   async handle(data: EventEnvelope<PaymentEventPayload>): Promise<void> {
     const payment = await this.payments.paymentForReceipt(data.payload.paymentId);
     const reason = data.payload.excessReason;
+    const order = await this.orders.orderForEmail(data.payload.orderId);
+    // The receipts are for the order's lines, so they never add up to another sum (ADR 0021).
+    const otherSum =
+      payment !== undefined && order !== undefined && payment.amount !== order.order.total.amount;
     await this.alerts.send(data.eventId, data.payload.orderId, {
       title: 'Зайва оплата',
       facts: [
         ['Сума', payment === undefined ? '?' : uah(payment.amount)],
-        ['Причина', reason === null ? '?' : (EXCESS_REASONS[reason] ?? reason)],
+        [
+          'Причина',
+          otherSum
+            ? `сума не така, як у замовленні (${uah(order.order.total.amount)})`
+            : reason === null
+              ? '?'
+              : (EXCESS_REASONS[reason] ?? reason),
+        ],
         ['Провайдер', data.payload.provider],
         ['Платіж', data.payload.paymentId],
       ],
-      action:
-        'Кошти повертаються клієнту автоматично. Перевірте повернення і фіскальні чеки (питання до бухгалтера).',
+      action: otherSum
+        ? 'Магазин сам поверне гроші покупцеві: перевірте в замовленні, що повернення завершилося. Чеки на таку суму магазин не видасть. Видайте в кабінеті Checkbox чек продажу, а після повернення грошей — чек повернення, і запишіть обидва номери в замовленні.'
+        : 'Магазин сам поверне гроші покупцеві й видасть обидва чеки: продажу та повернення. Перевірте в замовленні, що повернення завершилося. Якщо чек видати не вдасться, ви отримаєте окремий лист.',
     });
   }
 }
@@ -249,9 +272,17 @@ export class FiscalReceiptFailedAlertJob implements JobHandler<
   readonly consumes = fiscalReceiptFailed;
   readonly schema = envelopeSchema(fiscalReceiptFailed);
 
-  constructor(@Inject(StaffAlerts) private readonly alerts: StaffAlerts) {}
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+  ) {}
 
   async handle(data: EventEnvelope<FiscalReceiptEventPayload>): Promise<void> {
+    const { paymentId } = data.payload;
+    const payment =
+      typeof paymentId === 'string' ? await this.payments.paymentForReceipt(paymentId) : undefined;
+    // Cash on delivery: its draft is refused when the waybill is made, long before the money.
+    const notDue = payment !== undefined && payment.status !== 'succeeded';
     await this.alerts.send(data.eventId, data.payload.orderId, {
       title: 'Фіскальний чек не видано',
       facts: [
@@ -259,8 +290,7 @@ export class FiscalReceiptFailedAlertJob implements JobHandler<
         ['Причина', data.payload.reason],
         ['Запис', data.payload.receiptId],
       ],
-      action:
-        'Відкрийте замовлення. Якщо чек там уже «видано вручну», робити нічого не треба. Якщо ні, видайте його в кабінеті Checkbox і запишіть номер у замовленні кнопкою «Чек видано вручну».',
+      action: notDue ? RECEIPT_ADVICE.notDue : RECEIPT_ADVICE.byHand,
     });
   }
 }

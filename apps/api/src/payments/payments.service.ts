@@ -968,6 +968,15 @@ export class PaymentsService {
     return row;
   }
 
+  /** Which of these payments succeeded. */
+  async succeededAmong(paymentIds: readonly string[]): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(and(inArray(payments.id, [...paymentIds]), eq(payments.status, 'succeeded')));
+    return new Set(rows.map((row) => row.id));
+  }
+
   async paymentsForOrder(orderId: string, executor: DbExecutor = this.db): Promise<AdminPayment[]> {
     const rows = await executor
       .select({

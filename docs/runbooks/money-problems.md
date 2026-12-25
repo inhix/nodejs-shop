@@ -12,8 +12,9 @@ beyond what is described here; anything else is a person's decision.
 - *Paid twice* (`duplicate`): the customer completed two payment pages for one order, e.g. in two
   tabs, or monobank and then LiqPay.
 - *Paid after the order closed* (`order_not_payable`): the payment landed after the order was
-  cancelled, had expired, or was switched to cash on delivery. A payment of another sum than the
-  order's, and one returned in the cabinet before the shop heard of it, are reported this way too.
+  cancelled, had expired, or was switched to cash on delivery. One returned in the cabinet before
+  the shop heard of it is reported this way too.
+- *Another sum than the order's*: the alert names the order's sum. Both receipts are made by hand.
 
 **What the shop already does.** The extra payment is refunded in full automatically
 (`payments.refund_excess`, ADR 0022). The order itself is not changed: if it was paid once, it
@@ -154,6 +155,11 @@ by hand (`sale_receipt_by_hand`). For a COD order (#303),
 Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`), or marked the
 parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
 the receipt is missing.
+
+**Cash on delivery, parcel not collected yet:** the alert says so. Do not issue the receipt by hand
+yet: nothing is paid, and a new waybill would give the customer a second one. See the end of the next
+paragraph. The receipt appears in "Потребують уваги" only once the parcel is collected; if the parcel
+comes back or the waybill is cancelled, it disappears.
 
 **What to do.** Open the Checkbox **web cabinet**, check the register and the shift, and issue the
 receipt there by hand. Never use the Checkbox.Kasa or Checkbox Manager apps: Checkbox forbids them

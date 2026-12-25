@@ -9,6 +9,8 @@ const payloadSchema = z
     receiptId: z.uuid(),
     orderId: z.uuid(),
     kind: z.enum(FISCAL_RECEIPT_KINDS),
+    /** The payment of a sale receipt; null for a return. Events written before #569 lack it. */
+    paymentId: z.uuid().nullish(),
     /** Checkbox's status or error code, or `total_mismatch` / `sale_receipt_failed`. */
     reason: z.string().max(200),
   })

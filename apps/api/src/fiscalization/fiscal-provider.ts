@@ -112,15 +112,23 @@ export class FiscalProviderError extends Error {
   readonly retryable: boolean;
   /** The provider's error code, e.g. `cash_register.receipts_limit`. */
   readonly code: string | null;
+  /** The register, the cashier or access is the trouble: staff could not issue it by hand either. */
+  readonly aboutRegister: boolean;
 
   constructor(
     message: string,
-    options?: { cause?: unknown; retryable?: boolean; code?: string | null },
+    options?: {
+      cause?: unknown;
+      retryable?: boolean;
+      code?: string | null;
+      aboutRegister?: boolean;
+    },
   ) {
     super(message, options);
     this.name = 'FiscalProviderError';
     this.retryable = options?.retryable ?? true;
     this.code = options?.code ?? null;
+    this.aboutRegister = options?.aboutRegister ?? false;
   }
 }
 

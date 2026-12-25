@@ -819,6 +819,10 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         app.get(OrdersService),
       );
 
+    const excessAlert = () =>
+      new ExcessPaymentAlertJob(alerts(), app.get(PaymentsService), app.get(OrdersService));
+    const receiptAlert = () => new FiscalReceiptFailedAlertJob(alerts(), app.get(PaymentsService));
+
     it('alerts staff to an excess payment, with the order number and no customer details', async () => {
       const order = await placed();
       const paymentId = await cardPayment(order.orderId, true);
@@ -830,8 +834,8 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         failureReason: null,
       });
 
-      await new ExcessPaymentAlertJob(alerts(), app.get(PaymentsService)).handle(event);
-      await new ExcessPaymentAlertJob(alerts(), app.get(PaymentsService)).handle(event);
+      await excessAlert().handle(event);
+      await excessAlert().handle(event);
 
       expect(sender.sent).toHaveLength(1);
       const [alert] = sender.sent;
@@ -841,6 +845,63 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(alert?.text).toContain(formatMoney(45_000, 'UAH', 'uk'));
       expect(`${alert?.text ?? ''}${alert?.html ?? ''}`).not.toMatch(/olena@|380501234567/);
     });
+
+    it('says that the receipts of another sum are made by hand (#569)', async () => {
+      const order = await placed();
+      const paymentId = await cardPayment(order.orderId, true);
+      const event = (id: string) =>
+        envelope('payment.excess', id, {
+          paymentId: id,
+          orderId: order.orderId,
+          provider: 'monobank' as const,
+          excessReason: 'order_not_payable' as const,
+          failureReason: null,
+        });
+      await excessAlert().handle(event(paymentId));
+      await database.db.update(payments).set({ amount: 44_900 }).where(eq(payments.id, paymentId));
+      await excessAlert().handle(event(paymentId));
+
+      const [same, other] = sender.sent.map((email) => email.text);
+      expect(same).toContain('коли замовлення вже не можна було оплатити');
+      expect(same).toContain('видасть обидва чеки');
+      expect(other).toContain('сума не така, як у замовленні');
+      expect(other).toContain('Чеки на таку суму магазин не видасть');
+    });
+
+    it.each([
+      ['created', 'Поки що не видавайте чек вручну', 'Якщо ні, видайте його'],
+      ['succeeded', 'Якщо ні, видайте його', 'Поки що не видавайте чек вручну'],
+    ] as const)(
+      'tells staff to issue a receipt by hand only once it is paid: %s (#569)',
+      async (status, told, notTold) => {
+        const order = await placed();
+        // Cash on delivery: its draft is refused while the parcel is still with staff.
+        const paymentId = await database.db.transaction(async (tx) => {
+          await app.get(PaymentsService).createCodPayment(order.orderId, 45_000, tx);
+          if (status === 'succeeded') {
+            await app.get(PaymentsService).markCodCollected(order.orderId, tx);
+          }
+          const [payment] = await tx
+            .select({ id: payments.id })
+            .from(payments)
+            .where(eq(payments.orderId, order.orderId));
+          return payment?.id ?? '';
+        });
+
+        await receiptAlert().handle(
+          envelope('fiscal_receipt.failed', randomUUID(), {
+            receiptId: randomUUID(),
+            orderId: order.orderId,
+            kind: 'sale' as const,
+            paymentId,
+            reason: 'ettn.wrong_amount',
+          }),
+        );
+
+        expect(sender.sent[0]?.text).toContain(told);
+        expect(sender.sent[0]?.text).not.toContain(notTold);
+      },
+    );
 
     it('alerts to a refund made in the cabinet, not to refunds the shop made itself', async () => {
       const order = await placed();
@@ -907,7 +968,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
           reason: 'order' as const,
         }),
       );
-      await new FiscalReceiptFailedAlertJob(alerts()).handle(
+      await receiptAlert().handle(
         envelope('fiscal_receipt.failed', randomUUID(), {
           receiptId: randomUUID(),
           orderId: order.orderId,
@@ -1078,7 +1139,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         app.get(OrdersService),
       );
 
-      await new FiscalReceiptFailedAlertJob(quiet).handle(
+      await new FiscalReceiptFailedAlertJob(quiet, app.get(PaymentsService)).handle(
         envelope('fiscal_receipt.failed', randomUUID(), {
           receiptId: randomUUID(),
           orderId: order.orderId,

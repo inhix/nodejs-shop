@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AdminFiscalReceipt, AdminPayment } from '@shop/contracts';
+import type { AdminFiscalReceipt } from '@shop/contracts';
 import { and, asc, eq, ne } from 'drizzle-orm';
 
 import type { Transaction } from '../database/drizzle.js';
@@ -26,11 +26,9 @@ export type HandReceiptOutcome =
  */
 export function isReceiptRecordable(
   receipt: Pick<AdminFiscalReceipt, 'kind' | 'status'>,
-  payment: Pick<AdminPayment, 'status'> | undefined,
+  paid: boolean,
 ): boolean {
-  return (
-    receipt.status === 'failed' && (receipt.kind === 'return' || payment?.status === 'succeeded')
-  );
+  return receipt.status === 'failed' && (receipt.kind === 'return' || paid);
 }
 
 /** Receipts staff issued in Checkbox's cabinet, because the shop could not (#433 R3, ADR 0021). */
@@ -66,7 +64,7 @@ export class HandReceiptsService {
     const payment = (await this.payments.paymentsForOrder(orderId, tx)).find(
       (candidate) => candidate.id === receipt.paymentId,
     );
-    if (!isReceiptRecordable(receipt, payment)) return 'not_recordable';
+    if (!isReceiptRecordable(receipt, payment?.status === 'succeeded')) return 'not_recordable';
     const [other] = await tx
       .select({ id: fiscalReceipts.id })
       .from(fiscalReceipts)
