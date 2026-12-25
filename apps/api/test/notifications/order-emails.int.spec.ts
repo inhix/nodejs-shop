@@ -33,6 +33,7 @@ import {
   FiscalReceiptFailedAlertJob,
   FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
+  PartlyRefundedAlertJob,
   RefundFailedAlertJob,
   RefundWaitingAlertJob,
   ReturnedToCardAlertJob,
@@ -829,6 +830,21 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         }),
       );
       expect(sender.sent[0]?.subject).toContain('Кошти повернено поза магазином');
+    });
+
+    it('alerts to a part of a payment returned in the cabinet (#472 T13)', async () => {
+      const order = await placed();
+      const paymentId = await cardPayment(order.orderId);
+      await new PartlyRefundedAlertJob(alerts(), app.get(PaymentsService)).handle(
+        envelope('payment.partly_refunded', paymentId, {
+          paymentId,
+          orderId: order.orderId,
+          provider: 'monobank' as const,
+        }),
+      );
+      expect(sender.sent[0]?.subject).toMatch(/Повернено лише частину оплати: замовлення №\d+$/);
+      expect(sender.sent[0]?.text).toContain(formatMoney(45_000, 'UAH', 'uk'));
+      expect(sender.sent[0]?.text).toContain('не видасть чек повернення');
     });
 
     it('alerts to a refused refund with the answer of the provider, and to a failed receipt', async () => {

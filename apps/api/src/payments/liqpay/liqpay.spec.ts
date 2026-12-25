@@ -7,6 +7,7 @@ import {
   liqpayCallbackUpdate,
   liqpayDate,
   liqpayDeadline,
+  liqpayUpdate,
   toHryvnias,
   toKopiykas,
 } from './liqpay-update.js';
@@ -274,6 +275,38 @@ describe('LiqPay refunds (#255)', () => {
     });
   });
 
+  it.each(['failure', 'error'])(
+    'takes ok with the status %s for a refusal (#472 T14)',
+    async (status) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ result: 'ok', status }));
+      expect(await client().refund({ providerRef: 'pay-1', amount: 100 })).toEqual({
+        status: 'failed',
+        modifiedAt: null,
+        failureReason: status,
+      });
+    },
+  );
+
+  it.each([
+    ['success', 'succeeded'],
+    ['reversed', 'ignored'],
+  ])('notices a part returned of a payment that reads %s (#472 T13)', (status, expected) => {
+    const of = (refund_amount?: unknown) =>
+      liqpayUpdate({
+        order_id: 'pay-1',
+        payment_id: 7,
+        status,
+        amount: 10,
+        currency: 'UAH',
+        end_date: 1_766_131_200_000,
+        refund_amount,
+      });
+    expect(of('4.00')).toMatchObject({ status: expected, partlyReversed: true });
+    expect(of()?.partlyReversed).toBe(false);
+    // Another part, with the same date, is another update.
+    expect(new Set([of()?.dedupKey, of('4.00')?.dedupKey, of('6.00')?.dedupKey]).size).toBe(3);
+  });
+
   it.each([true, 'true', 1])(
     'does not call a refund done that comes from later payments: wait_amount %s (#472 T6)',
     async (wait_amount) => {
@@ -399,6 +432,27 @@ describe('LiqPay payment archive (#297)', () => {
       { paymentId: 'pay-4', amount: 700, at: new Date(1_766_131_200_000), refunded: false },
     ]);
     expect(JSON.stringify(settled)).not.toMatch(/Тест|424242|203\.0/);
+  });
+
+  it('keeps a payment whose sum or date it cannot read (#423 M14)', async () => {
+    const row = { status: 'success', amount: 5, create_date: 1_766_131_200_000 };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        result: 'success',
+        data: [
+          { ...row, order_id: 'a', amount: '1e3' },
+          { ...row, order_id: 'b', end_date: '2025-12-19 08:01:00' },
+          { ...row, order_id: 'c', end_date: 'soon' },
+          { ...row, order_id: 'd', create_date: 'soon' },
+        ],
+      }),
+    );
+    expect(await client().settledPayments(new Date(0), new Date(1))).toEqual([
+      { paymentId: 'a', amount: null, at: new Date(1_766_131_200_000), refunded: false },
+      { paymentId: 'b', amount: 500, at: new Date('2025-12-19T08:01:00Z'), refunded: false },
+      { paymentId: 'c', amount: 500, at: new Date(1_766_131_200_000), refunded: false },
+      { paymentId: 'd', amount: 500, at: null, refunded: false },
+    ]);
   });
 
   it('fails a refusal for good and retries nonsense', async () => {

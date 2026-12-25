@@ -41,10 +41,10 @@ export interface RefundResult {
 export interface SettledPayment {
   /** Our payment ID (monobank `reference`, LiqPay `order_id`). */
   readonly paymentId: string;
-  /** Kopiykas taken. */
-  readonly amount: number;
-  /** When the provider took the money. */
-  readonly at: Date;
+  /** Kopiykas taken; null when the provider's sum cannot be read. */
+  readonly amount: number | null;
+  /** When the provider took the money; null when it cannot be read. */
+  readonly at: Date | null;
   /** Refunded since: such a payment no longer counts as money received. */
   readonly refunded: boolean;
 }
@@ -119,7 +119,7 @@ export interface ProviderUpdate {
   readonly providerRef: string;
   /**
    * Our status, or what to do instead: `ignored` for a status we do not act on (`created`,
-   * `hold`), `reversed` for money returned outside our refunds (logged for staff).
+   * `hold`), `reversed` for money returned: our own refund, or one made outside the shop.
    */
   readonly status: PaymentStatus | 'ignored' | 'reversed';
   /** The provider's modification time: the newer update wins (stale check). */
@@ -138,8 +138,9 @@ export interface ProviderUpdate {
    */
   readonly refundRequests?: readonly RefundRequestState[];
   /**
-   * The provider says `reversed`, but also that only a part went back, or a part we cannot read.
-   * The status is then `ignored`: only a full refund counts as one (ADR 0022, #472 T8).
+   * The provider says that only a part went back, or a part we cannot read: staff are told (#472
+   * T13). Only a full refund counts as one (ADR 0022, #472 T8), so a `reversed` is then `ignored`;
+   * a `success` keeps its status.
    */
   readonly partlyReversed?: boolean;
   /** With `reversed`: the update itself says the money is still to come from later payments. */

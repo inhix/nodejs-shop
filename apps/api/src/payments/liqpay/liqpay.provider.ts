@@ -17,6 +17,7 @@ import { PaymentProviderError } from '../payment-provider.js';
 import {
   decodeLiqpayData,
   LIQPAY_WARNING_STATUSES,
+  liqpayDate,
   liqpayDeadline,
   liqpayPaymentSchema,
   liqpayUpdate,
@@ -37,10 +38,10 @@ const TIMEOUT_MS = 10_000;
 
 const API_VERSION = 7;
 
-/** A request the API refused, or a payment it does not know. */
 /** For a payment made in the page's last second, and for clocks that differ. */
 const UNOPENED_GRACE_MS = 2 * 60 * 1000;
 
+/** A request the API refused, or a payment it does not know. */
 const errorSchema = z.object({ result: z.literal('error'), err_code: z.string().optional() });
 
 /** `action: reports`: only the fields the payout check reads (#297). */
@@ -203,6 +204,10 @@ export class LiqpayProvider implements PaymentProvider {
         fromFutureIncome: true,
       };
     }
+    // A refusal inside an `ok` (#472 T14): waiting for it would wait for ever.
+    if (['failure', 'error'].includes(answer.data.status)) {
+      return { status: 'failed', modifiedAt: null, failureReason: answer.data.status };
+    }
     return {
       status: answer.data.status === 'reversed' ? 'succeeded' : 'processing',
       modifiedAt: null,
@@ -215,7 +220,8 @@ export class LiqpayProvider implements PaymentProvider {
    * sandbox (#297): version 7 with SHA3-256 works and the answer is `{ result: 'success', data }`.
    * `reversed` payments were refunded, and `wait_compensation` ones are paid, as in the webhook
    * path (#423 M4). Payers' names, phones, card masks and IPs in the archive
-   * are never read.
+   * are never read. A payment whose sum or date is unreadable is still listed: left out, money we
+   * never recorded would go unnoticed (#423 M14).
    */
   async settledPayments(from: Date, to: Date): Promise<SettledPayment[]> {
     const body = await this.request({
@@ -236,19 +242,14 @@ export class LiqpayProvider implements PaymentProvider {
         retryable: true,
       });
     }
-    return archive.data.data.flatMap((item) => {
-      if (!['success', 'wait_compensation', 'reversed'].includes(item.status)) return [];
-      const amount = toKopiykas(item.amount);
-      if (amount === undefined) return [];
-      return [
-        {
-          paymentId: item.order_id,
-          amount,
-          at: new Date(Number(item.end_date ?? item.create_date)),
-          refunded: item.status === 'reversed',
-        },
-      ];
-    });
+    return archive.data.data
+      .filter((item) => ['success', 'wait_compensation', 'reversed'].includes(item.status))
+      .map((item) => ({
+        paymentId: item.order_id,
+        amount: toKopiykas(item.amount) ?? null,
+        at: liqpayDate(item.end_date) ?? liqpayDate(item.create_date) ?? null,
+        refunded: item.status === 'reversed',
+      }));
   }
 
   private sign(params: Record<string, string>): { data: string; signature: string } {

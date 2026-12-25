@@ -10,6 +10,7 @@ import type {
 } from '../fiscalization/fiscalization.events.js';
 import {
   paymentExcess,
+  paymentPartlyRefunded,
   refundFailed,
   refundReturnedToCard,
   refundWaitingForIncome,
@@ -17,6 +18,7 @@ import {
 } from '../payments/payments.events.js';
 import type {
   PaymentEventPayload,
+  PaymentPartlyRefundedPayload,
   RefundEventPayload,
   RefundReturnedToCardPayload,
   RefundWaitingForIncomePayload,
@@ -97,6 +99,37 @@ export class ManualRefundAlertJob implements JobHandler<EventEnvelope<RefundEven
       ],
       action:
         'Хтось повернув оплату в кабінеті провайдера. Статус замовлення не змінено: вирішіть, чи скасувати його.',
+    });
+  }
+}
+
+/** A part of a payment went back in the cabinet, which the shop cannot record (#472 T13). */
+@Injectable()
+export class PartlyRefundedAlertJob implements JobHandler<
+  EventEnvelope<PaymentPartlyRefundedPayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_partly_refunded';
+  readonly consumes = paymentPartlyRefunded;
+  readonly schema = envelopeSchema(paymentPartlyRefunded);
+
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+  ) {}
+
+  async handle(data: EventEnvelope<PaymentPartlyRefundedPayload>): Promise<void> {
+    const { orderId, paymentId, provider } = data.payload;
+    const payment = await this.payments.paymentForReceipt(paymentId);
+    await this.alerts.send(data.eventId, orderId, {
+      title: 'Повернено лише частину оплати',
+      facts: [
+        ['Сума оплати', payment === undefined ? '?' : uah(payment.amount)],
+        ['Провайдер', provider],
+        ['Платіж', paymentId],
+      ],
+      action:
+        'Хтось повернув частину оплати в кабінеті провайдера. Магазин працює лише з повним поверненням: він нічого не записав і не видасть чек повернення. Перевірте суму в кабінеті. Інструкція: docs/runbooks/money-problems.md, розділ «Повернено лише частину оплати».',
     });
   }
 }

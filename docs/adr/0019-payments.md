@@ -48,7 +48,7 @@ Business code in the payments module depends on `PaymentProvider`. `MonobankProv
 | `createPayment(attempt)` returns a payment action | `invoice/create`, gives `{ kind: 'redirect', url: pageUrl }` | Signs `data` locally (no network call), gives `{ kind: 'form', action: '…/api/3/checkout', fields: { data, signature } }`. Sends `paytypes: card,apay,gpay,privat24`, so the page offers cards, card wallets and Privat24 (PrivatBank's app), never cash, invoices or instalments, whose statuses we do not model (#181 Q4; Privat24 added 2026-12-13) |
 | `fetchStatus({ providerRef, expiresAt })` | `invoice/status` | `action: status` |
 | `cancelUnpaid(providerRef)` | `invoice/remove` | No-op; the checkout expires through `expired_date` |
-| `refund(payment, refundId)` (Phase 4, not in the interface yet) | `invoice/cancel` with `extRef` = refund ID | `action: refund` |
+| `refund(payment, refundId)` (since #255, ADR 0022) | `invoice/cancel` with `extRef` = refund ID | `action: refund` |
 | `verifyWebhook(signed, signature)` | ECDSA over SHA-256 of the raw body, `X-Sign` | SHA3-256 of `private_key + data + private_key` over the `data` field, constant-time comparison |
 
 Every method returns provider-neutral values: amounts in kopiykas, currency `UAH`, our status
@@ -91,7 +91,20 @@ back as a refund, ADR 0022). Writing the same status again is always allowed.
 
 **`reversed` from either provider when we did not request a refund** (e.g. a refund made by hand
 in the provider's merchant account): recorded, logged as an error for staff, order unchanged.
-Phase 4 refunds request `reversed` themselves and handle it there.
+*Amended by #255:* it is recorded as a `manual` refund with its return receipt, and staff are
+emailed; a `reversed` for our own refund confirms that refund (ADR 0022).
+
+*Amended by #484 (X6) and #472 (T15), 2026-12-25:* **a `reversed` for a payment we never saw succeed**
+(both messages lost, or the wrong way round) records both facts at once: the payment as succeeded
+with `excess_reason` `order_not_payable`, and its `manual` refund. So both receipts are issued, the
+attempt does not stay open for ever, a `success` arriving later is stale, and the order still waits
+for a payment: nothing is shipped for money that went back. A `reversed` whose sum cannot be read, or
+is not in hryvnias, is only logged, as before.
+
+*Amended by #472 (T13), 2026-12-25:* **a partial refund** made in the cabinet is still not recorded
+(refunds are always full), but staff get an email for each part (`payment.partly_refunded`). It is
+seen in monobank's `cancelList` or `finalAmount`, and in LiqPay's `refund_amount`. What each provider
+really sends for a part is known from its documents only.
 
 A failed payment is not an order transition (ADR 0011). The order stays `pending_payment`, and
 the customer can retry with either provider or switch to COD.
@@ -161,7 +174,7 @@ the raw body. They verify the signature first, then do the rest in one transacti
    `ignored`, logged as an error, 200. A retry would not fix it.
 3. **Deduplicate.** Insert into `payment_events` with the dedup key, `UNIQUE (provider,
    dedup_key)`. On conflict: 200, nothing else.
-   - monobank: `invoiceId:status:modifiedDate`
+   - monobank: `invoiceId:status:modifiedDate`; a partial refund adds `:partly:<sum>`, for LiqPay too
    - LiqPay: `payment_id:status:end_date`, falling back to `order_id` when `payment_id` is
      missing and to `create_date` when `end_date` is (the format of `end_date` is confirmed in
      the sandbox, #149). An expiry found by reconciliation uses `<order_id>:expired`.
@@ -180,7 +193,11 @@ the raw body. They verify the signature first, then do the rest in one transacti
    LiqPay may date one before the decline or expiry already recorded. Reconciliation calls a
    LiqPay page that nobody opened expired only two minutes after it closes.
 6. **Apply.** Update the payment's status and `provider_modified_at`. For `succeeded`:
-   - check the amount and currency against the payment;
+   - check the amount and currency against the payment. *Amended by #423 (M15), 2026-12-25:* with
+     another amount the payment is excess, and `payments.amount` becomes the sum really taken, so
+     that sum is refunded and compared with the provider's lists. Its receipt cannot match the
+     order's lines, so staff issue it by hand (`total_mismatch`). A sum in another currency, or an
+     unreadable one, leaves the order's amount: we offer hryvnias only, so this needs a person anyway;
    - apply `payment_succeeded` to the order through the orders service, compare-and-set, in the
      same transaction;
    - on the first success, set `settled_at` to the provider's time of it (#185 J5). The database

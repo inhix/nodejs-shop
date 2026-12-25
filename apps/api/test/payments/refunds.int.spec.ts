@@ -26,6 +26,7 @@ import { users } from '../../src/users/users.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { waitForLockWaiters } from '../support/locks.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -668,6 +669,44 @@ describe('refunds (real Postgres, fake provider)', () => {
     // The order still waits for its own refund.
     expect(await orderStatus(order.orderId)).toBe('refund_pending');
   });
+
+  it.each(['order', 'excess', 'transfer'] as const)(
+    'waits for an outside refund arriving at the same moment, no deadlock: %s (#472 T16)',
+    async (kind) => {
+      const order = await waitingForRefund();
+      const paymentId =
+        kind === 'excess' ? (await payTwice(order.orderId)).excessId : order.paymentId;
+      let refusedId = '';
+      if (kind === 'transfer') {
+        await service.requestForOrder(order.orderId);
+        await refuse(order.paymentId, 25);
+        refusedId = refusedRefund(await service.refundsForOrder(order.orderId))?.id ?? '';
+      }
+      const request = () =>
+        kind === 'order'
+          ? service.requestForOrder(order.orderId)
+          : kind === 'excess'
+            ? service.requestForExcess(paymentId)
+            : database.db.transaction((tx) => service.switchToTransfer(refusedId, tx));
+
+      let requested: Promise<unknown> = Promise.resolve();
+      await database.db.transaction(async (tx) => {
+        // As `applyUpdate` does: the payment's row, then its refunds.
+        const [payment] = await tx
+          .select()
+          .from(payments)
+          .where(eq(payments.id, paymentId))
+          .for('update');
+        if (payment === undefined) throw new Error('setup: no payment');
+        requested = request().catch((error: unknown) => error);
+        await waitForLockWaiters(database.db);
+        await service.onReversed(payment, new Date(), tx);
+      });
+
+      expect(await requested).toBe(kind === 'transfer' ? undefined : false);
+      expect(await refundsOfPayment(paymentId)).toMatchObject([{ status: 'succeeded' }]);
+    },
+  );
 
   it('after a refusal, the catch-up asks again only a day later (#257)', async () => {
     const order = await waitingForRefund();

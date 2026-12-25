@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -313,6 +314,65 @@ describe('the daily payout check (real Postgres, scripted provider)', () => {
     await expect(both.check(day.now)).rejects.toBeInstanceOf(PaymentProviderError);
 
     expect(await mismatchEvents()).toHaveLength(before);
+  });
+
+  it('writes the alerts of all providers or none, so a retry cannot repeat one (#423 M14)', async () => {
+    const day = december(17);
+    const foreign = (name: string) =>
+      ({
+        name,
+        settledPayments: () =>
+          Promise.resolve([
+            { paymentId: randomUUID(), amount: 5_000, at: day.inDay, refunded: false },
+          ]),
+      }) as unknown as PaymentProvider;
+    const outbox = app.get(OutboxService);
+    let writes = 0;
+    const failsOnce = {
+      write: (...args: Parameters<OutboxService['write']>) => {
+        writes += 1;
+        return writes === 2 ? Promise.reject(new Error('database gone')) : outbox.write(...args);
+      },
+    } as unknown as OutboxService;
+    const both = new PayoutCheckJob(
+      database.db,
+      app.get(PaymentsService),
+      app.get(OrdersService),
+      new Map([
+        ['liqpay', foreign('liqpay')],
+        ['monobank', foreign('monobank')],
+      ]),
+      failsOnce,
+    );
+    const before = (await mismatchEvents()).length;
+
+    await expect(both.check(day.now)).rejects.toThrow('database gone');
+    expect(await mismatchEvents()).toHaveLength(before);
+
+    await both.check(day.now);
+    expect(await mismatchEvents()).toHaveLength(before + 2);
+  });
+
+  it('logs the differences that do not fit in the alert (#423 M14)', async () => {
+    const day = december(19);
+    statement = Array.from({ length: 51 }, () => ({
+      paymentId: randomUUID(),
+      amount: 5_000,
+      at: day.inDay,
+      refunded: false,
+    }));
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const all = (await job().check(day.now)).get('liqpay') ?? [];
+      const [event] = (await mismatchEvents()).slice(-1);
+      expect(event).toMatchObject({ total: 51 });
+      expect(event?.mismatches).toHaveLength(50);
+      expect(logged.mock.calls).toEqual([
+        [expect.objectContaining({ mismatches: 51, unlisted: [all[50]] }), 'Payouts differ'],
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('runs at 06:00 Kyiv time in the payments queue', () => {
