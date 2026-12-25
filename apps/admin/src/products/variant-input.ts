@@ -32,7 +32,8 @@ export type VariantFieldProblem =
   | 'price_step'
   | 'family_twice'
   | 'swatch_format'
-  | 'length_format';
+  | 'length_format'
+  | 'min_off_step';
 
 const PROBLEMS = [
   'stale_version',

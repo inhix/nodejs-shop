@@ -2,8 +2,8 @@
 
 - Status: Accepted; how failures are counted, and the password-change limit during Redis
   outages, superseded by 0016; client keys and Redis failure handling refined by 0017; client
-  IP forwarding and production `TRUST_PROXY` settled by 0024; staff cross-IP login limit, guest
-  card order and order action limits added later (see below)
+  IP forwarding and production `TRUST_PROXY` settled by 0024; staff cross-IP login limit, order
+  and order action limits added later (see below)
 - Date: 2026-12-02
 
 ## Context
@@ -30,9 +30,9 @@ We limit requests in the API with our own fixed-window counters in Redis
   in one atomic round trip.
 - Fixed windows let a client send up to twice a limit across a window boundary. At the
   numbers below that is acceptable; GitHub's API limits work the same way.
-- Over the limit: `429` Problem Details with `code: rate_limited` and `Retry-After` in
-  seconds. No rate-limit headers on other responses: our clients are our own Next.js servers,
-  and the headers would show an attacker how much budget is left.
+- Over the limit: `429` Problem Details with `code: rate_limited` (or the policy's own `refusal`)
+  and `Retry-After` in seconds. No rate-limit headers on other responses: our clients are our
+  own Next.js servers, and the headers would show an attacker how much budget is left.
 
 ### Limits
 
@@ -44,8 +44,9 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Failed logins on a staff or admin account (only a warning, see below) | user, all IPs together | 50 per hour |
 | Sign-ups | client IP | 10 per hour |
 | Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
-| Guest card orders placed | client IP | 10 per hour |
+| Orders placed by guests and accounts without a confirmed email, card and COD together (#423) | client IP | 30 per hour |
 | Cancels and switches to COD (`POST /store/orders/:id/...`) | client IP | 10 per minute |
+| Discount code checks (`POST /store/discount-codes/check`, #293) | client IP | 20 per minute |
 | New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
 | Searches and filters (`GET /store/products` and `/store/facets` with `q` or a filter, #425 N4) | client IP | 120 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
@@ -70,14 +71,35 @@ We limit requests in the API with our own fixed-window counters in Redis
   needed a second factor (ADR 0037) the 51st attempt was refused; that let anyone who knew a staff
   email keep the person from signing in (#423 M9), and a guessed password no longer opens anything.
   Only accounts that exist and are staff get a window; unknown emails and customers never do.
-- **Guest card orders are limited per IP**, not only per cart (#182 H4 counts at most 3 unpaid
-  card orders per guest cart, but a fresh cart token starts again at zero). The slot is taken
-  before the checkout runs and given back unless it places a new guest card order, so refused
-  checkouts and repeats of a placed one do not count (ADR 0016). Not keyed on the phone: the
-  caller types it, so a script varies it freely, and keying holds on it would let anyone block
-  a real customer's number. Cash on delivery keeps its limit per phone (#167); customers keep
-  theirs per account. Fails open when Redis is down, like every other non-sign-in limit:
-  checkout must keep working, and the per-cart limit still holds.
+- **Orders without a confirmed email are limited per IP.** *Amended by #423 (M6, M7), 2026-12-25;
+  before, only guests' card orders were, 10 an hour.* The limits per cart (3 unpaid card orders,
+  #182 H4), per phone (2 COD orders under way, #167) and per account all start again with a fresh
+  cart, phone or account, so a script was held only by the 10 checkouts a minute. Each order holds
+  stock and sends an email to whatever address was typed.
+  - **Who:** guests, and customers whose email is not confirmed. Not staff or customers with a
+    confirmed email; their orders do not use up the share of others behind the same IP either.
+  - **What counts:** only a checkout that places a new order. The slot is taken once checkout knows
+    that the request is not a repeat of a placed order, before it locks the cart and stock, and is
+    given back when checkout is refused for any reason, this limit included (ADR 0016). So a
+    customer who corrects a mistake loses nothing, and a repeat with the same `Idempotency-Key` is
+    answered even when the limit is reached. Switching a card order to COD does not count: the
+    order was counted when it was placed.
+  - **Why 30:** mobile operators put many customers behind one IPv4 address (carrier NAT), and a
+    wrong refusal loses a sale. The old 10 covered only guests' card orders; now COD and new
+    accounts count too, so the same number would refuse more real customers. 30 is one order every
+    two minutes from one address, and 20 times fewer than the 600 an hour a script could place
+    (10 checkouts a minute). This is an estimate, not a measurement: after launch, look for refused
+    checkouts (429 on `POST /store/checkout`), and raise it if real customers meet it.
+  - **The answer** is 429 with its own code, `order_limit`, because the customer can do more than
+    wait: the storefront says that the wait is an hour at most, and that an account with a confirmed
+    email can order now.
+  - Not keyed on the phone or email: the caller types them, so a script varies them freely, and
+    keying on them would let anyone block a real customer. Fails open when Redis is down, like every
+    other non-sign-in limit: checkout must keep working, and the limits per cart, phone and account
+    are in the database and still hold.
+  - *Alternatives:* 10 for everything (one busy hour behind one operator's address could
+    reach it); one limit each for card and COD (a script gets both); waiting for phone verification
+    (#344), which would replace this limit's job.
 - **Cancel and switch to COD** share one per-IP limit, counted before the order is looked up.
 - The per-IP limit runs in a Fastify `onRequest` hook, before routing, so unknown URLs count
   too. Health probes are exempt: the load balancer sends them at a fixed rate.

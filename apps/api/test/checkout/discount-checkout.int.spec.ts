@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminCategorySchema,
+  adminDiscountCodeListSchema,
+  adminDiscountCodeSchema,
   adminOrderSchema,
   adminProductSchema,
   cartSchema,
@@ -89,15 +91,26 @@ describe('discount codes at checkout (real Postgres)', () => {
     return await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
-  function admin(method: 'POST' | 'PUT' | 'GET', url: string, payload?: object) {
+  function admin(
+    method: 'POST' | 'PUT' | 'GET' | 'PATCH' | 'DELETE',
+    url: string,
+    payload?: object,
+  ) {
     const headers = { authorization: `Bearer ${staff}` };
     return payload === undefined
       ? app.inject({ method, url, headers })
       : app.inject({ method, url, headers, payload });
   }
 
-  /** A guest cart holding one product at `price` (×`quantity`). */
-  async function cartWith(price = PRICE, quantity = 1): Promise<string> {
+  /** A guest's cart token, or a signed-in customer's session. */
+  type Buyer = string | { readonly session: string };
+  const headersOf = (buyer: Buyer) =>
+    typeof buyer === 'string'
+      ? { 'x-cart-token': buyer }
+      : { authorization: `Bearer ${buyer.session}` };
+
+  /** A new product at `price` with stock; its variant. */
+  async function product(price: number): Promise<string> {
     const created = adminProductSchema.parse(
       (
         await admin('POST', '/admin/products', {
@@ -117,6 +130,23 @@ describe('discount codes at checkout (real Postgres)', () => {
       expectedReserved: 0,
       reason: 'received',
     });
+    return variantId;
+  }
+
+  /** A signed-in customer's cart holding one product. */
+  async function fillCart(customer: { session: string }): Promise<void> {
+    const added = await app.inject({
+      method: 'POST',
+      url: '/store/cart/items',
+      headers: headersOf(customer),
+      payload: { variantId: await product(PRICE), quantity: 1 },
+    });
+    expect(added.statusCode).toBe(200);
+  }
+
+  /** A guest cart holding one product at `price` (×`quantity`). */
+  async function cartWith(price = PRICE, quantity = 1): Promise<string> {
+    const variantId = await product(price);
     const added = await app.inject({
       method: 'POST',
       url: '/store/cart/items',
@@ -138,11 +168,11 @@ describe('discount codes at checkout (real Postgres)', () => {
     return text;
   }
 
-  function check(cart: string, body: Record<string, unknown>) {
+  function check(cart: Buyer, body: Record<string, unknown>) {
     return app.inject({
       method: 'POST',
       url: '/store/discount-codes/check',
-      headers: { 'x-cart-token': cart },
+      headers: headersOf(cart),
       payload: body,
     });
   }
@@ -150,16 +180,22 @@ describe('discount codes at checkout (real Postgres)', () => {
   let phone = 2_700_000;
   /** A guest checkout; a phone and email of its own unless given. */
   function checkout(
-    cart: string,
-    options: { discountCode?: string; expectedTotal: number; email?: string; phone?: string },
+    cart: Buyer,
+    options: {
+      discountCode?: string;
+      expectedTotal: number;
+      email?: string;
+      phone?: string;
+      paymentMethod?: 'card' | 'cod';
+    },
   ) {
     phone += 1;
     return app.inject({
       method: 'POST',
       url: '/store/checkout',
-      headers: { 'x-cart-token': cart, 'idempotency-key': randomUUID() },
+      headers: { ...headersOf(cart), 'idempotency-key': randomUUID() },
       payload: {
-        paymentMethod: 'card',
+        paymentMethod: options.paymentMethod ?? 'card',
         customer: {
           lastName: 'Коваль',
           firstName: 'Олена',
@@ -204,7 +240,6 @@ describe('discount codes at checkout (real Postgres)', () => {
     it.each([
       ['an unknown code', null, 'discount_code_invalid'],
       ['an inactive code', { active: false }, 'discount_code_invalid'],
-      ['a code not started', { startsAt: '2099-01-01T00:00:00Z' }, 'discount_code_not_started'],
       [
         'an expired code',
         { startsAt: '2020-01-01T00:00:00Z', endsAt: '2020-02-01T00:00:00Z' },
@@ -221,6 +256,48 @@ describe('discount codes at checkout (real Postgres)', () => {
           minOrder: { amount: 50_000, currency: 'UAH' },
         });
       }
+    });
+
+    it('answers a code that has not started exactly like an unknown one (#423 M16)', async () => {
+      const early = await code({ startsAt: '2099-01-01T00:00:00Z', minOrderAmount: 50_000 });
+      const cart = await cartWith();
+      const answer = async (text: string) => {
+        const { status, title, detail, code } = problemDetailsSchema.parse(
+          (await check(cart, { code: text })).json(),
+        );
+        return { status, title, detail, code };
+      };
+      expect(await answer(early)).toEqual(await answer('NO-SUCH-CODE'));
+      const order = await checkout(cart, { discountCode: early, expectedTotal: 9_000 });
+      expect(problemCode(order)).toBe('discount_code_invalid');
+    });
+
+    it('takes no contacts: nobody can ask whether someone else used a code (#423 M2)', async () => {
+      const text = await code();
+      const email = `${unique('private')}@example.com`;
+      const phone = '+380503333333';
+      const used = { discountCode: text, expectedTotal: 9_000, email, phone };
+      expect((await checkout(await cartWith(), used)).statusCode).toBe(201);
+
+      const cart = await cartWith();
+      expect((await check(cart, { code: text, email })).statusCode).toBe(400);
+      expect((await check(cart, { code: text, phone })).statusCode).toBe(400);
+      expect((await check(cart, { code: text })).statusCode).toBe(200);
+    });
+
+    it('tells a signed-in customer about their own earlier use only', async () => {
+      const text = await code();
+      const customer = { session: await signIn('customer') };
+      await fillCart(customer);
+      expect((await check(customer, { code: text })).statusCode).toBe(200);
+      const placed = await checkout(customer, { discountCode: text, expectedTotal: 9_000 });
+      expect(placed.statusCode).toBe(201);
+
+      await fillCart(customer);
+      expect(problemCode(await check(customer, { code: text }))).toBe('discount_code_already_used');
+      const other = { session: await signIn('customer') };
+      await fillCart(other);
+      expect((await check(other, { code: text })).statusCode).toBe(200);
     });
 
     it('refuses a code that would take nothing off with 409 discount_code_not_applicable', async () => {
@@ -318,14 +395,64 @@ describe('discount codes at checkout (real Postgres)', () => {
         phone: samePhone,
       });
       expect(problemCode(byPhone)).toBe('discount_code_already_used');
-      // The check says so too, given the email.
-      expect(problemCode(await check(await cartWith(), { code: text, email }))).toBe(
-        'discount_code_already_used',
-      );
       // Someone else may.
       expect(
         (await checkout(await cartWith(), { discountCode: text, expectedTotal: 9_000 })).statusCode,
       ).toBe(201);
+    });
+
+    it('counts an earlier use by account, whatever contacts the order names', async () => {
+      const text = await code();
+      const customer = { session: await signIn('customer') };
+      const order = { discountCode: text, expectedTotal: 9_000 };
+      await fillCart(customer);
+      expect((await checkout(customer, order)).statusCode).toBe(201);
+      await fillCart(customer);
+      expect(problemCode(await checkout(customer, order))).toBe('discount_code_already_used');
+    });
+
+    it('does not tell an earlier use to an order that would be refused anyway (#423 M2)', async () => {
+      const text = await code();
+      const phone = '+380504444444';
+      const order = { discountCode: text, expectedTotal: 9_000, phone };
+      expect((await checkout(await cartWith(), order)).statusCode).toBe(201);
+
+      // A wrong total: the same answer, whether this phone used the code or not.
+      const cart = await cartWith();
+      const wrong = { discountCode: text, expectedTotal: 1 };
+      const known = await checkout(cart, { ...wrong, phone });
+      const stranger = await checkout(cart, wrong);
+      const strip = (response: { json: () => unknown }) => ({
+        ...problemDetailsSchema.parse(response.json()),
+        requestId: undefined,
+      });
+      expect(problemCode(known)).toBe('price_changed');
+      expect(strip(known)).toEqual(strip(stranger));
+
+      // The right total, refused for the phone's cash-on-delivery orders.
+      const cod = { paymentMethod: 'cod' as const, expectedTotal: PRICE, phone };
+      for (let count = 0; count < 2; count += 1) {
+        expect((await checkout(await cartWith(), cod)).statusCode).toBe(201);
+      }
+      const limited = await checkout(cart, { ...order, paymentMethod: 'cod' });
+      expect(problemCode(limited)).toBe('cod_limit');
+      // Only an order that would be placed learns of it.
+      expect(problemCode(await checkout(cart, order))).toBe('discount_code_already_used');
+    });
+
+    it('lets one customer use a code once when two of their orders race', async () => {
+      const text = await code();
+      const carts = await Promise.all([cartWith(), cartWith()]);
+      const order = { discountCode: text, expectedTotal: 9_000, phone: '+380505555555' };
+
+      const results = await Promise.all(carts.map((cart) => checkout(cart, order)));
+
+      expect(results.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+      const refused = results.find((response) => response.statusCode === 409);
+      expect(refused === undefined ? undefined : problemCode(refused)).toBe(
+        'discount_code_already_used',
+      );
+      expect((await codeRow(text))?.redemptionCount).toBe(1);
     });
 
     it('stops at the total limit, even when two checkouts race for the last use', async () => {
@@ -408,6 +535,36 @@ describe('discount codes at checkout (real Postgres)', () => {
 
       expect(released.filter(Boolean)).toHaveLength(1);
       expect((await codeRow(text))?.redemptionCount).toBe(0);
+    });
+
+    it('keeps a code used once its only use was given back (#423 M8)', async () => {
+      const text = await code();
+      const unused = await code();
+      const placed = placedOrderSchema.parse(
+        (await checkout(await cartWith(), { discountCode: text, expectedTotal: 9_000 })).json(),
+      );
+      expect(await app.get(DiscountsService).release(placed.orderId)).toBe(true);
+      const url = `/admin/discount-codes/${(await codeRow(text))?.id ?? ''}`;
+
+      const seen = adminDiscountCodeSchema.parse((await admin('GET', url)).json());
+      expect(seen).toMatchObject({ used: true, redemptionCount: 0 });
+      const { items } = adminDiscountCodeListSchema.parse(
+        (await admin('GET', '/admin/discount-codes')).json(),
+      );
+      const listed = new Map(items.map((item) => [item.code, item.used]));
+      expect([listed.get(text), listed.get(unused)]).toEqual([true, false]);
+
+      const deleted = await admin('DELETE', `${url}?version=1`);
+      expect([deleted.statusCode, problemCode(deleted)]).toEqual([409, 'discount_code_used']);
+      const value = { kind: 'percent', percent: 50 };
+      const revalued = await admin('PATCH', url, { version: 1, value });
+      expect([revalued.statusCode, problemCode(revalued)]).toEqual([409, 'discount_code_used']);
+      // Everything else still changes, so it can be retired.
+      const retired = await admin('PATCH', url, { version: 1, active: false });
+      expect(adminDiscountCodeSchema.parse(retired.json())).toMatchObject({
+        active: false,
+        used: true,
+      });
     });
   });
 });
