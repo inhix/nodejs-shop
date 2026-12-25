@@ -68,11 +68,32 @@ Not an alert: a decision of the shop, e.g. for a hidden fault. Only when the goo
 completed order, press "Повернути після 14 днів" and give the reason.
 
 - **Card:** the shop returns the whole sum itself and issues the return receipt.
-- **Cash on delivery:** send the money from the bank, then press "Записати переказ". The return receipt
-  is issued then.
+- **Cash on delivery:** send the money from the bank as in "A refund by bank transfer" below, then press
+  "Записати переказ". The return receipt is issued then.
 
 The order stays "завершено", so the sales figures still count it. Write to the customer yourself: the
 shop sends no email about it. Put the goods back in stock by hand after checking them.
+
+## A refund by bank transfer
+
+For cash on delivery, and for a card refund the bank refused. The order page shows the first two points
+when you open "Записати переказ".
+
+1. **What the transfer says** (призначення платежу): for returned goods "Повернення коштів за повернутий
+   товар згідно із заявою покупця від [дата], замовлення №…"; otherwise "Повернення коштів за замовлення
+   №…". Ask the customer for the signed request first.
+2. **Above 100 UAH, for returned goods: a return act** (акт повернення коштів) with the buyer's full name
+   and passport details, the goods and the fiscal number of the return receipt. Keep it with the
+   accounting papers. Do not type passport details into the shop.
+3. **Send the money, then press "Записати переказ".** The shop issues the return receipt (cashless, "З
+   поточного рахунку"), and its number appears under "Гроші".
+
+**The customer refused the parcel at the post office:** they paid nothing, so there is nothing to refund
+and no receipt.
+
+**Who issues the receipt for cash on delivery:** the shop does, through Checkbox (ADR 0021). If a customer
+shows a receipt with Nova Poshta's or NovaPay's name for the goods themselves, ask the accountant who has
+to issue the return.
 
 ## "Повернення коштів не вдалося" (refund refused)
 
@@ -118,7 +139,8 @@ through after all (the bank finished it late, or somebody refunded it in the cab
   nobody sent the money from the bank yet, there is nothing to do. It can no longer be recorded.
 - **"Кошти повернено двічі", or you had already sent it:** check the payment in the provider's
   cabinet. If the customer has the money twice, contact them and agree on returning one of the
-  two. Ask the accountant how to book it.
+  two. When the customer sends it back to the shop's account, it is the shop's own money: **no fiscal
+  receipt, and not part of the taxable income**. Keep the bank statement and the correspondence.
 
 ## "Фіскальний чек не видано" (fiscal receipt failed)
 

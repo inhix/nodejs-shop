@@ -29,6 +29,7 @@ export function OrderDetails({ order, backTo }: OrderDetailsProps) {
       <OrderProblemList order={order} />
       <OrderActionForms
         orderId={order.id}
+        number={order.number}
         allowed={order.allowedActions}
         method={order.paymentMethod}
         money={returned ? 'returned' : order.payment.state === 'paid' ? 'held' : 'none'}

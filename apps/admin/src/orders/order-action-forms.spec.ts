@@ -18,6 +18,34 @@ const MISSING = receipt({ id: 'sale', status: 'failed', fiscalCode: null, record
 const page = (allowedActions: AdminOrderAction[], over: Parameters<typeof shown>[0] = {}) =>
   shown({ allowedActions, refunds: [TRANSFER], receipts: [MISSING], ...over });
 
+describe('what a bank transfer needs (#433 R9)', () => {
+  const text = (value: string) => value.replaceAll("'", '&#x27;').replace('{number}', '1042');
+  const { purpose, act } = words.record_refund;
+  const transfer = (over: Partial<typeof TRANSFER>, paymentMethod: 'card' | 'cod' = 'cod') =>
+    page(['record_refund'], { number: 1042, paymentMethod, refunds: [{ ...TRANSFER, ...over }] });
+
+  it('gives the text for the bank: returned goods, or just the order', () => {
+    expect(transfer({ reason: 'order' })).toContain(text(purpose.goods));
+    // The card refused the refund; the order may have been cancelled before it was sent.
+    const card = transfer({ reason: 'order' }, 'card');
+    expect(card).toContain(text(purpose.order));
+    expect(card).not.toContain(text(purpose.goods));
+    expect(transfer({ reason: 'excess' })).toContain(text(purpose.order));
+  });
+
+  it('asks for a return act above 100 UAH, not for money paid twice', () => {
+    expect(transfer({ reason: 'order', amount: uah(10_001) })).toContain(text(act));
+    expect(transfer({ reason: 'order', amount: uah(10_000) })).not.toContain(text(act));
+    expect(transfer({ reason: 'excess', amount: uah(50_000) })).not.toContain(text(act));
+  });
+
+  it('says none of it for a refund LiqPay sends itself', () => {
+    const own = transfer({ method: 'provider', status: 'processing' });
+    expect(own).not.toContain(text(purpose.order));
+    expect(own).not.toContain(text(act));
+  });
+});
+
 describe('why a button is missing (#477 V15, V16)', () => {
   // As the page's HTML writes them.
   const text = (value: string) => value.replaceAll("'", '&#x27;');
