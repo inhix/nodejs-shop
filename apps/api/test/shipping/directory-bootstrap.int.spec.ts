@@ -94,16 +94,28 @@ describe('worker start with an empty directory (#241, decision 8)', () => {
     expect(active.length).toBeGreaterThan(0);
   });
 
-  it('schedules the sync nightly at 03:00 Kyiv time', async () => {
+  it('schedules the sync nightly at 03:00 Kyiv time, waiting waybills and tracking', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('shipping').getJobSchedulers();
     expect(
       schedulers
-        .map(({ key, pattern, tz }) => ({ key, pattern, tz }))
+        .map(({ key, every, pattern, tz }) => ({ key, every, pattern, tz }))
         .sort((a, b) => a.key.localeCompare(b.key)),
     ).toEqual([
-      { key: 'shipping.sync_directory', pattern: '0 3 * * *', tz: 'Europe/Kyiv' },
+      // #470: waybills still waiting, every 15 minutes.
+      { key: 'shipping.retry_waybills', every: 15 * 60 * 1000, pattern: undefined, tz: undefined },
+      {
+        key: 'shipping.sync_directory',
+        every: undefined,
+        pattern: '0 3 * * *',
+        tz: 'Europe/Kyiv',
+      },
       // #253: parcels checked every 2 hours.
-      { key: 'shipping.track_parcels', pattern: '0 */2 * * *', tz: 'Europe/Kyiv' },
+      {
+        key: 'shipping.track_parcels',
+        every: undefined,
+        pattern: '0 */2 * * *',
+        tz: 'Europe/Kyiv',
+      },
     ]);
   });
 });

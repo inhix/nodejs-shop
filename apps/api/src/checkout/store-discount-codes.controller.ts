@@ -14,7 +14,6 @@ import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
 import { DiscountsService } from './discounts.service.js';
-import { ukrainianPhone } from '../platform/phone.js';
 
 /**
  * A discount code's effect on the caller's cart before checkout (#293, ADR 0026). Public, on the
@@ -45,11 +44,11 @@ export class StoreDiscountCodesController {
         detail: 'The cart is empty.',
       });
     }
-    const applied = await this.discounts.evaluate(body.code, cart.subtotal.amount, {
-      userId: owner.userId,
-      phone: body.phone === undefined ? undefined : ukrainianPhone(body.phone),
-      email: body.email,
-    });
+    const applied = await this.discounts.evaluate(body.code, cart.subtotal.amount);
+    // Only the signed-in account: a phone or email typed here could be anyone's (#423 M2).
+    if (owner.userId !== undefined) {
+      await this.discounts.refuseUsed(applied, { userId: owner.userId });
+    }
     const money = (amount: number) => ({ amount, currency: cart.subtotal.currency });
     return {
       code: applied.code,

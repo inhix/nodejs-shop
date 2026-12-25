@@ -138,6 +138,7 @@ describe('orderTime', () => {
 describe('orderErrorKey', () => {
   it('maps the API refusals and falls back to a general message', () => {
     expect(orderErrorKey('cod_limit')).toBe('codLimit');
+    expect(orderErrorKey('cod_unavailable')).toBe('codUnavailable');
     expect(orderErrorKey('payment_in_progress')).toBe('paymentInProgress');
     expect(orderErrorKey('order_not_cancellable')).toBe('notCancellable');
     expect(orderErrorKey('invalid_quantity')).toBe('lengthChanged');

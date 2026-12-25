@@ -18,3 +18,32 @@ export type FiscalReceiptEventPayload = z.infer<typeof payloadSchema>;
 
 /** A receipt failed for good and waits for staff (#265): the staff alert consumes it. */
 export const fiscalReceiptFailed = defineEvent('fiscal_receipt.failed', payloadSchema);
+
+/** Receipts one alert lists; `total` counts them all. */
+export const MAX_OVERDUE_LISTED = 50;
+
+const overduePayloadSchema = z
+  .object({
+    total: z.int().positive(),
+    receipts: z
+      .array(
+        z
+          .object({
+            orderNumber: z.int().nullable(),
+            kind: z.enum(FISCAL_RECEIPT_KINDS),
+            /** Checkbox's code, or the class of our own error. */
+            reason: z.string().max(200),
+            /** The shop has stopped trying, and Checkbox does not have it: staff issue it. */
+            givenUp: z.boolean(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(MAX_OVERDUE_LISTED),
+  })
+  .strict();
+
+export type FiscalReceiptsOverduePayload = z.infer<typeof overduePayloadSchema>;
+
+/** The morning report of receipts still missing (#472 T3): one staff alert for all of them. */
+export const fiscalReceiptsOverdue = defineEvent('fiscal_receipt.overdue', overduePayloadSchema);

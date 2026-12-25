@@ -402,6 +402,20 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
       });
     });
 
+    it('keeps the draft for later while the register cannot take it (#472 T2)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      checkbox.draftRefusal = 'cash_register.is_not_ready';
+      await expect(cod().registerDraft(parcel.shipmentId)).rejects.toMatchObject({
+        retryable: true,
+      });
+      expect((await receiptOf(order.paymentId))?.status).toBe('pending');
+
+      checkbox.draftRefusal = undefined;
+      expect(await cod().registerDraft(parcel.shipmentId)).toBe('registered');
+      expect(checkbox.draftCreates).toBe(1);
+    });
+
     it('leaves a failed receipt of a collected parcel to staff', async () => {
       const order = await codOrder();
       const first = await waybill(order.orderId);
@@ -723,6 +737,8 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
     }
     // About a day of retries: Checkbox checks parcels on its own schedule.
     expect(new CodSaleReceiptJob(service).attempts).toBe(14);
+    // A draft waits as long as a receipt for a register that cannot take it (#472).
+    expect(new RegisterCodDraftJob(service).attempts).toBe(12);
     expect(new LateCodReceiptJob(service).schedule.pattern).toBe('20 */6 * * *');
   });
 });

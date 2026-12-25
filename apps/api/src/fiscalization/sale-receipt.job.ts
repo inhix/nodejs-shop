@@ -8,9 +8,9 @@ import type { JobHandler } from '../platform/queue/job-handler.js';
 import { FiscalReceiptsService } from './fiscal-receipts.service.js';
 
 /**
- * Issues the Checkbox sale receipt for a card payment (ADR 0021, #259). Many attempts, about
- * 11 hours in all, because a receipt must eventually be issued; one job at a time, which keeps
- * the register under Checkbox's 2 receipts a second.
+ * Issues the Checkbox sale receipt for a card payment (ADR 0021, #259). 12 attempts, about 5 hours
+ * 40 minutes in all; `IssueMissingReceiptsJob` goes on after them (#472). One job at a time, which
+ * keeps the register under Checkbox's 2 receipts a second.
  */
 @Injectable()
 export class SaleReceiptJob implements JobHandler<EventEnvelope<PaymentEventPayload>> {
