@@ -147,6 +147,7 @@ export interface RefundForReceipt {
   readonly id: string;
   readonly paymentId: string;
   readonly orderId: string;
+  readonly method: (typeof refunds.$inferSelect)['method'];
   readonly status: RefundStatus;
   /** Kopiykas: always the full payment. */
   readonly amount: number;
@@ -495,6 +496,7 @@ export class RefundsService {
         id: refunds.id,
         paymentId: refunds.paymentId,
         orderId: refunds.orderId,
+        method: refunds.method,
         status: refunds.status,
         amount: refunds.amount,
         providerModifiedAt: refunds.providerModifiedAt,

@@ -825,6 +825,23 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       expect(await service().issueReturn(refundId)).toBe('issued');
     });
 
+    it('says the money came from the account when staff sent a transfer (#433 R9)', async () => {
+      const order = await paid();
+      await service().issueSale(order.paymentId);
+      const refundId = await refunded(order);
+      await database.db
+        .update(refunds)
+        .set({ method: 'bank_transfer' })
+        .where(eq(refunds.id, refundId));
+
+      expect(await service().issueReturn(refundId)).toBe('issued');
+
+      const row = await returnOf(refundId);
+      expect(checkbox.receipts.get(row?.id ?? '')?.payload.payments).toEqual([
+        { type: 'CASHLESS', value: TOTAL, label: 'З поточного рахунку' },
+      ]);
+    });
+
     it('fails the return, sending nothing, when the sale receipt failed', async () => {
       const order = await paid();
       checkbox.plan = 'error';

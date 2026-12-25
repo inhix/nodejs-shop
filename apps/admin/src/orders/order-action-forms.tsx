@@ -37,6 +37,8 @@ const send = keepingTyped<OrderActionState>(runOrderAction, (form) => ({
 
 interface OrderActionFormsProps {
   orderId: string;
+  /** For the text of a bank transfer. */
+  number: number;
   allowed: readonly AdminOrderAction[];
   method: PaymentMethod;
   /** Whose money cancelling the order is about: the shop still has it, or it already went back. */
@@ -59,7 +61,7 @@ interface ActionForm {
  * here, not in the action's own form: that form is gone once the action is no longer allowed.
  */
 export function OrderActionForms(props: OrderActionFormsProps) {
-  const { orderId, allowed, method, money, refunds, receipts } = props;
+  const { orderId, number, allowed, method, money, refunds, receipts } = props;
   const t = useTranslations('OrderActions');
   const tMoney = useTranslations('OrderMoney');
   const [state, run, pending] = useActionState(send, {});
@@ -157,6 +159,9 @@ export function OrderActionForms(props: OrderActionFormsProps) {
                     ? advice[words]
                     : t(`record_receipt.advice.${receipt.kind}`)}
                 </p>
+                {refund?.method === 'bank_transfer' && (
+                  <TransferRules refund={refund} number={number} method={method} />
+                )}
                 {hasText(action) && refund?.method !== 'provider' && (
                   <FormField
                     name="text"
@@ -178,5 +183,32 @@ export function OrderActionForms(props: OrderActionFormsProps) {
         })}
       </div>
     </section>
+  );
+}
+
+/** Above this sum a return needs a signed act (the owner's rule, #433 R9): 100 UAH in kopiykas. */
+const ACT_ABOVE = 10_000;
+
+/** What the bank transfer must say, and the paper that goes with it. */
+function TransferRules({
+  refund,
+  number,
+  method,
+}: {
+  refund: AdminOrder['refunds'][number];
+  number: number;
+  method: AdminOrder['paymentMethod'];
+}) {
+  const t = useTranslations('OrderActions.record_refund');
+  // Cash on delivery is paid when the parcel is collected, so its refund is always for goods that
+  // came back. A card order may have been cancelled before it was sent.
+  const goodsCameBack = refund.reason === 'order' && method === 'cod';
+  return (
+    <>
+      <p className="text-sm">{t(goodsCameBack ? 'purpose.goods' : 'purpose.order', { number })}</p>
+      {refund.reason === 'order' && refund.amount.amount > ACT_ABOVE && (
+        <p className="text-sm">{t('act')}</p>
+      )}
+    </>
   );
 }

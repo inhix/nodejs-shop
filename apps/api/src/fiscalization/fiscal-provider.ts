@@ -78,6 +78,8 @@ export interface FiscalReceiptRequest {
    * the discount.
    */
   readonly cardPayment: number;
+  /** A return whose money staff sent from the shop's bank account, not back through the acquirer. */
+  readonly byBankTransfer?: boolean;
   /** Tax rate codes for every line and the discount; empty when the goods are not taxable. */
   readonly taxCodes: readonly number[];
   /** Where the provider emails the receipt; null for none. */

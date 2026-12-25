@@ -356,6 +356,9 @@ To be checked with a test cashier in PR 4i, or with the accountant:
   needed (ADR 0021, "Accountant's answers").
 - ~~**Which payment label**~~: "Інтернет еквайринг" (accountant, 2026-12-19). Whether
   `rrn`/`auth_code` must be printed: not asked; they are not sent.
+- **Labels the OpenAPI document lists for `CASHLESS`** (version 2.115.0, read 2026-12-25), among others:
+  'Картка', 'Платіж через інтегратора <назва>', 'Інтернет еквайринг', 'Інтернет банкінг', 'З поточного
+  рахунку'. Refunds by bank transfer use the last one (#433 R9).
 - ~~**When the receipt is legally due**~~: no later than the moment the customer receives the
   order (accountant, 2026-12-19).
 - **Tokens:** the sign-in page says both "1 активний касир може мати не більше 3 діючих токенів.
