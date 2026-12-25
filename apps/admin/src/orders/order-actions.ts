@@ -70,6 +70,11 @@ async function request(
       if (!body.success) return null;
       return () => client.POST('/admin/orders/{id}/return', { params, body: body.data });
     }
+    case 'late_return': {
+      const body = returnOrderRequestSchema.safeParse({ reason: typed });
+      if (!body.success) return null;
+      return () => client.POST('/admin/orders/{id}/late-return', { params, body: body.data });
+    }
     case 'refund_by_transfer':
       return () => client.POST('/admin/orders/{id}/refund/bank-transfer', { params });
     case 'record_refund': {

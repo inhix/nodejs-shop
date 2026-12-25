@@ -73,5 +73,10 @@ describe('the buttons on the order page', () => {
   it('says who returns the money of a returned order', () => {
     expect(page(['return'], { paymentMethod: 'card' })).toContain(words.return.advice.card);
     expect(page(['return'], { paymentMethod: 'cod' })).toContain(words.return.advice.cod);
+    for (const method of ['card', 'cod'] as const) {
+      const form = page(['late_return'], { paymentMethod: method });
+      expect(form).toContain(words.late_return.advice[method]);
+      expect(form).toContain('name="text"');
+    }
   });
 });

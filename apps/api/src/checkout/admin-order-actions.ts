@@ -4,7 +4,7 @@ import type { AdminOrder, AdminOrderAction } from '@shop/contracts';
 import { staffMay } from '../orders/order-state-machine.js';
 import type { OrderState } from '../orders/order-state-machine.js';
 import { isAttemptInProgress } from '../payments/payments.service.js';
-import { isRecordable, refusedRefund } from '../payments/refunds.service.js';
+import { isRecordable, isReturnableLate, refusedRefund } from '../payments/refunds.service.js';
 import type { OrderRefund } from '../payments/refunds.service.js';
 import type { ShipmentOptions } from '../shipping/shipments.service.js';
 
@@ -30,6 +30,7 @@ export function allowedActions(facts: ActionFacts): AdminOrderAction[] {
       !shipment.live &&
       !payments.some((payment) => isAttemptInProgress(payment)),
     return: staffMay(order, 'return_received'),
+    late_return: order.status === 'completed' && isReturnableLate(payments, refunds),
     refund_by_transfer: refusedRefund(refunds) !== undefined,
     record_refund: refunds.some((refund) => isRecordable(refund)),
     create_shipment: shipment.create,

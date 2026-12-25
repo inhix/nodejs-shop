@@ -62,6 +62,7 @@ type Refusal =
   | 'shipment_exists'
   | 'return_period_ended'
   | 'order_not_returnable'
+  | 'order_not_completed'
   | 'refund_not_refused'
   | 'refund_not_recordable'
   | 'refund_recorded_differently';
@@ -72,6 +73,7 @@ const REFUSALS: Record<Refusal, string> = {
   shipment_exists: 'This order has a waybill. Delete the waybill first, then cancel the order.',
   return_period_ended: 'The 14-day return period has ended for this order.',
   order_not_returnable: 'Only a delivered order can be returned.',
+  order_not_completed: 'Only a completed order can be returned late.',
   refund_not_refused: 'This order has no refused card refund to replace by a bank transfer.',
   refund_not_recordable: 'This order has no such refund waiting to be recorded.',
   refund_recorded_differently:
@@ -346,6 +348,43 @@ export class AdminOrdersService {
       );
     });
     this.logger.log({ orderId, actorId: actor.id }, 'Return received by staff');
+    return this.get(orderId);
+  }
+
+  /**
+   * The shop agreed to take back an order after its return period (#472 T9): the money goes back in
+   * full with a return receipt, and the order stays `completed` (ADR 0011). A repeat is a no-op.
+   */
+  async returnLate(
+    orderId: string,
+    reason: string,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminOrder> {
+    const current = await this.orders.adminView(orderId);
+    if (current === undefined) throw notFound();
+    // Final, so it needs no lock.
+    if (current.status !== 'completed') {
+      throw this.refused('order_not_completed', 'late_return', actor.id, orderId);
+    }
+    const refundId = await this.db.transaction(async (tx) => {
+      const requested = await this.refunds.requestLateReturn(orderId, tx);
+      if (requested === undefined) return undefined;
+      await this.audit.record(
+        {
+          action: 'order.late_return_recorded',
+          entityType: 'order',
+          entityId: orderId,
+          changes: { reason: { from: null, to: reason }, refundId: { from: null, to: requested } },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      return requested;
+    });
+    if (refundId !== undefined) {
+      this.logger.log({ orderId, actorId: actor.id, refundId }, 'Late return recorded by staff');
+    }
     return this.get(orderId);
   }
 

@@ -61,6 +61,18 @@ counts as paid, and no return receipt is issued. Each further part sends another
 - **Only a part was meant to go back** (e.g. a faulty piece): the shop cannot do this. Tell the
   accountant, who decides on the return receipt for that part.
 
+## A customer returns an order after 14 days
+
+Not an alert: a decision of the shop, e.g. for a hidden fault. Only when the goods are with you, open the
+completed order, press "Повернути після 14 днів" and give the reason.
+
+- **Card:** the shop returns the whole sum itself and issues the return receipt.
+- **Cash on delivery:** send the money from the bank, then press "Записати переказ". The return receipt
+  is issued then.
+
+The order stays "завершено", so the sales figures still count it. Write to the customer yourself: the
+shop sends no email about it. Put the goods back in stock by hand after checking them.
+
 ## "Повернення коштів не вдалося" (refund refused)
 
 **What happened.** The provider refused a refund for good (not an outage: those are retried). The

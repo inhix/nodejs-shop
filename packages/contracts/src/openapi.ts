@@ -1924,6 +1924,29 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/admin/orders/{id}/late-return': {
+    post: {
+      operationId: 'returnAdminOrderLate',
+      tags: ['admin'],
+      summary: 'Take back a completed order after its return period (permission `orders:write`)',
+      description:
+        'The shop agreed to take back an order whose return period is over. Its payment is refunded in full with a return receipt (card: by a queued job; cash on delivery: staff send a bank transfer and record it), and the order stays `completed`. The reason is kept in the audit log. Returned goods are not restocked automatically. When the payment already has a refund, nothing changes.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: returnOrderRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, still `completed`, with its refund.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem('The order is not completed (`order_not_completed`).'),
+      },
+    },
+  },
   '/admin/orders/{id}/refund/bank-transfer': {
     post: {
       operationId: 'refundAdminOrderByTransfer',

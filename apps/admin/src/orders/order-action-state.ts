@@ -5,6 +5,7 @@ export const ORDER_PAGE_ACTIONS = [
   'start_fulfilment',
   'cancel',
   'return',
+  'late_return',
   'refund_by_transfer',
   'record_refund',
 ] as const satisfies readonly AdminOrderAction[];
@@ -19,6 +20,7 @@ const REFUSALS = [
   'shipment_exists',
   'order_not_returnable',
   'return_period_ended',
+  'order_not_completed',
   'refund_not_refused',
   'refund_not_recordable',
   'refund_recorded_differently',

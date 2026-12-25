@@ -81,6 +81,19 @@ export class AdminOrdersController {
     return this.service.returnOrder(params.id, body.reason, actor, requestId);
   }
 
+  @Post(':id/late-return')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  returnLate(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(returnOrderRequestSchema) body: ReturnOrderRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    return this.service.returnLate(params.id, body.reason, actor, requestId);
+  }
+
   @Post(':id/refund/bank-transfer')
   @HttpCode(HttpStatus.OK)
   @RequirePermission('orders:write')

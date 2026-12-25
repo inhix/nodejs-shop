@@ -138,9 +138,13 @@ describe('refunds (real Postgres, fake provider)', () => {
     await database.stop();
   });
 
-  /** A paid order (card: a succeeded monobank payment), then cancelled into `refund_pending`. */
+  /**
+   * A paid order (card: a succeeded monobank payment), then cancelled into `refund_pending`; or a
+   * card order that went all the way to `completed`.
+   */
   async function waitingForRefund(
     paymentMethod: PaymentMethod = 'card',
+    completed = false,
   ): Promise<{ orderId: string; paymentId: string; providerRef: string }> {
     const [category] = await database.db
       .insert(categories)
@@ -209,7 +213,14 @@ describe('refunds (real Postgres, fake provider)', () => {
                 amount: TOTAL,
                 currency: 'UAH',
               } as const,
-              { type: 'cancel_requested', actor: 'staff' } as const,
+              ...(completed
+                ? ([
+                    { type: 'fulfilment_started', actor: 'staff' },
+                    { type: 'parcel_accepted', actor: 'system' },
+                    { type: 'parcel_delivered', actor: 'system' },
+                    { type: 'return_period_ended', actor: 'system' },
+                  ] as const)
+                : ([{ type: 'cancel_requested', actor: 'staff' }] as const)),
             ]
           : [
               { type: 'fulfilment_started', actor: 'staff' } as const,
@@ -725,6 +736,36 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     const after = await refundsOf(order.orderId);
     expect(after.map((row) => row.status).sort()).toEqual(['failed', 'pending']);
+  });
+
+  it('asks again once a day for a refused late return, whose order stays completed (#472 T9)', async () => {
+    const order = await waitingForRefund('card', true);
+    const refundId = await database.db.transaction((tx) =>
+      service.requestLateReturn(order.orderId, tx),
+    );
+    await refuse(order.paymentId);
+
+    await service.requestMissing();
+    expect(await refundsOf(order.orderId)).toHaveLength(1);
+
+    await database.db
+      .update(refunds)
+      .set({ updatedAt: sql`now() - interval '25 hours'` })
+      .where(eq(refunds.id, refundId ?? ''));
+    await service.requestMissing();
+    const [, retry, ...others] = (await refundsOf(order.orderId)).sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
+    expect(others).toEqual([]);
+    expect(retry?.status).toBe('pending');
+
+    monobank.answer = { status: 'succeeded', modifiedAt: new Date(), failureReason: null };
+    expect(await service.process(retry?.id ?? '')).toBe('succeeded');
+    expect(await eventsOf(retry?.id ?? '')).toEqual(['refund.requested', 'refund.succeeded']);
+    expect(await orderStatus(order.orderId)).toBe('completed');
+    // Given back: nothing is left to ask for.
+    await service.requestMissing(new Date(Date.now() + 48 * 60 * 60 * 1000));
+    expect(await refundsOf(order.orderId)).toHaveLength(2);
   });
 
   describe('a refused card refund sent by bank transfer (#472 T1)', () => {

@@ -56,6 +56,7 @@ describe('runOrderAction', () => {
     ['start_fulfilment', undefined, 'fulfilment', null],
     ['cancel', '  Немає в наявності ', 'cancel', { reason: 'Немає в наявності' }],
     ['return', 'Брак', 'return', { reason: 'Брак' }],
+    ['late_return', 'Прихований брак', 'late-return', { reason: 'Прихований брак' }],
     ['refund_by_transfer', undefined, 'refund/bank-transfer', null],
     ['record_refund', 'ПН-1', 'refund/recorded', { refundId: REFUND, reference: 'ПН-1' }],
     ['record_refund', ' ', 'refund/recorded', { refundId: REFUND }],
@@ -71,6 +72,7 @@ describe('runOrderAction', () => {
   it.each([
     ['cancel', 'ні'],
     ['return', ''],
+    ['late_return', ''],
     ['record_refund', 'x'.repeat(101)],
   ])('%s with a wrong text sends nothing and keeps what was typed', async (action, text) => {
     const sent = stubApi(() => Response.json({}));
