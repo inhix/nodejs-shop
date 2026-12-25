@@ -2,6 +2,7 @@ import { isNotNull, isNull, sql } from 'drizzle-orm';
 import { check, index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { id, timestamps } from '../../database/columns.js';
+import type { EventEnvelope } from './outbox-event.js';
 
 /**
  * The transactional outbox (ADR 0018). A state change writes its events here in the same
@@ -58,3 +59,20 @@ export const outboxEvents = pgTable(
     index('outbox_events_published_idx').on(table.publishedAt).where(isNotNull(table.publishedAt)),
   ],
 );
+
+export type OutboxRow = typeof outboxEvents.$inferSelect;
+
+/** The event as its consumers' jobs carry it. */
+export function envelopeOf(row: OutboxRow): EventEnvelope<unknown> {
+  return {
+    eventId: row.id,
+    type: row.eventType,
+    aggregateType: row.aggregateType,
+    aggregateId: row.aggregateId,
+    occurredAt: row.createdAt.toISOString(),
+    payload: row.payload,
+    // Only when there is one: a scheduled job's events carry no request (ADR 0018).
+    ...(row.requestId !== null && { requestId: row.requestId }),
+    ...(row.traceparent !== null && { traceparent: row.traceparent }),
+  };
+}

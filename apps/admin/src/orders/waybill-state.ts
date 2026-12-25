@@ -13,6 +13,7 @@ const REFUSALS = [
   'shipping_not_configured',
   'waybill_not_deletable',
   'shipment_busy',
+  'shipment_changed',
   'carrier_unavailable',
   'not_found',
   'forbidden',

@@ -4,7 +4,10 @@ import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { storefrontLink } from '../platform/storefront-link.js';
-import { EmailVerificationService } from '../users/email-verification.service.js';
+import {
+  EmailVerificationService,
+  VERIFICATION_LINK_MS,
+} from '../users/email-verification.service.js';
 import { userVerificationRequested } from '../users/users.events.js';
 import { EmailService } from './email.service.js';
 import { renderEmailVerification } from './templates/email-verification.js';
@@ -37,6 +40,8 @@ export class EmailVerificationJob implements JobHandler<EventEnvelope<{ userId: 
       template: 'email_verification',
       locale: pending.locale,
       to: pending.email,
+      // Late, the person has asked again or moved on; the link would live no longer either.
+      link: { requestedAt: data.occurredAt, usefulForMs: VERIFICATION_LINK_MS },
       render: async () => {
         const issued = await this.verification.issueToken(userId);
         // Verified between the check and now: the retry finds nothing to send.

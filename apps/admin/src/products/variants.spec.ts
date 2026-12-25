@@ -1,6 +1,12 @@
 import type { AdminVariant } from '@shop/contracts';
+import { NextIntlClientProvider } from 'next-intl';
+import { createElement } from 'react';
+import type { ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import messages from '../../messages/uk.json';
+import { StockForm } from './stock-form';
 import { deleteVariant, saveVariant, setStock } from './variant-actions';
 import {
   otherOptionsIn,
@@ -39,6 +45,11 @@ const VARIANT: AdminVariant = {
   createdAt: AT,
   updatedAt: AT,
 };
+
+function render(element: ReactElement): string {
+  const props = { locale: 'uk' as const, messages, children: element };
+  return renderToStaticMarkup(createElement(NextIntlClientProvider, props));
+}
 
 it('quantityOf: metres down to 10 cm, whole pieces, nothing else', () => {
   const metres = ['45,3', '45.30', '45', '1 000', '0', '45,35', '-1', '1e3', ''];
@@ -80,6 +91,28 @@ it('a saved variant goes back as it was, with its older options', () => {
   });
   expect(otherOptionsIn('{broken')).toEqual([]);
   expect(otherOptionsIn('{"a":1}')).toEqual([]);
+});
+
+it.each([
+  ['length', { onHand: 453, reserved: 25, available: 428 }, ['45,3 м', '2,5 м', '42,8 м']],
+  ['piece', { onHand: 10, reserved: 2, available: 8 }, ['10 шт.', '2 шт.', '8 шт.']],
+] as const)('the stock form of a %s shows and sends the stock it is based on', (...row) => {
+  const [measure, shown, amounts] = row;
+  const html = render(
+    createElement(StockForm, { variant: { ...VARIANT, measure, stock: shown } }),
+  ).replaceAll(/[\u00a0\u202f]/g, ' ');
+  const texts = [...html.matchAll(/<d[dt][^>]*>([^<]*)</g)].map(([, text]) => text);
+  expect(texts).toEqual([
+    'Усього на складі зараз',
+    amounts[0],
+    'З них для відкритих замовлень',
+    amounts[1],
+    'Вільно для продажу',
+    amounts[2],
+  ]);
+  expect(html).toContain(messages.StockForm.howTo[measure]);
+  expect(html).toContain(`name="expectedOnHand" value="${String(shown.onHand)}"`);
+  expect(html).toContain(`name="expectedReserved" value="${String(shown.reserved)}"`);
 });
 
 describe('the actions', () => {
@@ -188,37 +221,39 @@ describe('the actions', () => {
     id: id(5),
     measure: 'length',
     expectedOnHand: '500',
-    onHand: '45,3',
+    expectedReserved: '20',
+    available: '45,3',
     reason: 'count',
   };
 
-  it('sets the stock in 10 cm steps, on the count the page showed', async () => {
-    answers(200, { variantId: id(5), ...stock(453) });
+  it('sends the count in 10 cm steps, with the stock the page showed', async () => {
+    answers(200, { variantId: id(5), onHand: 473, reserved: 20, available: 453 });
     await expect(setStock({}, formOf(counting))).resolves.toEqual({ saved: true });
     await expect(request().json()).resolves.toEqual({
-      onHand: 453,
+      available: 453,
       expectedOnHand: 500,
+      expectedReserved: 20,
       reason: 'count',
     });
   });
 
   it('refuses a stock without a number or a reason', async () => {
-    const empty = { ...counting, onHand: '', reason: '' };
+    const empty = { ...counting, available: '', reason: '' };
     await expect(setStock({}, formOf(empty))).resolves.toMatchObject({
-      errors: { onHand: 'length_format', reason: 'reason_required' },
+      errors: { available: 'length_format', reason: 'reason_required' },
     });
     await expect(setStock({}, formOf({ ...empty, measure: 'piece' }))).resolves.toMatchObject({
-      errors: { onHand: 'pieces_format' },
+      errors: { available: 'pieces_format' },
     });
     expect(sent).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['stock_changed', { problem: 'stock_changed' }],
-    ['below_reserved', { errors: { onHand: 'below_reserved' } }],
-  ])('a stock refused with %s keeps what was typed', async (code, expected) => {
-    refuses(409, code);
-    const kept = { onHand: '45,3', reason: 'count' };
-    await expect(setStock({}, formOf(counting))).resolves.toEqual({ ...expected, typed: kept });
+  it('a stock that changed meanwhile keeps what was typed', async () => {
+    refuses(409, 'stock_changed');
+    const kept = { available: '45,3', reason: 'count' };
+    await expect(setStock({}, formOf(counting))).resolves.toEqual({
+      problem: 'stock_changed',
+      typed: kept,
+    });
   });
 });

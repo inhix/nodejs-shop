@@ -137,6 +137,9 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   `allowedActions`, computed by the API from this table plus the conditions other modules own (a
   live waybill, a payment in progress, a bank transfer waiting). The admin shows buttons from it
   and never copies the table. An action checks again when it runs, so it can still answer 409.
+- *Amended by #470 (S2), 2026-12-25:* **staff cannot cancel an order that has a live waybill.** This
+  is checked under the order's row lock, which creating a shipment takes too, so a cancel and a new
+  waybill at the same moment never both succeed (ADR 0020).
 - **A late `payment_succeeded` on a `cancelled` order is rejected** by the order machine. The
   payments module records the payment and returns the money; the mechanism (cancelling a hold
   or a refund, and the fiscal receipts involved) is decided in the payments ADR in Phase 3.
