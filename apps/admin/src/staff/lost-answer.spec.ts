@@ -123,8 +123,8 @@ describe('an answer lost between the browser and the admin app', () => {
     [
       'the stock',
       createElement(StockForm, { variant: VARIANT as never }),
-      { onHand: '12', reason: 'correction' },
-      { problem: 'unavailable', typed: { onHand: '12', reason: 'correction' } },
+      { available: '12', reason: 'correction' },
+      { problem: 'unavailable', typed: { available: '12', reason: 'correction' } },
     ],
     [
       'a category',
