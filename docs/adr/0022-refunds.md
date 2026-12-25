@@ -218,3 +218,32 @@ changed: staff decide whether the order should be cancelled.
 - **The switch to a bank transfer** is also refused (503) while any refund of the payment runs or
   is done at the bank, and when the API has no credentials for the provider. A provider that
   answers with a refusal (a closed merchant account) still lets staff go on.
+
+### Lost webhooks of outside refunds (#472 T8, T5; 2026-12-25)
+
+- **The problem.** A refund made in the provider's cabinet was known only from its webhook.
+  Reconciliation asks about unpaid attempts only, and the payout check sees a refund only if it was
+  made before the next morning. With the webhook lost, the order stayed `paid`, could be sent, and
+  had no return receipt.
+- **`payments.find_outside_refunds`** (hourly) asks the provider for the status of each succeeded
+  card payment started in the last 30 days that has no card refund open or done. A reversal takes the
+  webhook's path (`applyUpdate`), so a webhook before, after or at the same moment still makes one
+  refund, one `refund.succeeded` and one return receipt. No answer, an unclear one or any other
+  status changes nothing, and the payment is asked about again.
+- **Bounded.** At most 100 payments and 30 seconds a run, newest first, as their orders may still be
+  sent; the next run goes on from there (the place is in the worker's memory, so a restart begins
+  with the newest). A run starts a check only within its 30 seconds, and a check can take 10 more.
+  That is about 2,400 checks a day: with 80 card payments a day each is asked about daily, with
+  fewer more often. A refund made more than 30 days after the payment is still known only from its
+  webhook.
+- **Why not one statement for 30 days?** LiqPay's archive covers a month and shows `reversed`, but
+  monobank documents neither the longest period of a statement nor how it lists a refunded payment.
+  Both document the status of one payment.
+- **Only a full refund is a refund.** A `reversed` whose own amounts say that a part went back
+  (monobank's `finalAmount`, LiqPay's `refund_amount`), or that is for another amount than was paid,
+  is stored as `ignored` and logged as an error, from a webhook too. While only a part is back, the
+  switch to a bank transfer is refused, as for a running refund. LiqPay does not document the status after a
+  partial refund, so the runbook asks staff for full refunds only.
+- **The customer's email** (T5). Once staff cancel the order it becomes `refunded`, and "money
+  returned" is sent for the refund of the payment that paid it, `manual` ones included. Until then
+  the order goes on and the customer is told nothing.

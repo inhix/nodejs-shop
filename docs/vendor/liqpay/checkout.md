@@ -129,6 +129,7 @@ constant-time (CLAUDE.md). The callback examples on this page also show SHA-1; s
 | `public_key` | string | Must equal ours |
 | `version` | number | `7` |
 | `refund_date_last` | string | Date of the last refund |
+| `refund_amount` | not checked | "Сума повернення" (refund amount), read 2026-12-25 (#472). On the callback page only; the status page does not list it |
 
 The payload also holds personal and card data: `ip`, `sender_phone`, `sender_first_name`,
 `sender_last_name`, `sender_card_mask2`, `sender_iban`, `card_token`. These are removed before
@@ -199,6 +200,10 @@ future payments, "повернення на картку клієнта буде
 буде дорівнювати сумі повернення" (the customer is refunded once new incoming payments cover the
 amount). After the refund, "LiqPay повертає статус на server-url компанії" (LiqPay sends the
 status to our callback URL).
+
+The pages do not say which status a **partial** refund leaves on the payment (read again
+2026-12-25, #472). The shop takes a `reversed` with a `refund_amount` other than the payment's
+amount for a partial refund, and one without `refund_amount` for a full one.
 
 ## Payment archive (daily payout check)
 

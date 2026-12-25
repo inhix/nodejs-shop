@@ -8,6 +8,7 @@ import { LiqpayProvider } from './liqpay/liqpay.provider.js';
 import { MonobankProvider } from './monobank/monobank.provider.js';
 import { OrderPaymentsController } from './order-payments.controller.js';
 import { PaymentKeysWarmer } from './payment-keys-warmer.js';
+import { OutsideRefundsJob } from './outside-refunds.job.js';
 import { PaymentRetiredInvoiceJob } from './payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from './payment-reconciliation.job.js';
 import { OFFERED_PROVIDERS, PAYMENT_PROVIDERS } from './payment-provider.js';
@@ -106,6 +107,7 @@ export class PaymentsJobsModule {
         { provide: PENDING_PAYMENT_STATES, useClass: PaymentStatesReader },
         PaymentReconciliationJob,
         PayoutCheckJob,
+        OutsideRefundsJob,
         PaymentRetiredInvoiceJob,
         RequestRefundJob,
         RefundJob,
@@ -122,6 +124,7 @@ export class PaymentsJobsModule {
         RefundExcessJob,
         PaymentReconciliationJob,
         PayoutCheckJob,
+        OutsideRefundsJob,
         PaymentRetiredInvoiceJob,
         RequestRefundJob,
         RefundJob,

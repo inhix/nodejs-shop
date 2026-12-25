@@ -22,6 +22,7 @@ import { jobLogContext } from '../logging/job-log-context.js';
 import { pinoOptions } from '../logging/pino-options.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
+import { OutsideRefundsJob } from '../payments/outside-refunds.job.js';
 import { PaymentRetiredInvoiceJob } from '../payments/payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PayoutCheckJob } from '../payments/payout-check.job.js';
@@ -142,6 +143,7 @@ export class WorkerModule {
             ReleaseDiscountJob,
             PaymentReconciliationJob,
             PayoutCheckJob,
+            OutsideRefundsJob,
             PaymentRetiredInvoiceJob,
             RequestRefundJob,
             RefundJob,
