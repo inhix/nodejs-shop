@@ -106,6 +106,16 @@ returns only the fields we use.
   Poshta refuses non-Cyrillic data for a recipient-paid parcel.
 - The order keeps a `delivery_snapshot` (city, point number, address, kind) as it was at
   purchase, like the price snapshot on order items.
+- *Amended by #470 (S5), 2026-12-25:* **staff can correct the pickup point, phone and name until a
+  waybill exists**, with `PATCH /admin/orders/{id}/delivery`: a parcel that does not fit the locker, a
+  branch that closed, a mistyped phone.
+  - Allowed in `pending_payment`, `confirmed`, `paid` and `fulfilling` without a live shipment.
+    Otherwise 409 `delivery_not_changeable` or `shipment_exists` (staff delete the waybill first). It
+    locks the order's row, as asking for a waybill does, so a waybill never gets the old data.
+  - The rules are those of checkout. A new point replaces the snapshot; the current one may stay
+    although it has closed. An order placed without a pickup point can get one.
+  - The audit entry names the points and masks the names and the phone. The customer gets no email:
+    staff agree the change with them first.
 
 ### Waybills (PR 4f)
 
@@ -170,6 +180,10 @@ returns only the fields we use.
   - `shipment.failed` alerts staff with the order number: `gave_up` after the 24 hours, `refused`
     when Nova Poshta refused a waybill for a job (a bulk request, say). A refusal shown to the staff
     member who asked sends no alert.
+  - *Amended by #477 (V24), 2026-12-25:* the general job-failure alert (#295) is no longer sent for
+    `shipping.create_waybill`: it named no order, and the shop was still trying. The failure stays
+    in the log. Until the 24 hours are over, staff see such a waybill under "needs attention" from
+    30 minutes on (`WAYBILL_DELAYED_MINUTES`), and no longer among those ready to send.
 - **Bulk waybills** are queued, one job per shipment: the consumer of its `shipment.requested` event,
   so the job ID is `{eventId}.shipping.create_waybill` (ADR 0018).
 - **Waybill fields:** service type `WarehouseWarehouse`, for a locker too, as Nova Poshta's locker page
@@ -222,7 +236,8 @@ returns only the fields we use.
 - Checkout never waits for Nova Poshta, and a Nova Poshta outage stops neither checkout nor the
   admin panel (waybills queue).
 - The directory can be up to a day old. A branch closed today can still be picked tonight; the
-  waybill call then fails with a validation error and staff contact the customer.
+  waybill call then fails with a validation error, and staff agree another point with the customer
+  and change the order's (#470 S5).
 - Hiding lockers for COD costs some COD customers convenience; it avoids parcels that Nova
   Poshta would refuse.
 - Requiring Cyrillic names refuses customers who type in Latin. The form says why.

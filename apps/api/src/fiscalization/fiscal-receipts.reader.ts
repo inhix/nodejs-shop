@@ -4,20 +4,32 @@ import { and, asc, eq, gte } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
+import type { Attention } from '../platform/attention.js';
 import { fiscalReceipts } from './fiscalization.schema.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A failed receipt keeps its mark for good, so staff's lists have only recent ones (#493). */
+const FAILED_RECEIPT_DAYS = 30;
 
 /** Reads receipts for the staff order view (#261); the API never issues them (the worker does). */
 @Injectable()
 export class FiscalReceiptsReader {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
-  /** Orders with a receipt that failed since then (#493). */
-  async orderIdsWithFailedReceipts(since: Date): Promise<string[]> {
+  /** Receipts that failed lately: staff issue them by hand (#477 V3). */
+  async needingStaff(): Promise<Attention[]> {
+    const since = new Date(Date.now() - FAILED_RECEIPT_DAYS * DAY_MS);
     const rows = await this.db
-      .selectDistinct({ orderId: fiscalReceipts.orderId })
+      .select({
+        id: fiscalReceipts.id,
+        orderId: fiscalReceipts.orderId,
+        // Nothing writes a failed receipt again, unless it stops being failed.
+        since: fiscalReceipts.updatedAt,
+        amount: fiscalReceipts.amount,
+      })
       .from(fiscalReceipts)
       .where(and(eq(fiscalReceipts.status, 'failed'), gte(fiscalReceipts.updatedAt, since)));
-    return rows.map((row) => row.orderId);
+    return rows.map((row) => ({ ...row, kind: 'receipt_failed' }));
   }
 
   async receiptsForOrder(orderId: string): Promise<AdminFiscalReceipt[]> {

@@ -75,7 +75,10 @@ exported service, which may take the caller's transaction, or reacts to its even
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299). An account's block also holds for
   orders with the account's email, confirmed or not, placed by a guest or from another account, so
-  signing out does not avoid it (#423 M7).
+  signing out does not avoid it (#423 M7). What waits for a person
+  (`GET /admin/attention`, #477) is put together there too: payments, fiscalization and shipping
+  each say through `needingStaff()` what of their own does, and the overview's counts and the order
+  list's filters use the same answers.
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
   calling module's transaction.
 
@@ -355,7 +358,7 @@ erDiagram
         text customer_first_name
         text customer_paternal_name "optional"
         uuid pickup_point_id FK "pickup_points; set by checkout, null before #245"
-        jsonb delivery_snapshot "the point as at purchase; set with pickup_point_id"
+        jsonb delivery_snapshot "the point as at purchase, or as staff corrected it; set with pickup_point_id"
         char currency
         int subtotal_amount
         int discount_amount
@@ -757,14 +760,14 @@ never personal data: consumers read the current state through the owning module'
 (#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
 `notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 
-One consumer runs today, marked below; the others arrive with the phase named. Event types
+The consumers that run today are marked below. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list
 must be empty before launch (ADR 0018, #184).
 
 | Event | Producer | Consumers (the phase each comes in) |
 |---|---|---|
 | `order.placed` | orders | **today:** `notifications.order_placed` emails the confirmation (#263; a guest's carries the order link) |
-| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
+| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | **today:** `notifications.order_switched_to_cod` emails that nothing is due by card any more (#476) |
 | `order.paid` | orders | **today:** `notifications.order_paid` emails "payment received" (#265) |
 | `order.fulfilling` | orders | none planned yet |
 | `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265); `checkout.release_discount` gives its discount code back (#293) |
@@ -773,9 +776,9 @@ must be empty before launch (ADR 0018, #184).
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
 | `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`), a received return (#265), or, for a parcel staff closed, that it was not delivered (#433) |
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
-| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
+| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
-| `payment.expired` | payments | notifications (Phase 4) |
+| `payment.expired` | payments | none yet |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
@@ -783,7 +786,7 @@ must be empty before launch (ADR 0018, #184).
 | `refund.waiting_for_income` | payments (LiqPay pays a refund out of later payments; again, `overdue`, after 14 days without its confirmation) | **today:** `notifications.alert_refund_waiting` alerts staff (#472) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
 | `fiscal_receipt.overdue` | fiscalization (every morning, while receipts are missing) | **today:** `notifications.alert_fiscal_receipts_overdue` sends staff one alert for all of them (#472) |
-| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers |
+| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers, nor for `shipping.create_waybill`, which `shipment.failed` covers |
 | `payment.partly_refunded` | payments | **today:** `notifications.alert_partly_refunded` alerts staff to a part of a payment returned in the cabinet, which the shop does not record (#472 T13) |
 | `payment.payout_mismatch` | payments (the daily payout check, 06:00 Kyiv) | **today:** `notifications.alert_payout_mismatch` alerts staff (#297) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |

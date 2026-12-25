@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { moneySchema } from '../catalog/catalog.js';
+import { namePartSchema } from '../checkout/checkout.js';
 import { uuidInputSchema } from '../common/ids.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { lineTextSchema } from '../common/text.js';
@@ -51,8 +52,9 @@ const statusListSchema = z
  * Orders by where their waybill stands (#438), for orders being packed or on their way:
  *
  * - `none`: being packed, with no waybill (or a deleted one);
- * - `ready`: the waybill is made or queued and the parcel is still with the shop;
- * - `attention`: Nova Poshta refused it, may have made it without telling, or lost the parcel;
+ * - `ready`: the waybill is made, or was asked for just now, and the parcel is still with the shop;
+ * - `attention`: Nova Poshta refused it, has not made it for `WAYBILL_DELAYED_MINUTES`, may have
+ *   made it without telling, or lost the parcel; or the order is cancelled and its waybill is not;
  * - `moving`: the parcel is with Nova Poshta, on its way there or back.
  */
 export const WAYBILL_FILTERS = ['none', 'ready', 'attention', 'moving'] as const;
@@ -60,7 +62,7 @@ export const WAYBILL_FILTERS = ['none', 'ready', 'attention', 'moving'] as const
 export const waybillFilterSchema = z.enum(WAYBILL_FILTERS).meta({
   id: 'WaybillFilter',
   description:
-    'Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta).',
+    'Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, or left on a cancelled order), `moving` (with Nova Poshta).',
 });
 
 export type WaybillFilter = z.infer<typeof waybillFilterSchema>;
@@ -252,6 +254,7 @@ export const adminTimelineEntrySchema = z
  */
 export const ADMIN_ORDER_ACTIONS = [
   'start_fulfilment',
+  'change_delivery',
   'cancel',
   'close_parcel',
   'return',
@@ -265,7 +268,7 @@ export const ADMIN_ORDER_ACTIONS = [
 export const adminOrderActionSchema = z.enum(ADMIN_ORDER_ACTIONS).meta({
   id: 'AdminOrderAction',
   description:
-    'A staff action on an order: `start_fulfilment`, `cancel`, `return`, `late_return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
+    'A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
 });
 
 export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
@@ -308,6 +311,27 @@ export const cancelOrderRequestSchema = z
   .meta({ id: 'CancelOrderRequest' });
 
 export type CancelOrderRequest = z.infer<typeof cancelOrderRequestSchema>;
+
+/**
+ * `PATCH /admin/orders/{id}/delivery`: who collects the parcel and where, corrected by staff until a
+ * waybill exists (#470 S5). Only the fields to change.
+ */
+export const changeDeliveryRequestSchema = z
+  .strictObject({
+    /** An active pickup point from `GET /store/delivery/points`; cash on delivery: a branch. */
+    pickupPointId: uuidInputSchema.optional(),
+    lastName: namePartSchema('Surname.').optional(),
+    firstName: namePartSchema('Given name.').optional(),
+    paternalName: namePartSchema('Paternal name (по батькові); null removes it.')
+      .nullable()
+      .optional(),
+    /** Any spelling of a Ukrainian mobile number. */
+    phone: z.string().trim().min(1).max(40).optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, 'Give at least one field to change.')
+  .meta({ id: 'ChangeDeliveryRequest' });
+
+export type ChangeDeliveryRequest = z.infer<typeof changeDeliveryRequestSchema>;
 
 /** `POST /admin/orders/{id}/shipment/close`: what happened to the parcel (#433 R2). */
 export const closeParcelRequestSchema = z
