@@ -1,7 +1,7 @@
 'use client';
 
-import type { AdminOrderAction, PaymentMethod } from '@shop/contracts';
-import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@shop/ui';
+import type { AdminOrder, AdminOrderAction, PaymentMethod } from '@shop/contracts';
+import { Alert, AlertDescription, Button, buttonVariants, FormField, formatMoney } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
@@ -20,6 +20,8 @@ const hasText = (action: OrderPageAction): action is ActionWithText => action in
 
 const send = keepingTyped<OrderActionState>(runOrderAction, (form) => ({
   action: ORDER_PAGE_ACTIONS.find((action) => action === form.get('action')),
+  // Which refund's form it was, or the number typed there would be lost.
+  refundId: form.has('refundId') ? typedIn(form, ['refundId']).refundId : undefined,
   result: 'unavailable',
   typed: typedIn(form, ['text']).text,
 }));
@@ -30,16 +32,25 @@ interface OrderActionFormsProps {
   method: PaymentMethod;
   /** The shop has the customer's money: cancelling gives it back. */
   paid: boolean;
+  /** Two can wait to be recorded at once, so each has a form of its own (#484 X4). */
+  refunds: AdminOrder['refunds'];
 }
 
 /**
  * What staff can do with the order now, and what the last action came to. The result is shown
  * here, not in the action's own form: that form is gone once the action is no longer allowed.
  */
-export function OrderActionForms({ orderId, allowed, method, paid }: OrderActionFormsProps) {
+export function OrderActionForms(props: OrderActionFormsProps) {
+  const { orderId, allowed, method, paid, refunds } = props;
   const t = useTranslations('OrderActions');
+  const tMoney = useTranslations('OrderMoney');
   const [state, run, pending] = useActionState(send, {});
-  const actions = ORDER_PAGE_ACTIONS.filter((action) => allowed.includes(action));
+  const actions = ORDER_PAGE_ACTIONS.filter((action) => allowed.includes(action)).flatMap(
+    (action): { action: OrderPageAction; refund?: AdminOrder['refunds'][number] }[] =>
+      action === 'record_refund'
+        ? refunds.filter((refund) => refund.recordable).map((refund) => ({ action, refund }))
+        : [{ action }],
+  );
   const { action: last, result } = state;
   if (actions.length === 0 && result === undefined) return null;
 
@@ -50,9 +61,11 @@ export function OrderActionForms({ orderId, allowed, method, paid }: OrderAction
     return: t(`return.advice.${money}`),
     refund_by_transfer: t('refund_by_transfer.advice'),
     record_refund: t('record_refund.advice'),
+    confirm_refund: t('confirm_refund.advice'),
   };
-  const fields = (action: OrderPageAction) => (
+  const fields = (action: OrderPageAction, refundId?: string) => (
     <>
+      {refundId !== undefined && <input type="hidden" name="refundId" value={refundId} />}
       <input type="hidden" name="orderId" value={orderId} />
       <input type="hidden" name="action" value={action} />
     </>
@@ -72,17 +85,23 @@ export function OrderActionForms({ orderId, allowed, method, paid }: OrderAction
         )}
       </div>
       <div className="flex flex-wrap items-start gap-3">
-        {actions.map((action) =>
-          action === 'start_fulfilment' ? (
-            <form key={action} action={run}>
-              {fields(action)}
-              <Button type="submit" className="h-10 px-4" disabled={pending}>
-                {t('start_fulfilment.button')}
-              </Button>
-            </form>
-          ) : (
+        {actions.map(({ action, refund }) => {
+          if (action === 'start_fulfilment') {
+            return (
+              <form key={action} action={run}>
+                {fields(action)}
+                <Button type="submit" className="h-10 px-4" disabled={pending}>
+                  {t('start_fulfilment.button')}
+                </Button>
+              </form>
+            );
+          }
+          // LiqPay sends this one itself: staff only confirm that it arrived (#472 T6).
+          const words = refund?.method === 'provider' ? 'confirm_refund' : action;
+          const wasLast = last === action && state.refundId === refund?.id;
+          return (
             // The browser's own disclosure: it opens on the page, also before scripts load.
-            <details key={action} className="open:w-full">
+            <details key={refund?.id ?? action} className="open:w-full">
               <summary
                 className={buttonVariants({
                   variant: 'outline',
@@ -90,32 +109,37 @@ export function OrderActionForms({ orderId, allowed, method, paid }: OrderAction
                     'h-10 cursor-pointer list-none px-4 [&::-webkit-details-marker]:hidden',
                 })}
               >
-                {t(`${action}.button`)}
+                {t(`${words}.button`)}
+                {refund !== undefined && `: ${formatMoney(refund.amount, 'uk')}`}
               </summary>
               <form
                 action={run}
                 className="mt-3 flex max-w-xl flex-col gap-3 border-l-2 border-foreground pl-4"
               >
-                {fields(action)}
-                <p className="text-sm">{advice[action]}</p>
-                {hasText(action) && (
+                {fields(action, refund?.id)}
+                {refund !== undefined && (
+                  <p className="text-sm">{tMoney(`refundReason.${refund.reason}`)}</p>
+                )}
+                <p className="text-sm">{advice[words]}</p>
+                {hasText(action) && refund?.method !== 'provider' && (
                   <FormField
                     name="text"
+                    id={`text-${refund?.id ?? action}`}
                     label={t(`${action}.field`)}
                     maxLength={MAX_TEXT[action]}
                     autoComplete="off"
                     required={action !== 'record_refund'}
-                    defaultValue={last === action ? state.typed : undefined}
-                    error={last === action && state.invalid ? t(`${action}.invalid`) : undefined}
+                    defaultValue={wasLast ? state.typed : undefined}
+                    error={wasLast && state.invalid ? t(`${action}.invalid`) : undefined}
                   />
                 )}
                 <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
-                  {pending ? t('working') : t(`${action}.confirm`)}
+                  {pending ? t('working') : t(`${words}.confirm`)}
                 </Button>
               </form>
             </details>
-          ),
-        )}
+          );
+        })}
       </div>
     </section>
   );

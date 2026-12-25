@@ -181,6 +181,47 @@ describe('the daily payout check (real Postgres, scripted provider)', () => {
     expect(await mismatchEvents()).toHaveLength(before);
   });
 
+  it('takes a refund by its own way: card, still under way, or bank transfer (#484 X7)', async () => {
+    const day = december(15);
+    const refund = async (values: Partial<typeof refunds.$inferInsert>) => {
+      const { paymentId } = await paid(10_000, day.inDay);
+      const [payment] = await database.db.select().from(payments).where(eq(payments.id, paymentId));
+      await database.db.insert(refunds).values({
+        paymentId,
+        orderId: payment?.orderId ?? '',
+        reason: 'order',
+        method: 'provider',
+        status: 'succeeded',
+        amount: 10_000,
+        currency: 'UAH',
+        ...values,
+      });
+      return paymentId;
+    };
+    const entry = (paymentId: string, refunded: boolean) => ({
+      paymentId,
+      amount: 10_000,
+      at: day.inDay,
+      refunded,
+    });
+    const transferred = await refund({ method: 'bank_transfer' });
+    // LiqPay says `reversed` while it still owes the customer the money (#472 T6).
+    const waiting = await refund({ status: 'processing' });
+    const running = await refund({ status: 'processing' });
+    statement = [entry(transferred, false), entry(waiting, true), entry(running, false)];
+    expect((await job().check(day.now)).get('liqpay')).toEqual([]);
+
+    // Neither a refund under way nor a transfer hides money the provider never had.
+    statement = [entry(waiting, true)];
+    const missing = (await job().check(day.now)).get('liqpay');
+    expect(missing?.map(({ kind, paymentId }) => [kind, paymentId]).sort()).toEqual(
+      [
+        ['missing_there', transferred],
+        ['missing_there', running],
+      ].sort(),
+    );
+  });
+
   it('reports money we did not record, money that never arrived and a different amount', async () => {
     const day = december(5);
     const neverArrived = await paid(45_000, day.inDay);

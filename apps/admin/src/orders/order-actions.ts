@@ -33,13 +33,18 @@ export async function runOrderAction(
   const text = form.get('text');
   const typed = typeof text === 'string' ? text.slice(0, 1000) : '';
 
-  const send = await request(id.data, action, typed.trim());
-  if (send === null) return { action, invalid: true, typed };
+  // Which transfer the form is about; the API checks that it belongs to the order.
+  const refund = uuidInputSchema.safeParse(form.get('refundId'));
+  if (action === 'record_refund' && !refund.success) return { result: 'generic' };
+  const about = { action, ...(action === 'record_refund' && { refundId: refund.data }) };
+
+  const send = await request(id.data, action, typed.trim(), refund.data);
+  if (send === null) return { ...about, invalid: true, typed };
   const refusal = await refusalFrom(send);
   refresh();
   return refusal === null
-    ? { action, result: 'done' }
-    : { action, result: refusalOf(refusal), typed };
+    ? { ...about, result: 'done' }
+    : { ...about, result: refusalOf(refusal), typed };
 }
 
 type Send = () => Promise<{ error?: unknown; response: Response }>;
@@ -49,6 +54,7 @@ async function request(
   id: string,
   action: z.infer<typeof actionSchema>,
   typed: string,
+  refundId: string | undefined,
 ): Promise<Send | null> {
   const client = await getApiClient();
   const params = { path: { id } };
@@ -73,7 +79,10 @@ async function request(
     case 'refund_by_transfer':
       return () => client.POST('/admin/orders/{id}/refund/bank-transfer', { params });
     case 'record_refund': {
-      const body = recordRefundRequestSchema.safeParse(typed === '' ? {} : { reference: typed });
+      const body = recordRefundRequestSchema.safeParse({
+        refundId,
+        ...(typed !== '' && { reference: typed }),
+      });
       if (!body.success) return null;
       return () => client.POST('/admin/orders/{id}/refund/recorded', { params, body: body.data });
     }

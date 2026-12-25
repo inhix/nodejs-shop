@@ -12,12 +12,14 @@ import {
   paymentExcess,
   refundFailed,
   refundReturnedToCard,
+  refundWaitingForIncome,
   refundSucceeded,
 } from '../payments/payments.events.js';
 import type {
   PaymentEventPayload,
   RefundEventPayload,
   RefundReturnedToCardPayload,
+  RefundWaitingForIncomePayload,
 } from '../payments/payments.events.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
@@ -161,6 +163,40 @@ export class ReturnedToCardAlertJob implements JobHandler<
       action: recorded
         ? 'Перевірте платіж у кабінеті провайдера. Якщо покупець справді отримав гроші двічі, зв’яжіться з ним і домовтеся про повернення зайвої суми.'
         : 'Переказ скасовано в системі, більше нічого робити не потрібно. Якщо ви вже надіслали його з банку, покупець отримав гроші двічі: зв’яжіться з ним і домовтеся про повернення зайвої суми.',
+    });
+  }
+}
+
+/** LiqPay pays a refund from the shop's next payments, or never confirmed it (#472 T6). */
+@Injectable()
+export class RefundWaitingAlertJob implements JobHandler<
+  EventEnvelope<RefundWaitingForIncomePayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_refund_waiting';
+  readonly consumes = refundWaitingForIncome;
+  readonly schema = envelopeSchema(refundWaitingForIncome);
+
+  constructor(
+    @Inject(StaffAlerts) private readonly alerts: StaffAlerts,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+  ) {}
+
+  async handle(data: EventEnvelope<RefundWaitingForIncomePayload>): Promise<void> {
+    const { orderId, paymentId, refundId, overdue } = data.payload;
+    const refund = (await this.refunds.refundsForOrder(orderId)).find((row) => row.id === refundId);
+    await this.alerts.send(data.eventId, orderId, {
+      title: overdue
+        ? 'LiqPay понад 14 днів не підтверджує повернення'
+        : 'LiqPay поверне кошти з наступних оплат',
+      facts: [
+        ['Сума', refund === undefined ? '?' : uah(refund.amount.amount)],
+        ['Платіж', paymentId],
+        ['Повернення', refundId],
+      ],
+      action: overdue
+        ? 'Перевірте платіж у кабінеті LiqPay. Якщо покупець уже отримав гроші, натисніть «Підтвердити повернення» на сторінці замовлення: магазин закриє повернення й видасть чек. Якщо ні, зверніться до підтримки LiqPay. Не переказуйте гроші самостійно: покупець може отримати їх двічі.'
+        : 'LiqPay прийняв повернення, але виплатить його з грошей за наступні оплати, тож покупець отримає кошти пізніше. Повернення завершиться, коли LiqPay це підтвердить. Не переказуйте гроші самостійно: покупець отримає їх двічі.',
     });
   }
 }

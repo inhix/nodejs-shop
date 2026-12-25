@@ -38,6 +38,7 @@ import {
   refundRequested,
   refundReturnedToCard,
   refundSucceeded,
+  refundWaitingForIncome,
 } from './payments.events.js';
 import { payments, refunds } from './payments.schema.js';
 
@@ -50,17 +51,44 @@ const RECHECK_UNCONFIRMED_MS = 24 * 60 * 60 * 1000;
 
 /** Processing refunds one reconciliation pass checks. */
 const RECONCILE_BATCH = 100;
+/**
+ * How long one run may keep starting provider checks (#472 T10): a refund can take three calls at
+ * their 10 s timeout, and the payments queue does nothing else meanwhile. The next run goes on with
+ * the refunds that waited longest.
+ */
+const BUDGET_MS = 30 * 1000;
+
+/**
+ * Kept as the `failure_reason` of a `processing` refund that LiqPay pays out of the shop's next
+ * payments (#472 T6). Only LiqPay's callback, or staff after 14 days, confirms such a refund.
+ */
+const FROM_FUTURE_INCOME = 'from_future_income';
 
 /** A refund staff still have to send from the bank and record: COD (#257), or a refused card one. */
 const WAITING_FOR_TRANSFER = { method: 'bank_transfer', status: 'pending' } as const;
 
 /** A refund as this module knows it: staff's names belong to the users module (#420). */
-export type OrderRefund = Omit<AdminRefund, 'recordedByName'>;
+export type OrderRefund = Omit<AdminRefund, 'recordedByName' | 'recordable'>;
 
-/** Whether `recordBankTransfer` would record this refund (#415). */
+/** Whether staff still have to send this refund by bank transfer. */
 export function isWaitingForTransfer(refund: Pick<AdminRefund, 'method' | 'status'>): boolean {
   return (
     refund.method === WAITING_FOR_TRANSFER.method && refund.status === WAITING_FOR_TRANSFER.status
+  );
+}
+
+/**
+ * Whether `recordBankTransfer` would record this refund (#415): a transfer staff send, or one
+ * LiqPay pays from later payments and has not confirmed in 14 days (#472 T6).
+ */
+export function isRecordable(
+  refund: Pick<AdminRefund, 'method' | 'status' | 'failureReason'> & { createdAt: string | Date },
+): boolean {
+  return (
+    isWaitingForTransfer(refund) ||
+    (refund.status === 'processing' &&
+      refund.failureReason === FROM_FUTURE_INCOME &&
+      Date.now() - new Date(refund.createdAt).getTime() > UNCONFIRMED_AFTER_MS)
   );
 }
 
@@ -115,8 +143,12 @@ export interface RefundForReceipt {
   readonly settledAt: Date;
 }
 
-/** What recording a bank transfer came to (#257). */
-export type RecordOutcome = 'recorded' | 'already_recorded' | 'nothing_to_record';
+/**
+ * What recording a bank transfer came to (#257). `recorded_differently`: somebody recorded it
+ * already, and not with what is recorded now, so the money may have been sent twice (#472 T11).
+ */
+export type RecordOutcome =
+  'recorded' | 'already_recorded' | 'recorded_differently' | 'nothing_to_record';
 
 /**
  * What one attempt at the provider came to. `in_flight`: another run is sending this refund
@@ -310,11 +342,12 @@ export class RefundsService {
       this.logger.error({ refundId, err: error }, 'Provider refused a refund status check');
       return false;
     }
-    if (current?.status !== 'reversed') {
+    if (current?.status !== 'reversed' || current.fromFutureIncome === true) {
       // `succeeded`: done at the bank, and the payment is about to read `reversed`.
       // Partly returned: a transfer of the whole amount would pay that part twice.
       if (
         current?.partlyReversed === true ||
+        current?.fromFutureIncome === true ||
         current?.refundRequests?.some((request) => request.status !== 'failed') === true
       ) {
         throw new PaymentProviderError(row.provider, 'A refund is still running at the provider', {
@@ -353,47 +386,44 @@ export class RefundsService {
   }
 
   /**
-   * Staff sent an order's money back by bank transfer (#257, #472): its pending bank-transfer refund
+   * Staff sent an order's money back by bank transfer (#257, #472): the pending refund they name
    * becomes `succeeded`, with who recorded it and the bank's reference; the order completes in
-   * the same transaction (ADR 0022). The caller holds the transaction and writes the audit entry.
+   * the same transaction (ADR 0022). Or they saw in LiqPay's cabinet that a refund it never
+   * confirmed is with the customer (`isRecordable`). A repeat that says something else than what
+   * is recorded is refused: two people may have sent the money. The caller holds the transaction
+   * and writes the audit entry.
    */
   async recordBankTransfer(
     orderId: string,
-    recorded: { actorId: string; reference: string | null },
+    recorded: { refundId: string; actorId: string; reference: string | null },
     tx: Transaction,
   ): Promise<{ outcome: RecordOutcome; refundId: string | null }> {
-    const [pending] = await tx
-      .select({ id: refunds.id })
+    const { refundId, actorId, reference } = recorded;
+    const [refund] = await tx
+      .select()
       .from(refunds)
-      .where(
-        and(
-          eq(refunds.orderId, orderId),
-          eq(refunds.method, WAITING_FOR_TRANSFER.method),
-          eq(refunds.status, WAITING_FOR_TRANSFER.status),
-        ),
-      )
+      .where(and(eq(refunds.id, refundId), eq(refunds.orderId, orderId)))
       .for('update');
-    if (pending === undefined) {
-      const [done] = await tx
-        .select({ id: refunds.id })
-        .from(refunds)
-        .where(
-          and(
-            eq(refunds.orderId, orderId),
-            eq(refunds.method, 'bank_transfer'),
-            eq(refunds.status, 'succeeded'),
-          ),
-        );
-      return done === undefined
-        ? { outcome: 'nothing_to_record', refundId: null }
-        : { outcome: 'already_recorded', refundId: done.id };
+    if (refund?.status === 'succeeded') {
+      // Without a number only the same person's click is surely the same transfer.
+      const same =
+        refund.reference === reference && (reference !== null || refund.recordedBy === actorId);
+      return {
+        outcome: refund.method === 'provider' || same ? 'already_recorded' : 'recorded_differently',
+        refundId,
+      };
     }
-    await tx
-      .update(refunds)
-      .set({ recordedBy: recorded.actorId, reference: recorded.reference })
-      .where(eq(refunds.id, pending.id));
-    await this.settle(pending.id, null, tx);
-    return { outcome: 'recorded', refundId: pending.id };
+    if (refund === undefined || !isRecordable(refund)) {
+      return { outcome: 'nothing_to_record', refundId: null };
+    }
+    if (refund.method === 'bank_transfer') {
+      await tx
+        .update(refunds)
+        .set({ recordedBy: actorId, reference })
+        .where(eq(refunds.id, refundId));
+    }
+    await this.settle(refundId, null, tx);
+    return { outcome: 'recorded', refundId };
   }
 
   /** Refunds that succeeded in this time, for missing return receipts (#472). */
@@ -556,6 +586,10 @@ export class RefundsService {
     if (refund.method !== 'provider' || !['pending', 'processing'].includes(refund.status)) {
       return 'done';
     }
+    // LiqPay said `reversed` when it took the refund, so a status saying that confirms nothing.
+    if (refund.status === 'processing' && refund.failureReason === FROM_FUTURE_INCOME) {
+      return 'processing';
+    }
     const [payment] = await this.db
       .select()
       .from(payments)
@@ -585,10 +619,7 @@ export class RefundsService {
     try {
       // Already reversed (an earlier attempt whose answer was lost, or by hand): just settle.
       const current = await client.fetchStatus(status);
-      if (current?.status === 'reversed') {
-        await this.db.transaction((tx) => this.settle(refund.id, current.modifiedAt, tx));
-        return 'succeeded';
-      }
+      if (current?.status === 'reversed') return await this.returned(refund.id, current);
       const earlier = requestState(current, refund.id);
       if (earlier === 'failed') {
         // Accepted at first and refused by the bank later (#423), or the refusal never reached us.
@@ -603,6 +634,7 @@ export class RefundsService {
         await this.db.transaction((tx) => this.settle(refund.id, result.modifiedAt, tx));
         return 'succeeded';
       }
+      if (result.fromFutureIncome === true) return await this.waitForIncome(refund.id);
       if (result.status === 'processing') {
         return await this.markProcessing(refund.id, result.modifiedAt);
       }
@@ -610,10 +642,7 @@ export class RefundsService {
       // The provider may refuse because the payment is already reversed (by an earlier run of
       // this refund, or by hand): then the money went back, and the refund is settled, not failed.
       const after = await client.fetchStatus(status);
-      if (after?.status === 'reversed') {
-        await this.db.transaction((tx) => this.settle(refund.id, after.modifiedAt, tx));
-        return 'succeeded';
-      }
+      if (after?.status === 'reversed') return await this.returned(refund.id, after);
       const own = requestState(after, refund.id);
       if (own === 'processing' || own === 'succeeded') {
         return await this.markProcessing(refund.id, null);
@@ -633,6 +662,39 @@ export class RefundsService {
     }
     await this.fail(refund, refusal);
     return 'failed';
+  }
+
+  /** The provider's status says the payment went back: done, unless it says "from later income". */
+  private async returned(
+    refundId: string,
+    update: ProviderUpdate,
+  ): Promise<'succeeded' | 'processing'> {
+    if (update.fromFutureIncome === true) return this.waitForIncome(refundId);
+    await this.db.transaction((tx) => this.settle(refundId, update.modifiedAt, tx));
+    return 'succeeded';
+  }
+
+  /**
+   * LiqPay has the refund and pays it from the shop's next payments (#472 T6): it stays
+   * `processing`, and staff are told once. A callback that already settled it wins.
+   */
+  private async waitForIncome(refundId: string, tx?: Transaction): Promise<'processing'> {
+    if (tx === undefined) {
+      return this.db.transaction((own) => this.waitForIncome(refundId, own));
+    }
+    const [waiting] = await tx
+      .update(refunds)
+      .set({ status: 'processing', failureReason: FROM_FUTURE_INCOME, lastCheckedAt: sql`now()` })
+      .where(
+        and(
+          eq(refunds.id, refundId),
+          inArray(refunds.status, ['pending', 'processing']),
+          sql`${refunds.failureReason} IS DISTINCT FROM ${FROM_FUTURE_INCOME}`,
+        ),
+      )
+      .returning();
+    if (waiting !== undefined) await this.tellWaitingForIncome(waiting, false, tx);
+    return 'processing';
   }
 
   /** The provider has the refund; reconciliation waits for the payment to read `reversed`. */
@@ -697,12 +759,14 @@ export class RefundsService {
   /**
    * A `reversed` update for a payment (`PaymentsService.applyUpdate`, in its transaction): it
    * confirms our open refund, or our latest refund if the provider refused it, or records one
-   * made outside the shop (`manual`, staff alerted).
+   * made outside the shop (`manual`, staff alerted). With `fromFutureIncome` our own refund is not
+   * confirmed yet.
    */
   async onReversed(
     payment: { id: string; orderId: string; amount: number; currency: string },
     modifiedAt: Date,
     tx: Transaction,
+    fromFutureIncome = false,
   ): Promise<void> {
     const [open] = await tx
       .select()
@@ -712,7 +776,8 @@ export class RefundsService {
       )
       .for('update');
     if (open?.method === 'provider') {
-      await this.settle(open.id, modifiedAt, tx);
+      if (fromFutureIncome) await this.waitForIncome(open.id, tx);
+      else await this.settle(open.id, modifiedAt, tx);
       return;
     }
     if (open !== undefined) {
@@ -787,9 +852,10 @@ export class RefundsService {
   /**
    * Asks the providers about processing refunds (the reconciliation job, every 5 minutes): each
    * every 5 minutes in its first hour, then hourly; after 14 days unconfirmed it is reported and
-   * asked daily. Returns how many it settled.
+   * asked daily. Starts no check after `budgetMs`, but always makes one. Returns how many it settled.
    */
-  async reconcile(now: Date = new Date()): Promise<number> {
+  async reconcile(now: Date = new Date(), budgetMs: number = BUDGET_MS): Promise<number> {
+    const deadline = Date.now() + budgetMs;
     const due = await this.db
       .select()
       .from(refunds)
@@ -812,12 +878,14 @@ export class RefundsService {
       .orderBy(sql`${refunds.lastCheckedAt} ASC NULLS FIRST`, asc(refunds.id))
       .limit(RECONCILE_BATCH);
     let settled = 0;
-    for (const refund of due) {
+    for (const [index, refund] of due.entries()) {
+      if (index > 0 && Date.now() >= deadline) break;
       if (now.getTime() - refund.createdAt.getTime() > UNCONFIRMED_AFTER_MS) {
         this.logger.error(
           { refundId: refund.id, orderId: refund.orderId },
           'Refund unconfirmed for 14 days',
         );
+        if (refund.failureReason === FROM_FUTURE_INCOME) await this.remindOfIncome(refund, now);
       }
       const outcome = await this.process(refund.id);
       if (outcome === 'succeeded') settled += 1;
@@ -828,12 +896,35 @@ export class RefundsService {
     return settled;
   }
 
+  /** 14 days without LiqPay's confirmation: from now on staff can confirm it. Told once. */
+  private async remindOfIncome(refund: Refund, now: Date): Promise<void> {
+    const overdueAt = new Date(refund.createdAt.getTime() + UNCONFIRMED_AFTER_MS);
+    await this.db.transaction(async (tx) => {
+      const [first] = await tx
+        .update(refunds)
+        .set({ lastCheckedAt: now })
+        .where(
+          and(
+            eq(refunds.id, refund.id),
+            eq(refunds.status, 'processing'),
+            lt(refunds.lastCheckedAt, overdueAt),
+          ),
+        )
+        .returning({ id: refunds.id });
+      if (first !== undefined) await this.tellWaitingForIncome(refund, true, tx);
+    });
+  }
+
   /**
    * Refunds for orders already in `refund_pending` without one (decision 2): the catch-up job,
    * hourly. Covers orders that entered it before refunds existed, and any event missed later.
-   * Excess payments not given back are covered the same way (#424).
+   * Excess payments not given back are covered the same way (#424). Only sending the stuck ones
+   * waits for a provider, so only that part keeps to `budgetMs`, after at least one.
    */
-  async requestMissing(now: Date = new Date()): Promise<{ created: number; resent: number }> {
+  async requestMissing(
+    now: Date = new Date(),
+    budgetMs: number = BUDGET_MS,
+  ): Promise<{ created: number; resent: number }> {
     let created = 0;
     for (const orderId of await this.orders.idsInStatus('refund_pending', CATCH_UP_BATCH)) {
       // A provider that refused is asked again once a day, not hourly (#257, Q5).
@@ -855,10 +946,13 @@ export class RefundsService {
           lt(refunds.createdAt, new Date(now.getTime() - RECHECK_LATER_MS)),
         ),
       )
-      .orderBy(asc(refunds.createdAt))
+      // Each try moves `updated_at`, so the ones left out this time come first next time.
+      .orderBy(asc(refunds.updatedAt), asc(refunds.id))
       .limit(CATCH_UP_BATCH);
+    const deadline = Date.now() + budgetMs;
     let resent = 0;
-    for (const { id } of stuck) {
+    for (const [index, { id }] of stuck.entries()) {
+      if (index > 0 && Date.now() >= deadline) break;
       const outcome = await this.process(id);
       if (outcome !== 'retry' && outcome !== 'in_flight') resent += 1;
     }
@@ -992,6 +1086,29 @@ export class RefundsService {
           paymentId: transfer.paymentId,
           reason: transfer.reason,
           transfer: state,
+        },
+      },
+      tx,
+    );
+  }
+
+  /** Staff should know why the order still says "refund pending" (#472 T6). */
+  private async tellWaitingForIncome(
+    refund: Refund,
+    overdue: boolean,
+    tx: Transaction,
+  ): Promise<void> {
+    await this.outbox.write(
+      refundWaitingForIncome,
+      {
+        aggregateType: 'refund',
+        aggregateId: refund.id,
+        payload: {
+          refundId: refund.id,
+          orderId: refund.orderId,
+          paymentId: refund.paymentId,
+          reason: refund.reason,
+          overdue,
         },
       },
       tx,

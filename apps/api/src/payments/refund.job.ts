@@ -10,7 +10,8 @@ import { RefundsService } from './refunds.service.js';
 /**
  * Sends a card refund to its provider (#255; staff-initiated refunds are queued, CLAUDE.md).
  * Retried with backoff only while the provider does not answer; a refusal is final and logged
- * for staff. `processing` is left to reconciliation.
+ * for staff. `processing` is left to reconciliation. `in_flight` is retried too: the other run may
+ * have died, and then only a later try sends the refund (#423 M13).
  */
 @Injectable()
 export class RefundJob implements JobHandler<EventEnvelope<RefundEventPayload>> {
@@ -25,6 +26,9 @@ export class RefundJob implements JobHandler<EventEnvelope<RefundEventPayload>> 
     const outcome = await this.refunds.process(data.payload.refundId);
     if (outcome === 'retry') {
       throw new Error(`Refund ${data.payload.refundId} not sent yet: the provider did not answer`);
+    }
+    if (outcome === 'in_flight') {
+      throw new Error(`Refund ${data.payload.refundId} is held by another run; checking later`);
     }
   }
 }

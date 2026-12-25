@@ -64,7 +64,10 @@ export class PayoutCheckJob implements JobHandler<Record<string, never>> {
       const provider: PayoutEntry[] = settled
         .filter((entry) => !entry.refunded)
         .map(({ paymentId, amount, at }) => ({ paymentId, amount, at }));
-      results.set(name, comparePayouts(day, provider, ours));
+      const returned = new Set(settled.filter((e) => e.refunded).map((e) => e.paymentId));
+      // A refund under way here may already be done there, e.g. LiqPay's from later payments.
+      const counted = ours.filter((entry) => !entry.refunding || !returned.has(entry.paymentId));
+      results.set(name, comparePayouts(day, provider, counted));
     }
     for (const [name, mismatches] of results) {
       this.logger.log(
