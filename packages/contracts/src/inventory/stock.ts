@@ -32,13 +32,20 @@ export type StockChangeReason = z.infer<typeof stockChangeReasonSchema>;
 const quantitySchema = z.int().min(0).max(1_000_000_000);
 
 /**
- * Sets the on-hand count. `expectedOnHand` is the count the change is based on: if checkout
- * or someone else changed it meanwhile, the request is refused with 409 `stock_changed`.
+ * Sets how much of a variant is free to sell: what lies on the shelf without the goods of open
+ * orders. The shop adds the reserved goods to it itself, so a packed parcel is never counted
+ * (#484 W1). The `expected…` fields are the stock the count is based on: if an order, a parcel or
+ * a colleague changed it meanwhile, the request is refused with 409 `stock_changed`.
  */
 export const setStockRequestSchema = z
   .strictObject({
-    onHand: quantitySchema,
-    expectedOnHand: quantitySchema,
+    available: quantitySchema.meta({
+      description:
+        'Goods on the shelf without those of open orders. On hand becomes this plus what is reserved.',
+    }),
+    // Without the limit above: on hand includes the reserved goods and may pass it.
+    expectedOnHand: z.int().min(0),
+    expectedReserved: z.int().min(0),
     reason: stockChangeReasonSchema,
   })
   .meta({ id: 'SetStockRequest' });
