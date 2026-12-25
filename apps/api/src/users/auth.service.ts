@@ -27,6 +27,7 @@ import type { BreachedPasswordChecker } from './breached-passwords.js';
 import { incorrectCurrentPassword } from './current-password.js';
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from './password.js';
 import { invalidPasswordResetToken, PasswordResetService } from './password-reset.service.js';
+import { sessionEnded } from './session-ended.js';
 import { SESSION_STORE } from './session.store.js';
 import type { CreatedSession, SessionStore } from './session.store.js';
 import { USER_COLUMNS } from './user-columns.js';
@@ -290,7 +291,7 @@ export class AuthService {
    * in one transaction. The new one has passed the second factor only if this one had (0037).
    */
   async changePassword(
-    { user, secondFactor }: RequestAuth,
+    { user, secondFactor, sessionId }: RequestAuth,
     request: ChangePasswordRequest,
     userAgent: string | undefined,
   ): Promise<Session> {
@@ -327,6 +328,8 @@ export class AuthService {
           .where(and(eq(users.id, user.id), eq(users.passwordHash, account.passwordHash)))
           .returning(USER_COLUMNS);
         if (updated === undefined) return undefined;
+        // Signed out everywhere while this ran: no new session, and no new password (#477 V6).
+        if (!(await this.sessions.isLive(sessionId, tx))) throw sessionEnded();
         await this.sessions.revokeAllForUser(user.id, tx);
         const created = await this.sessions.create(
           {

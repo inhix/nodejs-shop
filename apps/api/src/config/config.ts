@@ -217,7 +217,7 @@ export const configSchema = z.object({
   // Encrypts the staff's authenticator secrets (ADR 0037): 32 random bytes, base64. Its own key,
   // so a leak of the other one does not expose them. Production must set it (`parseConfig`).
   SECOND_FACTOR_KEY: encryptionKeySchema.default(DEV_SECOND_FACTOR_KEY),
-  // The key before the last rotation. Secrets move to the new key as staff enter codes.
+  // The key before the last rotation, until `reseal-second-factors` says it can go (#477 V7).
   SECOND_FACTOR_KEY_PREVIOUS: encryptionKeySchema.optional(),
   // Where providers send webhooks: this API's public address, e.g. https://api.example.ua.
   PUBLIC_API_URL: z
@@ -389,6 +389,12 @@ export const migrationConfigSchema = configSchema.pick({ DATABASE_URL: true, LOG
 
 export type MigrationConfig = z.infer<typeof migrationConfigSchema>;
 
+/** `reseal-second-factors` only: no default key, so it can never encrypt with the public one. */
+const secondFactorKeysSchema = z.object({
+  SECOND_FACTOR_KEY: encryptionKeySchema.refine((key) => key !== DEV_SECOND_FACTOR_KEY),
+  SECOND_FACTOR_KEY_PREVIOUS: encryptionKeySchema.optional(),
+});
+
 /** Thrown when the environment is invalid. Lists variable names and reasons, never values. */
 export class ConfigValidationError extends Error {
   constructor(readonly issues: readonly string[]) {
@@ -414,6 +420,10 @@ export function parseConfig(env: Env): AppConfig {
 
 export function parseMigrationConfig(env: Env): MigrationConfig {
   return parseEnv(migrationConfigSchema, env);
+}
+
+export function parseSecondFactorKeys(env: Env): z.infer<typeof secondFactorKeysSchema> {
+  return parseEnv(secondFactorKeysSchema, env);
 }
 
 function parseEnv<T extends z.ZodType>(schema: T, env: Env): z.infer<T> {

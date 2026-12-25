@@ -43,6 +43,8 @@ describe('TokenSealer (#182 H3)', () => {
     const rotated = new TokenSealer(Buffer.alloc(32, 9), [Buffer.alloc(32, 1)]);
 
     expect(rotated.open(sealedBefore, 'checkout-a')).toBe(token);
+    expect(rotated.usesCurrentKey(sealedBefore)).toBe(false);
+    expect(rotated.usesCurrentKey(rotated.seal(token, 'checkout-a'))).toBe(true);
     // New values use the new key: once the previous key is dropped, old ones no longer open.
     expect(rotated.seal(token, 'checkout-b').split('.')[1]).not.toBe(sealedBefore.split('.')[1]);
     expect(new TokenSealer(Buffer.alloc(32, 9)).open(sealedBefore, 'checkout-a')).toBeUndefined();
