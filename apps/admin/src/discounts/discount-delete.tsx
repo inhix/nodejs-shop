@@ -8,7 +8,7 @@ import { useActionState } from 'react';
 import { FormResult } from '../products/form-result';
 import { deleteDiscount } from './discount-actions';
 
-/** Deletes a code nobody has used, after a question; a used one is only turned off (#487). */
+/** Deletes a code no order ever took, after a question; a used one is only turned off (#487). */
 export function DiscountDelete({ code }: { code: AdminDiscountCode }) {
   const t = useTranslations('DiscountForm');
   const [{ problem }, run, pending] = useActionState(deleteDiscount, {});
@@ -22,7 +22,7 @@ export function DiscountDelete({ code }: { code: AdminDiscountCode }) {
             : t(problem === 'stale_version' ? 'delete.stale' : `problems.${problem}`)
         }
       />
-      {code.redemptionCount > 0 ? (
+      {code.used ? (
         <p className="text-sm text-muted-foreground">{t('delete.used')}</p>
       ) : (
         <details>

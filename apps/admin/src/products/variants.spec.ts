@@ -199,6 +199,25 @@ describe('the actions', () => {
   });
 
   it.each([
+    ['changing', changing],
+    ['adding', adding],
+  ])('%s: a smallest cut off the step is named at its field (#425 N9)', async (_name, form) => {
+    const cut = { minQuantity: '0,5', quantityStep: '0,3' };
+    const off = await saveVariant({}, formOf({ ...form, ...cut }));
+    expect(off.errors).toEqual({ minQuantity: 'min_off_step' });
+    expect(messages.VariantForm.errors.min_off_step).toContain('крок');
+    // Not metres at all, or over 100 m, stays that problem.
+    const long = await saveVariant({}, formOf({ ...form, ...cut, minQuantity: '150' }));
+    expect(long.errors).toEqual({ minQuantity: 'length_format' });
+    expect(sent).not.toHaveBeenCalled();
+
+    answers(200, VARIANT);
+    await expect(saveVariant({}, formOf({ ...form, ...cut, minQuantity: '0,6' }))).resolves.toEqual(
+      { saved: true },
+    );
+  });
+
+  it.each([
     [409, 'sku_taken', { errors: { sku: 'sku_taken' } }],
     [409, 'duplicate_variant', { errors: { color: 'duplicate_variant' } }],
     [409, 'stale_version', { problem: 'stale_version' }],

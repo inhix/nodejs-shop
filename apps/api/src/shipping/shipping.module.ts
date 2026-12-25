@@ -14,6 +14,7 @@ import { CreateWaybillJob } from './create-waybill.job.js';
 import { NovaPoshtaProvider } from './nova-poshta/nova-poshta.provider.js';
 import { ParcelTrackingJob } from './parcel-tracking.job.js';
 import type { NovaPoshtaSender } from './nova-poshta/nova-poshta.provider.js';
+import { RetryWaybillsJob } from './retry-waybills.job.js';
 import { ShipmentsService } from './shipments.service.js';
 import { SHIPPING_PROVIDER } from './shipping-provider.js';
 import { ShippingService } from './shipping.service.js';
@@ -94,12 +95,14 @@ export class ShippingJobsModule {
         DirectorySyncJob,
         ShipmentsService,
         CreateWaybillJob,
+        RetryWaybillsJob,
         ParcelTrackingJob,
         { provide: SHIPPING_PROVIDER, useValue: shippingProvider(config) },
       ],
       exports: [
         DirectorySyncJob,
         CreateWaybillJob,
+        RetryWaybillsJob,
         ParcelTrackingJob,
         SHIPPING_PROVIDER,
         ShipmentsService,

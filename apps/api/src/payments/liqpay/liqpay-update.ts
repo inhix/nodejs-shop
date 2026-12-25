@@ -61,6 +61,8 @@ export const liqpayPaymentSchema = z.looseObject({
   create_date: dateSchema,
   end_date: dateSchema,
   err_code: z.string().max(100).optional(),
+  // Read only for a reversal: anything here must not make a payment unreadable.
+  refund_amount: z.unknown().optional(),
 });
 
 export type LiqpayPayment = z.infer<typeof liqpayPaymentSchema>;
@@ -114,19 +116,34 @@ const STORED_FIELDS = new Set([
   'err_description',
   'version',
   'refund_date_last',
+  'refund_amount',
 ]);
+
+/**
+ * LiqPay refunds in full or in part, and does not say which status a part leaves. With a
+ * `refund_amount`, only the whole amount is a full refund; without one, `reversed` stands.
+ */
+function isPartlyReversed(payment: LiqpayPayment): boolean {
+  const refunded = payment.refund_amount;
+  if (payment.status !== 'reversed' || refunded === undefined || refunded === null) return false;
+  const known = typeof refunded === 'number' || typeof refunded === 'string';
+  return !known || toKopiykas(refunded) !== toKopiykas(payment.amount);
+}
 
 /** A LiqPay payment as an update; undefined when it carries no usable date. */
 export function liqpayUpdate(payment: LiqpayPayment): ProviderUpdate | undefined {
   const modifiedAt = liqpayDate(payment.end_date) ?? liqpayDate(payment.create_date);
   if (modifiedAt === undefined) return undefined;
-  const status =
-    STATUS[payment.status] ?? (payment.status.endsWith('_verify') ? 'processing' : 'ignored');
+  const partlyReversed = isPartlyReversed(payment);
+  const status = partlyReversed
+    ? 'ignored'
+    : (STATUS[payment.status] ?? (payment.status.endsWith('_verify') ? 'processing' : 'ignored'));
   return {
     provider: 'liqpay',
     // #177, decision 1: our payment ID, which LiqPay calls `order_id`.
     providerRef: payment.order_id,
     status,
+    partlyReversed,
     modifiedAt,
     // An unreadable amount matches no payment: a success with it is flagged, never paid.
     amount: toKopiykas(payment.amount) ?? -1,

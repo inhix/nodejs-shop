@@ -58,6 +58,17 @@ function refundRequests(body: MonobankWebhook): RefundRequestState[] {
   }));
 }
 
+/**
+ * `finalAmount` "changes after payment and refunds": some of the money is still ours. Only an
+ * amount in between proves it; what a full refund leaves there is not documented.
+ */
+const finalAmountSchema = z.object({ finalAmount: z.number() });
+
+function isPartlyReversed(body: MonobankWebhook): boolean {
+  const left = finalAmountSchema.safeParse(body).data?.finalAmount;
+  return body.status === 'reversed' && left !== undefined && left > 0 && left < body.amount;
+}
+
 const logger = new Logger('MonobankUpdate');
 
 /** A verified monobank webhook, or an `invoice/status` answer, as a provider-neutral update. */
@@ -67,11 +78,13 @@ export function monobankUpdate(body: MonobankWebhook): ProviderUpdate {
   if (body.modifiedDate === undefined) {
     logger.warn({ status: body.status }, 'monobank update without modifiedDate; using a fallback');
   }
+  const partlyReversed = isPartlyReversed(body);
   return {
     provider: 'monobank',
     providerRef: body.invoiceId,
     // A status monobank adds later is recorded, never acted on.
-    status: STATUS[body.status] ?? 'ignored',
+    status: partlyReversed ? 'ignored' : (STATUS[body.status] ?? 'ignored'),
+    partlyReversed,
     modifiedAt: changedAt === undefined ? new Date() : new Date(changedAt),
     amount: body.amount,
     // #113: monobank sends ISO 4217 numeric codes; anything but hryvnia will not match.

@@ -6,6 +6,7 @@ import { startTransition, useEffect, useOptimistic, useRef, useSyncExternalStore
 import type { ReactNode } from 'react';
 
 import type { CatalogQuery } from './catalog-params';
+import { syncFilterFields } from './sync-filter-fields';
 
 const noSubscription = () => () => undefined;
 
@@ -53,17 +54,10 @@ export function LiveFiltersForm({
   const stateKey = JSON.stringify(state);
   useEffect(() => {
     const current = JSON.parse(stateKey) as CatalogQuery;
-    const values = (name: string) => {
-      const value = current[name];
-      return value === undefined ? [] : Array.isArray(value) ? value : [value];
-    };
-    for (const input of form.current?.querySelectorAll('input') ?? []) {
-      if (input.type === 'checkbox') input.checked = values(input.name).includes(input.value);
-      else if (input.type !== 'hidden' && input !== document.activeElement) {
-        input.value = values(input.name)[0] ?? '';
-      }
-    }
-    dirty.current = false;
+    dirty.current = syncFilterFields(form.current?.querySelectorAll('input') ?? [], current, {
+      focused: document.activeElement,
+      dirty: dirty.current,
+    });
   }, [stateKey]);
 
   function apply() {

@@ -210,6 +210,8 @@ export interface PayableOrder {
   readonly locale: Locale;
   /** E.164; checkout's COD limit counts orders per phone (#174). */
   readonly customerPhone: string;
+  /** Lower-cased; an account's cash-on-delivery block also matches its email (#423 M7). */
+  readonly customerEmail: string;
 }
 
 /** Who acts on an order: its customer by session, or whoever holds a guest order's token. */
@@ -494,6 +496,7 @@ export class OrdersService {
         paymentDueAt: orders.paymentDueAt,
         locale: orders.locale,
         customerPhone: orders.customerPhone,
+        customerEmail: orders.customerEmail,
       })
       .from(orders)
       .where(and(eq(orders.id, orderId), callerAccess(caller) ?? sql`false`));
@@ -670,6 +673,15 @@ export class OrdersService {
       .from(orderItems)
       .where(eq(orderItems.orderId, orderId));
     return kinds.length > 0 && kinds.every((row) => row.kind === 'sample');
+  }
+
+  /** Whether the order goes to a parcel locker: it is paid by card only (ADR 0020). */
+  async goesToLocker(orderId: string): Promise<boolean> {
+    const [order] = await this.db
+      .select({ delivery: orders.deliverySnapshot })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    return order?.delivery?.kind === 'locker';
   }
 
   /**
@@ -1073,13 +1085,18 @@ export class OrdersService {
   /**
    * Where the customer's payment stands (#295): paid once the order reached `paid` (card) or
    * `delivered` (cash on delivery); otherwise, for a card order waiting for payment, its latest
-   * attempt; never a provider's own codes.
+   * attempt, and for a cancelled one its refund if money was taken (#430 P8); never a provider's
+   * own codes.
    */
   private async paymentState(
     order: { id: string; status: OrderStatus; paymentMethod: PaymentMethod },
     history: readonly { status: OrderStatus }[],
   ): Promise<OrderPaymentState> {
     const reached = (status: OrderStatus) => history.some((step) => step.status === status);
+    if (order.status === 'cancelled') {
+      const returned = (await this.pendingPayments?.returnedMoney(order.id)) ?? null;
+      if (returned !== null) return returned;
+    }
     if (order.paymentMethod === 'cod') return reached('delivered') ? 'paid' : 'cash_on_delivery';
     if (reached('paid')) return 'paid';
     if (order.status !== 'pending_payment') return 'not_started';
