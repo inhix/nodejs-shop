@@ -48,10 +48,10 @@ export const RATE_LIMITS = {
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
-  /** Sign-ups from one IP. */
+  /** Sign-ups from one IP. 30, as mobile operators put many customers behind one address (#557). */
   registrationsPerIp: {
     scope: 'register-ip',
-    limit: 10,
+    limit: 30,
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
@@ -112,12 +112,12 @@ export const RATE_LIMITS = {
   },
   /**
    * Product lists and filter counts with a search or a filter, from one IP (#425 N4): they read
-   * much of the catalog. A page view makes two, so one customer has 60 searches or filter changes
-   * a minute. Browsing by category is not counted.
+   * much of the catalog. A page view makes two, so the customers behind one address share 150
+   * searches or filter changes a minute (#557). Browsing by category is not counted.
    */
   catalogSearchesPerIp: {
     scope: 'catalog-search-ip',
-    limit: 120,
+    limit: 300,
     windowMs: MINUTE_MS,
     whenRedisIsDown: 'allow',
   },
