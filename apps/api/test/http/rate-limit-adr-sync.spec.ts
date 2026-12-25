@@ -10,6 +10,7 @@ const WINDOWS_MS: Readonly<Record<string, number>> = {
   minute: 60_000,
   '15 minutes': 15 * 60_000,
   hour: 60 * 60_000,
+  day: 24 * 60 * 60_000,
 };
 
 /** The "Allowed" column of ADR 0014's limits table, in table order: limit and window. */
@@ -47,6 +48,8 @@ describe('rate limits and ADR 0014', () => {
       RATE_LIMITS.catalogSearchesPerIp,
       RATE_LIMITS.passwordChangeFailuresPerUser,
       RATE_LIMITS.secondFactorFailuresPerUser,
+      RATE_LIMITS.verificationEmailsPerUserMinute,
+      RATE_LIMITS.verificationEmailsPerUserDay,
       RATE_LIMITS.passwordResetsPerIp,
       RATE_LIMITS.passwordResetsPerEmail,
     ];

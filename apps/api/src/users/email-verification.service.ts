@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Locale } from '@shop/contracts';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -96,6 +96,9 @@ export class EmailVerificationService {
    * Only their own account (#476 U1): anyone can sign up with somebody else's address. The link
    * proves who reads the mailbox, the session who knows the password; without both, the owner of
    * the address would confirm a stranger's account, which then sees the owner's guest orders.
+   *
+   * A dead token in an account already verified is no error (#476 U9): people open the link twice,
+   * and what they came for is true.
    */
   async verify(userId: string, token: string): Promise<void> {
     const live = and(
@@ -119,6 +122,11 @@ export class EmailVerificationService {
           detail: 'This link confirms the email of another account. Sign in to that account.',
         });
       }
+      const [verified] = await this.db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.id, userId), isNotNull(users.emailVerifiedAt)));
+      if (verified !== undefined) return;
       throw new ProblemException(HttpStatus.BAD_REQUEST, {
         code: 'invalid_verification_token',
         detail: 'This verification link is invalid or has expired. Ask for a new one.',

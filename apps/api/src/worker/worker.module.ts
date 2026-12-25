@@ -63,6 +63,7 @@ import {
   OrderRefundedEmailJob,
   OrderRefundPendingEmailJob,
   OrderShippedEmailJob,
+  OrderSwitchedToCodEmailJob,
 } from '../notifications/order-update-emails.job.js';
 import { ParcelLostAlertJob, TrackingStoppedAlertJob } from '../notifications/parcel-alerts.job.js';
 import {
@@ -180,6 +181,7 @@ export class WorkerModule {
             CloseShiftJob,
             OrderPlacedEmailJob,
             OrderPaidEmailJob,
+            OrderSwitchedToCodEmailJob,
             OrderShippedEmailJob,
             OrderCancelledEmailJob,
             OrderRefundPendingEmailJob,
