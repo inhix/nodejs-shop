@@ -3227,14 +3227,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The email is verified. */
+            /** @description The email is verified, by this link or before: opening a used link again is no error. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`). */
+            /** @description The request is invalid (`validation_error`, `bad_request`), or the email is not verified and the token is unknown, used or expired (`invalid_verification_token`). */
             400: {
                 headers: {
                     [name: string]: unknown;

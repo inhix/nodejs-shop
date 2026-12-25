@@ -94,12 +94,19 @@ export function recipientHash(address: string): string {
  * Sends an email at most once per dedup key (ADR 0023). A refusal of the message itself is final
  * (`failed`, logged); any other error throws, so the job retries, and after it the hourly
  * `LateEmailsJob`. A run claims the row before
- * sending, so two runs of one job never both send. The only duplicate left is SES taking an
- * email whose answer is then lost (accepted in ADR 0023).
+ * sending, so two runs of one job never both send. The duplicates left are SES taking an email
+ * whose answer is then lost, and a worker that stops before it could save `sent` (accepted in
+ * ADR 0023).
  */
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
+
+  /**
+   * Emails that are out but whose row is not saved yet: dedup key to message ID. In memory, since
+   * the database is what failed (#476 U7).
+   */
+  private readonly unsaved = new Map<string, string>();
 
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
@@ -119,6 +126,11 @@ export class EmailService {
 
   async sendOnce(email: EmailToSend): Promise<SendOutcome> {
     if (this.sender === undefined || this.settings === undefined) return 'not_configured';
+    const alreadyOut = this.unsaved.get(email.dedupKey);
+    if (alreadyOut !== undefined) {
+      await this.saveSent(email.dedupKey, alreadyOut);
+      return 'already_sent';
+    }
     const { link } = email;
     if (link !== undefined && Date.now() - Date.parse(link.requestedAt) > link.usefulForMs) {
       return 'outdated';
@@ -139,9 +151,10 @@ export class EmailService {
     if (row === 'failed') return 'failed';
 
     const context = { emailId: row.id, template: email.template, recipientHash: hash };
+    let messageId: string;
     try {
       const rendered = await email.render();
-      const { messageId } = await this.sender.send({
+      ({ messageId } = await this.sender.send({
         from: this.settings.from,
         replyTo: this.settings.replyTo,
         to: email.to,
@@ -149,13 +162,7 @@ export class EmailService {
         text: rendered.text,
         html: rendered.html,
         tags: { template: email.template },
-      });
-      await this.db
-        .update(emailMessages)
-        .set({ status: 'sent', providerMessageId: messageId, sentAt: sql`now()` })
-        .where(eq(emailMessages.id, row.id));
-      this.logger.log(context, 'Email sent');
-      return 'sent';
+      }));
     } catch (error) {
       if (!(error instanceof EmailSendError) || error.retryable) {
         await this.release(row);
@@ -168,6 +175,19 @@ export class EmailService {
       this.logger.error({ ...context, code: error.code }, 'Email refused for good');
       return 'failed';
     }
+    // Outside the `try`: the claim is not released, so no other worker sends it meanwhile.
+    this.unsaved.set(email.dedupKey, messageId);
+    await this.saveSent(email.dedupKey, messageId);
+    this.logger.log(context, 'Email sent');
+    return 'sent';
+  }
+
+  private async saveSent(dedupKey: string, messageId: string): Promise<void> {
+    await this.db
+      .update(emailMessages)
+      .set({ status: 'sent', providerMessageId: messageId, sentAt: sql`now()` })
+      .where(eq(emailMessages.dedupKey, dedupKey));
+    this.unsaved.delete(dedupKey);
   }
 
   /** Emails their own jobs could not send, oldest first (`LateEmailsJob`). */
