@@ -75,7 +75,10 @@ exported service, which may take the caller's transaction, or reacts to its even
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299). An account's block also holds for
   orders with the account's email, confirmed or not, placed by a guest or from another account, so
-  signing out does not avoid it (#423 M7).
+  signing out does not avoid it (#423 M7). What waits for a person
+  (`GET /admin/attention`, #477) is put together there too: payments, fiscalization and shipping
+  each say through `needingStaff()` what of their own does, and the overview's counts and the order
+  list's filters use the same answers.
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
   calling module's transaction.
 
@@ -781,7 +784,7 @@ must be empty before launch (ADR 0018, #184).
 | `refund.returned_to_card` | payments (money back on the card while a bank transfer waits, or after it was recorded) | **today:** `notifications.alert_returned_to_card` alerts staff (#484) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
 | `fiscal_receipt.overdue` | fiscalization (every morning, while receipts are missing) | **today:** `notifications.alert_fiscal_receipts_overdue` sends staff one alert for all of them (#472) |
-| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers |
+| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers, nor for `shipping.create_waybill`, which `shipment.failed` covers |
 | `payment.payout_mismatch` | payments (the daily payout check, 06:00 Kyiv) | **today:** `notifications.alert_payout_mismatch` alerts staff (#297) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
