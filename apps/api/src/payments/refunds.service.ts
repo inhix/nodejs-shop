@@ -310,7 +310,11 @@ export class RefundsService {
     }
     if (current?.status !== 'reversed') {
       // `succeeded`: done at the bank, and the payment is about to read `reversed`.
-      if (current?.refundRequests?.some((request) => request.status !== 'failed') === true) {
+      // Partly returned: a transfer of the whole amount would pay that part twice.
+      if (
+        current?.partlyReversed === true ||
+        current?.refundRequests?.some((request) => request.status !== 'failed') === true
+      ) {
         throw new PaymentProviderError(row.provider, 'A refund is still running at the provider', {
           retryable: true,
         });
@@ -477,6 +481,26 @@ export class RefundsService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
+  }
+
+  /**
+   * How the money of a refunded order went back: the refund of the payment that paid it, also one
+   * made in the provider's cabinet (#472 T5), never that of an excess payment.
+   */
+  async refundOfOrderPayment(orderId: string): Promise<Pick<Refund, 'amount' | 'method'> | null> {
+    // At most one: an order has one counted payment, and a payment one refund that is not failed.
+    const [refund] = await this.db
+      .select({ amount: refunds.amount, method: refunds.method })
+      .from(refunds)
+      .innerJoin(payments, eq(payments.id, refunds.paymentId))
+      .where(
+        and(
+          eq(refunds.orderId, orderId),
+          eq(refunds.status, 'succeeded'),
+          isNull(payments.excessReason),
+        ),
+      );
+    return refund ?? null;
   }
 
   /**
