@@ -782,7 +782,7 @@ must be empty before launch (ADR 0018, #184).
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
 | `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`), a received return (#265), or, for a parcel staff closed, that it was not delivered (#433) |
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
-| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
+| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
 | `payment.expired` | payments | none planned yet |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.payment_excess` tells the customer it goes back and why (#433); `notifications.alert_excess_payment` alerts staff (#265) |
