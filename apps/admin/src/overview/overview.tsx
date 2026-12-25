@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
+import { attentionHref } from '../attention/attention-view';
 import { ordersHref } from '../orders/list-query';
 import { waybillsHref } from '../waybills/waybills-view';
 import { StockList } from './stock-list';
@@ -64,24 +65,29 @@ export function Overview({ overview }: { overview: AdminOverview }) {
         {trouble.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('problems.none')}</p>
         ) : (
-          <ul className="flex flex-col divide-y border-y">
-            {trouble.map(({ key, count, href }) => (
-              <li key={key}>
-                <Link
-                  href={href}
-                  className="flex items-start gap-4 px-2 py-3 text-sm hover:bg-secondary"
-                >
-                  <span className="min-w-8 text-xl leading-6 font-semibold text-destructive tabular-nums">
-                    {count}
-                  </span>
-                  <span className="flex flex-col">
-                    <span className="font-medium">{t(`problems.${key}.title`)}</span>
-                    <span className="text-muted-foreground">{t(`problems.${key}.about`)}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <>
+            <Link href={attentionHref()} className="text-sm underline underline-offset-4">
+              {t('problems.all')}
+            </Link>
+            <ul className="flex flex-col divide-y border-y">
+              {trouble.map(({ key, count, href }) => (
+                <li key={key}>
+                  <Link
+                    href={href}
+                    className="flex items-start gap-4 px-2 py-3 text-sm hover:bg-secondary"
+                  >
+                    <span className="min-w-8 text-xl leading-6 font-semibold text-destructive tabular-nums">
+                      {count}
+                    </span>
+                    <span className="flex flex-col">
+                      <span className="font-medium">{t(`problems.${key}.title`)}</span>
+                      <span className="text-muted-foreground">{t(`problems.${key}.about`)}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </Section>
       <Section id="stock" title={t('stock.title')}>
