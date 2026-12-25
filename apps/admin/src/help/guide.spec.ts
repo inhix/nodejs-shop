@@ -1,4 +1,4 @@
-import { STAFF_GUIDE } from '@shop/staff-guide';
+import { guideFor, STAFF_GUIDE } from '@shop/staff-guide';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { sectionsFor } from '../staff/sections';
-import { guideFor } from './guide';
 import { GuideContents } from './guide-contents';
 import { GuideTopic } from './guide-topic';
 

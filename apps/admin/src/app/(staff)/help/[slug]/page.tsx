@@ -1,7 +1,7 @@
+import { guideFor } from '@shop/staff-guide';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { guideFor } from '../../../../help/guide';
 import { GuideTopic } from '../../../../help/guide-topic';
 import { requireStaff } from '../../../../staff/current-staff';
 

@@ -25,6 +25,8 @@ export const PERMISSIONS = [
   'discounts:write',
   /** See what the shop sells for: today's sales and the reports (#493). Administrators only. */
   'reports:read',
+  /** Ask the helper in the admin panel (#549). Each question costs money. */
+  'assistant:use',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -43,6 +45,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'orders:write',
     // Running promotions is part of running the shop (#271, decision 7).
     'discounts:write',
+    'assistant:use',
   ],
   admin: PERMISSIONS,
 };
