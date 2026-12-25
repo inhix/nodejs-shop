@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Locale } from '@shop/contracts';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -22,7 +23,7 @@ export interface EmailSettings {
 
 export const EMAIL_SETTINGS = Symbol('EMAIL_SETTINGS');
 
-export type SendOutcome = 'sent' | 'already_sent' | 'failed' | 'not_configured';
+export type SendOutcome = 'sent' | 'already_sent' | 'failed' | 'not_configured' | 'outdated';
 
 export interface EmailToSend {
   /** `{eventId}.{template}`: the same email is sent once, however often the job runs. */
@@ -36,6 +37,17 @@ export interface EmailToSend {
    * create what it carries, e.g. a verification token, at that moment (#267).
    */
   readonly render: () => RenderedEmail | Promise<RenderedEmail>;
+  /**
+   * For an email with a one-time link somebody is waiting for: it is not sent once the request
+   * is older than this, nor when a newer email of its kind exists, whose link it would replace.
+   */
+  readonly link?: { readonly requestedAt: string; readonly usefulForMs: number };
+}
+
+/** An email the hourly job tries again. */
+export interface WaitingEmail {
+  readonly id: string;
+  readonly dedupKey: string;
 }
 
 /**
@@ -44,6 +56,18 @@ export interface EmailToSend {
  * that a run which died mid-send leaves the email to a retry a few minutes later.
  */
 export const SEND_LEASE_MS = 2 * 60 * 1000;
+
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/** An email's own job retries for about 21 minutes (ADR 0018); the hourly job waits it out. */
+export const LATE_AFTER_MS = 30 * MINUTE_MS;
+
+/** How long an email SES does not take is tried (#476 Q2). */
+export const GIVE_UP_AFTER_MS = 3 * DAY_MS;
+
+/** Emails one hourly run takes at most, oldest first. */
+const LATE_BATCH = 1_000;
 
 /** Another run holds the email's claim: this one throws, so the job retries after its backoff. */
 export class EmailInProgressError extends Error {
@@ -65,8 +89,9 @@ export function recipientHash(address: string): string {
 }
 
 /**
- * Sends an email at most once per dedup key (ADR 0023). Throttling, 5xx and no answer throw, so
- * the job retries; any other refusal is final (`failed`, logged). A run claims the row before
+ * Sends an email at most once per dedup key (ADR 0023). A refusal of the message itself is final
+ * (`failed`, logged); any other error throws, so the job retries, and after it the hourly
+ * `LateEmailsJob`. A run claims the row before
  * sending, so two runs of one job never both send. The only duplicate left is SES taking an
  * email whose answer is then lost (accepted in ADR 0023).
  */
@@ -92,6 +117,10 @@ export class EmailService {
 
   async sendOnce(email: EmailToSend): Promise<SendOutcome> {
     if (this.sender === undefined || this.settings === undefined) return 'not_configured';
+    const { link } = email;
+    if (link !== undefined && Date.now() - Date.parse(link.requestedAt) > link.usefulForMs) {
+      return 'outdated';
+    }
     const hash = recipientHash(email.to);
     await this.db
       .insert(emailMessages)
@@ -102,6 +131,7 @@ export class EmailService {
         recipientHash: hash,
       })
       .onConflictDoNothing();
+    if (link !== undefined && (await this.hasNewer(email.dedupKey))) return 'outdated';
     const row = await this.claim(email.dedupKey);
     if (row === 'sent') return 'already_sent';
     if (row === 'failed') return 'failed';
@@ -137,6 +167,53 @@ export class EmailService {
     }
   }
 
+  /** Emails their own jobs could not send, oldest first (`LateEmailsJob`). */
+  async waiting(): Promise<WaitingEmail[]> {
+    return this.db
+      .select({ id: emailMessages.id, dedupKey: emailMessages.dedupKey })
+      .from(emailMessages)
+      .where(and(recentlyPending(), olderThan(LATE_AFTER_MS)))
+      .orderBy(asc(emailMessages.id))
+      .limit(LATE_BATCH);
+  }
+
+  /** Closes an email there is no longer a reason to send; one being sent now is left alone. */
+  async closeOutdated(id: string): Promise<void> {
+    await this.db
+      .update(emailMessages)
+      .set({ status: 'failed', failureReason: 'outdated' })
+      .where(and(eq(emailMessages.id, id), eq(emailMessages.status, 'pending'), unclaimed()));
+  }
+
+  /** Closes the emails that waited `GIVE_UP_AFTER_MS`, so none goes out later; how many. */
+  async giveUp(): Promise<number> {
+    const closed = await this.db
+      .update(emailMessages)
+      .set({ status: 'failed', failureReason: 'gave_up' })
+      .where(and(recentlyPending(), olderThan(GIVE_UP_AFTER_MS), unclaimed()))
+      .returning({ id: emailMessages.id });
+    return closed.length;
+  }
+
+  /** Whether a newer email of the same kind to the same address was started. */
+  private async hasNewer(dedupKey: string): Promise<boolean> {
+    const own = alias(emailMessages, 'own');
+    const newer = await this.db
+      .select({ id: emailMessages.id })
+      .from(emailMessages)
+      .innerJoin(
+        own,
+        and(
+          eq(emailMessages.recipientHash, own.recipientHash),
+          eq(emailMessages.template, own.template),
+          gt(emailMessages.createdAt, own.createdAt),
+        ),
+      )
+      .where(eq(own.dedupKey, dedupKey))
+      .limit(1);
+    return newer.length > 0;
+  }
+
   /**
    * Takes the email for this run, atomically, so two runs of the same job (BullMQ's stalled-job
    * re-run, or concurrent workers) never both send it. A row is free while `updated_at` still
@@ -152,14 +229,7 @@ export class EmailService {
         updatedAt: sql`greatest(clock_timestamp(), ${emailMessages.createdAt} + interval '1 microsecond')`,
       })
       .where(
-        and(
-          eq(emailMessages.dedupKey, dedupKey),
-          eq(emailMessages.status, 'pending'),
-          or(
-            eq(emailMessages.updatedAt, emailMessages.createdAt),
-            sql`${emailMessages.updatedAt} < now() - ${SEND_LEASE_MS} * interval '1 millisecond'`,
-          ),
-        ),
+        and(eq(emailMessages.dedupKey, dedupKey), eq(emailMessages.status, 'pending'), unclaimed()),
       )
       // As text: a JS Date would drop the microseconds `release` compares.
       .returning({
@@ -197,4 +267,27 @@ export class EmailService {
       this.logger.warn({ err: error, emailId: claim.id }, 'Could not release an email claim');
     }
   }
+}
+
+/** No live run holds the row (see `claim`). */
+function unclaimed() {
+  return or(
+    eq(emailMessages.updatedAt, emailMessages.createdAt),
+    sql`${emailMessages.updatedAt} < now() - ${SEND_LEASE_MS} * interval '1 millisecond'`,
+  );
+}
+
+/**
+ * Pending rows of the last 7 days, as long as the outbox keeps their events. By ID: a UUIDv7
+ * starts with its time, so the primary key serves this and `status` needs no index.
+ */
+function recentlyPending() {
+  return and(
+    eq(emailMessages.status, 'pending'),
+    sql`${emailMessages.id} > uuidv7(interval '-7 days')`,
+  );
+}
+
+function olderThan(ms: number) {
+  return sql`${emailMessages.createdAt} < now() - ${ms} * interval '1 millisecond'`;
 }

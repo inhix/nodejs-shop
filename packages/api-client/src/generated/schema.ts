@@ -1392,7 +1392,7 @@ export interface paths {
         post: operations["createShipment"];
         /**
          * Delete the order’s waybill (permission `orders:write`)
-         * @description A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. The shipment becomes `cancelled`, and the order can get a new one.
+         * @description A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. `shipmentId` names the shipment to delete, so a page loaded before a colleague made a new waybill cannot delete that one. The shipment becomes `cancelled`, and the order can get a new one.
          */
         delete: operations["cancelShipment"];
         options?: never;
@@ -9697,7 +9697,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order can no longer be cancelled (`order_not_cancellable`), or the customer is paying right now (`payment_in_progress`). */
+            /** @description The order can no longer be cancelled (`order_not_cancellable`), has a waybill to delete first (`shipment_exists`), or the customer is paying right now (`payment_in_progress`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10172,7 +10172,9 @@ export interface operations {
     };
     cancelShipment: {
         parameters: {
-            query?: never;
+            query: {
+                shipmentId: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -10226,7 +10228,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`). */
+            /** @description The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or the order has another waybill by now (`shipment_changed`). */
             409: {
                 headers: {
                     [name: string]: unknown;

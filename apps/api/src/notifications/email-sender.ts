@@ -17,7 +17,7 @@ export interface EmailSender {
 
 /** The provider did not take the email. */
 export class EmailSendError extends Error {
-  /** True for throttling, 5xx and no answer: the same email may go through later. */
+  /** False only when this message or recipient is refused; otherwise it may go through later. */
   readonly retryable: boolean;
   /** The provider's error name, e.g. `MessageRejected`. */
   readonly code: string;

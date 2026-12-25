@@ -3,6 +3,7 @@ import {
   adminShipmentSchema,
   bulkShipmentRequestSchema,
   bulkShipmentResponseSchema,
+  cancelShipmentQuerySchema,
   createShipmentRequestSchema,
   idParamsSchema,
 } from '@shop/contracts';
@@ -10,6 +11,7 @@ import type {
   AdminShipment,
   BulkShipmentRequest,
   BulkShipmentResponse,
+  CancelShipmentQuery,
   CreateShipmentRequest,
   IdParams,
   User,
@@ -17,7 +19,7 @@ import type {
 
 import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
-import { ValidBody, ValidParams } from '../http/validation.js';
+import { ValidBody, ValidParams, ValidQuery } from '../http/validation.js';
 import { ShipmentsService } from './shipments.service.js';
 
 /** Waybills from the admin panel (#249): `orders:write`, like the other order actions. */
@@ -42,16 +44,17 @@ export class AdminShipmentsController {
     return (await this.shipments.request(params.id, body, actor, requestId)).shipment;
   }
 
-  /** Deletes the live waybill (#251); a queued one is cancelled before it is created. */
+  /** Deletes the named live waybill (#251); a queued one is cancelled before it is created. */
   @Delete()
   @RequirePermission('orders:write')
   @ResponseSchema(adminShipmentSchema)
   cancel(
     @CurrentUser() actor: User,
     @ValidParams(idParamsSchema) params: IdParams,
+    @ValidQuery(cancelShipmentQuerySchema) query: CancelShipmentQuery,
     @RequestId() requestId: string,
   ): Promise<AdminShipment> {
-    return this.shipments.cancel(params.id, actor, requestId);
+    return this.shipments.cancel(params.id, query.shipmentId, actor, requestId);
   }
 }
 
