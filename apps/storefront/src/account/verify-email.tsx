@@ -1,8 +1,8 @@
 'use client';
 
-import { Alert, AlertDescription, buttonVariants } from '@shop/ui';
+import { Alert, AlertDescription, Button, buttonVariants } from '@shop/ui';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Link } from '../i18n/navigation';
 import {
@@ -24,15 +24,14 @@ type Status = 'pending' | VerifyEmailResult['result'];
  * in another account, is sent to sign in and comes back here to finish.
  */
 export function VerifyEmail() {
-  const t = useTranslations('Verify');
   const [status, setStatus] = useState<Status>('pending');
   const started = useRef(false);
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    // Whatever the link held goes to the server, which alone decides: a missing or malformed
-    // token is an invalid link there, without a call to the API.
-    const token = takeTokenFromLocation() ?? takeKeptVerificationToken();
+  // Out of the address, so "Спробувати ще раз" needs it here.
+  const link = useRef<string | null>(null);
+
+  const confirm = useCallback(() => {
+    const token = link.current;
+    setStatus('pending');
     verifyEmail(token).then(
       (answer) => {
         const signInFirst = answer.result === 'signIn' || answer.result === 'otherAccount';
@@ -45,6 +44,21 @@ export function VerifyEmail() {
     );
   }, []);
 
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    // Whatever the link held goes to the server, which alone decides: a missing or malformed
+    // token is an invalid link there, without a call to the API.
+    link.current = takeTokenFromLocation() ?? takeKeptVerificationToken();
+    confirm();
+  }, [confirm]);
+
+  return <VerifyEmailAnswer status={status} onRetry={confirm} />;
+}
+
+/** What the page says about the link; after a failure that says nothing about it, a retry. */
+export function VerifyEmailAnswer({ status, onRetry }: { status: Status; onRetry: () => void }) {
+  const t = useTranslations('Verify');
   const signInFirst = status === 'signIn' || status === 'otherAccount';
   return (
     <div className="flex flex-col gap-4" aria-live="polite">
@@ -62,6 +76,11 @@ export function VerifyEmail() {
         <Alert variant="destructive">
           <AlertDescription>{t(status)}</AlertDescription>
         </Alert>
+      )}
+      {status === 'error' && (
+        <Button type="button" className="h-11 px-5" onClick={onRetry}>
+          {t('retry')}
+        </Button>
       )}
       {signInFirst && (
         <>

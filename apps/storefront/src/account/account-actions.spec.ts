@@ -7,7 +7,7 @@ import {
   updateProfile,
 } from './account-actions';
 
-type Answer = { status: number; body?: unknown } | 'throw';
+type Answer = { status: number; body?: unknown; headers?: Record<string, string> } | 'throw';
 
 interface MockState {
   calls: { method: string; path: string; init: Record<string, unknown> | undefined }[];
@@ -42,7 +42,7 @@ function answer(method: string, path: string, init?: Record<string, unknown>) {
   const queue = state.answers.get(`${method} ${path}`) ?? [{ status: 500, body: {} }];
   const next = (queue.length > 1 ? queue.shift() : queue[0]) ?? { status: 500 };
   if (next === 'throw') return Promise.reject(new TypeError('fetch failed'));
-  const response = new Response(null, { status: next.status });
+  const response = new Response(null, next);
   return Promise.resolve(
     next.status < 400 ? { data: next.body, response } : { error: next.body, response },
   );
@@ -203,6 +203,26 @@ describe('signOutDevice', () => {
       error: 'not_found',
     });
     expect(state.calls).toEqual([]);
+  });
+});
+
+describe('the wait after too many requests (#432, Q12)', () => {
+  const limited = (retryAfter: string) => ({
+    status: 429,
+    body: problem(429, 'rate_limited'),
+    headers: { 'retry-after': retryAfter },
+  });
+
+  it.each([
+    ['600', { retryAfterMinutes: 10 }],
+    ['7200', { retryAfterHours: 2 }],
+  ])('passes on what the API answered (%s s)', async (retryAfter, wait) => {
+    state.answers.set('DELETE /me/sessions/{id}', [limited(retryAfter)]);
+    state.answers.set('GET /me/sessions', [limited(retryAfter)]);
+
+    const expected = { at: expect.any(Number) as number, error: 'rate_limited', ...wait };
+    expect(await signOutDevice(IDLE, form({ sessionId: PHONE }))).toEqual(expected);
+    expect(await signOutOtherDevices()).toEqual(expected);
   });
 });
 

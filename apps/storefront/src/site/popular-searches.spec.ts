@@ -7,8 +7,8 @@ const state = vi.hoisted(() => ({
   status: 200,
 }));
 
-vi.mock('../public-api-client', () => ({
-  getPublicApiClient: () => ({
+vi.mock('../kept-api-client', () => ({
+  getKeptApiClient: () => ({
     GET: (path: string, init: { params: { query: unknown } }) => {
       state.calls.push({ path, query: init.params.query });
       const response = new Response(null, { status: state.status });
