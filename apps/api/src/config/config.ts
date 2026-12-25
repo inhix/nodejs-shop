@@ -30,6 +30,7 @@ export const OFFICIAL_PROVIDER_URLS = {
   LIQPAY_API_URL: 'https://www.liqpay.ua',
   NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
   CHECKBOX_API_URL: 'https://api.checkbox.ua',
+  ANTHROPIC_API_URL: 'https://api.anthropic.com',
 } as const;
 
 /**
@@ -191,6 +192,14 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.CHECKBOX_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // The staff's helper in the admin (ADR 0038): an Anthropic API key, never logged. Unset: no
+  // helper, in production too; nothing else depends on it.
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  // Tests and local runs point this at a fake server; production must keep the default (below).
+  ANTHROPIC_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default(OFFICIAL_PROVIDER_URLS.ANTHROPIC_API_URL)
+    .transform((url) => url.replace(/\/+$/, '')),
   // Email (ADR 0023): `ses` in production and staging, `mailpit` in development (Docker Compose),
   // unset for none (tests). The From address must be verified in SES; links go to STOREFRONT_URL.
   EMAIL_SENDER: z.enum(['ses', 'mailpit']).optional(),
@@ -336,6 +345,12 @@ export const appConfigSchema = configSchema
       config.NODE_ENV !== 'production' ||
       config.CHECKBOX_API_URL === OFFICIAL_PROVIDER_URLS.CHECKBOX_API_URL,
     { path: ['CHECKBOX_API_URL'], message: 'Production must use Checkbox’s official API' },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.ANTHROPIC_API_URL === OFFICIAL_PROVIDER_URLS.ANTHROPIC_API_URL,
+    { path: ['ANTHROPIC_API_URL'], message: 'Production must use Anthropic’s official API' },
   )
   // Email (ADR 0023, #263): a sender needs a From address and the storefront for its links;
   // production sends through SES only.

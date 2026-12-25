@@ -18,6 +18,7 @@ export const PORTS = {
   // The admin's tests only (#542).
   admin: 4102,
   fakeNovaPoshta: 4110,
+  fakeClaude: 4111,
   storage: 54533,
 } as const;
 
@@ -33,6 +34,7 @@ export const ADMIN_CONTAINERS = { ...CONTAINERS, storage: 'shop-e2e-storage' } a
 export const STOREFRONT = `http://localhost:${String(PORTS.storefront)}`;
 export const ADMIN = `http://localhost:${String(PORTS.admin)}`;
 export const FAKE_NOVA_POSHTA = `http://127.0.0.1:${String(PORTS.fakeNovaPoshta)}`;
+export const FAKE_CLAUDE = `http://127.0.0.1:${String(PORTS.fakeClaude)}`;
 export const API = `http://127.0.0.1:${String(PORTS.api)}`;
 
 /**
@@ -121,6 +123,9 @@ export function adminApiEnv(keys: StorageKeys): Record<string, string> {
     NOVA_POSHTA_SENDER_ADDRESS_REF: 'e2e-sender-branch',
     NOVA_POSHTA_SENDER_PHONE: '+380501234567',
     FAKE_NOVA_POSHTA_PORT: String(PORTS.fakeNovaPoshta),
+    ANTHROPIC_API_URL: FAKE_CLAUDE,
+    ANTHROPIC_API_KEY: 'e2e-fake',
+    FAKE_CLAUDE_PORT: String(PORTS.fakeClaude),
   };
 }
 

@@ -1,3 +1,25 @@
 @import 'tailwindcss';
 /* The shared shadcn/ui theme; it also makes Tailwind scan @shop/ui's components. */
 @import '@shop/ui/styles.css';
+
+/*
+ * While the helper (#549) is open it takes 24rem of the page, so wide layouts need that much more
+ * screen: on a laptop, tables and filters then use their narrow layout instead of being cut off.
+ */
+@custom-variant lg {
+  @media (min-width: 88rem) {
+    @slot;
+  }
+  @media (min-width: 64rem) {
+    :where(body:not(:has([data-assistant]))) & {
+      @slot;
+    }
+  }
+}
+
+/* The open helper (#549) stands beside the page, not on it, where there is room for both. */
+@media (min-width: 64rem) {
+  body:has([data-assistant]) {
+    padding-right: 24rem;
+  }
+}

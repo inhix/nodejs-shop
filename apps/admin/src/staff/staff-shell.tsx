@@ -1,8 +1,10 @@
 import type { CurrentUser } from '@shop/contracts';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
+import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 
+import { Assistant } from '../assistant/assistant';
 import { SignOutButton } from './sign-out-button';
 import { StaffNav } from './staff-nav';
 
@@ -37,8 +39,11 @@ export async function StaffShell({ user, children }: StaffShellProps) {
         <aside className="border-b p-3 md:w-56 md:shrink-0 md:border-r md:border-b-0">
           <StaffNav role={user.role} />
         </aside>
-        <main className="w-full max-w-6xl flex-1 px-4 py-8 md:px-8">{children}</main>
+        <main className="w-full max-w-6xl min-w-0 flex-1 px-4 pt-8 pb-20 md:px-8">{children}</main>
       </div>
+      <Suspense fallback={null}>
+        <Assistant role={user.role} />
+      </Suspense>
     </div>
   );
 }

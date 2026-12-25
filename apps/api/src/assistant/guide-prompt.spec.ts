@@ -1,0 +1,37 @@
+import { STAFF_GUIDE } from '@shop/staff-guide';
+import { describe, expect, it } from 'vitest';
+
+import { contextFor, instructionsFor, openTopicLookup } from './guide-prompt.js';
+
+describe("the helper's prompt", () => {
+  it('lists every question an administrator can read about', () => {
+    const instructions = instructionsFor('admin');
+    for (const { slug, questions } of STAFF_GUIDE) {
+      for (const { id, question } of questions) {
+        expect(instructions).toContain(`- /help/${slug}#${id} ${question}`);
+      }
+    }
+  });
+
+  it("keeps administrators' topics from staff, but says whom to ask", () => {
+    expect(instructionsFor('staff')).not.toContain('/help/users#');
+    expect(instructionsFor('staff')).toContain('Only administrators can open «Звіти»');
+    expect(contextFor('staff', '/reports')).toContain('no topic');
+    expect(openTopicLookup('staff').argument.values).not.toContain('users');
+    expect(openTopicLookup('admin').argument.values).toContain('users');
+  });
+
+  it("sends the page's topics, and never the order's ID", () => {
+    const id = '01a2a75f-61d6-7e85-9624-d03d4c290f38';
+    const context = contextFor('staff', `/orders/${id}`);
+    expect(context).toContain('# Замовлення (page /orders)');
+    expect(context).toContain('# Повернення та гроші');
+    expect(context).not.toContain(id);
+  });
+
+  it('opens a topic with its steps numbered', async () => {
+    const topic = await openTopicLookup('staff').run('stock');
+    expect(topic).toContain('## Як оновити залишок? (/help/stock#change)');
+    expect(topic).toMatch(/\n1\. .+\n2\. /);
+  });
+});

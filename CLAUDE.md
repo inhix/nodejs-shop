@@ -35,7 +35,7 @@ docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
 ## Architecture rules
 
 - The API is a modular monolith. Modules: catalog, cart, checkout, orders, payments,
-  inventory, users, shipping, fiscalization, notifications.
+  inventory, users, shipping, fiscalization, notifications, assistant (the staff's helper, no tables).
 - A module never reads or writes another module's tables. Cross-module access goes through
   the other module's exported service or through domain events.
 - Next.js apps only render UI and call the API through `packages/api-client`.
@@ -227,6 +227,7 @@ pnpm --filter @shop/api fake:payments   # fake monobank and LiqPay on :3009 (doc
 pnpm --filter @shop/api fake:nova-poshta   # fake Nova Poshta on :3010 (docs/runbooks/nova-poshta-sandbox.md)
 pnpm --filter @shop/api exec vitest run test/app.spec.ts   # a single test file
 pnpm --filter @shop/api exec vitest run test/health.int.spec.ts   # integration (needs Docker)
+pnpm --filter @shop/api fake:claude   # fake Claude for the staff's helper on :3011 (docs/runbooks/staff-helper.md)
 docker build -f apps/api/Dockerfile -t shop-api .         # API image (from repo root)
 docker run ... shop-api node dist/worker.js               # the same image as the worker (ADR 0018)
 docker build -f apps/storefront/Dockerfile -t shop-storefront .   # storefront image

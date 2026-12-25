@@ -82,6 +82,7 @@
           "ui",
           "next-session",
           "staff-guide",
+          "assistant",
           "config",
           "infra",
           "ci",
