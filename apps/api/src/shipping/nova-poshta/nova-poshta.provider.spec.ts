@@ -227,6 +227,21 @@ describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
     });
   });
 
+  it('stops waiting for an answer that never comes (TS9 of #470)', async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(20));
+    try {
+      server.use(http.post(ENDPOINT, () => new Promise<never>(() => undefined)));
+      await expect(provider.listPoints(1)).rejects.toMatchObject({
+        retryable: true,
+        outcomeUnknown: true,
+      });
+      expect(limit.mock.calls[0]?.[0]).toBeLessThanOrEqual(CARRIER_CALL_LIMIT_MS);
+    } finally {
+      limit.mockRestore();
+    }
+  });
+
   it('knows a refused connection never reached Nova Poshta', async () => {
     const baseUrl = `http://127.0.0.1:${String(await closedPort())}`;
     const offline = new NovaPoshtaProvider({ baseUrl, apiKey: API_KEY });

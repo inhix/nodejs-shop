@@ -29,10 +29,12 @@ import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { CreateWaybillJob } from '../../src/shipping/create-waybill.job.js';
+import { kyivDate } from '../../src/shipping/nova-poshta/nova-poshta.provider.js';
 import { RetryWaybillsJob } from '../../src/shipping/retry-waybills.job.js';
 import { ShipmentsService } from '../../src/shipping/shipments.service.js';
-import { SHIPPING_PROVIDER } from '../../src/shipping/shipping-provider.js';
-import { pickupPoints, shipments } from '../../src/shipping/shipping.schema.js';
+import { CARRIER_CALL_LIMIT_MS, SHIPPING_PROVIDER } from '../../src/shipping/shipping-provider.js';
+import type { ShippingProvider } from '../../src/shipping/shipping-provider.js';
+import { deliveryCities, pickupPoints, shipments } from '../../src/shipping/shipping.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -320,11 +322,21 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       weightKg: 1.5,
     });
     expect(recipientCalls()).toHaveLength(1);
+    // Whoever collects the parcel shows a document with this name.
+    expect(recipientCalls()[0]?.methodProperties).toMatchObject({
+      LastName: 'Коваль',
+      FirstName: 'Олена',
+      Phone: '380501234567',
+    });
     const [point] = await database.db
-      .select()
+      .select({ providerRef: pickupPoints.providerRef, cityRef: deliveryCities.providerRef })
       .from(pickupPoints)
+      .innerJoin(deliveryCities, eq(deliveryCities.id, pickupPoints.cityId))
       .where(eq(pickupPoints.id, placed.pointId));
     expect(waybillCalls()[0]?.methodProperties).toMatchObject({
+      CityRecipient: point?.cityRef,
+      DateTime: kyivDate(new Date()),
+      Weight: '1.5',
       PayerType: 'Recipient',
       PaymentMethod: 'Cash',
       Cost: '1251',
@@ -335,6 +347,8 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       RecipientsPhone: '380501234567',
     });
     expect(waybillCalls()[0]?.methodProperties).not.toHaveProperty('AfterpaymentOnGoodsCost');
+    // Only a locker parcel is described as a seat.
+    expect(waybillCalls()[0]?.methodProperties).not.toHaveProperty('OptionsSeat');
     const [audit] = await database.db
       .select()
       .from(auditLog)
@@ -403,12 +417,17 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     const queued = adminShipmentSchema.parse(response.json());
     expect(queued.status).toBe('queued');
 
-    await job().handle({
-      eventId: randomUUID(),
-      type: 'shipment.requested',
-      occurredAt: new Date().toISOString(),
-      payload: { shipmentId: queued.id, orderId: placed.id },
-    } as never);
+    const run = () =>
+      job().handle({
+        eventId: randomUUID(),
+        type: 'shipment.requested',
+        occurredAt: new Date().toISOString(),
+        payload: { shipmentId: queued.id, orderId: placed.id },
+      } as never);
+    // Still down: the job fails, so that it is tried again (TS2 of #470).
+    answers.CounterpartyGeneral = [HttpResponse.error()];
+    await expect(run()).rejects.toThrow(/queued/);
+    await run();
 
     const [row] = await shipmentRows(placed.id);
     expect(row?.status).toBe('created');
@@ -668,6 +687,35 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     expect(shipment.status).toBe('creating');
   });
 
+  it('keeps a stale caller from marking the row refused (TO3 of #427)', async () => {
+    const placed = await order('card');
+    answers['InternetDocumentGeneral.save'] = [refusal('20000300434')];
+    duringWaybill = async () => {
+      await database.db
+        .update(shipments)
+        .set({ claimedUntil: sql`now() + interval '5 minutes'` })
+        .where(eq(shipments.orderId, placed.id));
+    };
+
+    await ship(placed.id);
+
+    // A failed one would let staff ask for a second waybill while the other attempt makes one.
+    expect(await shipmentRows(placed.id)).toMatchObject([{ status: 'creating', errorCodes: [] }]);
+  });
+
+  it('holds a claim for longer than its two calls may take (TO4 of #427)', async () => {
+    const placed = await order('card');
+    let heldForMs = 0;
+    duringRecipient = async () => {
+      const [row] = await shipmentRows(placed.id);
+      heldForMs = (row?.claimedUntil?.getTime() ?? 0) - Date.now();
+    };
+
+    await ship(placed.id);
+
+    expect(heldForMs).toBeGreaterThan(2 * CARRIER_CALL_LIMIT_MS);
+  });
+
   it('sends a locker parcel as a seat, within the locker limits', async () => {
     const placed = await order('card', { kind: 'locker' });
     const response = await ship(placed.id, {
@@ -677,7 +725,11 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       heightCm: 40,
     });
     expect(response.statusCode).toBe(201);
-    expect(waybillCalls()[0]?.methodProperties).toHaveProperty('OptionsSeat');
+    expect(waybillCalls()[0]?.methodProperties).toMatchObject({
+      OptionsSeat: [
+        { volumetricLength: '60', volumetricWidth: '30', volumetricHeight: '40', weight: '2' },
+      ],
+    });
   });
 
   it.each([
@@ -880,6 +932,25 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
 
       expect(response.statusCode).toBe(409);
       expect(code(response)).toBe('shipment_busy');
+      expect(await app.get(ShipmentsService).staffOptions(placed.id)).toMatchObject({
+        live: true,
+        delete: false,
+      });
+    });
+
+    it('leaves a parcel Nova Poshta took while staff were deleting it (TS8 of #470)', async () => {
+      const placed = await order('cod');
+      const created = adminShipmentSchema.parse((await ship(placed.id)).json());
+      const provider = app.get<ShippingProvider>(SHIPPING_PROVIDER);
+      vi.spyOn(provider, 'deleteWaybill').mockImplementationOnce(async () => {
+        await track(placed.id, 'in_transit', ['parcel_accepted']);
+      });
+
+      const response = await remove(placed.id);
+
+      expect(response.statusCode).toBe(409);
+      expect((await shipmentRows(placed.id))[0]?.status).toBe('in_transit');
+      expect(await cancelledEvents(created.id)).toEqual([]);
     });
 
     it('deletes one whose attempt died before asking for a waybill (#427 O1)', async () => {
@@ -890,6 +961,11 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
         .update(shipments)
         .set({ status: 'creating', claimedUntil: sql`now() - interval '1 second'` })
         .where(eq(shipments.id, queued.id));
+      // The order page offers it too (TS15 of #470).
+      expect(await app.get(ShipmentsService).staffOptions(placed.id)).toMatchObject({
+        live: true,
+        delete: true,
+      });
 
       const response = await remove(placed.id);
 
