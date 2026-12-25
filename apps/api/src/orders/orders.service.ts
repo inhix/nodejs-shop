@@ -674,6 +674,15 @@ export class OrdersService {
     return kinds.length > 0 && kinds.every((row) => row.kind === 'sample');
   }
 
+  /** Whether the order goes to a parcel locker: it is paid by card only (ADR 0020). */
+  async goesToLocker(orderId: string): Promise<boolean> {
+    const [order] = await this.db
+      .select({ delivery: orders.deliverySnapshot })
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    return order?.delivery?.kind === 'locker';
+  }
+
   /**
    * What a fiscal receipt needs from an order (ADR 0021, #259): the snapshotted lines (Ukrainian
    * name, item code, unit price, quantity), the discount, the shipping charge and the customer's email.

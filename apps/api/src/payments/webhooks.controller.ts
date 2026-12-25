@@ -11,7 +11,7 @@ import type { FastifyRequest } from 'fastify';
 
 import { Public } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
-import { ValidBody } from '../http/validation.js';
+import { SignedBody, ValidBody } from '../http/validation.js';
 import { liqpayCallbackUpdate } from './liqpay/liqpay-update.js';
 import { monobankWebhookUpdate } from './monobank/monobank-update.js';
 import { PaymentsService } from './payments.service.js';
@@ -35,7 +35,7 @@ export class WebhooksController {
   async monobank(
     @Req() request: RawBodyRequest<FastifyRequest>,
     @Headers(MONOBANK_SIGNATURE_HEADER) signature: string | undefined,
-    @ValidBody(monobankWebhookBodySchema) body: unknown,
+    @SignedBody(monobankWebhookBodySchema) body: unknown,
   ): Promise<WebhookAck> {
     const raw = request.rawBody;
     await this.service.handleWebhook('monobank', raw, signature, () =>

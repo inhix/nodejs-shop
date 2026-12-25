@@ -132,8 +132,13 @@ filter in `src/http/problem-details.filter.ts`:
   escapes, zero-width spaces, right-to-left overrides); long texts keep line breaks, tabs and
   the zero-width joiner. Use `lineTextSchema` / `longTextSchema` from `packages/contracts`
   for new text fields (#128).
+- A NUL character anywhere in a body, a query or a path is refused before the schema, with the
+  field code `nul_character`: Postgres stores none, so it would be a 500 (#425 N6). The check is
+  in `ZodValidationPipe`, so every route has it; only a provider's signed webhook body
+  (`@SignedBody`) is exempt.
 - A rule across fields is reported at the field to fix, with Zod's `custom` code: e.g.
-  `minPrice` above `maxPrice` on `GET /store/products` (#128).
+  `minPrice` above `maxPrice` on `GET /store/products` (#128), or a fabric's `minQuantity` that is
+  not a multiple of its `quantityStep` (#425 N9).
 - Rules checked by a service are reported the same way, as a field error with its own
   `code`: `incorrect_password` (wrong current password on `POST /me/password`),
   `password_unchanged` (its new password is the current one) and `password_breached` (the
@@ -158,10 +163,10 @@ filter in `src/http/problem-details.filter.ts`:
   415 `unsupported_media_type`, documented on every operation with a body (#185 J15).
 - 400 or 409 for a refused request: **400** when what the request asks for cannot be done as
   asked (`cart_empty`, `zero_total`, `order_too_large`, `cod_not_available_at_locker`,
-  `cod_not_available_for_samples` at checkout (409 when switching an order),
+  `cod_not_available_for_samples` at checkout (both 409 when switching an order),
   `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`,
   `invalid_verification_token`, `invalid_password_reset_token`, the cart's line and quantity
-  limits); **403** `verification_for_other_account` for a confirmation link opened in another
+  limits (`cart_limit`), and a fabric length off its minimum or step (`invalid_quantity`)); **403** `verification_for_other_account` for a confirmation link opened in another
   account;
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
