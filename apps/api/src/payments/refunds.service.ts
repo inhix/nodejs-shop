@@ -50,6 +50,12 @@ const RECHECK_UNCONFIRMED_MS = 24 * 60 * 60 * 1000;
 
 /** Processing refunds one reconciliation pass checks. */
 const RECONCILE_BATCH = 100;
+/**
+ * How long one run may keep starting provider checks (#472 T10): a refund can take three calls at
+ * their 10 s timeout, and the payments queue does nothing else meanwhile. The next run goes on with
+ * the refunds that waited longest.
+ */
+const BUDGET_MS = 30 * 1000;
 
 /** A refund staff still have to send from the bank and record: COD (#257), or a refused card one. */
 const WAITING_FOR_TRANSFER = { method: 'bank_transfer', status: 'pending' } as const;
@@ -787,9 +793,10 @@ export class RefundsService {
   /**
    * Asks the providers about processing refunds (the reconciliation job, every 5 minutes): each
    * every 5 minutes in its first hour, then hourly; after 14 days unconfirmed it is reported and
-   * asked daily. Returns how many it settled.
+   * asked daily. Starts no check after `budgetMs`, but always makes one. Returns how many it settled.
    */
-  async reconcile(now: Date = new Date()): Promise<number> {
+  async reconcile(now: Date = new Date(), budgetMs: number = BUDGET_MS): Promise<number> {
+    const deadline = Date.now() + budgetMs;
     const due = await this.db
       .select()
       .from(refunds)
@@ -812,7 +819,8 @@ export class RefundsService {
       .orderBy(sql`${refunds.lastCheckedAt} ASC NULLS FIRST`, asc(refunds.id))
       .limit(RECONCILE_BATCH);
     let settled = 0;
-    for (const refund of due) {
+    for (const [index, refund] of due.entries()) {
+      if (index > 0 && Date.now() >= deadline) break;
       if (now.getTime() - refund.createdAt.getTime() > UNCONFIRMED_AFTER_MS) {
         this.logger.error(
           { refundId: refund.id, orderId: refund.orderId },
@@ -831,9 +839,13 @@ export class RefundsService {
   /**
    * Refunds for orders already in `refund_pending` without one (decision 2): the catch-up job,
    * hourly. Covers orders that entered it before refunds existed, and any event missed later.
-   * Excess payments not given back are covered the same way (#424).
+   * Excess payments not given back are covered the same way (#424). Only sending the stuck ones
+   * waits for a provider, so only that part keeps to `budgetMs`, after at least one.
    */
-  async requestMissing(now: Date = new Date()): Promise<{ created: number; resent: number }> {
+  async requestMissing(
+    now: Date = new Date(),
+    budgetMs: number = BUDGET_MS,
+  ): Promise<{ created: number; resent: number }> {
     let created = 0;
     for (const orderId of await this.orders.idsInStatus('refund_pending', CATCH_UP_BATCH)) {
       // A provider that refused is asked again once a day, not hourly (#257, Q5).
@@ -855,10 +867,13 @@ export class RefundsService {
           lt(refunds.createdAt, new Date(now.getTime() - RECHECK_LATER_MS)),
         ),
       )
-      .orderBy(asc(refunds.createdAt))
+      // Each try moves `updated_at`, so the ones left out this time come first next time.
+      .orderBy(asc(refunds.updatedAt), asc(refunds.id))
       .limit(CATCH_UP_BATCH);
+    const deadline = Date.now() + budgetMs;
     let resent = 0;
-    for (const { id } of stuck) {
+    for (const [index, { id }] of stuck.entries()) {
+      if (index > 0 && Date.now() >= deadline) break;
       const outcome = await this.process(id);
       if (outcome !== 'retry' && outcome !== 'in_flight') resent += 1;
     }
