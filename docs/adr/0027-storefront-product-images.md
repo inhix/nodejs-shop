@@ -98,6 +98,11 @@ has no alt text.
 `GET /store/categories` returns it with the category's product count and lowest price, computed
 on request. The storefront caches the answer, and no counters have to be kept in step.
 
+*Amended by #432 (Q9), 2026-12-25:* the lowest price is that of the cheapest product that can be bought
+now, or of the cheapest of all when everything in the category is sold out. The same rule gives a
+product's own "від", its price filter and its place when sorted by price: the cheapest variant in
+stock, or the cheapest of all when none is. Before, "від 100 ₴" could be the price of a sold-out one.
+
 ### 2026-12-24: the admin (#444)
 
 The admin sets its pages' policy in the proxy too, with the same media origin in `img-src`. Staff's

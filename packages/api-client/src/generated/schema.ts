@@ -4428,7 +4428,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price (subcategories included). */
+            /** @description Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price of what is in stock, or of everything when it is all sold out (subcategories included). */
             200: {
                 headers: {
                     [name: string]: unknown;

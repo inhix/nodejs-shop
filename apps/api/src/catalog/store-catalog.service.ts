@@ -240,7 +240,9 @@ export class StoreCatalogService {
 
   /** Categories with their totals and image, in menu order: all of them, or only `ids`. */
   private async summariesOf(locale: Locale, ids?: readonly string[]): Promise<StoreCategory[]> {
-    const result = await this.db.execute(categorySummaries(ids));
+    const result = await this.db.execute(
+      categorySummaries(this.inventory.availableQuantities(), ids),
+    );
     const rows = z.array(categorySummaryRowSchema).parse(result.rows);
     return rows.map((row) => {
       // One measure, or there is no price to compare: a metre is not a piece.
@@ -365,8 +367,9 @@ export class StoreCatalogService {
       ORDER BY ${order}
       LIMIT ${query.limit + 1}
     `);
+    // Counted without the cards' other columns, or the stock of every product would be read for it.
     const counted = await this.db.execute(
-      sql`${cards} SELECT count(*) AS total FROM cards ${whereAll(filters)}`,
+      sql`${await this.cards(query, search, 'counts')} SELECT count(*) AS total FROM cards ${whereAll(filters)}`,
     );
     const total = z.object({ total: z.coerce.number().int() }).parse(counted.rows[0]).total;
 
@@ -444,14 +447,13 @@ export class StoreCatalogService {
       query.category === undefined
         ? undefined
         : sql`p.category_id = ANY(${uuidArray(await this.categoryIds(query.category))})`;
-    // One quantity of a piece, one minimum cut of fabric (ADR 0032). An aggregate, not EXISTS:
-    // Postgres turns EXISTS into one scan of the whole shop's stock, even for a page of 24 (#425 N4).
-    const inStock = sql`(
-      SELECT coalesce(bool_or(stock.available >= v.min_quantity), false)
-      FROM product_variants v
-      JOIN (${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id
-      WHERE v.product_id = p.id AND v.deleted_at IS NULL
-    ) AS in_stock,`;
+    const stock = sql`(${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id`;
+    // The price depends on what is in stock, so counting by price needs the stock too.
+    const byStock =
+      columns === 'card' ||
+      query.inStock === true ||
+      query.minPrice !== undefined ||
+      query.maxPrice !== undefined;
     const cardOnly = sql`
       p.slug, p.name, p.category_id, cheapest.currency,
       ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
@@ -465,9 +467,8 @@ export class StoreCatalogService {
     // would mean the subquery's own table (the bug found in #78).
     return sql`
       WITH cards AS (
-        SELECT p.id, cheapest.price_amount, cheapest.measure,
+        SELECT p.id, cheapest.price_amount, cheapest.measure, cheapest.in_stock,
           ${columns === 'card' ? cardOnly : sql``}
-          ${columns === 'card' || query.inStock === true ? inStock : sql``}
           -- Details and colours (ADR 0033); the join is on product_details' key.
           d.fibre_group, d.width_cm, d.density_gsm, d.pattern,
           ARRAY(
@@ -478,14 +479,18 @@ export class StoreCatalogService {
         JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
         LEFT JOIN product_details d ON d.product_id = p.id
         -- The price customers read and filter by: per piece, or per metre for fabric, whose
-        -- stored price is per 10 cm (ADR 0032). A product's variants share one measure.
+        -- stored price is per 10 cm (ADR 0032). A product's variants share one measure. The
+        -- cheapest variant that can be bought; of all of them only when none can (#432 Q9).
         JOIN LATERAL (
           SELECT v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
               AS price_amount,
-            v.currency, v.measure
+            v.currency, v.measure,
+            -- One quantity of a piece, one minimum cut of fabric (ADR 0032).
+            ${byStock ? sql`coalesce(stock.available >= v.min_quantity, false)` : sql`false`} AS in_stock
           FROM product_variants v
+          ${byStock ? sql`LEFT JOIN ${stock}` : sql``}
           WHERE v.product_id = p.id AND v.deleted_at IS NULL
-          ORDER BY 1, v.id
+          ORDER BY in_stock DESC, price_amount, v.id
           LIMIT 1
         ) cheapest ON true
         WHERE p.status = 'active' AND p.deleted_at IS NULL

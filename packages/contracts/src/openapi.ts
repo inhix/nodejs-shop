@@ -609,7 +609,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': {
           description:
-            'Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price (subcategories included).',
+            'Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price of what is in stock, or of everything when it is all sold out (subcategories included).',
           content: { 'application/json': { schema: storeCategoryListSchema } },
         },
         '400': invalidRequest,
