@@ -170,6 +170,7 @@ import {
   sendRequestSchema,
   sentRequestSchema,
 } from './assistant/assistant.js';
+import { productTextRequestSchema, productTextSchema } from './assistant/product-texts.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
 const SESSION_SECURITY = [{ session: [] }];
@@ -1895,6 +1896,33 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '429': rateLimited,
         '503': problem('The helper is not set up (`assistant_not_configured`).'),
+      },
+    },
+  },
+  '/admin/assistant/product-texts': {
+    post: {
+      operationId: 'suggestProductText',
+      tags: ['admin'],
+      summary: 'Suggest a text for a product (permission `catalog:write`)',
+      description:
+        'Writes, improves or shortens the Ukrainian description, or translates the name and the description into English, only from what is sent. Nothing is saved. At most 30 an hour for each person. Takes up to a minute.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: productTextRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The suggested text.',
+          content: { 'application/json': { schema: productTextSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '422': problem(
+          'The model declined (`text_refused`), or the text is too long for it (`text_too_long`).',
+        ),
+        '429': rateLimited,
+        '503': problem(
+          'The helper is not set up (`assistant_not_configured`) or did not answer (`assistant_unavailable`).',
+        ),
       },
     },
   },

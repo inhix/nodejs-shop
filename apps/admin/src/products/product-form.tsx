@@ -19,6 +19,7 @@ import { FormResult } from './form-result';
 import { saveProduct } from './product-form-actions';
 import { fieldsOf, PRODUCT_FIELDS } from './product-form-state';
 import type { ProductField, ProductFormState } from './product-form-state';
+import { ProductTextHelper } from './product-text-helper';
 import { SlugField } from './slug-field';
 import { useDetailsText } from './use-details-text';
 
@@ -30,10 +31,12 @@ const send = keepingTyped<ProductFormState>(saveProduct, (form) => ({
 interface ProductFormProps {
   product: AdminProduct;
   categories: readonly CategoryOption[];
+  /** Whether the shop has the helper, which can suggest texts (#563). */
+  canSuggest: boolean;
 }
 
 /** A product's texts, category, status, address (#455) and fabric details (#456). */
-export function ProductForm({ product, categories }: ProductFormProps) {
+export function ProductForm({ product, categories, canSuggest }: ProductFormProps) {
   const t = useTranslations('ProductForm');
   const tStatus = useTranslations('ProductStatus');
   const [state, run, pending] = useActionState(send, {});
@@ -81,12 +84,18 @@ export function ProductForm({ product, categories }: ProductFormProps) {
           defaultValue={values.descriptionUk}
           maxLength={10_000}
         />
+        {canSuggest && (
+          <ProductTextHelper language="uk" product={product} categories={categories} />
+        )}
         <TextAreaField
           {...field('descriptionEn')}
           defaultValue={values.descriptionEn}
           maxLength={10_000}
           lang="en"
         />
+        {canSuggest && (
+          <ProductTextHelper language="en" product={product} categories={categories} />
+        )}
         <SelectField {...field('categoryId')} value={values.categoryId}>
           <CategoryOptions options={categories} />
         </SelectField>

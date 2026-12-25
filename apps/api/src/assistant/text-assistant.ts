@@ -1,4 +1,4 @@
-import type { AssistantEvent, AssistantMessage, RequestDraft } from '@shop/contracts';
+import type { AssistantEnd, AssistantEvent, AssistantMessage, RequestDraft } from '@shop/contracts';
 import type { z } from 'zod';
 
 /** Something the assistant may look up while it answers. It only reads, never changes anything. */
@@ -35,12 +35,26 @@ export interface AssistantRequest {
   readonly signal: AbortSignal;
 }
 
+/** One text to write, answered whole and in a fixed shape. */
+export interface CompositionRequest<T> {
+  readonly instructions: string;
+  readonly task: string;
+  /** The answer's shape, its limits included: what breaks them is not an answer. */
+  readonly schema: z.ZodType<T>;
+}
+
+export type Composition<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly reason: Exclude<AssistantEnd, 'complete'> };
+
 /**
  * Writes text with a language model (ADR 0038). Business code depends on this, never on Claude.
  * The answer always ends with one `end` event; a failure is that event, never an exception.
  */
 export interface TextAssistant {
   answer(request: AssistantRequest): AsyncIterable<AssistantEvent>;
+  /** Never throws because of the model: a failure is a `reason`. */
+  compose<T>(request: CompositionRequest<T>): Promise<Composition<T>>;
 }
 
 export const TEXT_ASSISTANT = Symbol('TEXT_ASSISTANT');

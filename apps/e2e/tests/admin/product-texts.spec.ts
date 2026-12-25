@@ -1,0 +1,49 @@
+import { checkAccessibility, expect, hydrated } from '../shop.js';
+import { test } from './admin.js';
+
+test('the helper suggests a description and its translation, and only saving keeps them', async ({
+  browser,
+  staff,
+}, testInfo) => {
+  const context = await browser.newContext({ storageState: staff });
+  const page = await context.newPage();
+  await page.goto('/products?q=E2E-FAB-07');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /Тканина/ })
+    .first()
+    .click();
+  const ukrainian = page.getByLabel('Опис українською');
+  const english = page.getByLabel('Опис англійською');
+  const writing = page.getByRole('group', { name: 'Допомога з описом' });
+  const translating = page.getByRole('group', { name: 'Допомога з перекладом' });
+  await hydrated(writing.getByRole('button', { name: 'Написати опис' }));
+  const before = await ukrainian.inputValue();
+
+  // Enter writes; in any other field it would save the form.
+  await writing.getByLabel('Що варто сказати в описі').fill('підійде для штор');
+  await page.keyboard.press('Enter');
+  await expect(writing).toContainText('підійде для штор.');
+  await expect(ukrainian).toHaveValue(before);
+  await checkAccessibility(page, testInfo, 'a suggested description');
+  await writing.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(writing.getByRole('button', { name: 'Вставити' })).toBeHidden();
+  await expect(ukrainian).toHaveValue(before);
+
+  await writing.getByRole('button', { name: 'Написати опис' }).click();
+  await writing.getByRole('button', { name: 'Вставити' }).click();
+  await expect(ukrainian).toHaveValue(/підійде для штор/);
+  await expect(ukrainian).toBeFocused();
+
+  await translating.getByRole('button', { name: 'Перекласти з української' }).click();
+  await translating.getByRole('button', { name: 'Вставити' }).click();
+  await expect(page.getByLabel('Назва англійською')).toHaveValue(/^In English: Тканина/);
+  await expect(english).toHaveValue(/^In English: .*підійде для штор/s);
+
+  await page.getByRole('button', { name: 'Зберегти', exact: true }).click();
+  await expect(page.getByText('Збережено.').first()).toBeVisible();
+  await page.reload();
+  await expect(ukrainian).toHaveValue(/підійде для штор/);
+  await expect(english).toHaveValue(/підійде для штор/);
+  await context.close();
+});

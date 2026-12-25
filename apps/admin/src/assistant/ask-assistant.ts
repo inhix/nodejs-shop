@@ -1,5 +1,9 @@
 import 'server-only';
-import { assistantQuestionSchema, sendRequestSchema } from '@shop/contracts';
+import {
+  assistantQuestionSchema,
+  productTextRequestSchema,
+  sendRequestSchema,
+} from '@shop/contracts';
 import { toApiError } from '@shop/next-session/api-error';
 import { problem } from '@shop/next-session/route-answer';
 import { assertSameOrigin, CrossOriginRequestError } from '@shop/next-session/same-origin';
@@ -35,6 +39,19 @@ export function sendRequestToDeveloper(request: Request): Promise<Response> {
     const { data, error, response } = await client.POST('/admin/assistant/requests', { body });
     if (data === undefined) return problem(response.status, toApiError(error, response).code);
     return Response.json(data, { status: 201, headers: { 'cache-control': 'no-store' } });
+  });
+}
+
+/** Asks the API for a product text and answers with the suggestion (#563). */
+export function suggestProductText(request: Request): Promise<Response> {
+  return passOn(request, productTextRequestSchema, async (body) => {
+    const client = await getApiClient();
+    const { data, error, response } = await client.POST('/admin/assistant/product-texts', {
+      body,
+      signal: request.signal,
+    });
+    if (data === undefined) return problem(response.status, toApiError(error, response).code);
+    return Response.json(data, { headers: { 'cache-control': 'no-store' } });
   });
 }
 

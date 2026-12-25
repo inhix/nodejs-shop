@@ -4,7 +4,8 @@ vi.mock('server-only', () => ({}));
 const POST = vi.fn();
 vi.mock('../api-client', () => ({ getApiClient: () => Promise.resolve({ POST }) }));
 
-const { askAssistant, sendRequestToDeveloper } = await import('./ask-assistant');
+const { askAssistant, sendRequestToDeveloper, suggestProductText } =
+  await import('./ask-assistant');
 
 const QUESTION = { page: '/orders', messages: [{ role: 'user', text: 'Як?' }] };
 
@@ -76,5 +77,23 @@ describe('POST /api/assistant/requests (#549)', () => {
     expect((await sendRequestToDeveloper(request(REQUEST, 'https://evil.test'))).status).toBe(403);
     expect((await sendRequestToDeveloper(request({ ...REQUEST, title: '' }))).status).toBe(400);
     expect(POST).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/assistant/product-texts (#563)', () => {
+  const WRITE = { action: 'write', product: { name: 'Льон', colors: [] } };
+
+  beforeEach(() => {
+    POST.mockReset();
+  });
+
+  it('passes the suggestion on, and refuses another site', async () => {
+    POST.mockResolvedValue({ data: { description: 'Опис.' }, response: new Response() });
+    const answer = await suggestProductText(request(WRITE));
+    expect(await answer.json()).toEqual({ description: 'Опис.' });
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect((await suggestProductText(request(WRITE, 'https://evil.test'))).status).toBe(403);
+    expect((await suggestProductText(request({ action: 'improve' }))).status).toBe(400);
+    expect(POST).toHaveBeenCalledOnce();
   });
 });

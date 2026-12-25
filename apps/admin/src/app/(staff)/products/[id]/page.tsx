@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
+import { loadAssistantStatus } from '../../../../assistant/load-status';
 import { categoryOptions } from '../../../../categories/category-tree';
 import { loadCategories } from '../../../../categories/load-categories';
 import { loadProduct } from '../../../../products/load-product';
@@ -26,7 +27,11 @@ export default async function ProductPage({ params, searchParams }: PageProps<'/
   await requireStaff();
   const id = idParamsSchema.safeParse(await params);
   if (!id.success) notFound();
-  const [loaded, tree] = await Promise.all([loadProduct(id.data.id), loadCategories()]);
+  const [loaded, tree, { available }] = await Promise.all([
+    loadProduct(id.data.id),
+    loadCategories(),
+    loadAssistantStatus(),
+  ]);
   if (!loaded.ok && loaded.error.status === 404) notFound();
   if (!loaded.ok || !tree.ok) return <ProductUnavailable />;
   const t = await getTranslations('ProductForm');
@@ -39,7 +44,11 @@ export default async function ProductPage({ params, searchParams }: PageProps<'/
           <AlertDescription>{t('created')}</AlertDescription>
         </Alert>
       )}
-      <ProductForm product={product} categories={categoryOptions(tree.data.items)} />
+      <ProductForm
+        product={product}
+        categories={categoryOptions(tree.data.items)}
+        canSuggest={available}
+      />
       <ProductPhotos product={product} />
       <ProductVariants product={product} />
       <ProductDelete product={product} />

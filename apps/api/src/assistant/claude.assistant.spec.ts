@@ -313,3 +313,64 @@ describe('ClaudeAssistant', () => {
     expect(await ask(AbortSignal.abort())).toEqual([]);
   });
 });
+
+describe('ClaudeAssistant.compose', () => {
+  const schema = z.strictObject({ description: z.string().max(20) });
+  const compose = () =>
+    new ClaudeAssistant({ apiKey: 'secret-key', baseUrl: CLAUDE }).compose({
+      instructions: 'RULES',
+      task: 'Task: write',
+      schema,
+    });
+
+  it('asks for the shape and returns what fits it', async () => {
+    const { sent } = claude(() => streamed([text('{"description":"Льон."}')], 'end_turn'));
+    expect(await compose()).toEqual({ ok: true, value: { description: 'Льон.' } });
+    expect(sent[0]).toMatchObject({
+      model: 'claude-opus-5-6',
+      fallbacks: 'default',
+      system: 'RULES',
+      messages: [{ role: 'user', content: 'Task: write' }],
+      output_config: {
+        format: {
+          type: 'json_schema',
+          schema: { required: ['description'], additionalProperties: false },
+        },
+      },
+    });
+  });
+
+  it('takes only the text of the model that finished', async () => {
+    const fallback = {
+      type: 'fallback',
+      from: { model: 'claude-opus-5-6' },
+      to: { model: 'claude-opus-4-8' },
+    };
+    claude(() =>
+      streamed([text('{"descr'), fallback, text('{"description":"Льон."}')], 'end_turn'),
+    );
+    expect(await compose()).toEqual({ ok: true, value: { description: 'Льон.' } });
+  });
+
+  it.each([
+    ['refusal', 'refused'],
+    ['max_tokens', 'cut_off'],
+    ['schema_enforcement_failed', 'unavailable'],
+  ])('uses nothing of an answer that stopped with %s', async (stop, reason) => {
+    claude(() => streamed([text('{"description":"Льон."}')], stop));
+    expect(await compose()).toEqual({ ok: false, reason });
+  });
+
+  it.each(['not JSON', '{"description":"Довше, ніж дозволяє схема."}', '{}'])(
+    'refuses an answer that breaks the rules: %s',
+    async (answer) => {
+      claude(() => streamed([text(answer)], 'end_turn'));
+      expect(await compose()).toEqual({ ok: false, reason: 'unavailable' });
+    },
+  );
+
+  it('says when Claude cannot be reached', async () => {
+    claude(() => new HttpResponse(null, { status: 401 }));
+    expect(await compose()).toEqual({ ok: false, reason: 'unavailable' });
+  });
+});

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { messagesFor, originalOf, refusalOf, requestProblemOf } from './conversation';
 import type { DraftedRequest, Exchange } from './conversation';
+import { post } from './post';
 import { readAnswer } from './read-answer';
 
 /** The conversation with the helper. It lives in this tab only and is gone after a reload. */
@@ -116,15 +117,4 @@ async function sendToDeveloper({
   } catch {
     return 'maybe';
   }
-}
-
-function post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  return fetch(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: signal ?? null,
-    // An ended session answers with the sign-in page, which is no answer.
-    redirect: 'manual',
-  });
 }

@@ -2,7 +2,7 @@
 
 Sources, read on 2026-12-25: https://platform.claude.com/docs/en/build-with-claude/streaming,
 .../build-with-claude/refusals-and-fallback/server-side-fallback,
-.../build-with-claude/prompt-caching, .../api/errors, .../api/rate-limits,
+.../build-with-claude/structured-outputs, .../build-with-claude/prompt-caching, .../api/errors, .../api/rate-limits,
 .../manage-claude/api-and-data-retention, https://www.anthropic.com/supported-countries, and the
 types of the official library `@anthropic-ai/sdk` 1.22.0. Short quotes below are verbatim.
 
@@ -41,6 +41,17 @@ official library.
 | `refusal` | `refused` |
 | anything else | `unavailable` |
 
+## An answer in a fixed shape
+
+- `output_config: {"format": {"type": "json_schema", "schema": {…}}}`. "Claude returns JSON that
+  follows your schema in the response's text content block." Streaming works.
+- `additionalProperties` must be `false`. `minLength` and `maxLength` are accepted but not enforced:
+  "check string lengths in your own code". The library's `betaZodOutputFormat` converts a Zod schema.
+- Parse only when `stop_reason` is `end_turn`: "With any other stop reason, the output might not match
+  your schema." New here: `schema_enforcement_failed` (the library's types do not list it yet). The
+  answer must be thrown away; asking again can work.
+- The schema itself is cached "for up to 24 hours since last use": no customer data in it.
+
 ## When the model declines
 
 A safety check can decline a harmless question: HTTP 200 with `stop_reason: "refusal"`. With
@@ -68,4 +79,6 @@ its `fallback` block in place", but without the first model's thinking and calls
 
 - How much the fallback costs in practice: it bills at the other model's prices. Watch the logged
   token counts after launch.
+- Whether `fallbacks` works together with `output_config.format`: neither page mentions the other. Try
+  one product text with the real key before launch.
 - Not yet tried with a real key: everything here was tested against `apps/api/src/dev/fake-claude.ts`.

@@ -205,6 +205,13 @@ export const RATE_LIMITS = {
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /** Product texts (#563), apart from the questions: writing texts must not use those up. */
+  productTextsPerUser: {
+    scope: 'product-texts-user',
+    limit: 30,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
   /** Requests to the developer (#549): each one notifies a person. */
   developerRequestsPerUser: {
     scope: 'developer-requests-user',

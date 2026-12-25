@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 
 import { z } from 'zod';
 
+import { fakeProductText } from './fake-claude-texts.js';
 import { FAKE_NOTE } from './fake-claude.js';
 
 /**
@@ -10,7 +11,8 @@ import { FAKE_NOTE } from './fake-claude.js';
  *
  * - "Ідея: …" or "Проблема: …" comes back as a draft of a request in the person's own words;
  * - "Замовлення 100018", "Це замовлення", "Товар: льон", "Що потребує уваги?" and "Що
- *   закінчується?" look that up in the shop and read the result out.
+ *   закінчується?" look that up in the shop and read the result out;
+ * - product texts (`fake-claude-texts.ts`).
  *
  * Everything else goes to the stand-in untouched.
  */
@@ -56,7 +58,10 @@ type Block =
     };
 
 function answerTo(body: string): Block[] | undefined {
-  const parsed = requestSchema.safeParse(JSON.parse(body));
+  const request: unknown = JSON.parse(body);
+  const written = fakeProductText(request);
+  if (written !== undefined) return [{ type: 'text', text: written }];
+  const parsed = requestSchema.safeParse(request);
   if (!parsed.success) return undefined;
   const last = parsed.data.messages.at(-1)?.content;
   const result = lookupResultSchema.safeParse(last);

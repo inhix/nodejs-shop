@@ -114,4 +114,23 @@ export const ADMIN_NAMES = {
     shipment_checked: 'Накладну перевірено',
     shipment_lost: 'Прибрати втрачену накладну',
   },
+  fibre: {
+    cotton: 'бавовна',
+    linen: 'льон',
+    viscose: 'віскоза',
+    polyester: 'поліестер',
+    wool: 'вовна',
+    silk: 'шовк',
+    elastane: 'еластан',
+    polyamide: 'поліамід',
+    acrylic: 'акрил',
+  },
+  pattern: {
+    plain: 'Однотонна',
+    stripes: 'Смужка',
+    check: 'Клітинка',
+    dots: 'Горошок',
+    floral: 'Квіти',
+    print: 'Принт',
+  },
 } as const;

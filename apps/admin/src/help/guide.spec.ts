@@ -85,6 +85,8 @@ describe('the staff guide (#550)', () => {
       problems: titles(messages.OrderProblems),
       attention: titles(messages.Attention.kinds),
       productStatus: messages.ProductStatus,
+      fibre: messages.Fabric.fibre,
+      pattern: messages.Fabric.pattern,
     });
     for (const [action, name] of Object.entries(actions)) {
       expect(OrderActions).toMatchObject({ [action]: { button: name } });
