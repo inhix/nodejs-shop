@@ -2414,7 +2414,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['admin'],
       summary: "Remove a user's second factor, e.g. after a lost phone (permission `users:manage`)",
       description:
-        'Also ends their sessions. They sign in with the password and set it up again. Nothing changes for a user without one.',
+        'Also ends their sessions and their password. They get an email with a link to set a new one, then sign in and set it up again. Nothing changes for a user without one.',
       security: SESSION_SECURITY,
       requestParams: { path: idParamsSchema },
       responses: {

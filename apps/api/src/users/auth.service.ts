@@ -300,10 +300,11 @@ export class AuthService {
 
   /**
    * ADR 0012: a new password ends every session of the user, and this device gets a new one,
-   * in one transaction. The new one has passed the second factor only if this one had (0037).
+   * in one transaction. The new one has passed the second factor only if this one had (0037), and
+   * then ends when this one would have: only a new code starts another 12 hours (#575).
    */
   async changePassword(
-    { user, secondFactor, sessionId }: RequestAuth,
+    { user, secondFactor, sessionId, expiry }: RequestAuth,
     request: ChangePasswordRequest,
     userAgent: string | undefined,
   ): Promise<Session> {
@@ -349,6 +350,7 @@ export class AuthService {
             role: updated.role,
             userAgent,
             secondFactorPassed: secondFactor === 'verified',
+            absoluteLimit: secondFactor === 'verified' ? expiry.absoluteExpiresAt : null,
           },
           tx,
         );

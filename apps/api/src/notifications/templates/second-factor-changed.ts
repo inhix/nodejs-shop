@@ -38,7 +38,7 @@ const TEXT: Readonly<Record<Locale, Texts>> = {
       },
       reset: {
         subject: 'Двоетапний вхід вимкнено',
-        body: 'Адміністратор вимкнув двоетапний вхід для вашого облікового запису. Увійдіть і налаштуйте його знову.',
+        body: 'Адміністратор вимкнув двоетапний вхід для вашого облікового запису, і старий пароль більше не діє. Посилання, щоб задати новий, прийде окремим листом. Потім увійдіть і налаштуйте двоетапний вхід знову.',
       },
       recovery_code_used: {
         subject: 'Вхід із резервним кодом',
@@ -67,7 +67,7 @@ const TEXT: Readonly<Record<Locale, Texts>> = {
       },
       reset: {
         subject: 'Two-step sign-in was turned off',
-        body: 'An administrator turned off two-step sign-in for your account. Sign in and set it up again.',
+        body: 'An administrator turned off two-step sign-in for your account, and your old password no longer works. A link to set a new one comes in a separate email. Then sign in and set up two-step sign-in again.',
       },
       recovery_code_used: {
         subject: 'Sign-in with a recovery code',

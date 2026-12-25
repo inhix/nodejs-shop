@@ -251,6 +251,18 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     ]);
   });
 
+  it('sends a colleague whose second factor was removed a link, and it works (#575)', async () => {
+    const user = await register();
+    await database.db.transaction((tx) => app.get(PasswordResetService).endPassword(user.id, tx));
+    expect((await login(user.email, PASSWORD)).statusCode).toBe(401);
+    const [event] = await resetEvents(user.id);
+    if (event === undefined) throw new Error('No reset request written');
+    await job.handle(job.schema.parse(event));
+    expect(sender.sent.at(-1)?.subject).toBe('Задайте новий пароль');
+    expect((await confirm(tokenFrom(sender.sent.at(-1)))).statusCode).toBe(204);
+    expect((await login(user.email, NEW_PASSWORD)).statusCode).toBe(200);
+  });
+
   it('links an English account to the English page, and that link works (#310)', async () => {
     const user = await register('en');
 

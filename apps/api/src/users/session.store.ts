@@ -29,6 +29,8 @@ export interface NewSession {
   readonly userAgent: string | undefined;
   /** Whether the session starts out past the second factor (ADR 0037). Default: it does not. */
   readonly secondFactorPassed?: boolean;
+  /** The absolute limit of the session this one replaces, when no new code was entered (#575). */
+  readonly absoluteLimit?: Date | null;
 }
 
 export interface CreatedSession {
@@ -76,7 +78,7 @@ export class PostgresSessionStore implements SessionStore {
   async create(session: NewSession, executor: DbExecutor = this.db): Promise<CreatedSession> {
     const token = newSessionToken();
     const now = new Date();
-    const expiry = initialExpiry(session.role, now);
+    const expiry = initialExpiry(session.role, now, session.absoluteLimit);
     const [row] = await executor
       .insert(sessions)
       .values({

@@ -1702,7 +1702,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a user's second factor, e.g. after a lost phone (permission `users:manage`)
-         * @description Also ends their sessions. They sign in with the password and set it up again. Nothing changes for a user without one.
+         * @description Also ends their sessions and their password. They get an email with a link to set a new one, then sign in and set it up again. Nothing changes for a user without one.
          */
         delete: operations["resetUserSecondFactor"];
         options?: never;
