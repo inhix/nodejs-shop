@@ -123,8 +123,9 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
   ]);
   for (const variant of [...sneakers.variants, ...hat.variants]) {
     await call('PUT', `/admin/variants/${variant.id}/stock`, {
-      onHand: 100,
+      available: 100,
       expectedOnHand: 0,
+      expectedReserved: 0,
       reason: 'received',
     });
   }
@@ -226,8 +227,9 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     firstFabric ??= created;
     if (popular) {
       await call('PUT', `/admin/variants/${created.variants[0]?.id ?? ''}/stock`, {
-        onHand: 500,
+        available: 500,
         expectedOnHand: 0,
+        expectedReserved: 0,
         reason: 'received',
       });
     }
@@ -237,8 +239,9 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
     throw new Error('The fabric has no variant');
   // 500 steps of 10 cm: 50 m.
   await call('PUT', `/admin/variants/${fabricVariant}/stock`, {
-    onHand: 500,
+    available: 500,
     expectedOnHand: 0,
+    expectedReserved: 0,
     reason: 'received',
   });
   runSql(CONTAINERS.postgres, POPULAR_FABRICS_SQL);

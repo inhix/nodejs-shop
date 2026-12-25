@@ -28,7 +28,10 @@ export const emailMessages = pgTable(
     /** SES `MessageId`, or Mailpit's ID in development. */
     providerMessageId: text(),
     sentAt: timestamp({ withTimezone: true }),
-    /** Why it failed for good: the provider's error name. */
+    /**
+     * Why it will not be sent: the provider's error name, `gave_up` (waited 3 days), or
+     * `outdated` (no longer true or useful).
+     */
     failureReason: text(),
     ...timestamps(),
   },

@@ -134,7 +134,7 @@ export function AddToCart({ variantId, inStock, locale, length, price, summary }
           </>
         )}
         {state.result === 'error' && (
-          <span className="text-destructive">{t(`Cart.errors.${cartErrorKey(state)}`)}</span>
+          <AddToCartError code={state.code} length={length} locale={locale} />
         )}
       </p>
       {inStock && (
@@ -162,5 +162,32 @@ export function AddToCart({ variantId, inStock, locale, length, price, summary }
         </div>
       )}
     </form>
+  );
+}
+
+/**
+ * Why nothing was added. For a length that does not fit, the fabric's own minimum and step (#430
+ * P12), said of the length in the cart: the API checks the new length plus what is there already.
+ */
+export function AddToCartError({
+  code,
+  length,
+  locale,
+}: {
+  code: string;
+  length: FabricLength | null;
+  locale: Locale;
+}) {
+  const t = useTranslations();
+  const key = cartErrorKey({ code });
+  return (
+    <span className="text-destructive">
+      {key === 'invalidLength' && length !== null
+        ? t('Product.length.refused', {
+            min: formatLength(length.rule.minQuantity, locale),
+            step: String(length.rule.quantityStep * 10),
+          })
+        : t(`Cart.errors.${key}`)}
+    </span>
   );
 }

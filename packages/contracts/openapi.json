@@ -9832,7 +9832,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Set the on-hand count (permission `inventory:write`)",
+        "summary": "Set how much is free to sell (permission `inventory:write`)",
         "security": [
           {
             "session": []
@@ -9919,7 +9919,7 @@
             }
           },
           "409": {
-            "description": "On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`).",
+            "description": "On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11059,7 +11059,7 @@
             }
           },
           "409": {
-            "description": "The order can no longer be cancelled (`order_not_cancellable`), or the customer is paying right now (`payment_in_progress`).",
+            "description": "The order can no longer be cancelled (`order_not_cancellable`), has a waybill to delete first (`shipment_exists`), or the customer is paying right now (`payment_in_progress`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11780,7 +11780,7 @@
           "admin"
         ],
         "summary": "Delete the order’s waybill (permission `orders:write`)",
-        "description": "A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. The shipment becomes `cancelled`, and the order can get a new one.",
+        "description": "A created waybill is deleted at Nova Poshta, which allows it only before it processes the parcel; a queued one is cancelled before it is created. `shipmentId` names the shipment to delete, so a page loaded before a colleague made a new waybill cannot delete that one. The shipment becomes `cancelled`, and the order can get a new one.",
         "security": [
           {
             "session": []
@@ -11790,6 +11790,16 @@
           {
             "in": "path",
             "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "shipmentId",
             "schema": {
               "type": "string",
               "format": "uuid",
@@ -11857,7 +11867,7 @@
             }
           },
           "409": {
-            "description": "The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`).",
+            "description": "The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or the order has another waybill by now (`shipment_changed`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14236,23 +14246,30 @@
       "SetStockRequest": {
         "type": "object",
         "properties": {
-          "onHand": {
+          "available": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1000000000
+            "maximum": 1000000000,
+            "description": "Goods on the shelf without those of open orders. On hand becomes this plus what is reserved."
           },
           "expectedOnHand": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1000000000
+            "maximum": 9007199254740991
+          },
+          "expectedReserved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           },
           "reason": {
             "$ref": "#/components/schemas/StockChangeReason"
           }
         },
         "required": [
-          "onHand",
+          "available",
           "expectedOnHand",
+          "expectedReserved",
           "reason"
         ],
         "additionalProperties": false

@@ -5,9 +5,11 @@ import type { DynamicModule } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { awsTimeouts } from '../platform/aws-timeouts.js';
+import type { JobHandler } from '../platform/queue/job-handler.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { EmailVerificationJob } from './email-verification.job.js';
+import { EMAIL_JOBS, LateEmailsJob } from './late-emails.job.js';
 import { JobFailedAlertJob } from './job-failed-alert.job.js';
 import { PayoutMismatchAlertJob } from './payout-mismatch-alert.job.js';
 import { PasswordResetEmailJob } from './password-reset-email.job.js';
@@ -63,6 +65,31 @@ export function emailSettings(config: AppConfig): EmailSettings | undefined {
   };
 }
 
+/**
+ * Every job that sends an email because of an event. The hourly job finds here how to build a
+ * late email again (#476 U2), and only what is listed is exported, so none can be forgotten.
+ */
+const EVENT_EMAIL_JOBS = [
+  OrderPlacedEmailJob,
+  OrderPaidEmailJob,
+  OrderShippedEmailJob,
+  OrderCancelledEmailJob,
+  OrderRefundPendingEmailJob,
+  OrderRefundedEmailJob,
+  ExcessPaymentAlertJob,
+  ManualRefundAlertJob,
+  RefundFailedAlertJob,
+  ReturnedToCardAlertJob,
+  FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
+  ShipmentNeedsCheckAlertJob,
+  EmailVerificationJob,
+  JobFailedAlertJob,
+  PayoutMismatchAlertJob,
+  PasswordResetEmailJob,
+  SecondFactorEmailJob,
+];
+
 /** Email for the worker process (ADR 0023): the sender and the order emails. */
 @Module({})
 export class NotificationsJobsModule {
@@ -71,27 +98,16 @@ export class NotificationsJobsModule {
       module: NotificationsJobsModule,
       imports: [OrdersJobsModule, UsersJobsModule],
       providers: [
+        ...EVENT_EMAIL_JOBS,
         EmailService,
         OrderEmails,
-        OrderPlacedEmailJob,
-        OrderPaidEmailJob,
-        OrderShippedEmailJob,
-        OrderCancelledEmailJob,
-        OrderRefundPendingEmailJob,
-        OrderRefundedEmailJob,
         StaffAlerts,
-        EmailVerificationJob,
-        JobFailedAlertJob,
-        PayoutMismatchAlertJob,
-        PasswordResetEmailJob,
-        SecondFactorEmailJob,
-        ExcessPaymentAlertJob,
-        ManualRefundAlertJob,
-        RefundFailedAlertJob,
-        ReturnedToCardAlertJob,
-        FiscalReceiptFailedAlertJob,
-        FiscalReceiptsOverdueAlertJob,
-        ShipmentNeedsCheckAlertJob,
+        LateEmailsJob,
+        {
+          provide: EMAIL_JOBS,
+          inject: [...EVENT_EMAIL_JOBS],
+          useFactory: (...jobs: JobHandler[]): JobHandler[] => jobs,
+        },
         { provide: EMAIL_SENDER, useValue: emailSender(config) },
         { provide: EMAIL_SETTINGS, useValue: emailSettings(config) },
         {
@@ -99,26 +115,7 @@ export class NotificationsJobsModule {
           useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
         },
       ],
-      exports: [
-        OrderPlacedEmailJob,
-        OrderPaidEmailJob,
-        OrderShippedEmailJob,
-        OrderCancelledEmailJob,
-        OrderRefundPendingEmailJob,
-        OrderRefundedEmailJob,
-        ExcessPaymentAlertJob,
-        ManualRefundAlertJob,
-        RefundFailedAlertJob,
-        ReturnedToCardAlertJob,
-        FiscalReceiptFailedAlertJob,
-        FiscalReceiptsOverdueAlertJob,
-        ShipmentNeedsCheckAlertJob,
-        EmailVerificationJob,
-        JobFailedAlertJob,
-        PayoutMismatchAlertJob,
-        PasswordResetEmailJob,
-        SecondFactorEmailJob,
-      ],
+      exports: [...EVENT_EMAIL_JOBS, LateEmailsJob],
     };
   }
 }
