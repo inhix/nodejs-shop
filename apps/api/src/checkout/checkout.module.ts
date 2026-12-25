@@ -9,6 +9,8 @@ import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { UsersModule } from '../users/users.module.js';
+import { AdminAttentionController } from './admin-attention.controller.js';
+import { AdminAttentionService } from './admin-attention.service.js';
 import { AdminCodBlocksController } from './admin-cod-blocks.controller.js';
 import { CodBlocksService } from './cod-blocks.service.js';
 import { AdminDiscountCodesController } from './admin-discount-codes.controller.js';
@@ -52,6 +54,7 @@ export class CheckoutModule {
         StoreOrderActionsController,
         AdminOrdersController,
         AdminOverviewController,
+        AdminAttentionController,
         AdminReportsController,
         AdminDiscountCodesController,
         StoreDiscountCodesController,
@@ -62,6 +65,7 @@ export class CheckoutModule {
         OrderActionsService,
         AdminOrdersService,
         AdminOverviewService,
+        AdminAttentionService,
         AdminReportsService,
         AdminDiscountCodesService,
         DiscountsService,
