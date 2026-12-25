@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { z } from 'zod';
 
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
@@ -9,13 +10,15 @@ import { userPasswordResetRequested } from '../users/users.events.js';
 import { EmailService } from './email.service.js';
 import { renderPasswordReset } from './templates/password-reset.js';
 
+type Payload = Readonly<z.infer<typeof userPasswordResetRequested.schema>>;
+
 /**
  * The password reset email. As with verification (#267), the token is made only as the email
  * is sent, so it is stored nowhere but as a hash, and a repeat of an email already sent leaves
  * the link in it working.
  */
 @Injectable()
-export class PasswordResetEmailJob implements JobHandler<EventEnvelope<{ userId: string }>> {
+export class PasswordResetEmailJob implements JobHandler<EventEnvelope<Payload>> {
   readonly queue = 'notifications';
   readonly name = 'notifications.password_reset';
   readonly consumes = userPasswordResetRequested;
@@ -26,10 +29,10 @@ export class PasswordResetEmailJob implements JobHandler<EventEnvelope<{ userId:
     @Inject(PasswordResetService) private readonly passwordReset: PasswordResetService,
   ) {}
 
-  async handle(data: EventEnvelope<{ userId: string }>): Promise<void> {
+  async handle(data: EventEnvelope<Payload>): Promise<void> {
     const storefront = this.emails.storefrontUrl;
     if (storefront === undefined) return;
-    const { userId } = data.payload;
+    const { userId, reason } = data.payload;
     const recipient = await this.passwordReset.recipient(userId);
     // The account was deleted meanwhile: nothing to send.
     if (recipient === undefined) return;
@@ -46,6 +49,7 @@ export class PasswordResetEmailJob implements JobHandler<EventEnvelope<{ userId:
         return renderPasswordReset({
           locale: issued.locale,
           firstName: issued.confirmedName,
+          reason,
           resetUrl: storefrontLink(
             storefront,
             issued.locale,

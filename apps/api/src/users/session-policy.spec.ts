@@ -32,6 +32,14 @@ describe('initialExpiry', () => {
   });
 });
 
+describe('initialExpiry of a session that replaces another', () => {
+  it('does not outlive the limit of the one before (#575)', () => {
+    const expiry = { expiresAt: at(HOUR), absoluteExpiresAt: at(HOUR) };
+    expect(initialExpiry('staff', NOW, at(HOUR))).toEqual(expiry);
+    expect(initialExpiry('staff', NOW, at(20 * HOUR)).absoluteExpiresAt).toEqual(at(12 * HOUR));
+  });
+});
+
 describe('extendedExpiry', () => {
   it('does not write while more than half of the idle window is left', () => {
     const current = { expiresAt: at(16 * DAY), absoluteExpiresAt: null };

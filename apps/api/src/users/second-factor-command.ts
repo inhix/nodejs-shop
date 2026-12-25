@@ -7,6 +7,7 @@ import type { Database } from '../database/drizzle.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import type { CommandIo } from './command-line.js';
+import { PasswordResetService } from './password-reset.service.js';
 import { SecondFactorChanges } from './second-factor-changes.js';
 import { removeSecondFactor } from './second-factor-reset.js';
 import { PostgresSessionStore } from './session.store.js';
@@ -19,7 +20,8 @@ Usage: pnpm --filter @shop/api reset-second-factor --email <email> [--yes]
   --email <email>   required
   --yes             do not ask first
 
-They are signed out everywhere, then sign in with the password alone and can set up a new one.
+They are signed out everywhere and their password stops working. They get an email with a link to
+set a new one, then sign in with it and set up a new phone.
 `;
 
 /** Recorded as the audit entry's request ID, so the log shows where the change came from. */
@@ -73,7 +75,7 @@ export async function resetSecondFactor(
       return 1;
     }
     const answer = await io.prompt(
-      `Remove the second factor of ${email.data} (${user.role}) and sign them out? [y/N] `,
+      `Remove the second factor of ${email.data} (${user.role}), end their password and sign them out? [y/N] `,
       { hidden: false },
     );
     if (answer.trim().toLowerCase() !== 'y') {
@@ -82,16 +84,22 @@ export async function resetSecondFactor(
     }
   }
 
+  const outbox = new OutboxService(db);
   const removed = await db.transaction(async (tx) => {
     await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');
     return removeSecondFactor(user.id, {
       tx,
       sessions: new PostgresSessionStore(db),
-      changes: new SecondFactorChanges(new AuditService(db), new OutboxService(db)),
+      changes: new SecondFactorChanges(new AuditService(db), outbox),
+      passwordReset: new PasswordResetService(db, outbox),
       by: { actorId: null, requestId: AUDIT_REQUEST_ID },
     });
   });
   // Removed by an admin while this waited for an answer.
-  io.out(removed ? `The second factor of ${email.data} was removed; they are signed out.` : none);
+  io.out(
+    removed
+      ? `The second factor of ${email.data} was removed. They are signed out and get an email with a link to set a new password.`
+      : none,
+  );
   return 0;
 }

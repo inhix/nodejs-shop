@@ -50,6 +50,12 @@ break and at least one a day. There is no "remember this device" (owner's decisi
   the server, like `create-admin` (`docs/runbooks/staff-second-factor.md`). Whoever can run it
   already has the database.
 
+*Amended by #575, 2026-12-26:* a reset, from the admin or the server, also ends the password, and the
+person is emailed a one-time link to set a new one (ADR 0012). Before, whoever knew the old password
+could set up a phone of their own first. The price: they need their mailbox.
+A changed password no longer starts the 12 hours again either: the new session ends when the old one
+would have.
+
 *Amended by #477 (V12), 2026-12-25:* this said "about one code a day", which left out the idle limit.
 The owner keeps that limit: a longer one would leave an unattended computer open.
 
@@ -106,7 +112,7 @@ together in the transaction that makes the change (`SecondFactorChanges`). Never
 ## Consequences
 
 - A stolen password no longer opens the admin.
-- While an account has none (new, promoted or just reset), whoever has its password can set up
+- While an account has none (new or promoted), whoever has its password can set up
   their own. The person notices (an email, and all their sessions end), and an admin resets it. So
   new staff should set theirs up at once.
 - Failed logins on a staff account from many IPs only log a warning (ADR 0014).
