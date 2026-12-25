@@ -66,8 +66,8 @@ describe('the legal texts (content/legal)', () => {
   });
 });
 
-// Decided by the owner, 2026-12-25: a good sample does not come back, a bad one is made good.
-describe('what the shop says about returning samples (#432 Q6)', () => {
+// Decided by the owner, 2026-12-25: a good sample or cut does not come back, a bad one is made good.
+describe('what the shop says about returning samples and cut fabric (#432 Q6)', () => {
   const text = (locale: string, page: string) =>
     readFileSync(join(import.meta.dirname, '../../content/legal', locale, `${page}.md`), 'utf8');
 
@@ -80,6 +80,7 @@ describe('what the shop says about returning samples (#432 Q6)', () => {
     const source = text(locale, page);
     expect(source).toMatch(good);
     expect(source).toMatch(bad);
+    expect(source).toMatch(/відрізану на замовлену|cut to the length/);
   });
 
   it.each([

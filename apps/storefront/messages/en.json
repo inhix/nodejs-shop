@@ -541,6 +541,10 @@
       "returns": {
         "title": "14 days to return",
         "text": "see the conditions"
+      },
+      "returnsCut": {
+        "title": "Returns of cut fabric",
+        "text": "only if it is faulty or not the one ordered"
       }
     },
     "factsLabel": "Delivery, payment and returns",

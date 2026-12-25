@@ -34,7 +34,7 @@ Delivery is by Nova Poshta to the branch or parcel locker the Buyer chose. Owner
 
 The Buyer may return or exchange goods under consumer protection law; see "Returns and exchange".
 
-The Seller does not take back or exchange fabric samples of proper quality. A sample that is faulty or not the one the Buyer ordered is replaced or refunded by the Seller.
+The Seller does not take back or exchange fabric cut to the length the Buyer ordered, or fabric samples, when they are of proper quality. A cut or a sample that is faulty or not the one the Buyer ordered is replaced or refunded by the Seller.
 
 ## 7. Account and use of the site
 

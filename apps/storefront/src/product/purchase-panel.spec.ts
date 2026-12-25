@@ -138,3 +138,29 @@ describe('a refused length (#430 P12)', () => {
     expect(en.Cart.errors.invalidLength).not.toMatch(/\d/);
   });
 });
+
+describe('what the product page says about returns (#432 Q6)', () => {
+  const shown = (measure: 'piece' | 'length', locale: Locale) =>
+    html(
+      createElement(PurchasePanel, {
+        productPath: '/product/lon',
+        variants: [{ ...variant('v1', {}, null), measure }],
+        requestedVariantId: null,
+        locale,
+        samplePrice: null,
+        productName: 'Льон',
+      }),
+      locale,
+    );
+
+  it.each([
+    ['uk', uk],
+    ['en', en],
+  ] as const)('%s: promises 14 days for a piece, not for cut fabric', (locale, messages) => {
+    const { returns, returnsCut } = messages.Home.facts;
+    expect(shown('piece', locale)).toContain(returns.title);
+    expect(shown('piece', locale)).not.toContain(returnsCut.text);
+    expect(shown('length', locale)).toContain(returnsCut.text);
+    expect(shown('length', locale)).not.toContain(returns.title);
+  });
+});
