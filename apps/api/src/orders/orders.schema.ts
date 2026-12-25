@@ -1,5 +1,11 @@
 import { LINE_KINDS, LOCALES, MEASURES, ORDER_STATUSES, PAYMENT_METHODS } from '@shop/contracts';
-import type { DeliverySnapshot, Measure, VariantAttributes } from '@shop/contracts';
+import type {
+  DeliverySnapshot,
+  Measure,
+  OrderStatus,
+  PaymentMethod,
+  VariantAttributes,
+} from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -60,17 +66,14 @@ import {
 export const OPEN_COD_STATUSES = ['confirmed', 'fulfilling', 'shipped'] as const;
 
 /**
- * An order the customer has bought with: card orders once paid, COD orders once accepted. Not
- * unpaid, cancelled, returned, or being refunded (ADR 0036).
+ * Statuses in which the customer has bought the goods (ADR 0036): card orders once paid, COD orders
+ * only once sent, because anyone can place one with an invented phone number (#425 N13). Not
+ * unpaid, cancelled, returned, or being refunded.
  */
-export const BOUGHT_STATUSES = [
-  'confirmed',
-  'paid',
-  'fulfilling',
-  'shipped',
-  'delivered',
-  'completed',
-] as const;
+export const BOUGHT_STATUSES = {
+  card: ['paid', 'fulfilling', 'shipped', 'delivered', 'completed'],
+  cod: ['shipped', 'delivered', 'completed'],
+} as const satisfies Record<PaymentMethod, readonly OrderStatus[]>;
 
 /** The first history row of an order has no `from_status`; its event is the order being placed. */
 export const ORDER_PLACED_EVENT = 'order_placed';

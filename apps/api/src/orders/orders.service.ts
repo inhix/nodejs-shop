@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
-import { pricePerMetre, TERMINAL_ORDER_STATUSES } from '@shop/contracts';
+import { PAYMENT_METHODS, pricePerMetre, TERMINAL_ORDER_STATUSES } from '@shop/contracts';
 import type {
   AdminOrder,
   AdminOrderList,
@@ -330,7 +330,11 @@ export class OrdersService {
       SELECT ${orderItems.variantId} AS variant_id, ${orders.customerPhone} AS customer
       FROM ${orderItems} JOIN ${orders} ON ${orders.id} = ${orderItems.orderId}
       WHERE ${orderItems.kind} = 'product' AND ${orderItems.measure} = 'length'
-        AND ${inArray(orders.status, [...BOUGHT_STATUSES])}
+        AND ${or(
+          ...PAYMENT_METHODS.map((method) =>
+            and(eq(orders.paymentMethod, method), inArray(orders.status, BOUGHT_STATUSES[method])),
+          ),
+        )}
         AND ${orders.createdAt} > now() - make_interval(days => ${days}::int)
     `;
   }
