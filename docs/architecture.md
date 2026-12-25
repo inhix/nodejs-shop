@@ -760,6 +760,7 @@ relay routes each event to every handler that consumes it. Payloads carry IDs an
 never personal data: consumers read the current state through the owning module's service
 (#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
 `notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
+The records of emails (`email_messages`) are deleted after 90 days (`notifications.delete_old_emails`).
 
 The consumers that run today are marked below. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list

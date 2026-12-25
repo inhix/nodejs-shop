@@ -39,6 +39,7 @@ import { StorageModule } from '../platform/storage/storage.module.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { jobFailureReporter } from '../platform/queue/job-failure-reporter.js';
 import { JobFailedAlertJob } from '../notifications/job-failed-alert.job.js';
+import { EmailRetentionJob } from '../notifications/email-retention.job.js';
 import { LateEmailsJob } from '../notifications/late-emails.job.js';
 import { PayoutMismatchAlertJob } from '../notifications/payout-mismatch-alert.job.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
@@ -206,6 +207,7 @@ export class WorkerModule {
             SecondFactorEmailJob,
             SecondFactorLimitAlertJob,
             LateEmailsJob,
+            EmailRetentionJob,
             JobFailedAlertJob,
             PayoutMismatchAlertJob,
           ],

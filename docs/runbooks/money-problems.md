@@ -299,4 +299,4 @@ customer asks for a new one.
 If emails stop arriving, ask a developer to look in the logs for "Email is still failing" and the
 error's name: a paused SES account, a missing DNS record and missing permissions are fixed in AWS,
 and the waiting emails then go out within the hour. "Emails not sent within 3 days" means they
-were closed; `email_messages` shows them as `failed` with the reason `gave_up`.
+were closed; `email_messages` shows them as `failed` with the reason `gave_up`, for 90 days.

@@ -8,6 +8,7 @@ import { awsTimeouts } from '../platform/aws-timeouts.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
+import { EmailRetentionJob } from './email-retention.job.js';
 import { EmailVerificationJob } from './email-verification.job.js';
 import { EMAIL_JOBS, LateEmailsJob } from './late-emails.job.js';
 import { JobFailedAlertJob } from './job-failed-alert.job.js';
@@ -122,6 +123,7 @@ export class NotificationsJobsModule {
         OrderEmails,
         StaffAlerts,
         LateEmailsJob,
+        EmailRetentionJob,
         {
           provide: EMAIL_JOBS,
           inject: [...EVENT_EMAIL_JOBS],
@@ -134,7 +136,7 @@ export class NotificationsJobsModule {
           useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
         },
       ],
-      exports: [...EVENT_EMAIL_JOBS, LateEmailsJob],
+      exports: [...EVENT_EMAIL_JOBS, LateEmailsJob, EmailRetentionJob],
     };
   }
 }
