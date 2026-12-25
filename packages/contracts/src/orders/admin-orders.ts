@@ -258,6 +258,7 @@ export const ADMIN_ORDER_ACTIONS = [
   'cancel',
   'close_parcel',
   'return',
+  'late_return',
   'refund_by_transfer',
   'record_refund',
   'create_shipment',
@@ -267,7 +268,7 @@ export const ADMIN_ORDER_ACTIONS = [
 export const adminOrderActionSchema = z.enum(ADMIN_ORDER_ACTIONS).meta({
   id: 'AdminOrderAction',
   description:
-    'A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
+    'A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
 });
 
 export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
@@ -341,7 +342,7 @@ export const closeParcelRequestSchema = z
 
 export type CloseParcelRequest = z.infer<typeof closeParcelRequestSchema>;
 
-/** `POST /admin/orders/{id}/return`: why the customer sent it back (#257). */
+/** `POST /admin/orders/{id}/return` and `/late-return`: why the customer sent it back (#257, #472). */
 export const returnOrderRequestSchema = z
   .strictObject({
     reason: lineTextSchema(500).refine((text) => text.length >= 3, 'At least 3 characters.'),

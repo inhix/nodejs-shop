@@ -160,7 +160,8 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   completion are handled as the exception below. Reports treat `completed` as final revenue.
 - **A completed order is never reopened.** A later refund (for example a warranty claim on a
   defective item) is a staff-only exception: the payments module records the refund and its
-  return receipt, and the order stays `completed`.
+  return receipt, and the order stays `completed`. *Amended by #472 (T9), 2026-12-25:* staff do it with
+  `POST /admin/orders/{id}/late-return` and a reason, for card and cash-on-delivery orders (ADR 0022).
 - **v1 supports full refunds only.** A partial refund would not change the order state and is
   out of scope until needed.
 - **A card parcel the customer never collects** stays `shipped` (the shipment's own status
