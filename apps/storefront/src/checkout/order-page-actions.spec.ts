@@ -194,7 +194,7 @@ describe('openOrderFromLink', () => {
   it('keeps the token once the API opens the order with it', async () => {
     state.answers.set('GET /store/orders/{id}', [{ status: 200, body: order() }]);
 
-    expect(await openOrderFromLink(ID, ORDER_TOKEN)).toBe(true);
+    expect(await openOrderFromLink(ID, ORDER_TOKEN)).toBe('opened');
 
     expect(state.calls[0]?.header).toEqual({ 'x-order-token': ORDER_TOKEN });
     expect(state.sets).toHaveLength(1);
@@ -205,14 +205,24 @@ describe('openOrderFromLink', () => {
   it('keeps nothing when the API refuses the token', async () => {
     state.answers.set('GET /store/orders/{id}', [{ status: 404, body: problem(404, 'not_found') }]);
 
-    expect(await openOrderFromLink(ID, ORDER_TOKEN)).toBe(false);
+    expect(await openOrderFromLink(ID, ORDER_TOKEN)).toBe('refused');
+    expect(state.sets).toEqual([]);
+  });
+
+  it.each([
+    [503, 'database_busy'],
+    [429, 'rate_limited'],
+  ])('does not call the link wrong when the API cannot say (%i, #430 P7)', async (status, code) => {
+    state.answers.set('GET /store/orders/{id}', [{ status, body: problem(status, code) }]);
+
+    expect(await openOrderFromLink(ID, ORDER_TOKEN)).toBe('unavailable');
     expect(state.sets).toEqual([]);
   });
 
   it('never calls the API with a malformed id or token', async () => {
-    expect(await openOrderFromLink('not-an-id', ORDER_TOKEN)).toBe(false);
-    expect(await openOrderFromLink(ID, 'short')).toBe(false);
-    expect(await openOrderFromLink(ID, 42)).toBe(false);
+    expect(await openOrderFromLink('not-an-id', ORDER_TOKEN)).toBe('refused');
+    expect(await openOrderFromLink(ID, 'short')).toBe('refused');
+    expect(await openOrderFromLink(ID, 42)).toBe('refused');
     expect(state.calls).toEqual([]);
   });
 });
@@ -220,6 +230,13 @@ describe('openOrderFromLink', () => {
 describe('cancelOrder', () => {
   it('asks first, without calling the API', async () => {
     expect(await cancelOrder(IDLE, form({}))).toMatchObject({ confirmCancel: true });
+    expect(state.calls).toEqual([]);
+  });
+
+  it('takes the question back on "Ні", without calling the API (#430 P6)', async () => {
+    const asked = await cancelOrder(IDLE, form({}));
+    const answer = await cancelOrder(asked, form({ step: 'back' }));
+    expect(answer).toEqual({ at: expect.any(Number) as number });
     expect(state.calls).toEqual([]);
   });
 
@@ -358,6 +375,40 @@ describe('buyAgain', () => {
 
     expect(await buyAgain(IDLE, form({}))).toMatchObject({ error: 'nothing_added' });
     expect(state.sets).toEqual([]);
+  });
+
+  it('counts the lines apart by why they were not added (#430 P14, #433 R8)', async () => {
+    const bought = order('completed');
+    const [first] = bought.items;
+    state.order = { ok: true, data: { ...bought, items: [first, first, first, first] } };
+    state.answers.set('POST /store/cart/items', [
+      { status: 503, body: problem(503, 'database_busy') },
+      { status: 400, body: problem(400, 'invalid_quantity') },
+      { status: 409, body: problem(409, 'insufficient_stock') },
+      { status: 200, body: cart(1) },
+    ]);
+
+    expect(await redirectOf(() => buyAgain(IDLE, form({})))).toEqual({
+      href: {
+        pathname: '/cart',
+        query: { from: 'reorder', skipped: '1', length: '1', busy: '1' },
+      },
+      locale: 'uk',
+    });
+  });
+
+  it.each([
+    ['an outage', [503, 'database_busy'], [404, 'not_found'], 'database_busy'],
+    ['a rate limit', [404, 'not_found'], [429, 'rate_limited'], 'rate_limited'],
+    ['a length', [404, 'not_found'], [400, 'invalid_quantity'], 'invalid_quantity'],
+  ] as const)('names %s when the cart took nothing', async (_case, one, two, error) => {
+    state.order = { ok: true, data: order('cancelled') };
+    state.answers.set(
+      'POST /store/cart/items',
+      [one, two].map(([status, code]) => ({ status, body: problem(status, code) })),
+    );
+
+    expect(await buyAgain(IDLE, form({}))).toMatchObject({ error });
   });
 
   it('refuses an order this browser cannot open', async () => {

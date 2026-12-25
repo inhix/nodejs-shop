@@ -681,7 +681,8 @@ transaction, not through an event, keeps the window for a late payment as small 
 A succeeded payment never changes back from a later update. A `reversed` update settles the
 payment's open refund (#255); one we did not ask for (a refund made in the merchant cabinet)
 becomes a `manual` refund, already `succeeded`, logged for staff, and the order is left alone
-(ADR 0022).
+(ADR 0022). If its webhook was lost, `payments.find_outside_refunds` (hourly) finds it by asking the
+provider about paid payments of the last 30 days (#472).
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
@@ -783,6 +784,7 @@ must be empty before launch (ADR 0018, #184).
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
 | `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
 | `user.second_factor_changed` | users (every `second_factor.*` audit entry: turned on, moved to another phone, reset, a recovery code used, new recovery codes) | **today:** `notifications.second_factor_changed` emails the person what changed and what to do if it was not them (#473) |
+| `shipment.failed` | shipping (Nova Poshta refused a waybill for a job, or did not answer for 24 hours) | **today:** `notifications.alert_shipment_failed` alerts staff (#470) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.

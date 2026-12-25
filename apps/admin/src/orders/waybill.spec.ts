@@ -183,5 +183,12 @@ describe('the waybill section', () => {
     });
     expect(page).toContain(codes['20000300434']);
     expect(page).toContain('Код помилки Нової пошти: 20009999999');
+    expect(page).not.toContain(messages.OrderWaybill.noReason);
+  });
+
+  it('explains a waybill that failed without a reason from Nova Poshta (#470)', () => {
+    const { noReason } = messages.OrderWaybill;
+    expect(shown({ shipment: shipment({ status: 'failed' }) })).toContain(noReason);
+    expect(shown({ shipment: shipment() })).not.toContain(noReason);
   });
 });

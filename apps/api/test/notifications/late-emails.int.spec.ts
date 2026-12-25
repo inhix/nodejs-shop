@@ -406,6 +406,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.alert_returned_to_card': 'refund.returned_to_card',
       'notifications.alert_fiscal_receipt_failed': 'fiscal_receipt.failed',
       'notifications.alert_shipment_needs_check': 'shipment.needs_check',
+      'notifications.alert_shipment_failed': 'shipment.failed',
       'notifications.alert_job_failed': 'job.failed',
       'notifications.alert_payout_mismatch': 'payment.payout_mismatch',
       'notifications.email_verification': 'user.verification_requested',

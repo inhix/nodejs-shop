@@ -12,7 +12,7 @@ import { getOrder } from '../../../../checkout/order-access';
 import { OrderEmailLink } from '../../../../checkout/order-email-link';
 import { LineName } from '../../../../cart/line-name';
 import { BuyAgainForm, CancelOrderForm, SwitchToCodForm } from '../../../../checkout/order-forms';
-import { orderPageActions, orderTime } from '../../../../checkout/order-page-rules';
+import { orderPageActions, orderTime, paymentLine } from '../../../../checkout/order-page-rules';
 import { OrderPayForm } from '../../../../checkout/order-pay-form';
 import { PaymentWait } from '../../../../checkout/payment-wait';
 
@@ -62,6 +62,7 @@ export default async function OrderPage({
   const paymentFailed = query.payment === 'failed';
   const can = orderPageActions(order, query.from === 'bank');
   const canPay = can.pay;
+  const payment = paymentLine(order);
   const providers = canPay ? await cardProviders() : [];
   const time = (at: string) => orderTime(at, locale === 'en' ? 'en' : 'uk');
   return (
@@ -72,7 +73,9 @@ export default async function OrderPage({
           {t('number', { number: order.number })}
         </h1>
         <p className="text-lg font-semibold">{t(`status.${order.status}`)}</p>
-        <p className="text-sm text-muted-foreground">{t(`payment.${order.payment.state}`)}</p>
+        {payment !== null && (
+          <p className="text-sm text-muted-foreground">{t(`payment.${payment}`)}</p>
+        )}
       </div>
       {paymentFailed && canPay && (
         <Alert variant="destructive" role="alert">
