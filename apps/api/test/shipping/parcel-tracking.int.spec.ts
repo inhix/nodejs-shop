@@ -554,7 +554,13 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
     // Never tracked, so they come first, by ID: a full call, and one parcel behind it.
     const first = await shipped('card');
     const others = [first.shipmentId];
-    while (others.length < TRACKING_BATCH) others.push((await shipped('card')).shipmentId);
+    // Ten at a time: one by one takes long on a busy computer.
+    while (others.length < TRACKING_BATCH) {
+      const more = Array.from({ length: Math.min(10, TRACKING_BATCH - others.length) }, () =>
+        shipped('card'),
+      );
+      others.push(...(await Promise.all(more)).map(({ shipmentId }) => shipmentId));
+    }
     const last = await shipped('card');
     say(last.waybill, '5');
     refused.add(first.waybill);

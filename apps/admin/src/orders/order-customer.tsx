@@ -2,6 +2,7 @@ import type { AdminOrder } from '@shop/contracts';
 import { useTranslations } from 'next-intl';
 
 import { CodBlockForms } from './cod-block-forms';
+import { DeliveryForm } from './delivery-form';
 import { OrderSection } from './order-section';
 import { PhoneLink } from './phone-link';
 
@@ -33,9 +34,10 @@ export function OrderCustomer({ order }: { order: AdminOrder }) {
   );
 }
 
-/** Where the parcel goes, as when the order was placed. */
-export function OrderDelivery({ delivery }: Pick<AdminOrder, 'delivery'>) {
+/** Where the parcel goes, and the form to correct it until a waybill exists (#470 S5). */
+export function OrderDelivery({ order }: { order: AdminOrder }) {
   const t = useTranslations('Order');
+  const { delivery } = order;
   return (
     <OrderSection id="order-delivery" title={t('delivery')}>
       {delivery === null ? (
@@ -48,6 +50,13 @@ export function OrderDelivery({ delivery }: Pick<AdminOrder, 'delivery'>) {
           </p>
         </>
       )}
+      <DeliveryForm
+        orderId={order.id}
+        customer={order.customer}
+        delivery={delivery}
+        cod={order.paymentMethod === 'cod'}
+        allowed={order.allowedActions.includes('change_delivery')}
+      />
     </OrderSection>
   );
 }
