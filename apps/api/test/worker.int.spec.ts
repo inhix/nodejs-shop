@@ -229,6 +229,27 @@ describe('worker process (real Postgres and Redis)', () => {
       .toBe(0);
   });
 
+  // What the staff alert and its email are made from (TM6 of #423).
+  it('reports a job that failed for good', async () => {
+    await worker.app
+      .get(JobRunner)
+      .queue('housekeeping')
+      .add('sessions.delete_expired', { unexpected: true });
+
+    await expect
+      .poll(
+        async () => {
+          const reports = await database.db
+            .select({ payload: outboxEvents.payload })
+            .from(outboxEvents)
+            .where(eq(outboxEvents.eventType, 'job.failed'));
+          return reports.map((report) => report.payload);
+        },
+        { timeout: 10_000 },
+      )
+      .toMatchObject([{ queue: 'housekeeping', jobName: 'sessions.delete_expired' }]);
+  });
+
   it('refuses to start on invalid config', async () => {
     await expect(bootstrapWorker({ DATABASE_URL: 'not a url' })).rejects.toBeInstanceOf(
       ConfigValidationError,

@@ -1,8 +1,9 @@
 import type { Category } from '@shop/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { robotsRules } from './robots-rules';
 import { sitemapEntries } from './sitemap-entries';
+import { publicPageMetadata } from './site-metadata';
 import { localizedPath, pageAlternates } from './site-urls';
 import { breadcrumbList, categoryTrail } from './structured-data';
 
@@ -25,6 +26,26 @@ describe('localizedPath and pageAlternates', () => {
       },
     });
     expect(pageAlternates(ORIGIN, '/', 'uk').canonical).toBe(`${ORIGIN}/`);
+  });
+});
+
+describe('publicPageMetadata', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('keeps a public page open to search engines, and only a filtered one out (TQ3 of #432)', () => {
+    vi.stubEnv('API_URL', 'http://api.test');
+    vi.stubEnv('STOREFRONT_URL', ORIGIN);
+    vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
+
+    expect(publicPageMetadata('/product/kedy', 'uk')).toEqual({
+      alternates: pageAlternates(ORIGIN, '/product/kedy', 'uk'),
+    });
+    expect(publicPageMetadata('/catalog', 'uk', { indexable: false }).robots).toEqual({
+      index: false,
+      follow: true,
+    });
   });
 });
 

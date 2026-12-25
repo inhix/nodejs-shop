@@ -134,9 +134,9 @@ shop/
 |---|---|
 | Storefront | Next.js App Router, Tailwind, shadcn/ui; server components and ISR for catalog pages |
 | Admin | Next.js server components and server actions; plain tables, because the API filters and pages (TanStack Table or Query only if a screen needs it, #323) |
-| Forms | React Hook Form with shared Zod schemas |
+| Forms | Plain forms posting to server actions, checked with the shared Zod schemas, so most work without JavaScript; React Hook Form was planned and is not used |
 | i18n | next-intl; `uk` default, `en` second |
-| Email templates | React Email |
+| Email templates | Plain functions in the API that return text and HTML (ADR 0023) |
 
 ### Alternatives considered (summary)
 
@@ -349,8 +349,8 @@ Status as of December 2026, from the merged PRs in `git log`.
 | 3. Checkout and payments | The hard part | Guest/user carts and merge, stock reservation with locking, mono adapter, LiqPay adapter, idempotent webhooks, outbox, reservation expiry, payment reconciliation job, signed webhook simulator | Done |
 | 4. Orders and integrations | Post-purchase | Order management, refunds, discount codes, audit log, Checkbox fiscalization, Nova Poshta waybills and tracking, SES email (with email verification, then required to promote an account to staff or admin, #88) | Done (phone verification and a time limit on COD stock holds wait for an SMS vendor decision, #344) |
 | 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility | Done (#307): catalog and product pages, cart, sign-in and password recovery, checkout (Nova Poshta pickup points, card or cash on delivery, discount codes), the order page (pay again, pay on delivery instead, cancel, buy again), the account (orders, password, devices), home page and SEO, legal and info pages (drafts to review before launch, #184), Playwright smoke tests with axe. Follow-ups, the design pass first: #344 |
-| 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | In progress (#323): staff sign-in and layout done (#332); next, in order: orders, waybills, categories, products, users, discount codes and hidden searches, overview and reports, Playwright tests, the Claude text assistant |
-| 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, second factor for staff, OWASP review, k6 load tests, index tuning, measured Redis caching | In progress (#446), the parts that do not depend on Phase 6 first: coverage thresholds, then the second factor for staff; the load tests, tuning and caching follow the code review fixes, and the OWASP review follows Phase 6 |
+| 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | In progress (#323): all pages are built (orders, waybills, categories, products, users, discount codes, searches, overview and reports); next: Playwright tests, the Claude text assistant, label printing (#440) |
+| 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, second factor for staff, OWASP review, k6 load tests, index tuning, measured Redis caching | In progress (#446), done: coverage thresholds, the second factor for staff, a first load test (#495); next, after the code review fixes: the final measurement, tuning and caching, more end-to-end tests, and the OWASP review |
 | 8. Deployment | Production | Full Terraform stack, ECS services, WAF rules, IAM review, migration pipeline, staging and production, alarms, graceful shutdown, health checks | Not started (only the Terraform bootstrap stack exists) |
 | 9. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations | Not started |
 | Bonus | Optional | Helm chart and local Kubernetes setup | Not started |
@@ -365,8 +365,10 @@ authorization, rate limiting, object storage with SeaweedFS as local S3, sign-in
 counting, rate-limit keys and failure modes, background jobs and the outbox, card payments
 (mono + LiqPay, in-house clients), shipping with Nova Poshta, fiscal receipts with Checkbox,
 refunds, email and notifications (SES, Mailpit locally), the client IP behind the Next.js
-servers, storefront languages with next-intl, discount codes, storefront product images, and
-storefront state (cookies, server actions, route handlers).
+servers, storefront languages with next-intl, discount codes, storefront product images,
+storefront state (cookies, server actions, route handlers), the demo environment, the visual
+design, selling fabric by length, product details and colours, fabric samples, popular searches,
+popular fabrics, and a second factor for staff.
 
 Planned topics (unordered): local AWS emulation (beyond SeaweedFS and Mailpit) ·
 AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy

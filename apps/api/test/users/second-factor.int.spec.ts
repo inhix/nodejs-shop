@@ -534,8 +534,11 @@ describe('second factor of staff (real Postgres)', () => {
   it.each([
     ['new recovery codes', '/me/second-factor/recovery-codes'],
     ['a new set-up', '/me/second-factor'],
+    ['a confirmed set-up', '/me/second-factor/confirm'],
   ])('gives %s to no session that ends during the request (#484 TY1, TY2)', async (_name, url) => {
     const user = await enrolled();
+    // The confirmed set-up replaces a lost phone: a secret of its own, waiting for its first code.
+    const pending = url.endsWith('confirm') ? await start(user.token) : undefined;
     const stored = async () => ({
       factor: await database.db
         .select()
@@ -548,9 +551,9 @@ describe('second factor of staff (real Postgres)', () => {
     try {
       await other.query('BEGIN');
       await other.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
-      const payload = url.endsWith('codes')
-        ? { code: codeNow(user.secret) }
-        : { currentPassword: PASSWORD };
+      const payload = url.endsWith('second-factor')
+        ? { currentPassword: PASSWORD }
+        : { code: codeNow(pending ?? user.secret) };
       const settled = Promise.resolve(post(url, user.token, payload));
       await waitForLockWait(database.pool);
       await other.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
