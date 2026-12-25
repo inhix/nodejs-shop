@@ -29,9 +29,11 @@ import {
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
+  ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../../src/notifications/staff-alerts.job.js';
 import { StaffAlerts } from '../../src/notifications/staff-alerts.service.js';
@@ -738,6 +740,26 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[1]?.text).toContain('Причина: total_mismatch');
     });
 
+    it('lists the receipts still missing in one alert, telling which to issue by hand (#472)', async () => {
+      const event = envelope('fiscal_receipt.overdue', randomUUID(), {
+        total: 3,
+        receipts: [
+          { orderNumber: 1007, kind: 'sale' as const, reason: 'receipt.unknown', givenUp: true },
+          { orderNumber: 1012, kind: 'return' as const, reason: 'no_answer', givenUp: false },
+        ],
+      });
+
+      await new FiscalReceiptsOverdueAlertJob(alerts()).handle(event);
+      await new FiscalReceiptsOverdueAlertJob(alerts()).handle(event);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toBe('[Магазин] Досі не видано фіскальні чеки');
+      const text = sender.sent[0]?.text;
+      expect(text).toContain('Замовлення №1007: чек продажу, видайте вручну (receipt.unknown)');
+      expect(text).toContain('Замовлення №1012: чек повернення, магазин ще пробує (no_answer)');
+      expect(text).toContain('…: ще 1');
+    });
+
     it.each([
       [
         'waiting',
@@ -786,6 +808,26 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
 
       expect(sender.sent[0]?.subject).toContain('Перевірте накладну в кабінеті Нової пошти');
       expect(sender.sent[0]?.text).toContain('Зайва накладна: 20600000000123');
+    });
+
+    it.each([
+      ['refused', 'Нова пошта не прийняла дані'],
+      ['gave_up', 'Нова пошта не відповідала добу'],
+    ] as const)('alerts to a waybill not created (%s), naming the order (#470)', async (...it) => {
+      const [reason, words] = it;
+      const { orderId } = await placed();
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, orderId));
+      const shipmentId = randomUUID();
+
+      await new ShipmentFailedAlertJob(alerts()).handle(
+        envelope('shipment.failed', shipmentId, { shipmentId, orderId, reason }),
+      );
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toBe(
+        `[Магазин] Накладну не створено: замовлення №${String(row?.number)}`,
+      );
+      expect(sender.sent[0]?.text).toContain(words);
     });
 
     it('sends no alert without STAFF_ALERT_EMAIL', async () => {

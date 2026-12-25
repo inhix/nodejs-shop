@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { pricePerMetre } from '@shop/contracts';
 import { z } from 'zod';
 
-import { FiscalProviderError } from '../fiscal-provider.js';
+import { FiscalProviderError, NO_ANSWER } from '../fiscal-provider.js';
 import type {
   CodDraftState,
   FiscalProvider,
@@ -37,6 +37,25 @@ export interface CheckboxOptions {
 
 /** Polls over about 30 seconds; a receipt still `CREATED` after that is retried by the job. */
 const DEFAULT_POLL_DELAYS_MS = [100, 250, 500, 1_000, 2_000, 3_000, 5_000, 8_000, 10_000];
+
+/**
+ * Refusals of the receipt itself (vendor doc, "Errors"), like any 422: sent again, it would be
+ * refused again. Every other code, the undocumented ones included, may be about the register, the
+ * cashier or the shift, so the receipt is kept and sent again later. That is safe with an unknown
+ * code too: the repeat carries the same receipt ID, so there is never a second one (#472 T2).
+ */
+const RECEIPT_REFUSALS: ReadonlySet<string> = new Set([
+  'receipt.goods_to_return',
+  'receipt.goods_already_returned',
+  'receipt.related_not_found',
+  'receipt.payment_sum_too_small',
+]);
+
+/** Refusals of a COD draft that are about access or the register, not the draft (#472 T2). */
+const NOT_ABOUT_THE_DRAFT = {
+  statuses: [401, 403, 409, 429] as readonly number[],
+  codes: /^(base|cash_register|cashier|online)\./,
+};
 
 const errorSchema = z.looseObject({ code: z.string().optional(), message: z.unknown().optional() });
 const tokenSchema = z.looseObject({ access_token: z.string().min(1) });
@@ -159,7 +178,7 @@ export class CheckboxProvider implements FiscalProvider {
     }
     const error = errorSchema.safeParse(answer.body).data;
     if (answer.status === 400 && error?.code === 'receipt.already_exists') return 'exists';
-    throw this.failure(answer, 'create a receipt');
+    throw this.failure(answer, 'create a receipt', { final: refusesReceipt(answer) });
   }
 
   async receiptOutcome(receiptId: string): Promise<ReceiptOutcome> {
@@ -168,6 +187,7 @@ export class CheckboxProvider implements FiscalProvider {
       const answer = await this.call('GET', `/api/v1/receipts/${encodeURIComponent(receiptId)}`);
       // 429: "the receipt is being created, retry later".
       if (answer.status === 429) continue;
+      if (answer.status === 404) return { status: 'not_found' };
       const receipt = receiptSchema.safeParse(this.expectOk(answer, 'read a receipt'));
       if (!receipt.success) throw new FiscalProviderError('Checkbox receipt is unreadable');
       const { status, fiscal_code: fiscalCode } = receipt.data;
@@ -222,7 +242,9 @@ export class CheckboxProvider implements FiscalProvider {
         license: true,
       },
     );
-    const draft = draftSchema.safeParse(this.expectOk(answer, 'register a COD draft'));
+    const draft = draftSchema.safeParse(
+      this.expectOk(answer, 'register a COD draft', { final: refusesDraft(answer) }),
+    );
     if (!draft.success) throw new FiscalProviderError('Checkbox COD draft is unreadable');
     return draft.data.id;
   }
@@ -258,8 +280,13 @@ export class CheckboxProvider implements FiscalProvider {
       undefined,
       { license: true },
     );
-    const draft = draftSchema.safeParse(this.expectOk(answer, 'read a COD draft'));
-    if (!draft.success) throw new FiscalProviderError('Checkbox COD draft is unreadable');
+    // Final for this draft only: the others can still be read (`recordLate`).
+    const draft = draftSchema.safeParse(
+      this.expectOk(answer, 'read a COD draft', { final: refusesDraft(answer) }),
+    );
+    if (!draft.success) {
+      throw new FiscalProviderError('Checkbox COD draft is unreadable', { retryable: false });
+    }
     const { status, receiptId } = draft.data;
     // `returned`: fiscalized, then returned by our own return receipt.
     if (['done', 'done_without_sms', 'returned'].includes(status) && receiptId) {
@@ -365,7 +392,7 @@ export class CheckboxProvider implements FiscalProvider {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      throw new FiscalProviderError('Checkbox did not answer', { cause: error, retryable: true });
+      throw new FiscalProviderError('Checkbox did not answer', { cause: error, code: NO_ANSWER });
     }
     const text = await response.text().catch(() => '');
     let parsed: unknown = null;
@@ -395,19 +422,39 @@ export class CheckboxProvider implements FiscalProvider {
     }
   }
 
-  private expectOk(answer: Answer, what: string): unknown {
+  private expectOk(answer: Answer, what: string, refusal = { final: false }): unknown {
     if (answer.status >= 200 && answer.status < 300) return answer.body;
-    throw this.failure(answer, what);
+    throw this.failure(answer, what, refusal);
   }
 
-  private failure(answer: Answer, what: string): FiscalProviderError {
-    const code = errorSchema.safeParse(answer.body).data?.code ?? null;
+  private failure(answer: Answer, what: string, refusal = { final: false }): FiscalProviderError {
+    const code = errorCode(answer);
     // Never the body: it may echo what we sent (an email address).
     return new FiscalProviderError(
       `Checkbox refused to ${what}: HTTP ${String(answer.status)}${code === null ? '' : ` ${code}`}`,
-      { retryable: answer.status >= 500 || answer.status === 429, code },
+      { retryable: !refusal.final, code },
     );
   }
+}
+
+function errorCode(answer: Answer): string | null {
+  return errorSchema.safeParse(answer.body).data?.code ?? null;
+}
+
+function refusesReceipt(answer: Answer): boolean {
+  return answer.status === 422 || RECEIPT_REFUSALS.has(errorCode(answer) ?? '');
+}
+
+/**
+ * Unlike a receipt, a draft refused for an unknown reason is final: staff hear of it at once, while
+ * the parcel is still on its way, and a new waybill gets a new draft (#423 M5).
+ */
+function refusesDraft(answer: Answer): boolean {
+  return (
+    answer.status < 500 &&
+    !NOT_ABOUT_THE_DRAFT.statuses.includes(answer.status) &&
+    !NOT_ABOUT_THE_DRAFT.codes.test(errorCode(answer) ?? '')
+  );
 }
 
 /** `POST /api/v1/receipts/sell` (docs/vendor/checkbox/api.md, "Sale and return"). */

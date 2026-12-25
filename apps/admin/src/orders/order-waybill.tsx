@@ -60,6 +60,7 @@ function Waybill({ shipment }: { shipment: AdminShipment }) {
           ))}
         </ul>
       )}
+      {shipment.status === 'failed' && shipment.errorCodes.length === 0 && <p>{t('noReason')}</p>}
       {shipment.returnWaybillNumber !== null && (
         <p>{t('returnWaybill', { number: shipment.returnWaybillNumber })}</p>
       )}

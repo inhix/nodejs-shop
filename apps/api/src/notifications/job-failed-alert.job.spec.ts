@@ -11,8 +11,8 @@ import type { StaffAlerts } from './staff-alerts.service.js';
 
 const failure: JobFailedPayload = {
   queue: 'fiscalization',
-  jobName: 'fiscalization.issue_sale_receipt',
-  jobId: 'evt-1.fiscalization.issue_sale_receipt',
+  jobName: 'fiscalization.record_cod_receipt',
+  jobId: 'evt-1.fiscalization.record_cod_receipt',
   attempts: 12,
   errorClass: 'FiscalProviderError',
 };
@@ -72,10 +72,27 @@ describe('job failure alerts (#295)', () => {
     expect(sent[0]).toMatchObject({ eventId: 'evt-1', title: 'Фонова задача не виконалася' });
     expect(JSON.stringify(sent[0]?.facts)).toContain('FiscalProviderError');
     expect(calls[0]).toEqual([
-      'alert:job-failed:fiscalization.issue_sale_receipt',
+      'alert:job-failed:fiscalization.record_cod_receipt',
       'evt-1',
       { NX: true, EX: 3600 },
     ]);
+  });
+
+  it.each([
+    'fiscalization.issue_sale_receipt',
+    'fiscalization.issue_excess_sale_receipt',
+    'fiscalization.issue_return_receipt',
+  ])('leaves %s to the morning report of missing receipts (#472)', async (jobName) => {
+    const { redis } = fakeRedis();
+    const { alerts, sent } = fakeAlerts();
+    const event = envelope('evt-1');
+
+    await new JobFailedAlertJob(alerts, redis).handle({
+      ...event,
+      payload: { ...failure, jobName },
+    });
+
+    expect(sent).toEqual([]);
   });
 
   it('sends the alert on a retry when the first send failed (#423 M1)', async () => {

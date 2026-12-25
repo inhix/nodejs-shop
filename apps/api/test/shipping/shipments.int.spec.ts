@@ -29,7 +29,9 @@ import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { CreateWaybillJob } from '../../src/shipping/create-waybill.job.js';
+import { RetryWaybillsJob } from '../../src/shipping/retry-waybills.job.js';
 import { ShipmentsService } from '../../src/shipping/shipments.service.js';
+import { SHIPPING_PROVIDER } from '../../src/shipping/shipping-provider.js';
 import { pickupPoints, shipments } from '../../src/shipping/shipping.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -1107,6 +1109,231 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
           .applyEvent(placed.id, { type: 'parcel_accepted', actor: 'system' }, null, tx);
         expect(moved.ok).toBe(true);
       });
+    });
+  });
+
+  describe('waybills still waiting after the first tries (#470 S1)', () => {
+    const HOUR = 60;
+
+    // Only this block's shipments are old enough for the job: other tests' ones are minutes young.
+    afterEach(async () => {
+      await database.db.update(shipments).set({ createdAt: sql`now()` });
+    });
+
+    const retry = () =>
+      new RetryWaybillsJob(
+        database.db,
+        app.get(SHIPPING_PROVIDER),
+        app.get(ShipmentsService),
+        app.get(OutboxService),
+      );
+
+    /** A shipment asked for `minutes` ago, last tried `triedAgo` minutes ago, still queued. */
+    async function waiting(minutes: number, triedAgo = 1) {
+      const placed = await order('card');
+      answers.CounterpartyGeneral = [HttpResponse.error()];
+      const { id } = adminShipmentSchema.parse((await ship(placed.id)).json());
+      sent.length = 0;
+      await age(id, minutes, triedAgo);
+      return { id, orderId: placed.id };
+    }
+
+    const age = (id: string, minutes: number, triedAgo = 1, more: object = {}) =>
+      database.db
+        .update(shipments)
+        .set({
+          createdAt: sql`now() - make_interval(mins => ${minutes})`,
+          updatedAt: sql`now() - make_interval(mins => ${triedAgo})`,
+          ...more,
+        })
+        .where(eq(shipments.id, id));
+
+    const statusOf = async (id: string) =>
+      (await database.db.select().from(shipments).where(eq(shipments.id, id)))[0]?.status;
+
+    const eventsOf = async (type: string, shipmentId: string) =>
+      (
+        await database.db
+          .select()
+          .from(outboxEvents)
+          .where(and(eq(outboxEvents.eventType, type), eq(outboxEvents.aggregateId, shipmentId)))
+      ).map((event) => event.payload);
+
+    const firstJob = (shipment: { id: string; orderId: string }) =>
+      job().handle({
+        eventId: randomUUID(),
+        type: 'shipment.requested',
+        occurredAt: new Date().toISOString(),
+        payload: { shipmentId: shipment.id, orderId: shipment.orderId },
+      } as never);
+
+    it('creates them once Nova Poshta is back, and leaves a fresh one to its own job', async () => {
+      const old = await waiting(30);
+      const fresh = await waiting(5);
+
+      await retry().handle();
+
+      expect(await statusOf(old.id)).toBe('created');
+      expect(await statusOf(fresh.id)).toBe('queued');
+      expect(retry()).toMatchObject({ queue: 'shipping', schedule: { everyMs: 15 * 60_000 } });
+    });
+
+    it('makes one waybill when it runs during the first job, and the other way round', async () => {
+      const first = await waiting(20);
+      duringRecipient = () => retry().handle();
+      await firstJob(first);
+
+      const second = await waiting(20);
+      duringRecipient = () => expect(firstJob(second)).rejects.toThrow(/busy/);
+      await retry().handle();
+
+      const third = await waiting(20);
+      sent.length = 0;
+      await Promise.allSettled([firstJob(third), retry().handle()]);
+
+      for (const { id } of [first, second, third]) {
+        expect(await statusOf(id)).toBe('created');
+        expect(await eventsOf('shipment.waybill_created', id)).toHaveLength(1);
+        expect(await eventsOf('shipment.needs_check', id)).toEqual([]);
+      }
+      expect(waybillCalls()).toHaveLength(1);
+    });
+
+    it('never tries again after an unclear answer: staff check it', async () => {
+      const { id } = await waiting(30);
+      answers['InternetDocumentGeneral.save'] = [new HttpResponse('timeout', { status: 504 })];
+
+      await retry().handle();
+      await age(id, 25 * HOUR);
+      await retry().handle();
+
+      expect(await statusOf(id)).toBe('needs_check');
+      expect(waybillCalls()).toHaveLength(1);
+      expect(await eventsOf('shipment.needs_check', id)).toHaveLength(1);
+      expect(await eventsOf('shipment.failed', id)).toEqual([]);
+    });
+
+    it('stops after 3 unclear answers too, so an outage leaves few waybills to check', async () => {
+      const all = [
+        await waiting(30, 9),
+        await waiting(30, 8),
+        await waiting(30, 7),
+        await waiting(30, 6),
+      ];
+      const timeout = () => new HttpResponse('timeout', { status: 504 });
+      answers['InternetDocumentGeneral.save'] = [timeout(), timeout(), timeout()];
+
+      await retry().handle();
+
+      const statuses = await Promise.all(all.map(({ id }) => statusOf(id)));
+      expect(statuses).toEqual(['needs_check', 'needs_check', 'needs_check', 'queued']);
+    });
+
+    it('takes over an attempt that died, unless it had asked for the waybill', async () => {
+      const died = await waiting(30);
+      const asked = await waiting(30);
+      const lapsed = { status: 'creating', claimedUntil: sql`now() - interval '1 second'` };
+      await age(died.id, 30, 1, lapsed);
+      await age(asked.id, 30, 1, { ...lapsed, waybillCallAt: sql`now() - interval '5 minutes'` });
+
+      await retry().handle();
+
+      expect(await statusOf(died.id)).toBe('created');
+      expect(await statusOf(asked.id)).toBe('needs_check');
+      expect(waybillCalls()).toHaveLength(1);
+    });
+
+    it('gives up after 24 hours; staff can then ask for a new one, and the old stays failed', async () => {
+      const almost = await waiting(24 * HOUR - 5);
+      const old = await waiting(24 * HOUR + 5);
+      answers.CounterpartyGeneral = [HttpResponse.error(), HttpResponse.error()];
+
+      await retry().handle();
+
+      expect(await statusOf(almost.id)).toBe('queued');
+      expect(await statusOf(old.id)).toBe('failed');
+      expect(await eventsOf('shipment.failed', old.id)).toEqual([
+        { shipmentId: old.id, orderId: old.orderId, reason: 'gave_up' },
+      ]);
+
+      const next = adminShipmentSchema.parse((await ship(old.orderId)).json());
+      expect(next).toMatchObject({ status: 'created' });
+      expect(next.id).not.toBe(old.id);
+      sent.length = 0;
+      await firstJob(old);
+      await age(almost.id, 1);
+      await retry().handle();
+      expect(sent).toEqual([]);
+      expect(await statusOf(old.id)).toBe('failed');
+      expect(await eventsOf('shipment.failed', old.id)).toHaveLength(1);
+    });
+
+    it('stops a run after 3 tries without an answer, starts the next with the longest untried, and never gives up on one already asked for', async () => {
+      const service = app.get(ShipmentsService);
+      const tried = vi.spyOn(service, 'process');
+      const queued = [await waiting(30, 9), await waiting(30, 8), await waiting(30, 7)];
+      const fourth = await waiting(30, 6);
+      const asked = await waiting(25 * HOUR, 5);
+      const working = await waiting(25 * HOUR, 4);
+      await age(asked.id, 25 * HOUR, 5, {
+        status: 'creating',
+        claimedUntil: sql`now() - interval '1 second'`,
+        waybillCallAt: sql`now() - interval '5 minutes'`,
+      });
+      await age(working.id, 25 * HOUR, 4, {
+        status: 'creating',
+        claimedUntil: sql`now() + interval '1 minute'`,
+      });
+      tried.mockClear();
+      answers.CounterpartyGeneral = queued.map(() => HttpResponse.error());
+
+      await retry().handle();
+
+      expect(tried.mock.calls.map(([id]) => id)).toEqual(queued.map(({ id }) => id));
+      expect(await statusOf(asked.id)).toBe('creating');
+      expect(await statusOf(working.id)).toBe('creating');
+
+      tried.mockClear();
+      await retry().handle();
+      expect(tried.mock.calls.map(([id]) => id)).toEqual([
+        fourth.id,
+        asked.id,
+        ...queued.map(({ id }) => id),
+      ]);
+    });
+
+    it('goes on with the others when one cannot be tried', async () => {
+      const broken = await waiting(30, 9);
+      const fine = await waiting(30, 8);
+      vi.spyOn(app.get(ShipmentsService), 'process').mockRejectedValueOnce(new Error('odd row'));
+
+      await retry().handle();
+
+      expect(await statusOf(broken.id)).toBe('queued');
+      expect(await statusOf(fine.id)).toBe('created');
+    });
+
+    it('tells staff about a refusal nobody was waiting for, once, and not about one they saw', async () => {
+      const seen = await order('card');
+      answers.InternetDocumentGeneral = [refusal('20000300434')];
+      expect((await ship(seen.id)).statusCode).toBe(400);
+      const [shown] = await shipmentRows(seen.id);
+      await firstJob({ id: shown?.id ?? '', orderId: seen.id });
+      expect(await eventsOf('shipment.failed', shown?.id ?? '')).toEqual([]);
+
+      const placed = await order('card');
+      const bulk = await as(staff, '/admin/shipments/bulk', {
+        shipments: [{ orderId: placed.id, ...PARCEL }],
+      });
+      const id = bulkShipmentResponseSchema.parse(bulk.json()).results[0]?.shipment?.id ?? '';
+      answers.InternetDocumentGeneral = [refusal('20000300434')];
+      await firstJob({ id, orderId: placed.id });
+      await firstJob({ id, orderId: placed.id });
+
+      expect(await statusOf(id)).toBe('failed');
+      expect(await eventsOf('shipment.failed', id)).toEqual([
+        { shipmentId: id, orderId: placed.id, reason: 'refused' },
+      ]);
     });
   });
 

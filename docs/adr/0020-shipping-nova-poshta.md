@@ -148,6 +148,18 @@ returns only the fields we use.
   locks a shipment, then its order, then stock. So whoever holds an order's lock may read its
   existing shipments but must not lock or wait for them. If tracking still finds an order that does
   not follow its parcel (one cancelled, say), it logs an error with the order's status.
+- *Amended by #470 (S1), 2026-12-25:* **a waiting waybill is tried for 24 hours.** The first job
+  stops after about 21 minutes (ADR 0018). `shipping.retry_waybills` then runs every 15 minutes for
+  shipments asked for at least 15 minutes ago that are `queued` or whose claim ran out.
+  - It uses the same claim as every other attempt, so it never makes a second waybill: one with
+    `waybill_call_at` set, or whose create call gets no clear answer, becomes `needs_check`.
+  - The longest untried go first, and a run stops after 3 tries in a row without an answer, because
+    parcel tracking waits in the same queue.
+  - After 24 hours a shipment nobody works on, and for which Nova Poshta was not asked, becomes
+    `failed`. Staff can then request a new one.
+  - `shipment.failed` alerts staff with the order number: `gave_up` after the 24 hours, `refused`
+    when Nova Poshta refused a waybill for a job (a bulk request, say). A refusal shown to the staff
+    member who asked sends no alert.
 - **Bulk waybills** are queued, one job per shipment, job ID `{shipmentId}.waybill`.
 - **Waybill fields:** service type `WarehouseWarehouse` or `WarehousePostomat`, payer
   `Recipient`, payment `Cash` (decision 2), declared value = order total.
