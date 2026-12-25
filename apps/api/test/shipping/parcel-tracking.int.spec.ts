@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { PaymentMethod } from '@shop/contracts';
 import { and, eq, sql } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -318,6 +319,45 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
       expect(await events('shipment.returned', parcel.orderId)).toHaveLength(1);
     },
   );
+
+  it('reports a parcel that left although its order was cancelled (#470 S2)', async () => {
+    const parcel = await shipped('cod');
+    await database.db.transaction((tx) =>
+      app
+        .get(OrdersService)
+        .applyEvent(parcel.orderId, { type: 'cancel_requested', actor: 'staff' }, null, tx),
+    );
+    const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue(undefined);
+    say(parcel.waybill, '5');
+
+    try {
+      await job.run();
+
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          shipmentId: parcel.shipmentId,
+          orderId: parcel.orderId,
+          event: 'parcel_accepted',
+          orderStatus: 'cancelled',
+        }),
+        'Tracking could not move the order',
+      );
+      expect(await orderStatus(parcel.orderId)).toBe('cancelled');
+      expect((await shipmentOf(parcel.shipmentId))?.status).toBe('in_transit');
+
+      // An order already shipped is the normal case when its parcel moves on: not reported.
+      const normal = await shipped('card');
+      statuses.clear();
+      say(normal.waybill, '5');
+      await job.run();
+      say(normal.waybill, '7');
+      await job.run();
+      expect(await orderStatus(normal.orderId)).toBe('shipped');
+      expect(error).toHaveBeenCalledOnce();
+    } finally {
+      error.mockRestore();
+    }
+  });
 
   it('cancels a waybill deleted outside the shop, and marks a destroyed parcel lost', async () => {
     const deleted = await shipped('card');

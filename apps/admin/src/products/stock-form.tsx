@@ -14,37 +14,43 @@ import { useProductWords } from './use-product-words';
 import { setStock } from './variant-actions';
 import type { StockField } from './variant-input';
 
-/** The new total of a variant, and why it changed (#465). */
+/**
+ * How much of a variant is free to sell, and why it changed (#465). Staff count without the goods
+ * of open orders, packed or not; the API adds those itself (#484 W1).
+ */
 export function StockForm({ variant }: { variant: AdminVariant }) {
   const t = useTranslations('StockForm');
   const { amount } = useProductWords();
   const [state, run, pending] = useActionState(setStock, {});
   const { measure, stock } = variant;
   const form = useFirstInvalid(state, pending);
-  const expected = useSeen(stock.onHand, state, pending);
+  const expected = useSeen(stock, state, pending);
   const field = (name: StockField) => {
     const error = state.errors?.[name];
-    const reserved = amount(measure, stock.reserved);
-    return { name, error: error === undefined ? undefined : t(`errors.${error}`, { reserved }) };
+    return { name, error: error === undefined ? undefined : t(`errors.${error}`) };
   };
   return (
     <form ref={form} action={run} noValidate>
       <fieldset disabled={pending} className="flex flex-col gap-4">
         <input type="hidden" name="id" value={variant.id} />
         <input type="hidden" name="measure" value={measure} />
-        <input type="hidden" name="expectedOnHand" value={expected} />
-        <p>
-          {t('now', {
-            onHand: amount(measure, stock.onHand),
-            reserved: amount(measure, stock.reserved),
-          })}
-        </p>
+        <input type="hidden" name="expectedOnHand" value={expected.onHand} />
+        <input type="hidden" name="expectedReserved" value={expected.reserved} />
+        <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+          {(['onHand', 'reserved', 'available'] as const).map((part) => (
+            <div key={part} className="col-span-2 grid grid-cols-subgrid last:font-medium">
+              <dt>{t(`now.${part}`)}</dt>
+              <dd className="text-right tabular-nums">{amount(measure, stock[part])}</dd>
+            </div>
+          ))}
+        </dl>
+        <p>{t(`howTo.${measure}`)}</p>
         <div className="grid items-start gap-4 sm:grid-cols-2">
           <FormField
-            {...field('onHand')}
-            label={t(`onHand.${measure}`)}
-            hint={t('onHandHint')}
-            defaultValue={state.typed?.onHand}
+            {...field('available')}
+            label={t(`available.${measure}`)}
+            hint={t('availableHint')}
+            defaultValue={state.typed?.available}
             inputMode="decimal"
             maxLength={12}
             autoComplete="off"

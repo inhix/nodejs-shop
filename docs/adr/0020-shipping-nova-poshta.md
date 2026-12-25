@@ -136,6 +136,18 @@ returns only the fields we use.
   `needs_check` or `created` (Nova Poshta is asked first), and `lost` while the order is still
   `fulfilling`. After that it is refused with `waybill_not_deletable`, because it would stop the
   tracking and drop a COD order's receipt draft (amended 2026-12-24, #413).
+  *Amended by #477 (V1), 2026-12-25:* the request names the shipment staff saw (`shipmentId`). When
+  another one is live by now it answers 409 `shipment_changed`, so an old page never deletes a
+  colleague's new waybill.
+- *Amended by #470 (S2), 2026-12-25:* **an order is never cancelled while its waybill is being
+  made.** Inserting a shipment and cancelling an order both lock the order's row first, then check:
+  the order is still `fulfilling`, or it has no live shipment. Whichever comes second gets 409
+  (`order_not_ready_for_shipment` or `shipment_exists`). No lock is held during a call to Nova
+  Poshta. The order's status is read again just before `InternetDocument.save`; if it is not
+  `fulfilling`, the shipment becomes `cancelled` and nothing is asked for. Lock order: tracking
+  locks a shipment, then its order, then stock. So whoever holds an order's lock may read its
+  existing shipments but must not lock or wait for them. If tracking still finds an order that does
+  not follow its parcel (one cancelled, say), it logs an error with the order's status.
 - **Bulk waybills** are queued, one job per shipment, job ID `{shipmentId}.waybill`.
 - **Waybill fields:** service type `WarehouseWarehouse` or `WarehousePostomat`, payer
   `Recipient`, payment `Cash` (decision 2), declared value = order total.
