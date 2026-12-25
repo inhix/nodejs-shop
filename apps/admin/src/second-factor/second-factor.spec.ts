@@ -41,6 +41,24 @@ describe('second factor screens', () => {
     expect(setUp).not.toContain('/orders');
   });
 
+  it('shows how many recovery codes are left, and how to get new ones', () => {
+    const settings = (codesLeft?: number) =>
+      html(createElement(SecondFactorSettings, { codesLeft }));
+    expect(settings(9)).toContain('Залишилося 9 невикористаних резервних кодів.');
+    expect(settings(1)).toContain('Залишився 1 невикористаний резервний код.');
+    expect(settings(0)).toContain(words.overview.noCodesLeft);
+    expect(settings()).toContain(words.overview.codesUnknown);
+    for (const page of [settings(9), settings(0), settings()]) {
+      expect(page).toContain(words.overview.codesAdvice);
+    }
+  });
+
+  it('warns after a lost answer that it may be on, above the form', () => {
+    const alert = html(createElement(ProblemAlert, { refused: { problem: 'confirmLost' } }));
+    expect(alert).toContain(words.problems.confirmLost);
+    expect(words.problems.confirmLost).toMatch(/Не видаляйте записи.*нові резервні коди/);
+  });
+
   it('leads on from the set-up page once it is on', () => {
     const done = html(
       createElement(SecondFactorSettings, { setUp: { done: true, next: '/orders' } }),

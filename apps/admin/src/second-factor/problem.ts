@@ -1,6 +1,6 @@
 import { INCORRECT_SECOND_FACTOR_CODE, PASSWORD_ERROR_CODES } from '@shop/contracts';
 import type { ApiError } from '@shop/next-session/api-error';
-import { UNAVAILABLE_CODE } from '@shop/next-session/api-error';
+import { UNAVAILABLE_CODE, UNKNOWN_ERROR_CODE } from '@shop/next-session/api-error';
 
 /** The keys under `SecondFactor.problems` in the messages. */
 export type SecondFactorProblem =
@@ -9,6 +9,9 @@ export type SecondFactorProblem =
   | 'passwordMissing'
   | 'incorrectPassword'
   | 'rateLimited'
+  /** No answer to a confirmation or to new codes: it may have worked, the codes never shown. */
+  | 'confirmLost'
+  | 'newCodesLost'
   /** The set-up was finished or replaced in another tab. */
   | 'notStarted'
   | 'unavailable'
@@ -33,7 +36,11 @@ export function isFieldProblem(problem: SecondFactorProblem): boolean {
   return FIELD_PROBLEMS.has(problem);
 }
 
-export function refusedBy(error: ApiError, minutes: number): Refused {
+/** `lost`: what to say when the API did not answer, for a step that may have worked anyway. */
+export function refusedBy(error: ApiError, minutes: number, lost?: SecondFactorProblem): Refused {
+  if (lost !== undefined && [UNAVAILABLE_CODE, UNKNOWN_ERROR_CODE].includes(error.code)) {
+    return { problem: lost };
+  }
   const fieldCodes = error.fieldErrors?.map((field) => field.code) ?? [];
   if (fieldCodes.includes(INCORRECT_SECOND_FACTOR_CODE)) return { problem: 'incorrectCode' };
   if (fieldCodes.includes(PASSWORD_ERROR_CODES.incorrect)) return { problem: 'incorrectPassword' };

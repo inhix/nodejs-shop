@@ -49,6 +49,7 @@ import {
   secondFactorCodeRequestSchema,
   secondFactorConfirmedSchema,
   secondFactorSetupSchema,
+  secondFactorStatusSchema,
   startSecondFactorRequestSchema,
 } from './users/second-factor.js';
 import {
@@ -427,6 +428,21 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
     },
   },
   '/me/second-factor': {
+    get: {
+      operationId: 'getSecondFactor',
+      tags: ['auth'],
+      summary: 'How many recovery codes the signed-in user has left',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'The number of unused recovery codes, never the codes.',
+          content: { 'application/json': { schema: secondFactorStatusSchema } },
+        },
+        '401': unauthenticated,
+        '403': problem('This session has not passed the second factor (`second_factor_required`).'),
+        '409': problem('The account has no second factor (`second_factor_off`).'),
+      },
+    },
     post: {
       operationId: 'startSecondFactor',
       tags: ['auth'],

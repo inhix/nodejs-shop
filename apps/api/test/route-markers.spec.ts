@@ -279,6 +279,7 @@ describe('route markers', () => {
       'SecondFactorController.confirm': 'authenticated',
       'SecondFactorController.recoveryCodes': 'authenticated',
       'SecondFactorController.start': 'authenticated',
+      'SecondFactorController.status': 'authenticated',
       'SecondFactorController.verify': 'authenticated',
       'StoreCartController.addItem': 'public',
       'StoreCartController.get': 'public',
