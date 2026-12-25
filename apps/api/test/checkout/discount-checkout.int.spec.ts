@@ -187,13 +187,15 @@ describe('discount codes at checkout (real Postgres)', () => {
       email?: string;
       phone?: string;
       paymentMethod?: 'card' | 'cod';
+      key?: string;
+      pickupPointId?: string;
     },
   ) {
     phone += 1;
     return app.inject({
       method: 'POST',
       url: '/store/checkout',
-      headers: { ...headersOf(cart), 'idempotency-key': randomUUID() },
+      headers: { ...headersOf(cart), 'idempotency-key': options.key ?? randomUUID() },
       payload: {
         paymentMethod: options.paymentMethod ?? 'card',
         customer: {
@@ -203,7 +205,7 @@ describe('discount codes at checkout (real Postgres)', () => {
           phone: options.phone ?? `+38050${String(phone)}`,
         },
         locale: 'uk',
-        delivery: { pickupPointId: branch.id },
+        delivery: { pickupPointId: options.pickupPointId ?? branch.id },
         ...(options.discountCode !== undefined && { discountCode: options.discountCode }),
         expectedTotal: { amount: options.expectedTotal, currency: 'UAH' },
       },
@@ -358,6 +360,52 @@ describe('discount codes at checkout (real Postgres)', () => {
       expect(response.statusCode).toBe(409);
       expect(problemCode(response)).toBe('price_changed');
       expect((await codeRow(text))?.redemptionCount).toBe(0);
+    });
+
+    it('takes a code from exactly its minimum order on (TW2 of #484)', async () => {
+      const text = await code({ minOrderAmount: PRICE });
+      const order = { discountCode: text, expectedTotal: 9_000 };
+      expect((await checkout(await cartWith(PRICE), order)).statusCode).toBe(201);
+
+      const below = await checkout(await cartWith(PRICE - 100), { ...order, expectedTotal: 8_910 });
+      expect(below.statusCode).toBe(409);
+      expect(problemCode(below)).toBe('discount_code_minimum');
+    });
+
+    it('takes a repeat with another code for another order, not for the first one (TW1 of #484)', async () => {
+      const text = await code();
+      const cart = await cartWith();
+      const repeat = {
+        key: randomUUID(),
+        email: `${unique('repeat')}@example.com`,
+        phone: '+380505555555',
+      };
+      expect((await checkout(cart, { ...repeat, expectedTotal: PRICE })).statusCode).toBe(201);
+
+      // Answered with the first order, the customer would think the code was applied.
+      const withCode = await checkout(cart, {
+        ...repeat,
+        discountCode: text,
+        expectedTotal: 9_000,
+      });
+      expect(withCode.statusCode).toBe(422);
+      expect(problemCode(withCode)).toBe('idempotency_key_reused');
+      expect((await checkout(cart, { ...repeat, expectedTotal: PRICE })).statusCode).toBe(201);
+    });
+
+    it('counts what the customer pays, not the prices, for the locker limit (TW3 of #484)', async () => {
+      const locker = await addPickupPoint(database.db, { kind: 'locker', number: '48999' });
+      const text = await code();
+      const order = { pickupPointId: locker.id };
+
+      const full = await checkout(await cartWith(3_000_000), {
+        ...order,
+        expectedTotal: 3_000_000,
+      });
+      expect(full.statusCode).toBe(400);
+      expect(problemCode(full)).toBe('order_too_valuable_for_locker');
+      const reduced = { ...order, discountCode: text, expectedTotal: 2_700_000 };
+      expect((await checkout(await cartWith(3_000_000), reduced)).statusCode).toBe(201);
     });
 
     it('caps a fixed amount so the order still costs 1 UAH', async () => {
