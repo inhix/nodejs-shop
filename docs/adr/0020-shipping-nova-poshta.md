@@ -72,6 +72,15 @@ returns only the fields we use.
 - **Removed points are kept.** A point missing from a complete sync gets `is_active = false`;
   rows are never deleted, because orders and shipments refer to them. A sync that fails halfway
   deactivates nothing.
+- *Amended by #470 (S3, S11, S12), 2026-12-25:* **points are closed only in the last step, all
+  together or not at all.**
+  - A point that is gone and one that comes back as not offered count the same. If they are more than
+    20% of the points active before the first page, none is closed, the job fails without a retry, and
+    staff get the "job failed" alert. A renamed status at Nova Poshta therefore closes nothing.
+    Points that are new or open again are offered at once.
+  - A page without a total, or an empty page before the total is reached, fails the sync (retried).
+  - A page Postgres refuses is stored row by row, without the odd row, which is logged and counted as
+    skipped. The same `Ref` twice is no problem then: the later row wins.
 - **Which points customers can pick:**
 
   | Nova Poshta type | Our `kind` |
@@ -119,7 +128,8 @@ returns only the fields we use.
   Poshta surely created nothing. An expired claim is taken over only without it; with it (the
   process died, or the result could not be saved) the shipment becomes `needs_check` with a staff
   alert, like a timed-out create. If the job has no attempts left, deleting the shipment in the
-  admin panel does the same first, and a second delete then clears it. An expired claim without
+  admin panel does the same first (409 `waybill_unconfirmed`, #470 S13), and a second delete then
+  clears it. An expired claim without
   the mark can be deleted at once.
 - **A timed-out create is not retried.** `InternetDocument.save` is not idempotent, and the
   vendor pages we have document neither a client reference to send with it nor a way to list or
@@ -164,9 +174,13 @@ returns only the fields we use.
     `shipping.create_waybill`: it named no order, and the shop was still trying. The failure stays
     in the log. Until the 24 hours are over, staff see such a waybill under "needs attention" from
     30 minutes on (`WAYBILL_DELAYED_MINUTES`), and no longer among those ready to send.
-- **Bulk waybills** are queued, one job per shipment, job ID `{shipmentId}.waybill`.
-- **Waybill fields:** service type `WarehouseWarehouse` or `WarehousePostomat`, payer
+- **Bulk waybills** are queued, one job per shipment: the consumer of its `shipment.requested` event,
+  so the job ID is `{eventId}.shipping.create_waybill` (ADR 0018).
+- **Waybill fields:** service type `WarehouseWarehouse`, for a locker too, as Nova Poshta's locker page
+  says (`WarehousePostomat` is only in its reference list), payer
   `Recipient`, payment `Cash` (decision 2), declared value = order total.
+  *Amended by #470 (S6), 2026-12-25:* a locker parcel's longest side is sent as its length and the
+  shortest as its height, because Nova Poshta limits each side by name (60 × 40 × 30 cm).
 - **COD** uses payment control (`AfterpaymentOnGoodsCost` = order total), so the customer pays
   the goods at pickup and the money comes to our account. The exact property names are
   confirmed from the portal's waybill page before 4f.
@@ -174,7 +188,7 @@ returns only the fields we use.
 
 ### Tracking (PR 4g)
 
-- A scheduled job `shipping.track_parcels` runs every 2 hours (config). It asks Nova Poshta for
+- A scheduled job `shipping.track_parcels` runs every 2 hours (a constant in the code). It asks Nova Poshta for
   shipments with a waybill that are not final, in batches of the documented maximum, sending our
   sender phone so the full status comes back.
 - Each answer maps the Nova Poshta status code to our shipment status (`created`, `in_transit`,
@@ -201,6 +215,9 @@ returns only the fields we use.
   - *Redirected parcels:* our copy of the vendor page does not say whether a redirect (code 104)
     makes a new waybill. If a parcel on its way shows one, its number is logged and not followed. A
     real redirect is to be tried before launch (#184).
+- *Amended by #470 (S9), 2026-12-25:* a parcel or a call to Nova Poshta that fails does not stop the
+  others: the run goes on, and only at its end does the job fail, so it is retried and staff are
+  alerted. A parcel that failed goes to the back of the line.
 - The return-period job in orders applies `return_period_ended` 14 days after delivery
   (decision 15).
 

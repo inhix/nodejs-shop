@@ -13,6 +13,7 @@ const REFUSALS = [
   'shipping_not_configured',
   'waybill_not_deletable',
   'shipment_busy',
+  'waybill_unconfirmed',
   'shipment_changed',
   // This app's own: the API answered with a waybill that was there already (#477 V14).
   'parcel_ignored',

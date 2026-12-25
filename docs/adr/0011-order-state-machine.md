@@ -153,8 +153,8 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   bounded backoff and stays visible to staff; the order stays `refund_pending` and never
   goes back to an earlier state.
 - **An order completes when its return period ends.** A scheduled job applies
-  `return_period_ended` to orders `delivered` longer than the return period (a config value,
-  14 days by default, matching the consumer return period under Ukrainian law; to be
+  `return_period_ended` to orders `delivered` longer than the return period (14 days, a
+  constant in the code, `RETURN_PERIOD_DAYS`, matching the consumer return period under Ukrainian law; to be
   confirmed with the accountant). Staff may register a return (`return_received`) only
   while the order is `delivered`; goods announced for return in time but arriving after
   completion are handled as the exception below. Reports treat `completed` as final revenue.
