@@ -78,6 +78,7 @@ describe('orderProblems', () => {
     expect(reported).toEqual(['needs_check', 'failed', 'lost']);
     expect(parcel('shipped', 'lost')).toEqual(['waybill_lost']);
     expect(parcel('cancelled', 'lost')).toEqual([]);
+    expect(parcel('refund_pending', 'lost')).toEqual([]);
     expect(parcel('cancelled', 'failed')).toEqual([]);
     // A waybill may exist at Nova Poshta even though the order is cancelled.
     expect(parcel('cancelled', 'needs_check')).toEqual(['waybill_needs_check']);
@@ -101,6 +102,18 @@ describe('orderProblems', () => {
       expect(reported).toEqual(['created', 'in_transit', 'arrived']);
     }
     expect(parcel('returned', 'created')).toEqual([]);
+  });
+
+  it('reports a parcel staff may close because nobody tracks it, and names a lost one once', () => {
+    const sent = (at: ShipmentStatus) =>
+      problems({
+        status: 'shipped',
+        shipment: shipment({ status: at }),
+        allowedActions: ['close_parcel'],
+      });
+    expect(sent('returning')).toEqual(['parcel_untracked']);
+    expect(sent('lost')).toEqual(['waybill_lost']);
+    expect(parcel('shipped', 'returning')).toEqual([]);
   });
 
   it('reports a missing receipt and a cash-on-delivery block', () => {

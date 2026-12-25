@@ -52,6 +52,7 @@ describe('runOrderAction', () => {
   it.each([
     ['start_fulfilment', undefined, 'fulfilment', null],
     ['cancel', '  Немає в наявності ', 'cancel', { reason: 'Немає в наявності' }],
+    ['close_parcel', 'Втрачено', 'shipment/close', { reason: 'Втрачено' }],
     ['return', 'Брак', 'return', { reason: 'Брак' }],
     ['refund_by_transfer', undefined, 'refund/bank-transfer', null],
     ['record_refund', 'ПН-1', 'refund/recorded', { reference: 'ПН-1' }],
@@ -67,6 +68,7 @@ describe('runOrderAction', () => {
 
   it.each([
     ['cancel', 'ні'],
+    ['close_parcel', 'x'],
     ['return', ''],
     ['record_refund', 'x'.repeat(101)],
   ])('%s with a wrong text sends nothing and keeps what was typed', async (action, text) => {

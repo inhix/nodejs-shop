@@ -1421,6 +1421,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/orders/{id}/shipment/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a sent parcel that will not reach the customer (permission `orders:write`)
+         * @description For a sent parcel tracking cannot finish: Nova Poshta lost it, or the shop no longer tracks it (60 days unfinished, or its waybill is gone at Nova Poshta). A card order becomes `refund_pending` and its payment is refunded in full by a queued job; a cash-on-delivery order becomes `returned`. Returned goods are not restocked automatically. The reason is shown on the order. Repeating it changes nothing.
+         */
+        post: operations["closeAdminOrderParcel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/shipments/bulk": {
         parameters: {
             query?: never;
@@ -1571,7 +1591,9 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             firstName: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             lastName: string;
             /** @default uk */
             locale?: components["schemas"]["Locale"];
@@ -1595,7 +1617,7 @@ export interface components {
             token: string;
             newPassword: string;
         };
-        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts. */
+        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts. */
         UpdateProfileRequest: {
             firstName?: string;
             lastName?: string;
@@ -1940,6 +1962,9 @@ export interface components {
             lengthCm: number;
             widthCm: number;
             heightCm: number;
+        };
+        CloseParcelRequest: {
+            reason: string;
         };
         BulkShipmentRequest: {
             shipments: {
@@ -2881,10 +2906,10 @@ export interface components {
             createdAt: string;
         };
         /**
-         * @description A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).
+         * @description A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).
          * @enum {string}
          */
-        AdminOrderAction: "start_fulfilment" | "cancel" | "return" | "refund_by_transfer" | "record_refund" | "create_shipment" | "delete_shipment";
+        AdminOrderAction: "start_fulfilment" | "cancel" | "close_parcel" | "return" | "refund_by_transfer" | "record_refund" | "create_shipment" | "delete_shipment";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -10448,6 +10473,117 @@ export interface operations {
                 };
             };
             /** @description Nova Poshta did not answer; nothing changed (`carrier_unavailable`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    closeAdminOrderParcel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseParcelRequest"];
+            };
+        };
+        responses: {
+            /** @description The order, now `refund_pending` (card) or `returned` (cash on delivery). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrder"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such order (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The order has no sent parcel, or tracking still follows it (`parcel_not_closable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

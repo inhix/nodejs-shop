@@ -132,6 +132,8 @@ filter in `src/http/problem-details.filter.ts`:
   escapes, zero-width spaces, right-to-left overrides); long texts keep line breaks, tabs and
   the zero-width joiner. Use `lineTextSchema` / `longTextSchema` from `packages/contracts`
   for new text fields (#128).
+- A first, last or paternal name with anything but letters, apostrophes, hyphens and spaces is
+  `custom` at its field, at `POST /auth/register` and, when it changed, at `PATCH /me` (#476).
 - A NUL character anywhere in a body, a query or a path is refused before the schema, with the
   field code `nul_character`: Postgres stores none, so it would be a 500 (#425 N6). The check is
   in `ZodValidationPipe`, so every route has it; only a provider's signed webhook body

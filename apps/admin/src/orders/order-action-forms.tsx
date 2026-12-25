@@ -13,7 +13,7 @@ import type { OrderActionState, OrderPageAction } from './order-action-state';
 import { runOrderAction } from './order-actions';
 
 /** Actions with a text, and the most it may hold (the API's limits). */
-const MAX_TEXT = { cancel: 500, return: 500, record_refund: 100 } as const;
+const MAX_TEXT = { cancel: 500, close_parcel: 500, return: 500, record_refund: 100 } as const;
 
 type ActionWithText = keyof typeof MAX_TEXT;
 
@@ -47,6 +47,7 @@ export function OrderActionForms({ orderId, allowed, method, money }: OrderActio
 
   const advice = {
     cancel: t(`cancel.advice.${money}`),
+    close_parcel: t(`close_parcel.advice.${method}`),
     return: t(`return.advice.${method}`),
     refund_by_transfer: t('refund_by_transfer.advice'),
     record_refund: t('record_refund.advice'),

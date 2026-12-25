@@ -193,6 +193,57 @@ describe('PATCH /me (real Postgres, #400)', () => {
     expect((await me(session)).firstName).toBe('Ірина');
   });
 
+  it.each(['evil.example', 'http://evil.example/', 'Олена 0501234567', '---'])(
+    'refuses the name %j in every field, and at sign-up (#476 U4)',
+    async (name) => {
+      const session = await registered();
+      const names = { firstName: name, lastName: name, paternalName: name };
+      const response = await patch(session, names);
+      expect(response.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(response.json()).errors).toMatchObject(
+        Object.keys(names).map((field) => ({ in: 'body', pointer: `/${field}`, code: 'custom' })),
+      );
+      expect(await me(session)).toMatchObject(session.user);
+
+      const signUp = await app.inject({
+        method: 'POST',
+        url: '/auth/register',
+        payload: {
+          email: 'names@example.com',
+          password: PASSWORD,
+          firstName: name,
+          lastName: name,
+        },
+      });
+      expect(signUp.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(signUp.json()).errors).toMatchObject([
+        { pointer: '/firstName', code: 'custom' },
+        { pointer: '/lastName', code: 'custom' },
+      ]);
+    },
+  );
+
+  it('lets an account with an older name sign in and save its other fields (#476 U4)', async () => {
+    const { user } = await registered();
+    const old = { firstName: 'Olena K.', lastName: 'shop2.example' };
+    await database.db.update(users).set(old).where(eq(users.id, user.id));
+    const login = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: user.email, password: PASSWORD },
+    });
+    expect(login.statusCode).toBe(200);
+    const session = sessionSchema.parse(login.json());
+
+    // The storefront's form sends every field, changed or not.
+    const saved = await patch(session, { ...old, paternalName: 'Іванівна', phone: '0501234567' });
+    expect(saved.statusCode).toBe(200);
+    expect(await me(session)).toMatchObject({ ...old, phone: '+380501234567' });
+    // Moved to another field, it is a new name there.
+    expect((await patch(session, { firstName: old.lastName })).statusCode).toBe(400);
+    expect((await patch(session, { firstName: 'Олена' })).statusCode).toBe(200);
+  });
+
   it('changes only the signed-in user, and two accounts may share a phone', async () => {
     const [one, other] = [await registered(), await registered()];
     expect((await patch(one, { firstName: 'Олена', phone: '0671112233' })).statusCode).toBe(200);
