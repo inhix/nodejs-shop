@@ -143,7 +143,15 @@ describe('sign-in actions', () => {
     expect(sent).toEqual([]);
   });
 
-  it('signs out at the API and clears the cookies, even when the API is down', async () => {
+  it('ends the session at the API when staff sign out (TQ1 of #432)', async () => {
+    state.session = TOKEN;
+    const sent = stubApi('staff');
+
+    expect(await redirectOf(signOut())).toBe('/login');
+    expect(sent).toEqual([{ path: '/auth/logout', authorization: `Bearer ${TOKEN}` }]);
+  });
+
+  it('clears the cookies at sign-out even when the API is down', async () => {
     state.session = TOKEN;
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')));
 

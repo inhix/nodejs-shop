@@ -5,6 +5,7 @@ import {
   adminCategorySchema,
   adminProductSchema,
   cartSchema,
+  MAX_CART_SAMPLES,
   problemDetailsSchema,
   sessionSchema,
   userSchema,
@@ -1002,6 +1003,15 @@ describe('carts (real Postgres)', () => {
       await add(guest, variantId, 5);
       expect((await removeSample(guest, variantId)).statusCode).toBe(404);
       expect(shape(await cartOf(guest))).toEqual([['product', 5, 'ok']]);
+    });
+
+    it('counts samples alone: a cart full of other fabrics still takes one (TN4 of #425)', async () => {
+      const colours = (await fabric({ colours: MAX_CART_SAMPLES + 1 })).variants;
+      const [first, ...others] = colours.map((variant) => variant.id);
+      const guest = { cart: await newGuest(first ?? '', 10) };
+      for (const variantId of others) await add(guest, variantId, 10);
+
+      expect((await addSample(guest, first ?? '')).statusCode).toBe(200);
     });
 
     it('is refused without a sample price, off sale, unknown, or with less than a cut in stock', async () => {

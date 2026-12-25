@@ -125,8 +125,10 @@ where those jobs cannot get in each other's way.
   backlog alarm keeps reporting it (#183 I10, #230). Completed jobs are kept
   for 1 day for debugging.
 - There is no staff screen for failed jobs. Staff get an email when a job fails for good, and
-  developers use the logs and Redis; a documented retry command for developers is planned
-  (#433 R3), which is enough at this size (amended 2026-12-24, #323 and #446).
+  developers use the logs and the `retry-failed-jobs` command (`docs/runbooks/money-problems.md`),
+  which is enough at this size (amended 2026-12-24, #323 and #446).
+  *Amended by #433 (R3), 2026-12-25:* the command lists the failed jobs and runs one, or every
+  one of a kind, again with all its attempts. It never prints a job's data.
 
 ### Rules for job code
 

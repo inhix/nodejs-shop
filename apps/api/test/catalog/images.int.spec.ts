@@ -416,6 +416,31 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     expect(await stored(form.key)).toBe(false);
   });
 
+  it('checks the copy it keeps, not the upload, which its form can still change (TO6 of #427)', async () => {
+    const product = await newProduct();
+    const form = await uploadForm(product.id);
+    await postUpload(form, PNG);
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own `this` below
+    const original = S3ObjectStorage.prototype.copy;
+    const swapped = vi
+      .spyOn(S3ObjectStorage.prototype, 'copy')
+      .mockImplementationOnce(async function (this: S3ObjectStorage, from, to) {
+        await postUpload(form, HTML);
+        await original.call(this, from, to);
+        await postUpload(form, PNG);
+      });
+    try {
+      const response = await call('POST', `/admin/products/${product.id}/images`, {
+        key: form.key,
+      });
+      expect(swapped).toHaveBeenCalledOnce();
+      expect(response.statusCode).toBe(400);
+      expect(fieldCodes(response)).toEqual(['not_an_image']);
+    } finally {
+      swapped.mockRestore();
+    }
+  });
+
   it('links an image to a variant of its own product only', async () => {
     const product = await newProduct();
     const other = await newProduct();
