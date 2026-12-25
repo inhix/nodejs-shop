@@ -17,7 +17,7 @@ import type {
   VariantInput,
   VariantStock,
 } from '@shop/contracts';
-import { pricePerMetre, pricePerStep } from '@shop/contracts';
+import { MIN_OFF_STEP_MESSAGE, minFitsStep, pricePerMetre, pricePerStep } from '@shop/contracts';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -336,6 +336,20 @@ function assertFieldsFitMeasure(measure: Measure, request: UpdateVariantRequest)
 }
 
 /**
+ * 400 for a minimum that is not a multiple of the step, with what the edit leaves as it is
+ * (#425 N9). Only for an edit of either: a fabric saved before the rule may still change its
+ * price, SKU or colours.
+ */
+function assertMinFitsStep(current: VariantRow, request: UpdateVariantRequest): void {
+  if (request.minQuantity === undefined && request.quantityStep === undefined) return;
+  const minQuantity = request.minQuantity ?? current.minQuantity;
+  if (minFitsStep(minQuantity, request.quantityStep ?? current.quantityStep)) return;
+  throw new ValidationProblemException([
+    { in: 'body', pointer: '/minQuantity', code: 'custom', detail: MIN_OFF_STEP_MESSAGE },
+  ]);
+}
+
+/**
  * Staff management of products and variants (#73). Variant writes lock the product row first,
  * then the variant, so the "no duplicate attributes" and "at least one variant" rules hold
  * under concurrency and two writes can never deadlock. Creating or moving a product holds the
@@ -636,6 +650,7 @@ export class AdminProductsService {
       const current = await lockActiveVariant(tx, id);
       if (current.version !== request.version) throw staleVersion('variant', current.version);
       assertFieldsFitMeasure(current.measure, request);
+      assertMinFitsStep(current, request);
       // Fabric's price per metre is stored per 10 cm; changes are recorded as stored.
       const price =
         request.pricePerMetre === undefined

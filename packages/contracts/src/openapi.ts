@@ -759,7 +759,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': cartResponse('The whole cart after the change.'),
         '400': badRequest(
-          'Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines).',
+          'Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines).',
         ),
         '404': problem('No such variant, or not on sale (`not_found`).'),
         '409': problem('Not enough in stock for that quantity (`insufficient_stock`).'),
@@ -781,7 +781,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       requestBody: { content: { 'application/json': { schema: updateCartItemRequestSchema } } },
       responses: {
         '200': cartResponse('The whole cart after the change.'),
-        '400': invalidRequest,
+        '400': badRequest(
+          'Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric).',
+        ),
         '404': problem(
           'The variant is not in the cart, or a raised quantity is for one no longer on sale (`not_found`).',
         ),
@@ -907,7 +909,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '404': problem('No such order, or not the caller’s (`not_found`).'),
         '409': problem(
-          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this phone or account (`cod_blocked`).',
+          'The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this phone or account (`cod_blocked`).',
         ),
       },
     },

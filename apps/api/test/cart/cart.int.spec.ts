@@ -1190,10 +1190,17 @@ describe('carts (real Postgres)', () => {
   });
 
   describe('fabric sold by length (ADR 0032)', () => {
-    /** An active fabric: `pricePerMetre` kopiykas, minimum and step in 10 cm steps. */
+    /**
+     * An active fabric: `pricePerMetre` kopiykas, minimum and step in 10 cm steps. A minimum off
+     * the step is written straight to the table, like one saved before the API refused it
+     * (#425 N9).
+     */
     async function fabric(
       options: { min?: number; step?: number; pricePerMetre?: number; stock?: number } = {},
     ): Promise<AdminProduct> {
+      const minQuantity = options.min ?? 5;
+      const quantityStep = options.step ?? 1;
+      const old = minQuantity % quantityStep !== 0;
       const response = await admin('POST', '/admin/products', {
         categoryId,
         name: { uk: unique('Льон') },
@@ -1203,12 +1210,17 @@ describe('carts (real Postgres)', () => {
             measure: 'length',
             sku: unique('FAB'),
             pricePerMetre: { amount: options.pricePerMetre ?? 24_550, currency: 'UAH' },
-            minQuantity: options.min ?? 5,
-            quantityStep: options.step ?? 1,
+            ...(!old && { minQuantity, quantityStep }),
           },
         ],
       });
       const created = adminProductSchema.parse(response.json());
+      if (old) {
+        await database.db
+          .update(productVariants)
+          .set({ minQuantity, quantityStep })
+          .where(eq(productVariants.id, firstVariant(created)));
+      }
       await setStock(firstVariant(created), 0, options.stock ?? 2000);
       return created;
     }
@@ -1230,6 +1242,28 @@ describe('carts (real Postgres)', () => {
         unitPrice: { amount: 2455, currency: 'UAH' },
         pricePerMetre: { amount: 24_550, currency: 'UAH' },
         lineTotal: { amount: 31_915, currency: 'UAH' },
+        status: 'ok',
+      });
+    });
+
+    it('adds a length that fits to one already in the cart, and keeps it on sign-in (#425 N9)', async () => {
+      const variantId = firstVariant(await fabric({ min: 6, step: 3 }));
+      const token = await newGuest(variantId, 6);
+      expect((await add({ cart: token }, variantId, 9)).statusCode).toBe(200);
+      expect((await cartOf({ cart: token })).lines[0]).toMatchObject({
+        quantity: 15,
+        status: 'ok',
+      });
+
+      const customer = await signIn('customer');
+      await add({ token: customer }, variantId, 6);
+      const merged = await app.inject({
+        method: 'POST',
+        url: '/me/cart/merge',
+        headers: { authorization: `Bearer ${customer}`, 'x-cart-token': token },
+      });
+      expect(cartSchema.parse(merged.json()).lines[0]).toMatchObject({
+        quantity: 21,
         status: 'ok',
       });
     });

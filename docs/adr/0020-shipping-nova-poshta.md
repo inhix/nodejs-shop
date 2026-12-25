@@ -90,8 +90,8 @@ returns only the fields we use.
 ### Checkout rules (PR 4d)
 
 - A pickup point is required and must be active.
-- **COD orders go to branches only.** Lockers are hidden for COD, because Nova Poshta disables
-  payment control there.
+- **COD orders go to branches only**, also when a card order switches to COD (#425 N7).
+  Lockers are hidden for COD, because Nova Poshta disables payment control there.
 - **Recipient names in Cyrillic.** Last and first name (middle name optional) accept Ukrainian
   letters, apostrophe, hyphen and space only, because the customer pays the carrier and Nova
   Poshta refuses non-Cyrillic data for a recipient-paid parcel.

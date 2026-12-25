@@ -141,6 +141,7 @@ describe('orderErrorKey', () => {
     expect(orderErrorKey('payment_in_progress')).toBe('paymentInProgress');
     expect(orderErrorKey('order_not_cancellable')).toBe('notCancellable');
     expect(orderErrorKey('invalid_quantity')).toBe('lengthChanged');
+    expect(orderErrorKey('cod_not_available_at_locker')).toBe('codAtLocker');
     expect(orderErrorKey('something_new')).toBe('generic');
   });
 });

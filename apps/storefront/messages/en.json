@@ -509,6 +509,7 @@
       "codBlocked": "Pay on delivery isn't available for this phone. Pay by card.",
       "nothingAdded": "None of these items is on sale now.",
       "lengthChanged": "We no longer cut that length: the fabric's minimum or step has changed. Choose a length on the fabric's page.",
+      "codAtLocker": "Parcel lockers do not take cash on delivery. Pay for the order by card.",
       "notFound": "Order not found. Reload the page.",
       "tooMany": "Too many attempts. Wait a minute.",
       "busy": "The service is busy right now. Try again in a moment.",

@@ -733,7 +733,8 @@ transaction:
   payment row stays `created`, as it is Nova Poshta's to settle and nothing is collected for
   a cancelled parcel (#182 H6).
 - **Switch** keeps the reservation, creates the COD payment row, writes `order.confirmed`,
-  and is held to checkout's COD limit.
+  and is held to checkout's COD limit. An order to a parcel locker cannot switch
+  (`cod_not_available_at_locker`).
 
 The order machine decides under the order's row lock. If a payment lands first, the cancel is
 refused rather than becoming a refund request, and the switch is refused too. Repeating an

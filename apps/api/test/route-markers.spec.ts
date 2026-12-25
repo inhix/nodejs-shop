@@ -10,7 +10,7 @@ import { parseConfig } from '../src/config/config.js';
 import { ACCESS } from '../src/http/access.js';
 import type { Access } from '../src/http/access.js';
 import { RESPONSE_SCHEMA } from '../src/http/response-schema.js';
-import { ZodValidationPipe } from '../src/http/validation.js';
+import { ValidationProblemException, ZodValidationPipe } from '../src/http/validation.js';
 import { UNUSED_STORAGE } from './support/config.js';
 
 interface RouteHandler {
@@ -38,6 +38,18 @@ const CLIENT_INPUT: ReadonlyMap<number, string> = new Map([
  * assigned from them: the handler picks fields by name. Still validated with a contract schema.
  */
 const LOOSE_BY_DESIGN: ReadonlySet<string> = new Set(['WebhooksController.monobank']);
+
+/** True when the argument's own pipe refuses a NUL, whatever the schema says about the text. */
+function refusesNul(pipe: ZodValidationPipe<z.ZodType>): boolean {
+  try {
+    pipe.transform({ anything: ['a\u0000b'] });
+  } catch (error) {
+    if (!(error instanceof ValidationProblemException)) throw error;
+    const { errors } = error.extensions as { errors: { code: string }[] };
+    return errors[0]?.code === 'nul_character';
+  }
+  return false;
+}
 
 /** True when the schema refuses a key it does not know (`z.strictObject`). */
 function refusesUnknownKeys(schema: z.ZodType): boolean {
@@ -166,12 +178,19 @@ describe('route markers', () => {
       for (const [key, arg] of Object.entries(args)) {
         const source = CLIENT_INPUT.get(Number(key.split(':')[0]));
         if (source === undefined) continue;
-        const pipe = arg.pipes?.find((candidate) => candidate instanceof ZodValidationPipe);
+        const pipe = arg.pipes?.find(
+          (candidate): candidate is ZodValidationPipe<z.ZodType> =>
+            candidate instanceof ZodValidationPipe,
+        );
         if (pipe === undefined) {
           problems.push(`${route}: ${source} argument ${String(arg.index)} is not validated`);
           continue;
         }
         const { schema } = pipe as unknown as { schema: z.ZodType };
+        // Postgres stores no NUL in a text: unrefused, it is a 500 at the first query (#425 N6).
+        if (refusesNul(pipe) === (LOOSE_BY_DESIGN.has(route) && source === 'body')) {
+          problems.push(`${route}: the ${source} argument must refuse a NUL, a webhook must not`);
+        }
         if (LOOSE_BY_DESIGN.has(route) && source === 'body') {
           exempted.add(route);
           if (refusesUnknownKeys(schema)) problems.push(`${route}: strict now, drop the exemption`);
