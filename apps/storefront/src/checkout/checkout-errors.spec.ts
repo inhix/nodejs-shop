@@ -11,7 +11,7 @@ describe('checkoutError', () => {
     ['cod_not_available_for_samples', 'codForSamples', 'form'],
     ['too_many_samples', 'tooManySamples', 'form'],
     ['order_too_valuable_for_locker', 'tooValuableForLocker', 'delivery'],
-    ['cod_blocked', 'codBlocked', 'form'],
+    ['cod_unavailable', 'codUnavailable', 'form'],
     ['cod_limit', 'codLimit', 'form'],
     ['too_many_unpaid_orders', 'tooManyUnpaid', 'form'],
     ['card_payments_unavailable', 'cardsOff', 'form'],

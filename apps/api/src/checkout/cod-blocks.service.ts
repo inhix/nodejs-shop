@@ -49,10 +49,13 @@ function activeFor(who: CodCustomer): SQL | undefined {
   return and(isNull(codBlocks.liftedAt), or(...matches));
 }
 
-/** The neutral refusal customers see (#299, decision 2): it never says they were blocked. */
-export function codBlocked(): ProblemException {
+/**
+ * The neutral refusal customers see (#299, decision 2): it never says they were blocked, nor does
+ * its code, which their browser gets too (#423 M16).
+ */
+export function codUnavailable(): ProblemException {
   return new ProblemException(HttpStatus.CONFLICT, {
-    code: 'cod_blocked',
+    code: 'cod_unavailable',
     detail: 'Cash on delivery isn’t available for this order. Please pay by card.',
   });
 }

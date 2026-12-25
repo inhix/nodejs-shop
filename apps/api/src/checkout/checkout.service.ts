@@ -27,7 +27,7 @@ import { TokenSealer } from '../platform/sealed-token.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
 import { LOCKER_LIMITS } from '../shipping/locker-limits.js';
 import { ShippingService } from '../shipping/shipping.service.js';
-import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
+import { CodBlocksService, codUnavailable } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
 import { recipientName } from './recipient-name.js';
@@ -241,16 +241,11 @@ export class CheckoutService {
           });
         }
         // #293, ADR 0026: one code per order, checked again here with its row locked, so the
-        // total limit and "once per customer" hold while checkouts run at the same time.
+        // total limit and "once per customer" (below) hold while checkouts run at the same time.
         const discount =
           request.discountCode === undefined
             ? undefined
-            : await this.discounts.evaluate(
-                request.discountCode,
-                subtotal,
-                { userId: owner.userId, phone, email: request.customer.email },
-                { tx, lock: true },
-              );
+            : await this.discounts.evaluate(request.discountCode, subtotal, { tx, lock: true });
         // #245 (C5): the customer must see the total they agree to. Never priced from theirs.
         const total = subtotal - (discount?.amount ?? 0);
         // #249: Nova Poshta takes a locker parcel worth up to 29,000 UAH.
@@ -288,7 +283,7 @@ export class CheckoutService {
         if (request.paymentMethod === 'cod') {
           // #299: staff blocked cash on delivery for this phone or account; card still works.
           if (await this.codBlocks.isBlocked({ phone, userId: owner.userId }, tx)) {
-            throw codBlocked();
+            throw codUnavailable();
           }
           const open = await this.orders.lockAndCountOpenCodOrders(phone, tx);
           if (open >= MAX_OPEN_COD_ORDERS_PER_PHONE) {
@@ -297,6 +292,15 @@ export class CheckoutService {
               detail: `At most ${String(MAX_OPEN_COD_ORDERS_PER_PHONE)} cash-on-delivery orders can be on their way to one phone. Pay by card, or wait for one to arrive.`,
             });
           }
+        }
+        // The last refusal, so only an order that would be placed learns whether this phone or
+        // email used the code: anyone can type another person's (#423 M2).
+        if (discount !== undefined) {
+          await this.discounts.refuseUsed(
+            discount,
+            { userId: owner.userId, phone, email: request.customer.email },
+            tx,
+          );
         }
         const guestToken = owner.userId === undefined ? newSecretToken() : undefined;
         const order = await this.orders.placeOrder(

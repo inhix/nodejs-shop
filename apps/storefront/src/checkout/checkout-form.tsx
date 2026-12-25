@@ -125,15 +125,7 @@ export function CheckoutForm({
               refusedCode.minOrder === undefined ? '' : formatMoney(refusedCode.minOrder, locale),
           }),
     pending: checkingDiscount,
-    onCheck: (data: FormData) => {
-      // "Once per customer" (#293) is checked now if the contacts are filled in.
-      const fields = form.current?.elements;
-      const email = fields?.namedItem('email');
-      const phone = fields?.namedItem('phone');
-      data.set('email', email instanceof HTMLInputElement ? email.value : '');
-      data.set('phone', phone instanceof HTMLInputElement ? phone.value : '');
-      checkDiscount(data);
-    },
+    onCheck: checkDiscount,
     onRemove: () => {
       setRemovedCheck(discountCheck.at);
     },
