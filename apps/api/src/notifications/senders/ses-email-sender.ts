@@ -29,12 +29,13 @@ export class SesEmailSender implements EmailSender {
     const from =
       message.from.name === null
         ? message.from.address
-        : `${quoteName(message.from.name)} <${message.from.address}>`;
+        : `${displayName(message.from.name)} <${message.from.address}>`;
     try {
       const answer = await this.client.send(
         new SendEmailCommand({
           FromEmailAddress: from,
           Destination: { ToAddresses: [message.to] },
+          ReplyToAddresses: [message.replyTo],
           Content: {
             Simple: {
               Subject: { Data: message.subject, Charset: 'UTF-8' },
@@ -72,7 +73,23 @@ export class SesEmailSender implements EmailSender {
   }
 }
 
-/** A display name as a quoted string, so commas and the like stay part of it. */
-function quoteName(name: string): string {
+/** RFC 2047: an encoded word is at most 75 characters, here 12 of them `=?UTF-8?B?` and `?=`. */
+const ENCODED_WORD_BYTES = 45;
+
+/**
+ * A display name in ASCII, which SES requires (docs/vendor/aws/ses.md, #476 U6): a quoted string,
+ * so commas and the like stay part of it, or MIME encoded words. Words are cut between
+ * characters, and the space between two of them is not part of the name.
+ */
+function displayName(name: string): string {
+  if (!/^[\x20-\x7e]*$/.test(name)) {
+    const words = [''];
+    for (const character of name) {
+      const longer = `${words.at(-1) ?? ''}${character}`;
+      if (Buffer.byteLength(longer) > ENCODED_WORD_BYTES) words.push(character);
+      else words[words.length - 1] = longer;
+    }
+    return words.map((word) => `=?UTF-8?B?${Buffer.from(word).toString('base64')}?=`).join(' ');
+  }
   return `"${name.replace(/["\\\\]/g, '\\$&')}"`;
 }

@@ -45,6 +45,9 @@ export const DEV_SECOND_FACTOR_KEY = Buffer.from('dev-only-second-factor-key-32b
   'base64',
 );
 
+/** The reply address with Mailpit when SUPPORT_EMAIL is unset: nothing sent there leaves it. */
+export const DEV_SUPPORT_EMAIL = 'support@shop.localhost';
+
 /** LiqPay test keys start with this; they never move real money (docs/vendor/liqpay). */
 const LIQPAY_SANDBOX_PREFIX = 'sandbox_';
 
@@ -193,6 +196,9 @@ export const configSchema = z.object({
   EMAIL_SENDER: z.enum(['ses', 'mailpit']).optional(),
   EMAIL_FROM: z.email().optional(),
   EMAIL_FROM_NAME: z.string().trim().min(1).max(100).optional(),
+  // The shop's support address: the reply address of every email (#476 U3), because customers are
+  // told to answer. SES needs it; with Mailpit, unset means DEV_SUPPORT_EMAIL.
+  SUPPORT_EMAIL: z.email().optional(),
   // Where alerts about money problems go (excess payments, refused refunds, failed receipts;
   // #265). Production requires it; unset elsewhere sends no alerts.
   STAFF_ALERT_EMAIL: z.email().optional(),
@@ -337,6 +343,10 @@ export const appConfigSchema = configSchema
     path: ['EMAIL_FROM'],
     message: 'EMAIL_SENDER needs EMAIL_FROM',
   })
+  .refine((config) => config.EMAIL_SENDER !== 'ses' || config.SUPPORT_EMAIL !== undefined, {
+    path: ['SUPPORT_EMAIL'],
+    message: 'Emails need SUPPORT_EMAIL as their reply address',
+  })
   .refine((config) => config.EMAIL_SENDER === undefined || config.STOREFRONT_URL !== undefined, {
     path: ['STOREFRONT_URL'],
     message: 'Emails need STOREFRONT_URL for their links',
@@ -385,6 +395,10 @@ export const appConfigSchema = configSchema
   )
   .transform((config) => ({
     ...config,
+    // Not a schema default: a shop that sends real email must name its own address.
+    ...(config.EMAIL_SENDER === 'mailpit' && {
+      SUPPORT_EMAIL: config.SUPPORT_EMAIL ?? DEV_SUPPORT_EMAIL,
+    }),
     API_DOCS_ENABLED: config.API_DOCS_ENABLED ?? config.NODE_ENV === 'development',
   }));
 
