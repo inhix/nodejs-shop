@@ -5,6 +5,7 @@ import type {
   AdminOrderListQuery,
   OrderProblemFilter,
   OrderStatus,
+  RecordRefundRequest,
   ShipmentStatus,
   User,
   WaybillFilter,
@@ -61,7 +62,8 @@ type Refusal =
   | 'order_not_returnable'
   | 'parcel_not_closable'
   | 'refund_not_refused'
-  | 'refund_not_recordable';
+  | 'refund_not_recordable'
+  | 'refund_recorded_differently';
 
 const REFUSALS: Record<Refusal, string> = {
   order_not_fulfillable: 'Fulfilment starts from a paid card order or a confirmed COD order.',
@@ -72,7 +74,9 @@ const REFUSALS: Record<Refusal, string> = {
   parcel_not_closable:
     'Only a parcel that is lost or no longer tracked can be closed; the shop follows this one.',
   refund_not_refused: 'This order has no refused card refund to replace by a bank transfer.',
-  refund_not_recordable: 'This order has no bank-transfer refund waiting to be recorded.',
+  refund_not_recordable: 'This order has no such refund waiting to be recorded.',
+  refund_recorded_differently:
+    'This transfer was already recorded with another reference, or by somebody else. The money may have been sent twice.',
 };
 
 /**
@@ -183,6 +187,7 @@ export class AdminOrdersService {
       payments,
       refunds: refunds.map((refund) => ({
         ...refund,
+        recordable: isWaitingForTransfer(refund),
         recordedByName: nameOf(refund.recordedBy),
       })),
       receipts,
@@ -449,33 +454,38 @@ export class AdminOrdersService {
 
   /**
    * Staff sent an order's refund by bank transfer (#257, #472): the refund is recorded and the order
-   * becomes `refunded`. A repeat is a no-op.
+   * becomes `refunded`. A repeat is a no-op; another reference for it is refused (#472 T11).
    */
   async recordRefund(
     orderId: string,
-    reference: string | null,
+    request: RecordRefundRequest,
     actor: User,
     requestId: string,
   ): Promise<AdminOrder> {
     const current = await this.orders.adminView(orderId);
     if (current === undefined) throw notFound();
+    const { refundId, reference = null } = request;
+    const before = (await this.refunds.refundsForOrder(orderId)).find((row) => row.id === refundId);
     await this.db.transaction(async (tx) => {
       const recorded = await this.refunds.recordBankTransfer(
         orderId,
-        { actorId: actor.id, reference },
+        { refundId, actorId: actor.id, reference },
         tx,
       );
       if (recorded.outcome === 'already_recorded') return;
       if (recorded.outcome === 'nothing_to_record') {
         throw this.refused('refund_not_recordable', 'record_refund', actor.id, orderId);
       }
+      if (recorded.outcome === 'recorded_differently') {
+        throw this.refused('refund_recorded_differently', 'record_refund', actor.id, orderId);
+      }
       await this.audit.record(
         {
           action: 'refund.recorded',
           entityType: 'refund',
-          entityId: recorded.refundId ?? orderId,
+          entityId: refundId,
           changes: {
-            status: { from: 'pending', to: 'succeeded' },
+            status: { from: before?.status ?? null, to: 'succeeded' },
             reference: { from: null, to: reference },
           },
         },

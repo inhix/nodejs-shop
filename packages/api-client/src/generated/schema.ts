@@ -1408,7 +1408,7 @@ export interface paths {
         put?: never;
         /**
          * Record a refund sent by bank transfer (permission `orders:write`)
-         * @description Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it changes nothing.
+         * @description Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund named by `refundId` is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it with the same reference changes nothing. Only refunds with `recordable: true` are accepted.
          */
         post: operations["recordAdminOrderRefund"];
         delete?: never;
@@ -1984,6 +1984,8 @@ export interface components {
             reason: string;
         };
         RecordRefundRequest: {
+            /** Format: uuid */
+            refundId: string;
             reference?: string;
         };
         CreateShipmentRequest: {
@@ -2879,6 +2881,7 @@ export interface components {
             status: "pending" | "processing" | "succeeded" | "failed";
             amount: components["schemas"]["Money"];
             failureReason: string | null;
+            recordable: boolean;
             reference: string | null;
             recordedBy: string | null;
             recordedByName: string | null;
@@ -10374,7 +10377,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order has no bank-transfer refund waiting to be recorded (`refund_not_recordable`). */
+            /** @description The refund is not waiting to be recorded (`refund_not_recordable`), or it was recorded with another reference or by somebody else without one, so the money may have been sent twice (`refund_recorded_differently`). */
             409: {
                 headers: {
                     [name: string]: unknown;

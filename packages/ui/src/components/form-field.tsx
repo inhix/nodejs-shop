@@ -3,8 +3,10 @@ import type { ComponentProps } from 'react';
 import { Input } from './input.js';
 import { Label } from './label.js';
 
-interface FormFieldProps extends Omit<ComponentProps<typeof Input>, 'id' | 'name'> {
+interface FormFieldProps extends Omit<ComponentProps<typeof Input>, 'name'> {
   name: string;
+  /** Only when a page has two fields of this name; `field-{name}` otherwise. */
+  id?: string;
   label: string;
   /** Shown under the field and tied to it for screen readers; `undefined` when it is valid. */
   error?: string;
@@ -13,8 +15,14 @@ interface FormFieldProps extends Omit<ComponentProps<typeof Input>, 'id' | 'name
 }
 
 /** One labelled input with its error and hint, both tied to it for screen readers. */
-export function FormField({ name, label, error, hint, ...input }: FormFieldProps) {
-  const id = `field-${name}`;
+export function FormField({
+  name,
+  label,
+  error,
+  hint,
+  id = `field-${name}`,
+  ...input
+}: FormFieldProps) {
   const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
   return (
     <div className="flex flex-col gap-1.5">

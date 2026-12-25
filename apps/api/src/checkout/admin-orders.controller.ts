@@ -137,6 +137,6 @@ export class AdminOrdersController {
     @ValidBody(recordRefundRequestSchema) body: RecordRefundRequest,
     @RequestId() requestId: string,
   ): Promise<AdminOrder> {
-    return this.service.recordRefund(params.id, body.reference ?? null, actor, requestId);
+    return this.service.recordRefund(params.id, body, actor, requestId);
   }
 }

@@ -61,7 +61,7 @@ const BUDGET_MS = 30 * 1000;
 const WAITING_FOR_TRANSFER = { method: 'bank_transfer', status: 'pending' } as const;
 
 /** A refund as this module knows it: staff's names belong to the users module (#420). */
-export type OrderRefund = Omit<AdminRefund, 'recordedByName'>;
+export type OrderRefund = Omit<AdminRefund, 'recordedByName' | 'recordable'>;
 
 /** Whether `recordBankTransfer` would record this refund (#415). */
 export function isWaitingForTransfer(refund: Pick<AdminRefund, 'method' | 'status'>): boolean {
@@ -121,8 +121,12 @@ export interface RefundForReceipt {
   readonly settledAt: Date;
 }
 
-/** What recording a bank transfer came to (#257). */
-export type RecordOutcome = 'recorded' | 'already_recorded' | 'nothing_to_record';
+/**
+ * What recording a bank transfer came to (#257). `recorded_differently`: somebody recorded it
+ * already, and not with what is recorded now, so the money may have been sent twice (#472 T11).
+ */
+export type RecordOutcome =
+  'recorded' | 'already_recorded' | 'recorded_differently' | 'nothing_to_record';
 
 /**
  * What one attempt at the provider came to. `in_flight`: another run is sending this refund
@@ -359,47 +363,41 @@ export class RefundsService {
   }
 
   /**
-   * Staff sent an order's money back by bank transfer (#257, #472): its pending bank-transfer refund
+   * Staff sent an order's money back by bank transfer (#257, #472): the pending refund they name
    * becomes `succeeded`, with who recorded it and the bank's reference; the order completes in
-   * the same transaction (ADR 0022). The caller holds the transaction and writes the audit entry.
+   * the same transaction (ADR 0022). A repeat that says something else than what
+   * is recorded is refused: two people may have sent the money. The caller holds the transaction
+   * and writes the audit entry.
    */
   async recordBankTransfer(
     orderId: string,
-    recorded: { actorId: string; reference: string | null },
+    recorded: { refundId: string; actorId: string; reference: string | null },
     tx: Transaction,
   ): Promise<{ outcome: RecordOutcome; refundId: string | null }> {
-    const [pending] = await tx
-      .select({ id: refunds.id })
+    const { refundId, actorId, reference } = recorded;
+    const [refund] = await tx
+      .select()
       .from(refunds)
-      .where(
-        and(
-          eq(refunds.orderId, orderId),
-          eq(refunds.method, WAITING_FOR_TRANSFER.method),
-          eq(refunds.status, WAITING_FOR_TRANSFER.status),
-        ),
-      )
+      .where(and(eq(refunds.id, refundId), eq(refunds.orderId, orderId)))
       .for('update');
-    if (pending === undefined) {
-      const [done] = await tx
-        .select({ id: refunds.id })
-        .from(refunds)
-        .where(
-          and(
-            eq(refunds.orderId, orderId),
-            eq(refunds.method, 'bank_transfer'),
-            eq(refunds.status, 'succeeded'),
-          ),
-        );
-      return done === undefined
-        ? { outcome: 'nothing_to_record', refundId: null }
-        : { outcome: 'already_recorded', refundId: done.id };
+    if (refund?.method === 'bank_transfer' && refund.status === 'succeeded') {
+      // Without a number only the same person's click is surely the same transfer.
+      const same =
+        refund.reference === reference && (reference !== null || refund.recordedBy === actorId);
+      return {
+        outcome: same ? 'already_recorded' : 'recorded_differently',
+        refundId,
+      };
+    }
+    if (refund === undefined || !isWaitingForTransfer(refund)) {
+      return { outcome: 'nothing_to_record', refundId: null };
     }
     await tx
       .update(refunds)
-      .set({ recordedBy: recorded.actorId, reference: recorded.reference })
-      .where(eq(refunds.id, pending.id));
-    await this.settle(pending.id, null, tx);
-    return { outcome: 'recorded', refundId: pending.id };
+      .set({ recordedBy: actorId, reference })
+      .where(eq(refunds.id, refundId));
+    await this.settle(refundId, null, tx);
+    return { outcome: 'recorded', refundId };
   }
 
   /** Refunds that succeeded in this time, for missing return receipts (#472). */

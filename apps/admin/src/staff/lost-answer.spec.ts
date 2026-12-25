@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -71,7 +71,13 @@ describe('an answer lost between the browser and the admin app', () => {
     given.actions = [];
   });
 
-  const order = { orderId, allowed: ['cancel'], method: 'card', paid: true } as const;
+  const order: ComponentProps<typeof OrderActionForms> = {
+    orderId,
+    allowed: ['cancel'],
+    method: 'card',
+    paid: true,
+    refunds: [],
+  };
   const create = 'create_shipment' as const;
   const waybill = { orderId, allowed: [create], shipment: null, toLocker: false };
   it.each<[string, ReactElement, Record<string, string>, object]>([
@@ -79,7 +85,14 @@ describe('an answer lost between the browser and the admin app', () => {
       'an order action',
       createElement(OrderActionForms, order),
       { action: 'cancel', text: 'Немає в наявності' },
-      { action: 'cancel', result: 'unavailable', typed: 'Немає в наявності' },
+      // No refund named, not an empty one: the form would not know itself again.
+      { action: 'cancel', refundId: undefined, result: 'unavailable', typed: 'Немає в наявності' },
+    ],
+    [
+      'the number of a transfer',
+      createElement(OrderActionForms, order),
+      { action: 'record_refund', refundId: orderId, text: 'П-17' },
+      { action: 'record_refund', refundId: orderId, result: 'unavailable', typed: 'П-17' },
     ],
     [
       'a block',

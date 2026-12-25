@@ -178,6 +178,8 @@ export const adminRefundSchema = z
     amount: moneySchema,
     /** The provider's code when it refused. */
     failureReason: z.string().nullable(),
+    /** `POST /admin/orders/{id}/refund/recorded` would take it now. */
+    recordable: z.boolean(),
     /** The bank's payment number staff gave for a bank transfer. */
     reference: z.string().nullable(),
     /** The staff member who recorded a bank transfer. */
@@ -348,6 +350,8 @@ export type ReturnOrderRequest = z.infer<typeof returnOrderRequestSchema>;
 /** `POST /admin/orders/{id}/refund/recorded`: a refund sent by bank transfer (#257, #472). */
 export const recordRefundRequestSchema = z
   .strictObject({
+    /** Which refund: an order can have two waiting, its own and an excess payment's (#484 X4). */
+    refundId: z.uuid(),
     /** The bank's payment number, to find the transfer later. */
     reference: lineTextSchema(100).optional(),
   })

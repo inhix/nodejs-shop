@@ -1107,6 +1107,7 @@ describe('staff orders (real Postgres)', () => {
       expect(adminOrderSchema.parse(repeat.json()).refunds).toHaveLength(2);
 
       const recorded = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId: body.refunds[1]?.id,
         reference: 'ПН-8',
       });
       expect(adminOrderSchema.parse(recorded.json()).status).toBe('refunded');
@@ -1155,7 +1156,8 @@ describe('staff orders (real Postgres)', () => {
       await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: returnReason });
       // What `payments.request_refund` does on `order.refund_pending`.
       await app.get(RefundsService).requestForOrder(order.id);
-      return order;
+      const [refund] = await app.get(RefundsService).refundsForOrder(order.id);
+      return { ...order, refundId: refund?.id ?? '' };
     }
 
     it('records the bank transfer: the refund succeeds and the order is refunded', async () => {
@@ -1168,6 +1170,7 @@ describe('staff orders (real Postgres)', () => {
       ]);
 
       const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId: order.refundId,
         reference: 'ПН-2026-00123',
       });
 
@@ -1195,18 +1198,24 @@ describe('staff orders (real Postgres)', () => {
         .where(and(eq(auditLog.entityId, refundId), eq(auditLog.action, 'refund.recorded')));
       expect(audits).toMatchObject([{ actorId: staff.id }]);
 
-      // A repeat changes nothing.
-      const repeat = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
-        reference: 'інший',
-      });
-      expect(repeat.statusCode).toBe(200);
-      expect(adminOrderSchema.parse(repeat.json()).refunds[0]?.reference).toBe('ПН-2026-00123');
+      // A repeat changes nothing; another number for it is not dropped silently (#472 T11).
+      const repeat = (reference: string) =>
+        as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+          refundId: order.refundId,
+          reference,
+        });
+      expect((await repeat('ПН-2026-00123')).statusCode).toBe(200);
+      const different = await repeat('інший');
+      expect([different.statusCode, code(different)]).toEqual([409, 'refund_recorded_differently']);
+      const after = await as(staff, 'GET', `/admin/orders/${order.id}`);
+      expect(adminOrderSchema.parse(after.json()).refunds[0]?.reference).toBe('ПН-2026-00123');
     });
 
     it('is staff-only: a customer cannot record their own refund as sent (403, nothing changes)', async () => {
       const order = await waitingForTransfer({ userId: customer.id });
 
       const response = await as(customer, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId: order.refundId,
         reference: 'ПН-2026-00999',
       });
 
@@ -1234,7 +1243,9 @@ describe('staff orders (real Postgres)', () => {
 
     it('takes no reference too', async () => {
       const order = await waitingForTransfer();
-      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {});
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId: order.refundId,
+      });
       expect(response.statusCode).toBe(200);
       expect(adminOrderSchema.parse(response.json()).refunds[0]?.reference).toBeNull();
     });
@@ -1243,8 +1254,11 @@ describe('staff orders (real Postgres)', () => {
       const order = await delivered('card');
       await as(staff, 'POST', `/admin/orders/${order.id}/return`, { reason: returnReason });
       await app.get(RefundsService).requestForOrder(order.id);
+      const [refund] = await app.get(RefundsService).refundsForOrder(order.id);
 
-      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {});
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId: refund?.id,
+      });
 
       expect(response.statusCode).toBe(409);
       expect(code(response)).toBe('refund_not_recordable');
@@ -1255,13 +1269,19 @@ describe('staff orders (real Postgres)', () => {
     });
 
     it('answers 404 for no such order, 400 for a reference over 100 characters', async () => {
-      const missing = await as(staff, 'POST', `/admin/orders/${randomUUID()}/refund/recorded`, {});
+      const missing = await as(staff, 'POST', `/admin/orders/${randomUUID()}/refund/recorded`, {
+        refundId: randomUUID(),
+      });
       expect(missing.statusCode).toBe(404);
       const order = await waitingForTransfer();
       const invalid = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId: order.refundId,
         reference: 'x'.repeat(101),
       });
       expect(invalid.statusCode).toBe(400);
+      // Which refund must be said (#484 X4).
+      const unnamed = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {});
+      expect(unnamed.statusCode).toBe(400);
     });
   });
 });
