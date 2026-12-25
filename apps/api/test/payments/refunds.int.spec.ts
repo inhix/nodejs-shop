@@ -728,17 +728,64 @@ describe('refunds (real Postgres, fake provider)', () => {
       ]);
     });
 
+    /** The refused refund's transfer, waiting for staff. */
+    const transferFor = async (refundId: string) =>
+      (await inTx((tx) => service.switchToTransfer(refundId, tx))) ?? '';
+    const record = (orderId: string, refundId: string, reference: string | null, by = staffId) =>
+      inTx((tx) => service.recordBankTransfer(orderId, { refundId, actorId: by, reference }, tx));
+
     it('completes the order when staff record the transfer, with one refund.succeeded', async () => {
       const order = await refusedOrder();
-      const transferId = await inTx((tx) => service.switchToTransfer(order.refundId, tx));
+      const transferId = await transferFor(order.refundId);
 
-      const recorded = await inTx((tx) =>
-        service.recordBankTransfer(order.orderId, { actorId: staffId, reference: 'ПН-7' }, tx),
-      );
+      const recorded = await record(order.orderId, transferId, 'ПН-7');
 
       expect(recorded).toEqual({ outcome: 'recorded', refundId: transferId });
       expect(await orderStatus(order.orderId)).toBe('refunded');
-      expect(await eventsOf(transferId ?? '')).toEqual(['refund.succeeded']);
+      expect(await eventsOf(transferId)).toEqual(['refund.succeeded']);
+    });
+
+    it('refuses another reference for a recorded transfer, or none by a colleague (#472 T11)', async () => {
+      const order = await refusedOrder();
+      const id = await transferFor(order.refundId);
+      const outcome = async (reference: string | null, by?: string) =>
+        (await record(order.orderId, id, reference, by)).outcome;
+
+      expect(await outcome('ПН-1')).toBe('recorded');
+      expect(await outcome('ПН-1', randomUUID())).toBe('already_recorded');
+      expect(await outcome('ПН-2')).toBe('recorded_differently');
+      expect(await outcome(null)).toBe('recorded_differently');
+      expect((await refundsOfPayment(order.paymentId)).at(-1)?.reference).toBe('ПН-1');
+
+      const other = await refusedOrder();
+      const noNumber = await transferFor(other.refundId);
+      await record(other.orderId, noNumber, null);
+      expect((await record(other.orderId, noNumber, null)).outcome).toBe('already_recorded');
+      expect((await record(other.orderId, noNumber, null, randomUUID())).outcome).toBe(
+        'recorded_differently',
+      );
+    });
+
+    it('records the transfer it is told, when two wait on one order (#484 X4)', async () => {
+      const order = await refusedOrder();
+      const { excessId } = await payTwice(order.orderId);
+      await service.requestForExcess(excessId);
+      await refuse(excessId);
+      const [refusedExcess] = await refundsOfPayment(excessId);
+      const own = await transferFor(order.refundId);
+      const excess = await transferFor(refusedExcess?.id ?? '');
+
+      await record(order.orderId, excess, 'ПН-1');
+      // A repeat, and an order it does not belong to, leave the other one alone.
+      await record(order.orderId, excess, 'ПН-1');
+      const elsewhere = await refusedOrder();
+      expect((await record(elsewhere.orderId, own, 'ПН-1')).outcome).toBe('nothing_to_record');
+
+      expect(await statusesOf(excessId)).toEqual(['failed', 'succeeded']);
+      expect(await statusesOf(order.paymentId)).toEqual(['failed', 'pending']);
+      expect(await orderStatus(order.orderId)).toBe('refund_pending');
+      expect((await record(order.orderId, own, 'ПН-2')).outcome).toBe('recorded');
+      expect(await orderStatus(order.orderId)).toBe('refunded');
     });
 
     it('leaves the order alone for an excess payment, one refund at a time', async () => {
@@ -748,19 +795,15 @@ describe('refunds (real Postgres, fake provider)', () => {
       await refuse(excessId, 25);
       const next = async () => refusedRefund(await service.refundsForOrder(order.orderId));
       expect((await next())?.paymentId).toBe(order.paymentId);
-      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
+      const own = await transferFor(order.refundId);
       expect(await next()).toBeUndefined();
-      const record = () =>
-        inTx((tx) =>
-          service.recordBankTransfer(order.orderId, { actorId: staffId, reference: null }, tx),
-        );
-      await record();
+      await record(order.orderId, own, null);
 
       const excess = await next();
       expect(excess).toMatchObject({ paymentId: excessId, reason: 'excess' });
-      await inTx((tx) => service.switchToTransfer(excess?.id ?? '', tx));
+      const second = await transferFor(excess?.id ?? '');
       await service.requestMissing();
-      expect((await record()).outcome).toBe('recorded');
+      expect((await record(order.orderId, second, null)).outcome).toBe('recorded');
 
       expect(await statusesOf(excessId)).toEqual(['failed', 'succeeded']);
       expect(await next()).toBeUndefined();
@@ -842,10 +885,7 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     it('tells staff when the money returns to the card after the transfer (#484 X3)', async () => {
       const order = await refusedOrder();
-      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
-      await inTx((tx) =>
-        service.recordBankTransfer(order.orderId, { actorId: staffId, reference: null }, tx),
-      );
+      await record(order.orderId, await transferFor(order.refundId), null);
       const payment = {
         id: order.paymentId,
         orderId: order.orderId,
@@ -873,22 +913,28 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     it('records one transfer once when two staff members do it at the same time (TX3)', async () => {
       const order = await refusedOrder();
-      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
-      const record = (reference: string, tx: Transaction) =>
-        service.recordBankTransfer(order.orderId, { actorId: staffId, reference }, tx);
+      const refundId = await transferFor(order.refundId);
 
-      let second: ReturnType<typeof inTx<Awaited<ReturnType<typeof record>>>> | undefined;
+      let second: ReturnType<typeof record> | undefined;
       const first = await inTx(async (tx) => {
-        const recorded = await record('ПН-1', tx);
-        second = inTx((other) => record('ПН-2', other));
+        const recorded = await service.recordBankTransfer(
+          order.orderId,
+          { refundId, actorId: staffId, reference: 'ПН-1' },
+          tx,
+        );
+        second = record(order.orderId, refundId, 'ПН-2');
         // Time for the second one to reach the row the first still holds.
         await new Promise((resolve) => setTimeout(resolve, 200));
         return recorded;
       });
 
-      expect([first.outcome, (await second)?.outcome]).toEqual(['recorded', 'already_recorded']);
+      expect([first.outcome, (await second)?.outcome]).toEqual([
+        'recorded',
+        'recorded_differently',
+      ]);
       const [, transfer] = await refundsOfPayment(order.paymentId);
       expect(transfer?.reference).toBe('ПН-1');
+      expect(await eventsOf(refundId)).toEqual(['refund.succeeded']);
     });
 
     it('calls the transfer off when the money returns to the card meanwhile', async () => {

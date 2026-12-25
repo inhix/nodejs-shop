@@ -21,6 +21,7 @@ const REFUSALS = [
   'return_period_ended',
   'refund_not_refused',
   'refund_not_recordable',
+  'refund_recorded_differently',
   'provider_unavailable',
   'forbidden',
   'unavailable',
@@ -35,6 +36,8 @@ export function refusalOf(code: string): OrderActionRefusal {
 /** What the last action came to: message keys, translated by the form. */
 export interface OrderActionState {
   readonly action?: OrderPageAction;
+  /** `record_refund`: which refund. */
+  readonly refundId?: string;
   readonly result?: 'done' | OrderActionRefusal;
   /** The reason or number was refused; nothing was sent. */
   readonly invalid?: boolean;

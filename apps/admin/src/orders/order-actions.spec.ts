@@ -12,6 +12,9 @@ vi.mock('next/headers', () => ({
 }));
 
 const ID = '01937a5e-0000-7000-8000-000000000001';
+const REFUND = '01937a5e-0000-7000-8000-000000000009';
+/** What the state says about the refund, for the one action that has one. */
+const about = (action: string) => (action === 'record_refund' ? { refundId: REFUND } : {});
 
 /** Records each call; `answer` makes the response. */
 function stubApi(answer: () => Response | Promise<Response>) {
@@ -35,6 +38,7 @@ function run(action: string, text?: string, orderId = ID) {
   form.set('orderId', orderId);
   form.set('action', action);
   if (text !== undefined) form.set('text', text);
+  if (action === 'record_refund') form.set('refundId', REFUND);
   return runOrderAction({}, form);
 }
 
@@ -53,12 +57,12 @@ describe('runOrderAction', () => {
     ['cancel', '  Немає в наявності ', 'cancel', { reason: 'Немає в наявності' }],
     ['return', 'Брак', 'return', { reason: 'Брак' }],
     ['refund_by_transfer', undefined, 'refund/bank-transfer', null],
-    ['record_refund', 'ПН-1', 'refund/recorded', { reference: 'ПН-1' }],
-    ['record_refund', ' ', 'refund/recorded', {}],
+    ['record_refund', 'ПН-1', 'refund/recorded', { refundId: REFUND, reference: 'ПН-1' }],
+    ['record_refund', ' ', 'refund/recorded', { refundId: REFUND }],
   ])('%s calls its route and loads the page again', async (action, text, path, body) => {
     const sent = stubApi(() => Response.json({}));
 
-    expect(await run(action, text)).toEqual({ action, result: 'done' });
+    expect(await run(action, text)).toEqual({ action, ...about(action), result: 'done' });
 
     expect(sent).toEqual([{ call: `POST /admin/orders/${ID}/${path}`, body }]);
     expect(refresh).toHaveBeenCalledOnce();
@@ -71,7 +75,12 @@ describe('runOrderAction', () => {
   ])('%s with a wrong text sends nothing and keeps what was typed', async (action, text) => {
     const sent = stubApi(() => Response.json({}));
 
-    expect(await run(action, text)).toEqual({ action, invalid: true, typed: text });
+    expect(await run(action, text)).toEqual({
+      action,
+      ...about(action),
+      invalid: true,
+      typed: text,
+    });
 
     expect(sent).toEqual([]);
   });
@@ -80,6 +89,11 @@ describe('runOrderAction', () => {
     const sent = stubApi(() => Response.json({}));
 
     expect(await run('delete_shipment')).toEqual({ result: 'generic' });
+    // A transfer that does not say which refund it is for.
+    const form = new FormData();
+    form.set('orderId', ID);
+    form.set('action', 'record_refund');
+    expect(await runOrderAction({}, form)).toEqual({ result: 'generic' });
     expect(await run('cancel', 'Причина', '../users')).toEqual({ result: 'generic' });
 
     expect(sent).toEqual([]);

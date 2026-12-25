@@ -255,6 +255,10 @@ changed: staff decide whether the order should be cancelled.
   with the rest.
 - **`in_flight` is retried.** The run that holds a refund may have died; its job is tried again until
   the claim lapses, instead of leaving the refund to the hourly catch-up.
+- **Recording names the refund.** `refund/recorded` takes a `refundId`: an order can wait for its own
+  transfer and an excess payment's. Recording a transfer again with another reference, or by another
+  person without one, answers 409 `refund_recorded_differently`: two people may have sent it. The API
+  marks what can be recorded with `recordable`.
 - **The payout check.** A payment refunded by bank transfer still counts as received, as the provider
   kept that money. One whose card refund is under way may be listed by the provider as paid or as
   refunded. monobank's failed `cancelList` entries are ignored, and a partial refund is reported as

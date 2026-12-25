@@ -3,13 +3,19 @@ import { describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { ORDER_PAGE_ACTIONS } from './order-action-state';
-import { shown } from './order-example';
+import { refund, shown, uah } from './order-example';
 
 vi.mock('./order-actions', () => ({ runOrderAction: () => Promise.resolve({}) }));
 
 const words = messages.OrderActions;
+const TRANSFER = refund({
+  id: 'own',
+  method: 'bank_transfer',
+  status: 'pending',
+  recordable: true,
+});
 const page = (allowedActions: AdminOrderAction[], over: Parameters<typeof shown>[0] = {}) =>
-  shown({ allowedActions, ...over });
+  shown({ allowedActions, refunds: [TRANSFER], ...over });
 
 describe('the buttons on the order page', () => {
   it('shows exactly the actions the API allows', () => {
@@ -37,6 +43,23 @@ describe('the buttons on the order page', () => {
     expect(form).toContain(words.refund_by_transfer.advice);
     expect(form).not.toContain('name="text"');
     expect(page(['record_refund'])).toContain('name="text"');
+  });
+
+  it('has a form for each refund that can be recorded, with its amount (#484 X4)', () => {
+    const excess = { ...TRANSFER, id: 'excess', reason: 'excess' as const, amount: uah(7_000) };
+    const done = refund({ id: 'done' });
+    const form = page(['record_refund'], { refunds: [TRANSFER, excess, done] });
+
+    expect([...form.matchAll(/name="refundId" value="(\w+)"/g)].map((match) => match[1])).toEqual([
+      'own',
+      'excess',
+    ]);
+    expect(form).toContain(`${words.record_refund.button}: 70,00 ₴`);
+    // Each label belongs to its own field.
+    for (const id of ['text-own', 'text-excess']) {
+      expect(form.split(`id="${id}"`)).toHaveLength(2);
+      expect(form).toContain(`for="${id}"`);
+    }
   });
 
   it('says who returns the money of a returned order', () => {

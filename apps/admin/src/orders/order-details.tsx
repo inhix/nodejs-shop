@@ -23,6 +23,7 @@ export function OrderDetails({ order }: { order: AdminOrder }) {
         allowed={order.allowedActions}
         method={order.paymentMethod}
         paid={order.payment.state === 'paid'}
+        refunds={order.refunds}
       />
       <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">
         <OrderItems order={order} />
