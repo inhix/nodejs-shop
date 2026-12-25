@@ -244,7 +244,7 @@ export class CodReceiptsService {
       return 'failed';
     }
     const outcome = await provider.receiptOutcome(draft.receiptId);
-    if (outcome.status === 'pending') return 'waiting';
+    if (outcome.status === 'pending' || outcome.status === 'not_found') return 'waiting';
     if (outcome.status === 'failed') {
       await this.receipts.fail(row.id, outcome.reason, context);
       return 'failed';

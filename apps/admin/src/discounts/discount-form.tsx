@@ -33,7 +33,7 @@ export function DiscountForm({ code }: { code?: AdminDiscountCode }) {
   const seen = useSeen(code, state, pending);
   const now = discountFieldsOf(code);
   const values = state.typed ?? now;
-  const used = code !== undefined && code.redemptionCount > 0;
+  const used = code?.used === true;
   const field = (name: DiscountField) => {
     const error = state.errors?.[name];
     return { name, label: t(name), error: error === undefined ? undefined : t(`errors.${error}`) };

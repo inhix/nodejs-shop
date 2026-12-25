@@ -731,7 +731,7 @@ export interface paths {
         put?: never;
         /**
          * What a discount code takes off the caller’s cart
-         * @description For the cart of the session or `X-Cart-Token`. With `email` or `phone`, "once per customer" is checked too; checkout checks every rule again. At most 20 checks a minute per IP.
+         * @description For the cart of the session or `X-Cart-Token`. For a signed-in customer, "once per customer" is checked by account; a guest learns of an earlier use only when placing the order. Checkout checks every rule again. At most 20 checks a minute per IP.
          */
         post: operations["checkDiscountCode"];
         delete?: never;
@@ -966,7 +966,7 @@ export interface paths {
         put?: never;
         /**
          * Block cash on delivery for a phone or an account (permission `orders:write`)
-         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_blocked` for that phone or account; card payment still works. Orders already open are left as they are.
+         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account (also for a guest’s order with the account’s email), which does not tell the customer about the block; card payment still works. Orders already open are left as they are.
          */
         post: operations["createCodBlock"];
         delete?: never;
@@ -1024,13 +1024,13 @@ export interface paths {
         get: operations["getDiscountCode"];
         put?: never;
         post?: never;
-        /** Delete a discount code never used (permission `discounts:write`) */
+        /** Delete a discount code no order ever took (permission `discounts:write`) */
         delete: operations["deleteDiscountCode"];
         options?: never;
         head?: never;
         /**
          * Change a discount code’s rules, or activate or deactivate it (permission `discounts:write`)
-         * @description Dates, limits, the note and `active` can always change; the value only before the first use.
+         * @description Dates, limits, the note and `active` can always change; the value only before any order took the code (`used`).
          */
         patch: operations["updateDiscountCode"];
         trace?: never;
@@ -1633,9 +1633,6 @@ export interface components {
         MonobankWebhookBody: unknown;
         DiscountCheckRequest: {
             code: string;
-            /** Format: email */
-            email?: string;
-            phone?: string;
         };
         CheckoutRequest: {
             paymentMethod: components["schemas"]["PaymentMethod"];
@@ -1830,7 +1827,10 @@ export interface components {
             measure: "length";
             sku: components["schemas"]["Sku"];
             pricePerMetre: components["schemas"]["PricePerMetreInput"];
-            /** @default 5 */
+            /**
+             * @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`.
+             * @default 5
+             */
             minQuantity?: number;
             /** @default 1 */
             quantityStep?: number;
@@ -1873,7 +1873,7 @@ export interface components {
             sortOrder?: number;
         };
         SetStockRequest: {
-            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. */
+            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m. */
             available: number;
             expectedOnHand: number;
             expectedReserved: number;
@@ -1889,6 +1889,7 @@ export interface components {
             sku?: components["schemas"]["Sku"];
             price?: components["schemas"]["PriceInput"];
             pricePerMetre?: components["schemas"]["PricePerMetreInput"];
+            /** @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`. */
             minQuantity?: number;
             quantityStep?: number;
             attributes?: components["schemas"]["VariantAttributes"];
@@ -2109,7 +2110,7 @@ export interface components {
         Carrier: "nova_poshta";
         OrderPayment: {
             /** @enum {string} */
-            state: "not_started" | "in_progress" | "declined" | "paid" | "cash_on_delivery";
+            state: "not_started" | "in_progress" | "declined" | "paid" | "cash_on_delivery" | "refund_pending" | "refunded";
         };
         OrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
@@ -2372,7 +2373,7 @@ export interface components {
         CheckoutOptions: {
             /** @description The card providers a customer can pay with now, in the shop’s order of preference. Empty: card payments are off, and checkout refuses `paymentMethod: card`. */
             cardProviders: components["schemas"]["CardPaymentProvider"][];
-            /** @description Whether cash on delivery is offered. Checkout may still refuse it for a phone or account (`cod_blocked`, `cod_limit`) or a parcel locker. */
+            /** @description Whether cash on delivery is offered. Checkout may still refuse it for an order (`cod_unavailable`, `cod_limit`) or a parcel locker. */
             cashOnDelivery: boolean;
         };
         PlacedOrder: {
@@ -2494,6 +2495,8 @@ export interface components {
             endsAt: string | null;
             maxRedemptions: number | null;
             redemptionCount: number;
+            /** @description Whether any order ever took this code, also one cancelled since. Then its value cannot change and it cannot be deleted. */
+            used: boolean;
             active: boolean;
             note: string | null;
             version: components["schemas"]["Version"];
@@ -2585,6 +2588,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         Stock: {
             onHand: number;
             reserved: number;
@@ -2610,6 +2614,7 @@ export interface components {
         AdminProductImageList: {
             items: components["schemas"]["AdminProductImage"][];
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         VariantStock: {
             onHand: number;
             reserved: number;
@@ -4967,7 +4972,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines). */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5132,7 +5137,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5548,7 +5553,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this phone or account (`cod_blocked`). */
+            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this order (`cod_unavailable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5893,7 +5898,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The code cannot be used: unknown or inactive (`discount_code_invalid`), not started (`discount_code_not_started`), expired (`discount_code_expired`), below its minimum (`discount_code_minimum`, with `minOrder`), used up (`discount_code_exhausted`), already used by this customer (`discount_code_already_used`), or takes nothing off this cart (`discount_code_not_applicable`). */
+            /** @description The code cannot be used: unknown or not working now (`discount_code_invalid`), expired (`discount_code_expired`), below its minimum (`discount_code_minimum`, with `minOrder`), used up (`discount_code_exhausted`), already used by the signed-in customer (`discount_code_already_used`), or takes nothing off this cart (`discount_code_not_applicable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6022,7 +6027,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the cart has more than 10 samples (`too_many_samples`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), card payments are off (`card_payments_unavailable`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`). */
+            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the cart has more than 10 samples (`too_many_samples`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this order (`cod_unavailable`), card payments are off (`card_payments_unavailable`), or a discount code that does not work (`discount_code_invalid`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6058,7 +6063,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            /** @description Too many requests (`rate_limited`), or 30 orders in an hour from this IP by guests and accounts without a confirmed email (`order_limit`): a customer with a confirmed email can still order. Retry after `Retry-After` seconds. */
             429: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

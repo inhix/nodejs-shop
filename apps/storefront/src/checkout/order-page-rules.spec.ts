@@ -1,7 +1,7 @@
 import type { Order } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { orderErrorKey, orderPageActions, orderTime } from './order-page-rules';
+import { orderErrorKey, orderPageActions, orderTime, paymentLine } from './order-page-rules';
 
 type Shape = Parameters<typeof orderPageActions>[0];
 
@@ -107,6 +107,26 @@ describe('orderPageActions', () => {
   );
 });
 
+describe('paymentLine', () => {
+  const line = (
+    status: Order['status'],
+    state: Order['payment']['state'],
+  ): Order['payment']['state'] | null => paymentLine({ status, payment: { state } });
+
+  it('says nothing about paying for a cancelled order, unless money was taken (#430 P8)', () => {
+    expect(line('cancelled', 'not_started')).toBeNull();
+    expect(line('cancelled', 'cash_on_delivery')).toBeNull();
+    expect(line('cancelled', 'refund_pending')).toBe('refund_pending');
+    expect(line('cancelled', 'refunded')).toBe('refunded');
+  });
+
+  it('says how the payment stands for any other order', () => {
+    expect(line('pending_payment', 'not_started')).toBe('not_started');
+    expect(line('confirmed', 'cash_on_delivery')).toBe('cash_on_delivery');
+    expect(line('refund_pending', 'paid')).toBe('paid');
+  });
+});
+
 describe('orderTime', () => {
   it('writes the moment in Kyiv time', () => {
     // 12:05 UTC is 14:05 in Kyiv in winter.
@@ -118,8 +138,11 @@ describe('orderTime', () => {
 describe('orderErrorKey', () => {
   it('maps the API refusals and falls back to a general message', () => {
     expect(orderErrorKey('cod_limit')).toBe('codLimit');
+    expect(orderErrorKey('cod_unavailable')).toBe('codUnavailable');
     expect(orderErrorKey('payment_in_progress')).toBe('paymentInProgress');
     expect(orderErrorKey('order_not_cancellable')).toBe('notCancellable');
+    expect(orderErrorKey('invalid_quantity')).toBe('lengthChanged');
+    expect(orderErrorKey('cod_not_available_at_locker')).toBe('codAtLocker');
     expect(orderErrorKey('something_new')).toBe('generic');
   });
 });

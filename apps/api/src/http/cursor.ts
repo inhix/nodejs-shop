@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-import { ValidationProblemException } from './validation.js';
+import { findNul, ValidationProblemException } from './validation.js';
 
 /**
  * Pagination cursors are opaque to clients: base64url-encoded JSON of the last row's sort
@@ -20,7 +20,8 @@ export function decodeCursor<T extends z.ZodType>(cursor: string, schema: T): z.
     decoded = undefined;
   }
   const result = schema.safeParse(decoded);
-  if (!result.success) {
+  // The query's own check cannot see a NUL inside the encoded keys.
+  if (!result.success || findNul(decoded) !== undefined) {
     throw new ValidationProblemException([
       { in: 'query', pointer: '/cursor', code: 'invalid_cursor', detail: 'Invalid cursor' },
     ]);

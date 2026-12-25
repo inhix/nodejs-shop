@@ -92,8 +92,50 @@ describe('ZodValidationPipe', () => {
   });
 });
 
+describe('a NUL character (#425 N6)', () => {
+  const NUL = '\u0000';
+  const anything = z.unknown();
+
+  function errorsOf(value: unknown): unknown {
+    try {
+      new ZodValidationPipe(anything, 'body').transform(value);
+    } catch (error) {
+      if (error instanceof ValidationProblemException) return error.extensions.errors;
+      throw error;
+    }
+    return undefined;
+  }
+
+  it.each([
+    ['a text', { q: `a${NUL}b` }, '/q'],
+    ['a list', { color: ['blue', NUL] }, '/color/1'],
+    ['a nested object', { name: { uk: `Льон${NUL}` } }, '/name/uk'],
+    ['a key', { attributes: { [`a${NUL}`]: 'x' } }, `/attributes/a${NUL}`],
+    ['the whole value', NUL, ''],
+  ])('is refused in %s, before the schema', (_where, value, pointer) => {
+    expect(errorsOf(value)).toEqual([
+      { in: 'body', pointer, code: 'nul_character', detail: ANY_TEXT },
+    ]);
+  });
+
+  it('names only the first, so a body full of them is not answered with as many errors', () => {
+    expect(errorsOf(Array.from({ length: 1000 }, () => NUL))).toHaveLength(1);
+  });
+
+  it('leaves everything else to the schema, however deep it is nested', () => {
+    const deep: unknown = JSON.parse(`${'['.repeat(200_000)}${']'.repeat(200_000)}`);
+    expect(errorsOf(deep)).toBeUndefined();
+    expect(errorsOf({ text: 'рядок\nдва\t', none: null, count: 0 })).toBeUndefined();
+  });
+
+  it('passes a signed webhook through', () => {
+    const pipe = new ZodValidationPipe(anything, 'body', { allowNul: true });
+    expect(pipe.transform({ comment: NUL })).toEqual({ comment: NUL });
+  });
+});
+
 describe('cursors', () => {
-  const keys = z.strictObject({ price: z.int(), id: z.uuid() });
+  const keys = z.strictObject({ price: z.int(), id: z.uuid(), number: z.string().optional() });
   const last = { price: 12_500, id: '0190a8e2-8f4c-7cc0-9d3e-5a1b2c3d4e5f' };
 
   it('round-trip as base64url', () => {
@@ -106,6 +148,7 @@ describe('cursors', () => {
     ['not base64 JSON', 'bm90IGpzb24'],
     ['wrong shape', encodeCursor({ price: 'cheap' })],
     ['extra keys', encodeCursor({ ...last, admin: true })],
+    ['a NUL in a text', encodeCursor({ ...last, number: '1\u0000' })],
   ])('reject %s with a validation problem at /cursor', (_name, cursor) => {
     let thrown: unknown;
     try {

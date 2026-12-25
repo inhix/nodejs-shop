@@ -35,6 +35,7 @@ Under `/admin/discount-codes` with a new permission `discounts:write` (staff and
 `version`, as the catalog), delete. The code's text never changes; its kind and value change only
 before the first use (`discount_code_used`); dates, limits, the note and `active` can always
 change; a used code cannot be deleted, only deactivated. Every change is audit-logged.
+*Amended by #423 (M8), 2026-12-25: "used" means any order ever took the code, see below.*
 
 ### Customers (4l-2)
 
@@ -75,6 +76,8 @@ change; a used code cannot be deleted, only deactivated. Every change is audit-l
 
 ### #293 (PR 4l-2)
 
+- *Amended by #423 (M2, M16), 2026-12-25: the check takes no email or phone, and
+  `discount_code_not_started` is gone, see below.*
 - **The check** takes optional `email` and `phone` besides `code`: with them, "once per
   customer" is checked before checkout too; without them only the account (if signed in) is.
   Checkout checks every rule again with the code row locked.
@@ -89,3 +92,31 @@ change; a used code cannot be deleted, only deactivated. Every change is audit-l
   its code used, like a refund.
 - **Staff** see the code an order used in the order view (`discountCode`).
 
+### What the refusals reveal, and what "used" means (2026-12-25, #423 M2, M16, M8)
+
+- **An earlier use is told only to its owner, or when the order would be placed (M2).** The check
+  took any email or phone and so told anyone with a working code whether that person had used it.
+  It now takes the code alone and looks only at the signed-in account. Checkout still matches the
+  account, phone and email, but as its last refusal: after `price_changed`, the limit of unpaid
+  card orders and the cash-on-delivery refusals. A guest therefore learns "already used" when
+  placing the order. Someone who asks about another person's contacts must risk a real order;
+  accepted, because "once per customer" cannot be enforced for guests otherwise. The code row
+  stays locked from the first check to the recorded use, so the limits hold as before.
+- **`discount_code_not_started` is now `discount_code_invalid` (M16)**, word for word the answer
+  for an unknown code, so a lucky guess does not reveal a promotion before it begins. The message
+  ("no such code, or it is not active") is still true for a customer who tries a code early.
+- **The other codes stay**, because an honest customer needs each one: `discount_code_expired` and
+  `discount_code_exhausted` (stop trying), `discount_code_minimum` (how much is missing),
+  `discount_code_not_applicable` (the code works, not for this cart), `discount_code_already_used`
+  (their own use). They do confirm that a guessed code exists; the limit of 20 checks a minute per
+  IP and codes that are not easy to guess are the protection. *Alternative:* one answer for all of
+  them, which would leave customers and support guessing.
+- **`cod_blocked` is now `cod_unavailable` (M16, #299).** The code reaches the customer's browser
+  and said what the neutral text avoids. It stays apart from `cod_limit`, which tells an honest
+  customer something useful: wait for a parcel to arrive. The order page's text no longer says
+  that the phone is the reason.
+- **"Used" means that any redemption row exists (M8)**, a released one too: the order still points
+  at the code and shows what it took off. Such a code cannot be deleted (this answered 500 before)
+  and its value cannot change (it could before). `redemptionCount` still counts only uses that
+  hold, for the total limit. Staff get the answer as `used` on the code, and the admin pages offer
+  deleting and the value by it.

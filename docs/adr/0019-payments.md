@@ -237,6 +237,9 @@ later webhook for the same change is a harmless duplicate.
   it is logged as an error on every pass, for staff to look at, and never changed automatically
   (#228).
 
+*Amended by #472 (T8), 2026-12-25:* paid payments are asked about too, by a job of its own, only to
+find refunds made in the provider's cabinet: see "Lost webhooks of outside refunds" in ADR 0022.
+
 ### Extra and late payments
 
 A payment that succeeds but cannot pay its order stays `succeeded`, because the money really was
@@ -308,7 +311,7 @@ receipt and a return receipt is a question for the accountant, listed in #150.
   storefront's payment choice. `cardProviders` are the providers a new attempt could use now
   (`PaymentsService.offeredProviders()`: in `CARD_PAYMENT_PROVIDERS`, with credentials, and with
   `PUBLIC_API_URL` and `STOREFRONT_URL`), in the configured order, so the shop decides which is
-  listed first. `cashOnDelivery` is always `true` for now; per-customer refusals (`cod_blocked`,
+  listed first. `cashOnDelivery` is always `true` for now; per-customer refusals (`cod_unavailable`,
   `cod_limit`, lockers) still come from checkout. The answer is the same for everyone and sets
   no `Cache-Control`; the storefront caches it for five minutes (ADR 0008, Amendments).
 - **Checkout refuses a card order while no provider is offered:** 409

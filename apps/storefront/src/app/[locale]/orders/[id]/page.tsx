@@ -12,7 +12,7 @@ import { getOrder } from '../../../../checkout/order-access';
 import { OrderEmailLink } from '../../../../checkout/order-email-link';
 import { LineName } from '../../../../cart/line-name';
 import { BuyAgainForm, CancelOrderForm, SwitchToCodForm } from '../../../../checkout/order-forms';
-import { orderPageActions, orderTime } from '../../../../checkout/order-page-rules';
+import { orderPageActions, orderTime, paymentLine } from '../../../../checkout/order-page-rules';
 import { OrderPayForm } from '../../../../checkout/order-pay-form';
 import { PaymentWait } from '../../../../checkout/payment-wait';
 
@@ -38,7 +38,7 @@ export default async function OrderPage({
   if (!UUID.test(id)) notFound();
   const locale = await getLocale();
   const t = await getTranslations('Order');
-  const found = await getOrder(id, locale);
+  const [found, query] = await Promise.all([getOrder(id, locale), searchParams]);
   if (found === null || (!found.ok && found.error.status === 404)) {
     return (
       <div className="flex max-w-xl flex-col gap-4">
@@ -52,16 +52,19 @@ export default async function OrderPage({
   }
   if (!found.ok) {
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{t('unavailable')}</AlertDescription>
-      </Alert>
+      // One failed check must not end the checking of a payment (#430 P16).
+      <PaymentWait waiting={query.from === 'bank'}>
+        <Alert variant="destructive">
+          <AlertDescription>{t('unavailable')}</AlertDescription>
+        </Alert>
+      </PaymentWait>
     );
   }
   const order = found.data;
-  const query = await searchParams;
   const paymentFailed = query.payment === 'failed';
   const can = orderPageActions(order, query.from === 'bank');
   const canPay = can.pay;
+  const payment = paymentLine(order);
   const providers = canPay ? await cardProviders() : [];
   const time = (at: string) => orderTime(at, locale === 'en' ? 'en' : 'uk');
   return (
@@ -72,7 +75,9 @@ export default async function OrderPage({
           {t('number', { number: order.number })}
         </h1>
         <p className="text-lg font-semibold">{t(`status.${order.status}`)}</p>
-        <p className="text-sm text-muted-foreground">{t(`payment.${order.payment.state}`)}</p>
+        {payment !== null && (
+          <p className="text-sm text-muted-foreground">{t(`payment.${payment}`)}</p>
+        )}
       </div>
       {paymentFailed && canPay && (
         <Alert variant="destructive" role="alert">

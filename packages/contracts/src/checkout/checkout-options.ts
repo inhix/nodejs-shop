@@ -15,7 +15,7 @@ export const checkoutOptionsSchema = z
     }),
     cashOnDelivery: z.boolean().meta({
       description:
-        'Whether cash on delivery is offered. Checkout may still refuse it for a phone or account (`cod_blocked`, `cod_limit`) or a parcel locker.',
+        'Whether cash on delivery is offered. Checkout may still refuse it for an order (`cod_unavailable`, `cod_limit`) or a parcel locker.',
     }),
   })
   .meta({ id: 'CheckoutOptions' });
