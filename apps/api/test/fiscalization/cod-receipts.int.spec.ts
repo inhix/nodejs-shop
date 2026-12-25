@@ -699,10 +699,7 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
     await cod().registerDraft(parcel.shipmentId);
     checkbox.openShift();
 
-    const started = Date.now();
-    expect(await receipts().closeShift({ waitMs: 5_000, pollMs: 20 })).toBe('closed');
-
-    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(await receipts().closeShift()).toBe('closed');
   });
 
   it('is switched on by CHECKBOX_COD_RECEIPTS (#423 TM4)', () => {

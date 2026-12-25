@@ -12,7 +12,8 @@ beyond what is described here; anything else is a person's decision.
 - *Paid twice* (`duplicate`): the customer completed two payment pages for one order, e.g. in two
   tabs, or monobank and then LiqPay.
 - *Paid after the order closed* (`order_not_payable`): the payment landed after the order was
-  cancelled or had expired.
+  cancelled, had expired, or was switched to cash on delivery. A payment of another sum than the
+  order's, and one returned in the cabinet before the shop heard of it, are reported this way too.
 
 **What the shop already does.** The extra payment is refunded in full automatically
 (`payments.refund_excess`, ADR 0022). The order itself is not changed: if it was paid once, it
@@ -26,7 +27,8 @@ goes ahead as normal.
 3. If the order was cancelled and the customer still wants the goods, ask them to order again:
    the refunded payment cannot be moved to a new order.
 4. Receipts are automatic: the excess payment gets a sale receipt, and the refund a return
-   receipt (#301). If either fails, see "Фіскальний чек не видано" below.
+   receipt (#301). If either fails, see "Фіскальний чек не видано" below. A payment of another sum
+   than the order's always fails there: its receipts have to be made by hand, for the sum taken.
 
 ## "Кошти повернено поза магазином" (refunded outside the shop)
 
@@ -43,8 +45,33 @@ cannot take the money again.
 
 **Better: cancel the order in the admin instead of refunding in the cabinet.** If you must use the
 cabinet, cancel the order right after, and return the **full** amount only. The shop does not record
-a partial refund: it sends no alert (only an error in the logs, and not always) and issues no return
-receipt. Tell the accountant about it.
+a partial refund and issues no return receipt for it: see the next section.
+
+## "Повернено лише частину оплати" (only a part refunded)
+
+**What happened.** Somebody refunded a part of a payment, or another sum than was paid, in the
+provider's cabinet. The shop works with full refunds only, so it recorded nothing: the payment still
+counts as paid, and no return receipt is issued. Each further part sends another email.
+
+**What to do.** Check the sum in the cabinet and find out why it was returned.
+
+- **The order should not go ahead:** return the rest in the cabinet as well. The shop then records the
+  full refund (alert "Кошти повернено поза магазином"); cancel the order after that. Do not cancel it
+  first: the shop would ask the provider for a full refund of a payment that is partly gone.
+- **Only a part was meant to go back** (e.g. a faulty piece): the shop cannot do this. Tell the
+  accountant, who decides on the return receipt for that part.
+
+## A customer returns an order after 14 days
+
+Not an alert: a decision of the shop, e.g. for a hidden fault. Only when the goods are with you, open the
+completed order, press "Повернути після 14 днів" and give the reason.
+
+- **Card:** the shop returns the whole sum itself and issues the return receipt.
+- **Cash on delivery:** send the money from the bank, then press "Записати переказ". The return receipt
+  is issued then.
+
+The order stays "завершено", so the sales figures still count it. Write to the customer yourself: the
+shop sends no email about it. Put the goods back in stock by hand after checking them.
 
 ## "Повернення коштів не вдалося" (refund refused)
 
@@ -101,13 +128,17 @@ Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`
 parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
 the receipt is missing.
 
-**What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
-there by hand (every card and COD payment needs one, excess payments included). For a COD order,
-Checkbox's "Експрес-накладні" list shows the draft and its error. If the parcel was not collected
+**What to do.** Open the Checkbox **web cabinet**, check the register and the shift, and issue the
+receipt there by hand. Never use the Checkbox.Kasa or Checkbox Manager apps: Checkbox forbids them
+while the shop's own shift is open. If the web cabinet does not let you either, wait until the shift is
+closed (every night at 23:45) or ask Checkbox's support. Every card and COD payment needs a receipt,
+excess payments included. For a COD order, Checkbox's "Експрес-накладні" list shows the draft and its error. If the parcel was not collected
 yet, fix the cause, cancel the waybill and create a new one: the shop registers a new draft (#423).
 Keep the
 fiscal code with your own accounting records: the shop has no field for it, and the order page goes
-on showing the receipt as failed. A `total_mismatch` is a bug: report it to a developer with the order number.
+on showing the receipt as failed. A `total_mismatch` is expected for an excess payment of another sum
+than the order's (issue the receipt for the sum taken); otherwise it is a bug: report it to a developer
+with the order number.
 
 ## "Досі не видано фіскальні чеки" (receipts still missing)
 
@@ -161,7 +192,8 @@ handed over: delete the waybill, and nothing is missing from the stock.
 
 **What happened.** The daily payout check (06:00 Kyiv, for the previous day) compared a
 provider's successful payments with the ones the shop marked paid, and they differ. Refunded
-payments are left out on both sides. Up to 50 differences are listed; the rest are in the logs.
+payments are left out on both sides. Up to 50 differences are listed; a developer has the full
+list (the log line "Payouts differ").
 
 - *"оплачено у провайдера, у магазині не зараховано"*: the provider took money the shop did not
   record. Look the payment up in the provider's cabinet: if it belongs to an order, the webhook
@@ -170,8 +202,11 @@ payments are left out on both sides. Up to 50 differences are listed; the rest a
 - *"у магазині оплачено, у провайдера немає"*: the shop marked a payment paid that the provider
   does not list. **Do not ship the order until this is explained.** The usual cause is a test
   token or sandbox keys in production; a fake provider URL is another.
-- *"різні суми"*: both list it with different amounts. Ask a developer: amounts are checked on
-  every webhook, so this is a bug.
+- *"різні суми"*: both list it with different amounts. First look for a part refunded in the
+  provider's cabinet (see "Повернено лише частину оплати"). Otherwise ask a developer: amounts are
+  checked on every webhook, so this is a bug.
+- *A dash (—) instead of the provider's sum*, with "оплачено у провайдера" or "різні суми": the provider
+  sent a sum the shop cannot read. Look the payment up in the cabinet.
 
 If a provider does not answer, the check is retried; out of retries, a "Фонова задача не
 виконалася" alert names `payments.check_payouts`.

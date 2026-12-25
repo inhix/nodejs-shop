@@ -132,13 +132,21 @@ export function waitsForIncome(waitAmount: unknown): boolean {
 
 /**
  * LiqPay refunds in full or in part, and does not say which status a part leaves. With a
- * `refund_amount`, only the whole amount is a full refund; without one, `reversed` stands.
+ * `refund_amount`, only the whole amount is a full refund; without one, `reversed` stands. On a
+ * paid payment only a readable part counts (#472 T13).
  */
 function isPartlyReversed(payment: LiqpayPayment): boolean {
   const refunded = payment.refund_amount;
+  if (STATUS[payment.status] === 'succeeded') {
+    const part = readableAmount(refunded);
+    return part !== undefined && part > 0 && part < (toKopiykas(payment.amount) ?? 0);
+  }
   if (payment.status !== 'reversed' || refunded === undefined || refunded === null) return false;
-  const known = typeof refunded === 'number' || typeof refunded === 'string';
-  return !known || toKopiykas(refunded) !== toKopiykas(payment.amount);
+  return readableAmount(refunded) !== toKopiykas(payment.amount);
+}
+
+function readableAmount(value: unknown): number | undefined {
+  return typeof value === 'number' || typeof value === 'string' ? toKopiykas(value) : undefined;
 }
 
 /** A LiqPay payment as an update; undefined when it carries no usable date. */
@@ -147,9 +155,10 @@ export function liqpayUpdate(payment: LiqpayPayment): ProviderUpdate | undefined
   if (modifiedAt === undefined) return undefined;
   const partlyReversed = isPartlyReversed(payment);
   const fromFutureIncome = payment.status === 'reversed' && waitsForIncome(payment.wait_amount);
-  const status = partlyReversed
-    ? 'ignored'
-    : (STATUS[payment.status] ?? (payment.status.endsWith('_verify') ? 'processing' : 'ignored'));
+  const status =
+    partlyReversed && payment.status === 'reversed'
+      ? 'ignored'
+      : (STATUS[payment.status] ?? (payment.status.endsWith('_verify') ? 'processing' : 'ignored'));
   return {
     provider: 'liqpay',
     // #177, decision 1: our payment ID, which LiqPay calls `order_id`.
@@ -163,8 +172,9 @@ export function liqpayUpdate(payment: LiqpayPayment): ProviderUpdate | undefined
     currency: payment.currency,
     failureReason: status === 'failed' ? (payment.err_code ?? payment.status) : null,
     // LiqPay sends no event ID; this triple identifies one update (ADR 0019). A refund still
-    // waiting for income is another one than its confirmation, even with the same date.
-    dedupKey: `${String(payment.payment_id ?? payment.order_id)}:${payment.status}:${String(payment.end_date ?? payment.create_date)}${fromFutureIncome ? ':waiting' : ''}`,
+    // waiting for income is another one than its confirmation, and one part returned than the
+    // next, even with the same date.
+    dedupKey: `${String(payment.payment_id ?? payment.order_id)}:${payment.status}:${String(payment.end_date ?? payment.create_date)}${fromFutureIncome ? ':waiting' : ''}${partlyReversed ? `:partly:${JSON.stringify(payment.refund_amount)}` : ''}`,
     payload: Object.fromEntries(Object.entries(payment).filter(([key]) => STORED_FIELDS.has(key))),
   };
 }

@@ -189,13 +189,32 @@ const CASES: readonly Case[] = [
     shipment: 'delivered' as const,
     allowed: ['return'] as const,
   })),
-  {
+  ...(['card', 'cod'] as const).map((method) => ({
     name: 'past its return period',
+    status: 'completed' as const,
+    method,
+    events: [...SENT[method], 'parcel_delivered' as const, 'return_period_ended' as const],
+    shipment: 'delivered' as const,
+    allowed: ['late_return'] as const,
+  })),
+  {
+    name: 'taken back late, its bank transfer waiting',
+    status: 'completed',
+    method: 'cod',
+    events: [...SENT.cod, 'parcel_delivered', 'return_period_ended'],
+    shipment: 'delivered',
+    refundRequested: true,
+    allowed: ['record_refund'],
+  },
+  {
+    name: 'taken back late, its card refund refused',
     status: 'completed',
     method: 'card',
     events: [...SENT.card, 'parcel_delivered', 'return_period_ended'],
     shipment: 'delivered',
-    allowed: [],
+    refundRequested: true,
+    refundRefused: true,
+    allowed: ['refund_by_transfer'],
   },
   {
     name: 'sent back, its bank transfer waiting',
@@ -512,6 +531,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     cancel: { method: 'POST', path: 'cancel', payload: { reason: 'Покупець передумав' } },
     close_parcel: { method: 'POST', path: 'shipment/close', payload: { reason: 'Втрачено' } },
     return: { method: 'POST', path: 'return', payload: { reason: 'Не підійшов колір' } },
+    late_return: { method: 'POST', path: 'late-return', payload: { reason: 'Прихований брак' } },
     refund_by_transfer: { method: 'POST', path: 'refund/bank-transfer' },
     record_refund: { method: 'POST', path: 'refund/recorded', payload: {} },
     create_shipment: {

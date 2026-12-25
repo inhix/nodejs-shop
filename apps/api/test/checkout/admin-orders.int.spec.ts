@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminOrderListSchema,
@@ -217,10 +218,11 @@ describe('staff orders (real Postgres)', () => {
       ['POST', `/admin/orders/${randomUUID()}/fulfilment`],
       ['POST', `/admin/orders/${randomUUID()}/cancel`],
       ['POST', `/admin/orders/${randomUUID()}/return`],
+      ['POST', `/admin/orders/${randomUUID()}/late-return`],
       ['POST', `/admin/orders/${randomUUID()}/shipment/close`],
       ['POST', `/admin/orders/${randomUUID()}/refund/recorded`],
     ] as const)('%s %s: 401 without a session, 403 for a customer', async (method, url) => {
-      const payload = /\/(cancel|return|close)$/.test(url) ? { reason: 'Тест' } : {};
+      const payload = /[/-](cancel|return|close)$/.test(url) ? { reason: 'Тест' } : {};
       expect((await as(undefined, method, url, payload)).statusCode).toBe(401);
       const forbidden = await as(customer, method, url, payload);
       expect(forbidden.statusCode).toBe(403);
@@ -453,6 +455,26 @@ describe('staff orders (real Postgres)', () => {
         taxUrl: 'https://cabinet.tax.gov.ua/cashregs/check?id=FC-123',
         issuedAt,
       });
+      const [refund] = await database.db
+        .insert(refunds)
+        .values({
+          paymentId: payment?.id ?? '',
+          orderId: order.id,
+          reason: 'manual',
+          method: 'provider',
+          status: 'succeeded',
+          amount: TOTAL,
+          currency: 'UAH',
+        })
+        .returning();
+      await database.db.insert(fiscalReceipts).values({
+        orderId: order.id,
+        kind: 'return',
+        refundId: refund?.id ?? '',
+        amount: TOTAL,
+        status: 'failed',
+        failureReason: 'receipt.unknown',
+      });
 
       const detail = adminOrderSchema.parse(
         (await as(staff, 'GET', `/admin/orders/${order.id}`)).json(),
@@ -469,6 +491,15 @@ describe('staff orders (real Postgres)', () => {
           taxUrl: 'https://cabinet.tax.gov.ua/cashregs/check?id=FC-123',
           issuedAt: issuedAt.toISOString(),
           failureReason: null,
+        }),
+        expect.objectContaining({
+          kind: 'return',
+          status: 'failed',
+          paymentId: null,
+          refundId: refund?.id,
+          fiscalCode: null,
+          issuedAt: null,
+          failureReason: 'receipt.unknown',
         }),
       ]);
     });
@@ -1059,6 +1090,172 @@ describe('staff orders (real Postgres)', () => {
       const invalid = await close(order.id, staff, 'ok');
       expect(invalid.statusCode).toBe(400);
       validationProblemSchema.parse(invalid.json());
+    });
+  });
+
+  describe('POST /admin/orders/{id}/late-return (#472 T9)', () => {
+    const route = (id: string) => `/admin/orders/${id}/late-return`;
+
+    async function completed(method: PaymentMethod, options: { userId?: string } = {}) {
+      const order = await delivered(method, options);
+      await apply(order.id, { type: 'return_period_ended', actor: 'system' });
+      return order;
+    }
+    const auditsOf = (orderId: string) =>
+      database.db
+        .select()
+        .from(auditLog)
+        .where(
+          and(eq(auditLog.entityId, orderId), eq(auditLog.action, 'order.late_return_recorded')),
+        );
+
+    it.each([
+      ['card', 'provider', []],
+      ['cod', 'bank_transfer', ['record_refund']],
+    ] as const)(
+      'gives back the money of a completed %s order, which stays completed',
+      async (method, refundMethod, nextActions) => {
+        const order = await completed(method);
+
+        const response = await as(staff, 'POST', route(order.id), { reason: returnReason });
+
+        expect(response.statusCode).toBe(200);
+        const body = adminOrderSchema.parse(response.json());
+        expect(body.status).toBe('completed');
+        expect(body.refunds).toMatchObject([
+          { method: refundMethod, status: 'pending', reason: 'order', amount: { amount: TOTAL } },
+        ]);
+        expect(body.allowedActions).toEqual(nextActions);
+        const refundId = body.refunds[0]?.id ?? '';
+        expect(await auditsOf(order.id)).toMatchObject([
+          {
+            actorId: staff.id,
+            changes: { reason: { from: null, to: returnReason }, refundId: { to: refundId } },
+          },
+        ]);
+        const sent = await database.db
+          .select({ type: outboxEvents.eventType })
+          .from(outboxEvents)
+          .where(eq(outboxEvents.aggregateId, refundId));
+        // The provider's job sends a card refund; a transfer waits for staff.
+        expect(sent.map((event) => event.type)).toEqual(
+          method === 'card' ? ['refund.requested'] : [],
+        );
+
+        // A repeat, or two at once, gives nothing back twice.
+        const again = await Promise.all([
+          as(staff, 'POST', route(order.id), { reason: 'Ще раз' }),
+          as(staff, 'POST', route(order.id), { reason: 'Ще раз' }),
+        ]);
+        expect(again.map((repeat) => repeat.statusCode)).toEqual([200, 200]);
+        expect(adminOrderSchema.parse(again[0].json()).refunds).toHaveLength(1);
+        expect(await auditsOf(order.id)).toHaveLength(1);
+      },
+    );
+
+    it('closes a recorded transfer with a return receipt event, and no error', async () => {
+      const order = await completed('cod');
+      const late = await as(staff, 'POST', route(order.id), { reason: returnReason });
+      const refundId = adminOrderSchema.parse(late.json()).refunds[0]?.id ?? '';
+      const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId,
+        reference: 'ПН-7',
+      });
+
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+      const body = adminOrderSchema.parse(response.json());
+      expect(body.status).toBe('completed');
+      expect(body.refunds).toMatchObject([{ id: refundId, status: 'succeeded' }]);
+      const sent = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, refundId));
+      expect(sent.map((event) => event.type)).toEqual(['refund.succeeded']);
+    });
+
+    it('gives back the payment that paid the order, beside an excess one already returned', async () => {
+      const order = await completed('card');
+      const before = new Date(Date.now() - 60 * MINUTE_MS);
+      const [excess] = await database.db
+        .insert(payments)
+        .values({
+          orderId: order.id,
+          method: 'card',
+          provider: 'liqpay',
+          providerRef: randomUUID(),
+          status: 'succeeded',
+          excessReason: 'duplicate',
+          amount: TOTAL,
+          currency: 'UAH',
+          idempotencyKey: randomUUID(),
+          expiresAt: new Date(),
+          createdAt: before,
+        })
+        .returning();
+      await database.db.insert(refunds).values({
+        paymentId: excess?.id ?? '',
+        orderId: order.id,
+        reason: 'excess',
+        method: 'provider',
+        status: 'succeeded',
+        amount: TOTAL,
+        currency: 'UAH',
+        createdAt: before,
+      });
+      const view = adminOrderSchema.parse(
+        (await as(staff, 'GET', `/admin/orders/${order.id}`)).json(),
+      );
+      expect(view.allowedActions).toEqual(['late_return']);
+
+      const response = await as(staff, 'POST', route(order.id), { reason: returnReason });
+
+      const [, late] = adminOrderSchema.parse(response.json()).refunds;
+      expect(late).toMatchObject({ reason: 'order', status: 'pending' });
+      expect(late?.paymentId).not.toBe(excess?.id);
+    });
+
+    it('leaves a refused refund alone: it is tried again or sent by transfer', async () => {
+      const order = await completed('card');
+      await as(staff, 'POST', route(order.id), { reason: returnReason });
+      await database.db
+        .update(refunds)
+        .set({ status: 'failed', failureReason: 'refused' })
+        .where(eq(refunds.orderId, order.id));
+
+      const response = await as(staff, 'POST', route(order.id), { reason: returnReason });
+
+      expect(adminOrderSchema.parse(response.json()).refunds).toMatchObject([{ status: 'failed' }]);
+      expect(await auditsOf(order.id)).toHaveLength(1);
+    });
+
+    it('refuses an order that is not completed (409), a missing one (404), no reason (400)', async () => {
+      const order = await delivered('card');
+      const early = await as(staff, 'POST', route(order.id), { reason: returnReason });
+      expect(early.statusCode).toBe(409);
+      expect(code(early)).toBe('order_not_completed');
+      expect(await database.db.select().from(refunds).where(eq(refunds.orderId, order.id))).toEqual(
+        [],
+      );
+      const missing = await as(staff, 'POST', route(randomUUID()), { reason: returnReason });
+      expect(missing.statusCode).toBe(404);
+      const invalid = await as(staff, 'POST', route(order.id), { reason: 'ok' });
+      expect(invalid.statusCode).toBe(400);
+      validationProblemSchema.parse(invalid.json());
+    });
+
+    it('is staff-only: a customer cannot return even their own order (403)', async () => {
+      const order = await completed('card', { userId: customer.id });
+
+      const response = await as(customer, 'POST', route(order.id), { reason: returnReason });
+
+      expect(response.statusCode).toBe(403);
+      expect(code(response)).toBe('forbidden');
+      expect(await database.db.select().from(refunds).where(eq(refunds.orderId, order.id))).toEqual(
+        [],
+      );
     });
   });
 

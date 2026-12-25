@@ -250,6 +250,26 @@ changed: staff decide whether the order should be cancelled.
   returned" is sent for the refund of the payment that paid it, `manual` ones included. Until then
   the order goes on and the customer is told nothing.
 
+### Late returns (#472 T9, approved 2026-12-24, built 2026-12-25)
+
+- **Staff can take back a `completed` order** (its return period is over, and the shop agrees):
+  `POST /admin/orders/{id}/late-return` with a reason. The payment gets the same full `order` refund as a
+  return in time: by the provider for a card payment, by a recorded bank transfer for COD. The return
+  receipt follows from `refund.succeeded` as always.
+- **The order stays `completed`** (ADR 0011), so nothing in its history changes. Who did it and why
+  is in the audit log (`order.late_return_recorded`), not on the order page: the history accepts only
+  transitions. The customer gets no email, and the sales figures still count the order.
+- **Once per payment.** With any refund of that payment, also one made in the cabinet, the action does
+  nothing. A refused card refund is asked for again once a day, or replaced by a transfer.
+
+### Small gaps in refunds (#472 T14, T16; 2026-12-25)
+
+- LiqPay's refund answer `ok` with the status `failure` or `error` is a refusal: the refund fails, staff
+  are told, and it is tried again a day later. Before, it stayed `processing` for good.
+- Whoever creates a refund locks the payment's row first, as a provider's update does. Before, a refund
+  made in the cabinet and one requested in the shop at the same moment could deadlock; Postgres
+  ended one of them and it was retried.
+
 ### Refunds LiqPay pays later, and checks with a limit (#472 T6, T10, T11, #484 X4, X7, #423; 2026-12-25)
 
 - **`wait_amount: true` is not done.** *Amends #255.* LiqPay then answers `reversed` at once but

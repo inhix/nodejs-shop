@@ -126,13 +126,11 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
 - **A card order is cancelled only by reservation expiry or an explicit cancel.** The payment
   invoice lifetime is shorter than the reservation lifetime, so a payment rarely completes
   after its order is cancelled.
-- **Amendment (Phase 3, #185 Q6): a paid order cannot be cancelled yet.** The machine allows
-  `paid → refund_pending` on `cancel_requested`, but no endpoint applies it in Phase 3: the
-  customer's cancel accepts only `pending_payment` and `confirmed`, and staff have no cancel.
-  A refund needs the refund job and its return receipt, which come with staff refunds in
-  Phase 4 (#150). Until then a paid order stays `paid`; a refund made by hand in a provider's
-  merchant cabinet is only recorded on the payment (`reversed`) and logged for staff, and does
-  not change the order (ADR 0019).
+- **Who cancels a paid order** (*Phase 4, #257; replaces the Phase 3 note "cannot be cancelled
+  yet"*): staff, in the admin; it goes `paid → refund_pending`, and the refund follows by itself (ADR
+  0022). The customer's own cancel accepts only `pending_payment` and `confirmed`. A refund made by
+  hand in a provider's cabinet is recorded as a `manual` refund and staff are told, but it does not
+  change the order (ADR 0019).
 - **Amendment (Phase 6, #415): staff see which actions work.** `GET /admin/orders/{id}` returns
   `allowedActions`, computed by the API from this table plus the conditions other modules own (a
   live waybill, a payment in progress, a bank transfer waiting). The admin shows buttons from it
@@ -152,7 +150,9 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   the payments module leaves `refund_pending`. A refund that fails is retried by its job with
   bounded backoff and stays visible to staff; the order stays `refund_pending` and never
   goes back to an earlier state.
-- **An order completes when its return period ends.** A scheduled job applies
+- **An order completes when its return period ends** (*amended by #472 (T19), 2026-12-25: 14 whole
+  days after the day of delivery, in Kyiv; before, a parcel collected between 00:00 and 04:00 lost
+  part of the 14th day*). A scheduled job applies
   `return_period_ended` to orders `delivered` longer than the return period (14 days, a
   constant in the code, `RETURN_PERIOD_DAYS`, matching the consumer return period under Ukrainian law; to be
   confirmed with the accountant). Staff may register a return (`return_received`) only
@@ -160,7 +160,8 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   completion are handled as the exception below. Reports treat `completed` as final revenue.
 - **A completed order is never reopened.** A later refund (for example a warranty claim on a
   defective item) is a staff-only exception: the payments module records the refund and its
-  return receipt, and the order stays `completed`.
+  return receipt, and the order stays `completed`. *Amended by #472 (T9), 2026-12-25:* staff do it with
+  `POST /admin/orders/{id}/late-return` and a reason, for card and cash-on-delivery orders (ADR 0022).
 - **v1 supports full refunds only.** A partial refund would not change the order state and is
   out of scope until needed.
 - **A card parcel the customer never collects** stays `shipped` (the shipment's own status

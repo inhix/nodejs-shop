@@ -28,9 +28,6 @@ export interface FiscalSettings {
 
 export const FISCAL_SETTINGS = Symbol('FISCAL_SETTINGS');
 
-/** How long the nightly close waits for receipts still being issued (#261, decision 3). */
-const CLOSE_WAIT_MS = 5 * 60 * 1000;
-
 /** What one run of a receipt job came to. */
 export type SaleOutcome = 'issued' | 'already_issued' | 'failed' | 'skipped' | 'not_configured';
 
@@ -253,40 +250,40 @@ export class FiscalReceiptsService {
   }
 
   /**
-   * Closes the day's shift (the nightly job, #261). First waits, up to 5 minutes, while receipts
-   * started in the last hour are still pending, because Checkbox closes a shift only once all its
-   * transactions are done; then closes it. Throws (the job retries) when that is not possible yet,
-   * and for the wrong register: a development worker with live keys must not end the shop's real
-   * shift (#427 O10).
+   * Closes the day's shift (the nightly job, #261). Throws (the job retries) while receipts started
+   * in the last hour are still pending, because Checkbox closes a shift only once all its
+   * transactions are done; `evenIfPending` closes it anyway. Never waits here: receipts are issued
+   * by the same queue, one job at a time, so waiting would hold up the very receipts it waits for
+   * (#472 T12). Throws for the wrong register too: a development worker with live keys must not end
+   * the shop's real shift (#427 O10).
    */
   async closeShift(
-    options: { waitMs?: number; pollMs?: number } = {},
+    options: { evenIfPending?: boolean } = {},
   ): Promise<'closed' | 'no_shift' | 'not_configured'> {
     if (this.provider === undefined) return 'not_configured';
     await this.checkRegister(this.provider);
-    const deadline = Date.now() + (options.waitMs ?? CLOSE_WAIT_MS);
-    for (;;) {
-      const [unfinished] = await this.db
-        .select({ id: fiscalReceipts.id })
-        .from(fiscalReceipts)
-        .where(
-          and(
-            eq(fiscalReceipts.status, 'pending'),
-            // A COD draft waits for its parcel, not for this shift (#303).
-            isNull(fiscalReceipts.waybillNumber),
-            gt(fiscalReceipts.createdAt, sql`now() - interval '1 hour'`),
-          ),
-        )
-        .limit(1);
-      if (unfinished === undefined) break;
-      if (Date.now() > deadline) {
-        this.logger.warn(
-          { receiptId: unfinished.id },
-          'Closing the shift with a receipt still pending',
-        );
-        break;
+    const [unfinished] = await this.db
+      .select({ id: fiscalReceipts.id })
+      .from(fiscalReceipts)
+      .where(
+        and(
+          eq(fiscalReceipts.status, 'pending'),
+          // A COD draft waits for its parcel, not for this shift (#303).
+          isNull(fiscalReceipts.waybillNumber),
+          gt(fiscalReceipts.createdAt, sql`now() - interval '1 hour'`),
+        ),
+      )
+      .limit(1);
+    if (unfinished !== undefined) {
+      if (options.evenIfPending !== true) {
+        throw new FiscalProviderError('Receipts of this shift are still being issued', {
+          retryable: true,
+        });
       }
-      await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 10_000));
+      this.logger.warn(
+        { receiptId: unfinished.id },
+        'Closing the shift with a receipt still pending',
+      );
     }
     const provider = this.provider;
     const result = await withShiftLock(this.redis, () => provider.closeShift());

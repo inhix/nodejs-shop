@@ -11,7 +11,10 @@ export function sampleName(name: string, attributes: VariantAttributes, locale: 
   return `${SAMPLE[locale]}: ${name}${colour === undefined ? '' : `, ${colour}`}`;
 }
 
-/** A sample's item code on receipts: its price and unit differ from the fabric's under its SKU. */
+/**
+ * A sample's item code on receipts: its price and unit differ from the fabric's under its SKU. A
+ * SKU cannot contain `/`, so no product has this code (#425 N12).
+ */
 export function sampleCode(sku: string): string {
-  return `${sku}-SAMPLE`;
+  return `${sku}/SAMPLE`;
 }

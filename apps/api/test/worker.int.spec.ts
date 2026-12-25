@@ -150,7 +150,7 @@ describe('worker process (real Postgres and Redis)', () => {
           attempts: template?.opts?.attempts,
         })),
     ).toEqual([
-      { key: 'fiscalization.close_shift', pattern: '45 23 * * *', tz: 'Europe/Kyiv', attempts: 6 },
+      { key: 'fiscalization.close_shift', pattern: '45 23 * * *', tz: 'Europe/Kyiv', attempts: 8 },
       {
         key: 'fiscalization.issue_missing_receipts',
         pattern: '5 * * * *',

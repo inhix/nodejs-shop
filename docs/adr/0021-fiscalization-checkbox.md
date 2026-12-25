@@ -194,7 +194,11 @@ instead, so development never reaches the tax service.
   shift's unfinished transactions, so our own rows stand in), then closes the shift with no body
   and waits for `CLOSED`; no open shift is a no-op. A refusal (e.g. `cash_register.is_not_ready`)
   is retried: 6 attempts, which with the default backoff and the waits is about 35 minutes, not
-  the hour the plan estimated. Scheduled jobs now honour `JobHandler.attempts` too.
+  the hour the plan estimated. Scheduled jobs now honour `JobHandler.attempts` too. *Amended by #472
+  (T12), 2026-12-25:* the job no longer waits inside a run, because receipts share its queue, one job
+  at a time, and were held up by the very wait meant for them. While one is pending the run fails and
+  comes back (after 10, 20, 40, 80 and 160 s); from the sixth try, about 5 minutes on, it closes the
+  shift all the same. 8 attempts, about 21 minutes.
 - **Staff order view:** `receipts` (kind, status, amount, payment or refund, fiscal code, tax
   link, issued at, failure reason), read through `FiscalReceiptsReader` in the API process;
   read-only, a re-issue action waits for the admin UI.
@@ -311,6 +315,12 @@ nothing picked a receipt up.
   limiter's deadline (*amended by #427 (O6)*). Before, the shift lock and the cached token waited
   without end and no receipt was issued. The work then runs without the lock, as when Redis is down;
   a lock that Redis granted late is freed afterwards.
+- **An answer that is empty or cut off is not "no shift"** (*amended by #472 (T17)*): only Checkbox's
+  literal `null` or a 404 is. Before, the close took a cut-off answer for "nothing to close" and left
+  the shift open without an alert. Now it is retried.
+- **Accepted: a return receipt takes today's tax codes** (#472 T18), not those of its sale receipt. The
+  shop has no tax codes today. Before `CHECKBOX_TAX_CODES` changes (a VAT registration), the codes must
+  be stored with each receipt: that needs a column and a migration.
 - **The nightly close checks the register first** (*amended by #427 (O10)*), as receipts do. A
   development worker with live keys fails with `WrongRegisterError` instead of ending the shop's real
   shift.

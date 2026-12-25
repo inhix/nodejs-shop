@@ -42,7 +42,9 @@ export class PayoutMismatchAlertJob implements JobHandler<EventEnvelope<PayoutMi
             ] as const,
         ),
         ...(total > mismatches.length
-          ? ([['…', `ще ${String(total - mismatches.length)} у логах`]] as const)
+          ? ([
+              ['…', `ще ${String(total - mismatches.length)}: повний список є у розробника`],
+            ] as const)
           : []),
       ],
       action:

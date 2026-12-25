@@ -36,6 +36,18 @@ export const paymentExpired = defineEvent('payment.expired', payloadSchema);
 /** The provider took money the order could not use: it has to go back (ADR 0019). */
 export const paymentExcess = defineEvent('payment.excess', payloadSchema);
 
+/**
+ * A part of a payment, or another sum than was paid, went back in the provider's cabinet (#472
+ * T13). The shop records full refunds only, so staff have to sort it out: this is told once per
+ * part.
+ */
+export const paymentPartlyRefunded = defineEvent(
+  'payment.partly_refunded',
+  payloadSchema.pick({ paymentId: true, orderId: true, provider: true }),
+);
+
+export type PaymentPartlyRefundedPayload = z.infer<typeof paymentPartlyRefunded.schema>;
+
 /** Refunds (ADR 0022, #255): IDs and facts only, like the payment events. */
 const refundPayloadSchema = z
   .object({

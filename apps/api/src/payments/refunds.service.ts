@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { AdminRefund, RefundStatus } from '@shop/contracts';
+import type { AdminPayment, AdminRefund, RefundStatus } from '@shop/contracts';
 import {
   and,
   asc,
@@ -90,6 +90,17 @@ export function isRecordable(
       refund.failureReason === FROM_FUTURE_INCOME &&
       Date.now() - new Date(refund.createdAt).getTime() > UNCONFIRMED_AFTER_MS)
   );
+}
+
+/** Whether a completed order's payment can still be given back: it has no refund yet (#472 T9). */
+export function isReturnableLate(
+  payments: readonly Pick<AdminPayment, 'id' | 'status' | 'excessReason'>[],
+  refunds: readonly Pick<AdminRefund, 'paymentId'>[],
+): boolean {
+  const paid = payments.find(
+    (payment) => payment.status === 'succeeded' && payment.excessReason === null,
+  );
+  return paid !== undefined && !refunds.some((refund) => refund.paymentId === paid.id);
 }
 
 /**
@@ -183,45 +194,73 @@ export class RefundsService {
    */
   async requestForOrder(orderId: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
-      const [payment] = await tx
-        .select({
-          id: payments.id,
-          method: payments.method,
-          amount: payments.amount,
-          currency: payments.currency,
-        })
-        .from(payments)
-        .where(
-          and(
-            eq(payments.orderId, orderId),
-            eq(payments.status, 'succeeded'),
-            isNull(payments.excessReason),
-          ),
-        );
-      if (payment === undefined) {
-        this.logger.error({ orderId }, 'Order to refund has no succeeded payment');
-        return false;
-      }
-      const [refund] = await tx
-        .insert(refunds)
-        .values({
-          paymentId: payment.id,
-          orderId,
-          reason: 'order',
-          method: payment.method === 'card' ? 'provider' : 'bank_transfer',
-          amount: payment.amount,
-          currency: payment.currency,
-        })
-        .onConflictDoNothing()
-        .returning();
-      if (refund === undefined) {
-        await this.completeIfRefundedOutside(orderId, payment.id, tx);
-        return false;
-      }
-      if (refund.method === 'provider') await this.announce(refund, tx);
-      this.logger.log({ orderId, refundId: refund.id, method: refund.method }, 'Refund requested');
-      return true;
+      const payment = await this.lockOrderPayment(orderId, tx);
+      if (payment === undefined) return false;
+      if ((await this.createOrderRefund(payment, tx)) !== undefined) return true;
+      await this.completeIfRefundedOutside(orderId, payment.id, tx);
+      return false;
     });
+  }
+
+  /**
+   * The refund of a completed order the shop takes back after its return period (#472 T9), in the
+   * caller's transaction. Undefined when its payment has any refund, also a refused one: that is
+   * tried again or replaced by a transfer. The caller checks the order's status.
+   */
+  async requestLateReturn(orderId: string, tx: Transaction): Promise<string | undefined> {
+    const payment = await this.lockOrderPayment(orderId, tx);
+    if (payment === undefined) return undefined;
+    const [earlier] = await tx
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(eq(refunds.paymentId, payment.id))
+      .limit(1);
+    if (earlier !== undefined) return undefined;
+    return this.createOrderRefund(payment, tx);
+  }
+
+  /** The payment that paid the order, locked. */
+  private async lockOrderPayment(orderId: string, tx: Transaction) {
+    const [payment] = await tx
+      .select()
+      .from(payments)
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.status, 'succeeded'),
+          isNull(payments.excessReason),
+        ),
+      )
+      // Payment before refund, as `applyUpdate` locks them (#472 T16).
+      .for('update');
+    if (payment === undefined) {
+      this.logger.error({ orderId }, 'Order to refund has no succeeded payment');
+    }
+    return payment;
+  }
+
+  /** Undefined when the payment has a refund that did not fail. */
+  private async createOrderRefund(
+    payment: typeof payments.$inferSelect,
+    tx: Transaction,
+  ): Promise<string | undefined> {
+    const { orderId } = payment;
+    const [refund] = await tx
+      .insert(refunds)
+      .values({
+        paymentId: payment.id,
+        orderId,
+        reason: 'order',
+        method: payment.method === 'card' ? 'provider' : 'bank_transfer',
+        amount: payment.amount,
+        currency: payment.currency,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (refund === undefined) return undefined;
+    if (refund.method === 'provider') await this.announce(refund, tx);
+    this.logger.log({ orderId, refundId: refund.id, method: refund.method }, 'Refund requested');
+    return refund.id;
   }
 
   /**
@@ -278,7 +317,9 @@ export class RefundsService {
             eq(payments.status, 'succeeded'),
             isNotNull(payments.excessReason),
           ),
-        );
+        )
+        // Payment before refund, as `applyUpdate` locks them (#472 T16).
+        .for('update');
       if (payment?.method !== 'card') {
         this.logger.error(
           { paymentId },
@@ -370,6 +411,12 @@ export class RefundsService {
   async switchToTransfer(refundId: string, tx: Transaction): Promise<string | undefined> {
     const [refused] = await tx.select().from(refunds).where(eq(refunds.id, refundId));
     if (refused === undefined) throw new Error(`No refund ${refundId}`);
+    // Payment before refund, as `applyUpdate` locks them (#472 T16).
+    await tx
+      .select({ id: payments.id })
+      .from(payments)
+      .where(eq(payments.id, refused.paymentId))
+      .for('update');
     const [transfer] = await tx
       .insert(refunds)
       .values({
@@ -931,6 +978,9 @@ export class RefundsService {
       if (await this.failedRecently(orderId, now)) continue;
       if (await this.requestForOrder(orderId)) created += 1;
     }
+    for (const orderId of await this.refusedLateReturns(now)) {
+      if (await this.requestForOrder(orderId)) created += 1;
+    }
     for (const paymentId of await this.excessToRefund(now)) {
       if (await this.requestForExcess(paymentId)) created += 1;
     }
@@ -957,6 +1007,39 @@ export class RefundsService {
       if (outcome !== 'retry' && outcome !== 'in_flight') resent += 1;
     }
     return { created, resent };
+  }
+
+  /**
+   * Orders whose card refund was refused over a day ago with no other one since. Those still in
+   * `refund_pending` were asked for above; what is left are late returns of completed orders.
+   */
+  private async refusedLateReturns(now: Date): Promise<string[]> {
+    const other = alias(refunds, 'other');
+    const rows = await this.db
+      .selectDistinct({ orderId: refunds.orderId })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.reason, 'order'),
+          eq(refunds.status, 'failed'),
+          notExists(
+            this.db
+              .select({ id: other.id })
+              .from(other)
+              .where(
+                and(
+                  eq(other.paymentId, refunds.paymentId),
+                  or(
+                    ne(other.status, 'failed'),
+                    gt(other.updatedAt, new Date(now.getTime() - AFTER_FAILURE_MS)),
+                  ),
+                ),
+              ),
+          ),
+        ),
+      )
+      .limit(CATCH_UP_BATCH);
+    return rows.map((row) => row.orderId);
   }
 
   /**
@@ -1031,7 +1114,10 @@ export class RefundsService {
         null,
         tx,
       );
-      if (!result.ok) {
+      // A late return leaves its order `completed` (#472 T9).
+      const late =
+        !result.ok && result.error.kind !== 'not_found' && result.error.status === 'completed';
+      if (!result.ok && !late) {
         this.logger.error(
           { refundId, orderId: refund.orderId, error: result.error.kind },
           'Refund succeeded but the order could not complete it',

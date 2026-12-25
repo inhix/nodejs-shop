@@ -203,7 +203,8 @@ status to our callback URL).
 
 The pages do not say which status a **partial** refund leaves on the payment (read again
 2026-12-25, #472). The shop takes a `reversed` with a `refund_amount` other than the payment's
-amount for a partial refund, and one without `refund_amount` for a full one.
+amount for a partial refund, and one without `refund_amount` for a full one. A paid payment with a
+`refund_amount` below its amount counts as partly refunded too (T13).
 
 ## Payment archive (daily payout check)
 
