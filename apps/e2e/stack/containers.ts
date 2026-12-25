@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { docker, waitFor } from './processes.ts';
 import { REPO } from './stack-config.ts';
+import type { StorageKeys } from './stack-config.ts';
 
 /** The image Docker Compose pins for a service, so the tests run what development runs. */
 function composeImage(prefix: string): string {
@@ -18,6 +19,8 @@ export interface Containers {
   readonly redis: string;
   /** Catches the emails; the load tests send none. */
   readonly mailpit?: string;
+  /** Photos; only the admin's tests upload any. */
+  readonly storage?: string;
 }
 
 export function removeContainers(names: Containers): void {
@@ -54,6 +57,21 @@ export async function startContainers(
     // Over TCP: on a fresh volume the image's init server answers only on the socket.
     docker(['exec', names.postgres, 'pg_isready', '-U', 'shop', '-d', 'shop', '-h', '127.0.0.1']);
     return Promise.resolve(true);
+  });
+}
+
+/** SeaweedFS as docker-compose.yml starts it (ADR 0015); the first upload creates the bucket. */
+export async function startStorage(name: string, port: number, keys: StorageKeys): Promise<void> {
+  docker([
+    ...['run', '-d', '--rm', '--name', name, '-p', `127.0.0.1:${String(port)}:8333`],
+    ...['-v', `${join(REPO, 'docker', 'seaweedfs', 's3.json')}:/etc/seaweedfs/s3.json:ro`],
+    ...['-e', `AWS_ACCESS_KEY_ID=${keys.accessKeyId}`],
+    ...['-e', `AWS_SECRET_ACCESS_KEY=${keys.secretAccessKey}`],
+    ...[composeImage('chrislusf/seaweedfs'), 'server', '-s3', '-dir=/data'],
+    '-s3.config=/etc/seaweedfs/s3.json',
+  ]);
+  await waitFor('storage', async () => {
+    return (await fetch(`http://127.0.0.1:${String(port)}/healthz`)).ok;
   });
 }
 

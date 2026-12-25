@@ -469,6 +469,9 @@ importers:
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
+      '@shop/admin':
+        specifier: workspace:*
+        version: link:../admin
       '@shop/api':
         specifier: workspace:*
         version: link:../api

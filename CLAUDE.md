@@ -208,6 +208,7 @@ pnpm test                         # tests in every package
 pnpm test:coverage                # the same tests with V8 coverage (summary + coverage/lcov.info per package)
 pnpm test:ci                      # what CI runs: every test once, the API's with its coverage limits
 pnpm e2e                          # Playwright smoke tests + axe on the storefront (needs Docker; apps/e2e/README.md)
+pnpm e2e:admin                    # the same for the admin (not at the same time as pnpm e2e)
 pnpm load                         # k6 load tests against a shop of their own (needs Docker and a quiet computer; docs/load-tests.md)
 pnpm format / pnpm format:check   # Prettier write / check (docs/ is excluded)
 pnpm generate                     # rebuild openapi.json and the api-client types after a contract change
@@ -238,7 +239,7 @@ PR and push to `main`; `pr-title` runs commitlint on the PR title, because it be
 commit message. `docker-build` builds every app image in a matrix,
 waits for each health check, applies the API image's migrations to a real Postgres, then scans
 each image with Trivy. All three are required checks on `main`;
-so are CodeQL (`codeql.yml`) and `dependency-review`. `e2e` (in `ci.yml`) runs the storefront's Playwright and axe tests; not required yet. `terraform` (`terraform.yml`) runs fmt, validate,
+so are CodeQL (`codeql.yml`) and `dependency-review`. `e2e` and `e2e-admin` (in `ci.yml`) run the storefront's and the admin's Playwright and axe tests; not required yet. `terraform` (`terraform.yml`) runs fmt, validate,
 mock-provider tests, tflint and Trivy's misconfiguration scan on `infra/` without AWS credentials. Actions are pinned by commit SHA. Renovate
 (`renovate.json`) opens dependency update PRs weekly.
 

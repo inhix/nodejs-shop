@@ -53,7 +53,14 @@ jobs:
   # storefront's production build against Postgres and Redis containers, driven by Playwright
   # in Chromium, with axe accessibility checks. Not a required check until it has proven stable.
   e2e:
-    name: e2e
+    # Two checks side by side: `e2e` for the storefront, `e2e-admin` for the admin (#542).
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: e2e, command: e2e }
+          - { name: e2e-admin, command: 'e2e:admin' }
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -73,14 +80,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @shop/e2e exec playwright install --with-deps chromium
-      # Builds the API and the storefront first (turbo's ^build), then runs the tests.
-      - run: pnpm e2e
+      # Builds the apps the tests need first (turbo.json), then runs the tests.
+      - run: pnpm ${{ matrix.command }}
 
       - name: Keep the report, traces and service logs of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-results
+          name: ${{ matrix.name }}-results
           path: |
             apps/e2e/playwright-report/
             apps/e2e/test-results/

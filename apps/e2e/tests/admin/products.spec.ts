@@ -1,0 +1,79 @@
+import { randomBytes } from 'node:crypto';
+
+import { STOREFRONT } from '../../stack/stack-config.js';
+import { expect, hydrated } from '../shop.js';
+import { test } from './admin.js';
+
+test('a new fabric with two colours, stock and a photo appears in the shop', async ({
+  browser,
+  staff,
+}) => {
+  const code = randomBytes(3).toString('hex');
+  const name = `Оксамит ${code}`;
+  const sku = `E2E-NEW-${code.toUpperCase()}`;
+  const office = await browser.newContext({ storageState: staff });
+  const page = await office.newPage();
+
+  await page.goto('/products');
+  await page.getByRole('link', { name: 'Додати товар' }).click();
+  const create = page.getByRole('button', { name: 'Створити чернетку' });
+  await hydrated(create);
+  await page.getByLabel('Назва українською').fill(name);
+  await page.getByLabel('Категорія').selectOption({ label: 'Тканини' });
+  await page.getByLabel('Як продається').selectOption({ label: 'На метри (тканина)' });
+  await page.getByLabel('Артикул').fill(sku);
+  await page.getByLabel('Ціна, ₴').fill('250,50');
+  await create.click();
+  await expect(page.getByText('Чернетку створено.')).toBeVisible();
+
+  const edit = page.getByRole('button', { name: `Змінити ${sku}`, exact: true });
+  await hydrated(edit);
+  await edit.click();
+  await page.getByLabel('Колір', { exact: true }).fill('смарагдовий');
+  await page.getByRole('button', { name: 'Зберегти варіант' }).click();
+  await expect(page.getByText('смарагдовий').first()).toBeVisible();
+
+  const variants = page.getByRole('region', { name: 'Варіанти' });
+  await variants.getByRole('button', { name: 'Додати варіант' }).click();
+  const added = variants.locator('form');
+  await added.getByLabel('Колір', { exact: true }).fill('гранатовий');
+  await added.getByLabel('Артикул').fill(`${sku}-2`);
+  await added.getByLabel('Ціна за метр, ₴').fill('250,50');
+  await added.getByRole('button', { name: 'Додати варіант' }).click();
+  await expect(page.getByRole('button', { name: `Змінити ${sku}-2` })).toBeVisible();
+
+  await page.getByRole('button', { name: `Залишок ${sku}`, exact: true }).click();
+  await page.getByLabel('Скільки вільно для продажу, м').fill('12,5');
+  await page.getByLabel('Причина').selectOption({ label: 'Прийшов товар' });
+  await page.getByRole('button', { name: 'Зберегти залишок' }).click();
+  await expect(page.getByText('Можна продати: 12,5 м')).toBeVisible();
+
+  // Any real photo will do: one of this page.
+  const photo = await page.screenshot({ type: 'jpeg' });
+  await page
+    .getByLabel('Додати фото')
+    .setInputFiles({ name: 'oksamyt.jpg', mimeType: 'image/jpeg', buffer: photo });
+  await expect(page.getByText('oksamyt.jpg: додано')).toBeVisible();
+
+  await page.getByLabel('Статус').selectOption({ label: 'У продажу' });
+  await page.getByRole('button', { name: 'Зберегти', exact: true }).click();
+  await expect(page.getByText('Збережено.').first()).toBeVisible();
+
+  const customer = await browser.newContext({ baseURL: STOREFRONT });
+  const shop = await customer.newPage();
+  await shop.goto(`/catalog?q=${encodeURIComponent(name)}`);
+  // Not the search's own link, which has the name too and removes it.
+  await shop.locator('a[href^="/product/"]', { hasText: name }).first().click();
+  await expect(shop.getByRole('heading', { level: 1 })).toHaveText(name);
+  await expect(shop.getByText('250,50').first()).toBeVisible();
+  await expect(shop.getByRole('link', { name: /смарагдовий/ })).toBeVisible();
+  await expect(shop.getByRole('link', { name: /гранатовий/ })).toBeVisible();
+  const shown = shop.getByRole('main').getByRole('img').first();
+  // Downloaded and decoded, not only an <img> on the page.
+  await expect
+    .poll(() => shown.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(shop.getByRole('button', { name: 'Додати в кошик' })).toBeEnabled();
+  await customer.close();
+  await office.close();
+});

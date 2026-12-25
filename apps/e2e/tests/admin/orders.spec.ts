@@ -1,0 +1,73 @@
+import { FAKE_NOVA_POSHTA, STOREFRONT } from '../../stack/stack-config.js';
+import {
+  addToCart,
+  expect,
+  fillCheckout,
+  hydrated,
+  placeOrder,
+  stack,
+  uniquePhone,
+} from '../shop.js';
+import { test } from './admin.js';
+
+test('a cash on delivery order is packed, gets a waybill and is shipped', async ({
+  browser,
+  staff,
+}) => {
+  // A browser of their own for each: the shop and the admin share `localhost`, so its cookies.
+  const customer = await browser.newContext({ baseURL: STOREFRONT });
+  const shop = await customer.newPage();
+  await addToCart(shop, stack().products.sneakers);
+  await fillCheckout(shop, {
+    lastName: 'Коваль',
+    firstName: 'Олена',
+    email: 'olena@example.com',
+    phone: uniquePhone(),
+  });
+  await placeOrder(shop, /Оплата при отриманні/);
+  const placed = shop.getByRole('heading', { level: 1, name: /Замовлення №\d+/ });
+  const number = (await placed.textContent())?.match(/№(\d+)/)?.[1] ?? 'missing';
+
+  const office = await browser.newContext({ storageState: staff });
+  const page = await office.newPage();
+  await page.goto('/orders');
+  await page.getByRole('link', { name: `№${number}` }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Замовлення №${number}`);
+  await expect(page.getByText('Прийнято', { exact: true }).first()).toBeVisible();
+
+  const pack = page.getByRole('button', { name: 'Почати збирання' });
+  await hydrated(pack);
+  await pack.click();
+  await expect(page.getByText('Замовлення передано на збирання.')).toBeVisible();
+
+  await page.getByText('Створити накладну', { exact: true }).click();
+  await page.getByLabel('Вага, кг').fill('0,8');
+  await page.getByLabel('Довжина, см').fill('30');
+  await page.getByLabel('Ширина, см').fill('20');
+  await page.getByLabel('Висота, см').fill('10');
+  await page.getByRole('button', { name: 'Створити накладну в Новій пошті' }).click();
+  await expect(page.getByText('Накладну створено.')).toBeVisible();
+  const parcel = await page
+    .getByText(/^\d{14} ·/)
+    .first()
+    .textContent();
+  const waybill = parcel?.match(/\d{14}/)?.[0] ?? 'missing';
+
+  // The post office takes the parcel; the worker asks Nova Poshta where it is.
+  const handedOver = await fetch(`${FAKE_NOVA_POSHTA}/move`, {
+    method: 'POST',
+    body: new URLSearchParams({ number: waybill, to: 'in_transit' }),
+  });
+  expect(handedOver.ok).toBe(true);
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByText('Відправлено', { exact: true }).first()).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 30_000 });
+
+  await shop.reload();
+  await expect(shop.getByText('Відправлено').first()).toBeVisible();
+  await customer.close();
+  await office.close();
+});
