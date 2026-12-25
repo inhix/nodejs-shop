@@ -107,7 +107,8 @@ export type PickupPointList = z.infer<typeof pickupPointListSchema>;
 
 /**
  * Where an order goes, as it was when the order was placed (#245): copied from the pickup point
- * like prices are copied to order lines, so a renamed or closed branch never changes the order.
+ * like prices are copied to order lines, so a renamed or closed branch never changes the order. Only
+ * staff change it, by choosing another point before a waybill exists (#470 S5).
  */
 export const deliverySnapshotSchema = z
   .object({

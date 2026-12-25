@@ -23,6 +23,7 @@ import { StoreDiscountCodesController } from './store-discount-codes.controller.
 import { AdminOrdersService } from './admin-orders.service.js';
 import { CheckoutService, ORDER_TOKEN_SEALER } from './checkout.service.js';
 import { OrderActionsService } from './order-actions.service.js';
+import { OrderDeliveryService } from './order-delivery.service.js';
 import { OrderExpiryJob } from './order-expiry.job.js';
 import { ReleaseDiscountJob } from './release-discount.job.js';
 import { StoreOrderActionsController } from './store-order-actions.controller.js';
@@ -60,6 +61,7 @@ export class CheckoutModule {
       providers: [
         CheckoutService,
         OrderActionsService,
+        OrderDeliveryService,
         AdminOrdersService,
         AdminOverviewService,
         AdminReportsService,

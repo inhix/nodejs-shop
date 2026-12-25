@@ -106,6 +106,16 @@ returns only the fields we use.
   Poshta refuses non-Cyrillic data for a recipient-paid parcel.
 - The order keeps a `delivery_snapshot` (city, point number, address, kind) as it was at
   purchase, like the price snapshot on order items.
+- *Amended by #470 (S5), 2026-12-25:* **staff can correct the pickup point, phone and name until a
+  waybill exists**, with `PATCH /admin/orders/{id}/delivery`: a parcel that does not fit the locker, a
+  branch that closed, a mistyped phone.
+  - Allowed in `pending_payment`, `confirmed`, `paid` and `fulfilling` without a live shipment.
+    Otherwise 409 `delivery_not_changeable` or `shipment_exists` (staff delete the waybill first). It
+    locks the order's row, as asking for a waybill does, so a waybill never gets the old data.
+  - The rules are those of checkout. A new point replaces the snapshot; the current one may stay
+    although it has closed. An order placed without a pickup point can get one.
+  - The audit entry names the points and masks the names and the phone. The customer gets no email:
+    staff agree the change with them first.
 
 ### Waybills (PR 4f)
 
@@ -222,7 +232,8 @@ returns only the fields we use.
 - Checkout never waits for Nova Poshta, and a Nova Poshta outage stops neither checkout nor the
   admin panel (waybills queue).
 - The directory can be up to a day old. A branch closed today can still be picked tonight; the
-  waybill call then fails with a validation error and staff contact the customer.
+  waybill call then fails with a validation error, and staff agree another point with the customer
+  and change the order's (#470 S5).
 - Hiding lockers for COD costs some COD customers convenience; it avoids parcels that Nova
   Poshta would refuse.
 - Requiring Cyrillic names refuses customers who type in Latin. The form says why.
