@@ -22,6 +22,15 @@ describe('password reset email', () => {
     expect(english.text).toContain('The link works for one hour, and only once.');
   });
 
+  it('says that the old password ended, when an administrator removed the second factor', () => {
+    const email = renderPasswordReset({ ...input, reason: 'second_factor_reset' });
+    expect(email.subject).toBe('Задайте новий пароль');
+    expect(email.text).toContain('старий пароль більше не діє');
+    expect(email.text).toContain(input.resetUrl);
+    // It did not stay the same, and the email must not be ignored.
+    expect(email.text).not.toContain('проігноруйте');
+  });
+
   it('escapes the name in the HTML part', () => {
     const email = renderPasswordReset({ ...input, firstName: '<i>Олена</i>' });
     expect(email.html).toContain('&lt;i&gt;Олена&lt;/i&gt;');

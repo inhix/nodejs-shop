@@ -5,8 +5,8 @@ import { refresh } from 'next/cache';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from './api-refusal';
-import { deliveryRefusalOf, RECIPIENT_FIELDS } from './delivery-state';
-import type { DeliveryState, RecipientField } from './delivery-state';
+import { changedRecipient, deliveryRefusalOf, textOf } from './delivery-state';
+import type { DeliveryState } from './delivery-state';
 
 /**
  * Corrects who collects the parcel and where (#470 S5). Only what staff changed is sent, so a page
@@ -18,22 +18,12 @@ export async function changeDelivery(
 ): Promise<DeliveryState> {
   const id = uuidInputSchema.safeParse(form.get('orderId'));
   if (!id.success) return { result: 'generic' };
-  const typed: Record<RecipientField, string> = {
-    lastName: field(form, 'lastName'),
-    firstName: field(form, 'firstName'),
-    paternalName: field(form, 'paternalName'),
-    phone: field(form, 'phone'),
-  };
-  const changed = RECIPIENT_FIELDS.filter((name) => typed[name] !== field(form, `${name}Was`));
-  const pickupPointId = field(form, 'pickupPointId');
-  if (changed.length === 0 && pickupPointId === '') return { result: 'unchanged' };
+  const typed = changedRecipient(form);
+  const pickupPointId = textOf(form, 'pickupPointId');
+  if (Object.keys(typed).length === 0 && pickupPointId === '') return { result: 'unchanged' };
   const body = changeDeliveryRequestSchema.safeParse({
-    ...Object.fromEntries(
-      changed.map((name) => [
-        name,
-        name === 'paternalName' && typed[name] === '' ? null : typed[name],
-      ]),
-    ),
+    ...typed,
+    ...(typed.paternalName === '' && { paternalName: null }),
     ...(pickupPointId !== '' && { pickupPointId }),
   });
   if (!body.success) return { result: 'validation_error', typed };
@@ -46,9 +36,4 @@ export async function changeDelivery(
   );
   refresh();
   return refusal === null ? { result: 'done' } : { result: deliveryRefusalOf(refusal), typed };
-}
-
-function field(form: FormData, name: string): string {
-  const value = form.get(name);
-  return typeof value === 'string' ? value.trim().slice(0, 100) : '';
 }

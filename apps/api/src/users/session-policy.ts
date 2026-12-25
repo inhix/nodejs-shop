@@ -30,10 +30,14 @@ export interface SessionExpiry {
   readonly absoluteExpiresAt: Date | null;
 }
 
-/** The expiry of a session created now, for a user with this role. */
-export function initialExpiry(role: Role, now: Date): SessionExpiry {
+/**
+ * The expiry of a session created now, for a user with this role. `limit`: the absolute limit of
+ * the session it replaces, which it may not outlive.
+ */
+export function initialExpiry(role: Role, now: Date, limit: Date | null = null): SessionExpiry {
   const { idleMs, absoluteMs } = SESSION_LIFETIMES[role];
-  const absoluteExpiresAt = absoluteMs === null ? null : new Date(now.getTime() + absoluteMs);
+  const absoluteExpiresAt =
+    absoluteMs === null ? limit : cap(new Date(now.getTime() + absoluteMs), limit);
   return { expiresAt: cap(new Date(now.getTime() + idleMs), absoluteExpiresAt), absoluteExpiresAt };
 }
 

@@ -90,9 +90,10 @@ describe('changeDelivery (#470 S5)', () => {
 
   it('says why not, and keeps what was typed', async () => {
     stubApi(refused(409, 'shipment_exists'));
-    expect(await run({ firstName: 'Ольга' })).toMatchObject({
+    // Only what staff changed: an untouched field shows what a colleague saved meanwhile (#577).
+    expect(await run({ firstName: 'Ольга', pickupPointId: POINT })).toEqual({
       result: 'shipment_exists',
-      typed: { firstName: 'Ольга', lastName: 'Коваль' },
+      typed: { firstName: 'Ольга' },
     });
     expect(refresh).toHaveBeenCalledOnce();
   });

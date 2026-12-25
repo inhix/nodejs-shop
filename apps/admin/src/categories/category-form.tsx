@@ -8,6 +8,7 @@ import { useActionState } from 'react';
 import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
+import { useSeen } from '../staff/use-seen';
 import { saveCategory } from './category-form-actions';
 import { CategoryOptions } from './category-options';
 import { CATEGORY_FIELDS } from './category-form-state';
@@ -31,6 +32,7 @@ interface CategoryFormProps {
 export function CategoryForm({ category, parents, parentId = '' }: CategoryFormProps) {
   const t = useTranslations('CategoryForm');
   const [state, run, pending] = useActionState(send, {});
+  const version = useSeen(category?.version, state, pending);
   const values: TypedCategory = state.typed ?? {
     nameUk: category?.name.uk ?? '',
     nameEn: category?.name.en ?? '',
@@ -82,7 +84,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
       {category !== undefined && (
         <>
           <input type="hidden" name="id" value={category.id} />
-          <input type="hidden" name="version" value={category.version} />
+          <input type="hidden" name="version" value={version} />
         </>
       )}
       <FormField

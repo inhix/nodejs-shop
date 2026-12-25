@@ -550,12 +550,22 @@ describe('second factor of staff (real Postgres)', () => {
   ] as const)('keeps a session %s when its password changes', async (state, passed) => {
     const user = await enrolled();
     const token = passed ? user.token : await signIn(user);
+    const { db } = database;
+    const ofUser = eq(sessions.userId, user.id);
+    // Late in the day: an hour of the 12 is left.
+    const limit = new Date(Date.now() + 3_600_000);
+    await db.update(sessions).set({ expiresAt: limit, absoluteExpiresAt: limit }).where(ofUser);
     const response = await post('/me/password', token, {
       currentPassword: PASSWORD,
       newPassword: 'a completely new passphrase',
     });
     expect(response.statusCode).toBe(200);
     expect(await stateOf(sessionSchema.parse(response.json()).token)).toBe(state);
+    // Only a code gives a verified session more time, never the password (#575).
+    const [created] = await db.select().from(sessions).where(ofUser);
+    const absolute = created?.absoluteExpiresAt?.getTime() ?? 0;
+    if (passed) expect(absolute).toBe(limit.getTime());
+    else expect(absolute).toBeGreaterThan(limit.getTime());
   });
 
   it.each([
@@ -674,6 +684,15 @@ describe('second factor of staff (real Postgres)', () => {
       const [admin, user] = [await enrolled('admin'), await enrolled()];
       expect((await reset(admin.token, user.id)).statusCode).toBe(204);
       expect((await get('/me', user.token)).statusCode).toBe(401);
+      // The old password is over, so nobody who knows it can set up a phone of their own (#575).
+      const old = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: user.email, password: PASSWORD },
+      });
+      expect([old.statusCode, codeOf(old)]).toEqual([401, 'invalid_credentials']);
+      // As after the emailed link.
+      await database.db.update(users).set({ passwordHash }).where(eq(users.id, user.id));
       expect(await stateOf(await signIn(user))).toBe('setup_required');
       const rows = await database.db.select().from(auditLog).where(eq(auditLog.entityId, user.id));
       expect(rows.at(-1)).toMatchObject({
