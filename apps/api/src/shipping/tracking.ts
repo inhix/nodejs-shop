@@ -74,11 +74,16 @@ export function closableByStaff(shipment: {
 /** Statuses tracking still checks. */
 export const TRACKED_STATUSES = ['created', 'in_transit', 'arrived', 'returning'] as const;
 
-/** Statuses after the carrier took the parcel: the order is `shipped` or later. */
+/**
+ * Statuses after the carrier took the parcel: the order is `shipped` or later. A lost one too, also
+ * when tracking first sees it lost: Nova Poshta can only destroy what it was given, so its goods are
+ * gone and must not go back on sale (#470 S8).
+ */
 export const ACCEPTED_STATUSES: ReadonlySet<ShipmentStatus> = new Set([
   'in_transit',
   'arrived',
   'delivered',
   'returning',
   'returned',
+  'lost',
 ]);

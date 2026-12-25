@@ -32,6 +32,15 @@ export const SECOND_FACTOR_CHANGES = [
 
 export type SecondFactorChange = (typeof SECOND_FACTOR_CHANGES)[number];
 
+/**
+ * Someone who knows a staff member's password entered 5 wrong codes, and the account now waits
+ * (#477 V5): the shop gets an alert. The user ID only, never what was typed.
+ */
+export const userSecondFactorLimitReached = defineEvent(
+  'user.second_factor_limit_reached',
+  z.object({ userId: z.uuid() }).strict(),
+);
+
 /** Someone's second factor changed or a recovery code was used: they get an email (#473). */
 export const userSecondFactorChanged = defineEvent(
   'user.second_factor_changed',

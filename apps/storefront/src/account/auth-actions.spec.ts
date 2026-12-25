@@ -162,7 +162,7 @@ describe('auth actions', () => {
           sessionToken: SESSION,
         },
       ]);
-      expect(written()['__Host-session-check']).toMatch(/^\d+$/);
+      expect(written()['__Host-session-check']).toMatch(/^\d+\.\d+$/);
       expect({ ...written(), '__Host-session-check': 'checked above' }).toEqual({
         '__Host-session': SESSION,
         '__Host-session-check': 'checked above',

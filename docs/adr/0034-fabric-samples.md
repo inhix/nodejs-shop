@@ -42,6 +42,13 @@ rule applies at checkout and when an order is switched to cash on delivery.
 
 **Discount codes** apply to samples as to any other line.
 
+**Returns** (*amended by #432 (Q6), 2026-12-25; the owner's decision*). Samples of proper quality cannot
+be returned or exchanged; a sample that is faulty or not the one ordered is replaced or refunded. The
+returns page, the public offer and the note under the sample button say so. The product page's
+"14 днів на повернення" points to the conditions instead of promising it for everything. Staff's actions
+in the admin do not change: a return is still of the whole order, and staff decide. Whether cut fabric
+can be returned is open, and no text says anything about it.
+
 ## Consequences
 
 - Nothing changes for product lines: existing rows become `product`, and their routes, limits and

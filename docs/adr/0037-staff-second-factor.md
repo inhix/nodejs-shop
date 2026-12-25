@@ -86,6 +86,11 @@ A recovery code no longer needs the secret, so it works with a lost key as well.
 - 5 wrong codes per user in 15 minutes, counted before the check (ADR 0016), in memory while Redis
   is down. Reaching it logs a warning (`event: second_factor_failures`): whoever is trying knows
   the password.
+  *Amended by #477 (V5), 2026-12-25:* it also emails the shop (`STAFF_ALERT_EMAIL`), through the
+  outbox (`user.second_factor_limit_reached`), because nobody reads the log. The alert names the
+  colleague's account by its email address, says when, and what to do; never a code. The fifth wrong
+  code writes it, and nothing is checked after that until the window ends, so there is one per
+  lockout. While Redis is down, each API instance counts for itself and may send its own.
 - Every wrong code gets the same answer, 400 `incorrect_code`.
 
 **Audit log:** `second_factor.enabled`, `.replaced`, `.reset`, `.recovery_code_used` and

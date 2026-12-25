@@ -2,13 +2,18 @@
 
 ## Goods of proper quality
 
-- You may return or exchange goods of proper quality within **14 days** of receipt, not counting the day of purchase, if they are unused and keep their appearance, labels, packaging and proof of purchase.
+- You may return or exchange goods of proper quality within **14 days** of receipt, not counting the day of purchase, if they are unused and keep their appearance, labels, packaging and proof of purchase. Fabric samples have different conditions, see below.
 - By law, some goods of proper quality cannot be returned or exchanged (the list is set by the Cabinet of Ministers of Ukraine).
 - The buyer pays for sending the goods back.
 
 ## Faulty goods
 
 If an item is faulty, you have the rights consumer protection law gives: replacement, repair, a lower price, or a refund. The Seller pays for sending such goods back.
+
+## Fabric samples
+
+- We do not take back or exchange fabric samples of proper quality.
+- If a sample is faulty or not the one you ordered, we replace it or refund you.
 
 ## How to return
 

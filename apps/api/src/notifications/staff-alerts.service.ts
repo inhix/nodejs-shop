@@ -7,8 +7,9 @@ import { renderStaffAlert } from './templates/staff-alert.js';
 import type { StaffAlert } from './templates/staff-alert.js';
 
 /**
- * Alerts to `STAFF_ALERT_EMAIL` about money that needs a person (#265): once per event, in
- * Ukrainian, with the order number and record IDs only. No address configured: nothing is sent.
+ * Alerts to `STAFF_ALERT_EMAIL` about what needs a person (#265): once per event, in
+ * Ukrainian, with the order number and record IDs only (a colleague's address in the one about
+ * their second factor). No address configured: nothing is sent.
  */
 @Injectable()
 export class StaffAlerts {

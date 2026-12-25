@@ -60,7 +60,7 @@ export interface TrackingRunResult {
 
 /**
  * Follows parcels at Nova Poshta every 2 hours (#253, ADR 0020) and moves their orders along
- * (ADR 0011): accepted → `shipped` (stock consumed), collected → `delivered` (a COD payment
+ * (ADR 0011): accepted or lost → `shipped` (stock consumed), collected → `delivered` (a COD payment
  * collected), back with the shop → `returned` (COD) or `refund_pending` (card). Each change is
  * one transaction through the owning modules' services, with a `shipment.*` outbox event.
  *
@@ -286,7 +286,8 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
 
   /**
    * The order follows its parcel (ADR 0011). A missed step is applied first: a parcel first seen
-   * already collected was accepted too.
+   * already collected, or already lost, was accepted too. A lost one's order waits, `shipped`, until
+   * staff close the parcel.
    */
   private async moveOrder(
     shipment: Shipment,

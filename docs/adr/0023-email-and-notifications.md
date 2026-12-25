@@ -108,6 +108,7 @@ sending. Logs carry the template, the row ID and the hashed recipient, never the
 | `order.refunded` | Money returned |
 | `payment.excess` | Your payment is being returned, and why (#433, see #265 below) |
 | `payment.excess`, unrequested `reversed`, receipts or refunds failed for good, `shipment.needs_check` (ADR 0020) | Staff alert to `STAFF_ALERT_EMAIL` |
+| `user.second_factor_limit_reached` (#477 V5) | Staff alert: 5 wrong second-factor codes on a colleague's account, named by its email address (ADR 0037) |
 | `user.verification_requested` (4k) | Verification link. The event carries the user ID only; the job asks `UsersService` for a fresh token when it sends, so no raw token is ever stored in the outbox or Redis |
 
 ### Bounces and complaints
@@ -313,3 +314,17 @@ this ADR promised that an outage only delays mail.
   which of the known problems it is.
 - **Alternative considered for U7:** a status `sending` in the table. After a crash it would only say
   that nobody knows whether the email went out, and the choice between twice and never stays.
+
+### Records of emails are deleted after 90 days (#476 U10, approved 2026-12-25)
+
+*Amended by #476 (U10), 2026-12-25:* rows of `email_messages` were never deleted, and their plain hash
+can be matched to an address one already knows.
+
+- `notifications.delete_old_emails` (daily, `housekeeping` queue) deletes rows older than 90 days, 1,000
+  at a time, whatever their status. The privacy policy names the period, in both languages.
+- **Nothing needs an older row.** The hourly job looks back 7 days, as long as the outbox keeps the
+  event, and a failed job can be run again by hand for 30 days. A test compares the periods. A row a run
+  has claimed right now is left for the next day: without it, a second run would send the email again.
+- The age is read from the UUIDv7 `id`, so the primary key serves the query and no index was added.
+- **Alternative considered:** a keyed hash that cannot be matched to an address. It would still need a
+  period, and looking up an email after the key changes would fail.

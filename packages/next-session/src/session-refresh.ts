@@ -6,11 +6,12 @@ import type { NextRequest, NextResponse } from 'next/server.js';
 import {
   checkLaterCookie,
   clearedSessionCookies,
+  readSessionCheck,
+  refreshedSessionCookies,
   SESSION_CHECK_COOKIE,
   SESSION_COOKIE,
-  sessionCookies,
 } from './session-cookie.js';
-import type { CookieWrite } from './session-cookie.js';
+import type { CookieWrite, SessionCheck } from './session-cookie.js';
 import { SESSION_EXPIRED_CODE } from './session-fetch.js';
 
 /** A page view waits at most this long for the API; after that it goes on and retries later. */
@@ -34,8 +35,9 @@ const CHECKED_METHODS = new Set(['GET', 'HEAD']);
  * Keeps the session cookie's Max-Age in step with the API session, whose expiry slides with use
  * (ADR 0012). Runs in the proxy, one of the few places Next.js lets us write cookies, but only
  * asks the API (`GET /me`, which also counts as use) once the check cookie says the expiry may
- * have moved: at most every 15 days for a customer, every hour for staff. Every other request
- * reads two cookies and nothing more.
+ * have moved: about every 15 days for a customer, every hour for staff, and once more a minute
+ * after a check that wrote the session cookie. Every other request reads two cookies and nothing
+ * more.
  *
  * Errors never stop the page: the API down or slow only pushes the check a minute later.
  * `apiUrl` is the app's server-only `API_URL`.
@@ -49,11 +51,12 @@ export async function refreshSession(
   if (!CHECKED_METHODS.has(request.method)) return;
   const token = secretTokenSchema.safeParse(request.cookies.get(SESSION_COOKIE)?.value);
   if (!token.success) return;
-  const checkAt = Number(request.cookies.get(SESSION_CHECK_COOKIE)?.value);
+  const last = readSessionCheck(request.cookies.get(SESSION_CHECK_COOKIE)?.value);
   // No check cookie (a session from before it existed) or a malformed one: check now.
-  if (Number.isSafeInteger(checkAt) && now.getTime() < checkAt * 1000) return;
+  if (last !== undefined && now.getTime() < last.checkAt * 1000) return;
 
-  for (const { name, value, options } of await check(apiUrl, token.data, request.headers, now)) {
+  const writes = await check(apiUrl, token.data, request.headers, last, now);
+  for (const { name, value, options } of writes) {
     response.cookies.set(name, value, options);
   }
   response.headers.set('cache-control', NO_STORE);
@@ -63,6 +66,7 @@ async function check(
   apiUrl: string,
   token: string,
   incoming: Headers,
+  last: SessionCheck | undefined,
   now: Date,
 ): Promise<CookieWrite[]> {
   const api = createApiClient({
@@ -74,7 +78,7 @@ async function check(
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
     });
     const session = currentSessionSchema.safeParse(data?.session);
-    if (session.success) return sessionCookies(token, session.data, now);
+    if (session.success) return refreshedSessionCookies(token, session.data, now, last);
     if (problemDetailsSchema.safeParse(error).data?.code === SESSION_EXPIRED_CODE) {
       return clearedSessionCookies();
     }

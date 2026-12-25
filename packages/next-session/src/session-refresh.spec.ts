@@ -104,7 +104,7 @@ describe('refreshSession (proxy)', () => {
     expect(sent).toEqual([]);
   });
 
-  it('once due, moves both cookies to the expiry the API reports', async () => {
+  it('once due, moves the cookies to the expiry the API reports, and checks once more in a minute', async () => {
     const sent = stubApi(me({ expiresAt: '2026-12-18T12:00:00.000Z', absoluteExpiresAt: null }));
 
     const set = await refresh({
@@ -121,32 +121,95 @@ describe('refreshSession (proxy)', () => {
     ]);
     expect(set['__Host-session']).toMatchObject({ value: TOKEN, ...attributes, maxAge: 7200 });
     expect(set['__Host-session-check']).toMatchObject({
-      value: seconds('2026-12-18T11:00:00.000Z'),
+      value: `${seconds('2026-12-18T10:01:00.000Z')}.${seconds('2026-12-18T12:00:00.000Z')}`,
+      ...attributes,
+      maxAge: 7200,
+    });
+    expect(set['signed-in']).toMatchObject({ value: '1', httpOnly: false, maxAge: 7200 });
+  });
+
+  it('writes only when to check next while the expiry has not moved (#427 O8)', async () => {
+    const end = '2026-12-18T12:00:00.000Z';
+    stubApi(me({ expiresAt: end, absoluteExpiresAt: null }));
+
+    const set = await refresh({
+      '__Host-session': TOKEN,
+      '__Host-session-check': `${seconds('2026-12-18T10:00:00.000Z')}.${seconds(end)}`,
+    });
+
+    expect(Object.keys(set)).toEqual(['__Host-session-check']);
+    expect(set['__Host-session-check']).toMatchObject({
+      value: `${seconds('2026-12-18T11:00:00.000Z')}.${seconds(end)}`,
       ...attributes,
       maxAge: 7200,
     });
   });
 
-  it.each([[{}], [{ '__Host-session-check': 'soon' }]])(
-    'checks at once without a well-formed check cookie (%j)',
-    async (check) => {
-      const sent = stubApi(me({ expiresAt: '2027-01-17T10:00:00.000Z', absoluteExpiresAt: null }));
+  it('moves the cookies again when the expiry has moved since they were written', async () => {
+    stubApi(me({ expiresAt: '2026-12-18T12:00:00.000Z', absoluteExpiresAt: null }));
 
-      const set = await refresh({ '__Host-session': TOKEN, ...check });
+    const set = await refresh({
+      '__Host-session': TOKEN,
+      '__Host-session-check': `${seconds('2026-12-18T10:00:00.000Z')}.${seconds('2026-12-18T11:00:00.000Z')}`,
+    });
 
-      expect(sent).toHaveLength(1);
-      expect(set['__Host-session']).toMatchObject({ maxAge: 30 * 86_400 });
-    },
-  );
+    expect(set['__Host-session']).toMatchObject({ value: TOKEN, maxAge: 7200 });
+  });
+
+  // The check of one tab answers after the other tab's sign-out, so its response puts the ended
+  // session's cookies back. Nothing on the server can prevent that; a minute later they go.
+  it('removes a minute later the cookies it put back after a sign-out elsewhere (#427 O8)', async () => {
+    stubApi(me({ expiresAt: '2027-01-17T10:00:00.000Z', absoluteExpiresAt: null }));
+    const restored = await refresh({ '__Host-session': TOKEN });
+    const browser = Object.fromEntries(
+      Object.entries(restored).map(([name, { value }]) => [name, value]),
+    );
+    const at = async (time: string) => {
+      const response = NextResponse.next();
+      await refreshSession(request(browser, 'GET'), response, 'http://api.test', new Date(time));
+      return Object.fromEntries(response.cookies.getAll().map(({ name, value }) => [name, value]));
+    };
+    const sent = stubApi(expiredProblem());
+
+    expect(await at('2026-12-18T10:00:59.000Z')).toEqual({});
+    expect(sent).toEqual([]);
+    expect(await at('2026-12-18T10:01:00.000Z')).toEqual({
+      '__Host-session': '',
+      '__Host-session-check': '',
+      'signed-in': '',
+    });
+  });
+
+  it.each([
+    [{}],
+    [{ '__Host-session-check': 'soon' }],
+    [{ '__Host-session-check': '9999999999.' }],
+    [{ '__Host-session-check': '9999999999.1.1' }],
+  ])('checks at once without a well-formed check cookie (%j)', async (check) => {
+    const sent = stubApi(me({ expiresAt: '2027-01-17T10:00:00.000Z', absoluteExpiresAt: null }));
+
+    const set = await refresh({ '__Host-session': TOKEN, ...check });
+
+    expect(sent).toHaveLength(1);
+    expect(set['__Host-session']).toMatchObject({ maxAge: 30 * 86_400 });
+  });
 
   it('stops checking a staff session capped at its absolute limit, and ends the cookie with it', async () => {
     const end = '2026-12-18T10:20:00.000Z';
-    stubApi(me({ expiresAt: end, absoluteExpiresAt: end }));
+    const answer = { expiresAt: end, absoluteExpiresAt: end };
+    stubApi(me(answer));
+    const first = await refresh({ '__Host-session': TOKEN });
+    stubApi(me(answer));
+    const second = await refresh({
+      '__Host-session': TOKEN,
+      '__Host-session-check': `${seconds('2026-12-18T10:00:00.000Z')}.${seconds(end)}`,
+    });
 
-    const set = await refresh({ '__Host-session': TOKEN });
-
-    expect(set['__Host-session']).toMatchObject({ value: TOKEN, maxAge: 1200 });
-    expect(set['__Host-session-check']).toMatchObject({ value: seconds(end), maxAge: 1200 });
+    expect(first['__Host-session']).toMatchObject({ value: TOKEN, maxAge: 1200 });
+    expect(second['__Host-session-check']).toMatchObject({
+      value: `${seconds(end)}.${seconds(end)}`,
+      maxAge: 1200,
+    });
   });
 
   it('clears the cookies and the signed-in hint when the API answers session_expired', async () => {
