@@ -104,6 +104,7 @@ sending. Logs carry the template, the row ID and the hashed recipient, never the
 | `order.shipped` | Parcel on its way, waybill number |
 | `order.cancelled` | Order cancelled |
 | `order.refunded` | Money returned |
+| `payment.excess` | Your payment is being returned, and why (#433, see #265 below) |
 | `payment.excess`, unrequested `reversed`, receipts or refunds failed for good, `shipment.needs_check` (ADR 0020) | Staff alert to `STAFF_ALERT_EMAIL` |
 | `user.verification_requested` (4k) | Verification link. The event carries the user ID only; the job asks `UsersService` for a fresh token when it sends, so no raw token is ever stored in the outbox or Redis |
 
@@ -176,6 +177,9 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   money will be returned; a parcel back with the shop is a received return), `order.refunded`
   (amount, card or bank transfer). Staff's cancel reason is never shown; refunds promise no
   number of days. No "parcel arrived" email: Nova Poshta texts the recipient.
+  *Amended by #433 (R9), 2026-12-25:* `payment.excess` emails the customer as well: how much came in,
+  why the order could not use it (paid already, cancelled, or switched to cash on delivery), that all of
+  it goes back, and that two fiscal receipts follow. Before, they got two receipts and no word why.
   *Amended by #433 (R7), 2026-12-25:* the confirmation names each line with its variant ("Льон,
   синій"), and so does the fiscal receipt: two colours of one fabric looked the same.
 - **Staff alerts** to `STAFF_ALERT_EMAIL` (required in production) in Ukrainian, with the order

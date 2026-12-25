@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ORDER_STATUSES } from '@shop/contracts';
 import type { Locale, Order, OrderStatus } from '@shop/contracts';
 
 import { OrdersService } from '../orders/orders.service.js';
@@ -25,6 +26,8 @@ const TRUE_IN = {
   order_cancelled: ['cancelled', 'refund_pending', 'refunded'],
   return_received: ['refund_pending', 'refunded'],
   order_refunded: ['refunded'],
+  // About a payment the order could not use, whatever became of the order.
+  payment_excess: ORDER_STATUSES,
 } as const satisfies Readonly<Record<string, readonly OrderStatus[]>>;
 
 export type OrderEmailTemplate = keyof typeof TRUE_IN;

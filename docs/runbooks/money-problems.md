@@ -16,7 +16,8 @@ beyond what is described here; anything else is a person's decision.
 
 **What the shop already does.** The extra payment is refunded in full automatically
 (`payments.refund_excess`, ADR 0022). The order itself is not changed: if it was paid once, it
-goes ahead as normal.
+goes ahead as normal. The customer gets an email with the amount, the reason and that the money goes
+back (`notifications.payment_excess`, #433), so they need not be told.
 
 **What to do.**
 

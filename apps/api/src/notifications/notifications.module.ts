@@ -21,6 +21,7 @@ import type { EmailSettings } from './email.service.js';
 import { GUEST_TOKEN_OPENER, OrderEmails } from './order-emails.service.js';
 import { OrderPlacedEmailJob } from './order-placed-email.job.js';
 import {
+  ExcessPaymentEmailJob,
   OrderCancelledEmailJob,
   OrderPaidEmailJob,
   OrderRefundedEmailJob,
@@ -82,6 +83,7 @@ const EVENT_EMAIL_JOBS = [
   OrderCancelledEmailJob,
   OrderRefundPendingEmailJob,
   OrderRefundedEmailJob,
+  ExcessPaymentEmailJob,
   FiscalReceiptsOverdueAlertJob,
   ParcelLostAlertJob,
   TrackingStoppedAlertJob,
