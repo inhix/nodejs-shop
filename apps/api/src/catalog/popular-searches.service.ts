@@ -90,10 +90,7 @@ export class PopularSearchesService {
     if (query === null) return;
     const visitor = clientKey(search.ip);
     try {
-      const code = createHmac('sha256', this.visitorKey)
-        .update(JSON.stringify([visitor, search.locale, query]))
-        .digest('base64url');
-      const key = `search-seen:${code}`;
+      const key = `search-seen:${this.code([visitor, search.locale, query])}`;
       // Read first, so that a repeat does not use up the limit; store only within the limit, so
       // that one visitor cannot fill the Redis the job queues share (#425 N5).
       if ((await withinDeadline(this.redis.exists(key))) > 0) return;
@@ -119,9 +116,15 @@ export class PopularSearchesService {
     }
   }
 
+  /** Cannot be turned back into what it is made of without the secret key. */
+  private code(parts: readonly string[]): string {
+    return createHmac('sha256', this.visitorKey).update(JSON.stringify(parts)).digest('base64url');
+  }
+
   private async withinHourlyLimit(visitor: string): Promise<boolean> {
     try {
-      await this.rateLimiter.consume(RATE_LIMITS.countedSearchesPerIp, visitor);
+      // A code here too: next to the counts, an address would tell who searched (#425 N15).
+      await this.rateLimiter.consume(RATE_LIMITS.countedSearchesPerIp, this.code([visitor]));
       return true;
     } catch (error) {
       if (error instanceof ProblemException) return false;
