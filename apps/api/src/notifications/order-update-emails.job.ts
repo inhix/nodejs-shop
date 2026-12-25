@@ -63,7 +63,10 @@ export class OrderSwitchedToCodEmailJob implements JobHandler<Envelope> {
   }
 }
 
-/** Parcel on its way (`order.shipped`): the waybill number and the pickup point. */
+/**
+ * Parcel on its way (`order.shipped`): the waybill number and the pickup point. Not for one that is
+ * already lost (#470 S8): staff tell the customer, as the alert asks them to.
+ */
 @Injectable()
 export class OrderShippedEmailJob implements JobHandler<Envelope> {
   readonly queue = 'notifications';
@@ -78,6 +81,7 @@ export class OrderShippedEmailJob implements JobHandler<Envelope> {
 
   async handle(data: Envelope): Promise<void> {
     const shipment = await this.shipments.shipmentForOrder(data.payload.orderId);
+    if (shipment?.status === 'lost') return;
     await this.emails.send(data.eventId, data.payload.orderId, 'order_shipped', (context) =>
       renderOrderShipped(context, shipment?.waybillNumber ?? null),
     );

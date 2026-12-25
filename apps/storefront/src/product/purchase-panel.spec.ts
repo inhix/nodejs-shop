@@ -1,4 +1,4 @@
-import type { Locale, ProductVariant } from '@shop/contracts';
+import type { Locale, Money, ProductVariant } from '@shop/contracts';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -58,6 +58,24 @@ function choices(variants: ProductVariant[], name: string, locale: Locale = 'uk'
 
 /** What stands between the tags. */
 const text = (link = '') => Array.from(link.matchAll(/>([^<]+)/g), ([, words]) => words).join('');
+
+describe('the sample button', () => {
+  it('says beside it when a sample can be returned (#432 Q6)', () => {
+    const page = (samplePrice: Money | null) =>
+      html(
+        createElement(PurchasePanel, {
+          productPath: '/product/linen',
+          variants: [variant('blue', { color: 'синій' }, '#1f3f7f')],
+          requestedVariantId: null,
+          locale: 'uk',
+          samplePrice,
+          productName: 'Льон',
+        }),
+      );
+    expect(page({ amount: 2_500, currency: 'UAH' })).toContain(uk.Product.sample.returns);
+    expect(page(null)).not.toContain(uk.Product.sample.returns);
+  });
+});
 
 describe('the option picker', () => {
   const tees = [

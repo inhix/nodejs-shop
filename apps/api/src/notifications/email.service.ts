@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Locale } from '@shop/contracts';
-import { and, asc, eq, gt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -67,6 +67,13 @@ export const LATE_AFTER_MS = 30 * MINUTE_MS;
 
 /** How long an email SES does not take is tried (#476 Q2). */
 export const GIVE_UP_AFTER_MS = 3 * DAY_MS;
+
+/**
+ * How long the record of an email is kept (#476 U10); the privacy policy says it too. Nothing needs
+ * an older one: the hourly job looks back 7 days, as long as the outbox keeps the event, and a job
+ * that failed can be run again by hand for 30 days (`removeOnFail`).
+ */
+export const EMAIL_RETENTION_MS = 90 * DAY_MS;
 
 /** Emails one hourly run takes at most, oldest first. */
 const LATE_BATCH = 1_000;
@@ -216,6 +223,30 @@ export class EmailService {
       .where(and(recentlyPending(), olderThan(GIVE_UP_AFTER_MS), unclaimed()))
       .returning({ id: emailMessages.id });
     return closed.length;
+  }
+
+  /**
+   * Deletes up to `limit` records older than `EMAIL_RETENTION_MS`; returns how many. Never one a run
+   * is sending from right now: without it, the next run would send the email again. By ID, as in
+   * `recentlyPending`, so this needs no index.
+   */
+  async deleteOld(limit: number): Promise<number> {
+    const batch = this.db
+      .select({ id: emailMessages.id })
+      .from(emailMessages)
+      .where(
+        and(
+          lt(emailMessages.id, sql`uuidv7(${-EMAIL_RETENTION_MS} * interval '1 millisecond')`),
+          or(ne(emailMessages.status, 'pending'), unclaimed()),
+        ),
+      )
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    const deleted = await this.db
+      .delete(emailMessages)
+      .where(inArray(emailMessages.id, batch))
+      .returning({ id: emailMessages.id });
+    return deleted.length;
   }
 
   /**

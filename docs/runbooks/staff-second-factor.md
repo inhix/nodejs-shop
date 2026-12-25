@@ -22,6 +22,19 @@ The clock of their phone is off by more than half a minute: the codes are made f
 automatic date and time in the phone's settings, then enter the next code. A recovery code works
 meanwhile.
 
+## The alert "Хтось не може пройти двоетапний вхід"
+
+Somebody entered 5 wrong codes on a colleague's account within 15 minutes. They know the password: the
+code is only asked for after it. Ask the colleague, in person or by a call to a number you already
+have; do not answer by email.
+
+- **It was them:** wait up to 15 minutes, then try again. See above if every code is wrong.
+- **It was not:** they set a new password at once (the link is in the alert), which signs them out
+  everywhere. The other person did not get in. If the colleague used that password anywhere else, they
+  change it there too.
+
+There is one alert per lockout, so a second one 15 minutes later means that somebody is still trying.
+
 ## They have neither
 
 First make sure the request really comes from them, in person or by a call to a number you already

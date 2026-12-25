@@ -16,7 +16,8 @@ const IDLE: CartActionState = { result: 'idle' };
 /**
  * "Замовити зразок 10×10 см" under add-to-cart (#388): one sample of the selected colour, at the
  * price the API gave. A plain form posting to a server action, so it works before scripts load.
- * It says what delivery costs, since that can be more than the sample.
+ * It says what delivery costs, since that can be more than the sample, and that a good sample
+ * cannot be returned (#432 Q6).
  */
 export function AddSample({
   variantId,
@@ -48,7 +49,7 @@ export function AddSample({
           : t('Product.sample.order', { price: formatMoney(price, locale) })}
       </Button>
       <p id="add-sample-note" className="text-sm text-muted-foreground">
-        {t('Product.sample.delivery')}
+        {t('Product.sample.delivery')} {t('Product.sample.returns')}
       </p>
       <p id="add-sample-status" role="status" className="text-sm">
         {state.result === 'done' && (

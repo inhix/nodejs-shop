@@ -4,8 +4,9 @@ import type { CurrentSession } from '@shop/contracts';
 export const SESSION_COOKIE = '__Host-session';
 
 /**
- * When the proxy should next ask the API how long the session lasts (`session-refresh.ts`), in
- * Unix seconds. Not a secret: a client that changes it only ends its own cookie early or makes
+ * When the proxy should next ask the API how long the session lasts (`session-refresh.ts`), and
+ * the session expiry the cookies were written for: `<check at>.<expires at>`, in Unix seconds. The
+ * second part is missing after a check the API could not answer. Not a secret: a client that changes it only ends its own cookie early or makes
  * its own page views slower.
  */
 export const SESSION_CHECK_COOKIE = '__Host-session-check';
@@ -42,25 +43,80 @@ export interface CookieWrite {
 
 /**
  * The cookies that keep a session until `expiresAt` (Max-Age rounded down, so they never
- * outlive it) and say when to check its expiry again; both cleared if it has already ended.
+ * outlive it) and say when to check its expiry again; all cleared if it has already ended.
  */
-export function sessionCookies(token: string, session: ReportedExpiry, now: Date): CookieWrite[] {
-  const maxAge = Math.floor((Date.parse(session.expiresAt) - now.getTime()) / 1000);
+export function sessionCookies(
+  token: string,
+  session: ReportedExpiry,
+  now: Date,
+  checkAt: number = nextCheckAt(session, now),
+): CookieWrite[] {
+  const maxAge = maxAgeOf(session, now);
   if (maxAge <= 0) return clearedSessionCookies();
-  const checkAt = Math.floor(nextCheckAt(session, now) / 1000);
   return [
     { name: SESSION_COOKIE, value: token, options: { ...cookieAttributes, maxAge } },
-    {
-      name: SESSION_CHECK_COOKIE,
-      value: String(checkAt),
-      options: { ...cookieAttributes, maxAge },
-    },
+    checkCookie(session, checkAt, maxAge),
     {
       name: SIGNED_IN_COOKIE,
       value: '1',
       options: { ...cookieAttributes, httpOnly: false, maxAge },
     },
   ];
+}
+
+/**
+ * After a check: what to write so that the browser's cookies last as long as the session.
+ *
+ * While the check ran, a sign-out or password change in another tab may have replaced the cookies.
+ * This response cannot know, and writing the session cookie would put the old one back (#427 O8).
+ * So it is written only when the expiry moved, and checked again a minute later: the API then
+ * refuses an ended session, and the cookies go. That second check finds the expiry unmoved and
+ * writes only when to check next.
+ */
+export function refreshedSessionCookies(
+  token: string,
+  session: ReportedExpiry,
+  now: Date,
+  written: SessionCheck | undefined,
+): CookieWrite[] {
+  const maxAge = maxAgeOf(session, now);
+  if (maxAge > 0 && written?.expiresAt === unixSeconds(Date.parse(session.expiresAt))) {
+    return [checkCookie(session, nextCheckAt(session, now), maxAge)];
+  }
+  return sessionCookies(token, session, now, now.getTime() + CHECK_RETRY_SECONDS * 1000);
+}
+
+/** What the check cookie says, in Unix seconds. */
+export interface SessionCheck {
+  readonly checkAt: number;
+  /** The session expiry the cookies in the browser were written for, if known. */
+  readonly expiresAt: number | undefined;
+}
+
+/** `undefined` for a missing or malformed value: check now. */
+export function readSessionCheck(value: string | undefined): SessionCheck | undefined {
+  const parts = /^(\d{1,12})(?:\.(\d{1,12}))?$/.exec(value ?? '');
+  if (parts === null) return undefined;
+  return {
+    checkAt: Number(parts[1]),
+    expiresAt: parts[2] === undefined ? undefined : Number(parts[2]),
+  };
+}
+
+function checkCookie(session: ReportedExpiry, checkAt: number, maxAge: number): CookieWrite {
+  return {
+    name: SESSION_CHECK_COOKIE,
+    value: `${String(unixSeconds(checkAt))}.${String(unixSeconds(Date.parse(session.expiresAt)))}`,
+    options: { ...cookieAttributes, maxAge },
+  };
+}
+
+function maxAgeOf(session: ReportedExpiry, now: Date): number {
+  return Math.floor((Date.parse(session.expiresAt) - now.getTime()) / 1000);
+}
+
+function unixSeconds(ms: number): number {
+  return Math.floor(ms / 1000);
 }
 
 /** All three removed: sign-out, or a session the API no longer accepts. */
@@ -79,7 +135,10 @@ export function clearedSessionCookies(): CookieWrite[] {
   ];
 }
 
-/** Try again this much later when the API could not say (down, slow, or an unexpected answer). */
+/**
+ * Check again this much later when the API could not say (down, slow, or an unexpected answer), or
+ * after the session cookie was written by a check (`refreshedSessionCookies`).
+ */
 export const CHECK_RETRY_SECONDS = 60;
 
 /** Only the check cookie, moved `CHECK_RETRY_SECONDS` ahead; the session cookie stays as it is. */

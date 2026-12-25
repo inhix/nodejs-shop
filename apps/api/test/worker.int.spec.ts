@@ -84,7 +84,7 @@ describe('worker process (real Postgres and Redis)', () => {
     expect(running.sort()).toEqual(jobs.sort());
   });
 
-  it('schedules popular fabrics, session and sealed-token cleanup hourly, outbox retention and cart cleanup daily', async () => {
+  it('schedules popular fabrics, session and sealed-token cleanup hourly, outbox, email and cart cleanup daily', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('housekeeping').getJobSchedulers();
     const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
     expect(schedulers.map(({ key, every }) => ({ key, every })).sort(byKey)).toEqual([
@@ -92,6 +92,7 @@ describe('worker process (real Postgres and Redis)', () => {
       { key: 'catalog.count_popular_fabrics', every: 60 * 60 * 1000 },
       { key: 'catalog.delete_old_searches', every: 24 * 60 * 60 * 1000 },
       { key: 'catalog.sweep_images', every: 24 * 60 * 60 * 1000 },
+      { key: 'notifications.delete_old_emails', every: 24 * 60 * 60 * 1000 },
       { key: 'orders.clear_sealed_tokens', every: 60 * 60 * 1000 },
       { key: 'outbox.delete_published', every: 24 * 60 * 60 * 1000 },
       { key: 'sessions.delete_expired', every: 60 * 60 * 1000 },

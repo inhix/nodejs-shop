@@ -45,6 +45,7 @@ To show what people often look for in the shop, we count how many times a day th
 - order data and fiscal documents: as long as tax law requires;
 - your account: while you use it, or until you ask us to delete it;
 - search counts: 90 days;
+- records of the emails we sent: 90 days. They hold the kind of email, the time and a code made from the email address, not the address itself or the text;
 - technical logs: for a limited time, as security needs.
 
 ## Your rights

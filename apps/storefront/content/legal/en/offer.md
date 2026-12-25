@@ -34,6 +34,8 @@ Delivery is by Nova Poshta to the branch or parcel locker the Buyer chose. Owner
 
 The Buyer may return or exchange goods under consumer protection law; see "Returns and exchange".
 
+The Seller does not take back or exchange fabric samples of proper quality. A sample that is faulty or not the one the Buyer ordered is replaced or refunded by the Seller.
+
 ## 7. Account and use of the site
 
 1. The Buyer may order with or without an account and is responsible for keeping their password safe.

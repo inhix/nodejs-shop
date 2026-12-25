@@ -195,11 +195,12 @@ customer's limit of open orders.
 **If the customer did get the parcel, do not close it:** a card order would be refunded. There is no
 button for this case yet. The order stays "відправлено"; tell a developer.
 
-**No "Закрити посилку" button, and the order is still being packed:** the parcel was destroyed before
-the shop saw it leave, so the shop still counts its goods. Delete the waybill, then send the goods
-again or cancel the order. Then take the lost goods off the stock as damaged ("пошкоджено"), otherwise
-the shop sells goods it does not have. After "no longer tracked" it means that the parcel was never
-handed over: delete the waybill, and nothing is missing from the stock.
+**A parcel destroyed soon after you handed it over** is handled the same way, also when the shop never
+saw it on its way: the order becomes "відправлено" and its goods leave the stock. The customer has had
+no email about the parcel yet, so do tell them.
+
+**No "Закрити посилку" button after "no longer tracked", and the order is still being packed:** the
+parcel was never handed over. Delete the waybill; nothing is missing from the stock.
 
 ## "Розбіжність виплат" (payouts differ)
 
@@ -312,4 +313,4 @@ customer asks for a new one.
 If emails stop arriving, ask a developer to look in the logs for "Email is still failing" and the
 error's name: a paused SES account, a missing DNS record and missing permissions are fixed in AWS,
 and the waiting emails then go out within the hour. "Emails not sent within 3 days" means they
-were closed; `email_messages` shows them as `failed` with the reason `gave_up`.
+were closed; `email_messages` shows them as `failed` with the reason `gave_up`, for 90 days.
