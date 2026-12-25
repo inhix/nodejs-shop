@@ -208,7 +208,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
     const cod = await checkout(await cart(), 'cod', blocked);
     expect(cod.statusCode).toBe(409);
     expect(problemDetailsSchema.parse(cod.json())).toMatchObject({
-      code: 'cod_blocked',
+      code: 'cod_unavailable',
       detail: 'Cash on delivery isn’t available for this order. Please pay by card.',
     });
     expect((await checkout(await cart(), 'card', blocked)).statusCode).toBe(201);
@@ -223,7 +223,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
     const cod = await checkout(await cart(customer), 'cod', phone());
 
     expect(cod.statusCode).toBe(409);
-    expect(code(cod)).toBe('cod_blocked');
+    expect(code(cod)).toBe('cod_unavailable');
   });
 
   it('refuses switching an unpaid card order to COD for a blocked phone', async () => {
@@ -238,7 +238,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
     });
 
     expect(switched.statusCode).toBe(409);
-    expect(code(switched)).toBe('cod_blocked');
+    expect(code(switched)).toBe('cod_unavailable');
   });
 
   it('shows staff the flag on an order already open, and leaves the order alone', async () => {

@@ -321,11 +321,11 @@ describe('placeOrder', () => {
   });
 
   it('passes a refusal on as its code, with a new key for the next try', async () => {
-    state.answers.set('/store/checkout', { status: 409, body: problem(409, 'cod_blocked') });
+    state.answers.set('/store/checkout', { status: 409, body: problem(409, 'cod_unavailable') });
 
     const result = await placeOrder(IDLE, form());
 
-    expect(result).toMatchObject({ formError: 'cod_blocked' });
+    expect(result).toMatchObject({ formError: 'cod_unavailable' });
     expect(result.key).not.toBe(KEY);
   });
 

@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe('applyDiscount', () => {
-  it('checks the code for the guest cart, with the contacts, and returns the amounts', async () => {
+  it('checks the code for the guest cart, never sending the contacts (#423 M2), and returns the amounts', async () => {
     state.cartToken = CART;
     const check = {
       code: 'SUMMER10',
@@ -81,21 +81,20 @@ describe('applyDiscount', () => {
       {
         header: { 'x-cart-token': CART },
         // Upper-cased by the contract (decision 4).
-        body: { code: 'SUMMER10', email: 'olena@example.com', phone: '067 123 45 67' },
+        body: { code: 'SUMMER10' },
       },
     ]);
   });
 
-  it('leaves out contacts that are empty or not an email, instead of failing', async () => {
+  it('sends no cart token when there is none', async () => {
     state.answer = {
       status: 200,
       body: { code: 'A1B2', subtotal: money(1), discount: money(1), total: money(0) },
     };
 
-    await applyDiscount(IDLE, form({ code: 'A1B2', email: 'not-an-email', phone: '' }));
+    await applyDiscount(IDLE, form({ code: 'A1B2' }));
 
-    expect(state.calls[0]?.body).toEqual({ code: 'A1B2' });
-    expect(state.calls[0]?.header).toEqual({});
+    expect(state.calls).toEqual([{ header: {}, body: { code: 'A1B2' } }]);
   });
 
   it('says how much the order must reach for a minimum', async () => {

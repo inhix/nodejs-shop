@@ -8,7 +8,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { OrderCaller, PayableOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
-import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
+import { CodBlocksService, codUnavailable } from './cod-blocks.service.js';
 import { MAX_OPEN_COD_ORDERS_PER_PHONE, samplesByCardOnly } from './checkout.service.js';
 
 /** Statuses a customer may cancel from (ADR 0011); later ones go through staff and refunds. */
@@ -85,7 +85,7 @@ export class OrderActionsService {
         if (
           await this.codBlocks.isBlocked({ phone: order.customerPhone, userId: caller.userId }, tx)
         ) {
-          throw codBlocked();
+          throw codUnavailable();
         }
         await this.checkCodLimit(order.customerPhone, tx);
         const result = await this.orders.applyEvent(

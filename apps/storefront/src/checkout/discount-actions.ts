@@ -2,7 +2,6 @@
 
 import {
   CART_TOKEN_HEADER,
-  discountCheckRequestSchema,
   discountCheckSchema,
   discountCodeTextSchema,
   moneySchema,
@@ -31,8 +30,8 @@ const minimumSchema = z.object({ code: z.literal('discount_code_minimum'), minOr
 
 /**
  * Checks a code against the caller's cart (#330): `POST /store/discount-codes/check` with the
- * guest cart token, and the email and phone when the form already has them, so "once per
- * customer" is checked now as well. Checkout checks every rule again when the order is placed.
+ * guest cart token. Never with the email or phone typed: they could be anyone's (#423 M2), so a
+ * guest hears "already used" when the order is placed, where checkout checks every rule again.
  */
 export async function applyDiscount(
   _previous: DiscountState,
@@ -41,22 +40,12 @@ export async function applyDiscount(
   const at = Date.now();
   const code = discountCodeTextSchema.safeParse(form.get('code'));
   if (!code.success) return { at, error: 'discount_code_invalid' };
-  // A contact that does not pass the contract is left out, not an error here: the checkout
-  // form reports it by its field.
-  const email = z.email().safeParse(text(form, 'email'));
-  const phone = text(form, 'phone');
-  const body = discountCheckRequestSchema.safeParse({
-    code: code.data,
-    ...(email.success ? { email: email.data } : {}),
-    ...(phone === '' ? {} : { phone }),
-  });
-  if (!body.success) return { at, error: 'discount_code_invalid' };
   const cartToken = await getCartToken();
   const client = await getApiClient();
   try {
     const { data, error, response } = await client.POST('/store/discount-codes/check', {
       params: { header: cartToken === undefined ? {} : { [CART_TOKEN_HEADER]: cartToken } },
-      body: body.data,
+      body: { code: code.data },
     });
     if (response.ok) {
       const applied = discountCheckSchema.safeParse(data);
@@ -68,9 +57,4 @@ export async function applyDiscount(
   } catch (thrown) {
     return { at, error: toApiError(thrown).code };
   }
-}
-
-function text(form: FormData, name: string): string {
-  const value = form.get(name);
-  return typeof value === 'string' ? value.trim() : '';
 }

@@ -61,7 +61,7 @@ export type OrderErrorKey =
   | 'notSwitchable'
   | 'paymentInProgress'
   | 'codLimit'
-  | 'codBlocked'
+  | 'codUnavailable'
   | 'nothingAdded'
   | 'notFound'
   | 'tooMany'
@@ -73,7 +73,7 @@ const KEYS: Readonly<Record<string, OrderErrorKey>> = {
   order_not_switchable: 'notSwitchable',
   payment_in_progress: 'paymentInProgress',
   cod_limit: 'codLimit',
-  cod_blocked: 'codBlocked',
+  cod_unavailable: 'codUnavailable',
   nothing_added: 'nothingAdded',
   not_found: 'notFound',
   rate_limited: 'tooMany',

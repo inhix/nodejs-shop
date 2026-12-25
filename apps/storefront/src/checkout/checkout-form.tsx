@@ -247,15 +247,7 @@ export function CheckoutForm({
           appliedCode={discount?.code ?? null}
           error={discountRefusal ?? (discount === null ? checkRefusal : undefined)}
           pending={checkingDiscount}
-          onCheck={(data) => {
-            // "Once per customer" (#293) is checked now if the contacts are filled in.
-            const fields = form.current?.elements;
-            const email = fields?.namedItem('email');
-            const phone = fields?.namedItem('phone');
-            data.set('email', email instanceof HTMLInputElement ? email.value : '');
-            data.set('phone', phone instanceof HTMLInputElement ? phone.value : '');
-            checkDiscount(data);
-          }}
+          onCheck={checkDiscount}
           onRemove={() => {
             setDiscountRemovedAt(Date.now());
           }}
