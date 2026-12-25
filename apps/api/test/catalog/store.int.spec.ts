@@ -762,6 +762,37 @@ describe('storefront catalog (real Postgres)', () => {
       expect(await found('color=blue&inStock=true')).toEqual(sorted('cotton'));
     });
 
+    it('with "in stock", finds and counts only the colours that are (#425 N14)', async () => {
+      // `cotton` has stock of its first variant only: the blue and white one.
+      const twoColours = await create(
+        null,
+        fabric([
+          [['green'], null],
+          [['red'], null],
+        ]),
+        50,
+      );
+      // Less red than one minimum cut is none.
+      await database.pool.query(
+        `UPDATE stock_levels SET on_hand = v.min_quantity - 1 FROM product_variants v
+         WHERE v.id = variant_id AND v.product_id = $1 AND 'red' = ANY(v.color_families)`,
+        [twoColours],
+      );
+
+      expect(await found('color=red')).toEqual([twoColours]);
+      expect(await found('color=red&inStock=true')).toEqual([]);
+      expect(await found('color=green&inStock=true')).toEqual([twoColours]);
+      expect(counts((await facets(`category=${slug}&inStock=true`)).color)).toEqual({
+        beige: 1,
+        blue: 1,
+        white: 1,
+        black: 1,
+        green: 1,
+      });
+      expect(counts((await facets(`category=${slug}`)).color)).toMatchObject({ red: 1 });
+      await admin('DELETE', `/admin/products/${twoColours}?version=1`);
+    });
+
     it('puts the composition, width and colour shades on the cards', async () => {
       const cards = new Map((await list(`category=${slug}`)).items.map((item) => [item.id, item]));
       expect(cards.get(ids.cotton)).toMatchObject({

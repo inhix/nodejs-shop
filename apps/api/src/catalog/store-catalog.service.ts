@@ -471,8 +471,11 @@ export class StoreCatalogService {
           ${columns === 'card' ? cardOnly : sql``}
           -- Details and colours (ADR 0033); the join is on product_details' key.
           d.fibre_group, d.width_cm, d.density_gsm, d.pattern,
+          -- With "in stock", only the colours that are: "blue" and "in stock" is one wish (#425 N14).
           ARRAY(
-            SELECT DISTINCT family FROM product_variants v, unnest(v.color_families) family
+            SELECT DISTINCT family FROM product_variants v
+            ${query.inStock === true ? sql`JOIN ${stock} AND stock.available >= v.min_quantity` : sql``}
+            CROSS JOIN LATERAL unnest(v.color_families) family
             WHERE v.product_id = p.id AND v.deleted_at IS NULL
           ) AS color_families
         FROM products p
