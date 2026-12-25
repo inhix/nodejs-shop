@@ -21,6 +21,8 @@ export const GUEST_TOKEN_OPENER = Symbol('GUEST_TOKEN_OPENER');
 const TRUE_IN = {
   order_placed: ['pending_payment', 'confirmed', 'paid', 'fulfilling', 'shipped'],
   order_paid: ['paid', 'fulfilling'],
+  // Until the parcel is collected and paid for.
+  order_switched_to_cod: ['confirmed', 'fulfilling', 'shipped'],
   order_shipped: ['shipped'],
   // Refunds can finish within seconds: these two then leave out the promise of money.
   order_cancelled: ['cancelled', 'refund_pending', 'refunded'],

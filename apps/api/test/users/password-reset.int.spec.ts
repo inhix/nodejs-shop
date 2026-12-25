@@ -236,7 +236,9 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     const [row] = await database.db.select().from(users).where(eq(users.id, user.id));
     const verifiedAt = row?.emailVerifiedAt;
     expect(verifiedAt).toBeInstanceOf(Date);
-    await expect(verification.verify(user.id, link?.token ?? '')).rejects.toThrow();
+    // The confirmation link is used up; opened now, it says what is true and changes nothing (U9).
+    expect(row?.emailVerificationTokenHash).toBeNull();
+    await verification.verify(user.id, link?.token ?? '');
     // Whoever signed up is out, and a second reset keeps the first date.
     expect(await sessionCount(user.id)).toBe(0);
     expect((await confirm(await emailedToken(user))).statusCode).toBe(204);

@@ -66,6 +66,23 @@ export function renderOrderPaid(context: OrderEmailContext): RenderedEmail {
       ]);
 }
 
+/** `order.confirmed`: a card order is now paid for on collection (#476 U8). */
+export function renderOrderSwitchedToCod(context: OrderEmailContext): RenderedEmail {
+  const { number } = context.order;
+  const total = money(context, context.order.total.amount);
+  return context.locale === 'uk'
+    ? orderUpdate(context, `Замовлення №${String(number)}: оплата при отриманні`, [
+        `Ви обрали оплату при отриманні для замовлення №${String(number)}. Платити карткою на сайті більше не потрібно, а строк оплати з попереднього листа вже не діє.`,
+        `Сума до сплати: ${total}. Сплатіть її готівкою або карткою у відділенні Нової пошти, коли забиратимете посилку.`,
+        'Доставка оплачується окремо, за тарифами Нової пошти.',
+      ])
+    : orderUpdate(context, `Order No. ${String(number)}: pay on collection`, [
+        `You chose to pay for order No. ${String(number)} on collection. You no longer need to pay by card on our site, and the payment deadline in our earlier email no longer applies.`,
+        `Amount to pay: ${total}. Pay it in cash or by card at the Nova Poshta branch when you collect the parcel.`,
+        "Delivery is paid separately, at Nova Poshta's rates.",
+      ]);
+}
+
 /** `order.shipped`: Nova Poshta has the parcel. */
 export function renderOrderShipped(
   context: OrderEmailContext,
