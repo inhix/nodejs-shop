@@ -43,7 +43,7 @@ export const adminSearchesSchema = z
 
 export type AdminSearches = z.infer<typeof adminSearchesSchema>;
 
-/** `POST /admin/searches/hidden`: hides the text in both languages, in any letter case. */
+/** `POST /admin/searches/hidden`: hides the text in both languages, in any case or punctuation. */
 export const hideSearchRequestSchema = z
   .strictObject({ query: z.string().trim().min(2).max(MAX_POPULAR_SEARCH_LENGTH) })
   .meta({ id: 'HideSearchRequest' });

@@ -81,7 +81,8 @@ exported service, which may take the caller's transaction, or reacts to its even
 
 - `id uuid PRIMARY KEY DEFAULT uuidv7()` (Postgres 18). Code may pass its own UUIDv7.
 - Every table has `created_at` and `updated_at` (`timestamptz NOT NULL`); `updated_at` is set
-  by Drizzle's `$onUpdate`. They are left out of the diagrams below.
+  by Drizzle's `$onUpdate`. They are left out of the diagrams below. Only `search_counts` has
+  neither them nor an `id`, because it must not tell when a search was made (ADR 0035).
 - Money: `<name>_amount integer` in minor units with `CHECK (<name>_amount >= 0)`, and
   `currency char(3) NOT NULL DEFAULT 'UAH'`. An order has one currency; its rows use it.
 - Statuses and kinds: `text` with a `CHECK` listing the allowed values, not Postgres enums.
@@ -223,10 +224,9 @@ erDiagram
         timestamptz deleted_at
     }
     search_counts {
-        uuid id PK
-        date day "UTC; unique with locale and query (ADR 0035)"
-        text locale "uk | en"
-        text query "lower-case"
+        date day PK "UTC (ADR 0035)"
+        text locale PK "uk | en"
+        text query PK "lower-case"
         int searches "> 0"
     }
     product_popularity {
