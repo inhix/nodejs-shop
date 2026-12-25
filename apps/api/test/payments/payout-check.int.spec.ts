@@ -71,10 +71,11 @@ describe('the daily payout check (real Postgres, scripted provider)', () => {
   function job(): PayoutCheckJob {
     const liqpay = {
       name: 'liqpay',
-      settledPayments: () =>
+      // Only what it was asked for, as the real ones do.
+      settledPayments: (from: Date, to: Date) =>
         down
           ? Promise.reject(new PaymentProviderError('liqpay', 'down', { retryable: true }))
-          : Promise.resolve(statement),
+          : Promise.resolve(statement.filter(({ at }) => at === null || (at >= from && at < to))),
     } as unknown as PaymentProvider;
     const providers: PaymentProviders = new Map([['liqpay', liqpay]]);
     return new PayoutCheckJob(
@@ -273,6 +274,26 @@ describe('the daily payout check (real Postgres, scripted provider)', () => {
     await job().check(december(9).now);
 
     expect(await mismatchEvents()).toHaveLength(before);
+  });
+
+  it('finds a payment whose two times fall on different sides of midnight (#423 TM7)', async () => {
+    const day = december(23);
+    // The Kyiv day, UTC+2 in winter.
+    const midnights = [new Date('2026-12-22T22:00:00Z'), new Date('2026-12-23T22:00:00Z')];
+    statement = [];
+    for (const midnight of midnights) {
+      const before = new Date(midnight.getTime() - 5_000);
+      const after = new Date(midnight.getTime() + 5_000);
+      for (const [ours, theirs] of [
+        [before, after],
+        [after, before],
+      ] as const) {
+        const { paymentId } = await paid(45_000, ours);
+        statement.push({ paymentId, amount: 45_000, at: theirs, refunded: false });
+      }
+    }
+
+    expect((await job().check(day.now)).get('liqpay')).toEqual([]);
   });
 
   it('writes nothing when a provider does not answer, so the retry cannot alert twice', async () => {
