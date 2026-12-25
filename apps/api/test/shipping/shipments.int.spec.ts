@@ -22,6 +22,7 @@ import { categories, products, productVariants } from '../../src/catalog/catalog
 import { parseConfig } from '../../src/config/config.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { InventoryService } from '../../src/inventory/inventory.service.js';
+import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
@@ -34,7 +35,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { addPickupPoint } from '../support/pickup-points.js';
-import { createTestDatabase } from '../support/postgres.js';
+import { createTestDatabase, waitForLockWait } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { pastSecondFactor } from '../support/second-factor.js';
 
@@ -82,6 +83,8 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
   let answers: Record<string, (Record<string, unknown> | Response)[]> = {};
   /** Runs once while the next waybill call is in flight, before it is answered. */
   let duringWaybill: (() => Promise<void>) | undefined;
+  /** The same for the next recipient call, the one before the waybill call. */
+  let duringRecipient: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     database = await createTestDatabase();
@@ -92,6 +95,11 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
         if (body.modelName === 'InternetDocumentGeneral' && body.calledMethod === 'save') {
           const hook = duringWaybill;
           duringWaybill = undefined;
+          await hook?.();
+        }
+        if (body.modelName === 'CounterpartyGeneral') {
+          const hook = duringRecipient;
+          duringRecipient = undefined;
           await hook?.();
         }
         const next = (
@@ -143,6 +151,7 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     sent.length = 0;
     answers = {};
     duringWaybill = undefined;
+    duringRecipient = undefined;
     vi.restoreAllMocks();
   });
 
@@ -711,12 +720,16 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
     expect(sent).toEqual([]);
   });
 
-  const remove = (orderId: string, who: { session: string } = staff) =>
-    app.inject({
+  /** Deletes `shipmentId`, or the order's latest shipment, as a page just loaded shows it. */
+  async function remove(orderId: string, who: { session: string } = staff, shipmentId?: string) {
+    const latest = (await shipmentRows(orderId)).map((row) => row.id).toSorted();
+    return app.inject({
       method: 'DELETE',
       url: `/admin/orders/${orderId}/shipment`,
+      query: { shipmentId: shipmentId ?? latest.at(-1) ?? randomUUID() },
       headers: { authorization: `Bearer ${who.session}` },
     });
+  }
 
   describe('deleting a waybill (#251)', () => {
     it('deletes a created waybill at Nova Poshta; the order may get a new one', async () => {
@@ -756,6 +769,44 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
       const again = await ship(placed.id);
       expect(adminShipmentSchema.parse(again.json())).toMatchObject({ status: 'created' });
       expect(adminShipmentSchema.parse(again.json()).id).not.toBe(created.id);
+    });
+
+    it.each(['created', 'needs_check'] as const)(
+      "keeps a colleague's new waybill when an old page deletes its %s one (#477 V1)",
+      async (status) => {
+        const placed = await order('card');
+        if (status === 'needs_check') {
+          answers['InternetDocumentGeneral.save'] = [new HttpResponse('timeout', { status: 504 })];
+        }
+        const old = adminShipmentSchema.parse((await ship(placed.id)).json());
+        expect(old.status).toBe(status);
+        await remove(placed.id);
+        const fresh = adminShipmentSchema.parse((await ship(placed.id)).json());
+        sent.length = 0;
+
+        const response = await remove(placed.id, staff, old.id);
+
+        expect(response.statusCode).toBe(409);
+        expect(code(response)).toBe('shipment_changed');
+        expect(deleteCalls()).toEqual([]);
+        const rows = await shipmentRows(placed.id);
+        expect(rows.find((row) => row.id === fresh.id)?.status).toBe('created');
+      },
+    );
+
+    it('refuses with 400 when it does not say which waybill', async () => {
+      const placed = await order('card');
+      await ship(placed.id);
+      for (const query of ['', '?shipmentId=1']) {
+        const response = await app.inject({
+          method: 'DELETE',
+          url: `/admin/orders/${placed.id}/shipment${query}`,
+          headers: { authorization: `Bearer ${staff.session}` },
+        });
+        expect(response.statusCode).toBe(400);
+        validationProblemSchema.parse(response.json());
+      }
+      expect((await shipmentRows(placed.id))[0]?.status).toBe('created');
     });
 
     it('treats a waybill Nova Poshta already deleted as deleted', async () => {
@@ -924,6 +975,138 @@ describe('waybills (real Postgres, fake Nova Poshta)', () => {
 
       await remove(placed.id);
       expect((await cancel()).statusCode).toBe(200);
+    });
+  });
+
+  describe('cancelling an order while its waybill is made (#470 S2)', () => {
+    const cancel = (orderId: string) =>
+      as(staff, `/admin/orders/${orderId}/cancel`, { reason: 'Покупець передумав' });
+
+    const orderStatus = async (orderId: string) =>
+      (await database.db.select().from(orders).where(eq(orders.id, orderId)))[0]?.status;
+
+    /** Runs both while the order is locked, `first` ahead in the queue for the lock. */
+    async function race<A, B>(
+      orderId: string,
+      first: () => PromiseLike<A>,
+      second: () => PromiseLike<B>,
+    ): Promise<[A, B]> {
+      const holder = await database.pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
+        // `inject` starts with its first `then`.
+        const one = Promise.resolve(first());
+        await waitForLockWait(database.pool, 1);
+        const two = Promise.resolve(second());
+        await waitForLockWait(database.pool, 2);
+        await holder.query('COMMIT');
+        return await Promise.all([one, two]);
+      } finally {
+        holder.release();
+      }
+    }
+
+    it.each([
+      ['cod', 'cancelled'],
+      ['card', 'refund_pending'],
+    ] as const)('makes no waybill for a %s order cancelled first', async (method, status) => {
+      const placed = await order(method);
+
+      const [cancelled, waybill] = await race(
+        placed.id,
+        () => cancel(placed.id),
+        () => ship(placed.id),
+      );
+
+      expect(cancelled.statusCode).toBe(200);
+      expect(waybill.statusCode).toBe(409);
+      expect(code(waybill)).toBe('order_not_ready_for_shipment');
+      expect(await orderStatus(placed.id)).toBe(status);
+      expect(await shipmentRows(placed.id)).toEqual([]);
+      expect(sent).toEqual([]);
+    });
+
+    it('refuses the cancel when the waybill was asked for first', async () => {
+      const placed = await order('card');
+
+      const [waybill, cancelled] = await race(
+        placed.id,
+        () => ship(placed.id),
+        () => cancel(placed.id),
+      );
+
+      expect(waybill.statusCode).toBe(201);
+      expect(cancelled.statusCode).toBe(409);
+      expect(code(cancelled)).toBe('shipment_exists');
+      expect(await orderStatus(placed.id)).toBe('fulfilling');
+      expect((await shipmentRows(placed.id)).map((row) => row.status)).toEqual(['created']);
+    });
+
+    it('makes one waybill for two requests at once', async () => {
+      const placed = await order('card');
+
+      const both = await race(
+        placed.id,
+        () => ship(placed.id),
+        () => ship(placed.id),
+      );
+
+      expect(both.map((response) => response.statusCode)).toEqual([201, 201]);
+      expect(await shipmentRows(placed.id)).toHaveLength(1);
+      expect(waybillCalls()).toHaveLength(1);
+    });
+
+    it('asks for no waybill when the order stopped being packed meanwhile', async () => {
+      const placed = await order('cod');
+      // Nothing in the shop does this to an order with a shipment; the last check must hold alone.
+      duringRecipient = async () => {
+        await database.db.transaction((tx) =>
+          app
+            .get(OrdersService)
+            .applyEvent(placed.id, { type: 'cancel_requested', actor: 'staff' }, staff.id, tx),
+        );
+      };
+
+      const response = await ship(placed.id);
+
+      expect(response.statusCode).toBe(409);
+      expect(code(response)).toBe('order_not_ready_for_shipment');
+      expect(waybillCalls()).toEqual([]);
+      const [row] = await shipmentRows(placed.id);
+      expect(row).toMatchObject({ status: 'cancelled', claimedUntil: null });
+      const events = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, row?.id ?? ''));
+      expect(events.map((event) => event.type)).toContain('shipment.cancelled');
+      await job().handle({
+        eventId: randomUUID(),
+        type: 'shipment.requested',
+        occurredAt: new Date().toISOString(),
+        payload: { shipmentId: row?.id ?? '', orderId: placed.id },
+      } as never);
+      expect(waybillCalls()).toEqual([]);
+    });
+
+    it('never waits for tracking, which locks the shipment and then the order', async () => {
+      const placed = await order('card');
+      const created = adminShipmentSchema.parse((await ship(placed.id)).json());
+
+      await database.db.transaction(async (tx) => {
+        await tx
+          .update(shipments)
+          .set({ status: 'in_transit' })
+          .where(eq(shipments.id, created.id));
+        // Either of them waiting here, holding the order, would be a deadlock with the next step.
+        const repeat = await ship(placed.id);
+        expect(adminShipmentSchema.parse(repeat.json()).id).toBe(created.id);
+        expect(code(await cancel(placed.id))).toBe('shipment_exists');
+        const moved = await app
+          .get(OrdersService)
+          .applyEvent(placed.id, { type: 'parcel_accepted', actor: 'system' }, null, tx);
+        expect(moved.ok).toBe(true);
+      });
     });
   });
 

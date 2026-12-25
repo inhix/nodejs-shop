@@ -213,17 +213,22 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
     }
   }
 
-  /** Applies an order event; true when it moved the order. Already past it is not an error. */
+  /**
+   * Applies an order event; true when it moved the order. An accepted parcel's order is usually
+   * `shipped` already; any other refusal means the parcel and its order disagree (#470 S2).
+   */
   private async event(shipment: Shipment, event: OrderEvent, tx: Transaction): Promise<boolean> {
     const result = await this.orders.applyEvent(shipment.orderId, event, null, tx);
     if (result.ok) return true;
-    if (result.error.kind !== 'not_allowed') {
+    const orderStatus = result.error.kind === 'not_found' ? undefined : result.error.status;
+    if (event.type !== 'parcel_accepted' || orderStatus !== 'shipped') {
       this.logger.error(
         {
           shipmentId: shipment.id,
           orderId: shipment.orderId,
           event: event.type,
           error: result.error.kind,
+          orderStatus,
         },
         'Tracking could not move the order',
       );

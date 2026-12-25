@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { uuidInputSchema } from '../common/ids.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { queryInteger } from '../common/query.js';
 
@@ -205,6 +206,14 @@ export const adminShipmentSchema = z
   .meta({ id: 'AdminShipment' });
 
 export type AdminShipment = z.infer<typeof adminShipmentSchema>;
+
+/**
+ * `DELETE /admin/orders/{id}/shipment?shipmentId=…` (#477 V1): the shipment staff see and mean, so
+ * an old page never deletes a colleague's newer waybill.
+ */
+export const cancelShipmentQuerySchema = z.strictObject({ shipmentId: uuidInputSchema });
+
+export type CancelShipmentQuery = z.infer<typeof cancelShipmentQuerySchema>;
 
 /** The most orders one bulk request takes (#251). */
 export const MAX_BULK_SHIPMENTS = 50;
