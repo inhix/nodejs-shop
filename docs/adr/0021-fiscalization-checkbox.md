@@ -304,3 +304,13 @@ nothing picked a receipt up.
 - **No job-failure alert** for the three card receipt jobs any more: the morning alert replaces it.
 - **Known from the documentation only:** the codes above, and that a receipt Checkbox does not have
   is a 404. How Checkbox answers for a shift that has just closed is not documented.
+
+### A silent Redis, and the nightly close (#427, 2026-12-25)
+
+- **A Redis that takes commands but does not answer** counts as down after 200 ms, the rate
+  limiter's deadline (*amended by #427 (O6)*). Before, the shift lock and the cached token waited
+  without end and no receipt was issued. The work then runs without the lock, as when Redis is down;
+  a lock that Redis granted late is freed afterwards.
+- **The nightly close checks the register first** (*amended by #427 (O10)*), as receipts do. A
+  development worker with live keys fails with `WrongRegisterError` instead of ending the shop's real
+  shift.

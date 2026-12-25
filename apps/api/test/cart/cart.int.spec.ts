@@ -9,6 +9,7 @@ import {
   problemDetailsSchema,
   sessionSchema,
   userSchema,
+  variantStockSchema,
 } from '@shop/contracts';
 import type { AdminProduct, Cart } from '@shop/contracts';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
@@ -89,7 +90,11 @@ describe('carts (real Postgres)', () => {
     return await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token);
   }
 
-  function admin(method: 'POST' | 'PATCH' | 'PUT', url: string, payload: Record<string, unknown>) {
+  function admin(
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT',
+    url: string,
+    payload?: Record<string, unknown>,
+  ) {
     return app.inject({ method, url, headers: { authorization: `Bearer ${staff}` }, payload });
   }
 
@@ -109,17 +114,19 @@ describe('carts (real Postgres)', () => {
     });
     const created = adminProductSchema.parse(response.json());
     for (const variant of created.variants) {
-      await setStock(variant.id, 0, options.stock ?? 10);
+      await setStock(variant.id, options.stock ?? 10);
     }
     return created;
   }
 
-  async function setStock(variantId: string, expectedOnHand: number, onHand: number) {
+  async function setStock(variantId: string, onHand: number) {
+    const { version } = variantStockSchema.parse(
+      (await admin('GET', `/admin/variants/${variantId}/stock`)).json(),
+    );
     const response = await admin('PUT', `/admin/variants/${variantId}/stock`, {
       available: onHand,
-      expectedOnHand,
-      expectedReserved: 0,
-      reason: onHand >= expectedOnHand ? 'received' : 'correction',
+      version,
+      reason: 'count',
     });
     expect(response.statusCode).toBe(200);
   }
@@ -466,7 +473,7 @@ describe('carts (real Postgres)', () => {
       });
       expect(raise.statusCode).toBe(409);
 
-      await setStock(variantId, 5, 1);
+      await setStock(variantId, 1);
       const lower = await call({ cart: token }, 'PATCH', `/store/cart/items/${variantId}`, {
         quantity: 2,
       });
@@ -618,7 +625,7 @@ describe('carts (real Postgres)', () => {
         ).json(),
       );
       const variantId = firstVariant(fabric);
-      await setStock(variantId, 0, 100);
+      await setStock(variantId, 100);
       const tokens = await guests(inCart, 1);
 
       expect(
@@ -671,7 +678,7 @@ describe('carts (real Postgres)', () => {
       await add({ cart: token }, firstVariant(gone), 1);
       await add({ cart: token }, firstVariant(fine), 2);
 
-      await setStock(firstVariant(short), 5, 2);
+      await setStock(firstVariant(short), 2);
       await admin('PATCH', `/admin/products/${gone.id}`, {
         version: gone.version,
         status: 'archived',
@@ -915,7 +922,7 @@ describe('carts (real Postgres)', () => {
       });
       expect(response.statusCode).toBe(201);
       const created = adminProductSchema.parse(response.json());
-      for (const variant of created.variants) await setStock(variant.id, 0, options.stock ?? 100);
+      for (const variant of created.variants) await setStock(variant.id, options.stock ?? 100);
       return created;
     }
 
@@ -1053,7 +1060,7 @@ describe('carts (real Postgres)', () => {
       await addSample(customer, soldOut);
 
       await admin('PATCH', `/admin/products/${ended.id}`, { version: 1, samplePrice: null });
-      await setStock(soldOut, 100, 4);
+      await setStock(soldOut, 4);
 
       const cart = await cartOf(customer);
       expect(shape(cart)).toEqual([
@@ -1231,7 +1238,7 @@ describe('carts (real Postgres)', () => {
           .set({ minQuantity, quantityStep })
           .where(eq(productVariants.id, firstVariant(created)));
       }
-      await setStock(firstVariant(created), 0, options.stock ?? 2000);
+      await setStock(firstVariant(created), options.stock ?? 2000);
       return created;
     }
 

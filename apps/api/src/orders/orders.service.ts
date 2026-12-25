@@ -287,7 +287,10 @@ const COMPLETION_BATCH = 200;
 
 const cursorSchema = z.strictObject({ id: z.uuid() });
 
-/** The last order of a page of staff's list: placed at, then id (#247). */
+/**
+ * The last order of a page of staff's list: placed at, then id (#247). In microseconds, as Postgres
+ * keeps it: cut to milliseconds, it would skip orders placed in the same one (#470 S17).
+ */
 const adminCursorSchema = z.strictObject({ placedAt: z.iso.datetime(), id: z.uuid() });
 
 const notFound = () =>
@@ -951,6 +954,7 @@ export class OrdersService {
         status: orders.status,
         paymentMethod: orders.paymentMethod,
         placedAt: orders.createdAt,
+        placedAtMicros: sql<string>`to_char(${orders.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         totalAmount: orders.totalAmount,
         lastName: orders.customerLastName,
         firstName: orders.customerFirstName,
@@ -981,7 +985,7 @@ export class OrdersService {
       })),
       nextCursor:
         rows.length > filter.limit && last !== undefined
-          ? encodeCursor({ placedAt: last.placedAt.toISOString(), id: last.id })
+          ? encodeCursor({ placedAt: last.placedAtMicros, id: last.id })
           : null,
     };
   }

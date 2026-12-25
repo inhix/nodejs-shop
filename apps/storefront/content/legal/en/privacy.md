@@ -38,7 +38,7 @@ Your last five searches are kept only in your browser (localStorage), to show th
 
 ## Popular searches
 
-To show what people often look for in the shop, we count how many times a day the same text was searched. We do not store who searched with it: no account, IP address or exact time. Searches that look like an email, a phone or an order number are not counted. So that one visitor's same search counts once a day, we keep a code made from the IP address and the search text for up to 24 hours; the address cannot be worked out from it without a key that is kept elsewhere.
+To show what people often look for in the shop, we count how many times a day the same text was searched. We do not store who searched with it: no account, IP address or exact time. Searches that look like an email, a phone or an order number are not counted. So that one visitor's same search counts only once in 30 days, we keep a code made from the IP address and the search text for up to 30 days; the address cannot be worked out from it without a key that is kept elsewhere.
 
 ## How long
 

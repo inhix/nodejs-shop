@@ -126,8 +126,7 @@ describe('discount codes at checkout (real Postgres)', () => {
     const variantId = created.variants[0]?.id ?? '';
     await admin('PUT', `/admin/variants/${variantId}/stock`, {
       available: 50,
-      expectedOnHand: 0,
-      expectedReserved: 0,
+      version: 1,
       reason: 'received',
     });
     return variantId;

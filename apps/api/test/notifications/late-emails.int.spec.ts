@@ -378,6 +378,25 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
   });
 
   it.each([
+    ['password reset', userPasswordResetRequested],
+    ['confirmation', userVerificationRequested],
+  ] as const)(
+    'sends no %s email whose first run comes after a newer request was served (#427 O3)',
+    async (_name, event) => {
+      const userId = await user();
+      const older = await requested(event, userId);
+      const newer = await requested(event, userId);
+      await ownJob(newer);
+
+      await ownJob(older);
+
+      expect(sender.sent).toHaveLength(1);
+      expect((await row(newer))?.status).toBe('sent');
+      expect((await row(older))?.status).toBe('pending');
+    },
+  );
+
+  it.each([
     ['password reset', userPasswordResetRequested, 1],
     ['confirmation', userVerificationRequested, 24],
   ] as const)('sends no %s email later than its link would live', async (_name, event, hours) => {

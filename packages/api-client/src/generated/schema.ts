@@ -1897,8 +1897,7 @@ export interface components {
         SetStockRequest: {
             /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m. */
             available: number;
-            expectedOnHand: number;
-            expectedReserved: number;
+            version: components["schemas"]["Version"];
             reason: components["schemas"]["StockChangeReason"];
         };
         /**
@@ -2618,6 +2617,7 @@ export interface components {
             onHand: number;
             reserved: number;
             available: number;
+            version: components["schemas"]["Version"];
         };
         AdminProductImage: {
             /** Format: uuid */
@@ -2644,6 +2644,7 @@ export interface components {
             onHand: number;
             reserved: number;
             available: number;
+            version: components["schemas"]["Version"];
             /** Format: uuid */
             variantId: string;
         };
@@ -9110,7 +9111,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`). */
+            /** @description The stock changed since `version` (`stock_changed`, with `currentVersion`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10333,7 +10334,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or the order has another waybill by now (`shipment_changed`). */
+            /** @description The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or Nova Poshta may have made it without the shop knowing, so staff first look for it in the Nova Poshta cabinet and then repeat the request (`waybill_unconfirmed`), or the order has another waybill by now (`shipment_changed`). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { PaymentMethod } from '@shop/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
@@ -21,7 +21,10 @@ import { payments } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
-import { NovaPoshtaProvider } from '../../src/shipping/nova-poshta/nova-poshta.provider.js';
+import {
+  NovaPoshtaProvider,
+  TRACKING_BATCH,
+} from '../../src/shipping/nova-poshta/nova-poshta.provider.js';
 import { ParcelTrackingJob } from '../../src/shipping/parcel-tracking.job.js';
 import { shipments } from '../../src/shipping/shipping.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -48,6 +51,8 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
   /** What the fake says about each waybill number. */
   const statuses = new Map<string, TrackingRow>();
   const asked: string[][] = [];
+  /** Nova Poshta refuses a whole call that names one of these. */
+  const refused = new Set<string>();
   let counter = 0;
 
   beforeAll(async () => {
@@ -59,6 +64,9 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
         };
         const numbers = body.methodProperties.Documents.map((doc) => doc.DocumentNumber);
         asked.push(numbers);
+        if (numbers.some((number) => refused.has(number))) {
+          return HttpResponse.json({ success: false, data: [], errorCodes: ['20000000001'] });
+        }
         return HttpResponse.json({
           success: true,
           data: numbers.flatMap((number) => {
@@ -109,7 +117,9 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
 
   afterEach(() => {
     statuses.clear();
+    refused.clear();
     asked.length = 0;
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -591,6 +601,45 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
       status: 'in_transit',
       trackingStoppedAt: null,
     });
+  });
+
+  it('goes on with the other parcels when one fails, and then reports it (#470 S9)', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const odd = await shipped('card');
+    const next = await shipped('card');
+    say(odd.waybill, '5');
+    say(next.waybill, '5');
+    const orders = app.get(OrdersService);
+    const applyEvent = orders.applyEvent.bind(orders);
+    vi.spyOn(orders, 'applyEvent').mockImplementation((orderId, ...rest) =>
+      orderId === odd.orderId
+        ? Promise.reject(new Error('odd parcel'))
+        : applyEvent(orderId, ...rest),
+    );
+
+    await expect(job.run()).rejects.toThrow('1 parcels and 0 calls');
+
+    expect(await orderStatus(next.orderId)).toBe('shipped');
+    // Nothing of its change was kept, and it goes to the back of the line.
+    expect(await shipmentOf(odd.shipmentId)).toMatchObject({ status: 'created' });
+    expect((await shipmentOf(odd.shipmentId))?.lastTrackedAt).not.toBeNull();
+  });
+
+  it('asks about the parcels behind a call Nova Poshta refuses (#470 S9)', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    // Never tracked, so they come first, by ID: a full call, and one parcel behind it.
+    const first = await shipped('card');
+    const others = [first.shipmentId];
+    while (others.length < TRACKING_BATCH) others.push((await shipped('card')).shipmentId);
+    const last = await shipped('card');
+    say(last.waybill, '5');
+    refused.add(first.waybill);
+
+    await expect(job.run()).rejects.toThrow('0 parcels and 1 calls');
+
+    expect(await orderStatus(last.orderId)).toBe('shipped');
+    expect((await shipmentOf(first.shipmentId))?.lastTrackedAt).toBeNull();
+    await database.db.delete(shipments).where(inArray(shipments.id, others));
   });
 
   it('stops tracking a parcel unfinished after 60 days', async () => {
