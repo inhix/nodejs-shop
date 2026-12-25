@@ -1,11 +1,10 @@
 import type { Locale } from '@shop/contracts';
 
-import { escapeHtml, htmlLayout } from './format.js';
+import { escapeHtml, greeting, htmlLayout } from './format.js';
 import type { RenderedEmail } from './format.js';
 
 export interface EmailVerificationInput {
   readonly locale: Locale;
-  readonly firstName: string;
   /** `{STOREFRONT_URL}/verify-email#token=…`: the token never reaches a server log. */
   readonly verifyUrl: string;
 }
@@ -13,7 +12,6 @@ export interface EmailVerificationInput {
 const TEXT = {
   uk: {
     subject: 'Підтвердіть свою електронну пошту',
-    greeting: (name: string) => `Вітаємо, ${name}!`,
     body: 'Щоб підтвердити, що це ваша адреса, перейдіть за посиланням:',
     button: 'Підтвердити пошту',
     expiry: 'Посилання діє 24 години.',
@@ -21,7 +19,6 @@ const TEXT = {
   },
   en: {
     subject: 'Confirm your email address',
-    greeting: (name: string) => `Hello, ${name}!`,
     body: 'To confirm this address is yours, follow the link:',
     button: 'Confirm email',
     expiry: 'The link works for 24 hours.',
@@ -29,11 +26,14 @@ const TEXT = {
   },
 } as const;
 
-/** The verification email (`user.verification_requested`, #267). */
+/**
+ * The verification email (`user.verification_requested`, #267). Never with a name: the address is
+ * unconfirmed, so the name may be a stranger's text (#476 U4).
+ */
 export function renderEmailVerification(input: EmailVerificationInput): RenderedEmail {
   const t = TEXT[input.locale];
   const text = [
-    t.greeting(input.firstName),
+    greeting(input.locale, null),
     '',
     t.body,
     input.verifyUrl,
@@ -44,7 +44,7 @@ export function renderEmailVerification(input: EmailVerificationInput): Rendered
   const html = htmlLayout(
     input.locale,
     t.subject,
-    `<p>${escapeHtml(t.greeting(input.firstName))}</p>
+    `<p>${escapeHtml(greeting(input.locale, null))}</p>
 <p>${escapeHtml(t.body)}</p>
 <p><a href="${escapeHtml(input.verifyUrl)}">${escapeHtml(t.button)}</a></p>
 <p>${escapeHtml(t.expiry)}</p>

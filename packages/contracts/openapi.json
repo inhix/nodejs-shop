@@ -12902,12 +12902,14 @@
           "firstName": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Latin or Cyrillic letters, apostrophes, hyphens and spaces only."
           },
           "lastName": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Latin or Cyrillic letters, apostrophes, hyphens and spaces only."
           },
           "locale": {
             "default": "uk",
@@ -13037,7 +13039,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts."
+        "description": "Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts."
       },
       "ChangePasswordRequest": {
         "type": "object",

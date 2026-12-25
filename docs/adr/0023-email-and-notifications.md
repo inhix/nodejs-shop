@@ -152,7 +152,7 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
 - **Settings.** `EMAIL_SENDER` (`ses` | `mailpit`; unset sends nothing), `EMAIL_FROM`,
   `EMAIL_FROM_NAME`, `MAILPIT_URL`, `SES_REGION`, `SES_CONFIGURATION_SET` (sent only when set,
   until Phase 8 creates it). A sender needs `EMAIL_FROM` and `STOREFRONT_URL`; production refuses
-  anything but `ses`.
+  anything but `ses`. *Amended by #476 (U3), 2026-12-25:* also `SUPPORT_EMAIL`, see below.
 - **The SDK** is `@aws-sdk/client-sesv2` pinned at 3.1178.0, the version of the AWS SDK packages
   the API already uses (`client-s3`), so the SDK's shared core is installed once; Renovate moves
   them together. `maxAttempts: 1`: the job's backoff (ADR 0018) does the retrying.
@@ -191,6 +191,7 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   retried job never replaces the token in a link already delivered. Only the token's SHA-256 is
   stored, with a 24-hour expiry; a new one replaces the old; `POST /auth/verify-email` uses it
   once. Link: `{STOREFRONT_URL}/verify-email#token=…` (fragment, as for order links).
+  *Amended by #476 (U4), 2026-12-25:* this email never carries a name, see below.
   *Amended by #476 (U1), approved 2026-12-24:* anyone can sign up with an address that is not
   theirs, and a link that confirmed without asking who opened it gave the stranger's account the
   owner's guest orders. The link now works only in a session of the account it was sent for: 401
@@ -249,3 +250,29 @@ this ADR promised that an outage only delays mail.
 - **Still possible:** SES taking an email whose answer is lost is retried for longer, so in the
   worst case more than one duplicate. The alarm that does not depend on email is on the launch
   list (#184).
+
+### Reply address, names and the sender's name (#476 U3, U4, U6; Q3 approved 2026-12-24)
+
+*Amended by #476 (U3, U4, U6), 2026-12-25:*
+
+- **Reply address (U3).** Emails tell customers to answer, but came from `no-reply@` with no other
+  address. `SUPPORT_EMAIL`, the shop's support address, is now the `Reply-To` of every email,
+  staff alerts included. The API and the worker refuse to start with `EMAIL_SENDER=ses` and no
+  `SUPPORT_EMAIL`, in every environment. With `mailpit`, which production refuses, it defaults to
+  `support@shop.localhost`, so an older `.env` keeps working; nothing sent there leaves Mailpit.
+- **No links in names (U4).** Anyone could sign up with somebody's address and a first name such as
+  "You won, see evil.example", and the shop emailed it. A name for a new account, or a changed
+  one, has Latin or Cyrillic letters, accents, apostrophes, hyphens and spaces only: no dots,
+  slashes or digits. An account that already has another name keeps it: signing in and saving
+  other fields work, also when the form sends the old name again. Checkout was already stricter
+  (Ukrainian letters only, ADR 0020).
+- **No name to an unconfirmed address (U4).** Words without a link are still a stranger's text. So
+  an email greets by name only when the address is the confirmed one of the account: never the
+  confirmation email, a password reset only once confirmed, and an order email only when the
+  order belongs to an account and went to its confirmed address. **Guests are greeted without
+  a name.** Emails carry no other text typed by a visitor.
+- **The sender's name (U6)** goes to SES as MIME encoded words when it is not plain ASCII
+  (`docs/vendor/aws/ses.md`). Not tried against the real SES yet; one real email before launch
+  is on the list (#184).
+- **Alternative considered:** search names for links. Mail programs turn many forms of text into
+  links, so a list of what a name may have is safer than a list of what it may not.
