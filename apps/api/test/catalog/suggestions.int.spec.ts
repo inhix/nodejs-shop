@@ -178,6 +178,23 @@ describe('search suggestions (#395, real Postgres)', () => {
     expect(names((await suggest('lon')).categories)).toContain('Льон');
   });
 
+  it('fills up with the best sold-out products only when too few are in stock (#548)', async () => {
+    const id = await category('Оксамит', 'oksamyt-548');
+    const add = (name: string, stock: number) =>
+      product(id, name, { fabric: true, price: 1_000, stock });
+    await add('Велюр у наявності 1', 100);
+    await add('Велюр у наявності 2', 100);
+    // Newer, so ranked before those in stock.
+    for (let index = 1; index <= 6; index += 1) await add(`Велюр розпроданий ${String(index)}`, 0);
+    const names = (await suggest('велюр')).products.map((item) => item.name);
+    expect(names).toEqual([
+      'Велюр у наявності 2',
+      'Велюр у наявності 1',
+      'Велюр розпроданий 6',
+      'Велюр розпроданий 5',
+    ]);
+  });
+
   it('answers empty lists when nothing matches, or the text has no words', async () => {
     for (const q of ['щщщщ', '--', ':*', "'&|!"]) {
       expect(await suggest(q), q).toEqual({ searches: [], categories: [], products: [] });
