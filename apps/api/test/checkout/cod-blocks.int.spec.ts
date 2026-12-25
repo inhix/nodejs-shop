@@ -72,7 +72,9 @@ describe('blocking cash on delivery (real Postgres)', () => {
     await database.stop();
   });
 
-  async function signIn(role: 'customer' | 'staff'): Promise<{ id: string; token: string }> {
+  async function signIn(
+    role: 'customer' | 'staff',
+  ): Promise<{ id: string; email: string; token: string }> {
     const email = `${unique(role)}@example.com`;
     const [user] = await database.db
       .insert(users)
@@ -92,6 +94,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
     });
     return {
       id: user?.id ?? '',
+      email,
       token: await pastSecondFactor(database.db, sessionSchema.parse(login.json()).token),
     };
   }
@@ -148,6 +151,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
     headers: Record<string, string>,
     paymentMethod: PaymentMethod,
     customerPhone: string,
+    email = `${unique('buyer')}@example.com`,
   ) {
     return app.inject({
       method: 'POST',
@@ -158,7 +162,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
         customer: {
           lastName: 'Коваль',
           firstName: 'Олена',
-          email: `${unique('buyer')}@example.com`,
+          email,
           phone: customerPhone,
         },
         locale: 'uk',
@@ -208,7 +212,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
     const cod = await checkout(await cart(), 'cod', blocked);
     expect(cod.statusCode).toBe(409);
     expect(problemDetailsSchema.parse(cod.json())).toMatchObject({
-      code: 'cod_blocked',
+      code: 'cod_unavailable',
       detail: 'Cash on delivery isn’t available for this order. Please pay by card.',
     });
     expect((await checkout(await cart(), 'card', blocked)).statusCode).toBe(201);
@@ -223,7 +227,78 @@ describe('blocking cash on delivery (real Postgres)', () => {
     const cod = await checkout(await cart(customer), 'cod', phone());
 
     expect(cod.statusCode).toBe(409);
-    expect(code(cod)).toBe('cod_blocked');
+    expect(code(cod)).toBe('cod_unavailable');
+  });
+
+  describe('a blocked account that signs out (#423 M7)', () => {
+    it('is still refused as a guest with its email, however it is typed; card still works', async () => {
+      const customer = await signIn('customer');
+      const typed = ` ${customer.email.toUpperCase()} `;
+      expect((await checkout(await cart(), 'cod', phone(), typed)).statusCode).toBe(201);
+      const created = adminCodBlockSchema.parse((await block({ userId: customer.id })).json());
+
+      const refused = await checkout(await cart(), 'cod', phone(), typed);
+      expect(refused.statusCode).toBe(409);
+      expect(code(refused)).toBe('cod_unavailable');
+      // Nor from another account.
+      const other = await checkout(
+        await cart(await signIn('customer')),
+        'cod',
+        phone(),
+        customer.email,
+      );
+      expect(code(other)).toBe('cod_unavailable');
+
+      expect((await checkout(await cart(), 'card', phone(), typed)).statusCode).toBe(201);
+      expect((await checkout(await cart(), 'cod', phone())).statusCode).toBe(201);
+      await as(staff, 'DELETE', `/admin/cod-blocks/${created.id}`);
+      expect((await checkout(await cart(), 'cod', phone(), typed)).statusCode).toBe(201);
+    });
+
+    it('cannot switch a guest card order with its email to cash on delivery', async () => {
+      const customer = await signIn('customer');
+      const placed = placedOrderSchema.parse(
+        (await checkout(await cart(), 'card', phone(), customer.email)).json(),
+      );
+      await block({ userId: customer.id });
+
+      const switched = await app.inject({
+        method: 'POST',
+        url: `/store/orders/${placed.orderId}/switch-to-cod`,
+        headers: { 'x-order-token': placed.accessToken ?? '' },
+      });
+
+      expect(switched.statusCode).toBe(409);
+      expect(code(switched)).toBe('cod_unavailable');
+    });
+
+    it('shows staff the account’s block on its guest order', async () => {
+      const customer = await signIn('customer');
+      const placed = placedOrderSchema.parse(
+        (await checkout(await cart(), 'cod', phone(), customer.email)).json(),
+      );
+      const created = adminCodBlockSchema.parse((await block({ userId: customer.id })).json());
+
+      const view = adminOrderSchema.parse(
+        (await as(staff, 'GET', `/admin/orders/${placed.orderId}`)).json(),
+      );
+
+      expect(view.codBlocked).toBe(true);
+      expect(view.codBlocks).toMatchObject([{ id: created.id, target: 'account' }]);
+    });
+  });
+
+  it('refuses switching an account’s own unpaid card order to COD once it is blocked (TM10)', async () => {
+    const customer = await signIn('customer');
+    const placed = placedOrderSchema.parse(
+      (await checkout(await cart(customer), 'card', phone())).json(),
+    );
+    await block({ userId: customer.id });
+
+    const switched = await as(customer, 'POST', `/store/orders/${placed.orderId}/switch-to-cod`);
+
+    expect(switched.statusCode).toBe(409);
+    expect(code(switched)).toBe('cod_unavailable');
   });
 
   it('refuses switching an unpaid card order to COD for a blocked phone', async () => {
@@ -238,7 +313,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
     });
 
     expect(switched.statusCode).toBe(409);
-    expect(code(switched)).toBe('cod_blocked');
+    expect(code(switched)).toBe('cod_unavailable');
   });
 
   it('shows staff the flag on an order already open, and leaves the order alone', async () => {

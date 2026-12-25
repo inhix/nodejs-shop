@@ -8,7 +8,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { OrderCaller, PayableOrder } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
-import { CodBlocksService, codBlocked } from './cod-blocks.service.js';
+import { CodBlocksService, codUnavailable } from './cod-blocks.service.js';
 import {
   lockersByCardOnly,
   MAX_OPEN_COD_ORDERS_PER_PHONE,
@@ -90,9 +90,12 @@ export class OrderActionsService {
         await this.payments.retireOpenAttempts(order.id, 'switched_to_cod', tx);
         // #299: the same block as checkout; card payment still works.
         if (
-          await this.codBlocks.isBlocked({ phone: order.customerPhone, userId: caller.userId }, tx)
+          await this.codBlocks.isBlocked(
+            { phone: order.customerPhone, userId: caller.userId, email: order.customerEmail },
+            tx,
+          )
         ) {
-          throw codBlocked();
+          throw codUnavailable();
         }
         await this.checkCodLimit(order.customerPhone, tx);
         const result = await this.orders.applyEvent(

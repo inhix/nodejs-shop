@@ -73,7 +73,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   only when every variant with it is sold out (#432); on a phone a bar with the length,
   the total and "Додати в кошик" follows once the main button scrolls away, submitting the same form.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
-  are for discount codes and cash-on-delivery blocks (#299).
+  are for discount codes and cash-on-delivery blocks (#299). An account's block also holds for
+  orders with the account's email, confirmed or not, placed by a guest or from another account, so
+  signing out does not avoid it (#423 M7).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
   calling module's transaction.
 
@@ -658,8 +660,9 @@ Checkout refuses a cart with short or off-sale lines (`cart_not_ready`) rather t
 a phone may have at most 2 cash-on-delivery orders on their way (a per-phone advisory lock keeps
 the count exact under concurrency), and a customer or guest cart at most 3 card orders waiting
 for payment (`too_many_unpaid_orders`, counted under the cart lock; guest orders keep a hash of
-their cart token for it, #182 H4). A total larger than a money column holds is refused with
-`order_too_large` (#182 H7). Fabric samples (ADR 0034) reserve no stock, an order takes at most 10
+their cart token for it, #182 H4). Orders by guests and by accounts without a confirmed email are
+also limited to 30 an hour per IP (`order_limit`, ADR 0014, #423). A total larger than
+a money column holds is refused with `order_too_large` (#182 H7). Fabric samples (ADR 0034) reserve no stock, an order takes at most 10
 (`too_many_samples`), and an order of samples alone is paid by card only
 (`cod_not_available_for_samples`), also when switching it to cash on delivery.
 
