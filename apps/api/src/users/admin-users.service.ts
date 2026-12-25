@@ -5,7 +5,7 @@ import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database } from '../database/drizzle.js';
+import type { Database, Transaction } from '../database/drizzle.js';
 import { SerialQueue } from '../database/serial-queue.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ProblemException } from '../http/problem-details.filter.js';
@@ -90,6 +90,27 @@ function refusalProblem(refusal: Refusal): ProblemException {
         detail: 'This user must verify their email before getting a staff role.',
       });
   }
+}
+
+interface LockedUser {
+  readonly id: string;
+  readonly role: Role;
+}
+
+/** The acting admin and the person, locked in ID order (no deadlocks). */
+function lockBoth(actorId: string, userId: string, tx: Transaction): Promise<LockedUser[]> {
+  return tx
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(inArray(users.id, [actorId, userId]))
+    .orderBy(users.id)
+    .for('update');
+}
+
+/** The actor's role may have changed since the request was authorized (#95). */
+function mayManage(locked: readonly LockedUser[], actorId: string): boolean {
+  const actor = locked.find((row) => row.id === actorId);
+  return actor !== undefined && hasPermission(actor.role, 'users:manage');
 }
 
 @Injectable()
@@ -188,13 +209,17 @@ export class AdminUsersService {
         if (role === 'customer') {
           await tx.delete(secondFactors).where(eq(secondFactors.userId, userId));
         }
+        const losesSecondFactor = role === 'customer' && target.secondFactor;
         await this.sessions.revokeAllForUser(userId, tx);
         await this.audit.record(
           {
             action: 'user.role_changed',
             entityType: 'user',
             entityId: userId,
-            changes: { role: { from: target.role, to: role } },
+            changes: {
+              role: { from: target.role, to: role },
+              ...(losesSecondFactor && { secondFactor: { from: true, to: false } }),
+            },
           },
           { actorId: actor.id, requestId },
           tx,
@@ -211,22 +236,13 @@ export class AdminUsersService {
   /** Signs a user out of every device, e.g. after a lost phone or a suspected break-in. */
   async revokeSessions(actor: User, userId: string, requestId: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      // The actor's role may have changed since the request was authorized; FOR SHARE makes a
-      // demotion of the actor wait until this is done (#95).
-      const [current] = await tx
-        .select({ role: users.role })
-        .from(users)
-        .where(eq(users.id, actor.id))
-        .for('share');
-      if (current === undefined || !hasPermission(current.role, 'users:manage')) {
+      // The person's row too: a sign-in or password change under way finishes first, and its new
+      // session ends here as well (#477 V6).
+      const locked = await lockBoth(actor.id, userId, tx);
+      if (!mayManage(locked, actor.id)) {
         throw this.refused('forbidden', 'revoke_sessions', actor.id, userId);
       }
-      const [target] = await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
-      if (target === undefined) throw notFound();
+      if (!locked.some((row) => row.id === userId)) throw notFound();
       await this.sessions.revokeAllForUser(userId, tx);
       await this.audit.record(
         { action: 'user.sessions_revoked', entityType: 'user', entityId: userId },
@@ -246,15 +262,8 @@ export class AdminUsersService {
       throw this.refused('own_second_factor', 'reset_second_factor', actor.id, userId);
     }
     await this.db.transaction(async (tx) => {
-      // Both users in ID order (no deadlocks).
-      const locked = await tx
-        .select({ id: users.id, role: users.role })
-        .from(users)
-        .where(inArray(users.id, [actor.id, userId]))
-        .orderBy(users.id)
-        .for('update');
-      const current = locked.find((row) => row.id === actor.id);
-      if (current === undefined || !hasPermission(current.role, 'users:manage')) {
+      const locked = await lockBoth(actor.id, userId, tx);
+      if (!mayManage(locked, actor.id)) {
         throw this.refused('forbidden', 'reset_second_factor', actor.id, userId);
       }
       if (!locked.some((row) => row.id === userId)) throw notFound();

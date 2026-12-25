@@ -687,6 +687,38 @@ describe('second factor of staff (real Postgres)', () => {
       });
       expect(response.statusCode).toBe(200);
       expect(await stateOf(await signIn(user))).toBe('off');
+      const [change] = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, user.id), eq(auditLog.action, 'user.role_changed')));
+      expect(change?.changes).toEqual({
+        role: { from: 'staff', to: 'customer' },
+        secondFactor: { from: true, to: false },
+      });
+    });
+  });
+
+  describe('without the key that encrypted the secret (#477 V7)', () => {
+    let rotated: NestFastifyApplication;
+    beforeAll(async () => {
+      rotated = await startApp({ SECOND_FACTOR_KEY: NEW_KEY });
+    });
+    afterAll(() => rotated.close());
+
+    const verify = async (user: Enrolled, code: string) =>
+      post('/me/second-factor/verify', await signIn(user), { code }, rotated);
+
+    it('still takes a recovery code, once, and refuses a wrong one', async () => {
+      const user = await enrolled();
+      const code = user.recoveryCodes[0] ?? '';
+      expect((await verify(user, code)).statusCode).toBe(200);
+      expectIncorrectCode(await verify(user, code));
+      expectIncorrectCode(await verify(user, 'ABCD-EFGH-IJKL-MNOP'));
+    });
+
+    it('calls a code from the app our fault, not a wrong code', async () => {
+      const user = await enrolled();
+      expect((await verify(user, codeNow(user.secret))).statusCode).toBe(500);
     });
   });
 

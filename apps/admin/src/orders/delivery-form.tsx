@@ -5,9 +5,17 @@ import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@sho
 import { useTranslations } from 'next-intl';
 import { useActionState, useState, useTransition } from 'react';
 
+import { typedIn } from '../products/form-input';
+import { keepingTyped } from '../staff/lost-answer';
+import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { changeDelivery, findPoints } from './delivery-actions';
 import { RECIPIENT_FIELDS } from './delivery-state';
-import type { FoundPoints } from './delivery-state';
+import type { DeliveryState, FoundPoints } from './delivery-state';
+
+const send = keepingTyped<DeliveryState>(changeDelivery, (form) => ({
+  result: 'unavailable',
+  typed: typedIn(form, RECIPIENT_FIELDS),
+}));
 
 interface DeliveryFormProps {
   orderId: string;
@@ -21,13 +29,13 @@ interface DeliveryFormProps {
 /** Corrects who collects the parcel and where (#470 S5), and says what the last change came to. */
 export function DeliveryForm({ orderId, customer, delivery, cod, allowed }: DeliveryFormProps) {
   const t = useTranslations('Delivery');
-  const [state, run, pending] = useActionState(changeDelivery, {});
+  const [state, run, pending] = useActionState(send, {});
+  const area = useAnswerFocus<HTMLElement>(state, pending);
   const { result, typed } = state;
   if (!allowed && result === undefined) return null;
   return (
-    <section aria-label={t('title')} className="mt-2 flex flex-col gap-3">
-      {/* Always there, so a screen reader hears the message when it appears. */}
-      <div aria-live="polite">
+    <section ref={area} aria-label={t('title')} className="mt-2 flex flex-col gap-3">
+      <div {...ANSWER} className="outline-none">
         {result !== undefined && (
           <Alert
             role="note"

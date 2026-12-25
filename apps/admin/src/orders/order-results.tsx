@@ -54,7 +54,7 @@ export function OrderResults({ view, loaded, allDone }: OrderResultsProps) {
           )}
         </p>
       ) : (
-        <OrderTable orders={items} />
+        <OrderTable orders={items} list={ordersHref(view)} />
       )}
       <ListPages
         first={cursor === undefined ? undefined : ordersHref(firstPage)}

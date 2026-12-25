@@ -24,6 +24,8 @@ import { incorrectCurrentPassword } from './current-password.js';
 import { verifyPassword } from './password.js';
 import { hashRecoveryCode, newRecoveryCodes, normalizeCode } from './recovery-codes.js';
 import { SecondFactorChanges } from './second-factor-changes.js';
+import { secretContext } from './second-factor-secret.js';
+import { sessionEnded } from './session-ended.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
 import { base32, matchingStep, totpUri } from './totp.js';
@@ -38,6 +40,9 @@ const SECRET_BYTES = 20;
 
 /** The name authenticator apps show beside the email. */
 const ISSUER = 'Магазин';
+
+/** A code from the app, unlike a recovery code. */
+const APP_CODE = /^\d{6}$/;
 
 /** What a request did, for the audit log, and the browser its new session belongs to. */
 export interface SecondFactorRequest {
@@ -75,14 +80,6 @@ function secondFactorOff(): ProblemException {
   return new ProblemException(HttpStatus.CONFLICT, {
     code: 'second_factor_off',
     detail: 'This account has no second factor.',
-  });
-}
-
-function sessionEnded(): ProblemException {
-  return new ProblemException(HttpStatus.UNAUTHORIZED, {
-    code: 'session_expired',
-    detail: 'Your session has ended. Sign in again.',
-    headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
   });
 }
 
@@ -280,9 +277,13 @@ export class SecondFactorService {
     const factor = await this.lockFactor(userId, tx);
     if (factor === undefined || factor.secretSealed === null) throw secondFactorOff();
     const code = normalizeCode(typed);
-    const secret = this.open(userId, factor.secretSealed);
-    const step = matchingStep(secret, code, new Date(), factor.lastUsedStep);
-    if (step !== undefined) {
+    const secret = this.openIfPossible(userId, factor.secretSealed);
+    // Recovery codes do not need the secret, so they still work without its key (#477 V7).
+    if (secret === undefined && APP_CODE.test(code)) {
+      throw unreadableSecret();
+    }
+    const step = secret && matchingStep(secret, code, new Date(), factor.lastUsedStep);
+    if (secret !== undefined && step !== undefined) {
       await tx
         .update(secondFactors)
         // Sealed again, so a new SECOND_FACTOR_KEY takes over as people sign in.
@@ -361,20 +362,24 @@ export class SecondFactorService {
   }
 
   private seal(userId: string, secret: Buffer): string {
-    return this.sealer.seal(secret.toString('base64url'), sealContext(userId));
+    return this.sealer.seal(secret.toString('base64url'), secretContext(userId));
   }
 
   private open(userId: string, sealed: string): Buffer {
-    const secret = this.sealer.open(sealed, sealContext(userId));
-    // The key was replaced without keeping the old one as SECOND_FACTOR_KEY_PREVIOUS.
-    if (secret === undefined) throw new Error('A second factor secret cannot be opened');
-    return Buffer.from(secret, 'base64url');
+    const secret = this.openIfPossible(userId, sealed);
+    if (secret === undefined) throw unreadableSecret();
+    return secret;
+  }
+
+  private openIfPossible(userId: string, sealed: string): Buffer | undefined {
+    const secret = this.sealer.open(sealed, secretContext(userId));
+    return secret === undefined ? undefined : Buffer.from(secret, 'base64url');
   }
 }
 
-/** Bound into the sealed value, so a secret copied to another user's row does not open there. */
-function sealContext(userId: string): string {
-  return `second-factor:${userId}`;
+/** The key was replaced and SECOND_FACTOR_KEY_PREVIOUS does not hold the old one: our fault, 500. */
+function unreadableSecret(): Error {
+  return new Error('A second factor secret cannot be opened');
 }
 
 /** Customers have none, and replacing one needs a session that passed the current one. */

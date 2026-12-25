@@ -51,6 +51,12 @@ export class TokenSealer {
       .join('.');
   }
 
+  /** False for a value that will not open any more once the previous key is removed. */
+  usesCurrentKey(sealed: string): boolean {
+    const [version, keyId] = sealed.split('.');
+    return version === VERSION && keyId === this.current.id;
+  }
+
   /**
    * The token, or undefined when the value is malformed, tampered with, for another context, or
    * sealed with a key no longer configured.

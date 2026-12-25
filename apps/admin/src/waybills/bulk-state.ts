@@ -23,6 +23,8 @@ export interface BulkState {
   readonly problem?: 'empty' | 'invalid' | WaybillRefusal;
   /** Names of the fields that make no sense. */
   readonly invalid?: readonly string[];
+  /** Those of them that are weights which look like grams (#477 V20). */
+  readonly heavy?: readonly string[];
   /** Orders whose waybills are being created, by number. */
   readonly queued?: readonly string[];
   readonly refused?: readonly BulkRefusal[];

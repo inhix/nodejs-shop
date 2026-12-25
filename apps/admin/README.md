@@ -72,6 +72,9 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
 - A form with typed text keeps it instead: `keepingTyped` (`src/staff/lost-answer.ts`) turns a lost
   answer into the form's `unavailable` result. It does not load the page again, so that message tells
   staff to do it. These forms need JavaScript.
+- After an answer the focus goes to the refused field, or to the result when the button that sent the
+  form is gone (`useAnswerFocus`, `src/staff/use-answer-focus.ts`): forms on the order page and
+  the waybills for several orders.
 
 ## Endpoints
 
@@ -96,7 +99,9 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   customer, pickup point, waybill, payments, refunds, receipts and history with who did each step.
   The shop's own failure codes are explained; a provider's are shown as they are. An unknown order
   is a 404. The buttons (#428) follow the API's `allowedActions`; `order-actions.ts` runs them and
-  loads the page again after any answer from the API. The
+  loads the page again after any answer from the API. `missing-buttons.ts` says why a button staff may
+  look for is not there (#477). The address keeps the list it was opened from (`list=`), so "До списку
+  замовлень" leads back to the same filters and page. The
   customer's section shows active cash-on-delivery blocks and changes them (#429); the
   waybill section creates and deletes the Nova Poshta waybill (#436; locally against the fake,
   `docs/runbooks/nova-poshta-sandbox.md`).
@@ -114,7 +119,8 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   straight to storage like a category's, several at a time, and are put in order like categories.
 - `/waybills`: orders by where their waybill stands (#438), `src/waybills/`. `?view=` is `none` (the
   default), `ready`, `attention` or `moving`, the API's `waybill` filter. The first list is also a form that asks for up to 50
-  waybills at once (#439): sizes once for all, a weight for each order to include.
+  waybills at once (#439): sizes once for all, a weight for each order to include. A weight over 30 kg
+  is taken for grams (`HEAVY_KG`): the order's own page asks to confirm it, this form refuses it.
 - `/discounts`: discount codes, newest first (#487), `src/discounts/`, with `q` (part of the code) and
   `state` (`on` or `off`). One label says whether a code works now (`discount-state.ts`).
   `/discounts/new` and `/discounts/<id>` create, change and delete one. Dates are Kyiv days, the last

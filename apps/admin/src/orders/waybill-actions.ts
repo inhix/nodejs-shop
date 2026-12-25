@@ -6,7 +6,7 @@ import { refresh } from 'next/cache';
 import { getApiClient } from '../api-client';
 import { refusalFrom } from './api-refusal';
 import { parcelNumber } from './parcel-number';
-import { PARCEL_FIELDS, waybillRefusalOf } from './waybill-state';
+import { HEAVY_KG, isOtherParcel, PARCEL_FIELDS, waybillRefusalOf } from './waybill-state';
 import type { ParcelField, WaybillDone, WaybillState } from './waybill-state';
 
 /**
@@ -44,6 +44,10 @@ async function createWaybill(id: string, form: FormData): Promise<WaybillState> 
     const wrong = new Set(parcel.error.issues.map((issue) => issue.path[0]));
     return { invalid: PARCEL_FIELDS.filter((name) => wrong.has(name)), typed };
   }
+  // The box is ticked for one weight: another one typed since is asked about again.
+  if (parcel.data.weightKg > HEAVY_KG && form.get('heavy') !== typed.weightKg) {
+    return { heavy: true, typed };
+  }
   const client = await getApiClient();
   let answer: unknown;
   const refusal = await refusalFrom(async () => {
@@ -57,7 +61,9 @@ async function createWaybill(id: string, form: FormData): Promise<WaybillState> 
   refresh();
   if (refusal !== null) return { refusal: waybillRefusalOf(refusal), typed };
   const shipment = adminShipmentSchema.safeParse(answer);
-  return shipment.success ? { done: doneAs(shipment.data.status) } : { refusal: 'generic', typed };
+  if (!shipment.success) return { refusal: 'generic', typed };
+  if (isOtherParcel(shipment.data, parcel.data)) return { refusal: 'parcel_ignored', typed };
+  return { done: doneAs(shipment.data.status) };
 }
 
 async function deleteWaybill(id: string, shipmentId: string): Promise<WaybillState> {

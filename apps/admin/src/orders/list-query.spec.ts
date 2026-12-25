@@ -1,7 +1,14 @@
 import { adminOrderListQuerySchema, ORDER_STATUSES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { isFiltered, NEEDS_ACTION, ordersHref, parseOrdersView, toApiQuery } from './list-query';
+import {
+  isFiltered,
+  listOf,
+  NEEDS_ACTION,
+  ordersHref,
+  parseOrdersView,
+  toApiQuery,
+} from './list-query';
 import type { OrdersView } from './list-query';
 
 describe('parseOrdersView', () => {
@@ -114,4 +121,15 @@ it('knows whether staff narrowed the list; the view and the page are not filters
 it('waits for staff only in statuses that are not over', () => {
   expect(NEEDS_ACTION).not.toContain('completed');
   expect(NEEDS_ACTION).not.toContain('pending_payment');
+});
+
+describe('listOf', () => {
+  it('leads only to the orders list, whatever the address says (#477 V22)', () => {
+    expect(listOf({})).toBe('/orders');
+    expect(listOf({ list: ['view=all', 'x'] })).toBe('/orders');
+    expect(listOf({ list: 'https://evil.test/?view=all' })).toBe('/orders');
+    expect(listOf({ list: 'view=all&q=№1042&next=//evil.test' })).toBe(
+      ordersHref({ view: 'all', q: '№1042' }),
+    );
+  });
 });
