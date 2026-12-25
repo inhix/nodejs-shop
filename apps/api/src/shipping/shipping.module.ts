@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 
+import { OFFICIAL_PROVIDER_URLS } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
 import { DirectorySyncJob } from './directory-sync.job.js';
@@ -11,7 +12,7 @@ import {
   AdminShipmentsController,
 } from './admin-shipments.controller.js';
 import { CreateWaybillJob } from './create-waybill.job.js';
-import { NovaPoshtaProvider } from './nova-poshta/nova-poshta.provider.js';
+import { NovaPoshtaProvider, OFFICIAL_PRINT_URL } from './nova-poshta/nova-poshta.provider.js';
 import { ParcelTrackingJob } from './parcel-tracking.job.js';
 import type { NovaPoshtaSender } from './nova-poshta/nova-poshta.provider.js';
 import { RetryWaybillsJob } from './retry-waybills.job.js';
@@ -28,6 +29,10 @@ export function shippingProvider(config: AppConfig): ShippingProvider | undefine
     ? undefined
     : new NovaPoshtaProvider({
         baseUrl: config.NOVA_POSHTA_API_URL,
+        // Any other API address is a stand-in, which prints too: a test must not reach the real one.
+        ...(config.NOVA_POSHTA_API_URL === OFFICIAL_PROVIDER_URLS.NOVA_POSHTA_API_URL && {
+          printUrl: OFFICIAL_PRINT_URL,
+        }),
         apiKey: config.NOVA_POSHTA_API_KEY,
         ...(senderOf(config) !== undefined && { sender: senderOf(config) }),
       });

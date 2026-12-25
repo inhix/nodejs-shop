@@ -1,15 +1,22 @@
-import type { AdminOrder, AdminShipment } from '@shop/contracts';
+import type { AdminOrder, AdminShipment, WaybillPrintFormat } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import { useFormatter, useTranslations } from 'next-intl';
 
+import { PrintForm } from '../waybills/print-form';
 import { isKnownCarrierError } from './carrier-error';
 import { missingWaybillButton } from './missing-buttons';
 import { OrderSection } from './order-section';
 import { useOrderTime } from './use-order-time';
 import { WaybillForms } from './waybill-forms';
 
+interface OrderWaybillProps {
+  order: AdminOrder;
+  /** What this browser printed last. */
+  printFormat: WaybillPrintFormat;
+}
+
 /** The order's latest Nova Poshta waybill, where its parcel is, and what staff can do with it. */
-export function OrderWaybill({ order }: { order: AdminOrder }) {
+export function OrderWaybill({ order, printFormat }: OrderWaybillProps) {
   const t = useTranslations('OrderWaybill');
   const tRefusal = useTranslations('Waybill.refusals');
   const { shipment } = order;
@@ -20,6 +27,10 @@ export function OrderWaybill({ order }: { order: AdminOrder }) {
         <p className="text-muted-foreground">{t('none')}</p>
       ) : (
         <Waybill shipment={shipment} />
+      )}
+      {/* Until the parcel is handed over; a cancelled order's must not be sent. */}
+      {shipment?.status === 'created' && order.status === 'fulfilling' && (
+        <PrintForm orderIds={[order.id]} format={printFormat} />
       )}
       {/* In one place with or without a waybill: the first one must not lose the form's result. */}
       <WaybillForms

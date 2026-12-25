@@ -1525,6 +1525,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/shipments/print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Labels or waybills to print, as one PDF (permission `orders:read`)
+         * @description Made by Nova Poshta, for up to 50 orders whose parcels are still with the shop. `format`: `labels_a4` (six labels to a sheet), `labels_100x100` (for a label printer) or `waybills` (the waybill itself on A4). All or nothing: one order that cannot be printed stops the request, so no parcel is left without its label unnoticed.
+         */
+        get: operations["printWaybills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -2056,6 +2076,8 @@ export interface components {
                 orderId: string;
             }[];
         };
+        /** @enum {string} */
+        WaybillPrintFormat: "labels_a4" | "labels_100x100" | "waybills";
         /** @description Ends the user's sessions (ADR 0012). */
         ChangeRoleRequest: {
             role: components["schemas"]["Role"];
@@ -11144,6 +11166,87 @@ export interface operations {
                 };
             };
             /** @description Nova Poshta is not set up for this shop (`shipping_not_configured`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    printWaybills: {
+        parameters: {
+            query: {
+                format: components["schemas"]["WaybillPrintFormat"];
+                orderId: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Some orders have no waybill, or their parcel is already with Nova Poshta (`waybill_not_printable`, with their `orderIds`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nova Poshta sent no PDF (`carrier_unavailable`), or is not set up for this shop (`shipping_not_configured`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

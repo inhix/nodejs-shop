@@ -10,6 +10,7 @@ import { getApiClient } from '../../../../api-client';
 import { listOf } from '../../../../orders/list-query';
 import { OrderDetails } from '../../../../orders/order-details';
 import { requireStaff } from '../../../../staff/current-staff';
+import { lastPrintFormat } from '../../../../waybills/print-format';
 
 /** Asked once per request: the page and its title both need it. */
 const loadOrder = cache(async (id: string) => {
@@ -34,7 +35,15 @@ export default async function OrderPage({ params, searchParams }: PageProps<'/or
   const id = idParamsSchema.safeParse(await params);
   if (!id.success) notFound();
   const loaded = await loadOrder(id.data.id);
-  if (loaded.ok) return <OrderDetails order={loaded.data} backTo={listOf(await searchParams)} />;
+  if (loaded.ok) {
+    return (
+      <OrderDetails
+        order={loaded.data}
+        backTo={listOf(await searchParams)}
+        printFormat={await lastPrintFormat()}
+      />
+    );
+  }
   if (loaded.error.status === 404) notFound();
   const t = await getTranslations('Order');
   return (

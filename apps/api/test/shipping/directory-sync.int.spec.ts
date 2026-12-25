@@ -84,6 +84,10 @@ class FakeCarrier implements ShippingProvider {
     return Promise.reject(new Error('not used by the sync'));
   }
 
+  printWaybills(): Promise<Buffer> {
+    return Promise.reject(new Error('not used by the sync'));
+  }
+
   private async page<T>(items: readonly T[], page: number): Promise<DirectoryPage<T>> {
     this.calls += 1;
     if (this.hold !== undefined) await this.hold;

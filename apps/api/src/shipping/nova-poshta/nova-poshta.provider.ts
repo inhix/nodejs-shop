@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import type { WaybillPrintFormat } from '@shop/contracts';
 import { z } from 'zod';
 
 import { CARRIER_CALL_LIMIT_MS } from '../shipping-provider.js';
@@ -26,7 +27,8 @@ import {
  * Our own Nova Poshta client (ADR 0020), written from docs/vendor/nova-poshta/api.md. One JSON
  * endpoint for every method; **every answer is HTTP 200**, so failures are read from the body
  * (`success`, `errorCodes`). The API key travels in the request body: bodies are never logged,
- * and errors carry Nova Poshta's codes only.
+ * and errors carry Nova Poshta's codes only. Printing is the exception: the key is in the address
+ * (see `printWaybills`).
  */
 
 /** "Document already deleted": a repeated delete is done, not an error (#251). */
@@ -93,6 +95,9 @@ export const TRACKING_BATCH = 100;
 const totalSchema = z.object({ totalCount: z.coerce.number().int().nonnegative() });
 const infoLinesSchema = z.array(z.string());
 
+/** Where Nova Poshta's printable files are (docs/vendor/nova-poshta/api.md, "Printing"). */
+export const OFFICIAL_PRINT_URL = 'https://my.novaposhta.ua';
+
 /** The shop's own references for waybills (docs/vendor/nova-poshta/api.md, "sender"). */
 export interface NovaPoshtaSender {
   readonly ref: string;
@@ -106,6 +111,8 @@ export interface NovaPoshtaSender {
 
 export interface NovaPoshtaOptions {
   readonly baseUrl: string;
+  /** Where labels and waybills to print come from; `baseUrl` when left out, as for the fake. */
+  readonly printUrl?: string;
   /** Sent in every request body; never logged. */
   readonly apiKey: string;
   /** Needed for waybills only; the directory sync works without it. */
@@ -262,6 +269,39 @@ export class NovaPoshtaProvider implements ShippingProvider {
     });
   }
 
+  /**
+   * A file from `my.novaposhta.ua`, not a method of the API: **the key is part of the address**, so
+   * the address stays in here: no error names it or keeps the failure `fetch` threw. What Nova
+   * Poshta answers for a wrong key or an unknown waybill is not documented, so only a real PDF
+   * counts, and a redirect (to a sign-in page, say) is not followed.
+   */
+  async printWaybills(numbers: readonly string[], format: WaybillPrintFormat): Promise<Buffer> {
+    if (numbers.length === 0 || !numbers.every((number) => /^\d+$/.test(number))) {
+      throw new Error('Waybill numbers to print are digits only');
+    }
+    const fail = (what: string, retryable: boolean) =>
+      new ShippingProviderError('nova_poshta', `Nova Poshta ${what} for printing ${format}`, {
+        retryable,
+      });
+    let response: Response;
+    let file: Buffer;
+    try {
+      response = await fetch(
+        (this.options.printUrl ?? this.options.baseUrl) +
+          printPath(numbers, format, encodeURIComponent(this.options.apiKey)),
+        { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) },
+      );
+      file = Buffer.from(await response.arrayBuffer());
+    } catch {
+      throw fail('did not answer', true);
+    }
+    if (!response.ok) {
+      throw fail(`answered HTTP ${String(response.status)}`, response.status >= 500);
+    }
+    if (!file.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw fail('sent no PDF', false);
+    return file;
+  }
+
   private sender(): NovaPoshtaSender {
     if (this.options.sender === undefined) {
       throw new ShippingProviderError('nova_poshta', 'The shop has no Nova Poshta sender set up');
@@ -350,6 +390,21 @@ export class NovaPoshtaProvider implements ShippingProvider {
     const answer = envelopeSchema.safeParse(safeJson(text));
     if (!answer.success) throw nonsense(method);
     return answer.data;
+  }
+}
+
+/** The addresses of docs/vendor/nova-poshta/api.md, "Printing"; they differ for one and several. */
+function printPath(numbers: readonly string[], format: WaybillPrintFormat, key: string): string {
+  const one = numbers.length === 1;
+  const each = numbers.map((number) => `orders[]/${number}`).join('/');
+  const orders = one ? each : `orders/${numbers.join(',')}`;
+  switch (format) {
+    case 'labels_a4':
+      return `/orders/printMarking85x85/${orders}/type/pdf8/apiKey/${key}`;
+    case 'labels_100x100':
+      return `/orders/printMarking100x100/${orders}/type/pdf/${one ? `apiKey/${key}/zebra` : `zebra/zebra/apiKey/${key}`}`;
+    case 'waybills':
+      return `/orders/printDocument/${each}/type/pdf/apiKey/${key}`;
   }
 }
 

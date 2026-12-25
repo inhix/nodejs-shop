@@ -32,6 +32,9 @@ Nothing leaves this machine.
    - **the next waybill**: create it; refuse it; create it but drop the answer (`needs_check`);
      or be unavailable (`queued`, then the worker creates it).
 
+Printing (#440) works too: the labels are test PDFs that say so. With any `NOVA_POSHTA_API_URL` but
+the official one, files to print come from that same address, never from the real Nova Poshta.
+
 It also refuses what Nova Poshta does: a recipient's name in Latin letters, payment control at a
 locker, and deleting a waybill once the parcel was handed over.
 
