@@ -182,6 +182,11 @@ describe('the database the migrations build (real Postgres)', () => {
         AND NOT EXISTS (
           SELECT 1 FROM pg_index i
           WHERE i.indrelid = k.conrelid
+            -- A partial index serves the key only when it holds every row that has one (#484).
+            AND (i.indpred IS NULL
+              OR pg_get_expr(i.indpred, i.indrelid) = format('(%s IS NOT NULL)', (
+                SELECT quote_ident(a.attname) FROM pg_attribute a
+                WHERE a.attrelid = k.conrelid AND a.attnum = k.conkey[1])))
             AND (i.indkey::int2[])[0:cardinality(k.conkey) - 1] @> k.conkey
             AND (i.indkey::int2[])[0:cardinality(k.conkey) - 1] <@ k.conkey)`);
     expect(result.rows.map((row) => row.name)).toEqual([]);
