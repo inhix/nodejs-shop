@@ -28,7 +28,7 @@ vi.mock('next/headers', () => ({
 const id = (n: number) => `01937a5e-0000-7000-8000-00000000000${String(n)}`;
 const AT = '2026-12-24T10:00:00.000Z';
 const uah = (amount: number) => ({ amount, currency: 'UAH' });
-const stock = (available: number) => ({ onHand: available, reserved: 0, available });
+const stock = (available: number) => ({ onHand: available, reserved: 0, available, version: 1 });
 
 const VARIANT: AdminProduct['variants'][number] = {
   id: id(5),

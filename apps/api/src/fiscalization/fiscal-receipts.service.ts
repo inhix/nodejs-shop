@@ -255,12 +255,15 @@ export class FiscalReceiptsService {
   /**
    * Closes the day's shift (the nightly job, #261). First waits, up to 5 minutes, while receipts
    * started in the last hour are still pending, because Checkbox closes a shift only once all its
-   * transactions are done; then closes it. Throws (the job retries) when that is not possible yet.
+   * transactions are done; then closes it. Throws (the job retries) when that is not possible yet,
+   * and for the wrong register: a development worker with live keys must not end the shop's real
+   * shift (#427 O10).
    */
   async closeShift(
     options: { waitMs?: number; pollMs?: number } = {},
   ): Promise<'closed' | 'no_shift' | 'not_configured'> {
     if (this.provider === undefined) return 'not_configured';
+    await this.checkRegister(this.provider);
     const deadline = Date.now() + (options.waitMs ?? CLOSE_WAIT_MS);
     for (;;) {
       const [unfinished] = await this.db

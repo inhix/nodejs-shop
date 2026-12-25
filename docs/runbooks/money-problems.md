@@ -215,6 +215,15 @@ together (a provider outage), one email stands for all of them.
      for 24 hours (`shipping.retry_waybills`), then sends "Накладну не створено" with the order
      number (section above). To send the parcel another way sooner, delete the waiting waybill in
      the admin first.
+   - `shipping.sync_directory`: the nightly copy of Nova Poshta's branches. Checkout goes on with the
+     branches it has. If the log says "would close too many points", Nova Poshta's answer called more
+     than 20% of them gone or closed, so the shop closed none. Ask a developer to run
+     `pnpm --filter @shop/api shipping:sync` and, if it fails again, to compare a few branches with
+     Nova Poshta's site: they may have renamed a status. Until it is fixed, a customer can choose a
+     branch that has closed.
+   - `shipping.track_parcels`: Nova Poshta did not answer, or some parcels could not be updated. The
+     others were. The next run, at most 2 hours later, tries again; if the alert comes back, ask a
+     developer to look in the log for "Could not track a parcel".
    - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.
 
 A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail

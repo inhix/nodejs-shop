@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { inArray, lt, sql } from 'drizzle-orm';
+import { lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -32,14 +32,20 @@ export class SearchCleanupJob implements JobHandler<Record<string, never>> {
     let total = 0;
     for (;;) {
       const old = this.db
-        .select({ id: searchCounts.id })
+        .select({
+          day: searchCounts.day,
+          locale: searchCounts.locale,
+          query: searchCounts.query,
+        })
         .from(searchCounts)
         .where(lt(searchCounts.day, sql`${TODAY} - ${SEARCH_COUNT_DAYS}::int`))
         .limit(SEARCH_CLEANUP_BATCH);
       const deleted = await this.db
         .delete(searchCounts)
-        .where(inArray(searchCounts.id, old))
-        .returning({ id: searchCounts.id });
+        .where(
+          sql`(${searchCounts.day}, ${searchCounts.locale}, ${searchCounts.query}) IN (${old})`,
+        )
+        .returning({ day: searchCounts.day });
       total += deleted.length;
       if (deleted.length < SEARCH_CLEANUP_BATCH) break;
     }

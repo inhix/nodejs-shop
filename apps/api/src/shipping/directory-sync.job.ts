@@ -2,12 +2,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
-import { and, count, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { DRIZZLE, PG_POOL } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
+import { badDataCode } from '../database/errors.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { searchKey } from './search-key.js';
 import { deliveryCities, pickupPoints } from './shipping.schema.js';
@@ -15,11 +16,11 @@ import { SHIPPING_PROVIDER, ShippingProviderError } from './shipping-provider.js
 import type { DirectoryPage, ShippingProvider } from './shipping-provider.js';
 
 /**
- * A complete sync that finds fewer offered points than this share of the active ones
- * deactivates nothing (#241, decision 3): a truncated answer from the carrier must not close
- * half the country's branches.
+ * A sync that would close more than this share of the active points closes none (#241, decision
+ * 3): a truncated answer, or a status Nova Poshta renamed (#470 S3), must not close half the
+ * country's branches.
  */
-export const MIN_SEEN_SHARE = 0.8;
+export const MAX_CLOSED_SHARE = 0.2;
 
 /** Between pages, so the nightly sync stays under the carrier's rate limit (ADR 0020). */
 const DEFAULT_PAGE_PAUSE_MS = 1_000;
@@ -57,9 +58,11 @@ export type DirectorySyncResult =
  * Copies the carrier's cities and pickup points into Postgres, every night at 03:00 Kyiv time
  * (ADR 0020, #241). Checkout and the storefront read the copy, never the live API.
  *
- * - Upserts by `(carrier, provider_ref)`; every row seen gets `last_seen_at` = the sync's start.
- * - Only a complete sync deactivates points it did not see, and only if it saw at least
- *   `MIN_SEEN_SHARE` of the active ones. A failed sync deactivates nothing; the job retries.
+ * - Upserts by `(carrier, provider_ref)`; every row stored gets `last_seen_at` = the sync's start.
+ *   An active point the carrier now calls closed is left as it is until the end.
+ * - Only a complete sync deactivates points, gone or closed, in its last step, and only if they are
+ *   at most `MAX_CLOSED_SHARE` of the active ones. Otherwise the job fails, which alerts staff.
+ *   A sync that fails halfway deactivates nothing; the job retries.
  * - Rows are never deleted: orders and shipments refer to them.
  * - A city is active while it has an active point.
  *
@@ -87,7 +90,12 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
 
   async handle(): Promise<void> {
     try {
-      await this.sync();
+      const result = await this.sync();
+      // Not retried: the same answer minutes later would be refused too. The failed job alerts
+      // staff (`job.failed`).
+      if (result.outcome === 'synced' && result.deactivationSkipped) {
+        throw new UnrecoverableError('Directory sync refused to close too many pickup points');
+      }
     } catch (error) {
       // Refused (a bad key, say): retrying the same call cannot help. Fail now, visibly.
       if (error instanceof ShippingProviderError && !error.retryable) {
@@ -135,37 +143,38 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
   private async syncLocked(provider: ShippingProvider): Promise<DirectorySyncResult> {
     const startedAt = await this.databaseNow();
     const carrier = provider.carrier;
+    const activeBefore = await this.db.$count(pickupPoints, activeAt(carrier));
     let skipped = 0;
 
     let cities = 0;
     await this.eachPage(
       (page) => provider.listCities(page),
       async (page) => {
-        skipped += page.skipped;
-        cities += page.items.length;
-        if (page.items.length === 0) return;
-        await this.db
-          .insert(deliveryCities)
-          .values(
-            page.items.map((city) => ({
-              carrier,
-              providerRef: city.providerRef,
-              name: city.name,
-              region: city.region,
-              searchKey: searchKey(city.name),
-              lastSeenAt: startedAt,
-            })),
-          )
-          .onConflictDoUpdate({
-            target: [deliveryCities.carrier, deliveryCities.providerRef],
-            set: {
-              name: excluded('name'),
-              region: excluded('region'),
-              searchKey: excluded('search_key'),
-              lastSeenAt: excluded('last_seen_at'),
-              updatedAt: sql`now()`,
-            },
-          });
+        const rows = page.items.map((city) => ({
+          carrier,
+          providerRef: city.providerRef,
+          name: city.name,
+          region: city.region,
+          searchKey: searchKey(city.name),
+          lastSeenAt: startedAt,
+        }));
+        const stored = await this.storeRows(rows, (values) =>
+          this.db
+            .insert(deliveryCities)
+            .values(values)
+            .onConflictDoUpdate({
+              target: [deliveryCities.carrier, deliveryCities.providerRef],
+              set: {
+                name: excluded('name'),
+                region: excluded('region'),
+                searchKey: excluded('search_key'),
+                lastSeenAt: excluded('last_seen_at'),
+                updatedAt: sql`now()`,
+              },
+            }),
+        );
+        cities += stored;
+        skipped += page.skipped + rows.length - stored;
       },
     );
 
@@ -184,7 +193,6 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
     await this.eachPage(
       (page) => provider.listPoints(page),
       async (page) => {
-        skipped += page.skipped;
         const rows = page.items.flatMap((point) => {
           const cityId = cityIds.get(point.cityRef);
           if (cityId === undefined) {
@@ -215,37 +223,46 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
             },
           ];
         });
-        points += rows.length;
-        if (rows.length === 0) return;
-        await this.db
-          .insert(pickupPoints)
-          .values(rows)
-          .onConflictDoUpdate({
-            target: [pickupPoints.carrier, pickupPoints.providerRef],
-            set: {
-              cityId: excluded('city_id'),
-              kind: excluded('kind'),
-              number: excluded('number'),
-              name: excluded('name'),
-              shortAddress: excluded('short_address'),
-              searchKey: excluded('search_key'),
-              postalCode: excluded('postal_code'),
-              latitude: excluded('latitude'),
-              longitude: excluded('longitude'),
-              maxWeightKg: excluded('max_weight_kg'),
-              schedule: excluded('schedule'),
-              providerType: excluded('provider_type'),
-              providerCategory: excluded('provider_category'),
-              providerStatus: excluded('provider_status'),
-              isActive: excluded('is_active'),
-              lastSeenAt: excluded('last_seen_at'),
-              updatedAt: sql`now()`,
-            },
-          });
+        const stored = await this.storeRows(rows, (values) =>
+          this.db
+            .insert(pickupPoints)
+            .values(values)
+            .onConflictDoUpdate({
+              target: [pickupPoints.carrier, pickupPoints.providerRef],
+              // An active point now closed keeps its old `last_seen_at`, like one that is gone:
+              // `finish` closes both, or neither.
+              setWhere: sql`excluded.is_active OR NOT ${pickupPoints.isActive}`,
+              set: {
+                cityId: excluded('city_id'),
+                kind: excluded('kind'),
+                number: excluded('number'),
+                name: excluded('name'),
+                shortAddress: excluded('short_address'),
+                searchKey: excluded('search_key'),
+                postalCode: excluded('postal_code'),
+                latitude: excluded('latitude'),
+                longitude: excluded('longitude'),
+                maxWeightKg: excluded('max_weight_kg'),
+                schedule: excluded('schedule'),
+                providerType: excluded('provider_type'),
+                providerCategory: excluded('provider_category'),
+                providerStatus: excluded('provider_status'),
+                isActive: excluded('is_active'),
+                lastSeenAt: excluded('last_seen_at'),
+                updatedAt: sql`now()`,
+              },
+            }),
+        );
+        points += stored;
+        skipped += page.skipped + rows.length - stored;
       },
     );
 
-    const { deactivated, deactivationSkipped } = await this.finish(carrier, startedAt, offered);
+    const { deactivated, deactivationSkipped } = await this.finish(
+      carrier,
+      startedAt,
+      activeBefore,
+    );
     const result = {
       outcome: 'synced',
       cities,
@@ -263,40 +280,49 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
     return result;
   }
 
-  /** Deactivates unseen points (unless the share check refuses) and recomputes active cities. */
+  /**
+   * Stores a page's rows and says how many. One Postgres refuses (the same `Ref` twice on a page,
+   * a character it cannot keep) must not stop the sync every night (#470 S12): the page is then
+   * stored row by row, without the odd ones.
+   */
+  private async storeRows<T extends { readonly providerRef: string }>(
+    rows: readonly T[],
+    store: (rows: T[]) => PromiseLike<unknown>,
+  ): Promise<number> {
+    if (rows.length === 0) return 0;
+    try {
+      await store([...rows]);
+      return rows.length;
+    } catch (error) {
+      const code = badDataCode(error);
+      if (code === undefined) throw error;
+      if (rows.length === 1) {
+        this.logger.warn({ providerRef: rows[0]?.providerRef, code }, 'Directory row not stored');
+        return 0;
+      }
+    }
+    let stored = 0;
+    for (const row of rows) stored += await this.storeRows([row], store);
+    return stored;
+  }
+
+  /** Closes points gone or closed (unless there are too many) and recomputes active cities. */
   private async finish(
     carrier: ShippingProvider['carrier'],
     startedAt: Date,
-    offeredSeen: number,
+    activeBefore: number,
   ): Promise<{ deactivated: number; deactivationSkipped: boolean }> {
     return this.db.transaction(async (tx) => {
-      const [active] = await tx
-        .select({ count: count() })
-        .from(pickupPoints)
-        .where(and(eq(pickupPoints.carrier, carrier), eq(pickupPoints.isActive, true)));
-      // Active now: the offered points this run stored, plus active points it did not see. The
-      // check refuses when deactivating the unseen ones would close over 20% of them.
-      const activeBefore = active?.count ?? 0;
-      let deactivated = 0;
-      const deactivationSkipped = offeredSeen < MIN_SEEN_SHARE * activeBefore;
+      const gone = and(activeAt(carrier), lt(pickupPoints.lastSeenAt, startedAt));
+      const closing = await tx.$count(pickupPoints, gone);
+      const deactivationSkipped = closing > MAX_CLOSED_SHARE * activeBefore;
       if (deactivationSkipped) {
         this.logger.error(
-          { offeredSeen, activeBefore },
-          'Directory sync saw too few points; deactivated nothing',
+          { closing, activeBefore },
+          'Directory sync would close too many points; closed none',
         );
       } else {
-        const gone = await tx
-          .update(pickupPoints)
-          .set({ isActive: false })
-          .where(
-            and(
-              eq(pickupPoints.carrier, carrier),
-              eq(pickupPoints.isActive, true),
-              lt(pickupPoints.lastSeenAt, startedAt),
-            ),
-          )
-          .returning({ id: pickupPoints.id });
-        deactivated = gone.length;
+        await tx.update(pickupPoints).set({ isActive: false }).where(gone);
       }
       await tx.execute(sql`
         UPDATE ${deliveryCities} AS c
@@ -310,7 +336,7 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
         ) AS w
         WHERE c.id = w.id AND c.is_active IS DISTINCT FROM w.has_points
       `);
-      return { deactivated, deactivationSkipped };
+      return { deactivated: deactivationSkipped ? 0 : closing, deactivationSkipped };
     });
   }
 
@@ -325,7 +351,13 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
       const result = await fetchPage(page);
       await store(result);
       seen += result.items.length + result.skipped;
-      if (result.items.length + result.skipped === 0 || seen >= result.total) return;
+      if (seen >= result.total) return;
+      // An incomplete answer is not a complete directory (#470 S11): fail, so the job tries again.
+      if (result.items.length + result.skipped === 0) {
+        throw new Error(
+          `The directory ended after ${String(seen)} of ${String(result.total)} rows`,
+        );
+      }
     }
     throw new Error(`The directory has more than ${String(MAX_PAGES)} pages`);
   }
@@ -336,6 +368,11 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
     if (now === undefined) throw new Error('Postgres did not answer SELECT now()');
     return new Date(now);
   }
+}
+
+/** The carrier's points customers can pick now. */
+function activeAt(carrier: ShippingProvider['carrier']) {
+  return and(eq(pickupPoints.carrier, carrier), eq(pickupPoints.isActive, true));
 }
 
 /** `excluded.<column>` in an upsert: the value the insert tried to write. Code constants only. */

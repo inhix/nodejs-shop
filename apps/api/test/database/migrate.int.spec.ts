@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,6 +108,43 @@ describe('runMigrations (real Postgres)', () => {
     expect(await runMigrations({ databaseUrl: url, migrationsFolder: REAL_MIGRATIONS })).toEqual({
       applied: 0,
       total: first.total,
+    });
+  });
+
+  it('0070 keeps every search count, one per spelling of the apostrophe', async () => {
+    const url = await freshDatabase();
+    // The committed migrations up to the one before.
+    const before = mkdtempSync(join(tmpdir(), 'shop-migrations-'));
+    cpSync(REAL_MIGRATIONS, before, { recursive: true });
+    const journalFile = join(before, 'meta', '_journal.json');
+    const journal = JSON.parse(readFileSync(journalFile, 'utf8')) as { entries: unknown[] };
+    writeFileSync(
+      journalFile,
+      JSON.stringify({ ...journal, entries: journal.entries.slice(0, 70) }),
+    );
+    await runMigrations({ databaseUrl: url, migrationsFolder: before });
+
+    await withClient(url, async (client) => {
+      await client.query(`
+        INSERT INTO search_counts (day, locale, query, searches) VALUES
+          ('2026-12-01', 'uk', 'льон', 7),
+          ('2026-12-01', 'uk', 'м''яка', 1),
+          ('2026-12-01', 'uk', 'м’яка', 2),
+          ('2026-12-01', 'uk', 'мʼяка', 3),
+          ('2026-12-01', 'en', 'м’яка', 4),
+          ('2026-12-02', 'uk', 'мʼяка', 5)`);
+    });
+    await runMigrations({ databaseUrl: url, migrationsFolder: REAL_MIGRATIONS });
+    await withClient(url, async (client) => {
+      const { rows } = await client.query<{ row: string }>(`
+        SELECT concat_ws(' ', day, locale, query, searches) AS row
+        FROM search_counts ORDER BY day, locale, query`);
+      expect(rows.map(({ row }) => row)).toEqual([
+        "2026-12-01 en м'яка 4",
+        '2026-12-01 uk льон 7',
+        "2026-12-01 uk м'яка 6",
+        "2026-12-02 uk м'яка 5",
+      ]);
     });
   });
 
