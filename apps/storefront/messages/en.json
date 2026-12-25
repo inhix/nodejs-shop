@@ -333,6 +333,7 @@
     "noPassword": "Forgot your password, or was it not you who signed up? Set a new password: that confirms your email too and signs out every device.",
     "toReset": "Set a new password",
     "toAccount": "Go to your account",
+    "retry": "Try again",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
   },
   "Checkout": {
@@ -409,7 +410,7 @@
       "notPayable": "This order is no longer waiting for payment. Reload the page.",
       "windowClosing": "The time to pay is almost over. Place the order again.",
       "tooManyAttempts": "Too many payment attempts for this order. Place it again or choose pay on collection.",
-      "rateLimited": "Too many requests. Wait a moment and try again.",
+      "rateLimited": "Too many requests. Try again later: sometimes the wait is up to an hour.",
       "unavailable": "The service is temporarily unavailable. Try again in a minute.",
       "generic": "The order could not be placed. Try again.",
       "discountInvalid": "No such discount code, or it is not active.",
