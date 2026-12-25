@@ -1,6 +1,6 @@
 # 0029. A demo environment on Railway, apart from the AWS plan
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

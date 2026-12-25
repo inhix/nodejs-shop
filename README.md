@@ -8,15 +8,14 @@ See [`docs/PROJECT_BRIEF.md`](docs/PROJECT_BRIEF.md) for scope, stack, and roadm
 
 ## Status
 
-- **Done:** foundations, domain model, and the API's backend core and checkout/payments
-  (roadmap Phases 0–3): auth, catalog, carts, stock reservation, monobank and LiqPay payments,
-  outbox and BullMQ worker.
-- **In progress:** Phase 4 in the API. Order management, refunds, Checkbox fiscal receipts,
-  Nova Poshta waybills and tracking, and email are in; discount codes, the remaining money
-  safety nets, and COD limits (#150) are not.
-- **Not started:** the storefront and admin UIs. Both apps are skeletons with a single page
-  that shows whether the API is reachable. Nothing is deployed: `infra/` holds only the
-  bootstrap stack (state bucket, cost alerts, GitHub OIDC).
+- **Done:** the API with checkout, card payments (monobank, LiqPay), refunds, Checkbox receipts,
+  Nova Poshta waybills and tracking, and emails; the storefront (roadmap Phases 0–5).
+- **In progress:** the admin (Phase 6; its pages are built, end-to-end tests are missing) and
+  hardening (Phase 7). The payment, receipt and delivery code has run against test or fake
+  services only, except LiqPay's sandbox; monobank's sandbox test is open (#149).
+- **Not started:** production on AWS (Phase 8): `infra/` holds only the bootstrap stack (state
+  bucket, cost alerts, GitHub OIDC). A demo with made-up data can run on Railway
+  ([ADR 0029](docs/adr/0029-demo-environment.md)).
 
 Phase-by-phase status is in the roadmap, [`docs/PROJECT_BRIEF.md`](docs/PROJECT_BRIEF.md) §10.
 
@@ -33,14 +32,16 @@ Docker with Docker Compose.
 nvm use            # or fnm use / volta; any tool that reads .nvmrc
 pnpm install       # also installs the git hooks
 cp .env.example .env
-pnpm infra:up      # Postgres, Redis and SeaweedFS (S3) on localhost, waits until healthy
+pnpm infra:up      # Postgres, Redis, SeaweedFS (S3) and Mailpit on localhost, waits until healthy
+pnpm db:migrate    # creates the tables
 pnpm lint
 pnpm typecheck
 pnpm dev           # API :3000, storefront :3001, admin :3002, worker :3003 (or the next free slot)
 ```
 
-The storefront and admin are skeletons for now: each serves one page showing the API status.
-Use the API directly (`/docs` on the API port) to try the shop's flows.
+A new database has no products: create an admin and add some in the admin app, see
+[`docs/getting-started.md`](docs/getting-started.md) ("Create an admin account"). The API reference
+is at `/docs` on the API port.
 
 `pnpm dev` picks free ports: if any of 3000-3003 is taken by another checkout or program, it uses
 3100-3103, then 3200-3203, and prints the links in the console. `pnpm dev:urls` shows them again.
@@ -59,8 +60,9 @@ separately and returns 503 when Postgres is unreachable.
 ## Repository layout
 
 ```
-apps/        api (NestJS), storefront and admin (Next.js)
-packages/    contracts (Zod + OpenAPI), api-client (generated), ui (shadcn/ui), config-ts, config-eslint
+apps/        api (NestJS), storefront and admin (Next.js), e2e (Playwright, k6)
+packages/    contracts (Zod + OpenAPI), api-client (generated), ui (shadcn/ui), next-session (sign-in of
+             both Next.js apps), config-ts, config-eslint
 infra/       Terraform: bootstrap stack (state, cost alerts, GitHub OIDC); see infra/README.md
 docs/        project brief, ADRs, vendor API docs, runbooks
 ```
