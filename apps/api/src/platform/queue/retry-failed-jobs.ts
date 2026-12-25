@@ -12,7 +12,7 @@ Usage: pnpm --filter @shop/api retry-failed-jobs [--id <job id>]... [--name <job
 
   without options   only list them; nothing changes
   --id <job id>     run this job again (the ID from the alert or the log); may be repeated
-  --name <job name> run every failed job of this kind again, e.g. shipping.create_waybill
+  --name <job name> run every failed job of this kind again, e.g. payments.refund
 
 The worker runs them, so it must be running. Fix the cause first.
 `;

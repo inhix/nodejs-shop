@@ -233,9 +233,9 @@ worker's `REDIS_URL`), and locally `pnpm --filter @shop/api retry-failed-jobs`, 
 `.env`:
 
 ```sh
-node dist/platform/queue/retry-failed-jobs.main.js                                # only lists them
-node dist/platform/queue/retry-failed-jobs.main.js --id <job id>                  # one job; the ID is in the alert
-node dist/platform/queue/retry-failed-jobs.main.js --name shipping.create_waybill # every failed job of a kind
+node dist/platform/queue/retry-failed-jobs.main.js                        # only lists them
+node dist/platform/queue/retry-failed-jobs.main.js --id <job id>          # one job; the ID is in the alert
+node dist/platform/queue/retry-failed-jobs.main.js --name payments.refund # every failed job of a kind
 ```
 
 Each job gets all its attempts again, and a new alert comes if it fails again. Jobs check the
