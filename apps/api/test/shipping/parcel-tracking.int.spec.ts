@@ -25,6 +25,7 @@ import { NovaPoshtaProvider } from '../../src/shipping/nova-poshta/nova-poshta.p
 import { ParcelTrackingJob } from '../../src/shipping/parcel-tracking.job.js';
 import { shipments } from '../../src/shipping/shipping.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
+import { gate, waitForLockWaiters } from '../support/locks.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -375,6 +376,130 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
     expect(await events('shipment.cancelled', deleted.orderId)).toHaveLength(1);
   });
 
+  /** A parcel refused by the customer, on its way back on a waybill of its own. */
+  async function onItsWayBack() {
+    const parcel = await shipped('card');
+    const back = `9${parcel.waybill.slice(1)}`;
+    say(parcel.waybill, '103', { LastCreatedOnTheBasisNumber: back });
+    await job.run();
+    return { ...parcel, back };
+  }
+
+  it('marks a parcel destroyed on its way back lost, and alerts staff (#470 S7)', async () => {
+    const parcel = await onItsWayBack();
+    say(parcel.back, '124');
+
+    await job.run();
+    await job.run();
+
+    expect((await shipmentOf(parcel.shipmentId))?.status).toBe('lost');
+    expect(await orderStatus(parcel.orderId)).toBe('shipped');
+    expect(await events('shipment.lost', parcel.orderId)).toHaveLength(1);
+  });
+
+  it.each([
+    ['deleted', ['2']],
+    ['not found twice in a row', ['3', '3']],
+  ])('hands a return waybill %s over to staff, once (#470 S7)', async (_name, codes) => {
+    const parcel = await onItsWayBack();
+    for (const statusCode of codes) {
+      expect((await shipmentOf(parcel.shipmentId))?.trackingStoppedAt).toBeNull();
+      say(parcel.back, statusCode);
+      await job.run();
+    }
+    asked.length = 0;
+    await job.run();
+
+    expect(await shipmentOf(parcel.shipmentId)).toMatchObject({
+      status: 'returning',
+      trackingStoppedAt: expect.any(Date) as Date,
+    });
+    expect(asked.flat()).not.toContain(parcel.back);
+    expect(await events('shipment.tracking_stopped', parcel.orderId)).toMatchObject([
+      { payload: { reason: 'waybill_gone' } },
+    ]);
+  });
+
+  it('goes on tracking after a single "not found"', async () => {
+    const parcel = await onItsWayBack();
+    for (const statusCode of ['3', '5', '3', '9']) {
+      say(parcel.back, statusCode);
+      await job.run();
+    }
+
+    expect((await shipmentOf(parcel.shipmentId))?.status).toBe('returned');
+    expect(await events('shipment.tracking_stopped', parcel.orderId)).toEqual([]);
+  });
+
+  it('keeps a sent parcel whose waybill is gone, instead of calling it cancelled (#433 R2)', async () => {
+    const parcel = await shipped('cod');
+    say(parcel.waybill, '5');
+    await job.run();
+    say(parcel.waybill, '2');
+
+    await job.run();
+
+    expect(await shipmentOf(parcel.shipmentId)).toMatchObject({
+      status: 'in_transit',
+      trackingStoppedAt: expect.any(Date) as Date,
+    });
+    expect(await events('shipment.cancelled', parcel.orderId)).toEqual([]);
+    expect(await events('shipment.tracking_stopped', parcel.orderId)).toHaveLength(1);
+  });
+
+  it('hands a parcel over to staff once when two runs overlap', async () => {
+    const parcel = await onItsWayBack();
+    say(parcel.back, '2');
+
+    // Both have read the parcel as tracked before either writes.
+    const held = gate();
+    const locked = gate();
+    const holder = database.db.transaction(async (tx) => {
+      await tx.select().from(shipments).where(eq(shipments.id, parcel.shipmentId)).for('update');
+      locked.open();
+      await held.opened;
+    });
+    await locked.opened;
+    const runs = Promise.all([job.run(), job.run()]);
+    await waitForLockWaiters(database.db, 2);
+    held.open();
+    await holder;
+    await runs;
+
+    expect(await events('shipment.tracking_stopped', parcel.orderId)).toHaveLength(1);
+  });
+
+  it('logs the follow-on waybill of a redirected parcel, but not a return one (#470 S4)', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockReturnValue(undefined);
+    try {
+      const parcel = await shipped('card');
+      say(parcel.waybill, '104', { LastCreatedOnTheBasisNumber: '20600000999999' });
+      await onItsWayBack();
+      const collected = await shipped('card');
+      say(collected.waybill, '106', { LastCreatedOnTheBasisNumber: '20600000888888' });
+      await job.run();
+
+      const followOn = warn.mock.calls.filter(([, message]) =>
+        String(message).startsWith('Nova Poshta made another waybill'),
+      );
+      expect(followOn.length).toBeGreaterThan(0);
+      for (const [fields] of followOn) {
+        expect(fields).toEqual({
+          shipmentId: parcel.shipmentId,
+          orderId: parcel.orderId,
+          statusCode: '104',
+          followOnWaybillNumber: '20600000999999',
+        });
+      }
+      expect(await shipmentOf(parcel.shipmentId)).toMatchObject({
+        status: 'in_transit',
+        returnWaybillNumber: null,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('keeps the status for an unknown code, and changes nothing on a repeat', async () => {
     const parcel = await shipped('card');
     say(parcel.waybill, '999');
@@ -405,6 +530,10 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
     expect(result.stopped).toBeGreaterThanOrEqual(1);
     expect((await shipmentOf(parcel.shipmentId))?.trackingStoppedAt).not.toBeNull();
     expect(asked.flat()).not.toContain(parcel.waybill);
+    await job.run();
+    expect(await events('shipment.tracking_stopped', parcel.orderId)).toMatchObject([
+      { payload: { shipmentId: parcel.shipmentId, reason: 'too_long' } },
+    ]);
   });
 
   describe('completing delivered orders (return period)', () => {

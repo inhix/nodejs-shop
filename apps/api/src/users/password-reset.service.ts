@@ -17,7 +17,8 @@ export const RESET_LINK_MS = 60 * 60 * 1000;
 export interface PasswordResetToIssue {
   readonly token: string;
   readonly email: string;
-  readonly firstName: string;
+  /** `null` while the address is unconfirmed: the name may be a stranger's text (#476 U4). */
+  readonly confirmedName: string | null;
   readonly locale: Locale;
 }
 
@@ -82,8 +83,15 @@ export class PasswordResetService {
         passwordResetExpiresAt: sql`now() + ${RESET_LINK_MS} * interval '1 millisecond'`,
       })
       .where(eq(users.id, userId))
-      .returning({ email: users.email, firstName: users.firstName, locale: users.locale });
-    return user === undefined ? undefined : { token, ...user };
+      .returning({
+        email: users.email,
+        firstName: users.firstName,
+        verifiedAt: users.emailVerifiedAt,
+        locale: users.locale,
+      });
+    if (user === undefined) return undefined;
+    const { email, firstName, verifiedAt, locale } = user;
+    return { token, email, confirmedName: verifiedAt === null ? null : firstName, locale };
   }
 
   /** Whether the token is live now: checked before the slow work (HIBP, Argon2) is done. */

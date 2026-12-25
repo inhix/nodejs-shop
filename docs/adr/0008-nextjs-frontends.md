@@ -110,7 +110,7 @@ held for each cached `fetch` on the home page and in the header's menu.
   the server itself waits was read in the source of 16.4.6 and checked against a production build.
   **Check it again when Next.js is upgraded:** a page left alone for longer than five minutes must
   answer `x-nextjs-cache: REVALIDATED`, not `STALE`.
-- **What renders per request** (home page, header categories, popular searches) uses
+- **What renders per request** (home page, header categories, popular searches, sitemap) uses
   `getKeptApiClient()`: answers kept in this process for five minutes, then asked for again before
   they are shown. Visitors who arrive together share one request.
 - **When the API is down pages are still served.** Both clients remember the last good answer of the
@@ -118,6 +118,9 @@ held for each cached `fetch` on the home page and in the header's menu.
   a 404. An API that hangs counts as down after 5 seconds. The home page tries again after 30
   seconds; a product page remade from old answers stays for another five minutes. A product page
   first visited during the outage, or after a restart, still shows the error page.
+- **The sitemap** (#432, Q13) leaves out what cannot be loaded and logs it: a page missing from it
+  for a while is not removed from search results. When no product loads at all it fails, so that
+  crawlers keep the sitemap they have.
 - **Cost:** as many API requests as before, one refresh per page and language in five minutes and
   only when someone comes. The difference is who waits: the first visitor after five minutes waits
   for the API (tens of milliseconds normally; when it hangs, up to 10 seconds on a product page,

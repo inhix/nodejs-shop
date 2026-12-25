@@ -30,7 +30,13 @@ import type { PendingPaymentStates } from './order-payment-state.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { hashSecretToken, newSecretToken } from '../platform/secret-token.js';
 import { initialStatus, transition } from './order-state-machine.js';
-import type { OrderEvent, TransitionError, TransitionResult } from './order-state-machine.js';
+import type {
+  Actor,
+  OrderEvent,
+  OrderEventType,
+  TransitionError,
+  TransitionResult,
+} from './order-state-machine.js';
 import { ORDER_STATUS_EVENTS, orderPlaced } from './orders.events.js';
 import type { OrderOutboxEvent } from './orders.events.js';
 import {
@@ -159,7 +165,8 @@ export interface OrderForEmail {
   readonly locale: Locale;
   readonly email: string;
   readonly firstName: string;
-  readonly guest: boolean;
+  /** `null`: a guest's order. */
+  readonly userId: string | null;
   /** The guest's order token, sealed with the checkout key as context; null once cleared. */
   readonly sealedToken: { readonly sealed: string; readonly context: string } | null;
 }
@@ -756,7 +763,7 @@ export class OrdersService {
       locale: row.locale,
       email: row.email,
       firstName: row.firstName,
-      guest: row.userId === null,
+      userId: row.userId,
       sealedToken:
         row.accessTokenSealed === null || row.checkoutKey === null
           ? null
@@ -764,15 +771,20 @@ export class OrdersService {
     };
   }
 
-  /** Whether staff registered a return for the order (`return_received` in its history, #257). */
-  async wasReturned(orderId: string, tx: Transaction): Promise<boolean> {
-    const [row] = await tx
+  /** Whether the order's history has this event, from this actor if one is given (#257). */
+  async hadEvent(
+    orderId: string,
+    event: { readonly type: OrderEventType; readonly actor?: Actor },
+    executor: DbExecutor = this.db,
+  ): Promise<boolean> {
+    const [row] = await executor
       .select({ id: orderStatusHistory.id })
       .from(orderStatusHistory)
       .where(
         and(
           eq(orderStatusHistory.orderId, orderId),
-          eq(orderStatusHistory.event, 'return_received'),
+          eq(orderStatusHistory.event, event.type),
+          event.actor === undefined ? undefined : eq(orderStatusHistory.actorType, event.actor),
         ),
       )
       .limit(1);

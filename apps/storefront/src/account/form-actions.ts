@@ -77,15 +77,20 @@ export function refused(
   if (error.fieldErrors !== undefined && error.fieldErrors.length > 0) {
     return { at, fieldErrors: byField(error.fieldErrors), values };
   }
-  if (error.code === 'rate_limited') {
-    const minutes = retryAfterMinutes(response);
-    // #321: "через 1433 хвилини" reads badly; past an hour and a half, say hours.
-    if (minutes > LONG_WAIT_MINUTES) {
-      return { at, formError: error.code, retryAfterHours: Math.ceil(minutes / 60), values };
-    }
-    return { at, formError: error.code, retryAfterMinutes: minutes, values };
-  }
-  return { at, formError: error.code, values };
+  return { at, formError: error.code, ...waitOf(error, response), values };
+}
+
+/** How long to wait after `rate_limited`; nothing for other errors. */
+export function waitOf(
+  error: ApiError,
+  response: Response | undefined,
+): Pick<AuthFormState, 'retryAfterMinutes' | 'retryAfterHours'> {
+  if (error.code !== 'rate_limited' || response === undefined) return {};
+  const minutes = retryAfterMinutes(response);
+  // #321: "через 1433 хвилини" reads badly; past an hour and a half, say hours.
+  return minutes > LONG_WAIT_MINUTES
+    ? { retryAfterHours: Math.ceil(minutes / 60) }
+    : { retryAfterMinutes: minutes };
 }
 
 /** The contract refused the input before any call: the same codes the API would answer. */

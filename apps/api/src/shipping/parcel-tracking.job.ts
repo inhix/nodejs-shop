@@ -20,11 +20,19 @@ import {
   shipmentLost,
   shipmentReturned,
   shipmentReturning,
+  shipmentTrackingStopped,
 } from './shipping.events.js';
+import type { TrackingStoppedEventPayload } from './shipping.events.js';
 import { shipments } from './shipping.schema.js';
 import { SHIPPING_PROVIDER } from './shipping-provider.js';
 import type { ShippingProvider, TrackedParcel } from './shipping-provider.js';
-import { ACCEPTED_STATUSES, outboundStatus, returnStatus, TRACKED_STATUSES } from './tracking.js';
+import {
+  ACCEPTED_STATUSES,
+  outboundStatus,
+  returnStatus,
+  TRACKED_STATUSES,
+  waybillGone,
+} from './tracking.js';
 
 /** Shipments one run checks: five calls to Nova Poshta. */
 export const TRACKING_RUN_LIMIT = 500;
@@ -58,6 +66,9 @@ export interface TrackingRunResult {
  *
  * Idempotent: a repeated status changes nothing, and order events already applied are skipped.
  * A refused parcel travels back on a new waybill, which is tracked until it is received.
+ *
+ * A parcel that cannot be followed to its end (lost, its waybill gone, or unfinished after 60
+ * days) alerts staff, who then close it by hand (#433 R2).
  */
 @Injectable()
 export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
@@ -120,7 +131,7 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
         .where(eq(shipments.id, seen.id))
         .for('update');
       // Changed meanwhile (staff deleted it, another run): the next run sees it as it is.
-      if (shipment?.status !== seen.status) return false;
+      if (shipment?.status !== seen.status || shipment.trackingStoppedAt !== null) return false;
       if (parcel === undefined) {
         await tx
           .update(shipments)
@@ -129,9 +140,15 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
         return false;
       }
       const onReturnLeg = shipment.status === 'returning' && shipment.returnWaybillNumber !== null;
-      const next = onReturnLeg
-        ? returnStatus(parcel.statusCode)
-        : outboundStatus(parcel.statusCode);
+      // Only once Nova Poshta has the parcel: before that, a deleted waybill is just cancelled.
+      const gone =
+        ACCEPTED_STATUSES.has(shipment.status) &&
+        waybillGone(parcel.statusCode, shipment.carrierStatusCode);
+      const next = gone
+        ? shipment.status
+        : onReturnLeg
+          ? returnStatus(parcel.statusCode)
+          : outboundStatus(parcel.statusCode);
       if (next === 'unknown') {
         this.logger.warn(
           { shipmentId: shipment.id, statusCode: parcel.statusCode },
@@ -141,6 +158,7 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
       const status: ShipmentStatus = next === 'unknown' ? shipment.status : next;
       const returnWaybillNumber =
         status === 'returning' && !onReturnLeg ? parcel.basisNumber : shipment.returnWaybillNumber;
+      this.reportFollowOn(shipment, status, parcel, returnWaybillNumber);
       await tx
         .update(shipments)
         .set({
@@ -149,8 +167,10 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
           carrierStatus: parcel.status,
           lastTrackedAt: sql`now()`,
           returnWaybillNumber,
+          ...(gone && { trackingStoppedAt: sql`now()` }),
         })
         .where(eq(shipments.id, shipment.id));
+      if (gone) await this.trackingStopped(shipment, 'waybill_gone', tx);
       if (status === shipment.status) return false;
 
       await this.moveOrder(shipment, status, tx);
@@ -189,6 +209,50 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
       }
       return true;
     });
+  }
+
+  /**
+   * A waybill made from this one that is not its return, e.g. after the customer redirected the
+   * parcel. Whether Nova Poshta does that is not documented, so its number is only logged and not
+   * followed (#470 Q3); until it is, such a parcel may never be seen collected.
+   */
+  private reportFollowOn(
+    shipment: Shipment,
+    status: ShipmentStatus,
+    parcel: TrackedParcel,
+    returnWaybillNumber: string | null,
+  ): void {
+    const finished = status === 'delivered' || status === 'returned';
+    if (parcel.basisNumber === null || parcel.basisNumber === returnWaybillNumber || finished) {
+      return;
+    }
+    this.logger.warn(
+      {
+        shipmentId: shipment.id,
+        orderId: shipment.orderId,
+        statusCode: parcel.statusCode,
+        followOnWaybillNumber: parcel.basisNumber,
+      },
+      'Nova Poshta made another waybill from this one; it is not tracked',
+    );
+  }
+
+  /** Staff take over a parcel tracking has just given up on: one event, one alert. */
+  private async trackingStopped(
+    { id: shipmentId, orderId }: Pick<Shipment, 'id' | 'orderId'>,
+    reason: TrackingStoppedEventPayload['reason'],
+    tx: Transaction,
+  ): Promise<void> {
+    await this.outbox.write(
+      shipmentTrackingStopped,
+      {
+        aggregateType: 'shipment',
+        aggregateId: shipmentId,
+        payload: { shipmentId, orderId, reason },
+      },
+      tx,
+    );
+    this.logger.error({ shipmentId, orderId, reason }, 'Tracking stopped: parcel unfinished');
   }
 
   /**
@@ -238,24 +302,21 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
 
   /** Unfinished parcels older than 60 days stop being tracked (decision 4). */
   private async giveUpOnOld(): Promise<number> {
-    const old = await this.db
-      .update(shipments)
-      .set({ trackingStoppedAt: sql`now()` })
-      .where(
-        and(
-          inArray(shipments.status, [...TRACKED_STATUSES]),
-          isNull(shipments.trackingStoppedAt),
-          lt(shipments.createdAt, sql`now() - make_interval(days => ${TRACKING_GIVE_UP_DAYS})`),
-        ),
-      )
-      .returning({ id: shipments.id, orderId: shipments.orderId });
-    for (const row of old) {
-      this.logger.error(
-        { shipmentId: row.id, orderId: row.orderId },
-        'Tracking stopped: parcel unfinished after 60 days',
-      );
-    }
-    return old.length;
+    return this.db.transaction(async (tx) => {
+      const old = await tx
+        .update(shipments)
+        .set({ trackingStoppedAt: sql`now()` })
+        .where(
+          and(
+            inArray(shipments.status, [...TRACKED_STATUSES]),
+            isNull(shipments.trackingStoppedAt),
+            lt(shipments.createdAt, sql`now() - make_interval(days => ${TRACKING_GIVE_UP_DAYS})`),
+          ),
+        )
+        .returning({ id: shipments.id, orderId: shipments.orderId });
+      for (const row of old) await this.trackingStopped(row, 'too_long', tx);
+      return old.length;
+    });
   }
 }
 
