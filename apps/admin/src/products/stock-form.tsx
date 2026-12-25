@@ -6,13 +6,21 @@ import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
+import { typedIn } from './form-input';
 import { FormResult } from './form-result';
 import { useProductWords } from './use-product-words';
 import { setStock } from './variant-actions';
-import type { StockField } from './variant-input';
+import { STOCK_FIELDS } from './variant-input';
+import type { StockField, StockFormState } from './variant-input';
+
+const send = keepingTyped<StockFormState>(setStock, (form) => ({
+  problem: 'unavailable',
+  typed: typedIn(form, STOCK_FIELDS),
+}));
 
 /**
  * How much of a variant is free to sell, and why it changed (#465). Staff count without the goods
@@ -21,7 +29,7 @@ import type { StockField } from './variant-input';
 export function StockForm({ variant }: { variant: AdminVariant }) {
   const t = useTranslations('StockForm');
   const { amount } = useProductWords();
-  const [state, run, pending] = useActionState(setStock, {});
+  const [state, run, pending] = useActionState(send, {});
   const { measure, stock } = variant;
   const form = useFirstInvalid(state, pending);
   const expected = useSeen(stock, state, pending);
