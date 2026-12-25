@@ -408,7 +408,7 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
   });
 
   describe('completing delivered orders (return period)', () => {
-    it('completes orders delivered more than 14 days ago, and no others', async () => {
+    it('completes orders past their return period, and no others', async () => {
       const old = await shipped('card');
       const recent = await shipped('card');
       say(old.waybill, '9');
@@ -416,7 +416,7 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
       await job.run();
       await database.db
         .update(orders)
-        .set({ statusChangedAt: sql`now() - interval '15 days'` })
+        .set({ statusChangedAt: sql`now() - interval '16 days'` })
         .where(eq(orders.id, old.orderId));
       await database.db
         .update(orders)
@@ -428,6 +428,36 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
       expect(completed).toBeGreaterThanOrEqual(1);
       expect(await orderStatus(old.orderId)).toBe('completed');
       expect(await orderStatus(recent.orderId)).toBe('delivered');
+    });
+
+    it('gives the whole 14th day, in Kyiv time (#472 T19)', async () => {
+      const deliveredAt = async (when: string) => {
+        const order = await shipped('card');
+        say(order.waybill, '9');
+        await job.run();
+        await database.db
+          .update(orders)
+          .set({ statusChangedAt: new Date(when) })
+          .where(eq(orders.id, order.orderId));
+        return order.orderId;
+      };
+      // 1 December 23:59 and 2 December 00:30 in Kyiv.
+      const first = await deliveredAt('2026-12-01T21:59:00Z');
+      const second = await deliveredAt('2026-12-01T22:30:00Z');
+      const nightly = new CompleteDeliveredJob(app.get(OrdersService));
+
+      // The 04:00 run of 15 December, one at 00:30 on the 16th, and the 04:00 run of the 17th.
+      await nightly.complete(new Date('2026-12-15T02:00:00Z'));
+      expect(await orderStatus(first)).toBe('delivered');
+      await nightly.complete(new Date('2026-12-15T22:30:00Z'));
+      expect([await orderStatus(first), await orderStatus(second)]).toEqual([
+        'completed',
+        'delivered',
+      ]);
+      await nightly.complete(new Date('2026-12-16T02:00:00Z'));
+      expect(await orderStatus(second)).toBe('delivered');
+      await nightly.complete(new Date('2026-12-17T02:00:00Z'));
+      expect(await orderStatus(second)).toBe('completed');
     });
 
     it('runs nightly at 04:00 Kyiv time; tracking every 2 hours', () => {

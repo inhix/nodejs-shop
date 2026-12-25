@@ -116,9 +116,11 @@ Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`
 parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
 the receipt is missing.
 
-**What to do.** Open the Checkbox cabinet, check the register and the shift, and issue the receipt
-there by hand (every card and COD payment needs one, excess payments included). For a COD order,
-Checkbox's "Експрес-накладні" list shows the draft and its error. If the parcel was not collected
+**What to do.** Open the Checkbox **web cabinet**, check the register and the shift, and issue the
+receipt there by hand. Never use the Checkbox.Kasa or Checkbox Manager apps: Checkbox forbids them
+while the shop's own shift is open. If the web cabinet does not let you either, wait until the shift is
+closed (every night at 23:45) or ask Checkbox's support. Every card and COD payment needs a receipt,
+excess payments included. For a COD order, Checkbox's "Експрес-накладні" list shows the draft and its error. If the parcel was not collected
 yet, fix the cause, cancel the waybill and create a new one: the shop registers a new draft (#423).
 Keep the
 fiscal code with your own accounting records: the shop has no field for it, and the order page goes

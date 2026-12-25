@@ -50,8 +50,9 @@ rule applies at checkout and when an order is switched to cash on delivery.
   storefront's messages must be changed if the shop's usual sample price does.
 - Everything that identifies a line by variant alone must now use the kind too: the order's
   uniqueness, "buy again", and the storefront's line keys and controls.
-- On the receipt a sample has its own item code, the fabric's SKU with `-SAMPLE`, since the price
-  and unit differ, and is named "Зразок: <fabric>, <colour>"; emails name it the same way.
+- On the receipt a sample has its own item code, the fabric's SKU with `/SAMPLE`, since the price
+  and unit differ (*amended by #425 (N12), 2026-12-25:* it was `-SAMPLE`, which another product's SKU
+  could be; a SKU cannot contain `/`), and is named "Зразок: <fabric>, <colour>"; emails name it the same way.
 - Stock on hand drifts by the samples cut from a roll until staff correct it.
 
 ## Alternatives considered
