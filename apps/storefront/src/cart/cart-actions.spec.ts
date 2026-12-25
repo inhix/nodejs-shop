@@ -14,6 +14,13 @@ const state = vi.hoisted(() => ({
   session: undefined as string | undefined,
   calls: [] as { method: string; path: string; init: Record<string, unknown> }[],
   answer: undefined as unknown as { status: number; body: unknown },
+  refreshed: 0,
+}));
+
+vi.mock('next/cache', () => ({
+  refresh: () => {
+    state.refreshed += 1;
+  },
 }));
 
 vi.mock('next/headers', () => ({
@@ -97,6 +104,7 @@ describe('cart actions', () => {
     state.sets = [];
     state.session = undefined;
     state.calls = [];
+    state.refreshed = 0;
   });
 
   it('adds the typed length of a fabric in 10 cm steps (#374)', async () => {
@@ -241,6 +249,33 @@ describe('cart actions', () => {
 
     expect(result).toMatchObject({ result: 'error', code: 'insufficient_stock' });
     expect(state.sets).toEqual([]);
+  });
+
+  describe('a line removed in another tab (#430 P13)', () => {
+    beforeEach(() => {
+      state.answer = {
+        status: 404,
+        body: {
+          type: 'about:blank',
+          title: 'Not found',
+          status: 404,
+          code: 'not_found',
+          instance: '/store/cart/items',
+        },
+      };
+    });
+
+    it('is what removing it asked for: no error, and the page shows the cart as it is', async () => {
+      const result = await removeFromCart(IDLE, form({ variantId: VARIANT }));
+      expect(result.result).toBe('done');
+      expect(state.refreshed).toBe(1);
+    });
+
+    it('leaves the page on a quantity change; an item off sale stays, with the reason', async () => {
+      const result = await changeQuantity(IDLE, form({ variantId: VARIANT, quantity: '2' }));
+      expect(result).toMatchObject({ result: 'error', code: 'not_found' });
+      expect(state.refreshed).toBe(1);
+    });
   });
 
   it.each([

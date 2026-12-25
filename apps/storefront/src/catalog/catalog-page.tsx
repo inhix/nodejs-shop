@@ -27,6 +27,7 @@ import {
   toFacetsQuery,
   toProductsQuery,
 } from './catalog-params';
+import { subcategories } from './category-tree';
 import { FilterChips } from './filter-chips';
 import { FilterSheet } from './filter-sheet';
 import { getCategories, getFacets, getProducts } from './load-catalog';
@@ -73,6 +74,7 @@ function siteLocale(locale: string): SiteLocale {
 /** `/catalog` and `/catalog/[categorySlug]`: the pages only pass their route values here. */
 export async function CatalogPage({ locale, categorySlug, searchParams }: CatalogPageProps) {
   const t = await getTranslations({ locale, namespace: 'Catalog' });
+  const tHeader = await getTranslations({ locale, namespace: 'Header' });
   const { filters, invalid } = parseCatalogParams(searchParams);
   const [categories, products, counts] = await Promise.all([
     getCategories(locale),
@@ -106,6 +108,8 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
         }))
       : [{ name: t('title'), path: '/catalog' as const }];
   const searching = filters.q !== undefined;
+  const children =
+    categorySlug !== undefined && categories.ok ? subcategories(categories.data, categorySlug) : [];
   const trail = searching
     ? [...categoryCrumbs, { name: heading, path: '/catalog' as const }]
     : categoryCrumbs;
@@ -137,6 +141,23 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           <SortMenu path={path} current={sort} options={sortOptions} />
         </div>
       </div>
+      {/* The menus show two levels, the API allows four: each page links to the next (#432, Q7). */}
+      {children.length > 0 && (
+        <nav aria-label={tHeader('categories')}>
+          <ul className="flex flex-wrap gap-2">
+            {children.map((child) => (
+              <li key={child.id}>
+                <Link
+                  href={`/catalog/${child.slug}`}
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                >
+                  {child.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
       {/* `group`: the results dim while changed filters load (`data-pending`, #381). */}
       <div className="group grid gap-x-10 gap-y-6 lg:grid-cols-[15rem_1fr]">
         {/* The categories are under "Каталог" in the header and in the phone menu (#381). */}

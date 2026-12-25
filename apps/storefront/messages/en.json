@@ -335,6 +335,7 @@
     "noPassword": "Forgot your password, or was it not you who signed up? Set a new password: that confirms your email too and signs out every device.",
     "toReset": "Set a new password",
     "toAccount": "Go to your account",
+    "retry": "Try again",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
   },
   "Checkout": {

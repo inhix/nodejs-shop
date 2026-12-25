@@ -234,7 +234,8 @@ letters for cities.
   the provider's webhook arrives. A storefront cookie set when the payment starts was the other
   option: setting it re-renders the order page during LiqPay's posted form, which unmounted the
   form. The page refreshes itself every 3 s for up to a minute, with the actions hidden, then
-  drops `from` from the address so a reload does not wait again.
+  drops `from` from the address so a reload does not wait again. *Amended by #430 (P16),
+  2026-12-25:* with `from=bank`, a check that fails keeps the page checking; it no longer ends there.
 - **Back from the bank's page** lands on checkout with the cart already emptied. When the cart
   is empty and the visitor's newest order (the account's newest, or the newest pair in
   `__Host-orders`) still waits for its card payment, the form sends them to that order, not to

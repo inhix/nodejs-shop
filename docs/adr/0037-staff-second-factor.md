@@ -35,6 +35,7 @@ with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. 
 
 | Route | Needs | Does |
 |---|---|---|
+| `GET /` | a session that passed | says how many recovery codes are unused, never the codes |
 | `POST /` | the password | returns a new secret, which does nothing yet |
 | `POST /confirm` | a code from the app | turns it on, ends every session, returns a new one and the recovery codes |
 | `POST /verify` | a code from the app, or a recovery code | replaces this session with one that passed |
@@ -48,6 +49,13 @@ with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. 
 - For someone no admin can help, above all the only admin, `reset-second-factor` does the same from
   the server, like `create-admin` (`docs/runbooks/staff-second-factor.md`). Whoever can run it
   already has the database.
+
+*Amended by #477 (V4), 2026-12-25:* the answer to `/confirm` or `/recovery-codes` can be lost after
+the change was made, and with it the only sight of the new recovery codes. The admin app then says
+that the change may already work, that no entry should be deleted from the app, and how to get new
+codes. "Безпека" shows the number of unused codes (`GET /`). The number alone does not show the
+problem, because it is 10 after a lost answer too, so the advice to replace codes one does not have
+is always beside it.
 
 **Storage:**
 
