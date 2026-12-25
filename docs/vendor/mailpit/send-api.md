@@ -65,13 +65,22 @@ Mailpit logs a warning when it listens on a non-loopback address without `--ui-a
 `--allowed-hosts`: "the API is reachable from any host that can route to this interface".
 Compose should publish 8025 on `127.0.0.1` only, as it does for Postgres and Redis.
 
+## Read messages back (end-to-end tests only)
+
+Read on 2026-12-25 from the document the pinned image serves (`/api/v1/swagger.json`), and tried
+against that image. `apps/e2e/tests/shop.ts` uses both (#433 R4).
+
+- `GET /api/v1/search?query=…`: "Returns messages matching a search, sorted by received date
+  (descending)." The answer's `messages[]` have `ID`, `Subject`, `To[].Address`. The filters used are
+  `to:"…"` and `subject:"…"`.
+- `GET /api/v1/message/{ID}`: one message with its `Text` and `HTML`.
+- `GET /livez` answers 200 once the server runs.
+
 ## Not used
 
-SMTP (port 1025), the message search and read API, webhooks, relay to a real SMTP server, POP3,
+SMTP (port 1025), webhooks, relay to a real SMTP server, POP3,
 chaos testing.
 
 ## Unclear in the docs
 
-- Whether a test should read messages back through the API (`GET /api/v1/messages`) or only
-  check our sender's request. Decided with the email tests in 4j; integration tests mock SES
-  rather than run Mailpit.
+Nothing open. Integration tests mock SES; only the end-to-end tests run Mailpit.

@@ -235,8 +235,8 @@ together (a provider outage), one email stands for all of them.
 **What to do.**
 
 1. Note the job name and ID from the alert, and ask a developer to look at the logs by job ID.
-2. Most failures are a provider being down for hours. Once it is back, a developer can retry the
-   failed jobs (BullMQ keeps them for 30 days).
+2. Most failures are a provider being down for hours. Once it is back, a developer can run the
+   failed jobs again (kept for 30 days): see "Run a failed job again" below.
 3. Job names and what they affect:
    - `fiscalization.issue_missing_receipts`, `fiscalization.report_missing_receipts`: the hourly
      and the morning search for missing receipts failed itself. The next run tries again; if the
@@ -271,6 +271,23 @@ together (a provider outage), one email stands for all of them.
      others were. The next run, at most 2 hours later, tries again; if the alert comes back, ask a
      developer to look in the log for "Could not track a parcel".
    - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.
+
+### Run a failed job again (developers)
+
+Fix the cause first. The worker must be running. In the API image (as a one-off task with the
+worker's `REDIS_URL`), and locally `pnpm --filter @shop/api retry-failed-jobs`, which reads the root
+`.env`:
+
+```sh
+node dist/platform/queue/retry-failed-jobs.main.js                        # only lists them
+node dist/platform/queue/retry-failed-jobs.main.js --id <job id>          # one job; the ID is in the alert
+node dist/platform/queue/retry-failed-jobs.main.js --name payments.refund # every failed job of a kind
+```
+
+Each job gets all its attempts again, and a new alert comes if it fails again. Jobs check the
+current state before they act (ADR 0018), so one whose work is done by now does nothing. **Do not run
+a receipt job again after you issued that receipt by hand:** the shop does not know about it, and
+the customer would get two. Never change the queues in Redis by hand.
 
 A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail
 too. The email is not lost. The shop tries again every hour for 3 days (`notifications.send_late_emails`),

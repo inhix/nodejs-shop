@@ -1,4 +1,15 @@
-import { addToCart, expect, fillCheckout, placeOrder, stack, test, uniquePhone } from './shop.js';
+import {
+  addToCart,
+  emailText,
+  expect,
+  fillCheckout,
+  linkIn,
+  placeOrder,
+  stack,
+  test,
+  uniqueEmail,
+  uniquePhone,
+} from './shop.js';
 
 const guest = { lastName: 'Коваль', firstName: 'Олена', email: 'olena@example.com' };
 
@@ -44,4 +55,73 @@ test('a guest pays by card, and the order page sees the bank confirm it', async 
   // Back on the order page: it waits for the provider, which confirms by webhook (ADR 0019).
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}\?from=bank$/);
   await expect(page.getByText('Оплачено').first()).toBeVisible({ timeout: 30_000 });
+});
+
+test('a guest opens the order from the confirmation email in another browser (#433 R4)', async ({
+  page,
+  browser,
+}) => {
+  const email = uniqueEmail();
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, email, phone: uniquePhone() });
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  const heading = page.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText(/Замовлення №\d+/);
+  const number = (await heading.textContent())?.match(/№(\d+)/)?.[1] ?? 'missing';
+
+  // Only the worker sends it: the outbox, the queue and the job have run.
+  const text = await emailText(email, `Замовлення №${number}`);
+  expect(text).toContain('Разом: 300,00');
+  const link = linkIn(text, /^\/orders\//);
+
+  const elsewhere = await browser.newContext();
+  const other = await elsewhere.newPage();
+  try {
+    const { origin, pathname } = new URL(link);
+    // The order's address alone opens nothing.
+    await other.goto(origin + pathname);
+    await expect(other.getByText(/№\d/)).toHaveCount(0);
+    await other.goto('about:blank');
+    await other.goto(link);
+    await expect(other.getByRole('heading', { level: 1 })).toHaveText(`Замовлення №${number}`);
+    await expect(other).toHaveURL(origin + pathname);
+  } finally {
+    await elsewhere.close();
+  }
+});
+
+test("LiqPay's form leaves checkout, and the order page sees the payment (#430 TP5)", async ({
+  page,
+}) => {
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, phone: uniquePhone() });
+  await placeOrder(page, /Карткою онлайн — LiqPay/);
+
+  // An address of its own, which the page's Content-Security-Policy has to allow.
+  await expect(page).toHaveURL(/127\.0\.0\.1:4120\/liqpay\/pay\//);
+  await expect(page.getByText('300.00 UAH')).toBeVisible();
+  await page.getByRole('button', { name: 'success' }).click();
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}\?from=bank$/);
+  await expect(page.getByText('Оплачено').first()).toBeVisible({ timeout: 30_000 });
+});
+
+test('a new city takes the old branch away, so no parcel goes to the wrong city (#430 TP3)', async ({
+  page,
+}) => {
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, phone: uniquePhone() });
+  await page.getByRole('combobox', { name: 'Місто' }).fill('Дослі');
+  await page.getByRole('option', { name: /Дослідне/ }).click();
+  const branch = page.getByRole('radio', { name: /Відділення №7/ });
+  await expect(branch).toBeVisible();
+
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page.getByText('Виберіть відділення або поштомат').first()).toBeVisible();
+  await expect(page).toHaveURL(/\/checkout$/);
+
+  await branch.check();
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  await expect(page.getByText('Дослідне, Нова, 7')).toBeVisible();
 });

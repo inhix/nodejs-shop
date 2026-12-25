@@ -27,6 +27,26 @@
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
     },
+    "@shop/api#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/adr/0011-order-state-machine.md",
+        "$TURBO_ROOT$/docs/adr/0014-rate-limiting.md",
+        "$TURBO_ROOT$/docker/seaweedfs/s3.json"
+      ],
+      "outputs": ["coverage/**"]
+    },
+    "@shop/api#test:coverage": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/adr/0011-order-state-machine.md",
+        "$TURBO_ROOT$/docs/adr/0014-rate-limiting.md",
+        "$TURBO_ROOT$/docker/seaweedfs/s3.json"
+      ],
+      "outputs": ["coverage/**"]
+    },
     "dev": {
       "dependsOn": ["^build"],
       "passThroughEnv": [

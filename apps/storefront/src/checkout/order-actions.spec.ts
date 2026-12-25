@@ -195,6 +195,16 @@ describe('placeOrder', () => {
     expect(written()).toEqual({ 'cart-count': '0', '__Host-orders': `${ORDER}.${ORDER_TOKEN}` });
   });
 
+  it("keeps the browser's earlier guest orders beside the new one (TP7 of #430)", async () => {
+    const earlier = `0193b6d0-0000-7000-8000-000000000002.${'e'.repeat(43)}`;
+    state.cookies.set('__Host-orders', earlier);
+    state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
+
+    await redirectOf(() => placeOrder(IDLE, form()));
+
+    expect(written()['__Host-orders']).toBe(`${earlier},${ORDER}.${ORDER_TOKEN}`);
+  });
+
   it('starts a card payment with a new key and the guest token, then goes to the bank', async () => {
     state.answers.set('/store/checkout', { status: 201, body: placed('card') });
     state.answers.set(`/store/orders/{id}/payments`, {
