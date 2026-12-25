@@ -20,6 +20,8 @@ import {
   removeRecent,
   writeRecent,
 } from './recent-searches';
+import { followQuery } from './search-field';
+import type { SearchField } from './search-field';
 import { fittingSuggestions, itemKey, searchItems } from './search-items';
 import type { SearchItem } from './search-items';
 import { useCategories } from './use-categories';
@@ -62,8 +64,7 @@ function CurrentSearch({ className }: { className?: string }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const query = pathname.startsWith('/catalog') ? (params.get('q') ?? '') : '';
-  // Keyed by the query, so the field follows a navigation to another search.
-  return <SearchBox key={query} className={className} query={query} />;
+  return <SearchBox className={className} query={query} />;
 }
 
 function SearchBox({ className, query }: { className?: string; query: string }) {
@@ -72,7 +73,11 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
   const router = useRouter();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState(query);
+  const [field, setField] = useState<SearchField>({ text: query, query, typed: false });
+  // The field follows a navigation to another search. Adjusted while rendering, not with a `key`:
+  // a new field would lose the focus and what is being typed.
+  if (field.query !== query) setField(followQuery(field, query));
+  const text = field.text;
   const [box, setBox] = useState<PanelState>(CLOSED);
   const [recent, setRecent] = useState<string[]>([]);
   const [panelTop, setPanelTop] = useState(0);
@@ -126,7 +131,7 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
       case 'search':
       case 'recent':
       case 'popular':
-        setText(item.query);
+        setField((state) => ({ ...state, text: item.query }));
         remember(item.query);
         router.push({ pathname: '/catalog', query: { q: item.query } });
         return;
@@ -174,9 +179,13 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
             maxLength={100}
             className="h-10 pr-10"
             onFocus={open}
-            onBlur={close}
+            onBlur={() => {
+              setField((state) => ({ ...state, typed: false }));
+              close();
+            }}
             onChange={(event) => {
-              setText(event.target.value);
+              const typed = event.target.value;
+              setField((state) => ({ ...state, text: typed, typed: true }));
               setBox({ open: true, activeKey: null });
             }}
             onKeyDown={(event) => {

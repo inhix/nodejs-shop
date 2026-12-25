@@ -5,11 +5,19 @@ import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { typedIn } from '../products/form-input';
+import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { saveCategory } from './category-form-actions';
 import { CategoryOptions } from './category-options';
-import type { CategoryField, TypedCategory } from './category-form-state';
+import { CATEGORY_FIELDS } from './category-form-state';
+import type { CategoryField, CategoryFormState, TypedCategory } from './category-form-state';
 import type { CategoryOption } from './category-tree';
+
+const send = keepingTyped<CategoryFormState>(saveCategory, (form) => ({
+  problem: 'unavailable',
+  typed: typedIn(form, CATEGORY_FIELDS),
+}));
 
 interface CategoryFormProps {
   /** The category to change; a new one without it. */
@@ -22,7 +30,7 @@ interface CategoryFormProps {
 /** Both names, the parent and the page's address (#443). */
 export function CategoryForm({ category, parents, parentId = '' }: CategoryFormProps) {
   const t = useTranslations('CategoryForm');
-  const [state, run, pending] = useActionState(saveCategory, {});
+  const [state, run, pending] = useActionState(send, {});
   const values: TypedCategory = state.typed ?? {
     nameUk: category?.name.uk ?? '',
     nameEn: category?.name.en ?? '',

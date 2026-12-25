@@ -6,6 +6,7 @@ export const ORDER_PROBLEMS = [
   'refunded_outside',
   'refund_failed',
   'waybill_lost',
+  'parcel_untracked',
   'waybill_needs_check',
   'waybill_failed',
   'waybill_delayed',
@@ -19,7 +20,7 @@ export type OrderProblem = (typeof ORDER_PROBLEMS)[number];
 
 type Facts = Pick<
   AdminOrder,
-  'status' | 'payments' | 'refunds' | 'receipts' | 'shipment' | 'codBlocked'
+  'status' | 'payments' | 'refunds' | 'receipts' | 'shipment' | 'codBlocked' | 'allowedActions'
 >;
 
 /** The goods are still with the shop, or could be. */
@@ -53,7 +54,11 @@ export function orderProblems(order: Facts): OrderProblem[] {
       BEFORE_SHIPPING.includes(status) &&
       refunds.some((refund) => refund.reason === 'manual' && !excess.has(refund.paymentId)),
     refund_failed: refused.size > 0,
-    waybill_lost: shipment?.status === 'lost' && !CLOSED.includes(status),
+    // Once its order is being refunded, staff have dealt with it.
+    waybill_lost:
+      shipment?.status === 'lost' && status !== 'refund_pending' && !CLOSED.includes(status),
+    // The API lets staff close a parcel only when it is lost or no longer tracked.
+    parcel_untracked: shipment?.status !== 'lost' && order.allowedActions.includes('close_parcel'),
     waybill_needs_check: shipment?.status === 'needs_check',
     waybill_failed: shipment?.status === 'failed' && status === 'fulfilling',
     waybill_delayed:

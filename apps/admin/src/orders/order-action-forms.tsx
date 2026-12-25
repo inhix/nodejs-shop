@@ -5,16 +5,24 @@ import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@sho
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { typedIn } from '../products/form-input';
+import { keepingTyped } from '../staff/lost-answer';
 import { ORDER_PAGE_ACTIONS } from './order-action-state';
-import type { OrderPageAction } from './order-action-state';
+import type { OrderActionState, OrderPageAction } from './order-action-state';
 import { runOrderAction } from './order-actions';
 
 /** Actions with a text, and the most it may hold (the API's limits). */
-const MAX_TEXT = { cancel: 500, return: 500, record_refund: 100 } as const;
+const MAX_TEXT = { cancel: 500, close_parcel: 500, return: 500, record_refund: 100 } as const;
 
 type ActionWithText = keyof typeof MAX_TEXT;
 
 const hasText = (action: OrderPageAction): action is ActionWithText => action in MAX_TEXT;
+
+const send = keepingTyped<OrderActionState>(runOrderAction, (form) => ({
+  action: ORDER_PAGE_ACTIONS.find((action) => action === form.get('action')),
+  result: 'unavailable',
+  typed: typedIn(form, ['text']).text,
+}));
 
 interface OrderActionFormsProps {
   orderId: string;
@@ -30,7 +38,7 @@ interface OrderActionFormsProps {
  */
 export function OrderActionForms({ orderId, allowed, method, paid }: OrderActionFormsProps) {
   const t = useTranslations('OrderActions');
-  const [state, run, pending] = useActionState(runOrderAction, {});
+  const [state, run, pending] = useActionState(send, {});
   const actions = ORDER_PAGE_ACTIONS.filter((action) => allowed.includes(action));
   const { action: last, result } = state;
   if (actions.length === 0 && result === undefined) return null;
@@ -38,6 +46,7 @@ export function OrderActionForms({ orderId, allowed, method, paid }: OrderAction
   const money = method === 'cod' ? 'cod' : 'card';
   const advice = {
     cancel: paid ? t('cancel.advicePaid') : t('cancel.advice'),
+    close_parcel: t(`close_parcel.advice.${money}`),
     return: t(`return.advice.${money}`),
     refund_by_transfer: t('refund_by_transfer.advice'),
     record_refund: t('record_refund.advice'),

@@ -184,6 +184,23 @@ returns only the fields we use.
   `shipment.returned`. Orders applies `parcel_accepted`, `parcel_delivered` or `parcel_returned`
   from them; payments marks a COD payment succeeded on delivery (`architecture.md`). Staff can
   apply `parcel_accepted` and `parcel_returned` by hand when tracking lags.
+  *Amended by #433 (R2), 2026-12-25:* there is no staff action for `parcel_accepted`, and the one
+  for `parcel_returned` is only for a parcel tracking cannot finish (next point).
+- *Amended by #433 (R2) and #470 (S4, S7), 2026-12-25:* **a parcel tracking cannot finish goes to
+  staff.**
+  - *Lost:* code 124, on the way to the customer or back. `shipment.lost` alerts staff.
+  - *No longer tracked* (`tracking_stopped_at`): unfinished 60 days after its waybill was asked for,
+    or its waybill, the return one included, is gone at Nova Poshta after the parcel was handed over:
+    deleted (code 2), or not found (code 3) in two runs in a row. The shipment keeps its status.
+    `shipment.tracking_stopped` alerts staff, once.
+  - Staff ask Nova Poshta, then close the parcel with `POST /admin/orders/{id}/shipment/close` and a
+    reason (audit-logged). It applies `parcel_returned` (ADR 0011). A lost shipment stays `lost`,
+    any other becomes `returned`, and `shipment.returned` drops a COD order's receipt draft. The
+    customer of a card order is told that the parcel was not delivered, not that it came back. A
+    parcel that is still tracked is refused with `parcel_not_closable`.
+  - *Redirected parcels:* our copy of the vendor page does not say whether a redirect (code 104)
+    makes a new waybill. If a parcel on its way shows one, its number is logged and not followed. A
+    real redirect is to be tried before launch (#184).
 - The return-period job in orders applies `return_period_ended` 14 days after delivery
   (decision 15).
 
