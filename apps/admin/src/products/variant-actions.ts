@@ -139,9 +139,8 @@ export async function deleteVariant(
 const stockTargetSchema = z.object({
   id: uuidInputSchema,
   measure: measureSchema,
-  /** The stock the page showed: the API refuses the change when it is no longer the stock. */
-  expectedOnHand: z.coerce.number(),
-  expectedReserved: z.coerce.number(),
+  /** Of the stock the page showed: the API refuses the change when the stock changed since. */
+  version: z.coerce.number(),
 });
 
 /** Sets how much of a variant is free to sell, with the reason (#465). The API adds the reserved. */
@@ -150,13 +149,12 @@ export async function setStock(_previous: StockFormState, form: FormData): Promi
   const target = stockTargetSchema.safeParse({
     id: form.get('id'),
     measure: form.get('measure'),
-    expectedOnHand: form.get('expectedOnHand'),
-    expectedReserved: form.get('expectedReserved'),
+    version: form.get('version'),
   });
   if (!target.success) return { problem: 'generic', typed };
-  const { id, measure, ...expected } = target.data;
+  const { id, measure, version } = target.data;
   const body = setStockRequestSchema.safeParse({
-    ...expected,
+    version,
     available: quantityOf(measure, typed.available),
     reason: typed.reason,
   });

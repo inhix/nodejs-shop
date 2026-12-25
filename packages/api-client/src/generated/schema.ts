@@ -1874,8 +1874,7 @@ export interface components {
         SetStockRequest: {
             /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. */
             available: number;
-            expectedOnHand: number;
-            expectedReserved: number;
+            version: components["schemas"]["Version"];
             reason: components["schemas"]["StockChangeReason"];
         };
         /**
@@ -2585,6 +2584,7 @@ export interface components {
             onHand: number;
             reserved: number;
             available: number;
+            version: components["schemas"]["Version"];
         };
         AdminProductImage: {
             /** Format: uuid */
@@ -2610,6 +2610,7 @@ export interface components {
             onHand: number;
             reserved: number;
             available: number;
+            version: components["schemas"]["Version"];
             /** Format: uuid */
             variantId: string;
         };
@@ -9007,7 +9008,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`). */
+            /** @description The stock changed since `version` (`stock_changed`, with `currentVersion`). */
             409: {
                 headers: {
                     [name: string]: unknown;

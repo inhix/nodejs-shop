@@ -272,6 +272,7 @@ erDiagram
         uuid variant_id PK, FK
         int on_hand ">= 0"
         int reserved "0 <= reserved <= on_hand"
+        int version "raised by every change"
     }
     inventory_reservations {
         uuid id PK
@@ -525,8 +526,8 @@ erDiagram
 Rules that must always hold are enforced by the database, not only in code (ADR 0004).
 
 - **Foreign keys, including between modules,** with `ON DELETE RESTRICT`, and an index on
-  every foreign key. One database makes them cheap; extracting a module later means dropping
-  the ones that cross its boundary. Drizzle declares a foreign key with the referenced table,
+  every foreign key (a partial index counts only if it leaves out nothing but NULLs). One database
+  makes them cheap; extracting a module later means dropping the ones that cross its boundary. Drizzle declares a foreign key with the referenced table,
   so a module's `*.schema.ts` may import another module's schema for that alone; the lint rule
   keeps every other file away from other modules' tables.
 - **Stock:** `CHECK (on_hand >= 0)`, `CHECK (reserved >= 0 AND reserved <= on_hand)`.
@@ -539,12 +540,11 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   `0007` added rows for older variants). Staff count what is free to sell, without the
   goods of open orders, and `InventoryService` sets `on_hand` to that count plus `reserved`, under
   the row lock. So a packed parcel is taken off once, when Nova Poshta accepts it (#484 W1). The
-  change is compare-and-set on both numbers (`expectedOnHand`, `expectedReserved`, 409
-  `stock_changed`): an order, a cancellation, an accepted parcel or a colleague's change since the
-  page was opened refuses it. An accepted parcel alone would not make the count wrong, but the two
-  numbers cannot tell it from other changes that do. Left open: changes that together bring both
-  numbers back to what the page showed are not noticed, such as an order placed and cancelled
-  while the page was open. That matters only if the goods were counted in between.
+  change is compare-and-set on the row's `version` (409 `stock_changed`): an order, a
+  cancellation, an accepted parcel or a colleague's change since the page was opened refuses it,
+  also when together they bring the numbers back to what the page showed. Drizzle raises the
+  version in every `update()` of the table, as it sets `updated_at`, so no write in the app can
+  forget it; raw SQL and data migrations must raise it themselves.
 - **Rules no CHECK can see** (they span rows), kept by the writing service in one transaction:
   `stock_levels.reserved` equals the sum of the variant's active reservations; order item line
   totals add up to `orders.subtotal_amount`; every status change writes

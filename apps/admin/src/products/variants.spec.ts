@@ -26,7 +26,7 @@ vi.mock('next/headers', () => ({
 const id = (n: number) => `01937a5e-0000-7000-8000-00000000000${String(n)}`;
 const AT = '2026-12-24T10:00:00.000Z';
 const uah = (amount: number) => ({ amount, currency: 'UAH' });
-const stock = (available: number) => ({ onHand: available, reserved: 0, available });
+const stock = (available: number) => ({ onHand: available, reserved: 0, available, version: 1 });
 
 const VARIANT: AdminVariant = {
   id: id(5),
@@ -94,8 +94,12 @@ it('a saved variant goes back as it was, with its older options', () => {
 });
 
 it.each([
-  ['length', { onHand: 453, reserved: 25, available: 428 }, ['45,3 м', '2,5 м', '42,8 м']],
-  ['piece', { onHand: 10, reserved: 2, available: 8 }, ['10 шт.', '2 шт.', '8 шт.']],
+  [
+    'length',
+    { onHand: 453, reserved: 25, available: 428, version: 7 },
+    ['45,3 м', '2,5 м', '42,8 м'],
+  ],
+  ['piece', { onHand: 10, reserved: 2, available: 8, version: 7 }, ['10 шт.', '2 шт.', '8 шт.']],
 ] as const)('the stock form of a %s shows and sends the stock it is based on', (...row) => {
   const [measure, shown, amounts] = row;
   const html = render(
@@ -111,8 +115,8 @@ it.each([
     amounts[2],
   ]);
   expect(html).toContain(messages.StockForm.howTo[measure]);
-  expect(html).toContain(`name="expectedOnHand" value="${String(shown.onHand)}"`);
-  expect(html).toContain(`name="expectedReserved" value="${String(shown.reserved)}"`);
+  // The stock's version, not the variant's.
+  expect(html).toContain('name="version" value="7"');
 });
 
 describe('the actions', () => {
@@ -220,19 +224,17 @@ describe('the actions', () => {
   const counting = {
     id: id(5),
     measure: 'length',
-    expectedOnHand: '500',
-    expectedReserved: '20',
+    version: '7',
     available: '45,3',
     reason: 'count',
   };
 
-  it('sends the count in 10 cm steps, with the stock the page showed', async () => {
-    answers(200, { variantId: id(5), onHand: 473, reserved: 20, available: 453 });
+  it('sends the count in 10 cm steps, with the version of the stock the page showed', async () => {
+    answers(200, { variantId: id(5), onHand: 473, reserved: 20, available: 453, version: 8 });
     await expect(setStock({}, formOf(counting))).resolves.toEqual({ saved: true });
     await expect(request().json()).resolves.toEqual({
       available: 453,
-      expectedOnHand: 500,
-      expectedReserved: 20,
+      version: 7,
       reason: 'count',
     });
   });

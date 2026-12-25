@@ -208,11 +208,10 @@ Staff-edited rows (categories, products, variants, product images) carry a `vers
   changes nothing returns the row as it is: no new version, no audit entry.
 - A successful edit increments `version` and is audited with the changed fields.
 
-Stock is the exception (#77): checkout changes it constantly, so a stock edit does not use
-`version`. It sends the stock it was based on (`expectedOnHand` and `expectedReserved`) and is
-refused with 409 `stock_changed`, `currentOnHand` and `currentReserved` if either moved, like
-Shopify's `compareQuantity`. What it sets is `available`, the goods free to sell: the API adds the
-reserved ones itself (#484 W1).
+Stock has a `version` of its own (`stock.version`, not the variant's), because orders and parcels
+change it too (#77). Every change raises it, so a count is refused with 409 `stock_changed` and
+`currentVersion` even when the numbers are the same again. What it sets is `available`, the goods
+free to sell: the API adds the reserved ones itself (#484 W1).
 
 ## File uploads
 

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { versionSchema } from '../catalog/admin-categories.js';
+
 /** On hand, reserved by orders not yet shipped, and what can still be sold. */
 export const stockSchema = z
   .object({
@@ -7,6 +9,8 @@ export const stockSchema = z
     reserved: z.int().min(0),
     /** `onHand - reserved`. */
     available: z.int().min(0),
+    /** Raised by every change of the stock: a count is based on it. */
+    version: versionSchema,
   })
   .meta({ id: 'Stock' });
 
@@ -34,8 +38,9 @@ const quantitySchema = z.int().min(0).max(1_000_000_000);
 /**
  * Sets how much of a variant is free to sell: what lies on the shelf without the goods of open
  * orders. The shop adds the reserved goods to it itself, so a packed parcel is never counted
- * (#484 W1). The `expected…` fields are the stock the count is based on: if an order, a parcel or
- * a colleague changed it meanwhile, the request is refused with 409 `stock_changed`.
+ * (#484 W1). `version` is that of the stock the count is based on: if an order, a parcel or a
+ * colleague changed the stock meanwhile, even back to the same numbers, the request is refused
+ * with 409 `stock_changed`.
  */
 export const setStockRequestSchema = z
   .strictObject({
@@ -43,9 +48,7 @@ export const setStockRequestSchema = z
       description:
         'Goods on the shelf without those of open orders. On hand becomes this plus what is reserved.',
     }),
-    // Without the limit above: on hand includes the reserved goods and may pass it.
-    expectedOnHand: z.int().min(0),
-    expectedReserved: z.int().min(0),
+    version: versionSchema,
     reason: stockChangeReasonSchema,
   })
   .meta({ id: 'SetStockRequest' });
