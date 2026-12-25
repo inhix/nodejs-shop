@@ -25,9 +25,9 @@ const SOLD = sql`${orders.status} IN (${sql.join(
   sql`, `,
 )})`;
 
-/** Midnight in Kyiv, `daysAgo` days ago, as a time without a zone. */
-const kyivMidnight = (daysAgo: number) =>
-  sql`date_trunc('day', now() AT TIME ZONE 'Europe/Kyiv') - make_interval(days => ${daysAgo}::int)`;
+/** Midnight in Kyiv, `daysAgo` days before `now`, as a time without a zone. */
+const kyivMidnight = (now: Date, daysAgo: number) =>
+  sql`date_trunc('day', ${now.toISOString()}::timestamptz AT TIME ZONE 'Europe/Kyiv') - make_interval(days => ${daysAgo}::int)`;
 
 export interface DaySales {
   /** The Kyiv day the orders were placed, `YYYY-MM-DD`. */
@@ -53,15 +53,15 @@ export class SalesReader {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
   /** Each of the last `days` days in Kyiv, today included, oldest first; quiet days are zeros. */
-  async byDay(days: number): Promise<DaySales[]> {
+  async byDay(days: number, now = new Date()): Promise<DaySales[]> {
     // Midnight in Kyiv, not in UTC: `AT TIME ZONE` turns the local time into the moment it was.
     const { rows } = await this.db.execute<{ day: string; orders: number; amount: string }>(sql`
       SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
              count(${orders.id})::int AS orders,
              coalesce(sum(${orders.subtotalAmount} - ${orders.discountAmount}), 0)::text AS amount
       FROM generate_series(
-             ${kyivMidnight(days - 1)},
-             ${kyivMidnight(0)},
+             ${kyivMidnight(now, days - 1)},
+             ${kyivMidnight(now, 0)},
              interval '1 day'
            ) AS d(day)
       LEFT JOIN ${orders}
@@ -75,7 +75,7 @@ export class SalesReader {
   }
 
   /** What sold over the same days, samples left out (ADR 0034), in no particular order. */
-  async byVariant(days: number): Promise<VariantSales[]> {
+  async byVariant(days: number, now = new Date()): Promise<VariantSales[]> {
     return this.db
       .select({
         variantId: orderItems.variantId,
@@ -89,7 +89,7 @@ export class SalesReader {
         and(
           SOLD,
           eq(orderItems.kind, 'product'),
-          sql`${orders.createdAt} >= (${kyivMidnight(days - 1)}) AT TIME ZONE 'Europe/Kyiv'`,
+          sql`${orders.createdAt} >= (${kyivMidnight(now, days - 1)}) AT TIME ZONE 'Europe/Kyiv'`,
         ),
       )
       .groupBy(orderItems.variantId, orderItems.measure);

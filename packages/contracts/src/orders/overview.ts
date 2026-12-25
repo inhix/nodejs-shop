@@ -40,7 +40,7 @@ export const salesSchema = z
   .meta({
     id: 'Sales',
     description:
-      'Card orders once paid and cash-on-delivery orders once accepted, on the Kyiv day they were placed. Cancelled, returned and refunded orders do not count.',
+      'Card orders once paid and cash-on-delivery orders once accepted, on the Kyiv day they were placed. Cancelled, returned and refunded orders do not count; one given back after its return period still does (ADR 0022).',
   });
 
 export type Sales = z.infer<typeof salesSchema>;
@@ -58,8 +58,10 @@ export const adminOverviewSchema = z
     waybills: z.object({ none: countSchema, ready: countSchema, attention: countSchema }),
     /** `problem=…`. */
     problems: z.object({
+      refunded_outside: countSchema,
       transfer_due: countSchema,
       refund_refused: countSchema,
+      refund_unconfirmed: countSchema,
       excess_payment: countSchema,
       receipt_failed: countSchema,
     }),

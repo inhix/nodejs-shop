@@ -27,35 +27,20 @@ export class AdminOverviewService {
   async overview(actor: User): Promise<AdminOverview> {
     const count = async (ids: Promise<string[]>) => (await ids).length;
     const { adminOrders } = this;
-    const [
-      paid,
-      confirmed,
-      none,
-      ready,
-      attention,
-      transfer_due,
-      refund_refused,
-      excess_payment,
-      receipt_failed,
-      stock,
-      today,
-    ] = await Promise.all([
+    const [paid, confirmed, none, ready, attention, problems, stock, today] = await Promise.all([
       this.orders.countInStatus('paid'),
       this.orders.countInStatus('confirmed'),
       count(adminOrders.idsByWaybill('none')),
       count(adminOrders.idsByWaybill('ready')),
       count(adminOrders.idsByWaybill('attention')),
-      count(adminOrders.idsByProblem('transfer_due')),
-      count(adminOrders.idsByProblem('refund_refused')),
-      count(adminOrders.idsByProblem('excess_payment')),
-      count(adminOrders.idsByProblem('receipt_failed')),
+      adminOrders.problemCounts(),
       this.stock(),
       hasPermission(actor.role, 'reports:read') ? this.today() : null,
     ]);
     return {
       orders: { paid, confirmed },
       waybills: { none, ready, attention },
-      problems: { transfer_due, refund_refused, excess_payment, receipt_failed },
+      problems,
       stock,
       today,
     };
@@ -71,7 +56,9 @@ export class AdminOverviewService {
 
   /** Variants on sale that run out. One with less than its smallest cut left is sold out. */
   private async stock(): Promise<AdminOverview['stock']> {
-    const below = await this.inventory.variantsBelow(LOW_FABRIC_QUANTITY);
+    // A smallest cut may be longer than what counts as low: nobody can buy a shorter rest (#571).
+    const largestCut = await this.catalog.largestMinQuantity();
+    const below = await this.inventory.variantsBelow(Math.max(LOW_FABRIC_QUANTITY, largestCut));
     const variants = await this.catalog.variantsForStaff(below.map((level) => level.variantId));
     const low: OverviewVariant[] = [];
     const soldOut: OverviewVariant[] = [];
@@ -81,7 +68,7 @@ export class AdminOverviewService {
       const { productId, productName, sku, attributes, measure, minQuantity } = variant;
       const item = { productId, productName, sku, attributes, measure, available };
       if (available < minQuantity) soldOut.push(item);
-      else if (measure === 'length') low.push(item);
+      else if (measure === 'length' && available < LOW_FABRIC_QUANTITY) low.push(item);
     }
     const list = (items: OverviewVariant[]) => ({
       count: items.length,

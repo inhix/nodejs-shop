@@ -105,8 +105,9 @@ changed: staff decide whether the order should be cancelled.
   (ADR 0021).
 - COD refunds depend on staff doing a bank transfer; a `pending` bank-transfer refund older than
   a few days needs a staff reminder (admin, Phase 6). *Amended by #477 (V3), 2026-12-25:* transfers
-  still to send are in `GET /admin/attention`, with everything else that waits for a person, the
-  longest waiting first. The reminder itself is not built yet.
+  still to send, and since #571 money returned in the cabinet before shipping and refunds LiqPay
+  has not confirmed in 14 days, are in `GET /admin/attention`, with everything else that waits for a
+  person, the longest waiting first. The reminder itself is not built yet.
 - Partial refunds remain out of scope; adding them needs item-level return records.
 
 ## Alternatives considered

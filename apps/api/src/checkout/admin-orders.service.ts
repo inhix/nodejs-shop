@@ -166,6 +166,25 @@ export class AdminOrdersService {
     return orderIds(items.filter((item) => item.kind === problem));
   }
 
+  /** How many orders each problem filter finds, reading every list once (#571). */
+  async problemCounts(): Promise<Record<OrderProblemFilter, number>> {
+    const [refunds, receipts, excess] = await Promise.all([
+      this.refunds.needingStaff(),
+      this.receipts.needingStaff(),
+      this.refunds.orderIdsWithExcess(),
+    ]);
+    const count = (kind: Exclude<OrderProblemFilter, 'excess_payment'>) =>
+      orderIds([...refunds, ...receipts].filter((item) => item.kind === kind)).length;
+    return {
+      refunded_outside: count('refunded_outside'),
+      transfer_due: count('transfer_due'),
+      refund_refused: count('refund_refused'),
+      refund_unconfirmed: count('refund_unconfirmed'),
+      excess_payment: excess.length,
+      receipt_failed: count('receipt_failed'),
+    };
+  }
+
   /**
    * The orders a waybill filter means (#438). Only orders being packed or on their way are looked
    * at: few at a time, so the shipping module is asked about each of them.
@@ -176,8 +195,9 @@ export class AdminOrdersService {
     const ids = await this.orders.allIdsInStatuses(orders);
     const latest = await this.shipments.latestForOrders(ids);
     const found = ids.filter((id) => shipments.includes(latest.get(id)?.status ?? 'none'));
-    if (filter !== 'ready') return found;
-    // Asked for long ago and still not made: nothing to hand over (#477 V24).
+    if (filter === 'none') return found;
+    // Asked for long ago and still not made: nothing to hand over (#477 V24). Or on its way, but no
+    // longer tracked: a person has to find out where it is (#571).
     const waiting = new Set(orderIds(await this.shipments.needingStaff()));
     return found.filter((id) => !waiting.has(id));
   }

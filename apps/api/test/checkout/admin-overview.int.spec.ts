@@ -331,7 +331,14 @@ describe("the admin's overview and reports (real Postgres)", () => {
     expect(await overview('admin')).toEqual({
       orders: { paid: 0, confirmed: 0 },
       waybills: { none: 0, ready: 0, attention: 0 },
-      problems: { transfer_due: 0, refund_refused: 0, excess_payment: 0, receipt_failed: 0 },
+      problems: {
+        refunded_outside: 0,
+        transfer_due: 0,
+        refund_refused: 0,
+        refund_unconfirmed: 0,
+        excess_payment: 0,
+        receipt_failed: 0,
+      },
       stock: { low: { count: 0, items: [] }, soldOut: { count: 0, items: [] } },
       today: { orders: 0, amount: { amount: 0, currency: 'UAH' } },
     });
@@ -374,8 +381,10 @@ describe("the admin's overview and reports (real Postgres)", () => {
     const { problems } = await overview();
 
     expect(problems).toEqual({
+      refunded_outside: 0,
       transfer_due: 1,
       refund_refused: 2,
+      refund_unconfirmed: 0,
       excess_payment: 2,
       receipt_failed: 0,
     });
@@ -502,6 +511,67 @@ describe("the admin's overview and reports (real Postgres)", () => {
       expect((await overview()).waybills).toEqual({ none: 0, ready: 0, attention: 3 });
     });
 
+    it('lists a parcel no longer tracked, and does not call it on its way (#571)', async () => {
+      const untracked = await order('shipped');
+      const parcel = await waybill(untracked, 'in_transit', ago(5), ago(90_000));
+      const stoppedAt = ago(60);
+      await database.db
+        .update(shipments)
+        .set({ trackingStoppedAt: stoppedAt })
+        .where(eq(shipments.id, parcel));
+      const moving = await order('shipped');
+      await waybill(moving, 'in_transit', ago(5));
+
+      expect((await attention()).items).toMatchObject([
+        { kind: 'parcel_untracked', since: stoppedAt.toISOString(), order: { id: untracked } },
+      ]);
+      expect((await overview()).waybills.attention).toBe(1);
+      expect(await listed('waybill=attention')).toEqual([untracked]);
+      expect(await listed('waybill=moving')).toEqual([moving]);
+    });
+
+    it('lists an order not sent yet whose money was returned in the cabinet (#571)', async () => {
+      const manual = async (status: OrderStatus, excess: boolean, refunded: RefundStatus) => {
+        const id = await order(status);
+        const refundId = await refund(id, await payment(id, excess), refunded);
+        await database.db.update(refunds).set({ reason: 'manual' }).where(eq(refunds.id, refundId));
+        return id;
+      };
+      const outside = await manual('fulfilling', false, 'succeeded');
+      // Sent already, or the money was not the order's.
+      await manual('shipped', false, 'succeeded');
+      await manual('paid', true, 'succeeded');
+      // The shop's own refund.
+      const own = await order('paid');
+      await refund(own, await payment(own), 'succeeded');
+
+      expect(await kinds()).toEqual([['refunded_outside', outside]]);
+      expect((await overview()).problems.refunded_outside).toBe(1);
+      expect(await listed('problem=refunded_outside')).toEqual([outside]);
+    });
+
+    it('lists a refund LiqPay has not confirmed in 14 days (#571)', async () => {
+      const processing = async (days: number, failureReason: string | null) => {
+        const id = await order('refund_pending');
+        const at = new Date(Date.now() - days * DAY_MS);
+        const refundId = await refund(id, await payment(id), 'processing', 'provider', at);
+        await database.db.update(refunds).set({ failureReason }).where(eq(refunds.id, refundId));
+        return id;
+      };
+      const unconfirmed = await processing(15, 'from_future_income');
+      await processing(13, 'from_future_income');
+      await processing(15, null);
+
+      const { items } = await attention();
+      expect(items.map((item) => [item.kind, item.order.id])).toEqual([
+        ['refund_unconfirmed', unconfirmed],
+      ]);
+      // It waits for a person since the 14 days ended, not since the refund.
+      expect(Date.now() - Date.parse(items[0]?.since ?? '')).toBeLessThan(1.1 * DAY_MS);
+      expect((await overview()).problems.refund_unconfirmed).toBe(1);
+      expect(await listed('problem=refund_unconfirmed')).toEqual([unconfirmed]);
+    });
+
     it('lists an order once for each problem, but counts it once', async () => {
       const both = await order('fulfilling');
       await waybill(both, 'failed', ago(10));
@@ -582,6 +652,17 @@ describe("the admin's overview and reports (real Postgres)", () => {
     ]);
   });
 
+  it('calls fabric sold out when its smallest cut is over 3 metres and longer than the rest (#571)', async () => {
+    const tooShort = await variant({ onHand: 40, minQuantity: 50 });
+    await variant({ onHand: 45 });
+    await variant({ onHand: 50, minQuantity: 50 });
+
+    const { stock } = await overview();
+
+    expect(stock.soldOut.items.map((item) => item.sku)).toEqual([tooShort.sku]);
+    expect(stock.low.count).toBe(0);
+  });
+
   it('names at most 20 variants and counts them all', async () => {
     for (let count = 0; count < 21; count += 1) await variant({ onHand: 0 });
     const { soldOut } = (await overview()).stock;
@@ -624,6 +705,23 @@ describe("the admin's overview and reports (real Postgres)", () => {
     expect(days.at(-1)?.day).toBe(
       new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date()),
     );
+  });
+
+  // Midnight in Kyiv is 22:00 UTC in winter and 21:00 in summer.
+  it.each([
+    ['23 hours, spring', '2026-03-28T22:00:00Z', '2026-03-29T21:00:00Z', '2026-03-29'],
+    ['25 hours, autumn', '2026-10-24T21:00:00Z', '2026-10-25T22:00:00Z', '2026-10-25'],
+  ])('counts a day of %s from midnight to midnight (#571)', async (_case, start, end, day) => {
+    const from = Date.parse(start);
+    const to = Date.parse(end);
+    for (const at of [from - 1000, from, to - 1000, to]) {
+      await order('paid', { placedAt: new Date(at) });
+    }
+
+    const days = await app.get(SalesReader).byDay(3, new Date(to + 60_000));
+
+    expect(days.map((found) => found.orders)).toEqual([1, 2, 1]);
+    expect(days[1]?.day).toBe(day);
   });
 
   describe('GET /admin/reports/sales', () => {

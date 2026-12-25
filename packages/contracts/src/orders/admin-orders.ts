@@ -62,7 +62,7 @@ export const WAYBILL_FILTERS = ['none', 'ready', 'attention', 'moving'] as const
 export const waybillFilterSchema = z.enum(WAYBILL_FILTERS).meta({
   id: 'WaybillFilter',
   description:
-    'Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, or left on a cancelled order), `moving` (with Nova Poshta).',
+    'Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, no longer tracked, or left on a cancelled order), `moving` (with Nova Poshta).',
 });
 
 export type WaybillFilter = z.infer<typeof waybillFilterSchema>;
@@ -70,15 +70,20 @@ export type WaybillFilter = z.infer<typeof waybillFilterSchema>;
 /**
  * Orders with money trouble (#493, docs/runbooks/money-problems.md):
  *
+ * - `refunded_outside`: not sent yet, and somebody returned its money in the provider's cabinet;
  * - `transfer_due`: staff still have to send the refund from the bank and record it;
  * - `refund_refused`: the bank refused the refund, and no other one is open or done;
+ * - `refund_unconfirmed`: LiqPay pays the refund from later payments and has not confirmed it in 14
+ *   days, so staff check and confirm it;
  * - `excess_payment`: money taken twice or too late, and not given back yet;
  * - `receipt_failed`: a fiscal receipt failed in the last 30 days, and nobody has recorded one
  *   issued by hand (#433 R3).
  */
 export const ORDER_PROBLEM_FILTERS = [
+  'refunded_outside',
   'transfer_due',
   'refund_refused',
+  'refund_unconfirmed',
   'excess_payment',
   'receipt_failed',
 ] as const;
@@ -86,7 +91,7 @@ export const ORDER_PROBLEM_FILTERS = [
 export const orderProblemFilterSchema = z.enum(ORDER_PROBLEM_FILTERS).meta({
   id: 'OrderProblemFilter',
   description:
-    'Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days, and none issued by hand is recorded).',
+    'Orders with money trouble: `refunded_outside` (not sent yet, money returned in the provider’s cabinet), `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `refund_unconfirmed` (LiqPay has not confirmed it for 14 days), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days, and none issued by hand is recorded).',
 });
 
 export type OrderProblemFilter = z.infer<typeof orderProblemFilterSchema>;

@@ -84,13 +84,16 @@ export const ADMIN_NAMES = {
     cod_blocked: 'Оплату при отриманні заблоковано',
   },
   attention: {
+    refunded_outside: 'Гроші вже повернули поза магазином',
     transfer_due: 'Надішліть переказ покупцеві',
     refund_refused: 'Повернення коштів не вдалося',
+    refund_unconfirmed: 'LiqPay не підтвердив повернення',
     receipt_failed: 'Фіскальний чек не видано',
     waybill_failed: 'Накладну не створено',
     waybill_needs_check: 'Невідомо, чи створено накладну',
     waybill_delayed: 'Накладної досі немає',
     waybill_lost: 'Нова пошта втратила посилку',
+    parcel_untracked: 'Магазин більше не відстежує посилку',
     waybill_of_cancelled: 'Замовлення скасовано, а накладна діє',
   },
   productStatus: {
