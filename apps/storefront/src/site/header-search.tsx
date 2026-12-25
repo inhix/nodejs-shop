@@ -10,7 +10,7 @@ import type { CSSProperties } from 'react';
 import { Suspense, useId, useRef, useState } from 'react';
 
 import { useCategoryTotal } from '../catalog/category-total';
-import { comboboxKey } from '../forms/combobox';
+import { comboboxKey } from '@shop/ui';
 import { getPathname, usePathname, useRouter } from '../i18n/navigation';
 import { SmallImage } from '../images/small-image';
 import {

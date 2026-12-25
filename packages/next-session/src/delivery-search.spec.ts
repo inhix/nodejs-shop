@@ -1,6 +1,9 @@
+import type { ApiClient } from '@shop/api-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { listPoints, searchCities } from './delivery-search';
+import * as delivery from './delivery-search.js';
+
+vi.mock('server-only', () => ({}));
 
 type Answer = { status: number; body?: unknown } | 'throw';
 
@@ -9,22 +12,22 @@ interface MockState {
   answer: Answer;
 }
 
-const state = vi.hoisted((): MockState => ({ calls: [], answer: { status: 200 } }));
+const state: MockState = { calls: [], answer: { status: 200 } };
 
-vi.mock('../api-client', () => ({
-  getApiClient: () =>
-    Promise.resolve({
-      GET: (path: string, init: { params: { query: unknown } }) => {
-        state.calls.push({ path, query: init.params.query });
-        const answer = state.answer;
-        if (answer === 'throw') return Promise.reject(new TypeError('fetch failed'));
-        const response = new Response(null, { status: answer.status });
-        return Promise.resolve(
-          answer.status < 400 ? { data: answer.body, response } : { error: answer.body, response },
-        );
-      },
-    }),
-}));
+const client = {
+  GET: (path: string, init: { params: { query: unknown } }) => {
+    state.calls.push({ path, query: init.params.query });
+    const answer = state.answer;
+    if (answer === 'throw') return Promise.reject(new TypeError('fetch failed'));
+    const response = new Response(null, { status: answer.status });
+    return Promise.resolve(
+      answer.status < 400 ? { data: answer.body, response } : { error: answer.body, response },
+    );
+  },
+} as unknown as ApiClient;
+const getApiClient = () => Promise.resolve(client);
+const searchCities = (asked: Request) => delivery.searchCities(asked, getApiClient);
+const listPoints = (asked: Request) => delivery.listPoints(asked, getApiClient);
 
 const CITY = '01a29061-dd48-7839-9714-50a724984ecb';
 const cities = { items: [{ id: CITY, name: 'Київ', region: 'Київська' }] };

@@ -2,7 +2,7 @@ import 'server-only';
 import { storeLocaleQuerySchema, storePopularSearchesSchema } from '@shop/contracts';
 
 import { getKeptApiClient } from '../kept-api-client';
-import { answer, problem, queryOf } from '../route-answer';
+import { answer, problem, queryOf } from '@shop/next-session/route-answer';
 
 /**
  * `GET /api/popular-searches?locale=uk|en`: "Часто шукають" for the empty search panel (#395).

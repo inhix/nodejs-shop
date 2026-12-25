@@ -1,8 +1,8 @@
 import 'server-only';
-import { load } from '@shop/next-session/api-result';
+import { load } from './api-result.js';
 import type { z } from 'zod';
 
-/** Shared by the route handlers the browser asks while a customer types (ADR 0028, #395). */
+/** Shared by the route handlers the browser asks while someone types (ADR 0028, #395). */
 const CACHE_CONTROL = 'private, max-age=300';
 
 export function queryOf(request: Request): Record<string, string> {

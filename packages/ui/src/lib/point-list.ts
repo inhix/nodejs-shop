@@ -74,3 +74,20 @@ export function pointList(state: PointListState, action: PointListAction): Point
     }
   }
 }
+
+const POINT_PAGE = 20;
+
+/** One page of a city's points, from the app's own `/api/delivery/points`. */
+export function pointsUrl(
+  cityId: string,
+  { filter, kindFilter, cursor }: Pick<PointListState, 'filter' | 'kindFilter' | 'cursor'>,
+  branchesOnly: boolean,
+): string {
+  const query = new URLSearchParams({ cityId, limit: String(POINT_PAGE) });
+  const term = filter.trim();
+  if (term !== '') query.set('q', term);
+  if (branchesOnly) query.set('cod', 'true');
+  else if (kindFilter !== 'all') query.set('kind', kindFilter);
+  if (cursor !== null) query.set('cursor', cursor);
+  return `/api/delivery/points?${query.toString()}`;
+}

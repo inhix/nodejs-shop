@@ -4,7 +4,7 @@ import type { StoreSuggestions } from '@shop/contracts';
 import { useLocale } from 'next-intl';
 import { useEffect, useState } from 'react';
 
-import { fetchJson } from '../fetch-json';
+import { fetchJson } from '@shop/ui';
 import type { Suggested } from './search-items';
 
 /** From this many characters, as the API's contract asks (#395, decision 2). */

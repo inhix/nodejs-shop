@@ -1,8 +1,8 @@
 import type { PickupPoint } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { FIRST_POINTS, pointList } from './point-list';
-import type { PointListAction, PointListState } from './point-list';
+import { FIRST_POINTS, pointList, pointsUrl } from './point-list.js';
+import type { PointListAction, PointListState } from './point-list.js';
 
 const point = (id: string) => ({ id }) as PickupPoint;
 const page = (ids: string[], nextCursor: string | null) => ({
@@ -71,5 +71,22 @@ describe('pointList', () => {
       page: page(['7'], null),
     };
     expect(run(lockers, late)).toBe(lockers);
+  });
+});
+
+describe('pointsUrl', () => {
+  const asked = { filter: ' 135 ', kindFilter: 'locker' as const, cursor: 'next' };
+
+  it('asks for the filter, the kind and the page', () => {
+    expect(pointsUrl('c1', FIRST_POINTS, false)).toBe('/api/delivery/points?cityId=c1&limit=20');
+    expect(pointsUrl('c1', asked, false)).toBe(
+      '/api/delivery/points?cityId=c1&limit=20&q=135&kind=locker&cursor=next',
+    );
+  });
+
+  it('asks for branches only when lockers cannot be used, whatever the kind', () => {
+    expect(pointsUrl('c1', asked, true)).toBe(
+      '/api/delivery/points?cityId=c1&limit=20&q=135&cod=true&cursor=next',
+    );
   });
 });
