@@ -52,6 +52,7 @@ The `fiscalization` module owns `fiscal_receipts`:
 | `amount` | Kopiykas |
 | `fiscal_code`, `tax_url`, `issued_at` | From Checkbox once `DONE` |
 | `related_receipt_id` | On a return: the sale receipt |
+| `recorded_at`, `recorded_by` | Issued by hand and recorded by staff (*added by #433 (R3)*, see the end) |
 
 A `CHECK` requires exactly one of `payment_id` and `refund_id`, matching `kind`. Shift state is
 not stored: the job asks Checkbox for the current shift.
@@ -237,6 +238,13 @@ accountant on 2026-12-19:
 6. **When the receipt is due:** no later than the moment the customer receives the order. Card
    receipts, issued at payment, are earlier; a COD receipt is issued at collection.
 
+### Line names (#433 R7, 2026-12-25)
+
+A receipt line names the variant after the product: "Льон, синій". Two colours of one fabric were two
+equal lines but for the SKU. Receipts already issued keep their names. Checkbox's published API
+description gives `good.name` no maximum length, for sales and for waybill receipts alike; this is
+known from the documentation only, not from a test receipt.
+
 ### COD receipts (#303, 2026-12-19)
 
 The accountant's answer 1, built on Checkbox's Nova Poshta waybill flow (vendor doc, "Nova Poshta
@@ -324,3 +332,40 @@ nothing picked a receipt up.
 - **The nightly close checks the register first** (*amended by #427 (O10)*), as receipts do. A
   development worker with live keys fails with `WrongRegisterError` instead of ending the shop's real
   shift.
+
+### Receipts issued by hand (#433 R3, 2026-12-25)
+
+- **The problem.** The runbook sends staff to Checkbox's cabinet when a receipt has failed for good, but
+  the shop never heard of the receipt they made. It stayed `failed`, the attention list went on naming
+  it, and nobody knew its number.
+- **Recording it.** "Чек видано вручну" on the order page (`POST /admin/orders/{id}/receipt/recorded`,
+  `orders:write`) takes the receipt and its fiscal code, and writes an audit entry. The shop sends
+  nothing: it cannot check the number at Checkbox.
+- **Which receipts.** Only `failed` ones, because a receipt fails only when Checkbox surely has not
+  issued it (read back after a refusal, and before giving up after 3 days). A `pending` one is still
+  being tried, or its outcome is unknown. A sale also needs a payment that succeeded: a
+  cash-on-delivery receipt that failed before the parcel is collected gets another try with a new
+  waybill, and if the parcel comes back, there is no sale at all.
+- **`issued`, with two new columns, instead of a new status.** `recorded_at` and `recorded_by` mark it.
+  Every job already leaves an `issued` receipt alone: the sale, excess and return jobs, the hourly and
+  the morning pass, the cash-on-delivery jobs, the nightly close, and a failed job a developer runs
+  again. A new status would have to be added to each of them, and one forgotten place would issue a
+  second receipt. A `CHECK` keeps a recorded receipt `issued`. `issued_at` stays empty: the shop knows
+  only when it was recorded. `failure_reason` stays and says why a person had to do it.
+- **Its return receipt is made by hand too.** Checkbox links a return by the sale receipt's ID
+  (`related_receipt_id`), and staff type a fiscal code, which is not that ID. So the return fails at
+  once with `sale_receipt_by_hand`, without a call to Checkbox; staff get the usual alert, and record
+  that receipt the same way. The documentation makes the link optional for an ordinary return and
+  required for a cash-on-delivery one. An unlinked return is not tried: what the tax service makes of
+  it is not documented.
+- **Two people, or a repeat.** The order's receipts are locked, the oldest first. The same number again
+  changes nothing; another one is refused (`receipt_recorded_differently`), because the customer may
+  have two receipts. A number that another receipt has is refused as well (`fiscal_code_taken`): most
+  likely the sale's was copied for its return. Two different orders recorded with one number at the
+  same moment are not caught.
+- **A worker in the middle of sending** the same receipt does not overwrite staff's number. If Checkbox
+  issued it after all, an error in the log has its number: the customer then has two.
+- **The customer** sees no receipt link in the shop, for these or any others: Checkbox emails its own.
+  Staff send the customer the one they made.
+- **Not covered:** a cash-on-delivery receipt still `pending` because Checkbox never took notice of a
+  collected parcel, or one without any row. It cannot be recorded; the runbook says what to do.

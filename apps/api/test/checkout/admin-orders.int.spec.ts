@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminOrderListSchema,
+  attentionListSchema,
   adminOrderSchema,
   problemDetailsSchema,
   sessionSchema,
@@ -217,10 +219,12 @@ describe('staff orders (real Postgres)', () => {
       ['POST', `/admin/orders/${randomUUID()}/fulfilment`],
       ['POST', `/admin/orders/${randomUUID()}/cancel`],
       ['POST', `/admin/orders/${randomUUID()}/return`],
+      ['POST', `/admin/orders/${randomUUID()}/late-return`],
       ['POST', `/admin/orders/${randomUUID()}/shipment/close`],
       ['POST', `/admin/orders/${randomUUID()}/refund/recorded`],
+      ['POST', `/admin/orders/${randomUUID()}/receipt/recorded`],
     ] as const)('%s %s: 401 without a session, 403 for a customer', async (method, url) => {
-      const payload = /\/(cancel|return|close)$/.test(url) ? { reason: 'Тест' } : {};
+      const payload = /[/-](cancel|return|close)$/.test(url) ? { reason: 'Тест' } : {};
       expect((await as(undefined, method, url, payload)).statusCode).toBe(401);
       const forbidden = await as(customer, method, url, payload);
       expect(forbidden.statusCode).toBe(403);
@@ -1091,6 +1095,172 @@ describe('staff orders (real Postgres)', () => {
     });
   });
 
+  describe('POST /admin/orders/{id}/late-return (#472 T9)', () => {
+    const route = (id: string) => `/admin/orders/${id}/late-return`;
+
+    async function completed(method: PaymentMethod, options: { userId?: string } = {}) {
+      const order = await delivered(method, options);
+      await apply(order.id, { type: 'return_period_ended', actor: 'system' });
+      return order;
+    }
+    const auditsOf = (orderId: string) =>
+      database.db
+        .select()
+        .from(auditLog)
+        .where(
+          and(eq(auditLog.entityId, orderId), eq(auditLog.action, 'order.late_return_recorded')),
+        );
+
+    it.each([
+      ['card', 'provider', []],
+      ['cod', 'bank_transfer', ['record_refund']],
+    ] as const)(
+      'gives back the money of a completed %s order, which stays completed',
+      async (method, refundMethod, nextActions) => {
+        const order = await completed(method);
+
+        const response = await as(staff, 'POST', route(order.id), { reason: returnReason });
+
+        expect(response.statusCode).toBe(200);
+        const body = adminOrderSchema.parse(response.json());
+        expect(body.status).toBe('completed');
+        expect(body.refunds).toMatchObject([
+          { method: refundMethod, status: 'pending', reason: 'order', amount: { amount: TOTAL } },
+        ]);
+        expect(body.allowedActions).toEqual(nextActions);
+        const refundId = body.refunds[0]?.id ?? '';
+        expect(await auditsOf(order.id)).toMatchObject([
+          {
+            actorId: staff.id,
+            changes: { reason: { from: null, to: returnReason }, refundId: { to: refundId } },
+          },
+        ]);
+        const sent = await database.db
+          .select({ type: outboxEvents.eventType })
+          .from(outboxEvents)
+          .where(eq(outboxEvents.aggregateId, refundId));
+        // The provider's job sends a card refund; a transfer waits for staff.
+        expect(sent.map((event) => event.type)).toEqual(
+          method === 'card' ? ['refund.requested'] : [],
+        );
+
+        // A repeat, or two at once, gives nothing back twice.
+        const again = await Promise.all([
+          as(staff, 'POST', route(order.id), { reason: 'Ще раз' }),
+          as(staff, 'POST', route(order.id), { reason: 'Ще раз' }),
+        ]);
+        expect(again.map((repeat) => repeat.statusCode)).toEqual([200, 200]);
+        expect(adminOrderSchema.parse(again[0].json()).refunds).toHaveLength(1);
+        expect(await auditsOf(order.id)).toHaveLength(1);
+      },
+    );
+
+    it('closes a recorded transfer with a return receipt event, and no error', async () => {
+      const order = await completed('cod');
+      const late = await as(staff, 'POST', route(order.id), { reason: returnReason });
+      const refundId = adminOrderSchema.parse(late.json()).refunds[0]?.id ?? '';
+      const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      const response = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {
+        refundId,
+        reference: 'ПН-7',
+      });
+
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+      const body = adminOrderSchema.parse(response.json());
+      expect(body.status).toBe('completed');
+      expect(body.refunds).toMatchObject([{ id: refundId, status: 'succeeded' }]);
+      const sent = await database.db
+        .select({ type: outboxEvents.eventType })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, refundId));
+      expect(sent.map((event) => event.type)).toEqual(['refund.succeeded']);
+    });
+
+    it('gives back the payment that paid the order, beside an excess one already returned', async () => {
+      const order = await completed('card');
+      const before = new Date(Date.now() - 60 * MINUTE_MS);
+      const [excess] = await database.db
+        .insert(payments)
+        .values({
+          orderId: order.id,
+          method: 'card',
+          provider: 'liqpay',
+          providerRef: randomUUID(),
+          status: 'succeeded',
+          excessReason: 'duplicate',
+          amount: TOTAL,
+          currency: 'UAH',
+          idempotencyKey: randomUUID(),
+          expiresAt: new Date(),
+          createdAt: before,
+        })
+        .returning();
+      await database.db.insert(refunds).values({
+        paymentId: excess?.id ?? '',
+        orderId: order.id,
+        reason: 'excess',
+        method: 'provider',
+        status: 'succeeded',
+        amount: TOTAL,
+        currency: 'UAH',
+        createdAt: before,
+      });
+      const view = adminOrderSchema.parse(
+        (await as(staff, 'GET', `/admin/orders/${order.id}`)).json(),
+      );
+      expect(view.allowedActions).toEqual(['late_return']);
+
+      const response = await as(staff, 'POST', route(order.id), { reason: returnReason });
+
+      const [, late] = adminOrderSchema.parse(response.json()).refunds;
+      expect(late).toMatchObject({ reason: 'order', status: 'pending' });
+      expect(late?.paymentId).not.toBe(excess?.id);
+    });
+
+    it('leaves a refused refund alone: it is tried again or sent by transfer', async () => {
+      const order = await completed('card');
+      await as(staff, 'POST', route(order.id), { reason: returnReason });
+      await database.db
+        .update(refunds)
+        .set({ status: 'failed', failureReason: 'refused' })
+        .where(eq(refunds.orderId, order.id));
+
+      const response = await as(staff, 'POST', route(order.id), { reason: returnReason });
+
+      expect(adminOrderSchema.parse(response.json()).refunds).toMatchObject([{ status: 'failed' }]);
+      expect(await auditsOf(order.id)).toHaveLength(1);
+    });
+
+    it('refuses an order that is not completed (409), a missing one (404), no reason (400)', async () => {
+      const order = await delivered('card');
+      const early = await as(staff, 'POST', route(order.id), { reason: returnReason });
+      expect(early.statusCode).toBe(409);
+      expect(code(early)).toBe('order_not_completed');
+      expect(await database.db.select().from(refunds).where(eq(refunds.orderId, order.id))).toEqual(
+        [],
+      );
+      const missing = await as(staff, 'POST', route(randomUUID()), { reason: returnReason });
+      expect(missing.statusCode).toBe(404);
+      const invalid = await as(staff, 'POST', route(order.id), { reason: 'ok' });
+      expect(invalid.statusCode).toBe(400);
+      validationProblemSchema.parse(invalid.json());
+    });
+
+    it('is staff-only: a customer cannot return even their own order (403)', async () => {
+      const order = await completed('card', { userId: customer.id });
+
+      const response = await as(customer, 'POST', route(order.id), { reason: returnReason });
+
+      expect(response.statusCode).toBe(403);
+      expect(code(response)).toBe('forbidden');
+      expect(await database.db.select().from(refunds).where(eq(refunds.orderId, order.id))).toEqual(
+        [],
+      );
+    });
+  });
+
   describe('POST /admin/orders/{id}/refund/bank-transfer (#472)', () => {
     const route = (id: string) => `/admin/orders/${id}/refund/bank-transfer`;
 
@@ -1311,6 +1481,284 @@ describe('staff orders (real Postgres)', () => {
       // Which refund must be said (#484 X4).
       const unnamed = await as(staff, 'POST', `/admin/orders/${order.id}/refund/recorded`, {});
       expect(unnamed.statusCode).toBe(400);
+    });
+  });
+
+  describe('POST /admin/orders/{id}/receipt/recorded (#433 R3)', () => {
+    const CODE = () => `FN-${randomUUID().slice(0, 12)}`;
+
+    /** A paid order whose sale receipt Checkbox refused, and its return's too if asked. */
+    async function missingReceipt(
+      options: {
+        method?: PaymentMethod;
+        collected?: boolean;
+        status?: 'pending' | 'failed';
+        withReturn?: boolean;
+        userId?: string;
+      } = {},
+    ) {
+      const { method = 'card', status = 'failed' } = options;
+      const order = await place(method, options);
+      if (method === 'card') {
+        await attempt(order.id, 'processing');
+        await database.db
+          .update(payments)
+          .set({ status: 'succeeded' })
+          .where(eq(payments.orderId, order.id));
+      } else if (options.collected === true) {
+        await database.db.transaction((tx) =>
+          app.get(PaymentsService).markCodCollected(order.id, tx),
+        );
+      }
+      const [payment] = await app.get(PaymentsService).paymentsForOrder(order.id);
+      const paymentId = payment?.id ?? '';
+      const failure = { amount: TOTAL, status, ...(status === 'failed' && FAILURE) };
+      const [sale] = await database.db
+        .insert(fiscalReceipts)
+        .values({ orderId: order.id, kind: 'sale', paymentId, ...failure })
+        .returning({ id: fiscalReceipts.id });
+      let returnId = '';
+      if (options.withReturn === true) {
+        const [refund] = await database.db
+          .insert(refunds)
+          .values({
+            paymentId,
+            orderId: order.id,
+            reason: 'manual',
+            method: 'provider',
+            status: 'succeeded',
+            amount: TOTAL,
+            currency: 'UAH',
+          })
+          .returning();
+        const [row] = await database.db
+          .insert(fiscalReceipts)
+          .values({ orderId: order.id, kind: 'return', refundId: refund?.id ?? '', ...failure })
+          .returning({ id: fiscalReceipts.id });
+        returnId = row?.id ?? '';
+      }
+      return { ...order, receiptId: sale?.id ?? '', returnId };
+    }
+    const FAILURE = { failureReason: 'receipt.payment_sum_too_small' };
+
+    const record = (
+      orderId: string,
+      payload: { receiptId?: string; fiscalCode?: string },
+      who = staff,
+    ) => as(who, 'POST', `/admin/orders/${orderId}/receipt/recorded`, payload);
+
+    const view = async (orderId: string) =>
+      adminOrderSchema.parse((await as(staff, 'GET', `/admin/orders/${orderId}`)).json());
+
+    const audits = (receiptId: string) =>
+      database.db.select().from(auditLog).where(eq(auditLog.entityId, receiptId));
+
+    /** Both requests wait for the order's receipts, then go on one after the other. */
+    async function atOnce(orderId: string, both: () => Promise<{ statusCode: number }>[]) {
+      const held = gate();
+      const release = gate();
+      const holder = database.db.transaction(async (tx) => {
+        await tx
+          .select()
+          .from(fiscalReceipts)
+          .where(eq(fiscalReceipts.orderId, orderId))
+          .for('update');
+        held.open();
+        await release.opened;
+      });
+      await held.opened;
+      const answers = both();
+      await waitForLockWaiters(database.db, 2);
+      release.open();
+      await holder;
+      return (await Promise.all(answers)).map(({ statusCode }) => statusCode).sort();
+    }
+
+    it('records it with who did it, and nothing waits for staff any more', async () => {
+      const order = await missingReceipt();
+      const fiscalCode = CODE();
+      const waiting = async () => {
+        const list = await as(staff, 'GET', '/admin/attention?limit=100');
+        const found = await as(staff, 'GET', '/admin/orders?problem=receipt_failed&limit=100');
+        return [
+          attentionListSchema.parse(list.json()).items.some((item) => item.id === order.receiptId),
+          adminOrderListSchema.parse(found.json()).items.some((item) => item.id === order.id),
+        ];
+      };
+      expect(await waiting()).toEqual([true, true]);
+      const before = await view(order.id);
+      expect(before.receipts).toMatchObject([{ status: 'failed', recordable: true }]);
+      expect(before.allowedActions).toContain('record_receipt');
+
+      const response = await record(order.id, {
+        receiptId: order.receiptId,
+        fiscalCode: ` ${fiscalCode} `,
+      });
+
+      expect(response.statusCode).toBe(200);
+      const after = adminOrderSchema.parse(response.json());
+      expect(after.receipts).toMatchObject([
+        {
+          status: 'issued',
+          fiscalCode,
+          taxUrl: null,
+          issuedAt: null,
+          failureReason: 'receipt.payment_sum_too_small',
+          recordable: false,
+          recordedAt: expect.any(String) as unknown,
+          recordedBy: staff.id,
+          recordedByName: 'staff Test',
+        },
+      ]);
+      expect(after.allowedActions).not.toContain('record_receipt');
+      expect(after.status).toBe(before.status);
+      expect(await waiting()).toEqual([false, false]);
+      expect(await audits(order.receiptId)).toMatchObject([
+        {
+          actorId: staff.id,
+          action: 'fiscal_receipt.recorded_by_hand',
+          entityType: 'fiscal_receipt',
+          changes: {
+            status: { from: 'failed', to: 'issued' },
+            fiscalCode: { from: null, to: fiscalCode },
+          },
+        },
+      ]);
+    });
+
+    it('takes a repeat of the same number from anybody, and refuses another one with 409', async () => {
+      const order = await missingReceipt();
+      const { receiptId } = order;
+      const fiscalCode = CODE();
+      await record(order.id, { receiptId, fiscalCode });
+
+      expect((await record(order.id, { receiptId, fiscalCode })).statusCode).toBe(200);
+      const colleague = await signIn('staff');
+      expect((await record(order.id, { receiptId, fiscalCode }, colleague)).statusCode).toBe(200);
+      const different = await record(order.id, { receiptId, fiscalCode: CODE() }, colleague);
+      expect([different.statusCode, code(different)]).toEqual([
+        409,
+        'receipt_recorded_differently',
+      ]);
+
+      expect((await view(order.id)).receipts).toMatchObject([{ fiscalCode, recordedBy: staff.id }]);
+      expect(await audits(receiptId)).toHaveLength(1);
+    });
+
+    it.each([
+      ['the same number', () => ['FN-SAME', 'FN-SAME'], [200, 200]],
+      ['two numbers', () => [CODE(), CODE()], [200, 409]],
+    ] as const)('two people at once with %s record it once', async (_case, codes, expected) => {
+      const { id, receiptId } = await missingReceipt();
+
+      const answers = await atOnce(id, () =>
+        codes().map((fiscalCode) => record(id, { receiptId, fiscalCode })),
+      );
+
+      expect(answers).toEqual(expected);
+      expect(await audits(receiptId)).toHaveLength(1);
+    });
+
+    it("refuses a number another receipt has, also when a sale's and its return's come at once", async () => {
+      const first = await missingReceipt();
+      const fiscalCode = CODE();
+      await record(first.id, { receiptId: first.receiptId, fiscalCode });
+      const order = await missingReceipt({ withReturn: true });
+
+      const taken = await record(order.id, { receiptId: order.receiptId, fiscalCode });
+      expect([taken.statusCode, code(taken)]).toEqual([409, 'fiscal_code_taken']);
+
+      const same = CODE();
+      const answers = await atOnce(order.id, () =>
+        [order.receiptId, order.returnId].map((receiptId) =>
+          record(order.id, { receiptId, fiscalCode: same }),
+        ),
+      );
+      expect(answers).toEqual([200, 409]);
+    });
+
+    it('records a sale and its return, each with its own number', async () => {
+      const order = await missingReceipt({ withReturn: true });
+
+      for (const receiptId of [order.returnId, order.receiptId]) {
+        expect((await record(order.id, { receiptId, fiscalCode: CODE() })).statusCode).toBe(200);
+      }
+
+      expect((await view(order.id)).receipts).toMatchObject([
+        { kind: 'sale', status: 'issued' },
+        { kind: 'return', status: 'issued' },
+      ]);
+    });
+
+    it('refuses one the shop still tries or has issued with 409 receipt_not_recordable', async () => {
+      const order = await missingReceipt({ status: 'pending' });
+      const refused = async () => {
+        const response = await record(order.id, {
+          receiptId: order.receiptId,
+          fiscalCode: CODE(),
+        });
+        expect([response.statusCode, code(response)]).toEqual([409, 'receipt_not_recordable']);
+        const [receipt] = (await view(order.id)).receipts;
+        expect(receipt).toMatchObject({ recordable: false, recordedAt: null });
+        return receipt;
+      };
+      expect(await refused()).toMatchObject({ status: 'pending', fiscalCode: null });
+
+      await database.db
+        .update(fiscalReceipts)
+        .set({ status: 'issued', fiscalCode: 'FC-OURS', issuedAt: new Date() })
+        .where(eq(fiscalReceipts.id, order.receiptId));
+      expect(await refused()).toMatchObject({ status: 'issued', fiscalCode: 'FC-OURS' });
+      expect(await audits(order.receiptId)).toEqual([]);
+    });
+
+    it('takes a cash-on-delivery sale only once the parcel is collected', async () => {
+      const waiting = await missingReceipt({ method: 'cod' });
+      const early = await record(waiting.id, { receiptId: waiting.receiptId, fiscalCode: CODE() });
+      expect([early.statusCode, code(early)]).toEqual([409, 'receipt_not_recordable']);
+      expect((await view(waiting.id)).receipts).toMatchObject([
+        { status: 'failed', recordable: false },
+      ]);
+
+      const paidFor = await missingReceipt({ method: 'cod', collected: true });
+      const due = await record(paidFor.id, { receiptId: paidFor.receiptId, fiscalCode: CODE() });
+      expect(due.statusCode).toBe(200);
+    });
+
+    it('is staff-only: a customer cannot record a receipt of their own order (403)', async () => {
+      const order = await missingReceipt({ userId: customer.id });
+
+      const payload = { receiptId: order.receiptId, fiscalCode: CODE() };
+      const response = await record(order.id, payload, customer);
+
+      expect([response.statusCode, code(response)]).toEqual([403, 'forbidden']);
+      expect((await view(order.id)).receipts).toMatchObject([{ status: 'failed' }]);
+      expect(await audits(order.receiptId)).toEqual([]);
+    });
+
+    it("answers 404 for no such order and for another order's receipt", async () => {
+      const order = await missingReceipt();
+      const other = await missingReceipt();
+      const payload = { receiptId: order.receiptId, fiscalCode: CODE() };
+      for (const orderId of [randomUUID(), other.id]) {
+        const response = await record(orderId, payload);
+        expect([response.statusCode, code(response)]).toEqual([404, 'not_found']);
+      }
+      expect((await view(order.id)).receipts).toMatchObject([{ status: 'failed' }]);
+    });
+
+    it.each([
+      ['no number', { fiscalCode: undefined }],
+      ['a blank number', { fiscalCode: '  ' }],
+      ['a number with a space', { fiscalCode: 'FN 123' }],
+      ['a number over 64 characters', { fiscalCode: 'x'.repeat(65) }],
+      ['no receipt', { receiptId: undefined }],
+    ])('answers 400 for %s', async (_case, wrong) => {
+      const order = await missingReceipt();
+      const payload = { receiptId: order.receiptId, fiscalCode: 'FN-1', ...wrong };
+      const response = await record(order.id, payload);
+      expect(response.statusCode).toBe(400);
+      validationProblemSchema.parse(response.json());
     });
   });
 });

@@ -28,8 +28,8 @@ and staff can shop in the storefront with the password alone. `GET /me` reports 
 from the password straight to setting it up.
 
 **Passing it replaces the session** with a new token (OWASP: a new session ID when rights grow),
-with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. There is no
-"remember this device" (owner's decision): it would let a stolen laptop skip the code.
+with the staff lifetime of ADR 0012: 2 idle hours and 12 hours at most, so a code after every longer
+break and at least one a day. There is no "remember this device" (owner's decision): it would let a stolen laptop skip the code.
 
 **Routes,** under `/me/second-factor`, for staff and admins only:
 
@@ -50,6 +50,13 @@ with the staff lifetime of ADR 0012: 12 hours at most, so about one code a day. 
   the server, like `create-admin` (`docs/runbooks/staff-second-factor.md`). Whoever can run it
   already has the database.
 
+*Amended by #477 (V12), 2026-12-25:* this said "about one code a day", which left out the idle limit.
+The owner keeps that limit: a longer one would leave an unattended computer open.
+
+*Amended by #477 (V11), 2026-12-25:* making someone a customer removes their second factor; the
+`user.role_changed` entry now says so (`secondFactor`: from true to false). No email about it: the
+one for a reset asks the person to set up a new one, which a customer cannot.
+
 *Amended by #477 (V4), 2026-12-25:* the answer to `/confirm` or `/recovery-codes` can be lost after
 the change was made, and with it the only sight of the new recovery codes. The admin app then says
 that the change may already work, that no entry should be deleted from the app, and how to get new
@@ -62,7 +69,12 @@ is always beside it.
 - The secret is encrypted with AES-256-GCM (`TokenSealer`) under its own key, `SECOND_FACTOR_KEY`,
   and bound to the user. Production refuses to start with the development key.
 - To rotate the key, keep the old one as `SECOND_FACTOR_KEY_PREVIOUS`: each secret moves to the new
-  key when its owner next enters a code.
+  key when its owner next enters a code. `reseal-second-factors` moves the rest and says when the old
+  key can be removed.
+
+*Amended by #477 (V7), 2026-12-25:* nothing showed whose secret still used the old key, so it could
+never be removed safely, and without it recovery codes failed with 500 too. Hence the command above.
+A recovery code no longer needs the secret, so it works with a lost key as well.
 - 10 recovery codes of 80 random bits, each used once. Only their SHA-256 is stored; with that much
   randomness a slow hash adds nothing.
 
@@ -74,6 +86,11 @@ is always beside it.
 - 5 wrong codes per user in 15 minutes, counted before the check (ADR 0016), in memory while Redis
   is down. Reaching it logs a warning (`event: second_factor_failures`): whoever is trying knows
   the password.
+  *Amended by #477 (V5), 2026-12-25:* it also emails the shop (`STAFF_ALERT_EMAIL`), through the
+  outbox (`user.second_factor_limit_reached`), because nobody reads the log. The alert names the
+  colleague's account by its email address, says when, and what to do; never a code. The fifth wrong
+  code writes it, and nothing is checked after that until the window ends, so there is one per
+  lockout. While Redis is down, each API instance counts for itself and may send its own.
 - Every wrong code gets the same answer, 400 `incorrect_code`.
 
 **Audit log:** `second_factor.enabled`, `.replaced`, `.reset`, `.recovery_code_used` and
@@ -101,8 +118,9 @@ together in the transaction that makes the change (`SecondFactorChanges`). Never
 - Guessing: 5 tries per 15 minutes with 3 valid codes in a million is about a 0.14% chance per day
   of trying without a pause, with a warning in the log the whole time.
 - TOTP does not stop a fake page that passes the code on at once. Passkeys would; see below.
-- Losing `SECOND_FACTOR_KEY` makes every secret unreadable: checking a code then fails with 500, and
-  each second factor has to be removed and set up again. It belongs in the secrets backup.
+- Losing `SECOND_FACTOR_KEY` makes every secret unreadable: a code from the app then fails
+  with 500. Each person signs in with a recovery code and moves to a new phone, or has the second
+  factor removed. The key belongs in the secrets backup.
 - The session lookup joins one more table, by a unique index.
 
 ## Alternatives considered

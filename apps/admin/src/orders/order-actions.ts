@@ -1,8 +1,10 @@
 'use server';
 
 import {
+  adminOrderSchema,
   cancelOrderRequestSchema,
   closeParcelRequestSchema,
+  recordReceiptRequestSchema,
   recordRefundRequestSchema,
   returnOrderRequestSchema,
   uuidInputSchema,
@@ -12,7 +14,7 @@ import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from './api-refusal';
-import { ORDER_PAGE_ACTIONS, refusalOf } from './order-action-state';
+import { keptReason, ORDER_PAGE_ACTIONS, refusalOf } from './order-action-state';
 import type { OrderActionState } from './order-action-state';
 
 const actionSchema = z.enum(ORDER_PAGE_ACTIONS);
@@ -33,28 +35,38 @@ export async function runOrderAction(
   const text = form.get('text');
   const typed = typeof text === 'string' ? text.slice(0, 1000) : '';
 
-  // Which transfer the form is about; the API checks that it belongs to the order.
-  const refund = uuidInputSchema.safeParse(form.get('refundId'));
-  if (action === 'record_refund' && !refund.success) return { result: 'generic' };
-  const about = { action, ...(action === 'record_refund' && { refundId: refund.data }) };
+  // Which transfer or receipt the form is about; the API checks that it belongs to the order.
+  const item = { record_refund: 'refundId', record_receipt: 'receiptId' } as const;
+  const key = action in item ? item[action as keyof typeof item] : undefined;
+  const itemId = key === undefined ? undefined : uuidInputSchema.safeParse(form.get(key)).data;
+  if (key !== undefined && itemId === undefined) return { result: 'generic' };
+  const about = { action, ...(key !== undefined && { [key]: itemId }) };
 
-  const send = await request(id.data, action, typed.trim(), refund.data);
+  const send = await request(id.data, action, typed.trim(), itemId);
   if (send === null) return { ...about, invalid: true, typed };
-  const refusal = await refusalFrom(send);
+  let answer: unknown;
+  const refusal = await refusalFrom(async () => {
+    const sent = await send();
+    answer = sent.data;
+    return sent;
+  });
   refresh();
-  return refusal === null
-    ? { ...about, result: 'done' }
-    : { ...about, result: refusalOf(refusal), typed };
+  if (refusal !== null) return { ...about, result: refusalOf(refusal), typed };
+  const order = adminOrderSchema.safeParse(answer);
+  return {
+    ...about,
+    result: order.success ? keptReason(action, typed.trim(), order.data.timeline) : 'done',
+  };
 }
 
-type Send = () => Promise<{ error?: unknown; response: Response }>;
+type Send = () => Promise<{ data?: unknown; error?: unknown; response: Response }>;
 
 /** The call for an action, or `null` when what was typed does not fit it. */
 async function request(
   id: string,
   action: z.infer<typeof actionSchema>,
   typed: string,
-  refundId: string | undefined,
+  itemId: string | undefined,
 ): Promise<Send | null> {
   const client = await getApiClient();
   const params = { path: { id } };
@@ -76,15 +88,25 @@ async function request(
       if (!body.success) return null;
       return () => client.POST('/admin/orders/{id}/return', { params, body: body.data });
     }
+    case 'late_return': {
+      const body = returnOrderRequestSchema.safeParse({ reason: typed });
+      if (!body.success) return null;
+      return () => client.POST('/admin/orders/{id}/late-return', { params, body: body.data });
+    }
     case 'refund_by_transfer':
       return () => client.POST('/admin/orders/{id}/refund/bank-transfer', { params });
     case 'record_refund': {
       const body = recordRefundRequestSchema.safeParse({
-        refundId,
+        refundId: itemId,
         ...(typed !== '' && { reference: typed }),
       });
       if (!body.success) return null;
       return () => client.POST('/admin/orders/{id}/refund/recorded', { params, body: body.data });
+    }
+    case 'record_receipt': {
+      const body = recordReceiptRequestSchema.safeParse({ receiptId: itemId, fiscalCode: typed });
+      if (!body.success) return null;
+      return () => client.POST('/admin/orders/{id}/receipt/recorded', { params, body: body.data });
     }
   }
 }

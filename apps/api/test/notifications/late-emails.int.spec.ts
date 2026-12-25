@@ -33,6 +33,7 @@ import { newSecretToken } from '../../src/platform/secret-token.js';
 import { PasswordResetService } from '../../src/users/password-reset.service.js';
 import {
   userPasswordResetRequested,
+  userSecondFactorLimitReached,
   userVerificationRequested,
 } from '../../src/users/users.events.js';
 import { users } from '../../src/users/users.schema.js';
@@ -351,6 +352,34 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
     expect(sender.sent[0]?.replyTo).toBe('help@shop.example.ua');
   });
 
+  it('tells the shop once, also late, whose second factor somebody is guessing (#477 V5)', async () => {
+    const userId = await user();
+    const [{ email } = { email: '' }] = await database.db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, userId));
+    const eventId = await unsent(
+      await app
+        .get(OutboxService)
+        .write(
+          userSecondFactorLimitReached,
+          { aggregateType: 'user', aggregateId: userId, payload: { userId } },
+          database.db,
+        ),
+    );
+
+    await hourly();
+    await ownJob(eventId);
+
+    expect(sender.sent).toHaveLength(1);
+    expect(sender.sent[0]).toMatchObject({
+      to: 'staff@shop.example.ua',
+      subject: '[Магазин] Хтось не може пройти двоетапний вхід',
+    });
+    expect(sender.sent[0]?.text).toContain(`Працівник: ${email}`);
+    expect(sender.sent[0]?.text).toContain('https://shop.example.ua/reset-password');
+  });
+
   it('sends a late password reset with a working link, stored only as a hash', async () => {
     const eventId = await unsent(await requested(userPasswordResetRequested, await user()));
 
@@ -462,6 +491,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.alert_fiscal_receipts_overdue': 'fiscal_receipt.overdue',
       'notifications.alert_parcel_lost': 'shipment.lost',
       'notifications.alert_tracking_stopped': 'shipment.tracking_stopped',
+      'notifications.payment_excess': 'payment.excess',
       'notifications.alert_excess_payment': 'payment.excess',
       'notifications.alert_manual_refund': 'refund.succeeded',
       'notifications.alert_partly_refunded': 'payment.partly_refunded',
@@ -476,6 +506,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.email_verification': 'user.verification_requested',
       'notifications.password_reset': 'user.password_reset_requested',
       'notifications.second_factor_changed': 'user.second_factor_changed',
+      'notifications.alert_second_factor_limit': 'user.second_factor_limit_reached',
     });
   });
 });

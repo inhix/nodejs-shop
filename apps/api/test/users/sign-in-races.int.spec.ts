@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { sessionSchema, validationProblemSchema } from '@shop/contracts';
+import { problemDetailsSchema, sessionSchema, validationProblemSchema } from '@shop/contracts';
 import type { Role } from '@shop/contracts';
 import { eq } from 'drizzle-orm';
 import type { SetupServer } from 'msw/node';
@@ -171,6 +171,62 @@ describe('sign-in races (real Postgres)', () => {
         .from(users)
         .where(eq(users.id, user.id));
       expect(row?.passwordHash).toBe(theirs);
+    } finally {
+      await release(other);
+    }
+  });
+
+  it('does not change a password for a session that was ended meanwhile (#477 V6)', async () => {
+    const user = await account();
+    const session = sessionSchema.parse((await login(user.email)).json());
+    const other = await lockUser(user.id);
+    try {
+      const settled = Promise.resolve(
+        app.inject({
+          method: 'POST',
+          url: '/me/password',
+          headers: { authorization: `Bearer ${session.token}` },
+          payload: { currentPassword: PASSWORD, newPassword: 'the thief picks this one' },
+        }),
+      );
+      await waitForLockWait(database.pool);
+      // An admin signs the person out everywhere.
+      await other.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+      await other.query('COMMIT');
+      const response = await settled;
+      expect(response.statusCode).toBe(401);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('session_expired');
+      expect(await sessionsOf(user.id)).toEqual([]);
+    } finally {
+      await release(other);
+    }
+    expect((await login(user.email)).statusCode).toBe(200);
+  });
+
+  it('signs out a device that was signing in at that moment (#484 Y3)', async () => {
+    const user = await account();
+    const mine = sessionSchema.parse((await login(user.email)).json());
+    const other = await database.pool.connect();
+    try {
+      await other.query('BEGIN');
+      // As a sign-in does: the user's row is held until its session exists.
+      await other.query('SELECT id FROM users WHERE id = $1 FOR SHARE', [user.id]);
+      const signOut = app.inject({
+        method: 'DELETE',
+        url: '/me/sessions',
+        headers: { authorization: `Bearer ${mine.token}` },
+      });
+      await waitForLockWait(database.pool);
+      await other.query(
+        `INSERT INTO sessions (id, token_hash, user_id, expires_at, last_seen_at)
+         VALUES (gen_random_uuid(), $1, $2, now() + interval '1 day', now())`,
+        [hashSessionToken('B'.repeat(43)), user.id],
+      );
+      await other.query('COMMIT');
+      expect((await signOut).statusCode).toBe(204);
+      expect(await sessionsOf(user.id)).toMatchObject([
+        { tokenHash: hashSessionToken(mine.token) },
+      ]);
     } finally {
       await release(other);
     }

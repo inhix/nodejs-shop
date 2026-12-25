@@ -64,17 +64,25 @@ export class ReservedCheckJob implements JobHandler<Record<string, never>> {
 
   /** Orders that have ended (completed, cancelled, refunded, returned) yet hold stock. */
   async endedOrdersHoldingStock(): Promise<string[]> {
-    const holding = await this.db
+    const holding = await this.ordersHoldingStock();
+    const ended: string[] = [];
+    for (let start = 0; start < holding.length; start += ORDER_BATCH) {
+      ended.push(...(await this.orders.endedOrderIds(holding.slice(start, start + ORDER_BATCH))));
+    }
+    if (ended.length === 0) return [];
+    // An order that ended between the two reads released its stock in the same transaction, so a
+    // healthy one is no longer among these (#484 W4).
+    const still = new Set(await this.ordersHoldingStock());
+    return ended.filter((id) => still.has(id));
+  }
+
+  private async ordersHoldingStock(): Promise<string[]> {
+    const rows = await this.db
       .selectDistinct({ orderId: inventoryReservations.orderId })
       .from(inventoryReservations)
       .where(eq(inventoryReservations.status, 'active'))
       .orderBy(inventoryReservations.orderId);
-    const ended: string[] = [];
-    for (let start = 0; start < holding.length; start += ORDER_BATCH) {
-      const batch = holding.slice(start, start + ORDER_BATCH).map((row) => row.orderId);
-      ended.push(...(await this.orders.endedOrderIds(batch)));
-    }
-    return ended;
+    return rows.map((row) => row.orderId);
   }
 
   /** One read-only query: every stock row with its active reservations summed. */

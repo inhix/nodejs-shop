@@ -55,7 +55,10 @@ export const storeCategorySchema = categorySchema
     productCount: z.int().min(0),
     /** What its products are sold by; `null` when empty, or when it mixes pieces and fabric. */
     measure: measureSchema.nullable(),
-    /** The lowest price, per piece or per metre of fabric; `null` when `measure` is. */
+    /**
+     * The lowest price in stock, or of all when everything is sold out (#432 Q9), per piece or per
+     * metre of fabric; `null` when `measure` is.
+     */
     priceFrom: moneySchema.nullable(),
     /** The category's own image, else its newest product's first; `null` when there is none. */
     imageUrl: httpUrlSchema.nullable(),
@@ -128,7 +131,7 @@ function checkPriceRange(
   }
 }
 
-/** `GET /store/products`. Prices are kopiykas, compared with each product's lowest price. */
+/** `GET /store/products`. Prices are kopiykas, compared with each product's `priceFrom`. */
 export const storeProductListQuerySchema = paginationQuerySchema
   .extend({
     ...storeProductFilterFields,

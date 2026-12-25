@@ -8,11 +8,13 @@ import { awsTimeouts } from '../platform/aws-timeouts.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
+import { EmailRetentionJob } from './email-retention.job.js';
 import { EmailVerificationJob } from './email-verification.job.js';
 import { EMAIL_JOBS, LateEmailsJob } from './late-emails.job.js';
 import { JobFailedAlertJob } from './job-failed-alert.job.js';
 import { PayoutMismatchAlertJob } from './payout-mismatch-alert.job.js';
 import { PasswordResetEmailJob } from './password-reset-email.job.js';
+import { SecondFactorLimitAlertJob } from './second-factor-alert.job.js';
 import { SecondFactorEmailJob } from './second-factor-email.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
@@ -21,6 +23,7 @@ import type { EmailSettings } from './email.service.js';
 import { GUEST_TOKEN_OPENER, OrderEmails } from './order-emails.service.js';
 import { OrderPlacedEmailJob } from './order-placed-email.job.js';
 import {
+  ExcessPaymentEmailJob,
   OrderCancelledEmailJob,
   OrderPaidEmailJob,
   OrderRefundedEmailJob,
@@ -86,6 +89,7 @@ const EVENT_EMAIL_JOBS = [
   OrderCancelledEmailJob,
   OrderRefundPendingEmailJob,
   OrderRefundedEmailJob,
+  ExcessPaymentEmailJob,
   FiscalReceiptsOverdueAlertJob,
   ParcelLostAlertJob,
   TrackingStoppedAlertJob,
@@ -103,6 +107,7 @@ const EVENT_EMAIL_JOBS = [
   PayoutMismatchAlertJob,
   PasswordResetEmailJob,
   SecondFactorEmailJob,
+  SecondFactorLimitAlertJob,
 ];
 
 /** Email for the worker process (ADR 0023): the sender and the order emails. */
@@ -118,6 +123,7 @@ export class NotificationsJobsModule {
         OrderEmails,
         StaffAlerts,
         LateEmailsJob,
+        EmailRetentionJob,
         {
           provide: EMAIL_JOBS,
           inject: [...EVENT_EMAIL_JOBS],
@@ -130,7 +136,7 @@ export class NotificationsJobsModule {
           useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
         },
       ],
-      exports: [...EVENT_EMAIL_JOBS, LateEmailsJob],
+      exports: [...EVENT_EMAIL_JOBS, LateEmailsJob, EmailRetentionJob],
     };
   }
 }

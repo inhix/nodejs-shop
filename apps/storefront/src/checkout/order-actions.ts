@@ -12,7 +12,12 @@ import {
   moneySchema,
   placedOrderSchema,
 } from '@shop/contracts';
-import type { CardPaymentProvider, Money } from '@shop/contracts';
+import type {
+  CardPaymentProvider,
+  CheckoutRequest,
+  Money,
+  PlacedOrderResponse,
+} from '@shop/contracts';
 import { refresh } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect as redirectTo } from 'next/navigation';
@@ -34,7 +39,8 @@ import { startPayment } from './start-payment';
  * What the checkout and the order page's "Оплатити" show after a refusal (#328). Codes only, the
  * page translates them. `key` is the `Idempotency-Key` for the next try: a new one after any
  * refusal, so a corrected form is a new attempt, while a double click repeats the same one. So
- * does a try after a lost answer: the API then answers with the order it may have placed.
+ * does a try after a lost answer: the API then answers with the order it may have placed. A 429
+ * keeps the key too.
  */
 export interface OrderFormState {
   readonly at: number;
@@ -48,12 +54,21 @@ export interface OrderFormState {
   readonly discount?: OrderDiscount;
   /** The contacts as sent, to refill the form after a refusal. */
   readonly values?: Readonly<Record<string, string>>;
+  /**
+   * The requests sent with `key` whose answers were lost (#477 V9): one of them may have placed the
+   * order. Sent back by the browser, so parsed again before use.
+   */
+  readonly unanswered?: readonly CheckoutRequest[];
   /** LiqPay's checkout takes a posted form: the page posts these fields there at once. */
   readonly providerForm?: {
     readonly action: string;
     readonly fields: Readonly<Record<string, string>>;
   };
 }
+
+/** The latest are enough: a form that got no answer so often is not sent much more. */
+const MAX_UNANSWERED = 5;
+const unansweredSchema = z.array(checkoutRequestSchema).max(MAX_UNANSWERED).catch([]);
 
 const formLocaleSchema = localeSchema.catch('uk');
 
@@ -102,6 +117,7 @@ export async function placeOrder(
     ...(text(form, 'discountCode') === '' ? {} : { discountCode: text(form, 'discountCode') }),
     expectedTotal: { amount: Number(form.get('expectedAmount')), currency: text(form, 'currency') },
   });
+  const unanswered = unansweredSchema.parse(previous.unanswered ?? []);
   const values = Object.fromEntries(
     CONTACT_FIELDS.map((name) => [name, text(form, name).slice(0, 254)]),
   );
@@ -110,30 +126,46 @@ export async function placeOrder(
   if (!key.success || !choice.success || !request.success) {
     const fields = request.success ? {} : fieldErrorsOf(request.error.issues);
     if (!choice.success) fields.payment = 'required';
-    return refusal({ fieldErrors: fields, values, discount: discount() });
+    const refused = refusal({ fieldErrors: fields, values, discount: discount() });
+    // Nothing was sent, so an earlier try with this key may still have placed the order.
+    return unanswered.length > 0 && key.success
+      ? { ...refused, key: key.data, unanswered }
+      : refused;
   }
 
   const cartToken = await getCartToken();
   const client = await getApiClient();
-  const answer = await call(() =>
-    client.POST('/store/checkout', {
-      params: {
-        header: {
-          [IDEMPOTENCY_KEY_HEADER]: key.data,
-          ...(cartToken === undefined ? {} : { [CART_TOKEN_HEADER]: cartToken }),
+  const send = (body: CheckoutRequest) =>
+    call(() =>
+      client.POST('/store/checkout', {
+        params: {
+          header: {
+            [IDEMPOTENCY_KEY_HEADER]: key.data,
+            ...(cartToken === undefined ? {} : { [CART_TOKEN_HEADER]: cartToken }),
+          },
         },
-      },
-      body: request.data,
-    }),
-  );
+        body,
+      }),
+    );
+  const answer = await send(request.data);
+  const sameKey = (formError: string, tries: readonly CheckoutRequest[]): OrderFormState => ({
+    at: Date.now(),
+    key: key.data,
+    formError,
+    values,
+    discount: discount(),
+    unanswered: tries,
+  });
+  const noAnswer = (formError: string) =>
+    sameKey(formError, [...unanswered, request.data].slice(-MAX_UNANSWERED));
   // No answer, or a server error: the order may be placed all the same, so the next try keeps the
   // key and gets that order, with a guest's token (#430 P2).
   if (!('response' in answer)) {
-    return { at: Date.now(), key: key.data, formError: answer.code, values, discount: discount() };
+    return noAnswer(answer.code);
   }
   if (answer.response.status >= 500) {
     const { code } = toApiError(answer.error, answer.response);
-    return { at: Date.now(), key: key.data, formError: code, values, discount: discount() };
+    return noAnswer(code);
   }
   if (!answer.response.ok) {
     const priceChanged = priceChangedSchema.safeParse(answer.error);
@@ -149,6 +181,21 @@ export async function placeOrder(
       });
     }
     const error = toApiError(answer.error, answer.response);
+    // Counted before the API looks at the key: nothing is known of it, and an earlier try may still
+    // have placed the order (#484 W3).
+    if (error.code === 'rate_limited') return sameKey(error.code, unanswered);
+    if (error.code === 'idempotency_key_reused') {
+      const earlier = await earlierOrder(unanswered, send);
+      // This request was refused, so it is not one that may have placed the order.
+      if (typeof earlier === 'string') return sameKey(earlier, unanswered);
+      if (earlier !== undefined) {
+        await keepOrder(earlier);
+        return redirect({
+          href: { pathname: `/orders/${earlier.orderId}`, query: { placed: 'earlier' } },
+          locale,
+        });
+      }
+    }
     // The page still shows a cart that is gone: ordered in another tab, or out of reach because
     // the session ended (#430 P15). Rendered again, it says which.
     if (error.code === 'cart_empty') refresh();
@@ -167,22 +214,47 @@ export async function placeOrder(
     return { at: Date.now(), key: previous.key, formError, discount: discount() };
   }
 
-  const jar = await cookies();
-  // The API emptied the cart.
-  for (const write of cartCookies(undefined, { lines: [] }))
-    jar.set(write.name, write.value, write.options);
-  const orderToken = placed.data.accessToken;
-  if (orderToken !== undefined) {
-    const write = rememberOrder(jar.get(ORDERS_COOKIE)?.value, {
-      orderId: placed.data.orderId,
-      token: orderToken,
-    });
-    jar.set(write.name, write.value, write.options);
-  }
+  await keepOrder(placed.data);
   if (choice.data.method === 'cod') {
     return redirect({ href: `/orders/${placed.data.orderId}`, locale });
   }
-  return goToProvider(placed.data.orderId, choice.data.provider, orderToken, locale, key.data);
+  return goToProvider(
+    placed.data.orderId,
+    choice.data.provider,
+    placed.data.accessToken,
+    locale,
+    key.data,
+  );
+}
+
+/**
+ * The order an unanswered try placed, although the customer changed the form since (#477 V9). The API
+ * has just said that the key belongs to another request, so the order exists and none of these
+ * repeats can place a second one: the right one answers with it, the others are refused again.
+ */
+async function earlierOrder(
+  unanswered: readonly CheckoutRequest[],
+  send: (body: CheckoutRequest) => Promise<Answer | ApiError>,
+): Promise<PlacedOrderResponse | 'unavailable' | 'rate_limited' | undefined> {
+  for (const body of unanswered) {
+    const answer = await send(body);
+    // Lost again, or too many tries this minute: the next press asks once more.
+    if (!('response' in answer) || answer.response.status >= 500) return 'unavailable';
+    if (answer.response.status === 429) return 'rate_limited';
+    const placed = placedOrderSchema.safeParse(answer.data);
+    if (placed.success) return placed.data;
+  }
+  return undefined;
+}
+
+/** After an order: the API emptied the cart, and a guest's token opens the order here. */
+async function keepOrder({ orderId, accessToken }: PlacedOrderResponse): Promise<void> {
+  const jar = await cookies();
+  for (const write of cartCookies(undefined, { lines: [] }))
+    jar.set(write.name, write.value, write.options);
+  if (accessToken === undefined) return;
+  const write = rememberOrder(jar.get(ORDERS_COOKIE)?.value, { orderId, token: accessToken });
+  jar.set(write.name, write.value, write.options);
 }
 
 /**

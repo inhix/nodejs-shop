@@ -161,4 +161,21 @@ describe('nightly reserved-stock check (real Postgres)', () => {
       'Ended orders still hold active reservations',
     );
   });
+
+  it('does not report an order cancelled while the check runs (#484 W4)', async () => {
+    const orderId = await reserved(await variant(10), 2);
+    const service = new OrdersService(database.db, new OutboxService(database.db));
+    const ask = service.endedOrderIds.bind(service);
+    // After the check read its reservation, before it asks which orders have ended.
+    vi.spyOn(service, 'endedOrderIds').mockImplementationOnce(async (ids) => {
+      await database.db.transaction(async (tx) => {
+        await tx.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, orderId));
+        await inventory.release(orderId, tx);
+      });
+      return ask(ids);
+    });
+
+    const check = new ReservedCheckJob(database.db, service);
+    expect(await check.endedOrdersHoldingStock()).not.toContain(orderId);
+  });
 });

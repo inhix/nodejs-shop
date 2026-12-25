@@ -246,7 +246,7 @@ describe('orders service and order pages (real Postgres)', () => {
       const placed = await place(newOrder('card', { lines: [fabric, sample], discountAmount: 0 }));
 
       expect((await service.receiptContents(placed.id))?.lines).toEqual([
-        { name: 'Льон', sku: 'FAB-1', unitPrice: 2_455, quantity: 13, measure: 'length' },
+        { name: 'Льон, синій', sku: 'FAB-1', unitPrice: 2_455, quantity: 13, measure: 'length' },
         {
           name: 'Зразок: Льон, синій',
           sku: 'FAB-1/SAMPLE',

@@ -5,6 +5,7 @@ import type {
   AdminOrderListQuery,
   OrderProblemFilter,
   OrderStatus,
+  RecordReceiptRequest,
   RecordRefundRequest,
   ShipmentStatus,
   User,
@@ -20,9 +21,11 @@ import { OrdersService } from '../orders/orders.service.js';
 import type { AdminOrderFilter } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { FiscalReceiptsReader } from '../fiscalization/fiscal-receipts.reader.js';
+import { HandReceiptsService } from '../fiscalization/hand-receipts.service.js';
+import type { HandReceiptOutcome } from '../fiscalization/hand-receipts.service.js';
 import { CodBlocksService } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
-import { allowedActions, orderState } from './admin-order-actions.js';
+import { allowedActions, orderState, receiptRecordable } from './admin-order-actions.js';
 import { PaymentProviderError } from '../payments/payment-provider.js';
 import {
   isRecordable,
@@ -61,10 +64,14 @@ type Refusal =
   | 'shipment_exists'
   | 'return_period_ended'
   | 'order_not_returnable'
+  | 'order_not_completed'
   | 'parcel_not_closable'
   | 'refund_not_refused'
   | 'refund_not_recordable'
-  | 'refund_recorded_differently';
+  | 'refund_recorded_differently'
+  | 'receipt_not_recordable'
+  | 'receipt_recorded_differently'
+  | 'fiscal_code_taken';
 
 const REFUSALS: Record<Refusal, string> = {
   order_not_fulfillable: 'Fulfilment starts from a paid card order or a confirmed COD order.',
@@ -72,12 +79,28 @@ const REFUSALS: Record<Refusal, string> = {
   shipment_exists: 'This order has a waybill. Delete the waybill first, then cancel the order.',
   return_period_ended: 'The 14-day return period has ended for this order.',
   order_not_returnable: 'Only a delivered order can be returned.',
+  order_not_completed: 'Only a completed order can be returned late.',
   parcel_not_closable:
     'Only a parcel that is lost or no longer tracked can be closed; the shop follows this one.',
   refund_not_refused: 'This order has no refused card refund to replace by a bank transfer.',
   refund_not_recordable: 'This order has no such refund waiting to be recorded.',
   refund_recorded_differently:
     'This transfer was already recorded with another reference, or by somebody else. The money may have been sent twice.',
+  receipt_not_recordable:
+    'The shop still tries to issue this receipt, or has issued it. Only a failed one can be recorded, and a sale receipt only once the order is paid.',
+  receipt_recorded_differently:
+    'This receipt was already recorded with another fiscal code. The customer may have two receipts.',
+  fiscal_code_taken: 'Another receipt already has this fiscal code.',
+};
+
+/** Why a receipt issued by hand is not recorded. */
+const RECEIPT_REFUSALS: Record<
+  Exclude<HandReceiptOutcome, 'recorded' | 'already_recorded' | 'not_found'>,
+  Refusal
+> = {
+  not_recordable: 'receipt_not_recordable',
+  recorded_differently: 'receipt_recorded_differently',
+  code_taken: 'fiscal_code_taken',
 };
 
 /**
@@ -99,6 +122,7 @@ export class AdminOrdersService {
     @Inject(ShipmentsService) private readonly shipments: ShipmentsService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
     @Inject(FiscalReceiptsReader) private readonly receipts: FiscalReceiptsReader,
+    @Inject(HandReceiptsService) private readonly handReceipts: HandReceiptsService,
     @Inject(DiscountsService) private readonly discounts: DiscountsService,
     @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
     @Inject(StaffNamesReader) private readonly staffNames: StaffNamesReader,
@@ -178,6 +202,7 @@ export class AdminOrdersService {
       [
         ...order.timeline.map(staffIdOf),
         ...refunds.map((refund) => refund.recordedBy),
+        ...receipts.map((receipt) => receipt.recordedBy),
         ...blocks.map((block) => block.createdBy),
       ].filter((id) => id !== null),
     );
@@ -191,12 +216,17 @@ export class AdminOrdersService {
         recordable: isRecordable(refund),
         recordedByName: nameOf(refund.recordedBy),
       })),
-      receipts,
+      receipts: receipts.map((receipt) => ({
+        ...receipt,
+        recordable: receiptRecordable(receipt, payments),
+        recordedByName: nameOf(receipt.recordedBy),
+      })),
       shipment,
       allowedActions: allowedActions({
         order: orderState(order),
         payments,
         refunds,
+        receipts,
         shipment: options,
       }),
       discountCode,
@@ -406,6 +436,43 @@ export class AdminOrdersService {
   }
 
   /**
+   * The shop agreed to take back an order after its return period (#472 T9): the money goes back in
+   * full with a return receipt, and the order stays `completed` (ADR 0011). A repeat is a no-op.
+   */
+  async returnLate(
+    orderId: string,
+    reason: string,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminOrder> {
+    const current = await this.orders.adminView(orderId);
+    if (current === undefined) throw notFound();
+    // Final, so it needs no lock.
+    if (current.status !== 'completed') {
+      throw this.refused('order_not_completed', 'late_return', actor.id, orderId);
+    }
+    const refundId = await this.db.transaction(async (tx) => {
+      const requested = await this.refunds.requestLateReturn(orderId, tx);
+      if (requested === undefined) return undefined;
+      await this.audit.record(
+        {
+          action: 'order.late_return_recorded',
+          entityType: 'order',
+          entityId: orderId,
+          changes: { reason: { from: null, to: reason }, refundId: { from: null, to: requested } },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      return requested;
+    });
+    if (refundId !== undefined) {
+      this.logger.log({ orderId, actorId: actor.id, refundId }, 'Late return recorded by staff');
+    }
+    return this.get(orderId);
+  }
+
+  /**
    * The provider refused a card refund, so staff will send the money by bank transfer (#472 T1).
    * Before they pay: from here on the shop no longer retries the card. They record the transfer
    * with `recordRefund`. A repeat is a no-op.
@@ -498,6 +565,43 @@ export class AdminOrdersService {
     return this.get(orderId);
   }
 
+  /**
+   * Staff issued by hand a receipt the shop could not (#433 R3): it is recorded with its fiscal code,
+   * and no job sends or reports it again. A repeat is a no-op.
+   */
+  async recordReceipt(
+    orderId: string,
+    { receiptId, fiscalCode }: RecordReceiptRequest,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminOrder> {
+    if ((await this.orders.adminView(orderId)) === undefined) throw notFound();
+    await this.db.transaction(async (tx) => {
+      const recorded = { receiptId, fiscalCode, actorId: actor.id };
+      const outcome = await this.handReceipts.record(orderId, recorded, tx);
+      if (outcome === 'already_recorded') return;
+      if (outcome === 'not_found') throw notFound('No such receipt on this order.');
+      if (outcome !== 'recorded') {
+        throw this.refused(RECEIPT_REFUSALS[outcome], 'record_receipt', actor.id, orderId);
+      }
+      await this.audit.record(
+        {
+          action: 'fiscal_receipt.recorded_by_hand',
+          entityType: 'fiscal_receipt',
+          entityId: receiptId,
+          changes: {
+            status: { from: 'failed', to: 'issued' },
+            fiscalCode: { from: null, to: fiscalCode },
+          },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      this.logger.log({ orderId, actorId: actor.id, receiptId }, 'Receipt issued by hand recorded');
+    });
+    return this.get(orderId);
+  }
+
   /** Logs a refused staff action (who, which order, why), then returns its 409. */
   private refused(
     refusal: Refusal,
@@ -526,5 +630,5 @@ function search(q: string): Pick<AdminOrderFilter, 'number' | 'phone' | 'email'>
   return { number: 0 };
 }
 
-const notFound = () =>
-  new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail: 'No such order.' });
+const notFound = (detail = 'No such order.') =>
+  new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail });

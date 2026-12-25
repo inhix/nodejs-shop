@@ -181,6 +181,49 @@ export function renderOrderRefunded(
   ]);
 }
 
+/**
+ * A payment the order could not use (`payment.excess`, #433 R9): the shop returns it at once, and
+ * the customer would otherwise only get two receipts without a word why.
+ */
+export function renderExcessPayment(
+  context: OrderEmailContext,
+  payment: { readonly amount: number; readonly reason: string | null },
+): RenderedEmail {
+  const { number } = context.order;
+  const amount = money(context, payment.amount);
+  const why = excessCause(context, payment.reason);
+  if (context.locale === 'uk') {
+    const reason = {
+      duplicate: 'його вже було оплачено раніше',
+      cancelled: 'його вже скасовано',
+      cod: 'для нього вже обрано оплату при отриманні',
+      other: 'не змогли зарахувати цю оплату',
+    }[why];
+    return orderUpdate(context, `Повертаємо оплату за замовлення №${String(number)}`, [
+      `Ми отримали ${amount} за замовлення №${String(number)}, але ${reason}.`,
+      'Повертаємо всю суму на картку, якою ви платили. Робити нічого не потрібно. Банку може знадобитися кілька днів, щоб кошти відобразилися на рахунку.',
+      'Ви отримаєте два фіскальні чеки: про оплату і про повернення.',
+    ]);
+  }
+  const reason = {
+    duplicate: 'the order had already been paid',
+    cancelled: 'the order had already been cancelled',
+    cod: 'the order had already been switched to cash on delivery',
+    other: 'we could not use this payment',
+  }[why];
+  return orderUpdate(context, `We are returning your payment for order No. ${String(number)}`, [
+    `We received ${amount} for order No. ${String(number)}, but ${reason}.`,
+    'We are returning the full amount to the card you paid with. You do not need to do anything. Your bank may take a few days to show it.',
+    'You will get two fiscal receipts: one for the payment and one for the refund.',
+  ]);
+}
+
+function excessCause(context: OrderEmailContext, reason: string | null) {
+  if (reason === 'duplicate') return 'duplicate';
+  if (context.order.status === 'cancelled') return 'cancelled';
+  return context.order.paymentMethod === 'cod' ? 'cod' : 'other';
+}
+
 /** From the order as it is now: once refunded, "we will refund" is no longer true. */
 function isRefundComing(context: OrderEmailContext): boolean {
   return context.order.status === 'refund_pending';

@@ -206,6 +206,19 @@ describe('second factor of staff (real Postgres)', () => {
     return actions;
   }
 
+  async function limitEvents(userId: string): Promise<unknown[]> {
+    const events = await database.db
+      .select({ payload: outboxEvents.payload })
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, userId),
+          eq(outboxEvents.eventType, 'user.second_factor_limit_reached'),
+        ),
+      );
+    return events.map((event) => event.payload);
+  }
+
   function codeOf(response: { json: () => unknown }): string | undefined {
     return problemDetailsSchema.parse(response.json()).code;
   }
@@ -477,8 +490,22 @@ describe('second factor of staff (real Postgres)', () => {
         expect.objectContaining({ event: 'second_factor_failures', userId: user.id }),
         expect.any(String),
       );
+      // One alert for the shop, whatever is tried until the window ends; the ID only (#477 V5).
+      await post('/me/second-factor/verify', token, { code: WRONG_CODE });
+      expect(await limitEvents(user.id)).toEqual([{ userId: user.id }]);
       // The sessions that passed it earlier keep working.
       expect((await get(STAFF_ROUTE, user.token)).statusCode).toBe(200);
+    });
+
+    it('tells nobody about 4 wrong codes, or about right ones after them (#477 V5)', async () => {
+      const user = await enrolled();
+      const token = await signIn(user);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        expectIncorrectCode(await post('/me/second-factor/verify', token, { code: WRONG_CODE }));
+      }
+      const passed = await post('/me/second-factor/verify', token, { code: codeNow(user.secret) });
+      expect(passed.statusCode).toBe(200);
+      expect(await limitEvents(user.id)).toEqual([]);
     });
 
     it('does not count right codes towards the limit', async () => {
@@ -690,6 +717,38 @@ describe('second factor of staff (real Postgres)', () => {
       });
       expect(response.statusCode).toBe(200);
       expect(await stateOf(await signIn(user))).toBe('off');
+      const [change] = await database.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, user.id), eq(auditLog.action, 'user.role_changed')));
+      expect(change?.changes).toEqual({
+        role: { from: 'staff', to: 'customer' },
+        secondFactor: { from: true, to: false },
+      });
+    });
+  });
+
+  describe('without the key that encrypted the secret (#477 V7)', () => {
+    let rotated: NestFastifyApplication;
+    beforeAll(async () => {
+      rotated = await startApp({ SECOND_FACTOR_KEY: NEW_KEY });
+    });
+    afterAll(() => rotated.close());
+
+    const verify = async (user: Enrolled, code: string) =>
+      post('/me/second-factor/verify', await signIn(user), { code }, rotated);
+
+    it('still takes a recovery code, once, and refuses a wrong one', async () => {
+      const user = await enrolled();
+      const code = user.recoveryCodes[0] ?? '';
+      expect((await verify(user, code)).statusCode).toBe(200);
+      expectIncorrectCode(await verify(user, code));
+      expectIncorrectCode(await verify(user, 'ABCD-EFGH-IJKL-MNOP'));
+    });
+
+    it('calls a code from the app our fault, not a wrong code', async () => {
+      const user = await enrolled();
+      expect((await verify(user, codeNow(user.secret))).statusCode).toBe(500);
     });
   });
 

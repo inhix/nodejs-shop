@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { ORDER_PAGE_ACTIONS, refusalOf } from './order-action-state';
+import { ORDER, step } from './order-example';
 import { runOrderAction } from './order-actions';
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -13,8 +14,14 @@ vi.mock('next/headers', () => ({
 
 const ID = '01937a5e-0000-7000-8000-000000000001';
 const REFUND = '01937a5e-0000-7000-8000-000000000009';
-/** What the state says about the refund, for the one action that has one. */
-const about = (action: string) => (action === 'record_refund' ? { refundId: REFUND } : {});
+const RECEIPT = '01937a5e-0000-7000-8000-000000000005';
+/** What the state says about the refund or receipt, for the actions that have one. */
+const about = (action: string): Record<string, string> =>
+  action === 'record_refund'
+    ? { refundId: REFUND }
+    : action === 'record_receipt'
+      ? { receiptId: RECEIPT }
+      : {};
 
 /** Records each call; `answer` makes the response. */
 function stubApi(answer: () => Response | Promise<Response>) {
@@ -38,7 +45,7 @@ function run(action: string, text?: string, orderId = ID) {
   form.set('orderId', orderId);
   form.set('action', action);
   if (text !== undefined) form.set('text', text);
-  if (action === 'record_refund') form.set('refundId', REFUND);
+  for (const [name, id] of Object.entries(about(action))) form.set(name, id);
   return runOrderAction({}, form);
 }
 
@@ -57,9 +64,11 @@ describe('runOrderAction', () => {
     ['cancel', '  Немає в наявності ', 'cancel', { reason: 'Немає в наявності' }],
     ['close_parcel', 'Втрачено', 'shipment/close', { reason: 'Втрачено' }],
     ['return', 'Брак', 'return', { reason: 'Брак' }],
+    ['late_return', 'Прихований брак', 'late-return', { reason: 'Прихований брак' }],
     ['refund_by_transfer', undefined, 'refund/bank-transfer', null],
     ['record_refund', 'ПН-1', 'refund/recorded', { refundId: REFUND, reference: 'ПН-1' }],
     ['record_refund', ' ', 'refund/recorded', { refundId: REFUND }],
+    ['record_receipt', ' FN-1 ', 'receipt/recorded', { receiptId: RECEIPT, fiscalCode: 'FN-1' }],
   ])('%s calls its route and loads the page again', async (action, text, path, body) => {
     const sent = stubApi(() => Response.json({}));
 
@@ -73,7 +82,11 @@ describe('runOrderAction', () => {
     ['cancel', 'ні'],
     ['close_parcel', 'x'],
     ['return', ''],
+    ['late_return', ''],
     ['record_refund', 'x'.repeat(101)],
+    ['record_receipt', ''],
+    ['record_receipt', 'FN 1'],
+    ['record_receipt', 'x'.repeat(65)],
   ])('%s with a wrong text sends nothing and keeps what was typed', async (action, text) => {
     const sent = stubApi(() => Response.json({}));
 
@@ -91,15 +104,47 @@ describe('runOrderAction', () => {
     const sent = stubApi(() => Response.json({}));
 
     expect(await run('delete_shipment')).toEqual({ result: 'generic' });
-    // A transfer that does not say which refund it is for.
-    const form = new FormData();
-    form.set('orderId', ID);
-    form.set('action', 'record_refund');
-    expect(await runOrderAction({}, form)).toEqual({ result: 'generic' });
+    // A transfer or a receipt that does not say which one it is for.
+    for (const action of ['record_refund', 'record_receipt']) {
+      const form = new FormData();
+      form.set('orderId', ID);
+      form.set('action', action);
+      form.set('text', 'FN-1');
+      expect(await runOrderAction({}, form)).toEqual({ result: 'generic' });
+    }
     expect(await run('cancel', 'Причина', '../users')).toEqual({ result: 'generic' });
 
     expect(sent).toEqual([]);
   });
+
+  it.each([
+    ['cancel', 'cancel_requested', 'cancelled_before'],
+    ['return', 'return_received', 'returned_before'],
+  ] as const)(
+    '%s says so when a colleague was first and their reason stays (#477 V23)',
+    async (action, event, before) => {
+      const done = (over: Parameters<typeof step>[0]) =>
+        stubApi(() =>
+          Response.json({
+            ...ORDER,
+            timeline: [step({}), step({ event, actorType: 'staff', note: 'Немає', ...over })],
+          }),
+        );
+
+      done({});
+      expect(await run(action, ' Немає ')).toEqual({ action, result: 'done' });
+      done({ note: 'Брак' });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+      // The customer cancelled it: nobody of the staff gave a reason.
+      done({ actorType: 'customer', note: null });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+      // The same words, but not from staff, or about something else.
+      done({ actorType: 'customer' });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+      done({ event: 'packed' });
+      expect(await run(action, 'Немає')).toEqual({ action, result: before });
+    },
+  );
 
   it('says why the API refused, and shows the order as it is now', async () => {
     stubApi(refused(409, 'order_not_cancellable'));

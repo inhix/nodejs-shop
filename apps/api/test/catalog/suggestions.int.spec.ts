@@ -148,7 +148,8 @@ describe('search suggestions (#395, real Postgres)', () => {
       slug: 'lon',
       productCount: 3,
       measure: 'length',
-      priceFrom: { amount: 10_000, currency: 'UAH' },
+      // Not 10_000, the black one's: it is sold out (#432 Q9).
+      priceFrom: { amount: 24_550, currency: 'UAH' },
     });
   });
 

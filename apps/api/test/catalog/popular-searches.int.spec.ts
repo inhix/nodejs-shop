@@ -282,6 +282,10 @@ describe('popular searches (#395, ADR 0035, real Postgres and Redis)', () => {
         expect(expires % day).toBe(0);
         expect(expires / day - Math.floor(Date.now() / 1000 / day)).toBe(30);
       }
+      // The hourly limit's key as well (#425 N15): a code, not the address.
+      const limits = await client.keys('ratelimit:counted-search-ip:*');
+      expect(limits.length).toBeGreaterThan(0);
+      for (const key of limits) expect(key).toMatch(/^ratelimit:counted-search-ip:[\w-]{43}$/);
     });
 
     it('stops counting one visitor after 30 texts in an hour', async () => {

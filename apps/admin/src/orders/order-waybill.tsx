@@ -3,6 +3,7 @@ import { formatMoney } from '@shop/ui';
 import { useFormatter, useTranslations } from 'next-intl';
 
 import { isKnownCarrierError } from './carrier-error';
+import { missingWaybillButton } from './missing-buttons';
 import { OrderSection } from './order-section';
 import { useOrderTime } from './use-order-time';
 import { WaybillForms } from './waybill-forms';
@@ -10,7 +11,9 @@ import { WaybillForms } from './waybill-forms';
 /** The order's latest Nova Poshta waybill, where its parcel is, and what staff can do with it. */
 export function OrderWaybill({ order }: { order: AdminOrder }) {
   const t = useTranslations('OrderWaybill');
+  const tRefusal = useTranslations('Waybill.refusals');
   const { shipment } = order;
+  const missing = missingWaybillButton(order);
   return (
     <OrderSection id="order-waybill" title={t('title')}>
       {shipment === null ? (
@@ -25,6 +28,7 @@ export function OrderWaybill({ order }: { order: AdminOrder }) {
         shipment={shipment}
         toLocker={order.delivery?.kind === 'locker'}
       />
+      {missing !== undefined && <p className="text-muted-foreground">{tRefusal(missing)}</p>}
     </OrderSection>
   );
 }

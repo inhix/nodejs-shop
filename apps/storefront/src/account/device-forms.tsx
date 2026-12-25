@@ -31,7 +31,7 @@ export function SignOutDeviceForm({ sessionId, label }: { sessionId: string; lab
   );
 }
 
-/** "Вийти на всіх інших пристроях": every other device in turn. */
+/** "Вийти на всіх інших пристроях": every other device at once. */
 export function SignOutOthersForm() {
   const t = useTranslations('Account');
   const [state, action, pending] = useActionState(signOutOtherDevices, IDLE);
@@ -46,15 +46,7 @@ export function SignOutOthersForm() {
 }
 
 function DeviceError({ state }: { state: DeviceActionState }) {
-  const t = useTranslations('Account');
   const tAuth = useTranslations('Auth');
-  if (state.failed !== undefined) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {t('signOutOthersFailed', { count: state.failed })}
-      </p>
-    );
-  }
   const message = formErrorMessage({ ...state, formError: state.error });
   if (message === null) return null;
   return (

@@ -160,7 +160,8 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   completion are handled as the exception below. Reports treat `completed` as final revenue.
 - **A completed order is never reopened.** A later refund (for example a warranty claim on a
   defective item) is a staff-only exception: the payments module records the refund and its
-  return receipt, and the order stays `completed`.
+  return receipt, and the order stays `completed`. *Amended by #472 (T9), 2026-12-25:* staff do it with
+  `POST /admin/orders/{id}/late-return` and a reason, for card and cash-on-delivery orders (ADR 0022).
 - **v1 supports full refunds only.** A partial refund would not change the order state and is
   out of scope until needed.
 - **A card parcel the customer never collects** stays `shipped` (the shipment's own status
@@ -172,6 +173,10 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
   a normal return (`returned` for COD, `refund_pending` for card), so its money goes back and it no
   longer counts towards the COD limit. The stock does not change: the goods left it when the parcel
   did, and staff add them again if they came back.
+- *Amended by #470 (S8), 2026-12-25:* **a parcel first seen destroyed counts as handed over.** Nova
+  Poshta can only destroy what it was given, so tracking applies `parcel_accepted` first: the order
+  becomes `shipped` and its stock is consumed. Before, the order stayed `fulfilling` and a cancel put
+  goods back on sale that no longer exist. Staff then close the parcel (previous point).
 - **The order status tracks the goods, not the money.** Payment and settlement live in the
   payments module, as most commerce platforms separate order and payment status. For COD,
   `delivered` means the customer has paid the carrier, because the parcel is not handed

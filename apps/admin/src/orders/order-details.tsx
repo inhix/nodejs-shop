@@ -3,28 +3,39 @@ import type { AdminOrder } from '@shop/contracts';
 import { OrderActionForms } from './order-action-forms';
 import { OrderCustomer, OrderDelivery } from './order-customer';
 import { OrderHeader } from './order-header';
+import { OrderHints } from './order-hints';
 import { OrderHistory } from './order-history';
 import { OrderItems } from './order-items';
 import { OrderMoney } from './order-money';
 import { OrderProblemList } from './order-problem-list';
+import { orderProblems } from './order-problems';
 import { OrderWaybill } from './order-waybill';
+
+interface OrderDetailsProps {
+  order: AdminOrder;
+  /** The list the order was opened from. */
+  backTo: string;
+}
 
 /**
  * An order for the staff member handling it (#421): what is wrong and what can be done first,
  * then what to pack, for whom, its parcel, its money and its history.
  */
-export function OrderDetails({ order }: { order: AdminOrder }) {
+export function OrderDetails({ order, backTo }: OrderDetailsProps) {
+  const returned = orderProblems(order).includes('refunded_outside');
   return (
     <div className="flex flex-col gap-8">
-      <OrderHeader order={order} />
+      <OrderHeader order={order} backTo={backTo} />
       <OrderProblemList order={order} />
       <OrderActionForms
         orderId={order.id}
         allowed={order.allowedActions}
         method={order.paymentMethod}
-        paid={order.payment.state === 'paid'}
+        money={returned ? 'returned' : order.payment.state === 'paid' ? 'held' : 'none'}
         refunds={order.refunds}
+        receipts={order.receipts}
       />
+      <OrderHints order={order} />
       <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">
         <OrderItems order={order} />
         <div className="flex flex-col gap-8">

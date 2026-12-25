@@ -27,7 +27,13 @@ import type {
 } from '@shop/contracts';
 import { z } from 'zod';
 
-import { Authenticated, CurrentAuth, CurrentSessionId, CurrentUser } from '../http/access.js';
+import {
+  Authenticated,
+  CurrentAuth,
+  CurrentSessionId,
+  CurrentUser,
+  RequestId,
+} from '../http/access.js';
 import type { RequestAuth } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams } from '../http/validation.js';
@@ -49,8 +55,9 @@ export class AccountController {
   updateProfile(
     @CurrentUser() user: User,
     @ValidBody(updateProfileRequestSchema) body: UpdateProfileRequest,
+    @RequestId() requestId: string,
   ): Promise<User> {
-    return this.profile.update(user, body);
+    return this.profile.update(user, body, requestId);
   }
 
   @Post('password')
@@ -79,6 +86,17 @@ export class AccountController {
     @CurrentSessionId() sessionId: string,
   ): Promise<ActiveSessionList> {
     return this.auth.listSessions(user.id, sessionId);
+  }
+
+  /** Every session of the account but the one asking (#484 Y3). */
+  @Delete('sessions')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ResponseSchema(z.undefined())
+  async revokeOtherSessions(
+    @CurrentUser() user: User,
+    @CurrentSessionId() sessionId: string,
+  ): Promise<void> {
+    await this.auth.revokeOtherSessions(user.id, sessionId);
   }
 
   @Delete('sessions/:id')

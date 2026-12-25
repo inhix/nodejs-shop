@@ -123,6 +123,18 @@ describe('orderProblems', () => {
       'cod_blocked',
     ]);
   });
+
+  it('wants no receipt for a parcel nobody collected (#433 R3)', () => {
+    const failed = (status: OrderStatus, recordable: boolean) =>
+      problems({ status, receipts: [receipt({ status: 'failed', recordable })] });
+    for (const status of ['cancelled', 'returned'] as const) {
+      expect(failed(status, false)).toEqual([]);
+    }
+    expect(failed('shipped', false)).toEqual(['receipt_failed']);
+    expect(failed('completed', true)).toEqual(['receipt_failed']);
+    // An excess payment of a cancelled order.
+    expect(failed('cancelled', true)).toEqual(['receipt_failed']);
+  });
 });
 
 describe('the problems on the page', () => {
@@ -131,6 +143,14 @@ describe('the problems on the page', () => {
       expect(messages.OrderProblems[problem].title).not.toBe('');
       expect(messages.OrderProblems[problem].advice).not.toBe('');
     }
+  });
+
+  it('asks to record a missing receipt only once it can be (#433 R3)', () => {
+    const { byHand, notDue } = messages.OrderProblems.receipt_failed.advice;
+    const failed = (recordable: boolean) =>
+      shown({ receipts: [receipt({ status: 'failed', recordable })] });
+    expect(failed(true)).toContain(byHand);
+    expect(failed(false)).toContain(notDue);
   });
 
   it('shows them above the items, and no empty box when all is well', () => {

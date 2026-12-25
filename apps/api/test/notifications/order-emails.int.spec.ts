@@ -21,6 +21,7 @@ import { emailMessages } from '../../src/notifications/notifications.schema.js';
 import { OrderEmails } from '../../src/notifications/order-emails.service.js';
 import { OrderPlacedEmailJob } from '../../src/notifications/order-placed-email.job.js';
 import {
+  ExcessPaymentEmailJob,
   OrderCancelledEmailJob,
   OrderPaidEmailJob,
   OrderRefundedEmailJob,
@@ -561,16 +562,16 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain('Платити карткою на сайті більше не потрібно');
     });
 
-    it('parcel on its way, with the waybill number', async () => {
-      const order = await placedIn({ paymentMethod: 'cod', status: 'shipped' });
+    /** A shipped order's parcel, as tracking last saw it. */
+    async function parcelOf(orderId: string, status: 'in_transit' | 'lost', waybillNumber: string) {
       const point = await addPickupPoint(database.db);
       await database.db.insert(shipments).values({
-        orderId: order.orderId,
+        orderId,
         pickupPointId: point.id,
         carrier: 'nova_poshta',
-        status: 'in_transit',
+        status,
         waybillRef: randomUUID(),
-        waybillNumber: '20450000012345',
+        waybillNumber,
         weightGrams: 1_000,
         lengthCm: 30,
         widthCm: 20,
@@ -578,6 +579,11 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         declaredValueAmount: 45_000,
         codAmount: 45_000,
       });
+    }
+
+    it('parcel on its way, with the waybill number', async () => {
+      const order = await placedIn({ paymentMethod: 'cod', status: 'shipped' });
+      await parcelOf(order.orderId, 'in_transit', '20450000012345');
 
       await new OrderShippedEmailJob(emails(), app.get(ShipmentsService)).handle(
         statusEvent(order.orderId, 'shipped', 'fulfilling'),
@@ -585,6 +591,17 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
 
       expect(sender.sent[0]?.subject).toMatch(/в дорозі$/);
       expect(sender.sent[0]?.text).toContain('Номер накладної: 20450000012345');
+    });
+
+    it('never says that a destroyed parcel is on its way (#470 S8)', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'shipped' });
+      await parcelOf(order.orderId, 'lost', '20450000012346');
+
+      await new OrderShippedEmailJob(emails(), app.get(ShipmentsService)).handle(
+        statusEvent(order.orderId, 'shipped', 'fulfilling'),
+      );
+
+      expect(sender.sent).toEqual([]);
     });
 
     it('cancelled: unpaid says nothing of money; a paid cancel says it will be returned', async () => {
@@ -683,6 +700,32 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
 
       expect(sender.sent).toHaveLength(1);
       expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
+    });
+
+    it('tells the customer about a payment that goes back at once, once (#433 R9)', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'cancelled' });
+      const paymentId = await cardPayment(order.orderId, true);
+      const excess = envelope('payment.excess', paymentId, {
+        paymentId,
+        orderId: order.orderId,
+        provider: 'monobank' as const,
+        excessReason: 'order_not_payable' as const,
+        failureReason: null,
+      });
+      const job = new ExcessPaymentEmailJob(emails(), app.get(PaymentsService));
+
+      await job.handle(excess);
+      await job.handle(excess);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]).toMatchObject({
+        to: 'olena@example.com',
+        tags: { template: 'payment_excess' },
+      });
+      expect(sender.sent[0]?.text).toContain(
+        `Ми отримали ${formatMoney(45_000, 'UAH', 'uk')} за замовлення №`,
+      );
+      expect(sender.sent[0]?.text).toContain('але його вже скасовано');
     });
 
     it('says nothing of a refund in the cabinet while the order goes on', async () => {

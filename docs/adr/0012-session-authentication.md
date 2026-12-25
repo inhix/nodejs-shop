@@ -58,6 +58,9 @@ Management Cheat Sheet and the Copenhagen Book.
   device, in one transaction.
 - A role change deletes all of the user's sessions, so the new lifetime applies.
 - Users can list and revoke their own sessions; admins can revoke anyone's.
+  *Amended by #484 (Y3), 2026-12-25:* `DELETE /me/sessions` ends every session but the one asking, in one
+  statement. The list shows 50, so ending those one by one left the rest signed in. The user's row is
+  locked first, so a sign-in under way at that moment is ended too.
 
 ### Transport
 
@@ -228,6 +231,14 @@ active the user was: 30 days for customers, 2 hours for staff.
 - **Only GET and HEAD are checked.** A server action (POST) may sign in or out and write the
   session cookie itself; re-setting the token the request started with in the same response
   could undo that write.
+- *Amended by #427 (O8), 2026-12-25:* **a check that wrote the session cookie is repeated a minute
+  later.** A check still running in one tab can answer after a sign-out or password change in
+  another, and its `Set-Cookie` then puts the old cookie back. The API refuses that session, so it
+  opens nothing, but the header could say "signed in" for up to 15 days. The check cookie now also
+  holds the expiry the cookies were written for (`<check at>.<expires at>`). The repeated check
+  removes all cookies if the session has ended. Otherwise it finds the expiry unmoved, leaves the
+  session cookie alone and goes back to the half-way rule: one more call per 15 days of use for a
+  customer, per hour for staff. After a password change undone like this, the person signs in again.
 - **Alternatives considered:** a `Session-Expires` header on every authenticated response is
   free to read, but most API calls happen while a server component renders, where the value
   cannot be written; only server actions and route handlers could use it, and pages that use

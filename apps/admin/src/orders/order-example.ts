@@ -79,9 +79,16 @@ export const ORDER = adminOrderSchema.parse({
   timeline: [step({})],
 } satisfies AdminOrder);
 
+/** The fields one of the page's forms really sends, not ones made up in a test. */
+export function hiddenFields(page: string): Record<string, string> {
+  return Object.fromEntries(
+    [...page.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1], m[2]]),
+  ) as Record<string, string>;
+}
+
 /** The page's HTML for an order that differs from the example, with plain spaces. */
-export function shown(over: Partial<AdminOrder> = {}): string {
-  const children = createElement(OrderDetails, { order: { ...ORDER, ...over } });
+export function shown(over: Partial<AdminOrder> = {}, backTo = '/orders'): string {
+  const children = createElement(OrderDetails, { order: { ...ORDER, ...over }, backTo });
   const props = { locale: 'uk' as const, messages, timeZone: 'Europe/Kyiv', children };
   return renderToStaticMarkup(createElement(NextIntlClientProvider, props)).replaceAll(
     /[\u00a0\u202f]|&nbsp;/g,
@@ -140,6 +147,10 @@ export const receipt = (over: Partial<Of<'receipts'>> = {}): Of<'receipts'> => (
   taxUrl: null,
   issuedAt: AT,
   failureReason: null,
+  recordable: false,
+  recordedAt: null,
+  recordedBy: null,
+  recordedByName: null,
   createdAt: AT,
   ...over,
 });

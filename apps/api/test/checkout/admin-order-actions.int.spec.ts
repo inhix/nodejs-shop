@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
+import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { InventoryService } from '../../src/inventory/inventory.service.js';
 import type { OrderEvent } from '../../src/orders/order-state-machine.js';
@@ -69,6 +70,8 @@ interface Case {
   readonly withoutPoint?: boolean;
   /** Runs what `payments.request_refund` does on `order.refund_pending`. */
   readonly refundRequested?: boolean;
+  /** Checkbox refused the sale receipt for good (#433 R3). */
+  readonly receiptFailed?: boolean;
   /** The provider refused that refund. */
   readonly refundRefused?: boolean;
   /** LiqPay pays that refund from later payments, for this many days now (#472 T6). */
@@ -194,13 +197,50 @@ const CASES: readonly Case[] = [
     shipment: 'delivered' as const,
     allowed: ['return'] as const,
   })),
-  {
+  ...(['card', 'cod'] as const).map((method) => ({
     name: 'past its return period',
+    status: 'completed' as const,
+    method,
+    events: [...SENT[method], 'parcel_delivered' as const, 'return_period_ended' as const],
+    shipment: 'delivered' as const,
+    allowed: ['late_return'] as const,
+  })),
+  ...(['card', 'cod'] as const).map((method) => ({
+    name: 'past its return period, its receipt refused',
+    status: 'completed' as const,
+    method,
+    events: [...SENT[method], 'parcel_delivered' as const, 'return_period_ended' as const],
+    shipment: 'delivered' as const,
+    receiptFailed: true,
+    allowed: ['late_return', 'record_receipt'] as const,
+  })),
+  {
+    name: 'sent, its receipt draft refused before it is collected',
+    status: 'shipped',
+    method: 'cod',
+    events: SENT.cod,
+    shipment: 'in_transit',
+    receiptFailed: true,
+    allowed: [],
+  },
+  {
+    name: 'taken back late, its bank transfer waiting',
+    status: 'completed',
+    method: 'cod',
+    events: [...SENT.cod, 'parcel_delivered', 'return_period_ended'],
+    shipment: 'delivered',
+    refundRequested: true,
+    allowed: ['record_refund'],
+  },
+  {
+    name: 'taken back late, its card refund refused',
     status: 'completed',
     method: 'card',
     events: [...SENT.card, 'parcel_delivered', 'return_period_ended'],
     shipment: 'delivered',
-    allowed: [],
+    refundRequested: true,
+    refundRefused: true,
+    allowed: ['refund_by_transfer'],
   },
   {
     name: 'sent back, its bank transfer waiting',
@@ -443,6 +483,17 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     if (state.shipment !== undefined) {
       await addShipment(orderId, point.id, state.shipment, state.untracked);
     }
+    if (state.receiptFailed === true) {
+      const [payment] = await app.get(PaymentsService).paymentsForOrder(orderId);
+      await database.db.insert(fiscalReceipts).values({
+        orderId,
+        kind: 'sale',
+        paymentId: payment?.id ?? '',
+        amount: TOTAL,
+        status: 'failed',
+        failureReason: 'refused',
+      });
+    }
     if (state.refundRequested === true) await app.get(RefundsService).requestForOrder(orderId);
     if (state.refundRefused === true) {
       await database.db
@@ -518,8 +569,10 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     cancel: { method: 'POST', path: 'cancel', payload: { reason: 'Покупець передумав' } },
     close_parcel: { method: 'POST', path: 'shipment/close', payload: { reason: 'Втрачено' } },
     return: { method: 'POST', path: 'return', payload: { reason: 'Не підійшов колір' } },
+    late_return: { method: 'POST', path: 'late-return', payload: { reason: 'Прихований брак' } },
     refund_by_transfer: { method: 'POST', path: 'refund/bank-transfer' },
     record_refund: { method: 'POST', path: 'refund/recorded', payload: {} },
+    record_receipt: { method: 'POST', path: 'receipt/recorded', payload: {} },
     create_shipment: {
       method: 'POST',
       path: 'shipment',
@@ -529,17 +582,24 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
   };
 
   /** What an action can change; a repeat answers 200 too, but changes none of it. */
-  const facts = ({ status, shipment, refunds, customer }: AdminOrder) => ({
+  const facts = ({ status, shipment, refunds, receipts, customer }: AdminOrder) => ({
     status,
     shipment,
     refunds,
+    receipts,
     customer,
   });
 
   /** Whether calling the action's route really did something. */
   async function works(action: AdminOrderAction, orderId: string): Promise<boolean> {
     const before = facts(await view(orderId));
-    const about = action === 'record_refund' && { refundId: before.refunds[0]?.id ?? randomUUID() };
+    const about =
+      action === 'record_refund'
+        ? { refundId: before.refunds[0]?.id ?? randomUUID() }
+        : action === 'record_receipt' && {
+            receiptId: before.receipts[0]?.id ?? randomUUID(),
+            fiscalCode: randomUUID(),
+          };
     const query: Record<string, string> =
       action === 'delete_shipment' ? { shipmentId: before.shipment?.id ?? randomUUID() } : {};
     const { method, path, payload } = ROUTES[action];

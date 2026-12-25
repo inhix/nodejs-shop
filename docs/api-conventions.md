@@ -149,8 +149,8 @@ filter in `src/http/problem-details.filter.ts`:
 - Another user's resource answers 404, like an unknown one, so its existence is not
   revealed (ADR 0013).
 - Database busy: a query that waits for a lock longer than 5 s or runs longer than 10 s
-  (the pool's `lock_timeout` and `statement_timeout`) answers `503` with
-  `code: database_busy` and `Retry-After`, and is logged as a warning (#105).
+  (the pool's `lock_timeout` and `statement_timeout`), or that Postgres ends to break a deadlock
+  (#484), answers `503` with `code: database_busy` and `Retry-After`, and is logged as a warning (#105).
 - Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). Only the hourly
   limit of orders without a confirmed email has its own code, `order_limit` (#423). The limits
   and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
@@ -174,8 +174,9 @@ filter in `src/http/problem-details.filter.ts`:
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_samples`,
   `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_unavailable`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
-  `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
-  `refund_not_refused`, `refund_not_recordable`, `order_not_ready_for_shipment`,
+  `order_not_cancellable`, `return_period_ended`, `order_not_returnable`, `order_not_completed`,
+  `refund_not_refused`, `refund_not_recordable`, `refund_recorded_differently`,
+  `receipt_not_recordable`, `receipt_recorded_differently`, `fiscal_code_taken`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
   `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals
@@ -247,7 +248,8 @@ together or not at all (#67).
 - **Audit:** changes by staff or the system to business data (roles, products, prices,
   stock, orders, refunds), and account-security actions done to a user by someone else
   (an admin changing their role or signing them out), and every change to a staff member's
-  second factor, their own included (ADR 0037).
+  second factor or name, their own included (ADR 0037; orders' histories show the name they have
+  now, #477).
 - **Do not audit:** logins and failed logins (structured logs and rate limits cover them),
   or customers' own actions on their account.
 - **Refused privileged attempts** are warnings in the structured log, not audit rows, since

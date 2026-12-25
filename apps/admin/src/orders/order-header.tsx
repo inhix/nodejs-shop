@@ -6,13 +6,13 @@ import { OrderStatusBadge } from './order-status-badge';
 import { useOrderTime } from './use-order-time';
 
 /** Which order this is, where it stands and whether it is paid. */
-export function OrderHeader({ order }: { order: AdminOrder }) {
+export function OrderHeader({ order, backTo }: { order: AdminOrder; backTo: string }) {
   const t = useTranslations('Order');
   const orders = useTranslations('Orders');
   const time = useOrderTime();
   return (
     <header className="flex flex-col gap-2">
-      <Link href="/orders" className="text-sm text-primary underline-offset-4 hover:underline">
+      <Link href={backTo} className="text-sm text-primary underline-offset-4 hover:underline">
         {t('backToList')}
       </Link>
       <div className="flex flex-wrap items-center gap-3">

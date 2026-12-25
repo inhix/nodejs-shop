@@ -13,6 +13,7 @@ export const OWN_REASONS = [
   'from_future_income',
   'total_mismatch',
   'sale_receipt_failed',
+  'sale_receipt_by_hand',
   'cod_receipt_error',
   'cod_cancelled',
 ] as const;

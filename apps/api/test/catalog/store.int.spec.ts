@@ -369,6 +369,47 @@ describe('storefront catalog (real Postgres)', () => {
     expect(page.variants.map((variant) => variant.inStock)).toEqual([false]);
   });
 
+  it('takes the lowest price from what is in stock, of all only when nothing is (#432 Q9)', async () => {
+    const shop = await newCategory('Ціна з наявного', undefined, null);
+    const cheapSoldOut = await newProduct(shop.id, [500, 100, 900], { stock: 1 });
+    const soldOut = await newProduct(shop.id, [700, 300]);
+    const url = `category=${shop.slug}`;
+    const prices = async (query: string) =>
+      (await list(`${url}&${query}`)).items.map((item) => [item.id, item.priceFrom.amount]);
+    const tilePrice = async () => {
+      const response = await app.inject({ method: 'GET', url: '/store/categories' });
+      const { items } = storeCategoryListSchema.parse(response.json());
+      return items.find((item) => item.id === shop.id)?.priceFrom?.amount;
+    };
+
+    // Filters, order and pages go by the price shown.
+    expect(await prices('sort=price_asc')).toEqual([
+      [soldOut.id, 300],
+      [cheapSoldOut.id, 500],
+    ]);
+    expect(await prices('inStock=true&maxPrice=400')).toEqual([]);
+    expect((await list(`${url}&inStock=true&maxPrice=400`)).total).toBe(0);
+    expect(await prices('inStock=true&maxPrice=500')).toEqual([[cheapSoldOut.id, 500]]);
+    expect(await list(`${url}&minPrice=400`)).toMatchObject({
+      total: 1,
+      items: [{ id: cheapSoldOut.id }],
+    });
+    const facets = await app.inject({ method: 'GET', url: `/store/facets?${url}&maxPrice=400` });
+    expect(storeProductFacetsSchema.parse(facets.json()).total).toBe(1);
+    // The category's tile: a sold-out product does not set its price either.
+    expect(await tilePrice()).toBe(500);
+
+    // The last one is reserved: now nothing can be bought.
+    await database.pool.query('UPDATE stock_levels SET reserved = on_hand WHERE variant_id = $1', [
+      cheapSoldOut.variants[0]?.id,
+    ]);
+    expect(await prices('sort=price_asc')).toEqual([
+      [cheapSoldOut.id, 100],
+      [soldOut.id, 300],
+    ]);
+    expect(await tilePrice()).toBe(100);
+  });
+
   it('hides deleted categories, and their slug answers 404 (#109)', async () => {
     const gone = await newCategory('Видалена', undefined, null);
     expect((await admin('DELETE', `/admin/categories/${gone.id}?version=1`)).statusCode).toBe(204);
@@ -719,6 +760,37 @@ describe('storefront catalog (real Postgres)', () => {
       // Groups combine.
       expect(await found('fibre=cotton&color=blue')).toEqual(sorted('cotton'));
       expect(await found('color=blue&inStock=true')).toEqual(sorted('cotton'));
+    });
+
+    it('with "in stock", finds and counts only the colours that are (#425 N14)', async () => {
+      // `cotton` has stock of its first variant only: the blue and white one.
+      const twoColours = await create(
+        null,
+        fabric([
+          [['green'], null],
+          [['red'], null],
+        ]),
+        50,
+      );
+      // Less red than one minimum cut is none.
+      await database.pool.query(
+        `UPDATE stock_levels SET on_hand = v.min_quantity - 1 FROM product_variants v
+         WHERE v.id = variant_id AND v.product_id = $1 AND 'red' = ANY(v.color_families)`,
+        [twoColours],
+      );
+
+      expect(await found('color=red')).toEqual([twoColours]);
+      expect(await found('color=red&inStock=true')).toEqual([]);
+      expect(await found('color=green&inStock=true')).toEqual([twoColours]);
+      expect(counts((await facets(`category=${slug}&inStock=true`)).color)).toEqual({
+        beige: 1,
+        blue: 1,
+        white: 1,
+        black: 1,
+        green: 1,
+      });
+      expect(counts((await facets(`category=${slug}`)).color)).toMatchObject({ red: 1 });
+      await admin('DELETE', `/admin/products/${twoColours}?version=1`);
     });
 
     it('puts the composition, width and colour shades on the cards', async () => {

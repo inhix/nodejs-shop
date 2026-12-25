@@ -156,6 +156,7 @@
     "sample": {
       "order": "Order a 10×10 cm sample for {price}",
       "delivery": "Delivery of the sample is at Nova Poshta’s rates, paid on collection.",
+      "returns": "A sample can be returned only if it is faulty or not the one you ordered.",
       "added": "The sample is in your cart."
     }
   },
@@ -297,7 +298,6 @@
     "signOutDeviceLabel": "Sign out on {device}",
     "signingOutDevice": "Signing out…",
     "signOutOthers": "Sign out on all other devices",
-    "signOutOthersFailed": "{count, plural, one {Couldn't sign out on # device.} other {Couldn't sign out on # devices.}} Try again.",
     "profileTitle": "Personal details",
     "profileIntro": "We fill these in for you at checkout. Orders you've already placed don't change.",
     "lastName": "Surname",
@@ -478,6 +478,7 @@
       "refund_pending": "Your payment arrived, but the order is cancelled: we are sending the money back.",
       "refunded": "The order is cancelled and your money was sent back."
     },
+    "placedEarlier": "Your order was already placed on the first try, although the answer did not arrive. Changes made after that were not saved: please check the payment method, delivery and contact details.",
     "paymentFailed": "Could not go to payment: the payment service did not respond. The order is saved; pay for it below.",
     "payTitle": "Payment",
     "payBefore": "Pay before {time}, or the order will be cancelled.",
@@ -539,7 +540,7 @@
       },
       "returns": {
         "title": "14 days to return",
-        "text": "if it is not right"
+        "text": "see the conditions"
       }
     },
     "factsLabel": "Delivery, payment and returns",

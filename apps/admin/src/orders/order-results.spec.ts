@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import messages from '../../messages/uk.json';
+import { listOf, ordersHref } from './list-query';
 import type { OrdersView } from './list-query';
 import { OrderFilters } from './order-filters';
 import { OrderResults } from './order-results';
@@ -40,6 +41,15 @@ const page = (items: AdminOrderSummary[], nextCursor: string | null = null) =>
   ({ ok: true, data: { items, nextCursor } }) as const;
 
 describe('OrderResults', () => {
+  it('opens an order with the way back to this very list (#477 V22)', () => {
+    const view = { view: 'all', status: 'paid', cursor: 'abc' } as const;
+    const shown = results(view, page([ORDER]));
+    const [, address] = /href="(\/orders\/[^"]+)"/.exec(shown) ?? [];
+    const { searchParams } = new URL(address ?? '', 'http://admin.test');
+    expect(listOf(Object.fromEntries(searchParams))).toBe(ordersHref(view));
+    expect(results({ view: 'action' }, page([ORDER]))).toContain(`href="/orders/${ORDER.id}"`);
+  });
+
   it('shows an order with Kyiv time, money and words, not codes', () => {
     const shown = results({ view: 'action' }, page([ORDER]));
     for (const text of [

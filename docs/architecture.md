@@ -486,10 +486,12 @@ erDiagram
         text status "pending | issued | failed"
         int amount
         uuid related_receipt_id FK "return receipts: the sale receipt"
-        text fiscal_code "from Checkbox once issued"
+        text fiscal_code "from Checkbox once issued, or typed by staff"
         text tax_url
         timestamptz issued_at
         text failure_reason "Checkbox's status or error code; staff decide"
+        timestamptz recorded_at "issued by hand and recorded by staff (#433)"
+        uuid recorded_by FK "the staff member"
         text waybill_number "COD sale receipts: the waybill its draft is under"
         text draft_ref "COD: the draft's ID at Checkbox"
         uuid provider_receipt_id "COD: the receipt Checkbox made from the draft"
@@ -594,6 +596,8 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   ADR 0022).
 - **Fiscal receipts:** a `CHECK` that a sale receipt has `payment_id` and no `refund_id`, and
   a return receipt the opposite; the unique keys give one receipt per payment and per refund.
+  A receipt recorded as issued by hand names who recorded it and stays `issued`, so nothing can
+  put it back in the queue (#433).
 - **Carts:** one cart per user (`UNIQUE (user_id)`), and a guest cart is found by the hash of
   its cookie token, never the token itself. A `CHECK` gives every cart exactly one owner, and
   only guest carts have an expiry. A cart stores quantities only: prices come from the catalog
@@ -651,7 +655,9 @@ naming its key) next to its hash, for a day; the hourly job `orders.clear_sealed
 clears the copy, and a later repeat answers without a token. A token is never replaced, so the
 one the guest holds keeps working (#198 L3, L12). To rotate the key, move the old value to
 `ORDER_TOKEN_KEY_PREVIOUS` and remove it a day later. The same key with a different request (payment method, customer, locale)
-answers 422 `idempotency_key_reused`, as Stripe does (#182 H3, H8).
+answers 422 `idempotency_key_reused`, as Stripe does (#182 H3, H8). When the storefront gets that after
+lost answers, it repeats the earlier requests as they were and opens the order one of them placed, saying
+that later changes were not saved (#477 V9).
 
 Everything after the first key lookup runs in one transaction that locks the checkout key (an
 advisory lock), looks the key up again, then locks the cart row and reads its lines, prices,
@@ -758,8 +764,9 @@ relay routes each event to every handler that consumes it. Payloads carry IDs an
 never personal data: consumers read the current state through the owning module's service
 (#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
 `notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
+The records of emails (`email_messages`) are deleted after 90 days (`notifications.delete_old_emails`).
 
-Consumers that run are marked **today**; the others are only planned. Event types
+The consumers that run today are marked below. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list
 must be empty before launch (ADR 0018, #184).
 
@@ -775,10 +782,10 @@ must be empty before launch (ADR 0018, #184).
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
 | `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`), a received return (#265), or, for a parcel staff closed, that it was not delivered (#433) |
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
-| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
+| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
 | `payment.expired` | payments | none planned yet |
-| `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
+| `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.payment_excess` tells the customer it goes back and why (#433); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
 | `refund.returned_to_card` | payments (money back on the card while a bank transfer waits, or after it was recorded) | **today:** `notifications.alert_returned_to_card` alerts staff (#484) |
@@ -792,6 +799,7 @@ must be empty before launch (ADR 0018, #184).
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
 | `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
 | `user.second_factor_changed` | users (every `second_factor.*` audit entry: turned on, moved to another phone, reset, a recovery code used, new recovery codes) | **today:** `notifications.second_factor_changed` emails the person what changed and what to do if it was not them (#473) |
+| `user.second_factor_limit_reached` | users (5 wrong second-factor codes on a staff account in 15 minutes) | **today:** `notifications.alert_second_factor_limit` alerts staff, naming the colleague's email address (#477) |
 | `shipment.failed` | shipping (Nova Poshta refused a waybill for a job, or did not answer for 24 hours) | **today:** `notifications.alert_shipment_failed` alerts staff (#470) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253; `shipment.returned` also when staff close a parcel, #433) | **today:** `fiscalization.drop_cod_draft_returned` drops a COD receipt draft on `shipment.returned` (#303); `notifications.alert_parcel_lost` alerts staff to `shipment.lost` (#433). None for the others. The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 | `shipment.tracking_stopped` | shipping (tracking gave up: 60 days, or the waybill is gone at Nova Poshta) | **today:** `notifications.alert_tracking_stopped` alerts staff (#433) |

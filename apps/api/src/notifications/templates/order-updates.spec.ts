@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrderEmailContext } from '../order-emails.service.js';
 import { formatMoney } from './format.js';
 import {
+  renderExcessPayment,
   renderOrderCancelled,
   renderOrderPaid,
   renderOrderRefunded,
@@ -131,6 +132,64 @@ describe('order update emails (#265)', () => {
     expect(renderOrderRefunded(en, { amount: 90_000, method: 'provider' }).subject).toBe(
       'Refund for order No. 100123',
     );
+  });
+
+  describe('a payment the order could not use (#433 R9)', () => {
+    const cancelled = (context: OrderEmailContext) => ({
+      ...context,
+      order: { ...order, status: 'cancelled' as const },
+    });
+
+    it('says why the money goes back, how much, and why two receipts come', () => {
+      const email = renderExcessPayment(cancelled(uk), {
+        amount: 90_000,
+        reason: 'order_not_payable',
+      });
+      expect(email.subject).toBe('Повертаємо оплату за замовлення №100123');
+      expect(email.text).toContain(
+        `Ми отримали ${total} за замовлення №100123, але його вже скасовано.`,
+      );
+      expect(email.text).toContain('Повертаємо всю суму на картку');
+      expect(email.text).toContain('два фіскальні чеки: про оплату і про повернення');
+      expect(email.text).not.toMatch(/\d+\s*(робочих\s*)?дн/);
+
+      const english = renderExcessPayment(cancelled(en), {
+        amount: 90_000,
+        reason: 'order_not_payable',
+      });
+      expect(english.subject).toBe('We are returning your payment for order No. 100123');
+      expect(english.text).toContain('but the order had already been cancelled.');
+      expect(english.text).toContain('two fiscal receipts');
+    });
+
+    it.each([
+      ['paid twice', uk, 'duplicate', 'але його вже було оплачено раніше.', 'already been paid'],
+      [
+        'cancelled after it was paid twice',
+        cancelled(uk),
+        'duplicate',
+        'але його вже було оплачено раніше.',
+        'already been paid',
+      ],
+      [
+        'now cash on delivery',
+        { ...uk, order: { ...order, paymentMethod: 'cod' as const, status: 'confirmed' as const } },
+        'order_not_payable',
+        'але для нього вже обрано оплату при отриманні.',
+        'cash on delivery',
+      ],
+      [
+        'anything else, e.g. another sum',
+        { ...uk, order: { ...order, status: 'pending_payment' as const } },
+        'order_not_payable',
+        'але не змогли зарахувати цю оплату.',
+        'could not use this payment',
+      ],
+    ] as const)('%s', (_case, context, reason, ukrainian, english) => {
+      const payment = { amount: 90_000, reason };
+      expect(renderExcessPayment(context, payment).text).toContain(ukrainian);
+      expect(renderExcessPayment({ ...context, locale: 'en' }, payment).text).toContain(english);
+    });
   });
 
   it('escapes the customer name and keeps the guest note', () => {

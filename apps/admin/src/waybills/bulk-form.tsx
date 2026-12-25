@@ -9,6 +9,7 @@ import { useActionState } from 'react';
 import { OrderLink } from '../orders/order-link';
 import { PhoneLink } from '../orders/phone-link';
 import { keepingTyped } from '../staff/lost-answer';
+import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { createWaybills } from './bulk-actions';
 import { commonField, numberField, orderField, SIZE_FIELDS } from './bulk-state';
 import type { BulkState } from './bulk-state';
@@ -36,18 +37,22 @@ export function BulkForm({ orders, empty }: BulkFormProps) {
   const tParcel = useTranslations('Waybill');
   const tOrders = useTranslations('Orders');
   const [state, run, pending] = useActionState(send, {});
+  const area = useAnswerFocus<HTMLDivElement>(state, pending);
+  const problemWith = (name: string, kind: 'weightKg' | (typeof SIZE_FIELDS)[number]) => {
+    if (state.heavy?.includes(name)) return t('heavy');
+    return state.invalid?.includes(name) ? tParcel(`invalid.${kind}`) : undefined;
+  };
   const field = (name: string, kind: 'weightKg' | (typeof SIZE_FIELDS)[number]) => ({
     name,
     label: tParcel(`fields.${kind}`),
     inputMode: kind === 'weightKg' ? ('decimal' as const) : ('numeric' as const),
     autoComplete: 'off',
     defaultValue: state.typed?.[name],
-    error: state.invalid?.includes(name) ? tParcel(`invalid.${kind}`) : undefined,
+    error: problemWith(name, kind),
   });
   return (
-    <div className="flex flex-col gap-6">
-      {/* Always there, so a screen reader hears the result when it appears. */}
-      <div aria-live="polite" className="empty:hidden">
+    <div ref={area} className="flex flex-col gap-6">
+      <div {...ANSWER} className="outline-none empty:hidden">
         <BulkResult state={state} />
       </div>
       {orders.length === 0 ? (

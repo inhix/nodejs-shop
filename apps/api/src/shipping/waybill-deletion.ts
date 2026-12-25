@@ -3,8 +3,8 @@ import type { OrderStatus, ShipmentStatus } from '@shop/contracts';
 /**
  * Whether staff may delete an order's shipment (#251, #413). Only while the parcel is still with
  * the shop: once Nova Poshta has it, deleting the shipment would stop its tracking and drop a COD
- * order's receipt draft. A parcel lost before the order shipped may be cleared, so staff can send
- * another; once the order is `shipped`, the lost parcel stays on record.
+ * order's receipt draft. That goes for a lost parcel too: its order is `shipped`, and staff close it.
+ * Only one lost before #470 S8, whose order is still `fulfilling`, may be cleared.
  *
  * `busy`: a waybill is being created right now; ask again in a minute. Once that attempt's claim
  * ran out (`claimExpired`) nobody is creating it any more, so it can be cleared (#427 O1).

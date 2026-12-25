@@ -25,7 +25,7 @@ import {
 } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database, Transaction } from '../database/drizzle.js';
+import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { OrdersService } from '../orders/orders.service.js';
@@ -340,6 +340,7 @@ export class PaymentsService {
         .returning({ id: paymentEvents.id });
       // The same update again (a retry, or two deliveries at once): already handled.
       if (event === undefined) return 'duplicate';
+      if (update.status === 'succeeded') await this.lockOrderOf(update, tx);
 
       const [payment] = await tx
         .select()
@@ -742,8 +743,23 @@ export class PaymentsService {
   }
 
   /**
+   * A success takes its turn before the payment is locked, in the order everyone else locks (#484
+   * X5). Otherwise a page started while the success of a closed one commits is seen by neither
+   * side: the success does not close it, and it still finds the order unpaid.
+   */
+  private async lockOrderOf(update: ProviderUpdate, tx: Transaction): Promise<void> {
+    const [payment] = await tx
+      .select({ orderId: payments.orderId })
+      .from(payments)
+      .where(
+        and(eq(payments.provider, update.provider), eq(payments.providerRef, update.providerRef)),
+      );
+    if (payment !== undefined) await this.lockOrderPayments(payment.orderId, tx);
+  }
+
+  /**
    * Makes everyone who starts, retires or judges an order's payment attempts take turns, until
-   * `tx` ends: a new attempt, the expiry job, and (3l-2) cancel and switch to COD. An advisory
+   * `tx` ends: a new attempt, a success, the expiry job, cancel and switch to COD. An advisory
    * lock, because the order row belongs to the orders module.
    */
   async lockOrderPayments(orderId: string, tx: Transaction): Promise<void> {
@@ -952,8 +968,8 @@ export class PaymentsService {
     return row;
   }
 
-  async paymentsForOrder(orderId: string): Promise<AdminPayment[]> {
-    const rows = await this.db
+  async paymentsForOrder(orderId: string, executor: DbExecutor = this.db): Promise<AdminPayment[]> {
+    const rows = await executor
       .select({
         id: payments.id,
         method: payments.method,

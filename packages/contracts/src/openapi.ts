@@ -12,6 +12,7 @@ import {
   adminOrderListSchema,
   adminOrderSchema,
   cancelOrderRequestSchema,
+  recordReceiptRequestSchema,
   recordRefundRequestSchema,
   changeDeliveryRequestSchema,
   closeParcelRequestSchema,
@@ -588,6 +589,18 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '401': unauthenticated,
       },
     },
+    delete: {
+      operationId: 'revokeOtherSessions',
+      tags: ['auth'],
+      summary: 'Sign out every other device',
+      description:
+        'Ends all sessions of the user but the one asking, also those the list leaves out.',
+      security: SESSION_SECURITY,
+      responses: {
+        '204': { description: 'No other session is left.' },
+        '401': unauthenticated,
+      },
+    },
   },
   '/me/sessions/{id}': {
     delete: {
@@ -613,7 +626,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': {
           description:
-            'Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price (subcategories included).',
+            'Categories, flat with `parentId` and `sortOrder`, in the requested language, each with its image, product count and lowest price of what is in stock, or of everything when it is all sold out (subcategories included).',
           content: { 'application/json': { schema: storeCategoryListSchema } },
         },
         '400': invalidRequest,
@@ -1994,6 +2007,29 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/admin/orders/{id}/late-return': {
+    post: {
+      operationId: 'returnAdminOrderLate',
+      tags: ['admin'],
+      summary: 'Take back a completed order after its return period (permission `orders:write`)',
+      description:
+        'The shop agreed to take back an order whose return period is over. Its payment is refunded in full with a return receipt (card: by a queued job; cash on delivery: staff send a bank transfer and record it), and the order stays `completed`. The reason is kept in the audit log. Returned goods are not restocked automatically. When the payment already has a refund, nothing changes.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: returnOrderRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, still `completed`, with its refund.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem('The order is not completed (`order_not_completed`).'),
+      },
+    },
+  },
   '/admin/orders/{id}/refund/bank-transfer': {
     post: {
       operationId: 'refundAdminOrderByTransfer',
@@ -2040,6 +2076,31 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such order (`not_found`).'),
         '409': problem(
           'The refund is not waiting to be recorded (`refund_not_recordable`), or it was recorded with another reference or by somebody else without one, so the money may have been sent twice (`refund_recorded_differently`).',
+        ),
+      },
+    },
+  },
+  '/admin/orders/{id}/receipt/recorded': {
+    post: {
+      operationId: 'recordAdminOrderReceipt',
+      tags: ['admin'],
+      summary: 'Record a fiscal receipt issued by hand (permission `orders:write`)',
+      description:
+        "The shop could not issue a sale or return receipt, so staff issued it in Checkbox's cabinet: the failed receipt named by `receiptId` becomes `issued` with its fiscal code, and the shop never sends it again. Nothing is sent to Checkbox or to the customer. Repeating it with the same code changes nothing. Only receipts with `recordable: true` are accepted: failed for good, and for a sale, paid. If the order is refunded later, its return receipt has to be issued by hand as well (`sale_receipt_by_hand`).",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: recordReceiptRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, with the receipt `issued`.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order, or no such receipt on it (`not_found`).'),
+        '409': problem(
+          'The shop still tries this receipt or has issued it (`receipt_not_recordable`), it was recorded with another code, so the customer may have two (`receipt_recorded_differently`), or the code belongs to another receipt (`fiscal_code_taken`).',
         ),
       },
     },

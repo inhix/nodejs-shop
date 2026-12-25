@@ -626,6 +626,33 @@ describe('card payments through monobank (real Postgres, fake monobank)', () => 
       expect(calls.map((call) => call.path)).toEqual(['create']);
     });
 
+    it('gives out no page while an earlier, declined one is just paying the order (#484 X5)', async () => {
+      const order = await place('card');
+      await pay(order.id, { orderToken: order.accessToken });
+      const [declined] = await paymentsOf(order.id);
+      const service = app.get(PaymentsService);
+      const ref = declined?.providerRef ?? '';
+      // Closed already, so a new attempt has no open one to wait for.
+      await service.applyUpdate(providerUpdate(ref, 'failed'));
+      calls.length = 0;
+      // The success stops at the order's row, after it looked for other open pages to close.
+      const row = await holdTransaction((tx) =>
+        tx.select().from(orders).where(eq(orders.id, order.id)).for('update'),
+      );
+      const success = service.applyUpdate(providerUpdate(ref, 'succeeded'));
+      await waitForLockWaiters(database.db);
+
+      const attempt = pay(order.id, { orderToken: order.accessToken });
+      await waitForLockWaiters(database.db, 2);
+      row.release();
+      await row.done;
+
+      expect(await success).toBe('applied');
+      expect(code(await attempt)).toBe('order_not_payable');
+      expect(calls).toEqual([]);
+      expect((await paymentsOf(order.id)).map((payment) => payment.status)).toEqual(['succeeded']);
+    });
+
     it.each([
       ['cancelled', { type: 'cancel_requested', actor: 'customer' }],
       ['switched to COD', { type: 'switched_to_cod', actor: 'customer' }],
