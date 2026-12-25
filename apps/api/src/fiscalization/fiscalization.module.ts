@@ -17,8 +17,11 @@ import { CodReceiptsService } from './cod-receipts.service.js';
 import { CodSaleReceiptJob } from './cod-sale-receipt.job.js';
 import { DropCodDraftOnCancelJob } from './drop-cod-draft-on-cancel.job.js';
 import { DropCodDraftOnReturnJob } from './drop-cod-draft-on-return.job.js';
+import { IssueMissingReceiptsJob } from './issue-missing-receipts.job.js';
 import { LateCodReceiptJob } from './late-cod-receipt.job.js';
+import { MissingReceiptsService } from './missing-receipts.service.js';
 import { RegisterCodDraftJob } from './register-cod-draft.job.js';
+import { ReportMissingReceiptsJob } from './report-missing-receipts.job.js';
 import { ReturnReceiptJob } from './return-receipt.job.js';
 import { ExcessSaleReceiptJob } from './excess-sale-receipt.job.js';
 import { SaleReceiptJob } from './sale-receipt.job.js';
@@ -61,10 +64,13 @@ export class FiscalizationJobsModule {
       providers: [
         FiscalReceiptsService,
         CodReceiptsService,
+        MissingReceiptsService,
         SaleReceiptJob,
         RegisterCodDraftJob,
         CodSaleReceiptJob,
         LateCodReceiptJob,
+        IssueMissingReceiptsJob,
+        ReportMissingReceiptsJob,
         DropCodDraftOnCancelJob,
         DropCodDraftOnReturnJob,
         ExcessSaleReceiptJob,
@@ -83,6 +89,8 @@ export class FiscalizationJobsModule {
         RegisterCodDraftJob,
         CodSaleReceiptJob,
         LateCodReceiptJob,
+        IssueMissingReceiptsJob,
+        ReportMissingReceiptsJob,
         DropCodDraftOnCancelJob,
         DropCodDraftOnReturnJob,
         ReturnReceiptJob,

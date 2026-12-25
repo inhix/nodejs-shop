@@ -3,8 +3,8 @@
 import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
+import { useFormStatus } from 'react-dom';
 
-import { Link } from '../i18n/navigation';
 import { buyAgain, cancelOrder, switchToCod } from './order-page-actions';
 import type { OrderActionState } from './order-page-actions';
 import { orderErrorKey } from './order-page-rules';
@@ -33,40 +33,45 @@ function OrderFields({ orderId }: { orderId: string }) {
 
 /**
  * "Скасувати замовлення" (decision 3): the first press asks, on the page and without a pop-up;
- * "Так, скасувати" cancels; "Ні" is a link back to the order, so both work without JavaScript.
+ * "Так, скасувати" cancels; "Ні" takes the question back. Each is a submit button, so they work
+ * without JavaScript.
  */
 export function CancelOrderForm({ orderId }: { orderId: string }) {
   const t = useTranslations('Order');
   const [state, action, pending] = useActionState(cancelOrder, IDLE);
-  const asking = state.confirmCancel === true || (state.error !== undefined && state.at > 0);
+  const asking = state.confirmCancel === true || state.error !== undefined;
   return (
     <form action={action} className="flex flex-col gap-3">
       <OrderFields orderId={orderId} />
       {asking ? (
-        <>
-          <p className="text-sm font-medium">{t('cancelQuestion')}</p>
-          <Refusal code={state.error} />
-          <div className="flex flex-wrap gap-3">
-            <Button
-              type="submit"
-              name="step"
-              value="confirm"
-              variant="destructive"
-              disabled={pending}
-            >
-              {pending ? t('cancelling') : t('cancelYes')}
-            </Button>
-            <Button asChild variant="outline">
-              <Link href={`/orders/${orderId}`}>{t('cancelNo')}</Link>
-            </Button>
-          </div>
-        </>
+        <CancelQuestion error={state.error} />
       ) : (
         <Button type="submit" variant="outline" className="h-11 self-start px-5" disabled={pending}>
           {t('cancel')}
         </Button>
       )}
     </form>
+  );
+}
+
+export function CancelQuestion({ error }: { error: string | undefined }) {
+  const t = useTranslations('Order');
+  const { pending, data } = useFormStatus();
+  // "Ні" is sent as well, and must not say that the order is being cancelled.
+  const cancelling = pending && data.get('step') === 'confirm';
+  return (
+    <>
+      <p className="text-sm font-medium">{t('cancelQuestion')}</p>
+      <Refusal code={error} />
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" name="step" value="confirm" variant="destructive" disabled={pending}>
+          {cancelling ? t('cancelling') : t('cancelYes')}
+        </Button>
+        <Button type="submit" name="step" value="back" variant="outline" disabled={pending}>
+          {t('cancelNo')}
+        </Button>
+      </div>
+    </>
   );
 }
 

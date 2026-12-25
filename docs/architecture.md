@@ -681,7 +681,8 @@ transaction, not through an event, keeps the window for a late payment as small 
 A succeeded payment never changes back from a later update. A `reversed` update settles the
 payment's open refund (#255); one we did not ask for (a refund made in the merchant cabinet)
 becomes a `manual` refund, already `succeeded`, logged for staff, and the order is left alone
-(ADR 0022).
+(ADR 0022). If its webhook was lost, `payments.find_outside_refunds` (hourly) finds it by asking the
+provider about paid payments of the last 30 days (#472).
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled
@@ -776,12 +777,14 @@ must be empty before launch (ADR 0018, #184).
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
 | `refund.returned_to_card` | payments (money back on the card while a bank transfer waits, or after it was recorded) | **today:** `notifications.alert_returned_to_card` alerts staff (#484) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
-| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295) |
+| `fiscal_receipt.overdue` | fiscalization (every morning, while receipts are missing) | **today:** `notifications.alert_fiscal_receipts_overdue` sends staff one alert for all of them (#472) |
+| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers |
 | `payment.payout_mismatch` | payments (the daily payout check, 06:00 Kyiv) | **today:** `notifications.alert_payout_mismatch` alerts staff (#297) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
 | `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
 | `user.second_factor_changed` | users (every `second_factor.*` audit entry: turned on, moved to another phone, reset, a recovery code used, new recovery codes) | **today:** `notifications.second_factor_changed` emails the person what changed and what to do if it was not them (#473) |
+| `shipment.failed` | shipping (Nova Poshta refused a waybill for a job, or did not answer for 24 hours) | **today:** `notifications.alert_shipment_failed` alerts staff (#470) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.

@@ -19,6 +19,7 @@ import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { LOCKER_LIMITS } from './locker-limits.js';
 import {
   shipmentCancelled,
+  shipmentFailed,
   shipmentNeedsCheck,
   shipmentRequested,
   shipmentWaybillCreated,
@@ -105,7 +106,7 @@ export class ShipmentsService {
   ): Promise<{ shipment: AdminShipment; created: boolean }> {
     const { shipment, fresh } = await this.prepare(orderId, parcel, actor, requestId);
     if (!fresh) return { shipment: toAdmin(shipment), created: shipment.status === 'created' };
-    const outcome = await this.process(shipment.id);
+    const outcome = await this.process(shipment.id, { staffWaiting: true });
     if (outcome === 'order_not_ready') {
       throw creationRefused('order_not_ready_for_shipment');
     }
@@ -380,9 +381,13 @@ export class ShipmentsService {
    * recipient once, create the waybill, record the result. Idempotent: a created, failed or
    * unconfirmed shipment is left alone, and so is one whose last attempt asked for a waybill and
    * then died: Nova Poshta may hold it, so staff check. Every write after the claim holds only
-   * while the claim is still this caller's (`claimed_until` as it set it).
+   * while the claim is still this caller's (`claimed_until` as it set it). A refusal alerts staff
+   * unless they are waiting for this answer.
    */
-  async process(shipmentId: string): Promise<ShipmentOutcome> {
+  async process(
+    shipmentId: string,
+    { staffWaiting = false }: { readonly staffWaiting?: boolean } = {},
+  ): Promise<ShipmentOutcome> {
     const provider = this.provider;
     if (provider === undefined) throw notConfigured();
     const [claimed] = await this.db
@@ -392,12 +397,7 @@ export class ShipmentsService {
         // Whole milliseconds, so the value read back into a Date compares equal in `held`.
         claimedUntil: sql`date_trunc('milliseconds', now() + make_interval(secs => ${CLAIM_SECONDS}))`,
       })
-      .where(
-        and(
-          eq(shipments.id, shipmentId),
-          or(eq(shipments.status, 'queued'), and(abandoned(), isNull(shipments.waybillCallAt))),
-        ),
-      )
+      .where(and(eq(shipments.id, shipmentId), claimable()))
       .returning();
     if (claimed === undefined) {
       if (await this.markUnconfirmed(shipmentId)) return 'needs_check';
@@ -468,7 +468,7 @@ export class ShipmentsService {
         sendDate: new Date(),
       });
     } catch (error) {
-      return this.recordFailure(claim, step, error);
+      return this.recordFailure(claim, step, error, staffWaiting);
     }
     try {
       return await this.recordCreated(claim, waybill);
@@ -600,14 +600,26 @@ export class ShipmentsService {
     claim: Claim,
     step: 'recipient' | 'waybill',
     error: unknown,
+    staffWaiting: boolean,
   ): Promise<ShipmentOutcome> {
     const { id: shipmentId, orderId } = claim.shipment;
     if (error instanceof ShippingProviderError && !error.retryable) {
-      const [row] = await this.db
-        .update(shipments)
-        .set({ status: 'failed', claimedUntil: null, errorCodes: [...error.codes] })
-        .where(held(claim))
-        .returning({ id: shipments.id });
+      const row = await this.db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(shipments)
+          .set({ status: 'failed', claimedUntil: null, errorCodes: [...error.codes] })
+          .where(held(claim))
+          .returning({ id: shipments.id });
+        if (updated !== undefined && !staffWaiting) {
+          const payload = { shipmentId, orderId, reason: 'refused' as const };
+          await this.outbox.write(
+            shipmentFailed,
+            { aggregateType: 'shipment', aggregateId: shipmentId, payload },
+            tx,
+          );
+        }
+        return updated;
+      });
       if (row === undefined) return this.claimLost(claim, 'after Nova Poshta refused');
       this.logger.error(
         { shipmentId, orderId, errorCodes: error.codes },
@@ -778,8 +790,13 @@ function creationRefusal(order: OrderForShipment): CreationRefusal | undefined {
 }
 
 /** The row is `creating` under a claim that ran out: its attempt died or overran. */
-function abandoned() {
+export function abandoned() {
   return and(eq(shipments.status, 'creating'), lt(shipments.claimedUntil, sql`now()`));
+}
+
+/** Nobody works on the row and Nova Poshta surely holds no waybill for it: safe to try or end. */
+export function claimable() {
+  return or(eq(shipments.status, 'queued'), and(abandoned(), isNull(shipments.waybillCallAt)));
 }
 
 /** The row is still `creating` under this caller's claim. */

@@ -10,6 +10,7 @@ import { createDatabase } from '../../src/database/drizzle.js';
 import { encodeCursor } from '../../src/http/cursor.js';
 import type { Database } from '../../src/database/drizzle.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
+import type { PaymentProvider } from '../../src/payments/payment-provider.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { OutboxRelay } from '../../src/platform/outbox/outbox-relay.js';
@@ -256,5 +257,31 @@ describe('hot queries use their indexes (real Postgres)', () => {
     const relay = new OutboxRelay(db, runner, []);
     const plans = await plansFor('outbox_events', () => relay.publishBatch());
     expect(plans.flat()).toContain('outbox_events_unpublished_idx');
+  });
+
+  it('the look for outside refunds reads the last 30 days by the primary key (#472)', async () => {
+    // A paid order every 20 minutes for 9 months.
+    await database.pool.query(
+      `INSERT INTO payments (id, order_id, method, provider, provider_ref, status, amount, currency,
+         idempotency_key, expires_at)
+       SELECT uuidv7(n * interval '-20 minutes'), id, 'card', 'monobank', 'inv' || n, 'succeeded',
+         total_amount, 'UAH', 'key' || n, now()
+       FROM (SELECT id, total_amount, row_number() OVER () AS n FROM orders) AS o`,
+    );
+    await database.pool.query('ANALYZE payments');
+    const providers = new Map([
+      ['monobank', { fetchStatus: () => Promise.resolve(null) } as unknown as PaymentProvider],
+    ] as const);
+    const payments = new PaymentsService(
+      db,
+      orders(),
+      providers,
+      new Set(),
+      undefined,
+      new OutboxService(db),
+      new RefundsService(db, orders(), new OutboxService(db), providers),
+    );
+    const plans = await plansFor('payments', () => payments.findOutsideRefunds(new Date()));
+    expect(plans.flat()).toContain('payments_pkey');
   });
 });

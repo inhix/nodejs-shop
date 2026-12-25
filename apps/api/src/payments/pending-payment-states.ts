@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import type { PendingPaymentStates } from '../orders/order-payment-state.js';
-import { payments, RETIRE_REASONS } from './payments.schema.js';
+import { payments, refunds, RETIRE_REASONS } from './payments.schema.js';
 
 /**
  * Failures that are not the customer's card: attempts we retired, a provider that could not
@@ -29,7 +29,7 @@ export class PaymentStatesReader implements PendingPaymentStates {
     const [latest] = await this.db
       .select({ status: payments.status, failureReason: payments.failureReason })
       .from(payments)
-      // Only an order waiting for payment asks; excess payments exist only on paid or closed ones.
+      // Only an order waiting for payment asks; `returnedMoney` tells a cancelled one's.
       .where(eq(payments.orderId, orderId))
       .orderBy(desc(payments.createdAt), desc(payments.id))
       .limit(1);
@@ -38,5 +38,19 @@ export class PaymentStatesReader implements PendingPaymentStates {
       return 'declined';
     }
     return 'not_started';
+  }
+
+  /**
+   * Money taken for a cancelled order goes back by itself (ADR 0019), a refused refund once a day
+   * again (#424), so it is on its way until a refund of every payment succeeded.
+   */
+  async returnedMoney(orderId: string): Promise<'refund_pending' | 'refunded' | null> {
+    const taken = await this.db
+      .select({ refundId: refunds.id })
+      .from(payments)
+      .leftJoin(refunds, and(eq(refunds.paymentId, payments.id), eq(refunds.status, 'succeeded')))
+      .where(and(eq(payments.orderId, orderId), eq(payments.status, 'succeeded')));
+    if (taken.length === 0) return null;
+    return taken.every((payment) => payment.refundId !== null) ? 'refunded' : 'refund_pending';
   }
 }

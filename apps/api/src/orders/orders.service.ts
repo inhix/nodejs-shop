@@ -1072,13 +1072,18 @@ export class OrdersService {
   /**
    * Where the customer's payment stands (#295): paid once the order reached `paid` (card) or
    * `delivered` (cash on delivery); otherwise, for a card order waiting for payment, its latest
-   * attempt; never a provider's own codes.
+   * attempt, and for a cancelled one its refund if money was taken (#430 P8); never a provider's
+   * own codes.
    */
   private async paymentState(
     order: { id: string; status: OrderStatus; paymentMethod: PaymentMethod },
     history: readonly { status: OrderStatus }[],
   ): Promise<OrderPaymentState> {
     const reached = (status: OrderStatus) => history.some((step) => step.status === status);
+    if (order.status === 'cancelled') {
+      const returned = (await this.pendingPayments?.returnedMoney(order.id)) ?? null;
+      if (returned !== null) return returned;
+    }
     if (order.paymentMethod === 'cod') return reached('delivered') ? 'paid' : 'cash_on_delivery';
     if (reached('paid')) return 'paid';
     if (order.status !== 'pending_payment') return 'not_started';
