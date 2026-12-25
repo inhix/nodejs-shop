@@ -66,11 +66,14 @@ export class ShopLookups {
   }
 
   private async order(number: string, page: string): Promise<string> {
-    const id =
-      number === THIS_ORDER
-        ? ORDER_PAGE.exec(page)?.[1]
-        : (await this.orders.list({ q: number, limit: 1 })).items[0]?.id;
+    const id = number === THIS_ORDER ? ORDER_PAGE.exec(page)?.[1] : await this.idOf(Number(number));
     return id === undefined ? 'Такого замовлення немає.' : orderFacts(await this.orders.get(id));
+  }
+
+  /** The list also finds orders by phone, and digits can be one: that is not the order asked for. */
+  private async idOf(number: number): Promise<string | undefined> {
+    const [found] = (await this.orders.list({ q: String(number), limit: 1 })).items;
+    return found?.number === number ? found.id : undefined;
   }
 
   private async toDo(user: User): Promise<string> {

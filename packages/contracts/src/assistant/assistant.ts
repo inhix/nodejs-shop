@@ -74,7 +74,9 @@ export type RequestDraft = z.infer<typeof requestDraftSchema>;
 
 /** `POST /admin/assistant/requests`: the draft as the administrator approved it. */
 export const sendRequestSchema = requestDraftSchema.extend({
-  /** What the administrator wrote in the chat, unless they removed it. */
+  /** Left out once the administrator changed the text: it may still have what they removed. */
+  english: requestDraftSchema.shape.english.optional(),
+  /** What the administrator wrote in the chat, only if they chose to add it. */
   original: longTextSchema(REQUEST_ORIGINAL_MAX).optional(),
 });
 

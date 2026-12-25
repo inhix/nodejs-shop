@@ -11256,8 +11256,7 @@
                 "required": [
                   "kind",
                   "title",
-                  "text",
-                  "english"
+                  "text"
                 ],
                 "additionalProperties": false
               }

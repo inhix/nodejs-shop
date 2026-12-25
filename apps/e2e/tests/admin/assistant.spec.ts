@@ -73,11 +73,16 @@ test('an administrator checks a drafted request and sends it to the developer', 
   const form = page.getByRole('form', { name: 'Запит розробнику' });
   await expect(form.getByLabel('Ідея')).toBeChecked();
   await expect(form.getByLabel('Коротко')).toHaveValue('продавати подарункові сертифікати');
-  await form.getByText('Що ще отримає розробник').click();
+  // The words from the chat go along only when the administrator adds them.
+  const words = form.getByLabel('Додати мої слова з цієї розмови');
+  await expect(words).not.toBeChecked();
+  await words.check();
+  await expect(form.getByLabel('Що ви писали помічникові')).toHaveValue(/сертифікати/);
   await checkAccessibility(page, testInfo, 'a drafted request');
 
   await form.getByLabel('Коротко').fill('Подарункові сертифікати');
-  await form.getByLabel('Ваші слова з цієї розмови').fill('');
+  await expect(form.getByText('Ви змінили текст')).toBeVisible();
+  await words.uncheck();
   await form.getByRole('button', { name: 'Надіслати' }).click();
   await expect(page.getByText(/Запит №\d+ надіслано/)).toBeFocused();
   await expect(form).toHaveCount(0);
@@ -88,6 +93,7 @@ test('an administrator checks a drafted request and sends it to the developer', 
   const issue = await (await page.request.get(address ?? '')).text();
   expect(issue).toContain('Подарункові сертифікати\n[staff-idea]');
   expect(issue).not.toContain('Як про це написали в чаті');
+  expect(issue).not.toContain('In English');
   await context.close();
 });
 

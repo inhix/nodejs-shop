@@ -24,8 +24,9 @@ describe('a request as an issue (#549)', () => {
     expect(body).toContain('&lt;!-- прихований --> рядок');
   });
 
-  it('leaves the original words out when they were removed', () => {
-    const { body } = trackedRequest({ ...REQUEST, original: undefined });
+  it('leaves out the original words and the English version when they are not sent', () => {
+    const { body } = trackedRequest({ ...REQUEST, original: undefined, english: undefined });
     expect(body).not.toContain('Як про це написали');
+    expect(body).not.toContain('In English');
   });
 });

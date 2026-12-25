@@ -10074,7 +10074,7 @@ export interface operations {
                     kind: "idea" | "problem";
                     title: string;
                     text: string;
-                    english: string;
+                    english?: string;
                     original?: string;
                 };
             };

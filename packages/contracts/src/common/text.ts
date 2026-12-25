@@ -13,6 +13,11 @@ const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
  */
 const CONTROL_OR_FORMAT_IN_LONG_TEXT = /(?![\t\n\r‌‍])[\p{Cc}\p{Cf}]/u;
 
+/** Typed or pasted text without the invisible characters `longTextSchema` refuses. */
+export function withoutInvisible(text: string): string {
+  return text.replace(new RegExp(CONTROL_OR_FORMAT_IN_LONG_TEXT, 'gu'), '');
+}
+
 const MESSAGE = 'Must not contain control characters or invisible formatting characters.';
 
 /** One line of visible text: a name, a title. */

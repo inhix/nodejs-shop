@@ -3,9 +3,11 @@ import type { AddressInfo } from 'node:net';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { assistantEventSchema, sessionSchema } from '@shop/contracts';
+import type { Role, User } from '@shop/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
+import { ShopLookups } from '../../src/assistant/shop-lookups.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { withExtras } from '../../src/dev/fake-claude-extras.js';
@@ -219,6 +221,25 @@ describe("the helper's lookups (#549)", () => {
     for (const secret of [...Object.values(PRIVATE), '0501234567', ...PLACE, NOTE, 'Працівник']) {
       expect(sent).not.toContain(secret);
     }
+  });
+
+  it('finds an order by its number only, never by a phone (#573)', async () => {
+    // The customer's phone, as the list's search takes it.
+    for (const phone of ['0501234567', '501234567']) {
+      const answer = await ask(`Замовлення ${phone}`);
+      expect(answer).toContain('Такого замовлення немає.');
+      expect(answer).not.toContain(String(order.number));
+    }
+  });
+
+  it('gives each person only the lookups their role may use (#573)', () => {
+    const lookups = (role: Role) =>
+      app
+        .get(ShopLookups)
+        .for({ role } as User, '/orders')
+        .map(({ name }) => name);
+    expect(lookups('staff')).toHaveLength(4);
+    expect(lookups('customer')).toEqual([]);
   });
 
   it('shows what there is to do', async () => {
