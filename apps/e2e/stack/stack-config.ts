@@ -9,25 +9,39 @@ export const REPO = join(import.meta.dirname, '..', '..', '..');
 export const PORTS = {
   postgres: 54532,
   redis: 54579,
+  mailpit: 54525,
   api: 4100,
   worker: 4103,
   fakePayments: 4119,
+  fakeLiqpay: 4120,
   storefront: 4101,
 } as const;
 
-export const CONTAINERS = { postgres: 'shop-e2e-postgres', redis: 'shop-e2e-redis' } as const;
+export const CONTAINERS = {
+  postgres: 'shop-e2e-postgres',
+  redis: 'shop-e2e-redis',
+  mailpit: 'shop-e2e-mailpit',
+} as const;
 
 export const STOREFRONT = `http://localhost:${String(PORTS.storefront)}`;
 export const API = `http://127.0.0.1:${String(PORTS.api)}`;
 
-const FAKE_PAYMENTS = `http://127.0.0.1:${String(PORTS.fakePayments)}`;
+/**
+ * Each fake bank has its own address, as the real ones do: with one for both, a redirect to
+ * monobank that the page's Content-Security-Policy blocks would pass as LiqPay's (#433 R4).
+ */
+export const FAKE_MONOBANK = `http://127.0.0.1:${String(PORTS.fakePayments)}`;
+export const FAKE_LIQPAY = `http://127.0.0.1:${String(PORTS.fakeLiqpay)}`;
+
+/** Every email the worker sends lands here. */
+export const MAILPIT = `http://127.0.0.1:${String(PORTS.mailpit)}`;
 
 /** The ports the API and the worker reach; the load tests have their own (`load/`). */
 type ApiPorts = Readonly<Record<'postgres' | 'redis' | 'api' | 'fakePayments', number>>;
 
 /**
- * The API's and the worker's settings: fake card providers, no email, no storage. The database
- * password is made up per run by the setup and never written down.
+ * The API's and the worker's settings: fake card providers, no storage, and no email unless the
+ * stack has Mailpit (`E2E_API_ENV`). The database password is made up per run by the setup and never written down.
  */
 export function apiEnv(databasePassword: string, ports: ApiPorts = PORTS): Record<string, string> {
   const fakePayments = `http://127.0.0.1:${String(ports.fakePayments)}`;
@@ -54,13 +68,21 @@ export function apiEnv(databasePassword: string, ports: ApiPorts = PORTS): Recor
   };
 }
 
-/** The storefront's settings: the API above, the fake banks' form origin, indexing off. */
+/** The end-to-end stack's own settings: emails to Mailpit, and LiqPay at an address of its own. */
+export const E2E_API_ENV: Record<string, string> = {
+  EMAIL_SENDER: 'mailpit',
+  MAILPIT_URL: MAILPIT,
+  EMAIL_FROM: 'shop@shop.example',
+  LIQPAY_API_URL: `${FAKE_LIQPAY}/liqpay`,
+};
+
+/** The storefront's settings: the API above, only LiqPay's form origin (monobank redirects). */
 export const STOREFRONT_ENV: Record<string, string> = {
   NODE_ENV: 'production',
   API_URL: API,
   ASSETS_BASE_URL: 'http://127.0.0.1:1/e2e-media',
   STOREFRONT_URL: STOREFRONT,
-  PAYMENT_FORM_ORIGINS: FAKE_PAYMENTS,
+  PAYMENT_FORM_ORIGINS: FAKE_LIQPAY,
   HOSTNAME: 'localhost',
   PORT: String(PORTS.storefront),
 };
