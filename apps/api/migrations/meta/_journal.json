@@ -505,6 +505,13 @@
       "when": 1798175820745,
       "tag": "0071_smart_scarecrow",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798198532177,
+      "tag": "0072_tricky_beyonder",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,7 @@ import {
   changeDeliveryRequestSchema,
   closeParcelRequestSchema,
   idParamsSchema,
+  recordReceiptRequestSchema,
   recordRefundRequestSchema,
   returnOrderRequestSchema,
 } from '@shop/contracts';
@@ -18,6 +19,7 @@ import type {
   ChangeDeliveryRequest,
   CloseParcelRequest,
   IdParams,
+  RecordReceiptRequest,
   RecordRefundRequest,
   ReturnOrderRequest,
   User,
@@ -151,5 +153,18 @@ export class AdminOrdersController {
     @RequestId() requestId: string,
   ): Promise<AdminOrder> {
     return this.service.recordRefund(params.id, body, actor, requestId);
+  }
+
+  @Post(':id/receipt/recorded')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  recordReceipt(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(recordReceiptRequestSchema) body: RecordReceiptRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    return this.service.recordReceipt(params.id, body, actor, requestId);
   }
 }

@@ -19,6 +19,7 @@ const MAX_TEXT = {
   return: 500,
   late_return: 500,
   record_refund: 100,
+  record_receipt: 64,
 } as const;
 
 type ActionWithText = keyof typeof MAX_TEXT;
@@ -27,8 +28,9 @@ const hasText = (action: OrderPageAction): action is ActionWithText => action in
 
 const send = keepingTyped<OrderActionState>(runOrderAction, (form) => ({
   action: ORDER_PAGE_ACTIONS.find((action) => action === form.get('action')),
-  // Which refund's form it was, or the number typed there would be lost.
+  // Which refund's or receipt's form it was, or the number typed there would be lost.
   refundId: form.has('refundId') ? typedIn(form, ['refundId']).refundId : undefined,
+  receiptId: form.has('receiptId') ? typedIn(form, ['receiptId']).receiptId : undefined,
   result: 'unavailable',
   typed: typedIn(form, ['text']).text,
 }));
@@ -41,6 +43,15 @@ interface OrderActionFormsProps {
   money: 'none' | 'held' | 'returned';
   /** Two can wait to be recorded at once, so each has a form of its own (#484 X4). */
   refunds: AdminOrder['refunds'];
+  /** A sale's and its return's can both be missing (#433 R3). */
+  receipts: AdminOrder['receipts'];
+}
+
+/** One form: some actions have one for each refund or receipt they can be about. */
+interface ActionForm {
+  readonly action: OrderPageAction;
+  readonly refund?: AdminOrder['refunds'][number];
+  readonly receipt?: AdminOrder['receipts'][number];
 }
 
 /**
@@ -48,16 +59,22 @@ interface OrderActionFormsProps {
  * here, not in the action's own form: that form is gone once the action is no longer allowed.
  */
 export function OrderActionForms(props: OrderActionFormsProps) {
-  const { orderId, allowed, method, money, refunds } = props;
+  const { orderId, allowed, method, money, refunds, receipts } = props;
   const t = useTranslations('OrderActions');
   const tMoney = useTranslations('OrderMoney');
   const [state, run, pending] = useActionState(send, {});
   const area = useAnswerFocus<HTMLElement>(state, pending);
   const actions = ORDER_PAGE_ACTIONS.filter((action) => allowed.includes(action)).flatMap(
-    (action): { action: OrderPageAction; refund?: AdminOrder['refunds'][number] }[] =>
-      action === 'record_refund'
-        ? refunds.filter((refund) => refund.recordable).map((refund) => ({ action, refund }))
-        : [{ action }],
+    (action): ActionForm[] => {
+      if (action === 'record_refund') {
+        return refunds.filter((refund) => refund.recordable).map((refund) => ({ action, refund }));
+      }
+      if (action === 'record_receipt') {
+        const missing = receipts.filter((receipt) => receipt.recordable);
+        return missing.map((receipt) => ({ action, receipt }));
+      }
+      return [{ action }];
+    },
   );
   const { action: last, result } = state;
   if (actions.length === 0 && result === undefined) return null;
@@ -70,10 +87,13 @@ export function OrderActionForms(props: OrderActionFormsProps) {
     refund_by_transfer: t('refund_by_transfer.advice'),
     record_refund: t('record_refund.advice'),
     confirm_refund: t('confirm_refund.advice'),
+    // Different for a sale and a return, see below.
+    record_receipt: undefined,
   };
-  const fields = (action: OrderPageAction, refundId?: string) => (
+  const fields = ({ action, refund, receipt }: ActionForm) => (
     <>
-      {refundId !== undefined && <input type="hidden" name="refundId" value={refundId} />}
+      {refund !== undefined && <input type="hidden" name="refundId" value={refund.id} />}
+      {receipt !== undefined && <input type="hidden" name="receiptId" value={receipt.id} />}
       <input type="hidden" name="orderId" value={orderId} />
       <input type="hidden" name="action" value={action} />
     </>
@@ -92,11 +112,12 @@ export function OrderActionForms(props: OrderActionFormsProps) {
         )}
       </div>
       <div className="flex flex-wrap items-start gap-3">
-        {actions.map(({ action, refund }) => {
+        {actions.map((form) => {
+          const { action, refund, receipt } = form;
           if (action === 'start_fulfilment') {
             return (
               <form key={action} action={run}>
-                {fields(action)}
+                {fields(form)}
                 <Button type="submit" className="h-10 px-4" disabled={pending}>
                   {t('start_fulfilment.button')}
                 </Button>
@@ -105,10 +126,12 @@ export function OrderActionForms(props: OrderActionFormsProps) {
           }
           // LiqPay sends this one itself: staff only confirm that it arrived (#472 T6).
           const words = refund?.method === 'provider' ? 'confirm_refund' : action;
-          const wasLast = last === action && state.refundId === refund?.id;
+          const item = refund?.id ?? receipt?.id;
+          const wasLast =
+            last === action && state.refundId === refund?.id && state.receiptId === receipt?.id;
           return (
             // The browser's own disclosure: it opens on the page, also before scripts load.
-            <details key={refund?.id ?? action} className="open:w-full">
+            <details key={item ?? action} className="open:w-full">
               <summary
                 className={buttonVariants({
                   variant: 'outline',
@@ -118,20 +141,26 @@ export function OrderActionForms(props: OrderActionFormsProps) {
               >
                 {t(`${words}.button`)}
                 {refund !== undefined && `: ${formatMoney(refund.amount, 'uk')}`}
+                {receipt !== undefined &&
+                  `: ${t(`record_receipt.kind.${receipt.kind}`)}, ${formatMoney(receipt.amount, 'uk')}`}
               </summary>
               <form
                 action={run}
                 className="mt-3 flex max-w-xl flex-col gap-3 border-l-2 border-foreground pl-4"
               >
-                {fields(action, refund?.id)}
+                {fields(form)}
                 {refund !== undefined && (
                   <p className="text-sm">{tMoney(`refundReason.${refund.reason}`)}</p>
                 )}
-                <p className="text-sm">{advice[words]}</p>
+                <p className="text-sm">
+                  {receipt === undefined
+                    ? advice[words]
+                    : t(`record_receipt.advice.${receipt.kind}`)}
+                </p>
                 {hasText(action) && refund?.method !== 'provider' && (
                   <FormField
                     name="text"
-                    id={`text-${refund?.id ?? action}`}
+                    id={`text-${item ?? action}`}
                     label={t(`${action}.field`)}
                     maxLength={MAX_TEXT[action]}
                     autoComplete="off"

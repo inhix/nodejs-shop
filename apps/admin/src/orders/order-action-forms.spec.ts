@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { ORDER_PAGE_ACTIONS } from './order-action-state';
-import { payment, refund, shipment, shown, uah } from './order-example';
+import { payment, receipt, refund, shipment, shown, uah } from './order-example';
 
 vi.mock('./order-actions', () => ({ runOrderAction: () => Promise.resolve({}) }));
 
@@ -14,8 +14,9 @@ const TRANSFER = refund({
   status: 'pending',
   recordable: true,
 });
+const MISSING = receipt({ id: 'sale', status: 'failed', fiscalCode: null, recordable: true });
 const page = (allowedActions: AdminOrderAction[], over: Parameters<typeof shown>[0] = {}) =>
-  shown({ allowedActions, refunds: [TRANSFER], ...over });
+  shown({ allowedActions, refunds: [TRANSFER], receipts: [MISSING], ...over });
 
 describe('why a button is missing (#477 V15, V16)', () => {
   // As the page's HTML writes them.
@@ -104,6 +105,26 @@ describe('the buttons on the order page', () => {
     expect(form).toContain(`${words.record_refund.button}: 70,00 ₴`);
     // Each label belongs to its own field.
     for (const id of ['text-own', 'text-excess']) {
+      expect(form.split(`id="${id}"`)).toHaveLength(2);
+      expect(form).toContain(`for="${id}"`);
+    }
+  });
+
+  it('has a form for each receipt that can be recorded, saying which one (#433 R3)', () => {
+    const { button, kind, advice } = words.record_receipt;
+    const returned = { ...MISSING, id: 'return', kind: 'return' as const };
+    const issued = receipt({ id: 'issued' });
+    const form = page(['record_receipt'], { receipts: [MISSING, returned, issued] });
+
+    expect([...form.matchAll(/name="receiptId" value="(\w+)"/g)].map((match) => match[1])).toEqual([
+      'sale',
+      'return',
+    ]);
+    expect(form).toContain(`${button}: ${kind.sale}, 650,00 ₴`);
+    expect(form).toContain(`${button}: ${kind.return}, 650,00 ₴`);
+    expect(form).toContain(advice.sale);
+    expect(form).toContain(advice.return);
+    for (const id of ['text-sale', 'text-return']) {
       expect(form.split(`id="${id}"`)).toHaveLength(2);
       expect(form).toContain(`for="${id}"`);
     }

@@ -41,6 +41,7 @@ import {
   FAKE_LICENSE_KEY,
   FakeCheckbox,
 } from '../support/fake-checkbox.js';
+import { recordByHand } from '../support/hand-receipts.js';
 import { composeImage } from '../support/images.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
@@ -613,6 +614,64 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
 
       expect((await receiptOf(order.paymentId))?.status).toBe('issued');
       expect((await receiptOf(gone.paymentId))?.status).toBe('pending');
+    });
+  });
+
+  describe('a receipt staff issued by hand (#433 R3)', () => {
+    it('leaves it alone in every job, and its return to staff', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      await cod().registerDraft(parcel.shipmentId);
+      await collected(order.orderId);
+      checkbox.settleDraft(parcel.number, 'receipt_error');
+      await cod().recordCollected(order.paymentId);
+      const failed = await receiptOf(order.paymentId);
+      expect(await recordByHand(app, database.db, failed, 'FN-COD')).toBe('recorded');
+
+      // Whatever happens at Checkbox or to the waybill later.
+      checkbox.collect(parcel.number);
+      expect(await cod().recordCollected(order.paymentId)).toBe('already_issued');
+      expect(await cod().recordLate()).toBe(0);
+      expect(await cod().dropDraft(parcel.shipmentId)).toBe('none');
+      await cancelWaybill(parcel.shipmentId);
+      const second = await waybill(order.orderId);
+      expect(await cod().registerDraft(second.shipmentId)).toBe('already_registered');
+      expect(checkbox.draftCreates).toBe(1);
+
+      const refundId = await refunded(order);
+      expect(await receipts().issueReturn(refundId)).toBe('failed');
+      expect(await returnReceiptOf(refundId)).toMatchObject({
+        status: 'failed',
+        failureReason: 'sale_receipt_by_hand',
+      });
+      expect(checkbox.sells).toBe(0);
+      expect(await receiptOf(order.paymentId)).toMatchObject({
+        status: 'issued',
+        fiscalCode: 'FN-COD',
+        waybillNumber: parcel.number,
+      });
+    });
+
+    it('registers no new draft when it was recorded while the old draft was being deleted', async () => {
+      const order = await codOrder();
+      const first = await waybill(order.orderId);
+      await cod().registerDraft(first.shipmentId);
+      const row = await receiptOf(order.paymentId);
+      await receipts().fail(row?.id ?? '', 'cod_cancelled', {});
+      await cancelWaybill(first.shipmentId);
+      const second = await waybill(order.orderId);
+      checkbox.duringDraftDelete = async () => {
+        await collected(order.orderId);
+        await recordByHand(app, database.db, row, 'FN-MEANWHILE');
+      };
+
+      expect(await cod().registerDraft(second.shipmentId)).toBe('already_registered');
+
+      expect(checkbox.draftFor(second.number)).toBeUndefined();
+      expect(await receiptOf(order.paymentId)).toMatchObject({
+        status: 'issued',
+        fiscalCode: 'FN-MEANWHILE',
+      });
     });
   });
 

@@ -124,7 +124,8 @@ through after all (the bank finished it late, or somebody refunded it in the cab
 
 **What happened.** Checkbox reported the receipt as `ERROR`, refused the receipt itself (e.g. its
 goods were already returned), or the shop refused to send it because its total did not match the payment
-(`total_mismatch`) or its sale receipt had failed (`sale_receipt_failed`). For a COD order (#303),
+(`total_mismatch`), its sale receipt had failed (`sale_receipt_failed`), or its sale receipt was issued
+by hand (`sale_receipt_by_hand`). For a COD order (#303),
 Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`), or marked the
 parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
 the receipt is missing.
@@ -135,11 +136,22 @@ while the shop's own shift is open. If the web cabinet does not let you either, 
 closed (every night at 23:45) or ask Checkbox's support. Every card and COD payment needs a receipt,
 excess payments included. For a COD order, Checkbox's "Експрес-накладні" list shows the draft and its error. If the parcel was not collected
 yet, fix the cause, cancel the waybill and create a new one: the shop registers a new draft (#423).
-Keep the
-fiscal code with your own accounting records: the shop has no field for it, and the order page goes
-on showing the receipt as failed. A `total_mismatch` is expected for an excess payment of another sum
+A `total_mismatch` is expected for an excess payment of another sum
 than the order's (issue the receipt for the sum taken); otherwise it is a bug: report it to a developer
 with the order number.
+
+**Then record it:** open the order, press "Чек видано вручну" and type the receipt's fiscal code. The
+receipt becomes "видано вручну", leaves the "Потребують уваги" list, and the shop never sends it again.
+Send the receipt to the customer from the cabinet: the shop does not.
+
+- **Check the number before you confirm:** it cannot be changed afterwards. If it is wrong, tell a developer.
+- **No such button?** The shop still tries this receipt (do not issue it by hand), or the
+  cash-on-delivery parcel is not marked as collected yet (tracking looks every 2 hours).
+- **The order is refunded later:** the shop cannot issue the return receipt for a sale receipt made by
+  hand. The same alert comes with `sale_receipt_by_hand`. Issue the return in the cabinet from that
+  sale receipt, and record it with the same button. If both are missing, issue the sale first.
+- **"Для цього чека вже записали інший номер":** a colleague has issued one too, so the customer may
+  have two. Compare them in the cabinet and ask the accountant how to cancel the extra one.
 
 ## "Досі не видано фіскальні чеки" (receipts still missing)
 
@@ -157,7 +169,7 @@ still making the receipt).
    Checkbox works, and the customer would then have two receipts. If the same order is there after
    3 days, find its receipt in the cabinet: Checkbox may be stuck making it (ask its support).
 3. **"видайте вручну":** the shop has stopped trying, and Checkbox does not have this receipt. Issue
-   it as in the section above. The order page shows it as failed. The email names it only once.
+   it as in the section above and record it on the order. The email names it only once.
 
 ## "Нова пошта втратила посилку" and "Магазин більше не відстежує посилку" (a parcel without an end)
 
@@ -251,8 +263,9 @@ together (a provider outage), one email stands for all of them.
      issued its receipt. Check the draft in Checkbox's "Експрес-накладні" list: if it is still
      "створено", issue the receipt by hand and delete the draft there.
      The shop goes on looking every 6 hours and records a receipt that comes from the draft
-     (`fiscalization.record_late_cod_receipts`). It cannot see one issued separately by hand: if
-     that order is refunded later, issue the return receipt by hand too.
+     (`fiscalization.record_late_cod_receipts`). It cannot see one issued separately by hand, and
+     while it is looking, the order page has no button to record it: keep the fiscal code with your
+     own records. If that order is refunded later, issue the return receipt by hand too.
    - `fiscalization.drop_cod_draft_cancelled`, `fiscalization.drop_cod_draft_returned`: a draft for
      a cancelled or returned parcel is still at Checkbox; delete it in the cabinet.
    - `payments.find_outside_refunds`: the hourly look for refunds made in the provider's cabinet. The
@@ -286,9 +299,10 @@ node dist/platform/queue/retry-failed-jobs.main.js --name payments.refund # ever
 ```
 
 Each job gets all its attempts again, and a new alert comes if it fails again. Jobs check the
-current state before they act (ADR 0018), so one whose work is done by now does nothing. **Do not run
-a receipt job again after you issued that receipt by hand:** the shop does not know about it, and
-the customer would get two. Never change the queues in Redis by hand.
+current state before they act (ADR 0018), so one whose work is done by now does nothing. A receipt
+issued by hand must first be **recorded on its order** ("Чек видано вручну"): its job then does nothing.
+**Do not run a receipt job again while its hand-made receipt is not recorded:** the customer would get
+two. Never change the queues in Redis by hand.
 
 A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail
 too. The email is not lost. The shop tries again every hour for 3 days (`notifications.send_late_emails`),

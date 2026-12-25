@@ -72,7 +72,10 @@ export function orderProblems(order: Facts): OrderProblem[] {
       CANCELLED.includes(status),
     // A refused refund of it is said above; saying both would only repeat it.
     excess_payment: [...excess].some((id) => !returned.has(id) && !refused.has(id)),
-    receipt_failed: receipts.some((receipt) => receipt.status === 'failed'),
+    // A parcel nobody collected needs no receipt: nothing was paid.
+    receipt_failed: receipts.some(
+      (receipt) => receipt.status === 'failed' && (receipt.recordable || !CLOSED.includes(status)),
+    ),
     cod_blocked: order.codBlocked,
   };
   return ORDER_PROBLEMS.filter((problem) => found[problem]);
