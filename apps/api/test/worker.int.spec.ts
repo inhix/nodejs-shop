@@ -153,6 +153,13 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
   });
 
+  it('sends late emails hourly (#476 U2)', async () => {
+    const schedulers = await worker.app.get(JobRunner).queue('notifications').getJobSchedulers();
+    expect(schedulers.map(({ key, every }) => ({ key, every }))).toEqual([
+      { key: 'notifications.send_late_emails', every: 60 * 60 * 1000 },
+    ]);
+  });
+
   it('relays outbox events while it runs', async () => {
     const thingId = randomUUID();
     const [row] = await database.db

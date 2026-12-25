@@ -246,10 +246,6 @@ export class AdminOrdersService {
     if (!staffMay(orderState(current), 'cancel_requested')) {
       throw this.refused('order_not_cancellable', 'cancel', actor.id, orderId);
     }
-    // #251: the parcel would still be with Nova Poshta.
-    if (await this.shipments.hasLiveShipment(orderId)) {
-      throw this.refused('shipment_exists', 'cancel', actor.id, orderId);
-    }
 
     await this.db.transaction(async (tx) => {
       await this.payments.lockOrderPayments(orderId, tx);
@@ -270,6 +266,11 @@ export class AdminOrdersService {
           return;
         }
         throw this.refused('order_not_cancellable', 'cancel', actor.id, orderId);
+      }
+      // #251: the parcel would still be with Nova Poshta. Asked under the order's lock, which a new
+      // shipment takes too, so the two never both succeed (#470 S2).
+      if (await this.shipments.hasLiveShipment(orderId, tx)) {
+        throw this.refused('shipment_exists', 'cancel', actor.id, orderId);
       }
       // A paid order goes to `refund_pending` (ADR 0011); its `order.refund_pending` starts the
       // refund (#255). Either way the goods never left: their reservation is released.

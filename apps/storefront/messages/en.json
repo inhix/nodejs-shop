@@ -133,6 +133,7 @@
       "increase": "Longer",
       "quick": "Quick lengths",
       "rule": "From {min}, in {step} cm steps",
+      "refused": "The length of this fabric in the cart must be from {min}, in {step} cm steps.",
       "totalOf": "{length} × {price}"
     },
     "description": {
@@ -149,7 +150,8 @@
     "buyBar": "Buy",
     "options": {
       "color": "Colour",
-      "size": "Size"
+      "size": "Size",
+      "none": "Not specified"
     },
     "sample": {
       "order": "Order a 10×10 cm sample for {price}",
@@ -185,7 +187,7 @@
       "cartLimit": "A cart holds up to 99 of one item, up to 100 m of one fabric and up to 50 different items.",
       "notFound": "This item is no longer for sale.",
       "generic": "The cart could not be changed. Try again.",
-      "invalidLength": "We cannot cut that length: choose one from the minimum, in 10 cm steps.",
+      "invalidLength": "We cannot cut that length. Reload the page to see which length fits.",
       "sampleLimit": "A cart holds up to 10 samples.",
       "noSample": "There are no samples of this fabric right now."
     },
@@ -339,6 +341,7 @@
     "title": "Checkout",
     "haveAccount": "Have an account?",
     "signIn": "Sign in",
+    "sessionEnded": "Your session has ended. Sign in again to finish the order: the items are waiting in your account's cart.",
     "cartUnavailable": "The cart could not be loaded. Reload the page.",
     "contacts": "Contact details",
     "namesHint": "Your name as on your ID, in Ukrainian letters: Nova Poshta checks it at pickup.",
@@ -368,6 +371,7 @@
       "branch": "Branch No. {number}",
       "locker": "Parcel locker No. {number}"
     },
+    "retryPoints": "Try again",
     "morePoints": "Show more",
     "chosen": "Chosen: {name}",
     "closed": "closed",

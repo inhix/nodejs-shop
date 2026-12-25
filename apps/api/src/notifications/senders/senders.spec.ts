@@ -88,13 +88,31 @@ describe('SES sender (#263)', () => {
     ['TooManyRequestsException', 429, true],
     ['InternalFailure', 500, true],
     ['MessageRejected', 400, false],
-    ['MailFromDomainNotVerifiedException', 400, false],
-    ['SendingPausedException', 400, false],
+    ['BadRequestException', 400, false],
+    // The account, not this email (#476 U2): the same email goes through once it is fixed.
+    ['MailFromDomainNotVerifiedException', 400, true],
+    ['SendingPausedException', 400, true],
+    ['AccountSuspendedException', 400, true],
+    ['NotFoundException', 404, true],
+    ['AccessDeniedException', 403, true],
+    ['SomethingNewException', 500, true],
   ])('treats %s (HTTP %i) as retryable: %s, by its name', async (name, status, retryable) => {
     answer(status, { message: 'refused' }, name);
     await expect(new SesEmailSender(client, undefined).send(message)).rejects.toMatchObject({
       code: name,
       retryable,
+    });
+  });
+
+  it.each([
+    'Email address is not verified. The following identities failed the check in region EU-CENTRAL-1: shop.example.ua',
+    'Account is paused',
+    'Configuration set does not exist',
+  ])('tries again later when "MessageRejected" is about the account: %s', async (text) => {
+    answer(400, { message: text }, 'MessageRejected');
+    await expect(new SesEmailSender(client, undefined).send(message)).rejects.toMatchObject({
+      code: 'MessageRejected',
+      retryable: true,
     });
   });
 });

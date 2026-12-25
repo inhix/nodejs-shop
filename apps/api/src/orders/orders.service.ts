@@ -854,9 +854,15 @@ export class OrdersService {
     }
   }
 
-  /** What a waybill needs from an order (#249); undefined when there is no such order. */
-  async orderForShipment(orderId: string): Promise<OrderForShipment | undefined> {
-    const [row] = await this.db
+  /**
+   * What a waybill needs from an order (#249); undefined when there is no such order. With
+   * `lockIn`, the order's row stays locked until that transaction ends, so its status holds (#470).
+   */
+  async orderForShipment(
+    orderId: string,
+    lockIn?: Transaction,
+  ): Promise<OrderForShipment | undefined> {
+    const query = (lockIn ?? this.db)
       .select({
         id: orders.id,
         number: orders.number,
@@ -871,6 +877,7 @@ export class OrdersService {
       })
       .from(orders)
       .where(eq(orders.id, orderId));
+    const [row] = lockIn === undefined ? await query : await query.for('update');
     return row;
   }
 

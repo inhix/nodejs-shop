@@ -347,7 +347,12 @@ describe('admin products and variants (real Postgres)', () => {
           method: 'PUT',
           url: `/admin/variants/${fabric.variants[index]?.id ?? ''}/stock`,
           headers: bearer(),
-          payload: { onHand, expectedOnHand: 0, reason: 'received' },
+          payload: {
+            available: onHand,
+            expectedOnHand: 0,
+            expectedReserved: 0,
+            reason: 'received',
+          },
         });
       expect((await setStock(0, 453)).statusCode).toBe(200);
       // 40 cm are left of the second, and its smallest cut is 50.
