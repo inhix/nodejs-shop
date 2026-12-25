@@ -2,6 +2,7 @@
 
 import {
   adminVariantSchema,
+  lengthQuantitySchema,
   measureSchema,
   setStockRequestSchema,
   updateVariantRequestSchema,
@@ -114,7 +115,11 @@ function variantFieldAt(
   }
   if (path.startsWith('colorFamilies')) return ['secondFamily', 'family_twice'];
   if (path === 'swatchHex') return ['swatchHex', 'swatch_format'];
-  if (path === 'minQuantity' || path === 'quantityStep') return [path, 'length_format'];
+  if (path === 'minQuantity' || path === 'quantityStep') {
+    // A smallest cut that is a length by itself was refused for not fitting its step.
+    const cut = lengthQuantitySchema.safeParse(quantityOf('length', typed[path]));
+    return [path, cut.success ? 'min_off_step' : 'length_format'];
+  }
   if (path === 'attributes.color') return ['color', 'option_invalid'];
   if (path === 'attributes.size') return ['size', 'option_invalid'];
   return ['other', 'option_invalid'];

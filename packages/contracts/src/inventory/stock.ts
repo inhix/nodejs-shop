@@ -12,13 +12,14 @@ export const stockSchema = z
     /** Raised by every change of the stock: a count is based on it. */
     version: versionSchema,
   })
-  .meta({ id: 'Stock' });
+  .meta({ id: 'Stock', description: 'In pieces, or in steps of 10 cm of fabric: 500 is 50 m.' });
 
 export type Stock = z.infer<typeof stockSchema>;
 
-export const variantStockSchema = stockSchema
-  .extend({ variantId: z.uuid() })
-  .meta({ id: 'VariantStock' });
+export const variantStockSchema = stockSchema.extend({ variantId: z.uuid() }).meta({
+  id: 'VariantStock',
+  description: 'In pieces, or in steps of 10 cm of fabric: 500 is 50 m.',
+});
 
 export type VariantStock = z.infer<typeof variantStockSchema>;
 
@@ -46,7 +47,7 @@ export const setStockRequestSchema = z
   .strictObject({
     available: quantitySchema.meta({
       description:
-        'Goods on the shelf without those of open orders. On hand becomes this plus what is reserved.',
+        'Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m.',
     }),
     version: versionSchema,
     reason: stockChangeReasonSchema,

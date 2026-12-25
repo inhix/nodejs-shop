@@ -16,7 +16,7 @@ import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { PlacedOrder } from '../../src/orders/orders.service.js';
 import { PaymentReconciliationJob } from '../../src/payments/payment-reconciliation.job.js';
-import { paymentEvents, payments } from '../../src/payments/payments.schema.js';
+import { paymentEvents, payments, refunds } from '../../src/payments/payments.schema.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
@@ -297,6 +297,33 @@ describe('LiqPay (real Postgres, fake LiqPay)', () => {
     // A decline reported again, newer than that success, changes nothing.
     await callback(encode({ ...declined, end_date: opened + 40_000 }));
     expect((await paymentRow(attempt.paymentId))?.status).toBe('succeeded');
+  });
+
+  it('finds a refund made in the cabinet whose callback was lost, a full one only (#472 T8)', async () => {
+    const { order, attempt } = await liqpayAttempt();
+    await callback(encode(payment(attempt.paymentId, 'success')));
+    const look = () => app.get(PaymentsService).findOutsideRefunds(new Date());
+    const recorded = () =>
+      database.db.select().from(refunds).where(eq(refunds.paymentId, attempt.paymentId));
+
+    // LiqPay does not know the payment, then part of it is refunded, then an unreadable part.
+    await look();
+    for (const refunded of [0.01, 2499.99, '?']) {
+      statuses.set(attempt.paymentId, {
+        result: 'ok',
+        ...payment(attempt.paymentId, 'reversed', { refund_amount: refunded }),
+      });
+      await look();
+      expect(await recorded()).toEqual([]);
+    }
+
+    const reversed = payment(attempt.paymentId, 'reversed', { refund_amount: 2500 });
+    statuses.set(attempt.paymentId, { result: 'ok', ...reversed });
+    expect(await look()).toMatchObject({ found: 1 });
+    await callback(encode(reversed));
+
+    expect(await recorded()).toMatchObject([{ reason: 'manual', status: 'succeeded' }]);
+    expect(await orderStatus(order.id)).toBe('paid');
   });
 
   it('an older update arriving late is stale', async () => {

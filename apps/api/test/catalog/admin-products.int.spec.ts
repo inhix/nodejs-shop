@@ -750,6 +750,68 @@ describe('admin products and variants (real Postgres)', () => {
       expect(code(length)).toBe('measure_mismatch');
     });
 
+    it('refuses a minimum that is not a multiple of the step, saving nothing (#425 N9)', async () => {
+      const off = [expect.objectContaining({ pointer: '/variants/0/minQuantity', code: 'custom' })];
+      const refused = await createProduct({
+        variants: [{ ...fabric(), minQuantity: 5, quantityStep: 3 }],
+      });
+      expect(refused.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(refused.json()).errors).toEqual(off);
+      // The default minimum (0.5 m) has to fit the step too.
+      const defaulted = await createProduct({ variants: [{ ...fabric(), quantityStep: 3 }] });
+      expect(validationProblemSchema.parse(defaulted.json()).errors).toEqual(off);
+
+      const cloth = await created({ variants: [fabric({ color: 'a' })] });
+      const added = await call('POST', `/admin/products/${cloth.id}/variants`, {
+        ...fabric({ color: 'b' }),
+        minQuantity: 5,
+        quantityStep: 3,
+      });
+      expect(added.statusCode).toBe(400);
+
+      // Saved now: minimum 5, step 1. Both sent, or one against the other as stored.
+      const id = cloth.variants[0]?.id ?? '';
+      for (const change of [{ minQuantity: 5, quantityStep: 3 }, { quantityStep: 3 }]) {
+        const response = await call('PATCH', `/admin/variants/${id}`, { version: 1, ...change });
+        expect(response.statusCode).toBe(400);
+        expect(validationProblemSchema.parse(response.json()).errors).toEqual([
+          expect.objectContaining({ in: 'body', pointer: '/minQuantity', code: 'custom' }),
+        ]);
+      }
+      const fine = await call('PATCH', `/admin/variants/${id}`, {
+        version: 1,
+        minQuantity: 6,
+        quantityStep: 3,
+      });
+      expect(fine.statusCode).toBe(200);
+      const alone = await call('PATCH', `/admin/variants/${id}`, { version: 2, minQuantity: 7 });
+      expect(alone.statusCode).toBe(400);
+    });
+
+    it('lets staff change and correct a fabric saved before that rule', async () => {
+      const cloth = await created({ variants: [fabric()] });
+      const id = cloth.variants[0]?.id ?? '';
+      await database.db
+        .update(productVariants)
+        .set({ minQuantity: 5, quantityStep: 3 })
+        .where(eq(productVariants.id, id));
+
+      // What is not about its cuts can be changed as it is.
+      const priced = await call('PATCH', `/admin/variants/${id}`, {
+        version: 1,
+        pricePerMetre: { amount: 30_000, currency: 'UAH' },
+      });
+      expect(priced.statusCode).toBe(200);
+      const corrected = await call('PATCH', `/admin/variants/${id}`, {
+        version: 2,
+        minQuantity: 6,
+      });
+      expect(adminVariantSchema.parse(corrected.json())).toMatchObject({
+        minQuantity: 6,
+        quantityStep: 3,
+      });
+    });
+
     it("edits a fabric's price per metre, minimum and step, and refuses the other measure's fields", async () => {
       const cloth = await created({ variants: [fabric()] });
       const id = cloth.variants[0]?.id ?? '';

@@ -29,9 +29,11 @@ import {
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
+  ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../../src/notifications/staff-alerts.job.js';
 import { StaffAlerts } from '../../src/notifications/staff-alerts.service.js';
@@ -539,6 +541,45 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
     });
 
+    it('money returned in the cabinet: the same email, not about an extra payment (#472 T5)', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
+      const job = new OrderRefundedEmailJob(emails(), app.get(RefundsService));
+      const refunded = statusEvent(order.orderId, 'refunded', 'refund_pending');
+      const paymentId = await cardPayment(order.orderId);
+      // The extra payment of an order paid twice, returned in the cabinet too: not the order's.
+      const extra = await cardPayment(order.orderId, true);
+      const extraRefund = await refund(order.orderId, extra, {
+        reason: 'manual',
+        status: 'succeeded',
+      });
+      await database.db.update(refunds).set({ amount: 100 }).where(eq(refunds.id, extraRefund));
+      await expect(job.handle(refunded)).rejects.toThrow('has no refund');
+      await refund(order.orderId, paymentId, { reason: 'order', status: 'failed' });
+      await expect(job.handle(refunded)).rejects.toThrow('has no refund');
+      expect(sender.sent).toEqual([]);
+
+      await refund(order.orderId, paymentId, { reason: 'manual', status: 'succeeded' });
+      await job.handle(refunded);
+      await job.handle(refunded);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
+    });
+
+    it('says nothing of a refund in the cabinet while the order goes on', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'paid' });
+      await refund(order.orderId, await cardPayment(order.orderId), {
+        reason: 'manual',
+        status: 'succeeded',
+      });
+
+      await new OrderRefundedEmailJob(emails(), app.get(RefundsService)).handle(
+        statusEvent(order.orderId, 'refunded', 'refund_pending'),
+      );
+
+      expect(sender.sent).toEqual([]);
+    });
+
     it('a cancelled paid order says nothing of money to come once it is refunded', async () => {
       const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
 
@@ -699,6 +740,26 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[1]?.text).toContain('Причина: total_mismatch');
     });
 
+    it('lists the receipts still missing in one alert, telling which to issue by hand (#472)', async () => {
+      const event = envelope('fiscal_receipt.overdue', randomUUID(), {
+        total: 3,
+        receipts: [
+          { orderNumber: 1007, kind: 'sale' as const, reason: 'receipt.unknown', givenUp: true },
+          { orderNumber: 1012, kind: 'return' as const, reason: 'no_answer', givenUp: false },
+        ],
+      });
+
+      await new FiscalReceiptsOverdueAlertJob(alerts()).handle(event);
+      await new FiscalReceiptsOverdueAlertJob(alerts()).handle(event);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toBe('[Магазин] Досі не видано фіскальні чеки');
+      const text = sender.sent[0]?.text;
+      expect(text).toContain('Замовлення №1007: чек продажу, видайте вручну (receipt.unknown)');
+      expect(text).toContain('Замовлення №1012: чек повернення, магазин ще пробує (no_answer)');
+      expect(text).toContain('…: ще 1');
+    });
+
     it.each([
       [
         'waiting',
@@ -747,6 +808,26 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
 
       expect(sender.sent[0]?.subject).toContain('Перевірте накладну в кабінеті Нової пошти');
       expect(sender.sent[0]?.text).toContain('Зайва накладна: 20600000000123');
+    });
+
+    it.each([
+      ['refused', 'Нова пошта не прийняла дані'],
+      ['gave_up', 'Нова пошта не відповідала добу'],
+    ] as const)('alerts to a waybill not created (%s), naming the order (#470)', async (...it) => {
+      const [reason, words] = it;
+      const { orderId } = await placed();
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, orderId));
+      const shipmentId = randomUUID();
+
+      await new ShipmentFailedAlertJob(alerts()).handle(
+        envelope('shipment.failed', shipmentId, { shipmentId, orderId, reason }),
+      );
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toBe(
+        `[Магазин] Накладну не створено: замовлення №${String(row?.number)}`,
+      );
+      expect(sender.sent[0]?.text).toContain(words);
     });
 
     it('sends no alert without STAFF_ALERT_EMAIL', async () => {

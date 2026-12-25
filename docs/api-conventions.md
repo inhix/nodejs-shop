@@ -132,8 +132,13 @@ filter in `src/http/problem-details.filter.ts`:
   escapes, zero-width spaces, right-to-left overrides); long texts keep line breaks, tabs and
   the zero-width joiner. Use `lineTextSchema` / `longTextSchema` from `packages/contracts`
   for new text fields (#128).
+- A NUL character anywhere in a body, a query or a path is refused before the schema, with the
+  field code `nul_character`: Postgres stores none, so it would be a 500 (#425 N6). The check is
+  in `ZodValidationPipe`, so every route has it; only a provider's signed webhook body
+  (`@SignedBody`) is exempt.
 - A rule across fields is reported at the field to fix, with Zod's `custom` code: e.g.
-  `minPrice` above `maxPrice` on `GET /store/products` (#128).
+  `minPrice` above `maxPrice` on `GET /store/products` (#128), or a fabric's `minQuantity` that is
+  not a multiple of its `quantityStep` (#425 N9).
 - Rules checked by a service are reported the same way, as a field error with its own
   `code`: `incorrect_password` (wrong current password on `POST /me/password`),
   `password_unchanged` (its new password is the current one) and `password_breached` (the
@@ -144,7 +149,8 @@ filter in `src/http/problem-details.filter.ts`:
 - Database busy: a query that waits for a lock longer than 5 s or runs longer than 10 s
   (the pool's `lock_timeout` and `statement_timeout`) answers `503` with
   `code: database_busy` and `Retry-After`, and is logged as a warning (#105).
-- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). The limits
+- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). Only the hourly
+  limit of orders without a confirmed email has its own code, `order_limit` (#423). The limits
   and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
   (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over
   the limit. To limit only failures, call `release()` when the attempt does not fail; never
@@ -157,21 +163,21 @@ filter in `src/http/problem-details.filter.ts`:
   415 `unsupported_media_type`, documented on every operation with a body (#185 J15).
 - 400 or 409 for a refused request: **400** when what the request asks for cannot be done as
   asked (`cart_empty`, `zero_total`, `order_too_large`, `cod_not_available_at_locker`,
-  `cod_not_available_for_samples` at checkout (409 when switching an order),
+  `cod_not_available_for_samples` at checkout (both 409 when switching an order),
   `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`,
   `invalid_verification_token`, `invalid_password_reset_token`, the cart's line and quantity
-  limits); **403** `verification_for_other_account` for a confirmation link opened in another
+  limits (`cart_limit`), and a fabric length off its minimum or step (`invalid_quantity`)); **403** `verification_for_other_account` for a confirmation link opened in another
   account;
   **409** when the stored state changed or holds it back (`cart_not_ready`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_samples`,
-  `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_blocked`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
+  `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_unavailable`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`,
   `refund_not_refused`, `refund_not_recordable`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
   `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals
-  `discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`,
+  `discount_code_invalid`, `discount_code_expired`,
   `discount_code_minimum`, `discount_code_exhausted`, `discount_code_already_used`,
   `discount_code_not_applicable`). 503 `carrier_unavailable` when a call staff wait for (deleting a waybill)
   gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).

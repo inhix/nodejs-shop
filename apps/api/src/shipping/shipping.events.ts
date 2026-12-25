@@ -45,6 +45,18 @@ export type ShipmentCheckEventPayload = z.infer<typeof shipmentCheckPayloadSchem
 
 export const shipmentNeedsCheck = defineEvent('shipment.needs_check', shipmentCheckPayloadSchema);
 
+/**
+ * No waybill was made, and nobody was waiting for the answer (#470 S1): Nova Poshta `refused` it
+ * for a job, or did not answer for a day and the shop `gave_up`. Staff are alerted.
+ */
+const shipmentFailedPayloadSchema = shipmentPayloadSchema.extend({
+  reason: z.enum(['refused', 'gave_up']),
+});
+
+export type ShipmentFailedEventPayload = z.infer<typeof shipmentFailedPayloadSchema>;
+
+export const shipmentFailed = defineEvent('shipment.failed', shipmentFailedPayloadSchema);
+
 /** Payload of the parcel's events (#253): the order too, for consumers like emails (4j). */
 const parcelPayloadSchema = z
   .object({ shipmentId: z.uuid(), orderId: z.uuid(), carrierStatusCode: z.string().max(10) })

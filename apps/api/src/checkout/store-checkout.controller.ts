@@ -60,6 +60,9 @@ export class StoreCheckoutController {
     }
     // Each checkout can hold stock for 30 minutes (#182 H4).
     await this.rateLimiter.consume(RATE_LIMITS.checkoutsPerIp, clientKey(request.ip));
-    return this.service.checkout(owner, key.data, body, request.ip);
+    return this.service.checkout(owner, key.data, body, {
+      ip: request.ip,
+      user: request.auth?.user,
+    });
   }
 }
