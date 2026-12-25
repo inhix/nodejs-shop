@@ -7,8 +7,6 @@ import { ProblemException } from '../http/problem-details.filter.js';
 import { discountCodes, discountRedemptions } from './checkout.schema.js';
 import { discountAmount } from './discount.js';
 
-type DiscountCodeRow = typeof discountCodes.$inferSelect;
-
 /** Who is using a code: any earlier use matching one of these counts (#271, decision 2). */
 export interface DiscountCustomer {
   readonly userId?: string | undefined;
@@ -37,27 +35,26 @@ export class DiscountsService {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
   /**
-   * What `code` takes off `subtotal` for `customer`, or a 409 saying why it cannot be used.
+   * What `code` takes off `subtotal`, or a 409 saying why it cannot be used. The same for every
+   * customer: earlier uses are asked about separately, in `refuseUsed` (#423 M2).
    * `tx` with `lock`: checkout's transaction, which keeps the code row locked until it commits.
    */
   async evaluate(
     code: string,
     subtotal: number,
-    customer: DiscountCustomer,
     options: { tx?: Transaction; lock?: boolean } = {},
   ): Promise<AppliedDiscount> {
     const db = options.tx ?? this.db;
     const query = db.select().from(discountCodes).where(eq(discountCodes.code, code));
     const [row] = options.lock === true ? await query.for('update') : await query;
-    if (row?.active !== true) {
+    const now = Date.now();
+    // A code that has not started answers like an unknown one: a guess must not reveal a
+    // promotion before it begins (#423 M16).
+    if (row?.active !== true || (row.startsAt !== null && row.startsAt.getTime() > now)) {
       throw refused(
         'discount_code_invalid',
-        'This discount code does not exist or no longer works.',
+        'This discount code does not exist or does not work now.',
       );
-    }
-    const now = Date.now();
-    if (row.startsAt !== null && row.startsAt.getTime() > now) {
-      throw refused('discount_code_not_started', 'This discount code does not work yet.');
     }
     if (row.endsAt !== null && row.endsAt.getTime() <= now) {
       throw refused('discount_code_expired', 'This discount code has expired.');
@@ -70,14 +67,27 @@ export class DiscountsService {
     if (row.maxRedemptions !== null && row.redemptionCount >= row.maxRedemptions) {
       throw refused('discount_code_exhausted', 'This discount code has been used up.');
     }
-    if (await this.usedBy(row, customer, db)) {
-      throw refused('discount_code_already_used', 'You have already used this discount code.');
-    }
     const amount = discountAmount(row, subtotal);
     if (amount <= 0) {
       throw refused('discount_code_not_applicable', 'This code takes nothing off this order.');
     }
     return { codeId: row.id, code: row.code, amount };
+  }
+
+  /**
+   * "Once per customer": 409 if this customer already used the code. In checkout, pass the `tx`
+   * that locked the code row in `evaluate`, so a use recorded meanwhile is seen. The answer says
+   * something about whoever `customer` names, so only ask about the signed-in account, or when
+   * the order would be placed otherwise (#423 M2).
+   */
+  async refuseUsed(
+    applied: AppliedDiscount,
+    customer: DiscountCustomer,
+    tx?: Transaction,
+  ): Promise<void> {
+    if (await this.usedBy(applied.codeId, customer, tx ?? this.db)) {
+      throw refused('discount_code_already_used', 'You have already used this discount code.');
+    }
   }
 
   /** Records the use, in checkout's transaction, with the code row still locked. */
@@ -148,7 +158,7 @@ export class DiscountsService {
   }
 
   private async usedBy(
-    row: DiscountCodeRow,
+    codeId: string,
     customer: DiscountCustomer,
     db: Database | Transaction,
   ): Promise<boolean> {
@@ -167,7 +177,7 @@ export class DiscountsService {
       .from(discountRedemptions)
       .where(
         and(
-          eq(discountRedemptions.discountCodeId, row.id),
+          eq(discountRedemptions.discountCodeId, codeId),
           eq(discountRedemptions.status, 'active'),
           or(...matches),
         ),

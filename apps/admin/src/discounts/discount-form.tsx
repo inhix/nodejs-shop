@@ -6,28 +6,34 @@ import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { typedIn } from '../products/form-input';
 import { FormResult } from '../products/form-result';
+import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
 import { createDiscount, saveDiscount } from './discount-actions';
 import { DISCOUNT_FIELDS, discountFieldsOf } from './discount-input';
-import type { DiscountField } from './discount-input';
+import type { DiscountField, DiscountFormState } from './discount-input';
 import { SWITCHES } from './list-query';
+
+const lost = (form: FormData): DiscountFormState => ({
+  problem: 'unavailable',
+  typed: typedIn(form, DISCOUNT_FIELDS),
+});
+const create = keepingTyped(createDiscount, lost);
+const save = keepingTyped(saveDiscount, lost);
 
 /** A code's rules; a new code without one. A used code keeps what it takes off (#487). */
 export function DiscountForm({ code }: { code?: AdminDiscountCode }) {
   const t = useTranslations('DiscountForm');
   const tList = useTranslations('Discounts');
-  const [state, run, pending] = useActionState(
-    code === undefined ? createDiscount : saveDiscount,
-    {},
-  );
+  const [state, run, pending] = useActionState(code === undefined ? create : save, {});
   const form = useFirstInvalid(state, pending);
   const seen = useSeen(code, state, pending);
   const now = discountFieldsOf(code);
   const values = state.typed ?? now;
-  const used = code !== undefined && code.redemptionCount > 0;
+  const used = code?.used === true;
   const field = (name: DiscountField) => {
     const error = state.errors?.[name];
     return { name, label: t(name), error: error === undefined ? undefined : t(`errors.${error}`) };

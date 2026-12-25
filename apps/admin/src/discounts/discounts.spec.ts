@@ -39,6 +39,7 @@ const CODE: AdminDiscountCode = {
   endsAt: '2026-12-31T22:00:00.000Z',
   maxRedemptions: 100,
   redemptionCount: 0,
+  used: false,
   active: true,
   note: 'Інстаграм',
   version: 3,
@@ -292,7 +293,7 @@ describe('the pages', () => {
       html(createElement(DiscountForm, { code })) + html(createElement(DiscountDelete, { code }));
     expect(page(CODE)).toContain('name="value"');
     expect(page(CODE)).toContain(words.delete.confirm);
-    const used = page({ ...CODE, redemptionCount: 1 });
+    const used = page({ ...CODE, used: true });
     expect(used).toContain(words.usedNote);
     expect(used).toContain(words.delete.used);
     expect(used).not.toContain('name="kind"');

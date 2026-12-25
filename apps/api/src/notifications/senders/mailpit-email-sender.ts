@@ -21,6 +21,7 @@ export class MailpitEmailSender implements EmailSender {
             Email: message.from.address,
             ...(message.from.name !== null && { Name: message.from.name }),
           },
+          ReplyTo: [{ Email: message.replyTo }],
           To: [{ Email: message.to }],
           Subject: message.subject,
           Text: message.text,

@@ -45,6 +45,18 @@ export type ShipmentCheckEventPayload = z.infer<typeof shipmentCheckPayloadSchem
 
 export const shipmentNeedsCheck = defineEvent('shipment.needs_check', shipmentCheckPayloadSchema);
 
+/**
+ * No waybill was made, and nobody was waiting for the answer (#470 S1): Nova Poshta `refused` it
+ * for a job, or did not answer for a day and the shop `gave_up`. Staff are alerted.
+ */
+const shipmentFailedPayloadSchema = shipmentPayloadSchema.extend({
+  reason: z.enum(['refused', 'gave_up']),
+});
+
+export type ShipmentFailedEventPayload = z.infer<typeof shipmentFailedPayloadSchema>;
+
+export const shipmentFailed = defineEvent('shipment.failed', shipmentFailedPayloadSchema);
+
 /** Payload of the parcel's events (#253): the order too, for consumers like emails (4j). */
 const parcelPayloadSchema = z
   .object({ shipmentId: z.uuid(), orderId: z.uuid(), carrierStatusCode: z.string().max(10) })
@@ -60,7 +72,22 @@ export const shipmentArrived = defineEvent('shipment.arrived', parcelPayloadSche
 export const shipmentDelivered = defineEvent('shipment.delivered', parcelPayloadSchema);
 /** Refused or not collected: on its way back. */
 export const shipmentReturning = defineEvent('shipment.returning', parcelPayloadSchema);
-/** Back with the shop. */
+/** Back with the shop, or closed by staff: the customer will not get it (#433 R2). */
 export const shipmentReturned = defineEvent('shipment.returned', parcelPayloadSchema);
 /** Lost (destroyed): staff decide. */
 export const shipmentLost = defineEvent('shipment.lost', parcelPayloadSchema);
+
+/**
+ * Tracking gave up on an unfinished parcel, so its order waits for staff (#433 R2, #470 S7):
+ * `too_long` after 60 days, `waybill_gone` when Nova Poshta no longer knows its waybill.
+ */
+const trackingStoppedPayloadSchema = shipmentPayloadSchema.extend({
+  reason: z.enum(['too_long', 'waybill_gone']),
+});
+
+export type TrackingStoppedEventPayload = z.infer<typeof trackingStoppedPayloadSchema>;
+
+export const shipmentTrackingStopped = defineEvent(
+  'shipment.tracking_stopped',
+  trackingStoppedPayloadSchema,
+);

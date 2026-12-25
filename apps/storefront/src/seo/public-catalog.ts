@@ -1,4 +1,5 @@
 import 'server-only';
+import type { ApiClient } from '@shop/api-client';
 import {
   storeCategoryListSchema,
   storePopularFabricsSchema,
@@ -9,19 +10,27 @@ import { load } from '@shop/next-session/api-result';
 import type { Loaded } from '@shop/next-session/api-result';
 import { cache } from 'react';
 
+import { getKeptApiClient } from '../kept-api-client';
 import { getPublicApiClient } from '../public-api-client';
 
+async function loadCategories(client: ApiClient, locale: Locale): Promise<Loaded<StoreCategory[]>> {
+  const loaded = await load(storeCategoryListSchema, () =>
+    client.GET('/store/categories', { params: { query: { locale } } }),
+  );
+  return loaded.ok ? { ok: true, data: loaded.data.items } : loaded;
+}
+
 /**
- * The categories through the cached public client (#338): for pages shared by every visitor
- * (the home page, product pages), which must not read the visitor's session.
+ * The categories for what renders per request without reading the visitor's session (#338): the
+ * home page and the header's menu.
  */
-export const getPublicCategories = cache(
-  async (locale: Locale): Promise<Loaded<StoreCategory[]>> => {
-    const loaded = await load(storeCategoryListSchema, () =>
-      getPublicApiClient().GET('/store/categories', { params: { query: { locale } } }),
-    );
-    return loaded.ok ? { ok: true, data: loaded.data.items } : loaded;
-  },
+export const getPublicCategories = cache((locale: Locale) =>
+  loadCategories(getKeptApiClient(), locale),
+);
+
+/** The categories for a page Next.js keeps: the product page's breadcrumbs. */
+export const getCachedPageCategories = cache((locale: Locale) =>
+  loadCategories(getPublicApiClient(), locale),
 );
 
 /** The newest products for the home page's "Новинки" (#338, decision 1). */
@@ -30,7 +39,7 @@ export async function getNewestProducts(
   limit: number,
 ): Promise<Loaded<StoreProductList>> {
   return load(storeProductListSchema, () =>
-    getPublicApiClient().GET('/store/products', {
+    getKeptApiClient().GET('/store/products', {
       params: { query: { locale, sort: 'newest', limit } },
     }),
   );
@@ -39,7 +48,7 @@ export async function getNewestProducts(
 /** The home page's "Популярні тканини" (#408), most bought first; empty until enough is sold. */
 export async function getPopularFabrics(locale: Locale): Promise<ProductSummary[]> {
   const loaded = await load(storePopularFabricsSchema, () =>
-    getPublicApiClient().GET('/store/popular-fabrics', { params: { query: { locale } } }),
+    getKeptApiClient().GET('/store/popular-fabrics', { params: { query: { locale } } }),
   );
   // Without them the page shows newer products instead.
   return loaded.ok ? loaded.data.items : [];

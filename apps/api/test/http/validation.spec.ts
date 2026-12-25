@@ -106,6 +106,22 @@ describe('request validation and response schemas (HTTP)', () => {
     await app.close();
   });
 
+  // Every route is covered by test/route-markers.spec.ts; these answered 500 (#425 N6, #470 S15).
+  it.each([
+    ['/store/products?q=a%00b', '/q'],
+    ['/store/facets?q=a%00b', '/q'],
+    ['/store/suggestions?q=a%00b', '/q'],
+    ['/store/delivery/cities?q=a%00b', '/q'],
+    [`/store/delivery/points?cityId=${ID}&q=a%00b`, '/q'],
+    ['/store/products/a%00b', '/slug'],
+  ])('refuses a NUL in %s with 400, before any query', async (url, pointer) => {
+    const response = await app.inject({ method: 'GET', url });
+    expect(response.statusCode).toBe(400);
+    expect(validationProblem(response).errors).toEqual([
+      expect.objectContaining({ pointer, code: 'nul_character' }),
+    ]);
+  });
+
   async function post(payload: string, contentType = 'application/json') {
     return app.inject({
       method: 'POST',

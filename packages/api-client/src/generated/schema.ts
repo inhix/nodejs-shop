@@ -180,7 +180,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** How many recovery codes the signed-in user has left */
+        get: operations["getSecondFactor"];
         put?: never;
         /**
          * Start setting up an authenticator app (staff and admins)
@@ -730,7 +731,7 @@ export interface paths {
         put?: never;
         /**
          * What a discount code takes off the caller’s cart
-         * @description For the cart of the session or `X-Cart-Token`. With `email` or `phone`, "once per customer" is checked too; checkout checks every rule again. At most 20 checks a minute per IP.
+         * @description For the cart of the session or `X-Cart-Token`. For a signed-in customer, "once per customer" is checked by account; a guest learns of an earlier use only when placing the order. Checkout checks every rule again. At most 20 checks a minute per IP.
          */
         post: operations["checkDiscountCode"];
         delete?: never;
@@ -965,7 +966,7 @@ export interface paths {
         put?: never;
         /**
          * Block cash on delivery for a phone or an account (permission `orders:write`)
-         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_blocked` for that phone or account; card payment still works. Orders already open are left as they are.
+         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account (also for a guest’s order with the account’s email), which does not tell the customer about the block; card payment still works. Orders already open are left as they are.
          */
         post: operations["createCodBlock"];
         delete?: never;
@@ -1023,13 +1024,13 @@ export interface paths {
         get: operations["getDiscountCode"];
         put?: never;
         post?: never;
-        /** Delete a discount code never used (permission `discounts:write`) */
+        /** Delete a discount code no order ever took (permission `discounts:write`) */
         delete: operations["deleteDiscountCode"];
         options?: never;
         head?: never;
         /**
          * Change a discount code’s rules, or activate or deactivate it (permission `discounts:write`)
-         * @description Dates, limits, the note and `active` can always change; the value only before the first use.
+         * @description Dates, limits, the note and `active` can always change; the value only before any order took the code (`used`).
          */
         patch: operations["updateDiscountCode"];
         trace?: never;
@@ -1400,6 +1401,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/orders/{id}/shipment/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a sent parcel that will not reach the customer (permission `orders:write`)
+         * @description For a sent parcel tracking cannot finish: Nova Poshta lost it, or the shop no longer tracks it (60 days unfinished, or its waybill is gone at Nova Poshta). A card order becomes `refund_pending` and its payment is refunded in full by a queued job; a cash-on-delivery order becomes `returned`. Returned goods are not restocked automatically. The reason is shown on the order. Repeating it changes nothing.
+         */
+        post: operations["closeAdminOrderParcel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/shipments/bulk": {
         parameters: {
             query?: never;
@@ -1550,7 +1571,9 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             firstName: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             lastName: string;
             /** @default uk */
             locale?: components["schemas"]["Locale"];
@@ -1574,7 +1597,7 @@ export interface components {
             token: string;
             newPassword: string;
         };
-        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts. */
+        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts. */
         UpdateProfileRequest: {
             firstName?: string;
             lastName?: string;
@@ -1632,9 +1655,6 @@ export interface components {
         MonobankWebhookBody: unknown;
         DiscountCheckRequest: {
             code: string;
-            /** Format: email */
-            email?: string;
-            phone?: string;
         };
         CheckoutRequest: {
             paymentMethod: components["schemas"]["PaymentMethod"];
@@ -1829,7 +1849,10 @@ export interface components {
             measure: "length";
             sku: components["schemas"]["Sku"];
             pricePerMetre: components["schemas"]["PricePerMetreInput"];
-            /** @default 5 */
+            /**
+             * @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`.
+             * @default 5
+             */
             minQuantity?: number;
             /** @default 1 */
             quantityStep?: number;
@@ -1872,7 +1895,7 @@ export interface components {
             sortOrder?: number;
         };
         SetStockRequest: {
-            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. */
+            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m. */
             available: number;
             expectedOnHand: number;
             expectedReserved: number;
@@ -1888,6 +1911,7 @@ export interface components {
             sku?: components["schemas"]["Sku"];
             price?: components["schemas"]["PriceInput"];
             pricePerMetre?: components["schemas"]["PricePerMetreInput"];
+            /** @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`. */
             minQuantity?: number;
             quantityStep?: number;
             attributes?: components["schemas"]["VariantAttributes"];
@@ -1918,6 +1942,9 @@ export interface components {
             lengthCm: number;
             widthCm: number;
             heightCm: number;
+        };
+        CloseParcelRequest: {
+            reason: string;
         };
         BulkShipmentRequest: {
             shipments: {
@@ -2014,6 +2041,9 @@ export interface components {
         };
         /** @enum {string} */
         SecondFactorState: "off" | "setup_required" | "required" | "verified";
+        SecondFactorStatus: {
+            recoveryCodesLeft: number;
+        };
         /** @description Shown once. It does nothing until a code from the app confirms it. */
         SecondFactorSetup: {
             secret: string;
@@ -2105,7 +2135,7 @@ export interface components {
         Carrier: "nova_poshta";
         OrderPayment: {
             /** @enum {string} */
-            state: "not_started" | "in_progress" | "declined" | "paid" | "cash_on_delivery";
+            state: "not_started" | "in_progress" | "declined" | "paid" | "cash_on_delivery" | "refund_pending" | "refunded";
         };
         OrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
@@ -2368,7 +2398,7 @@ export interface components {
         CheckoutOptions: {
             /** @description The card providers a customer can pay with now, in the shop’s order of preference. Empty: card payments are off, and checkout refuses `paymentMethod: card`. */
             cardProviders: components["schemas"]["CardPaymentProvider"][];
-            /** @description Whether cash on delivery is offered. Checkout may still refuse it for a phone or account (`cod_blocked`, `cod_limit`) or a parcel locker. */
+            /** @description Whether cash on delivery is offered. Checkout may still refuse it for an order (`cod_unavailable`, `cod_limit`) or a parcel locker. */
             cashOnDelivery: boolean;
         };
         PlacedOrder: {
@@ -2490,6 +2520,8 @@ export interface components {
             endsAt: string | null;
             maxRedemptions: number | null;
             redemptionCount: number;
+            /** @description Whether any order ever took this code, also one cancelled since. Then its value cannot change and it cannot be deleted. */
+            used: boolean;
             active: boolean;
             note: string | null;
             version: components["schemas"]["Version"];
@@ -2581,6 +2613,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         Stock: {
             onHand: number;
             reserved: number;
@@ -2606,6 +2639,7 @@ export interface components {
         AdminProductImageList: {
             items: components["schemas"]["AdminProductImage"][];
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         VariantStock: {
             onHand: number;
             reserved: number;
@@ -2825,10 +2859,10 @@ export interface components {
             createdAt: string;
         };
         /**
-         * @description A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).
+         * @description A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).
          * @enum {string}
          */
-        AdminOrderAction: "start_fulfilment" | "cancel" | "return" | "refund_by_transfer" | "record_refund" | "create_shipment" | "delete_shipment";
+        AdminOrderAction: "start_fulfilment" | "cancel" | "close_parcel" | "return" | "refund_by_transfer" | "record_refund" | "create_shipment" | "delete_shipment";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -3597,6 +3631,75 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSecondFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number of unused recovery codes, never the codes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorStatus"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description This session has not passed the second factor (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The account has no second factor (`second_factor_off`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4894,7 +4997,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines). */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5059,7 +5162,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5475,7 +5578,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this phone or account (`cod_blocked`). */
+            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this order (`cod_unavailable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5820,7 +5923,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The code cannot be used: unknown or inactive (`discount_code_invalid`), not started (`discount_code_not_started`), expired (`discount_code_expired`), below its minimum (`discount_code_minimum`, with `minOrder`), used up (`discount_code_exhausted`), already used by this customer (`discount_code_already_used`), or takes nothing off this cart (`discount_code_not_applicable`). */
+            /** @description The code cannot be used: unknown or not working now (`discount_code_invalid`), expired (`discount_code_expired`), below its minimum (`discount_code_minimum`, with `minOrder`), used up (`discount_code_exhausted`), already used by the signed-in customer (`discount_code_already_used`), or takes nothing off this cart (`discount_code_not_applicable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5949,7 +6052,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the cart has more than 10 samples (`too_many_samples`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this phone or account (`cod_blocked`), card payments are off (`card_payments_unavailable`), or a discount code that does not work (`discount_code_invalid`, `discount_code_not_started`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`). */
+            /** @description A line is short or off sale (`cart_not_ready`, with `variantIds`), stock ran out meanwhile (`insufficient_stock`, with `variantIds`), the total is not the one the customer was shown (`price_changed`, with the current `total`), the cart has more than 10 samples (`too_many_samples`), the pickup point is unknown or closed (`pickup_point_unavailable`), this phone already has 2 cash-on-delivery orders on their way (`cod_limit`), or the caller already has 3 card orders waiting for payment (`too_many_unpaid_orders`), cash on delivery is not available for this order (`cod_unavailable`), card payments are off (`card_payments_unavailable`), or a discount code that does not work (`discount_code_invalid`, `discount_code_expired`, `discount_code_minimum` with `minOrder`, `discount_code_exhausted`, `discount_code_already_used`, `discount_code_not_applicable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5985,7 +6088,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            /** @description Too many requests (`rate_limited`), or 30 orders in an hour from this IP by guests and accounts without a confirmed email (`order_limit`): a customer with a confirmed email can still order. Retry after `Retry-After` seconds. */
             429: {
                 headers: {
                     /** @description Seconds to wait before retrying. */
@@ -10251,6 +10354,117 @@ export interface operations {
                 };
             };
             /** @description Nova Poshta did not answer; nothing changed (`carrier_unavailable`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    closeAdminOrderParcel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseParcelRequest"];
+            };
+        };
+        responses: {
+            /** @description The order, now `refund_pending` (card) or `returned` (cash on delivery). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrder"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such order (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The order has no sent parcel, or tracking still follows it (`parcel_not_closable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

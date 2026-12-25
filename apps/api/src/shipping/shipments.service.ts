@@ -19,8 +19,10 @@ import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { LOCKER_LIMITS } from './locker-limits.js';
 import {
   shipmentCancelled,
+  shipmentFailed,
   shipmentNeedsCheck,
   shipmentRequested,
+  shipmentReturned,
   shipmentWaybillCreated,
 } from './shipping.events.js';
 import { deliveryCities, pickupPoints, shipments } from './shipping.schema.js';
@@ -30,6 +32,7 @@ import {
   ShippingProviderError,
 } from './shipping-provider.js';
 import type { CreatedWaybill, ShippingProvider } from './shipping-provider.js';
+import { closableByStaff } from './tracking.js';
 import { waybillDeletion } from './waybill-deletion.js';
 
 /**
@@ -56,6 +59,8 @@ export interface ShipmentOptions {
   readonly live: boolean;
   readonly create: boolean;
   readonly delete: boolean;
+  /** The parcel is lost or no longer tracked, so staff may close it (#433 R2). */
+  readonly close: boolean;
 }
 
 /** What one attempt at Nova Poshta came to. */
@@ -105,7 +110,7 @@ export class ShipmentsService {
   ): Promise<{ shipment: AdminShipment; created: boolean }> {
     const { shipment, fresh } = await this.prepare(orderId, parcel, actor, requestId);
     if (!fresh) return { shipment: toAdmin(shipment), created: shipment.status === 'created' };
-    const outcome = await this.process(shipment.id);
+    const outcome = await this.process(shipment.id, { staffWaiting: true });
     if (outcome === 'order_not_ready') {
       throw creationRefused('order_not_ready_for_shipment');
     }
@@ -290,11 +295,11 @@ export class ShipmentsService {
       this.orders.orderForShipment(orderId),
       this.live(orderId),
     ]);
-    if (order === undefined) return { live: false, create: false, delete: false };
+    if (order === undefined) return { live: false, create: false, delete: false, close: false };
     if (live === undefined) {
       const create =
         this.provider?.canCreateWaybills === true && creationRefusal(order) === undefined;
-      return { live: false, create, delete: false };
+      return { live: false, create, delete: false, close: false };
     }
     return {
       live: true,
@@ -302,7 +307,40 @@ export class ShipmentsService {
       delete:
         waybillDeletion(live.status, order.status, claimExpired(live)) === 'allowed' &&
         (live.status !== 'created' || this.provider !== undefined),
+      close: closableByStaff(live),
     };
+  }
+
+  /**
+   * The order's parcel, locked, when staff may close it by hand (#433 R2); undefined otherwise.
+   * Call it before anything locks the order: tracking locks a shipment and then its order.
+   */
+  async lockParcelToClose(orderId: string, tx: Transaction): Promise<ClosableParcel | undefined> {
+    const [row] = await tx.select().from(shipments).where(liveShipmentOf(orderId)).for('update');
+    return row !== undefined && closableByStaff(row) ? row : undefined;
+  }
+
+  /**
+   * Ends a parcel locked by `lockParcelToClose`, whose order has just been moved on. A lost one
+   * stays `lost`: it never came back. `shipment.returned` drops a COD order's receipt draft.
+   */
+  async closeParcel(
+    parcel: ClosableParcel,
+    tx: Transaction,
+  ): Promise<{ readonly from: ShipmentStatus; readonly to: ShipmentStatus }> {
+    const { id: shipmentId, orderId, status: from } = parcel;
+    const to = from === 'lost' ? 'lost' : 'returned';
+    await tx.update(shipments).set({ status: to }).where(eq(shipments.id, shipmentId));
+    await this.outbox.write(
+      shipmentReturned,
+      {
+        aggregateType: 'shipment',
+        aggregateId: shipmentId,
+        payload: { shipmentId, orderId, carrierStatusCode: parcel.carrierStatusCode ?? '' },
+      },
+      tx,
+    );
+    return { from, to };
   }
 
   /**
@@ -380,9 +418,13 @@ export class ShipmentsService {
    * recipient once, create the waybill, record the result. Idempotent: a created, failed or
    * unconfirmed shipment is left alone, and so is one whose last attempt asked for a waybill and
    * then died: Nova Poshta may hold it, so staff check. Every write after the claim holds only
-   * while the claim is still this caller's (`claimed_until` as it set it).
+   * while the claim is still this caller's (`claimed_until` as it set it). A refusal alerts staff
+   * unless they are waiting for this answer.
    */
-  async process(shipmentId: string): Promise<ShipmentOutcome> {
+  async process(
+    shipmentId: string,
+    { staffWaiting = false }: { readonly staffWaiting?: boolean } = {},
+  ): Promise<ShipmentOutcome> {
     const provider = this.provider;
     if (provider === undefined) throw notConfigured();
     const [claimed] = await this.db
@@ -392,12 +434,7 @@ export class ShipmentsService {
         // Whole milliseconds, so the value read back into a Date compares equal in `held`.
         claimedUntil: sql`date_trunc('milliseconds', now() + make_interval(secs => ${CLAIM_SECONDS}))`,
       })
-      .where(
-        and(
-          eq(shipments.id, shipmentId),
-          or(eq(shipments.status, 'queued'), and(abandoned(), isNull(shipments.waybillCallAt))),
-        ),
-      )
+      .where(and(eq(shipments.id, shipmentId), claimable()))
       .returning();
     if (claimed === undefined) {
       if (await this.markUnconfirmed(shipmentId)) return 'needs_check';
@@ -468,7 +505,7 @@ export class ShipmentsService {
         sendDate: new Date(),
       });
     } catch (error) {
-      return this.recordFailure(claim, step, error);
+      return this.recordFailure(claim, step, error, staffWaiting);
     }
     try {
       return await this.recordCreated(claim, waybill);
@@ -600,14 +637,26 @@ export class ShipmentsService {
     claim: Claim,
     step: 'recipient' | 'waybill',
     error: unknown,
+    staffWaiting: boolean,
   ): Promise<ShipmentOutcome> {
     const { id: shipmentId, orderId } = claim.shipment;
     if (error instanceof ShippingProviderError && !error.retryable) {
-      const [row] = await this.db
-        .update(shipments)
-        .set({ status: 'failed', claimedUntil: null, errorCodes: [...error.codes] })
-        .where(held(claim))
-        .returning({ id: shipments.id });
+      const row = await this.db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(shipments)
+          .set({ status: 'failed', claimedUntil: null, errorCodes: [...error.codes] })
+          .where(held(claim))
+          .returning({ id: shipments.id });
+        if (updated !== undefined && !staffWaiting) {
+          const payload = { shipmentId, orderId, reason: 'refused' as const };
+          await this.outbox.write(
+            shipmentFailed,
+            { aggregateType: 'shipment', aggregateId: shipmentId, payload },
+            tx,
+          );
+        }
+        return updated;
+      });
       if (row === undefined) return this.claimLost(claim, 'after Nova Poshta refused');
       this.logger.error(
         { shipmentId, orderId, errorCodes: error.codes },
@@ -708,15 +757,7 @@ export class ShipmentsService {
     orderId: string,
     db: Database | Transaction = this.db,
   ): Promise<Shipment | undefined> {
-    const [row] = await db
-      .select()
-      .from(shipments)
-      .where(
-        and(
-          eq(shipments.orderId, orderId),
-          sql`${shipments.status} NOT IN ('failed', 'cancelled')`,
-        ),
-      );
+    const [row] = await db.select().from(shipments).where(liveShipmentOf(orderId));
     return row;
   }
 
@@ -754,6 +795,13 @@ export class ShipmentsService {
   }
 }
 
+/** A parcel staff may close, locked by the caller's transaction. */
+export type ClosableParcel = Pick<Shipment, 'id' | 'orderId' | 'status' | 'carrierStatusCode'>;
+
+/** The order's one live shipment: failed and cancelled ones are only records. */
+const liveShipmentOf = (orderId: string) =>
+  and(eq(shipments.orderId, orderId), sql`${shipments.status} NOT IN ('failed', 'cancelled')`);
+
 type CreationRefusal = 'order_not_ready_for_shipment' | 'order_without_pickup_point';
 
 const creationRefused = (code: CreationRefusal) =>
@@ -778,8 +826,13 @@ function creationRefusal(order: OrderForShipment): CreationRefusal | undefined {
 }
 
 /** The row is `creating` under a claim that ran out: its attempt died or overran. */
-function abandoned() {
+export function abandoned() {
   return and(eq(shipments.status, 'creating'), lt(shipments.claimedUntil, sql`now()`));
+}
+
+/** Nobody works on the row and Nova Poshta surely holds no waybill for it: safe to try or end. */
+export function claimable() {
+  return or(eq(shipments.status, 'queued'), and(abandoned(), isNull(shipments.waybillCallAt)));
 }
 
 /** The row is still `creating` under this caller's claim. */

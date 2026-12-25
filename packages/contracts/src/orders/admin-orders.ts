@@ -215,7 +215,7 @@ export type AdminFiscalReceipt = z.infer<typeof adminFiscalReceiptSchema>;
 export const adminOrderCodBlockSchema = z
   .object({
     id: z.uuid(),
-    /** What is blocked: the order's phone, or its customer's account. */
+    /** What is blocked: the order's phone, or an account: the customer's, or the order's email's. */
     target: z.enum(['phone', 'account']),
     reason: z.string(),
     createdAt: z.iso.datetime({ offset: true }),
@@ -248,6 +248,7 @@ export const adminTimelineEntrySchema = z
 export const ADMIN_ORDER_ACTIONS = [
   'start_fulfilment',
   'cancel',
+  'close_parcel',
   'return',
   'refund_by_transfer',
   'record_refund',
@@ -258,7 +259,7 @@ export const ADMIN_ORDER_ACTIONS = [
 export const adminOrderActionSchema = z.enum(ADMIN_ORDER_ACTIONS).meta({
   id: 'AdminOrderAction',
   description:
-    'A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).',
+    'A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
 });
 
 export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
@@ -273,9 +274,9 @@ export const adminOrderSchema = orderSchema
     refunds: z.array(adminRefundSchema),
     /** The discount code the order used, if any (#293). */
     discountCode: z.string().nullable(),
-    /** Cash on delivery is blocked for the order's phone or account (#299). */
+    /** Cash on delivery is blocked for the order's phone, account or email's account (#299). */
     codBlocked: z.boolean(),
-    /** Those blocks, oldest first: at most one for the phone and one for the account (#429). */
+    /** Those blocks, oldest first: at most one for the phone and one for each account (#429). */
     codBlocks: z.array(adminOrderCodBlockSchema),
     /** Fiscal receipts, oldest first (#261). */
     receipts: z.array(adminFiscalReceiptSchema),
@@ -301,6 +302,15 @@ export const cancelOrderRequestSchema = z
   .meta({ id: 'CancelOrderRequest' });
 
 export type CancelOrderRequest = z.infer<typeof cancelOrderRequestSchema>;
+
+/** `POST /admin/orders/{id}/shipment/close`: what happened to the parcel (#433 R2). */
+export const closeParcelRequestSchema = z
+  .strictObject({
+    reason: lineTextSchema(500).refine((text) => text.length >= 3, 'At least 3 characters.'),
+  })
+  .meta({ id: 'CloseParcelRequest' });
+
+export type CloseParcelRequest = z.infer<typeof closeParcelRequestSchema>;
 
 /** `POST /admin/orders/{id}/return`: why the customer sent it back (#257). */
 export const returnOrderRequestSchema = z

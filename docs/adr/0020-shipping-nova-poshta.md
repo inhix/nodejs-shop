@@ -90,8 +90,8 @@ returns only the fields we use.
 ### Checkout rules (PR 4d)
 
 - A pickup point is required and must be active.
-- **COD orders go to branches only.** Lockers are hidden for COD, because Nova Poshta disables
-  payment control there.
+- **COD orders go to branches only**, also when a card order switches to COD (#425 N7).
+  Lockers are hidden for COD, because Nova Poshta disables payment control there.
 - **Recipient names in Cyrillic.** Last and first name (middle name optional) accept Ukrainian
   letters, apostrophe, hyphen and space only, because the customer pays the carrier and Nova
   Poshta refuses non-Cyrillic data for a recipient-paid parcel.
@@ -148,6 +148,18 @@ returns only the fields we use.
   locks a shipment, then its order, then stock. So whoever holds an order's lock may read its
   existing shipments but must not lock or wait for them. If tracking still finds an order that does
   not follow its parcel (one cancelled, say), it logs an error with the order's status.
+- *Amended by #470 (S1), 2026-12-25:* **a waiting waybill is tried for 24 hours.** The first job
+  stops after about 21 minutes (ADR 0018). `shipping.retry_waybills` then runs every 15 minutes for
+  shipments asked for at least 15 minutes ago that are `queued` or whose claim ran out.
+  - It uses the same claim as every other attempt, so it never makes a second waybill: one with
+    `waybill_call_at` set, or whose create call gets no clear answer, becomes `needs_check`.
+  - The longest untried go first, and a run stops after 3 tries in a row without an answer, because
+    parcel tracking waits in the same queue.
+  - After 24 hours a shipment nobody works on, and for which Nova Poshta was not asked, becomes
+    `failed`. Staff can then request a new one.
+  - `shipment.failed` alerts staff with the order number: `gave_up` after the 24 hours, `refused`
+    when Nova Poshta refused a waybill for a job (a bulk request, say). A refusal shown to the staff
+    member who asked sends no alert.
 - **Bulk waybills** are queued, one job per shipment, job ID `{shipmentId}.waybill`.
 - **Waybill fields:** service type `WarehouseWarehouse` or `WarehousePostomat`, payer
   `Recipient`, payment `Cash` (decision 2), declared value = order total.
@@ -168,6 +180,23 @@ returns only the fields we use.
   `shipment.returned`. Orders applies `parcel_accepted`, `parcel_delivered` or `parcel_returned`
   from them; payments marks a COD payment succeeded on delivery (`architecture.md`). Staff can
   apply `parcel_accepted` and `parcel_returned` by hand when tracking lags.
+  *Amended by #433 (R2), 2026-12-25:* there is no staff action for `parcel_accepted`, and the one
+  for `parcel_returned` is only for a parcel tracking cannot finish (next point).
+- *Amended by #433 (R2) and #470 (S4, S7), 2026-12-25:* **a parcel tracking cannot finish goes to
+  staff.**
+  - *Lost:* code 124, on the way to the customer or back. `shipment.lost` alerts staff.
+  - *No longer tracked* (`tracking_stopped_at`): unfinished 60 days after its waybill was asked for,
+    or its waybill, the return one included, is gone at Nova Poshta after the parcel was handed over:
+    deleted (code 2), or not found (code 3) in two runs in a row. The shipment keeps its status.
+    `shipment.tracking_stopped` alerts staff, once.
+  - Staff ask Nova Poshta, then close the parcel with `POST /admin/orders/{id}/shipment/close` and a
+    reason (audit-logged). It applies `parcel_returned` (ADR 0011). A lost shipment stays `lost`,
+    any other becomes `returned`, and `shipment.returned` drops a COD order's receipt draft. The
+    customer of a card order is told that the parcel was not delivered, not that it came back. A
+    parcel that is still tracked is refused with `parcel_not_closable`.
+  - *Redirected parcels:* our copy of the vendor page does not say whether a redirect (code 104)
+    makes a new waybill. If a parcel on its way shows one, its number is logged and not followed. A
+    real redirect is to be tried before launch (#184).
 - The return-period job in orders applies `return_period_ended` 14 days after delivery
   (decision 15).
 

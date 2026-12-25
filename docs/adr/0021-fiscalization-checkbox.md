@@ -81,7 +81,7 @@ not stored: the job asks Checkbox for the current shift.
 4. `POST /receipts/sell` with our `id`. `receipt.already_exists` counts as success.
 5. Poll `GET /receipts/{id}` with backoff until `DONE`, then store `fiscal_code`, `tax_url`,
    `issued_at` and set `issued`. On `ERROR` or `CANCELLED`, the job fails with the reason and the
-   row stays `pending` for a staff decision.
+   row stays `pending` for a staff decision. *Amended by #259:* the row becomes `failed`.
 
 The customer's email address goes in `delivery.email`, so Checkbox emails the receipt; our own
 order emails (ADR 0023) link to `tax_url`.
@@ -103,9 +103,10 @@ order emails (ADR 0023) link to `tax_url`.
 
 - The `fiscalization` queue runs with **concurrency 1**, so one register never sees more than
   2 receipts per second.
-- Receipt jobs retry for longer than the default (ADR 0018 allows it): 12 attempts, about 11 hours
-  in total, because a receipt must eventually be issued. After that the job fails visibly and
-  staff are alerted (ADR 0023).
+- Receipt jobs retry for longer than the default (ADR 0018 allows it): 12 attempts, 5 hours and
+  41 minutes in total, because a receipt must eventually be issued. After that the job fails visibly.
+  *Amended by #472 (T3), 2026-12-25:* this said 11 hours. An hourly job goes on after them for
+  3 days, and staff get one alert every morning; see "Refusals and missing receipts" below.
 - A Checkbox outage only delays receipts; orders, payments and emails go on.
 
 ### Open item: the 5-minute rule
@@ -174,6 +175,7 @@ instead, so development never reaches the tax service.
   `failed` with the reason and log an error; later runs leave it for staff. Only an outage, a
   `5xx`/`429` or a receipt still `CREATED` after about 30 seconds of polling is retried; the
   retry reads the receipt back (`receipt.already_exists`) instead of creating another.
+  *Amended by #472 (T2), 2026-12-25:* only a refusal of the receipt itself is final, not every 4xx.
 - **Shifts.** A refused open (another worker opened one, e.g. while Redis is down and the lock
   is skipped) re-reads the current shift and waits for it.
 - Online receipts only, as decided above; the late-receipt warning, return receipts and the
@@ -269,3 +271,46 @@ when the customer collects the parcel, opening a shift if needed.
 - **Unverified until launch:** the flow is tested against a fake built from the docs; how often
   Checkbox checks parcels, its webhook, and the exact status spelling are checked on the first real
   COD parcel (#184).
+
+### Refusals and missing receipts (#472, 2026-12-25)
+
+Decided by the owner (Q2). Before this, any 4xx lost the receipt for good, and after 5 h 41 min
+nothing picked a receipt up.
+
+- **Only a refusal of the receipt itself is final (T2):** a 422, or `receipt.goods_to_return`,
+  `receipt.goods_already_returned`, `receipt.related_not_found`, `receipt.payment_sum_too_small`.
+  Checkbox's `ERROR` and `CANCELLED` and our own total check stay final too. Everything else keeps
+  the receipt `pending`: a register that is not ready or needs offline mode, a refused PIN or
+  license, a test register's monthly limit, a shift that cannot be opened, an unreadable answer.
+- **A code the docs do not name keeps the receipt too.** Every repeat carries the same receipt ID,
+  which Checkbox answers with `receipt.already_exists`, so trying again can never make a second
+  receipt, while failing at once could lose one. The price: staff hear of it the next morning.
+- **Read back before failing (T4):** a refused receipt is first looked up by its ID. If Checkbox has
+  it, it is recorded; if Checkbox does not answer, it stays `pending`. Only a `pending` receipt can
+  become `failed`; one that another worker has issued is left alone, without an alert.
+- **COD drafts** have no ID of ours. A refusal about the register or access is retried (12 attempts,
+  as for receipts); any other one stays final, because the parcel is still on its way, staff hear of
+  it at once, and a new waybill gets a new draft (#423 M5).
+- **Hourly (T3),** `fiscalization.issue_missing_receipts` tries every receipt over an hour old, for
+  3 days: started ones, card payments (excess ones too) that never got a row, then returns, which
+  follow their sale receipt. It asks for the register and the shift once, and stops when Checkbox
+  does not answer. COD sale receipts stay with `fiscalization.record_late_cod_receipts`.
+- **Every morning at 8:35,** `fiscalization.report_missing_receipts` tries them once more and sends
+  one alert (`fiscal_receipt.overdue`) with the order numbers of all receipts over 6 hours old.
+  Those over 3 days old are given up: `failed`, for staff to issue by hand. Only if Checkbox says it
+  does not have the receipt, though, and only while the register works: with a broken register staff
+  could not issue it either, and the shop would then issue a second one. The alert repeats daily
+  while receipts are missing.
+- **No job-failure alert** for the three card receipt jobs any more: the morning alert replaces it.
+- **Known from the documentation only:** the codes above, and that a receipt Checkbox does not have
+  is a 404. How Checkbox answers for a shift that has just closed is not documented.
+
+### A silent Redis, and the nightly close (#427, 2026-12-25)
+
+- **A Redis that takes commands but does not answer** counts as down after 200 ms, the rate
+  limiter's deadline (*amended by #427 (O6)*). Before, the shift lock and the cached token waited
+  without end and no receipt was issued. The work then runs without the lock, as when Redis is down;
+  a lock that Redis granted late is freed afterwards.
+- **The nightly close checks the register first** (*amended by #427 (O10)*), as receipts do. A
+  development worker with live keys fails with `WrongRegisterError` instead of ending the shop's real
+  shift.

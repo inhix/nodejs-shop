@@ -3,11 +3,11 @@ import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { paymentAttemptSchema, problemDetailsSchema } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -15,7 +15,9 @@ import { parseConfig } from '../../src/config/config.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { PlacedOrder } from '../../src/orders/orders.service.js';
+import { OutsideRefundsJob } from '../../src/payments/outside-refunds.job.js';
 import { paymentEvents, payments, refunds } from '../../src/payments/payments.schema.js';
+import { PaymentsService } from '../../src/payments/payments.service.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -462,6 +464,205 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
       'refund.failed',
       'refund.succeeded',
     ]);
+  });
+
+  // #472 T8: a refund in the cabinet whose webhook never came.
+  describe('refunds made in the cabinet, found without a webhook', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const answers = new Map<string, () => Response>();
+    const asked: string[] = [];
+
+    beforeEach(async () => {
+      answers.clear();
+      asked.length = 0;
+      // The payments of the tests above would be asked about too: leave only this test's.
+      await database.db.execute(sql`
+        INSERT INTO refunds (payment_id, order_id, reason, method, status, amount, currency)
+        SELECT id, order_id, 'manual', 'provider', 'succeeded', amount, currency
+        FROM payments WHERE status = 'succeeded' ON CONFLICT DO NOTHING`);
+      monobank.use(
+        http.get(`${MONOBANK}/api/merchant/invoice/status`, ({ request }) => {
+          const id = new URL(request.url).searchParams.get('invoiceId') ?? '';
+          asked.push(id);
+          return answers.get(id)?.() ?? HttpResponse.json({ errCode: 'X' }, { status: 500 });
+        }),
+      );
+    });
+
+    afterEach(() => {
+      monobank.resetHandlers();
+    });
+
+    const look = (now = new Date(), limits = {}) =>
+      app.get(PaymentsService).findOutsideRefunds(now, limits);
+
+    const answer = (invoiceId: string, body: string) =>
+      answers.set(invoiceId, () => HttpResponse.json(JSON.parse(body) as Record<string, unknown>));
+
+    async function paidOrder() {
+      const { placed, invoiceId } = await orderWithInvoice();
+      const success = update(invoiceId, 'success');
+      await deliver(success);
+      answer(invoiceId, success);
+      const { id: paymentId } = await paymentOf(invoiceId);
+      return { placed, invoiceId, paymentId };
+    }
+
+    const refundsOf = (paymentId: string) =>
+      database.db.select().from(refunds).where(eq(refunds.paymentId, paymentId));
+
+    it('records it once, and the webhook that comes later changes nothing', async () => {
+      const { placed, invoiceId, paymentId } = await paidOrder();
+      const reversed = update(invoiceId, 'reversed', { finalAmount: 0 });
+      answer(invoiceId, reversed);
+
+      // As the worker runs it.
+      await new OutsideRefundsJob(app.get(PaymentsService)).handle();
+
+      expect(asked).toEqual([invoiceId]);
+      const [refund, ...others] = await refundsOf(paymentId);
+      expect(others).toEqual([]);
+      expect(refund).toMatchObject({ reason: 'manual', status: 'succeeded', amount: TOTAL });
+      // Staff decide about the order (ADR 0022).
+      expect(await orderStatus(placed.id)).toBe('paid');
+
+      // The same update as a webhook, one the bank dates differently, and another look.
+      expect((await deliver(reversed)).statusCode).toBe(200);
+      expect((await deliver(update(invoiceId, 'reversed'))).statusCode).toBe(200);
+      expect(await look()).toMatchObject({ checked: 0, found: 0 });
+
+      expect(await refundsOf(paymentId)).toHaveLength(1);
+      // One event, so one return receipt and one alert.
+      expect((await outboxOf(refund?.id ?? '')).map((row) => row.type)).toEqual([
+        'refund.succeeded',
+      ]);
+    });
+
+    it('does not ask about a payment whose webhook came', async () => {
+      const { invoiceId, paymentId } = await paidOrder();
+      await deliver(update(invoiceId, 'reversed'));
+
+      expect(await look()).toMatchObject({ checked: 0, found: 0 });
+
+      expect(asked).toEqual([]);
+      expect(await refundsOf(paymentId)).toHaveLength(1);
+    });
+
+    it('records one refund when the webhook arrives during the look', async () => {
+      const { invoiceId, paymentId } = await paidOrder();
+      const body = JSON.parse(update(invoiceId, 'reversed')) as Record<string, unknown>;
+      monobank.use(
+        http.get(`${MONOBANK}/api/merchant/invoice/status`, async () => {
+          // Dated differently, so only the refund itself can tell the two apart.
+          await deliver(update(invoiceId, 'reversed'));
+          return HttpResponse.json(body);
+        }),
+      );
+
+      await look();
+
+      const recorded = await refundsOf(paymentId);
+      expect(recorded).toHaveLength(1);
+      expect(await outboxOf(recorded[0]?.id ?? '')).toHaveLength(1);
+    });
+
+    it('completes a cancelled order whose own refund the bank had refused', async () => {
+      const { placed, invoiceId, paymentId } = await paidOrder();
+      await database.db.transaction((tx) =>
+        app
+          .get(OrdersService)
+          .applyEvent(placed.id, { type: 'cancel_requested', actor: 'staff' }, null, tx),
+      );
+      await app.get(RefundsService).requestForOrder(placed.id);
+      // Its own job asks about an open refund.
+      await look();
+      expect(asked).toEqual([]);
+      await database.db
+        .update(refunds)
+        .set({ status: 'failed' })
+        .where(eq(refunds.paymentId, paymentId));
+      answer(invoiceId, update(invoiceId, 'reversed'));
+
+      expect(await look()).toMatchObject({ found: 1 });
+
+      expect(await refundsOf(paymentId)).toMatchObject([{ reason: 'order', status: 'succeeded' }]);
+      expect(await orderStatus(placed.id)).toBe('refunded');
+    });
+
+    it('takes nothing but a full refund for one', async () => {
+      const partly = {
+        finalAmount: TOTAL - 50_000,
+        cancelList: [{ status: 'success', amount: 50_000, ccy: 980 }],
+      };
+      const paid = await Promise.all([1, 2, 3, 4, 5, 6].map(() => paidOrder()));
+      const [still, part, partReversed, running, unreadable, other] = paid.map(
+        (row) => row.invoiceId,
+      );
+      if (!still || !part || !partReversed || !running || !unreadable || !other) throw new Error();
+      answer(part, update(part, 'success', partly));
+      answer(partReversed, update(partReversed, 'reversed', partly));
+      answer(
+        running,
+        update(running, 'success', {
+          cancelList: [{ status: 'processing', amount: TOTAL, ccy: 980 }],
+        }),
+      );
+      answers.set(unreadable, () => HttpResponse.text('<html>maintenance</html>'));
+      // The amount is not this payment's.
+      answer(other, update(other, 'reversed', { amount: 50_000 }));
+
+      expect(await look()).toMatchObject({ checked: 5, found: 0, failedChecks: 1 });
+
+      for (const { paymentId, placed } of paid) {
+        expect(await refundsOf(paymentId)).toEqual([]);
+        expect(await orderStatus(placed.id)).toBe('paid');
+      }
+      // The rest is returned later: now it is a full refund.
+      answer(partReversed, update(partReversed, 'reversed', { finalAmount: 0 }));
+      expect(await look()).toMatchObject({ found: 1 });
+    });
+
+    it('takes a webhook about a partial refund for no refund either', async () => {
+      const { invoiceId, paymentId } = await paidOrder();
+
+      await deliver(update(invoiceId, 'reversed', { finalAmount: 1 }));
+
+      expect(await refundsOf(paymentId)).toEqual([]);
+    });
+
+    it('asks for 30 days after the payment', async () => {
+      const { invoiceId } = await paidOrder();
+
+      await look(new Date(Date.now() + 31 * DAY_MS));
+      expect(asked).toEqual([]);
+
+      await look(new Date(Date.now() + 29 * DAY_MS));
+      expect(asked).toEqual([invoiceId]);
+    });
+
+    it('asks about a few per run, the newest first, and goes on where it stopped', async () => {
+      const oldest = await paidOrder();
+      const middle = await paidOrder();
+      const newest = await paidOrder();
+
+      // One the bank cannot answer for does not hold up the others.
+      answers.delete(middle.invoiceId);
+      expect(await look(new Date(), { maxChecks: 2 })).toMatchObject({
+        failedChecks: 1,
+        stopped: true,
+      });
+      expect(asked).toEqual([newest.invoiceId, middle.invoiceId]);
+
+      asked.length = 0;
+      expect(await look(new Date(), { budgetMs: 0 })).toMatchObject({ stopped: true });
+      expect(asked).toEqual([oldest.invoiceId]);
+
+      asked.length = 0;
+      expect(await look()).toMatchObject({ checked: 2, failedChecks: 1, stopped: false });
+      expect(asked.toSorted()).toEqual(
+        [oldest.invoiceId, middle.invoiceId, newest.invoiceId].toSorted(),
+      );
+    });
   });
 
   it('ignores a reversal of a payment that never succeeded', async () => {

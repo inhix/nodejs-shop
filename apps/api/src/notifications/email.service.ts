@@ -15,6 +15,8 @@ import type { RenderedEmail } from './templates/format.js';
 /** Who the shop's emails come from (ADR 0023). */
 export interface EmailSettings {
   readonly from: { readonly address: string; readonly name: string | null };
+  /** The shop's support address: customers are told to answer the email (#476 U3). */
+  readonly replyTo: string;
   /** The storefront's public address, for links. */
   readonly storefrontUrl: string;
   /** Where staff alerts go; null sends none (#265). */
@@ -141,6 +143,7 @@ export class EmailService {
       const rendered = await email.render();
       const { messageId } = await this.sender.send({
         from: this.settings.from,
+        replyTo: this.settings.replyTo,
         to: email.to,
         subject: rendered.subject,
         text: rendered.text,
@@ -195,7 +198,12 @@ export class EmailService {
     return closed.length;
   }
 
-  /** Whether a newer email of the same kind to the same address was started. */
+  /**
+   * Whether an email of the same kind to the same address was started for a newer request. The
+   * dedup key starts with the event's UUIDv7, so its order is the order of the requests: the row's
+   * own time is that of the first run, and an older request may run for the first time after a
+   * newer one (#427 O3).
+   */
   private async hasNewer(dedupKey: string): Promise<boolean> {
     const own = alias(emailMessages, 'own');
     const newer = await this.db
@@ -206,7 +214,7 @@ export class EmailService {
         and(
           eq(emailMessages.recipientHash, own.recipientHash),
           eq(emailMessages.template, own.template),
-          gt(emailMessages.createdAt, own.createdAt),
+          gt(emailMessages.dedupKey, own.dedupKey),
         ),
       )
       .where(eq(own.dedupKey, dedupKey))

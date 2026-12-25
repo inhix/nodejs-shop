@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { orderSchema, problemDetailsSchema, sessionSchema } from '@shop/contracts';
-import type { PaymentMethod } from '@shop/contracts';
+import type { PaymentMethod, PickupPointKind } from '@shop/contracts';
 import { and, eq } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
@@ -23,6 +23,7 @@ import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
+import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 import { pastSecondFactor } from '../support/second-factor.js';
@@ -164,6 +165,26 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
       return order;
     });
     return { ...placed, variantId };
+  }
+
+  /** Gives the order a delivery, as checkout snapshots it. */
+  async function sendTo(orderId: string, kind: PickupPointKind) {
+    const point = await addPickupPoint(database.db, { kind });
+    await database.db
+      .update(orders)
+      .set({
+        pickupPointId: point.id,
+        deliverySnapshot: {
+          carrier: 'nova_poshta',
+          kind,
+          number: '1',
+          name: 'Точка видачі №1',
+          shortAddress: 'Київ, вул. Пирогівський шлях, 135',
+          city: 'Київ',
+          region: 'Київська',
+        },
+      })
+      .where(eq(orders.id, orderId));
   }
 
   /** A monobank attempt for the order, in `status`. */
@@ -453,6 +474,33 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
 
       expect([late.statusCode, code(late)]).toEqual([409, 'order_not_switchable']);
       expect([busy.statusCode, code(busy)]).toEqual([409, 'payment_in_progress']);
+    });
+
+    it('refuses an order to a parcel locker, as checkout does (#425 N7)', async () => {
+      const toLocker = await place('card', { phone: '+380675555555' });
+      await sendTo(toLocker.id, 'locker');
+      await attempt(toLocker.id);
+      const toBranch = await place('card', { phone: '+380675555556' });
+      await sendTo(toBranch.id, 'branch');
+
+      const refused = await act('switch-to-cod', toLocker.id, {
+        orderToken: toLocker.accessToken ?? '',
+      });
+      const switched = await act('switch-to-cod', toBranch.id, {
+        orderToken: toBranch.accessToken ?? '',
+      });
+
+      expect([refused.statusCode, code(refused)]).toEqual([409, 'cod_not_available_at_locker']);
+      expect(switched.statusCode).toBe(200);
+      // The card order is as it was: still waiting, its payment page still open.
+      const [row] = await database.db
+        .select({ status: orders.status, paymentMethod: orders.paymentMethod })
+        .from(orders)
+        .where(eq(orders.id, toLocker.id));
+      expect(row).toEqual({ status: 'pending_payment', paymentMethod: 'card' });
+      expect(await paymentsOf(toLocker.id)).toEqual([
+        { method: 'card', status: 'created', failureReason: null },
+      ]);
     });
 
     it('keeps to the COD limit per phone, as checkout does', async () => {

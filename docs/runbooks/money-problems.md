@@ -32,11 +32,19 @@ goes ahead as normal.
 
 **What happened.** Someone refunded a payment in the monobank or LiqPay cabinet. The shop
 recorded it as a `manual` refund and issues the return receipt, but did not change the order
-(ADR 0022).
+(ADR 0022). The provider usually tells the shop at once. If that message is lost, the shop finds the
+refund itself within hours, or about a day when there are many orders, by asking about the card
+payments of the last 30 days (#472).
 
 **What to do.** Find out who refunded it and why. If the order should not go ahead, cancel it in
-the admin: it becomes "refunded" shortly after, and no money is sent again. If it was a mistake and the goods were already sent, contact the customer: the shop
+the admin: it becomes "refunded" shortly after, the customer gets the "money returned" email, and no
+money is sent again. If it was a mistake and the goods were already sent, contact the customer: the shop
 cannot take the money again.
+
+**Better: cancel the order in the admin instead of refunding in the cabinet.** If you must use the
+cabinet, cancel the order right after, and return the **full** amount only. The shop does not record
+a partial refund: it sends no alert (only an error in the logs, and not always) and issues no return
+receipt. Tell the accountant about it.
 
 ## "Повернення коштів не вдалося" (refund refused)
 
@@ -76,8 +84,8 @@ through after all (the bank finished it late, or somebody refunded it in the cab
 
 ## "Фіскальний чек не видано" (fiscal receipt failed)
 
-**What happened.** Checkbox reported the receipt as `ERROR`, refused it (e.g. the test register's
-monthly limit), or the shop refused to send it because its total did not match the payment
+**What happened.** Checkbox reported the receipt as `ERROR`, refused the receipt itself (e.g. its
+goods were already returned), or the shop refused to send it because its total did not match the payment
 (`total_mismatch`) or its sale receipt had failed (`sale_receipt_failed`). For a COD order (#303),
 Checkbox could not issue the receipt from its waybill draft (`cod_receipt_error`), or marked the
 parcel refused (`cod_cancelled`) although tracking saw it collected. The payment itself is fine;
@@ -90,6 +98,54 @@ yet, fix the cause, cancel the waybill and create a new one: the shop registers 
 Keep the
 fiscal code with your own accounting records: the shop has no field for it, and the order page goes
 on showing the receipt as failed. A `total_mismatch` is a bug: report it to a developer with the order number.
+
+## "Досі не видано фіскальні чеки" (receipts still missing)
+
+**What happened.** One email every morning at 8:35 while card or return receipts are over 6 hours
+late, for all of them at once: Checkbox was down, or its register, shift, cashier PIN or license is
+not in order. The shop tries each receipt every hour for 3 days (#472). Each line has the order, the
+receipt and Checkbox's reason (`no_answer`: it did not answer; `not_issued`: it gave no code, or is
+still making the receipt).
+
+**What to do.**
+
+1. Open the Checkbox cabinet and put the register, the shift or the cashier in order. If the PIN or
+   the license key has changed, ask a developer to update the shop's settings.
+2. **"магазин ще пробує": do not issue it by hand.** The shop issues it within the hour once
+   Checkbox works, and the customer would then have two receipts. If the same order is there after
+   3 days, find its receipt in the cabinet: Checkbox may be stuck making it (ask its support).
+3. **"видайте вручну":** the shop has stopped trying, and Checkbox does not have this receipt. Issue
+   it as in the section above. The order page shows it as failed. The email names it only once.
+
+## "Нова пошта втратила посилку" and "Магазин більше не відстежує посилку" (a parcel without an end)
+
+**What happened.** The shop cannot follow a parcel any further, so its order waits for a person:
+
+- *Lost:* Nova Poshta reports it destroyed, on the way to the customer or back to us.
+- *No longer tracked:* it is unfinished after 60 days, or Nova Poshta no longer finds its waybill
+  (the return one included).
+
+Until somebody acts, a card order is not refunded, and a cash-on-delivery order counts towards the
+customer's limit of open orders.
+
+**What to do.**
+
+1. Ask Nova Poshta about the waybill (the number is on the order's page) and claim compensation if
+   they lost it. Tell the customer.
+2. If the customer did not get the parcel and will not, press "Закрити посилку" on the order and
+   write what happened. A card order is refunded automatically, and the customer gets an email. A
+   cash-on-delivery order is closed; nothing was paid, and **no email is sent**.
+3. If the goods came back, add them to the stock by hand after checking them. If they are lost, change
+   nothing: they left the stock when the parcel did.
+
+**If the customer did get the parcel, do not close it:** a card order would be refunded. There is no
+button for this case yet. The order stays "відправлено"; tell a developer.
+
+**No "Закрити посилку" button, and the order is still being packed:** the parcel was destroyed before
+the shop saw it leave, so the shop still counts its goods. Delete the waybill, then send the goods
+again or cancel the order. Then take the lost goods off the stock as damaged ("пошкоджено"), otherwise
+the shop sells goods it does not have. After "no longer tracked" it means that the parcel was never
+handed over: delete the waybill, and nothing is missing from the stock.
 
 ## "Розбіжність виплат" (payouts differ)
 
@@ -110,6 +166,20 @@ payments are left out on both sides. Up to 50 differences are listed; the rest a
 If a provider does not answer, the check is retried; out of retries, a "Фонова задача не
 виконалася" alert names `payments.check_payouts`.
 
+## "Накладну не створено" (no waybill)
+
+**What happened.** An order being packed has no Nova Poshta waybill, and nobody was watching:
+
+- *"не прийняла дані"* (`refused`): Nova Poshta refused it, usually one of a bulk request. The
+  order's page says why, when Nova Poshta gave a reason we know.
+- *"не відповідала добу"* (`gave_up`): the shop tried for 24 hours without an answer and stopped.
+
+**What to do.** Open the order in the admin, correct what the page names (the parcel's size or
+weight), and create the waybill again. If Nova Poshta refuses the customer's name or phone, call
+the customer: staff cannot change those yet, so the order has to be cancelled and placed again.
+After `gave_up`, check first that Nova Poshta works again. The shop never asked it for this waybill,
+or knows that none was made, so there is no other one to look for.
+
 ## "Фонова задача не виконалася" (a job ran out of retries)
 
 **What happened.** A background job (a receipt, a refund, a waybill, reconciliation…) failed on
@@ -122,8 +192,11 @@ together (a provider outage), one email stands for all of them.
 2. Most failures are a provider being down for hours. Once it is back, a developer can retry the
    failed jobs (BullMQ keeps them for 30 days).
 3. Job names and what they affect:
-   - `fiscalization.issue_sale_receipt`, `fiscalization.issue_return_receipt`: a receipt is
-     missing; see the receipt section above.
+   - `fiscalization.issue_missing_receipts`, `fiscalization.report_missing_receipts`: the hourly
+     and the morning search for missing receipts failed itself. The next run tries again; if the
+     alert comes back, ask a developer. The receipt jobs themselves (`issue_sale_receipt`,
+     `issue_excess_sale_receipt`, `issue_return_receipt`) send no such alert: see "Досі не видано
+     фіскальні чеки" above.
    - `fiscalization.register_cod_draft`: a COD order's waybill has no receipt draft at Checkbox,
      so no receipt will come when the parcel is collected. Ask a developer to retry the job; if
      the parcel is already collected, issue the receipt by hand (receipt section above).
@@ -135,8 +208,13 @@ together (a provider outage), one email stands for all of them.
      that order is refunded later, issue the return receipt by hand too.
    - `fiscalization.drop_cod_draft_cancelled`, `fiscalization.drop_cod_draft_returned`: a draft for
      a cancelled or returned parcel is still at Checkbox; delete it in the cabinet.
+   - `payments.find_outside_refunds`: the hourly look for refunds made in the provider's cabinet. The
+     next run tries again; if the alert comes back, ask a developer.
    - `payments.refund`: a refund is waiting; the daily catch-up also picks it up.
-   - `shipping.create_waybill`: a waybill was not created; create it from the admin.
+   - `shipping.create_waybill`: a waybill was not created in the first 21 minutes. Nothing to do yet:
+     despite what the alert says, the shop goes on trying every 15 minutes for 24 hours
+     (`shipping.retry_waybills`), then sends "Накладну не створено" with the order number. To send
+     the parcel another way sooner, delete the waiting waybill in the admin first.
    - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.
 
 A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail

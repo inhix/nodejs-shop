@@ -70,6 +70,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       EMAIL_SENDER: 'mailpit',
       MAILPIT_URL: 'http://127.0.0.1:1',
       EMAIL_FROM: 'no-reply@shop.example.ua',
+      SUPPORT_EMAIL: 'help@shop.example.ua',
       STOREFRONT_URL: 'https://shop.example.ua',
       STAFF_ALERT_EMAIL: 'staff@shop.example.ua',
     });
@@ -309,6 +310,8 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
 
     expect(sender.sent.map(({ to }) => to)).toEqual(['staff@shop.example.ua']);
     expect(sender.sent[0]?.text).toContain('payments.refund');
+    // The worker's own settings, not a test's (#476 U3).
+    expect(sender.sent[0]?.replyTo).toBe('help@shop.example.ua');
   });
 
   it('sends a late password reset with a working link, stored only as a hash', async () => {
@@ -348,6 +351,25 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
     expect(tokens).toHaveLength(1);
     expect(await app.get(PasswordResetService).isLive(tokens[0] ?? '')).toBe(true);
   });
+
+  it.each([
+    ['password reset', userPasswordResetRequested],
+    ['confirmation', userVerificationRequested],
+  ] as const)(
+    'sends no %s email whose first run comes after a newer request was served (#427 O3)',
+    async (_name, event) => {
+      const userId = await user();
+      const older = await requested(event, userId);
+      const newer = await requested(event, userId);
+      await ownJob(newer);
+
+      await ownJob(older);
+
+      expect(sender.sent).toHaveLength(1);
+      expect((await row(newer))?.status).toBe('sent');
+      expect((await row(older))?.status).toBe('pending');
+    },
+  );
 
   it.each([
     ['password reset', userPasswordResetRequested, 1],
@@ -399,12 +421,16 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.order_cancelled': 'order.cancelled',
       'notifications.order_refund_pending': 'order.refund_pending',
       'notifications.order_refunded': 'order.refunded',
+      'notifications.alert_fiscal_receipts_overdue': 'fiscal_receipt.overdue',
+      'notifications.alert_parcel_lost': 'shipment.lost',
+      'notifications.alert_tracking_stopped': 'shipment.tracking_stopped',
       'notifications.alert_excess_payment': 'payment.excess',
       'notifications.alert_manual_refund': 'refund.succeeded',
       'notifications.alert_refund_failed': 'refund.failed',
       'notifications.alert_returned_to_card': 'refund.returned_to_card',
       'notifications.alert_fiscal_receipt_failed': 'fiscal_receipt.failed',
       'notifications.alert_shipment_needs_check': 'shipment.needs_check',
+      'notifications.alert_shipment_failed': 'shipment.failed',
       'notifications.alert_job_failed': 'job.failed',
       'notifications.alert_payout_mismatch': 'payment.payout_mismatch',
       'notifications.email_verification': 'user.verification_requested',
