@@ -1,4 +1,4 @@
-import { guideFor, STAFF_GUIDE } from '@shop/staff-guide';
+import { ADMIN_NAMES, guideFor, STAFF_GUIDE } from '@shop/staff-guide';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -54,5 +54,47 @@ describe('the staff guide (#550)', () => {
         expect(topic).toContain(`id="${id}"`);
       }
     }
+  });
+
+  it('gives the helper the names the admin shows', () => {
+    const { OrderMoney, OrderActions, OrderWaybill, Waybill } = messages;
+    const titles = (all: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(all).flatMap(([key, value]) =>
+          typeof value === 'object' && value !== null && 'title' in value
+            ? [[key, value.title]]
+            : [],
+        ),
+      );
+    const { create_shipment, delete_shipment, shipment_checked, shipment_lost, ...rest } =
+      ADMIN_NAMES.buttons;
+    const { change_delivery, ...actions } = rest;
+    expect(ADMIN_NAMES).toMatchObject({
+      orderStatus: messages.OrderStatus,
+      paymentMethod: messages.Orders.methods,
+      paymentStatus: OrderMoney.paymentStatus,
+      codWaiting: OrderMoney.codWaiting,
+      codNeverPaid: OrderMoney.codNeverPaid,
+      transferWaiting: OrderMoney.transferWaiting,
+      issuedByHand: OrderMoney.issuedByHand,
+      refundStatus: OrderMoney.refundStatus,
+      receiptKind: OrderMoney.receiptKind,
+      receiptStatus: OrderMoney.receiptStatus,
+      waybillStatus: OrderWaybill.status,
+      waybillErrors: OrderWaybill.errors,
+      problems: titles(messages.OrderProblems),
+      attention: titles(messages.Attention.kinds),
+      productStatus: messages.ProductStatus,
+    });
+    for (const [action, name] of Object.entries(actions)) {
+      expect(OrderActions).toMatchObject({ [action]: { button: name } });
+    }
+    expect(change_delivery).toBe(messages.Delivery.button);
+    expect([create_shipment, delete_shipment, shipment_checked, shipment_lost]).toEqual([
+      Waybill.create.button,
+      Waybill.delete.button,
+      Waybill.checked.button,
+      Waybill.lost.button,
+    ]);
   });
 });

@@ -1,10 +1,10 @@
+import { CLOSED_ORDER_STATUSES } from '@shop/contracts';
 import type { AdminOrder } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
 import { useFailureReason } from './failure-reason';
-import { CLOSED } from './order-problems';
 import { OrderSection } from './order-section';
 import { useOrderTime } from './use-order-time';
 
@@ -23,7 +23,7 @@ export function OrderMoney({ order }: { order: AdminOrder }) {
             name={t(`providers.${payment.provider}`)}
             status={
               payment.method === 'cod' && payment.status === 'created'
-                ? t(CLOSED.includes(order.status) ? 'codNeverPaid' : 'codWaiting')
+                ? t(CLOSED_ORDER_STATUSES.includes(order.status) ? 'codNeverPaid' : 'codWaiting')
                 : t(`paymentStatus.${payment.status}`)
             }
             amount={payment.amount}

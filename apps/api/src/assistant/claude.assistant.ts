@@ -107,10 +107,14 @@ export class ClaudeAssistant implements TextAssistant {
       }
       messages.push(
         { role: 'assistant', content },
-        { role: 'user', content: await runLookups(content, request.lookups) },
+        { role: 'user', content: await runLookups(content, request.lookups, this.logFailure) },
       );
     }
   }
+
+  private readonly logFailure = (lookup: string, error: unknown): void => {
+    this.logger.error({ err: error, lookup }, 'A lookup of the helper failed');
+  };
 
   /** What it cost, never what was said (#323). */
   private logUsage({ model, stop_reason, usage }: Beta, round: number): void {
@@ -130,22 +134,20 @@ export class ClaudeAssistant implements TextAssistant {
 }
 
 function toolOf({ name, description, argument }: AssistantLookup) {
-  return {
-    name,
-    description,
-    input_schema: {
-      type: 'object' as const,
-      properties: { [argument.name]: { type: 'string', enum: [...argument.values] } },
-      required: [argument.name],
-      additionalProperties: false,
-    },
-  };
+  const input =
+    argument === undefined
+      ? z.strictObject({})
+      : z.strictObject({ [argument.name]: argument.schema });
+  return { name, description, input_schema: jsonSchemaOf(input) };
+}
+
+function jsonSchemaOf(schema: z.ZodType) {
+  // The library's type wants the literal `object`, which every one of these schemas is.
+  return z.toJSONSchema(schema, { io: 'input' }) as { type: 'object' };
 }
 
 function draftToolOf({ name, description, schema }: AssistantDrafting) {
-  // The library's type wants the literal `object`, which this schema always is.
-  const input = z.toJSONSchema(schema, { io: 'input' }) as { type: 'object' };
-  return { name, description, input_schema: input };
+  return { name, description, input_schema: jsonSchemaOf(schema) };
 }
 
 /** Undefined also for a draft that breaks the rules: Claude is then told so, and tries again. */
@@ -169,25 +171,34 @@ function withoutDeclinedCalls(content: Content[]): Content[] {
   );
 }
 
-/** Claude's arguments are untrusted output: only a listed value reaches the lookup. */
+/** Claude's arguments are untrusted output: only what the lookup accepts reaches it. */
 async function runLookups(
   content: Content[],
   lookups: readonly AssistantLookup[],
+  onFailure: (lookup: string, error: unknown) => void,
 ): Promise<ToolResult[]> {
   const calls = content.filter((block) => block.type === 'tool_use');
   return Promise.all(
     calls.map(async ({ id, name, input }): Promise<ToolResult> => {
+      const result = (text: string, failed = false): ToolResult => ({
+        type: 'tool_result',
+        tool_use_id: id,
+        content: text,
+        ...(failed && { is_error: true }),
+      });
       const lookup = lookups.find((candidate) => candidate.name === name);
-      const value = lookup && (input as Record<string, unknown> | null)?.[lookup.argument.name];
-      if (typeof value !== 'string' || !lookup?.argument.values.includes(value)) {
-        return {
-          type: 'tool_result',
-          tool_use_id: id,
-          content: 'Not a valid value.',
-          is_error: true,
-        };
+      if (lookup === undefined) return result('Not a valid value.', true);
+      const { argument, run } = lookup;
+      const given = argument && (input as Record<string, unknown> | null)?.[argument.name];
+      const value = argument === undefined ? '' : argument.schema.safeParse(given).data;
+      if (value === undefined) return result('Not a valid value.', true);
+      try {
+        return result(await run(value));
+      } catch (error) {
+        // The rest of the answer can still help.
+        onFailure(name, error);
+        return result('This could not be looked up now.', true);
       }
-      return { type: 'tool_result', tool_use_id: id, content: await lookup.run(value) };
     }),
   );
 }

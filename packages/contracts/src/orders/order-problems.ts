@@ -1,7 +1,11 @@
-import { WAYBILL_DELAYED_MINUTES } from '@shop/contracts';
-import type { AdminOrder, OrderStatus } from '@shop/contracts';
+import { WAYBILL_DELAYED_MINUTES } from '../shipping/shipping.js';
+import type { AdminOrder } from './admin-orders.js';
+import type { OrderStatus } from './order-status.js';
 
-/** What can be wrong with an order, most urgent first. */
+/**
+ * What can be wrong with an order, most urgent first. Shared, so the order's page and the staff's
+ * helper (ADR 0038) never say different things about it.
+ */
 export const ORDER_PROBLEMS = [
   'refunded_outside',
   'refund_failed',
@@ -28,7 +32,12 @@ const BEFORE_SHIPPING: readonly OrderStatus[] = ['paid', 'confirmed', 'fulfillin
 /** The order will not be sent, so its waybill must go. */
 const CANCELLED: readonly OrderStatus[] = ['cancelled', 'refund_pending', 'refunded'];
 /** Nobody waits for the parcel, or for its money, any more. */
-export const CLOSED: readonly OrderStatus[] = ['completed', 'cancelled', 'refunded', 'returned'];
+export const CLOSED_ORDER_STATUSES: readonly OrderStatus[] = [
+  'completed',
+  'cancelled',
+  'refunded',
+  'returned',
+];
 
 /**
  * What a person has to look at (docs/runbooks/money-problems.md). Only what is still wrong: a
@@ -56,7 +65,9 @@ export function orderProblems(order: Facts): OrderProblem[] {
     refund_failed: refused.size > 0,
     // Once its order is being refunded, staff have dealt with it.
     waybill_lost:
-      shipment?.status === 'lost' && status !== 'refund_pending' && !CLOSED.includes(status),
+      shipment?.status === 'lost' &&
+      status !== 'refund_pending' &&
+      !CLOSED_ORDER_STATUSES.includes(status),
     // The API lets staff close a parcel only when it is lost or no longer tracked.
     parcel_untracked: shipment?.status !== 'lost' && order.allowedActions.includes('close_parcel'),
     waybill_needs_check: shipment?.status === 'needs_check',
@@ -74,7 +85,9 @@ export function orderProblems(order: Facts): OrderProblem[] {
     excess_payment: [...excess].some((id) => !returned.has(id) && !refused.has(id)),
     // A parcel nobody collected needs no receipt: nothing was paid.
     receipt_failed: receipts.some(
-      (receipt) => receipt.status === 'failed' && (receipt.recordable || !CLOSED.includes(status)),
+      (receipt) =>
+        receipt.status === 'failed' &&
+        (receipt.recordable || !CLOSED_ORDER_STATUSES.includes(status)),
     ),
     cod_blocked: order.codBlocked,
   };

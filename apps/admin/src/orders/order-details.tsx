@@ -1,3 +1,4 @@
+import { orderProblems } from '@shop/contracts';
 import type { AdminOrder, WaybillPrintFormat } from '@shop/contracts';
 
 import { OrderActionForms } from './order-action-forms';
@@ -8,7 +9,6 @@ import { OrderHistory } from './order-history';
 import { OrderItems } from './order-items';
 import { OrderMoney } from './order-money';
 import { OrderProblemList } from './order-problem-list';
-import { orderProblems } from './order-problems';
 import { OrderWaybill } from './order-waybill';
 
 interface OrderDetailsProps {

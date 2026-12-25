@@ -22,6 +22,9 @@ this machine.
 
 3. Open the admin and press «Помічник» at the bottom right.
 
+The stand-in looks things up in the shop when asked exactly like this: "Замовлення 100018",
+"Це замовлення" (on an order's page), "Товар: льон", "Що потребує уваги?", "Що закінчується?".
+
 To try requests to the developer too (ADR 0039), also start a stand-in for GitHub, on
 `http://127.0.0.1:3012` (`FAKE_GITHUB_PORT` changes it), and give the shop its address:
 
@@ -66,6 +69,8 @@ Who sent a request is in the audit log (`developer_request.sent`).
   - 401: the key was deleted or is wrong.
   - 429 or 529: Anthropic is busy; it passes.
 - "За останню годину було забагато запитань": 30 an hour for each person (ADR 0014).
-- A wrong answer: fix the guide's text first. The helper knows nothing else.
+- A wrong answer about how to do something: fix the guide's text first. About an order or a product:
+  compare it with that page. The helper sees only what `order-facts.ts` and `shop-lookups.ts` write.
+- "Could not be looked up": look for `A lookup of the helper failed` in the API's log.
 
 What it costs is in the log line `Claude answered`: token counts for each call, never the texts.

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { ORDER, payment, receipt, refund, shipment, shown } from './order-example';
-import { ORDER_PROBLEMS, orderProblems } from './order-problems';
+import { ORDER_PROBLEMS, orderProblems } from '@shop/contracts';
 
 const problems = (over: Partial<AdminOrder>) => orderProblems({ ...ORDER, ...over });
 const parcel = (status: OrderStatus, at: ShipmentStatus, minutesOld = 0) => {

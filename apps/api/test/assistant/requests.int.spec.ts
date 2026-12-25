@@ -16,7 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
-import { withDrafts } from '../../src/dev/fake-claude-drafts.js';
+import { withExtras } from '../../src/dev/fake-claude-extras.js';
 import { createFakeClaude } from '../../src/dev/fake-claude.js';
 import { createFakeGithub } from '../../src/dev/fake-github.js';
 import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
@@ -58,7 +58,7 @@ describe('requests to the developer (#549)', () => {
     if (broken === undefined) void fakeGithub.handler(request, response);
     else response.writeHead(broken).end();
   });
-  const fakeClaude = withDrafts(createFakeClaude());
+  const fakeClaude = withExtras(createFakeClaude());
   const claude = createServer((request, response) => void fakeClaude(request, response));
 
   beforeAll(async () => {

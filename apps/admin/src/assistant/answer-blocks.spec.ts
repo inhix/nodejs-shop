@@ -48,4 +48,22 @@ describe("the helper's answer (#549)", () => {
     ]);
     expect(answerBlocks('', PAGES)).toEqual([]);
   });
+
+  it('links an order and a product that were looked up, and nothing like them', () => {
+    const product = '/products/01a2a75f-61d6-7e85-9624-d03d4c290f38';
+    const hrefOf = (href: string) => {
+      const [block] = answerBlocks(`[Відкрити](${href})`, []);
+      return block?.type === 'paragraph' ? block.content[0]?.href : undefined;
+    };
+    expect(hrefOf('/orders?q=100018')).toBe('/orders?q=100018');
+    expect(hrefOf(product)).toBe(product);
+    for (const other of [
+      '/orders?q=olena@example.com',
+      '/orders?q=1&view=all',
+      `${product}/../../logout`,
+      `https://evil.test${product}`,
+    ]) {
+      expect(hrefOf(other)).toBeUndefined();
+    }
+  });
 });

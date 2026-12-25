@@ -17,8 +17,8 @@ describe("the helper's prompt", () => {
     expect(instructionsFor('staff', 'ask_admin')).not.toContain('/help/users#');
     expect(instructionsFor('staff', 'ask_admin')).toContain('Only administrators can open «Звіти»');
     expect(contextFor('staff', '/reports')).toContain('no topic');
-    expect(openTopicLookup('staff').argument.values).not.toContain('users');
-    expect(openTopicLookup('admin').argument.values).toContain('users');
+    expect(openTopicLookup('staff').argument?.schema.safeParse('users').success).toBe(false);
+    expect(openTopicLookup('admin').argument?.schema.safeParse('users').success).toBe(true);
   });
 
   it("sends the page's topics, and never the order's ID", () => {
@@ -26,6 +26,7 @@ describe("the helper's prompt", () => {
     const context = contextFor('staff', `/orders/${id}`);
     expect(context).toContain('# Замовлення (page /orders)');
     expect(context).toContain('# Повернення та гроші');
+    expect(context).toContain('look_up_order finds it as "this"');
     expect(context).not.toContain(id);
   });
 

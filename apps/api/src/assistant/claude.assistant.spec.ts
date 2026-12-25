@@ -2,6 +2,7 @@ import type { AssistantEvent } from '@shop/contracts';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { ClaudeAssistant } from './claude.assistant.js';
 import { REQUEST_DRAFTING } from './guide-prompt.js';
@@ -108,7 +109,7 @@ async function ask(
       {
         name: 'open_topic',
         description: 'Opens a topic',
-        argument: { name: 'topic', values: ['orders', 'money'] },
+        argument: { name: 'topic', schema: z.enum(['orders', 'money']) },
         run,
       },
     ],
@@ -178,6 +179,20 @@ describe('ClaudeAssistant', () => {
       expect(sent[1]?.messages.at(-1)?.content).toMatchObject([{ is_error: true }]);
     },
   );
+
+  it('goes on when a lookup fails', async () => {
+    run.mockImplementationOnce(() => {
+      throw new Error('Database down');
+    });
+    const { sent } = claude(
+      () => streamed([call('t1', { topic: 'orders' })], 'tool_use'),
+      () => streamed([text('Не вдалося.')], 'end_turn'),
+    );
+    expect((await ask()).at(-1)).toEqual({ type: 'end', reason: 'complete' });
+    const [result] = sent[1]?.messages.at(-1)?.content as { content: string }[];
+    expect(result).toMatchObject({ is_error: true });
+    expect(result?.content).not.toContain('Database');
+  });
 
   it('stops looking things up after three rounds', async () => {
     const { sent } = claude(

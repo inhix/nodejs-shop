@@ -47,9 +47,16 @@ function inline(line: string, pages: readonly string[]): Inline[] {
   for (const match of text.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)) {
     const [whole, label = '', href = ''] = match;
     if (match.index > from) pieces.push({ text: text.slice(from, match.index) });
-    pieces.push(pages.includes(href.split('#')[0] ?? '') ? { text: label, href } : { text: label });
+    pieces.push(isOurPage(href, pages) ? { text: label, href } : { text: label });
     from = match.index + whole.length;
   }
   if (from < text.length) pieces.push({ text: text.slice(from) });
   return pieces;
+}
+
+/** An order or a product the helper looked up (`shop-lookups.ts` in the API gives these). */
+const FOUND = /^\/(?:orders\?q=\d{1,10}|products\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/;
+
+function isOurPage(href: string, pages: readonly string[]): boolean {
+  return FOUND.test(href) || pages.includes(href.split('#')[0] ?? '');
 }

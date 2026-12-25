@@ -27,6 +27,8 @@ export class AppModule {
   /** `logDestination`: where logs go instead of stdout; tests use it to read them. */
   static forRoot(config: AppConfig, logDestination?: DestinationStream): DynamicModule {
     const options = pinoOptions(config);
+    // One object: Nest makes a second instance of a dynamic module for a second one.
+    const checkout = CheckoutModule.forRoot(config);
     return {
       module: AppModule,
       imports: [
@@ -50,9 +52,9 @@ export class AppModule {
         CartModule,
         OrdersModule,
         PaymentsModule.forRoot(config),
-        CheckoutModule.forRoot(config),
+        checkout,
         ShippingModule.forRoot(config),
-        AssistantModule.forRoot(config),
+        AssistantModule.forRoot(config, checkout),
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_CONFIG, useValue: config }],

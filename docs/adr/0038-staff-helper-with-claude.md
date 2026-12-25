@@ -19,12 +19,19 @@ list of the guide's questions, and the topics about the page the person is on. O
 `open_topic`, gives it any other topic. When the guide has no answer it must say so.
 
 **It can only read.** It has no way to change anything: it explains, and a person presses the button.
-So the worst a wrong or tricked answer can do is to be wrong. Later lookups (orders, stock) are added
-the same way: a fixed list, each through its module's service, which decides what may be seen.
-Never SQL, never a shell.
+So the worst a wrong or tricked answer can do is to be wrong.
 
-**No personal data.** Claude gets the question, the conversation, the guide, the person's role and the
-page's section, never a name or an order's ID. The chat asks staff not to write customers' details.
+**It can look things up in the shop** (added 2026-12-25): one order, what there is to do, products
+with their stock, and what is running out (`shop-lookups.ts`). A fixed list, each through the service
+behind the matching admin page and with that page's permission. Never SQL, never a shell. What
+Claude gets is written out field by field, so a new field never reaches it by itself. Left out:
+customers' names and contacts, the city and address, Nova Poshta's status texts (they can name a
+place), and everything a person typed on an order, such as the reason for a cancel. An order's
+number and its waybill's number are included: staff ask by one and for the other.
+
+**No customers' data.** Claude gets the question, the conversation, the guide, the person's role, the
+page's section and what the lookups give, never a name or an order's ID. For "this order" it asks for
+`this`, and the API takes the ID from the page's address. The chat asks staff not to write customers' details.
 The shop stores no conversation: the browser holds it and sends it along. Logs have token counts,
 never texts. Anthropic keeps requests for 30 days, which this model requires.
 
@@ -43,6 +50,10 @@ Without `ANTHROPIC_API_KEY` there is no helper, in production too: nothing else 
 - `@anthropic-ai/sdk` is a new dependency (approved in #549).
 - Tests and development use `src/dev/fake-claude.ts`. They cannot tell whether real answers are good;
   someone has to ask it real questions before launch.
+- What is wrong with an order (`orderProblems`) is in `packages/contracts`, and the admin's words for
+  statuses and buttons are in `packages/staff-guide`, checked against its texts by a test. So the
+  helper and the order's page say the same.
+- Text from customers never reaches Claude through a lookup, so nobody outside can give it orders.
 - Another model or company means another `TextAssistant`.
 
 ## Alternatives considered

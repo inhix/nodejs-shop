@@ -78,6 +78,8 @@ export class CheckoutModule {
           useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
         },
       ],
+      // The staff's helper reads through them (ADR 0038).
+      exports: [AdminOrdersService, AdminOverviewService, AdminAttentionService],
     };
   }
 }

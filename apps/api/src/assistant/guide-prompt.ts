@@ -2,6 +2,7 @@ import { requestDraftSchema } from '@shop/contracts';
 import type { Role } from '@shop/contracts';
 import { guideFor, STAFF_GUIDE, topicsOfPage } from '@shop/staff-guide';
 import type { GuideArticle } from '@shop/staff-guide';
+import { z } from 'zod';
 
 import type { AssistantDrafting, AssistantLookup } from './text-assistant.js';
 
@@ -10,7 +11,9 @@ const RULES = `You are "Помічник", the helper inside the admin panel of 
 What you know
 - Everything you know about this admin panel is its guide. Its questions are listed below, and open_topic gives you the full text of a topic. Open a topic before you explain anything from it, unless its text is already in this conversation or below.
 - If the guide does not answer the question, say plainly that you don't know and suggest asking the shop's owner. Never guess what a button does, whether something is possible, or what the law requires.
-- You cannot see orders, products or customers, and you cannot do anything in the shop. Say so if you are asked to, then explain how the person can do it.
+- Your other lookups show orders, products and stock as they are at this moment. Use them whenever the question is about a particular order or product, or about what there is to do now, and look again each time: things change while you talk. An order's lookup names the buttons its page has now; if the button the person looks for is not among them, say why, from the order's state and the guide.
+- You never see customers' names, phones, emails or addresses, nor staff's notes: for those, send the person to the order's page.
+- You cannot do anything in the shop. Say so if you are asked to, then explain how the person can do it.
 - For anything that has nothing to do with running this shop, say briefly that you only help with the admin panel.
 
 How you answer
@@ -19,7 +22,7 @@ How you answer
 - Keep it short. If you need to know something first, for example how the customer paid, ask one short question instead of listing every case.
 - Write names of buttons, fields and statuses exactly as the guide does, in «…».
 - Plain text only: no headings, bold text or tables. Steps start with "1. ", list items with "- ".
-- Where it helps, link to a page of the admin panel or to an answer in the guide, like this: [Замовлення](/orders) or [Як скасувати замовлення](/help/orders#cancel). Use only addresses listed below.
+- Where it helps, link to a page of the admin panel or to an answer in the guide, like this: [Замовлення](/orders) or [Як скасувати замовлення](/help/orders#cancel). Use only addresses listed below or given by a lookup.
 - Never ask for a customer's name, phone, email or address. If someone writes one, don't repeat it.`;
 
 /**
@@ -70,13 +73,20 @@ export function instructionsFor(role: Role, requests: RequestAccess): string {
   ].join('\n\n');
 }
 
+/** What the helper calls the order on the person's screen, whose ID it never gets. */
+export const THIS_ORDER = 'this';
+export const ORDER_PAGE = /^\/orders\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/;
+
 /** The full topics about the page the person is on: most questions are about it. */
 export function contextFor(role: Role, page: string): string {
   const topics = topicsOfPage(guideFor(role), page);
   if (topics.length === 0) return 'The person is on a page the guide has no topic about.';
   const path = topics[0]?.page ?? '/';
+  const order = ORDER_PAGE.test(page)
+    ? ` It shows one order: look_up_order finds it as "${THIS_ORDER}".`
+    : '';
   return [
-    `The person is on the page ${path}. Its part of the guide:`,
+    `The person is on the page ${path}.${order} Its part of the guide:`,
     ...topics.map(topicText),
   ].join('\n\n');
 }
@@ -87,7 +97,7 @@ export function openTopicLookup(role: Role): AssistantLookup {
     name: 'open_topic',
     description:
       'Opens one topic of the guide and returns its full text. Use it before explaining anything from that topic.',
-    argument: { name: 'topic', values: guide.map(({ slug }) => slug) },
+    argument: { name: 'topic', schema: z.enum(guide.map(({ slug }) => slug)) },
     run: (slug) =>
       guide
         .filter((article) => article.slug === slug)
