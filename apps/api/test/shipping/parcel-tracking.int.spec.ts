@@ -241,6 +241,16 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
     ).length;
   }
 
+  /** Pieces on hand of the order's one product; `shipped` starts with 5. */
+  async function onHand(orderId: string) {
+    const [row] = await database.db
+      .select({ onHand: stockLevels.onHand })
+      .from(stockLevels)
+      .innerJoin(inventoryReservations, eq(inventoryReservations.variantId, stockLevels.variantId))
+      .where(eq(inventoryReservations.orderId, orderId));
+    return row?.onHand;
+  }
+
   async function events(type: string, orderId: string) {
     const rows = await database.db
       .select()
@@ -262,6 +272,8 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
     });
     expect(await orderStatus(parcel.orderId)).toBe('shipped');
     expect(await activeReservations(parcel.orderId)).toBe(0);
+    // Gone from the shelf, not back on sale (TS1 of #470).
+    expect(await onHand(parcel.orderId)).toBe(4);
     expect(await events('shipment.accepted', parcel.orderId)).toHaveLength(1);
   });
 
@@ -330,6 +342,54 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
       expect(await events('shipment.returned', parcel.orderId)).toHaveLength(1);
     },
   );
+
+  it('takes the return waybill when Nova Poshta names it only later (TS6 of #470)', async () => {
+    const parcel = await shipped('cod');
+    const back = `9${parcel.waybill.slice(1)}`;
+    say(parcel.waybill, '103');
+    await job.run();
+    expect(await shipmentOf(parcel.shipmentId)).toMatchObject({
+      status: 'returning',
+      returnWaybillNumber: null,
+    });
+
+    say(parcel.waybill, '103', { LastCreatedOnTheBasisNumber: back });
+    await job.run();
+    say(back, '9');
+    await job.run();
+
+    expect(await shipmentOf(parcel.shipmentId)).toMatchObject({
+      status: 'returned',
+      returnWaybillNumber: back,
+    });
+    expect(await orderStatus(parcel.orderId)).toBe('returned');
+  });
+
+  it('leaves a waybill that staff deleted while Nova Poshta was asked (TS7 of #470)', async () => {
+    const parcel = await shipped('cod');
+    say(parcel.waybill, '5');
+
+    const held = gate();
+    const locked = gate();
+    const deleting = database.db.transaction(async (tx) => {
+      await tx
+        .update(shipments)
+        .set({ status: 'cancelled' })
+        .where(eq(shipments.id, parcel.shipmentId));
+      locked.open();
+      await held.opened;
+    });
+    await locked.opened;
+    const run = job.run();
+    await waitForLockWaiters(database.db, 1);
+    held.open();
+    await deleting;
+    await run;
+
+    expect((await shipmentOf(parcel.shipmentId))?.status).toBe('cancelled');
+    expect(await orderStatus(parcel.orderId)).toBe('fulfilling');
+    expect(await activeReservations(parcel.orderId)).toBe(1);
+  });
 
   it('reports a parcel that left although its order was cancelled (#470 S2)', async () => {
     const parcel = await shipped('cod');
@@ -525,6 +585,22 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
 
     expect(await events('shipment.accepted', parcel.orderId)).toHaveLength(1);
     expect((await shipmentOf(parcel.shipmentId))?.lastTrackedAt).not.toBeNull();
+  });
+
+  it('still follows a slow parcel after 59 days (TS10 of #470)', async () => {
+    const parcel = await shipped('card');
+    await database.db
+      .update(shipments)
+      .set({ createdAt: sql`now() - interval '59 days'` })
+      .where(eq(shipments.id, parcel.shipmentId));
+    say(parcel.waybill, '5');
+
+    await job.run();
+
+    expect(await shipmentOf(parcel.shipmentId)).toMatchObject({
+      status: 'in_transit',
+      trackingStoppedAt: null,
+    });
   });
 
   it('goes on with the other parcels when one fails, and then reports it (#470 S9)', async () => {

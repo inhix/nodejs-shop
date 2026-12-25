@@ -82,6 +82,7 @@ const attributes = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' };
 describe('refreshSession (proxy)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('does nothing for a guest', async () => {
@@ -173,6 +174,26 @@ describe('refreshSession (proxy)', () => {
       ...attributes,
       maxAge: 60,
     });
+  });
+
+  it('waits two seconds for an API that never answers, then shows the page (TO14 of #427)', async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(10));
+    vi.stubGlobal(
+      'fetch',
+      (request: Request) =>
+        new Promise((_, reject) => {
+          request.signal.addEventListener('abort', () => {
+            reject(new DOMException('Timed out', 'TimeoutError'));
+          });
+        }),
+    );
+
+    const set = await refresh({ '__Host-session': TOKEN });
+
+    expect(limit).toHaveBeenCalledExactlyOnceWith(2000);
+    expect(set['__Host-session']).toBeUndefined();
+    expect(set['__Host-session-check']).toMatchObject({ maxAge: 60 });
   });
 
   // A response that writes the cookie carries the token (or ends the session): a shared cache

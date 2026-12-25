@@ -13,6 +13,21 @@ function keyPaths(messages: object, prefix = ''): string[] {
   );
 }
 
+/** The names of the values (`{time}`, `{count, plural, …}`) and tags (`<link>`) in each message. */
+function placeholders(messages: object, prefix = ''): Record<string, string[]> {
+  return Object.fromEntries(
+    Object.entries(messages as Record<string, unknown>).flatMap(([key, value]) => {
+      if (typeof value === 'object' && value !== null) {
+        return Object.entries(placeholders(value, `${prefix}${key}.`));
+      }
+      const names = [...String(value).matchAll(/\{(\w+)(?=[,}])|<(\w+)>/g)].map(
+        ([, name, tag]) => name ?? tag ?? '',
+      );
+      return [[`${prefix}${key}`, [...new Set(names)].sort()]];
+    }),
+  );
+}
+
 describe('locales and messages', () => {
   // The API builds links without a prefix for DEFAULT_LOCALE (#310): both must agree.
   it('routes exactly the locales the API supports, with the same default', () => {
@@ -26,6 +41,15 @@ describe('locales and messages', () => {
     expect(uk.length).toBeGreaterThan(0);
     for (const locale of routing.locales) {
       expect(keyPaths(await MESSAGES[locale]()).sort()).toEqual([...uk].sort());
+    }
+  });
+
+  // A lost placeholder hides a number, a price or a link from one language's readers.
+  it('has the same placeholders and tags in every language', async () => {
+    const uk = placeholders(await MESSAGES.uk());
+    expect(uk['Order.payBefore']).toEqual(['time']);
+    for (const locale of routing.locales) {
+      expect(placeholders(await MESSAGES[locale]())).toEqual(uk);
     }
   });
 });

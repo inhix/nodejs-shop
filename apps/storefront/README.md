@@ -24,6 +24,9 @@ process prints the variable names (never the values) and exits with code 1.
 | ---------------------- | -------- | ------------------------------------------------------------------------------------------------- |
 | `API_URL`              | yes      | `http(s)://` URL of the API, used on the server only                                              |
 | `ASSETS_BASE_URL`      | yes      | Same value as the API's; pages may load images from its origin (ADR 0027)                         |
+| `STOREFRONT_URL`       | yes      | The shop's public address, same value as the API's; an origin without a path                      |
+| `STOREFRONT_INDEXABLE` | no       | `true` lets search engines index the shop; off by default                                         |
+| `SELLER_*`             | no       | The seller's details on the legal pages; all required once `STOREFRONT_INDEXABLE=true`            |
 | `PAYMENT_FORM_ORIGINS` | no       | Comma-separated origins a payment form may be posted to (LiqPay); default `https://www.liqpay.ua` |
 | `STOREFRONT_PORT`      | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run                  |
 
@@ -44,7 +47,7 @@ process prints the variable names (never the values) and exits with code 1.
 - `src/session/`: the `__Host-session` cookie (httpOnly, Secure, SameSite=Lax, Max-Age from the
   API's `expiresAt`). Set and clear it only in server actions or route handlers.
 - `toApiError(error, response)` (`src/api-error/`): Problem Details to
-  `{ status, code, requestId, fieldErrors }`; field paths fit React Hook Form's `setError`.
+  `{ status, code, requestId, fieldErrors }`; field paths name the form's fields.
   Codes only; the UI translates them.
 - `src/cart/`: the guest cart's token in the httpOnly `__Host-cart` cookie (30 days, renewed by
   every change, sent as `X-Cart-Token`), and the item count in a readable `cart-count` cookie

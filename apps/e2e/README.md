@@ -18,22 +18,23 @@ services: see `docs/load-tests.md`.
 ## What runs
 
 The global setup (`stack/global-setup.ts`) starts its own stack and never touches the
-developer's: Postgres and Redis containers (the images `docker-compose.yml` pins) on their own
+developer's: Postgres, Redis and Mailpit containers (the images `docker-compose.yml` pins) on their own
 ports, migrations, a throwaway staff account, the built API, worker and fake payment providers
-(`apps/api/src/dev`), and a fresh copy of the storefront's standalone build (the server writes
+(`apps/api/src/dev`, monobank and LiqPay each at an address of its own, as in reality), and a fresh copy of the storefront's standalone build (the server writes
 rendered pages into its build folder, which would carry one run's data into the next). It seeds
 two categories, two products, a page of fabrics (the first with stock and samples) and a made-up Nova Poshta city with a branch and a locker. Services log
 to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes the containers.
 
-| Ports                                                               |                             |
-| ------------------------------------------------------------------- | --------------------------- |
-| 4100 API, 4103 worker, 4119 fake payment providers, 4101 storefront | 54532 Postgres, 54579 Redis |
+| Ports                                                                        |                                            |
+| ---------------------------------------------------------------------------- | ------------------------------------------ |
+| 4100 API, 4103 worker, 4119 fake monobank, 4120 fake LiqPay, 4101 storefront | 54532 Postgres, 54579 Redis, 54525 Mailpit |
 
 ## Tests
 
 - `orders.spec.ts`: a guest's cash-on-delivery order from the home page (also on a phone-sized
   screen, `@phone`), and a card order through the fake monobank page whose order page turns
-  "Оплачено" once the provider's webhook arrives.
+  "Оплачено" once the provider's webhook arrives; the same through LiqPay's form; a guest's order
+  opened in another browser from the link in the confirmation email.
 - `account.spec.ts`: saved personal details that checkout fills in (also `@phone`); register, sign out, sign in, order while signed in, find it in "Мої
   замовлення"; a confirmation link opened signed out (#476).
 - `samples.spec.ts`: a fabric sample ordered alone (card only) and beside a length of the same
@@ -42,7 +43,12 @@ to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes
   catalog, category, product, cart, checkout, an order, sign-in, registration, the account
   pages and a legal page. Serious and critical violations fail; others are attached to the report.
 
-Each test starts with Redis's per-IP limits cleared: every test comes from 127.0.0.1. Clicks wait
+The worker's work is checked by its emails (`emailText()` reads them from Mailpit): one arrives only
+if the outbox, the queue and the job all ran (#433 R4). Popular searches and fabrics are still
+written by SQL, because their jobs run once an hour or need five visitors.
+
+Each test starts with Redis's per-IP limits (`ratelimit:*`) cleared: every test comes from
+127.0.0.1. Nothing else is, because the worker's queues are in the same Redis. Clicks wait
 for React to hydrate the element (`hydrated()`): a click on server-rendered HTML does nothing.
 
 In CI the `e2e` job runs on every PR and push to `main` and uploads the report, traces and

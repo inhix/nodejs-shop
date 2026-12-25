@@ -8,10 +8,12 @@ import type { StackState } from './stack-config.ts';
 /** Made-up Nova Poshta data: the directory sync needs a key the tests never have. */
 const PICKUP_POINTS_SQL = `
 INSERT INTO delivery_cities (id, carrier, provider_ref, name, region, search_key, is_active, last_seen_at)
-VALUES ('0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-city', 'Тестоград', 'Київська', 'тестоград', true, now());
+VALUES ('0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-city', 'Тестоград', 'Київська', 'тестоград', true, now()),
+('0193b6d0-0000-7000-8000-00000000c002', 'nova_poshta', 'e2e-other-city', 'Дослідне', 'Одеська', 'дослідне', true, now());
 INSERT INTO pickup_points (id, city_id, carrier, provider_ref, kind, number, name, short_address, search_key, postal_code, max_weight_kg, schedule, provider_type, provider_category, provider_status, is_active, last_seen_at) VALUES
 ('0193b6d0-0000-7000-8000-00000000b001', '0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-branch', 'branch', '1', 'Відділення №1: вул. Тестова, 1', 'Тестоград, Тестова, 1', '1 тестова', '01001', 1100, '{"Monday":"08:00-20:00"}', 'branch', 'Branch', 'Working', true, now()),
-('0193b6d0-0000-7000-8000-00000000b002', '0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-locker', 'locker', '20001', 'Поштомат №20001: вул. Тестова, 2', 'Тестоград, Тестова, 2', '20001 тестова', '01001', 30, '{"Monday":"00:00-23:59"}', 'postomat', 'Postomat', 'Working', true, now());
+('0193b6d0-0000-7000-8000-00000000b002', '0193b6d0-0000-7000-8000-00000000c001', 'nova_poshta', 'e2e-locker', 'locker', '20001', 'Поштомат №20001: вул. Тестова, 2', 'Тестоград, Тестова, 2', '20001 тестова', '01001', 30, '{"Monday":"00:00-23:59"}', 'postomat', 'Postomat', 'Working', true, now()),
+('0193b6d0-0000-7000-8000-00000000b003', '0193b6d0-0000-7000-8000-00000000c002', 'nova_poshta', 'e2e-other-branch', 'branch', '7', 'Відділення №7: вул. Нова, 7', 'Дослідне, Нова, 7', '7 нова', '65001', 1100, '{"Monday":"08:00-20:00"}', 'branch', 'Branch', 'Working', true, now());
 `;
 
 /** Five visitors' searches at once (ADR 0035): every test comes from one address. */
