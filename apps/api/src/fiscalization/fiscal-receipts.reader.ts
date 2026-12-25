@@ -5,7 +5,9 @@ import { and, asc, eq, gte } from 'drizzle-orm';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
 import type { Attention } from '../platform/attention.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { fiscalReceipts } from './fiscalization.schema.js';
+import { isReceiptRecordable } from './hand-receipts.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Staff's lists have only recent ones (#493): one nobody recorded would stay for good. */
@@ -17,22 +19,40 @@ export type OrderReceipt = Omit<AdminFiscalReceipt, 'recordable' | 'recordedByNa
 /** Reads receipts for the staff order view (#261); the API never issues them (the worker does). */
 @Injectable()
 export class FiscalReceiptsReader {
-  constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+  ) {}
 
-  /** Receipts that failed lately: staff issue them by hand, then record them (#477 V3, #433 R3). */
+  /**
+   * Receipts that failed lately: staff issue them by hand, then record them (#477 V3, #433 R3). Not
+   * those of a cash-on-delivery parcel nobody has collected: they are listed once it is.
+   */
   async needingStaff(): Promise<Attention[]> {
     const since = new Date(Date.now() - FAILED_RECEIPT_DAYS * DAY_MS);
     const rows = await this.db
       .select({
         id: fiscalReceipts.id,
         orderId: fiscalReceipts.orderId,
+        kind: fiscalReceipts.kind,
+        status: fiscalReceipts.status,
+        paymentId: fiscalReceipts.paymentId,
         // Nothing writes a failed receipt again, unless it stops being failed.
         since: fiscalReceipts.updatedAt,
         amount: fiscalReceipts.amount,
       })
       .from(fiscalReceipts)
       .where(and(eq(fiscalReceipts.status, 'failed'), gte(fiscalReceipts.updatedAt, since)));
-    return rows.map((row) => ({ ...row, kind: 'receipt_failed' }));
+    const paid = await this.payments.succeededAmong(rows.flatMap((row) => row.paymentId ?? []));
+    return rows
+      .filter((row) => isReceiptRecordable(row, row.paymentId !== null && paid.has(row.paymentId)))
+      .map(({ id, orderId, since, amount }) => ({
+        id,
+        orderId,
+        since,
+        amount,
+        kind: 'receipt_failed',
+      }));
   }
 
   async receiptsForOrder(orderId: string): Promise<OrderReceipt[]> {

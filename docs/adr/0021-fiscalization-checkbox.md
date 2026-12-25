@@ -287,6 +287,10 @@ when the customer collects the parcel, opening a shift if needed.
   for the order moves the row to it, deleting the old draft first. Since #423 (M5) this also
   revives a receipt whose draft was refused, as long as the parcel is not collected: staff have
   fixed the cause. For the same waybill it stays failed.
+  *Amended by #569, 2026-12-25:* a refused receipt goes with its waybill too, unless the parcel was
+  collected: nothing was sold, and staff could not clear it from their list. Until the parcel is
+  collected the list leaves it out, and the alert says not to issue it by hand yet: a new waybill
+  gets a new draft, so the customer would have two receipts.
 - **Returns:** a COD refund's return receipt links to `provider_receipt_id` (Checkbox's ID), not
   to our row's ID; Checkbox then marks the draft `returned`.
 - **Nightly close:** does not wait for COD drafts (they wait for parcels, not for the shift).
@@ -326,6 +330,9 @@ nothing picked a receipt up.
   does not have the receipt, though, and only while the register works: with a broken register staff
   could not issue it either, and the shop would then issue a second one. The alert repeats daily
   while receipts are missing.
+  *Amended by #569, 2026-12-25:* the same goes for a receipt refused with a code about the register,
+  the cashier or access (`cash_register.`, `cashier.`, `online.`, `base.`), even when signing in and
+  the shift work. The pass still tries the others.
 - **No job-failure alert** for the three card receipt jobs any more: the morning alert replaces it.
 - **Known from the documentation only:** the codes above, and that a receipt Checkbox does not have
   is a 404. How Checkbox answers for a shift that has just closed is not documented.

@@ -53,11 +53,11 @@ const RECEIPT_REFUSALS: ReadonlySet<string> = new Set([
   'receipt.payment_sum_too_small',
 ]);
 
-/** Refusals of a COD draft that are about access or the register, not the draft (#472 T2). */
-const NOT_ABOUT_THE_DRAFT = {
-  statuses: [401, 403, 409, 429] as readonly number[],
-  codes: /^(base|cash_register|cashier|online)\./,
-};
+/** Error codes about access, the cashier or the register, not about one receipt or draft. */
+const REGISTER_CODES = /^(base|cash_register|cashier|online)\./;
+
+/** Statuses that say so for a COD draft, whatever the code (#472 T2). */
+const NOT_ABOUT_THE_DRAFT: readonly number[] = [401, 403, 409, 429];
 
 const errorSchema = z.looseObject({ code: z.string().optional(), message: z.unknown().optional() });
 const tokenSchema = z.looseObject({ access_token: z.string().min(1) });
@@ -434,7 +434,7 @@ export class CheckboxProvider implements FiscalProvider {
     // Never the body: it may echo what we sent (an email address).
     return new FiscalProviderError(
       `Checkbox refused to ${what}: HTTP ${String(answer.status)}${code === null ? '' : ` ${code}`}`,
-      { retryable: !refusal.final, code },
+      { retryable: !refusal.final, code, aboutRegister: REGISTER_CODES.test(code ?? '') },
     );
   }
 }
@@ -454,8 +454,8 @@ function refusesReceipt(answer: Answer): boolean {
 function refusesDraft(answer: Answer): boolean {
   return (
     answer.status < 500 &&
-    !NOT_ABOUT_THE_DRAFT.statuses.includes(answer.status) &&
-    !NOT_ABOUT_THE_DRAFT.codes.test(errorCode(answer) ?? '')
+    !NOT_ABOUT_THE_DRAFT.includes(answer.status) &&
+    !REGISTER_CODES.test(errorCode(answer) ?? '')
   );
 }
 

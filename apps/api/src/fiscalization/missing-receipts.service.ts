@@ -33,6 +33,8 @@ interface Pass {
   readonly reasons: ReadonlyMap<string, string>;
   /** Why the pass ended early: the register can issue nothing now. */
   readonly stopped: string | null;
+  /** Those refused because of the register, not the receipt, by their payment or refund ID. */
+  readonly registerRefused: ReadonlySet<string>;
 }
 
 /**
@@ -77,7 +79,7 @@ export class MissingReceiptsService {
     const givenUp = new Set<string>();
     for (const row of listed) {
       const lapsed = now.getTime() - row.createdAt.getTime() >= KEEP_TRYING_MS;
-      if (lapsed && (await this.mayGiveUp(this.provider, pass, row.id))) givenUp.add(row.id);
+      if (lapsed && (await this.mayGiveUp(this.provider, pass, row))) givenUp.add(row.id);
     }
     const numbers = await this.orders.numbersFor([...new Set(listed.map((row) => row.orderId))]);
     const reasonOf = (row: ReceiptRow) =>
@@ -118,14 +120,12 @@ export class MissingReceiptsService {
 
   /**
    * Staff may issue a receipt by hand only when the register surely does not have it. While the
-   * register issues nothing at all, staff cannot either, so the shop goes on trying.
+   * register issues nothing at all, or its own trouble is why this one was refused, staff cannot
+   * either, so the shop goes on trying.
    */
-  private async mayGiveUp(
-    provider: FiscalProvider,
-    pass: Pass,
-    receiptId: string,
-  ): Promise<boolean> {
-    if (pass.stopped !== null) return false;
+  private async mayGiveUp(provider: FiscalProvider, pass: Pass, row: ReceiptRow): Promise<boolean> {
+    const receiptId = row.id;
+    if (pass.stopped !== null || pass.registerRefused.has(sourceOf(row))) return false;
     try {
       return (await provider.receiptOutcome(receiptId)).status === 'not_found';
     } catch (error) {
@@ -139,15 +139,16 @@ export class MissingReceiptsService {
     const until = new Date(now.getTime() - LEAVE_TO_JOBS_MS);
     const pending = await this.pendingRows(since, until);
     const reasons = new Map<string, string>();
+    const registerRefused = new Set<string>();
 
     const sales = [
       ...pending.flatMap((row) => row.paymentId ?? []),
       ...(await this.salesWithoutRow(new Date(now.getTime() - KEEP_TRYING_MS), until)),
     ];
-    const stopped = await this.tryAll(provider, sales, reasons, (id) =>
+    const stopped = await this.tryAll(provider, sales, { reasons, registerRefused }, (id) =>
       this.receipts.issueSale(id),
     );
-    if (stopped !== null) return { reasons, stopped };
+    if (stopped !== null) return { reasons, registerRefused, stopped };
 
     // Read only now: a return whose sale receipt has just been settled is due too.
     const returns = [
@@ -156,7 +157,10 @@ export class MissingReceiptsService {
     ];
     return {
       reasons,
-      stopped: await this.tryAll(provider, returns, reasons, (id) => this.receipts.issueReturn(id)),
+      registerRefused,
+      stopped: await this.tryAll(provider, returns, { reasons, registerRefused }, (id) =>
+        this.receipts.issueReturn(id),
+      ),
     };
   }
 
@@ -164,7 +168,7 @@ export class MissingReceiptsService {
   private async tryAll(
     provider: FiscalProvider,
     ids: readonly string[],
-    reasons: Map<string, string>,
+    found: { reasons: Map<string, string>; registerRefused: Set<string> },
     issue: (id: string) => Promise<unknown>,
   ): Promise<string | null> {
     if (ids.length === 0) return null;
@@ -180,7 +184,10 @@ export class MissingReceiptsService {
         await issue(id);
       } catch (error) {
         const reason = reasonFor(error);
-        reasons.set(id, reason);
+        found.reasons.set(id, reason);
+        if (error instanceof FiscalProviderError && error.aboutRegister) {
+          found.registerRefused.add(id);
+        }
         this.logger.warn({ id, err: error }, 'Missing receipt not issued yet');
         // Checkbox went away: asking for the rest would only wait for timeouts. Any other trouble
         // may be this receipt's own, and must not hold up the others.

@@ -18,6 +18,7 @@ import { CodSaleReceiptJob } from '../../src/fiscalization/cod-sale-receipt.job.
 import { DropCodDraftOnCancelJob } from '../../src/fiscalization/drop-cod-draft-on-cancel.job.js';
 import { DropCodDraftOnReturnJob } from '../../src/fiscalization/drop-cod-draft-on-return.job.js';
 import { FiscalProviderError } from '../../src/fiscalization/fiscal-provider.js';
+import { FiscalReceiptsReader } from '../../src/fiscalization/fiscal-receipts.reader.js';
 import { FiscalReceiptsService } from '../../src/fiscalization/fiscal-receipts.service.js';
 import type { FiscalSettings } from '../../src/fiscalization/fiscal-receipts.service.js';
 import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
@@ -737,6 +738,46 @@ describe('COD receipts through the Nova Poshta waybill flow (real Postgres and R
 
       expect(await cod().dropDraft(parcel.shipmentId)).toBe('dropped');
       expect(checkbox.draftFor(parcel.number)).toBeUndefined();
+    });
+
+    it('drops a refused receipt too: nothing was sold (#569)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      checkbox.draftRefusal = 'ettn.wrong_amount';
+      await cod().registerDraft(parcel.shipmentId);
+
+      expect(await cod().dropDraft(parcel.shipmentId)).toBe('dropped');
+      expect(await receiptOf(order.paymentId)).toBeUndefined();
+    });
+
+    it('keeps the refused receipt of a collected parcel: staff still issue it (#569)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      checkbox.draftRefusal = 'ettn.wrong_amount';
+      await cod().registerDraft(parcel.shipmentId);
+      await collected(order.orderId);
+
+      expect(await cod().dropDraft(parcel.shipmentId)).toBe('none');
+      expect((await receiptOf(order.paymentId))?.status).toBe('failed');
+    });
+
+    it('lists a refused receipt for staff only once its parcel is collected (#569)', async () => {
+      const order = await codOrder();
+      const parcel = await waybill(order.orderId);
+      checkbox.draftRefusal = 'ettn.wrong_amount';
+      await cod().registerDraft(parcel.shipmentId);
+      const listed = async () =>
+        (await app.get(FiscalReceiptsReader).needingStaff()).map((item) => item.orderId);
+      const [event] = await database.db
+        .select({ payload: outboxEvents.payload })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, (await receiptOf(order.paymentId))?.id ?? ''));
+      // The alert needs the payment to tell whether the receipt is due.
+      expect(event?.payload).toMatchObject({ paymentId: order.paymentId });
+
+      expect(await listed()).not.toContain(order.orderId);
+      await collected(order.orderId);
+      expect(await listed()).toContain(order.orderId);
     });
 
     it('leaves an issued receipt alone', async () => {

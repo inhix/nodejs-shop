@@ -268,7 +268,8 @@ export class CodReceiptsService {
 
   /**
    * The waybill will not be collected (staff cancelled it, or the parcel came back): its draft is
-   * deleted at the provider, and our pending receipt with it.
+   * deleted at the provider, and our receipt with it. So is a refused one: there is no sale, and
+   * staff could never clear it. A failed receipt of a collected parcel stays: the sale took place.
    */
   async dropDraft(shipmentId: string): Promise<'dropped' | 'none' | 'not_configured'> {
     // Not the setting: a draft registered before it was switched off is still cleaned up.
@@ -283,21 +284,27 @@ export class CodReceiptsService {
         and(
           eq(fiscalReceipts.orderId, waybill.orderId),
           eq(fiscalReceipts.waybillNumber, waybill.waybillNumber),
-          eq(fiscalReceipts.status, 'pending'),
+          ne(fiscalReceipts.status, 'issued'),
         ),
       );
     if (row === undefined) return 'none';
+    if (row.status === 'failed' && (await this.isPaid(row.paymentId))) return 'none';
     if (row.draftRef !== null) await provider.deleteCodDraft(row.draftRef);
     await this.db.delete(fiscalReceipts).where(
       and(
         eq(fiscalReceipts.id, row.id),
-        eq(fiscalReceipts.status, 'pending'),
+        eq(fiscalReceipts.status, row.status),
         // Another worker may have moved it to a new waybill meanwhile (#423 M10).
         eq(fiscalReceipts.waybillNumber, waybill.waybillNumber),
       ),
     );
     this.logger.log({ shipmentId, orderId: waybill.orderId }, 'COD receipt draft dropped');
     return 'dropped';
+  }
+
+  private async isPaid(paymentId: string | null): Promise<boolean> {
+    if (paymentId === null) return false;
+    return (await this.payments.succeededAmong([paymentId])).has(paymentId);
   }
 
   private configured(): FiscalProvider | undefined {

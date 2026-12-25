@@ -53,7 +53,7 @@ export function receiptRecordable(
 ): boolean {
   return isReceiptRecordable(
     receipt,
-    payments.find((payment) => payment.id === receipt.paymentId),
+    payments.some((payment) => payment.id === receipt.paymentId && payment.status === 'succeeded'),
   );
 }
 

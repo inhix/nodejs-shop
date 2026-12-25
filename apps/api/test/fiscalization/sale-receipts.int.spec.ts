@@ -525,7 +525,13 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       .where(eq(outboxEvents.aggregateId, receiptId));
     expect(event).toEqual({
       type: 'fiscal_receipt.failed',
-      payload: { receiptId, orderId: order.orderId, kind: 'sale', reason: 'ERROR' },
+      payload: {
+        receiptId,
+        orderId: order.orderId,
+        kind: 'sale',
+        paymentId: order.paymentId,
+        reason: 'ERROR',
+      },
     });
     const sells = checkbox.sells;
     expect(await service().issueSale(order.paymentId)).toBe('failed');
@@ -979,7 +985,13 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         .where(eq(outboxEvents.aggregateId, row?.id ?? ''));
       expect(event).toEqual({
         type: 'fiscal_receipt.failed',
-        payload: { receiptId: row?.id, orderId: order.orderId, kind: 'return', reason: 'ERROR' },
+        payload: {
+          receiptId: row?.id,
+          orderId: order.orderId,
+          kind: 'return',
+          paymentId: null,
+          reason: 'ERROR',
+        },
       });
       const sells = checkbox.sells;
       expect(await service().issueReturn(refundId)).toBe('failed');
@@ -1289,6 +1301,20 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
       expect((await receiptOf(order.paymentId))?.status).toBe('pending');
       expect(await reports()).toMatchObject([{ receipts: [{ givenUp: false }] }]);
+    });
+
+    it('never gives up a receipt refused because of the register, nor holds up others (#569)', async () => {
+      const old = await waiting(100);
+      const other = await waiting(90);
+      refuseNext('online.need_to_go_offline');
+
+      await missing().report();
+
+      expect((await receiptOf(old.paymentId))?.status).toBe('pending');
+      expect((await receiptOf(other.paymentId))?.status).toBe('issued');
+      expect(await reports()).toMatchObject([
+        { total: 1, receipts: [{ reason: 'online.need_to_go_offline', givenUp: false }] },
+      ]);
     });
 
     it('gives up only as many as the alert lists, the oldest first', async () => {

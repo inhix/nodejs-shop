@@ -343,7 +343,11 @@ export class FiscalReceiptsService {
         .update(fiscalReceipts)
         .set({ status: 'failed', failureReason })
         .where(and(eq(fiscalReceipts.id, receiptId), eq(fiscalReceipts.status, 'pending')))
-        .returning({ orderId: fiscalReceipts.orderId, kind: fiscalReceipts.kind });
+        .returning({
+          orderId: fiscalReceipts.orderId,
+          kind: fiscalReceipts.kind,
+          paymentId: fiscalReceipts.paymentId,
+        });
       if (row === undefined) return false;
       // Staff must look: the payment or refund has no receipt; the alert email consumes it (#265).
       await this.outbox.write(
@@ -351,7 +355,7 @@ export class FiscalReceiptsService {
         {
           aggregateType: 'fiscal_receipt',
           aggregateId: receiptId,
-          payload: { receiptId, orderId: row.orderId, kind: row.kind, reason: failureReason },
+          payload: { receiptId, ...row, reason: failureReason },
         },
         tx,
       );
