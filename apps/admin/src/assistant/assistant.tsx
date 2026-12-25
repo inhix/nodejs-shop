@@ -10,5 +10,6 @@ import { AssistantPanel } from './assistant-panel';
 export async function Assistant({ role }: { role: Role }) {
   const client = await getApiClient();
   const status = await load(assistantStatusSchema, () => client.GET('/admin/assistant'));
-  return status.ok && status.data.available ? <AssistantPanel role={role} /> : null;
+  if (!status.ok || !status.data.available) return null;
+  return <AssistantPanel role={role} requests={status.data.requests} />;
 }

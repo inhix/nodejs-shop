@@ -1,4 +1,5 @@
-import type { AssistantEvent, AssistantMessage } from '@shop/contracts';
+import type { AssistantEvent, AssistantMessage, RequestDraft } from '@shop/contracts';
+import type { z } from 'zod';
 
 /** Something the assistant may look up while it answers. It only reads, never changes anything. */
 export interface AssistantLookup {
@@ -9,6 +10,16 @@ export interface AssistantLookup {
   readonly run: (value: string) => string | Promise<string>;
 }
 
+/**
+ * A draft the assistant may write for the person to check and send themselves. It becomes a
+ * `draft` event and ends the answer; the assistant cannot send it.
+ */
+export interface AssistantDrafting {
+  readonly name: string;
+  readonly description: string;
+  readonly schema: z.ZodType<RequestDraft>;
+}
+
 export interface AssistantRequest {
   /** The rules and what never changes between questions, so the provider can cache it. */
   readonly instructions: string;
@@ -17,6 +28,8 @@ export interface AssistantRequest {
   /** The conversation, ending with the question. */
   readonly messages: readonly AssistantMessage[];
   readonly lookups: readonly AssistantLookup[];
+  /** Undefined when this person cannot send requests. */
+  readonly drafting?: AssistantDrafting | undefined;
   /** Aborted when nobody waits for the answer any more. */
   readonly signal: AbortSignal;
 }

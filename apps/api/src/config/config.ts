@@ -31,6 +31,7 @@ export const OFFICIAL_PROVIDER_URLS = {
   NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
   CHECKBOX_API_URL: 'https://api.checkbox.ua',
   ANTHROPIC_API_URL: 'https://api.anthropic.com',
+  GITHUB_API_URL: 'https://api.github.com',
 } as const;
 
 /**
@@ -200,6 +201,17 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.ANTHROPIC_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // Requests to the developer (ADR 0039): the repository whose issues they become, and a token
+  // that may only write its issues, never logged. Both or neither; unset: no requests.
+  REQUESTS_GITHUB_REPOSITORY: z
+    .string()
+    .regex(/^[A-Za-z0-9-]+\/[\w.-]+$/, 'Expected owner/name')
+    .optional(),
+  REQUESTS_GITHUB_TOKEN: z.string().min(1).optional(),
+  GITHUB_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default(OFFICIAL_PROVIDER_URLS.GITHUB_API_URL)
+    .transform((url) => url.replace(/\/+$/, '')),
   // Email (ADR 0023): `ses` in production and staging, `mailpit` in development (Docker Compose),
   // unset for none (tests). The From address must be verified in SES; links go to STOREFRONT_URL.
   EMAIL_SENDER: z.enum(['ses', 'mailpit']).optional(),
@@ -351,6 +363,21 @@ export const appConfigSchema = configSchema
       config.NODE_ENV !== 'production' ||
       config.ANTHROPIC_API_URL === OFFICIAL_PROVIDER_URLS.ANTHROPIC_API_URL,
     { path: ['ANTHROPIC_API_URL'], message: 'Production must use Anthropic’s official API' },
+  )
+  .refine(
+    (config) =>
+      (config.REQUESTS_GITHUB_REPOSITORY === undefined) ===
+      (config.REQUESTS_GITHUB_TOKEN === undefined),
+    {
+      path: ['REQUESTS_GITHUB_TOKEN'],
+      message: 'Set REQUESTS_GITHUB_REPOSITORY and REQUESTS_GITHUB_TOKEN together, or neither',
+    },
+  )
+  .refine(
+    (config) =>
+      config.NODE_ENV !== 'production' ||
+      config.GITHUB_API_URL === OFFICIAL_PROVIDER_URLS.GITHUB_API_URL,
+    { path: ['GITHUB_API_URL'], message: 'Production must use GitHub’s official API' },
   )
   // Email (ADR 0023, #263): a sender needs a From address and the storefront for its links;
   // production sends through SES only.

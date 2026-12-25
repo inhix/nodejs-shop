@@ -167,6 +167,8 @@ import {
   assistantAnswerSchema,
   assistantQuestionSchema,
   assistantStatusSchema,
+  sendRequestSchema,
+  sentRequestSchema,
 } from './assistant/assistant.js';
 
 /** The session token from register or login, sent as `Authorization: Bearer <token>`. */
@@ -1865,7 +1867,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       security: SESSION_SECURITY,
       responses: {
         '200': {
-          description: '`available`: false without an Anthropic API key.',
+          description:
+            '`available`: false without an Anthropic API key. `requests`: whether this person can send requests to the developer.',
           content: { 'application/json': { schema: assistantStatusSchema } },
         },
         '401': unauthenticated,
@@ -1879,7 +1882,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['admin'],
       summary: "Ask the staff's helper (permission `assistant:use`)",
       description:
-        'Answers from the staff guide, in Ukrainian. `messages` is the whole conversation, ending with the question: the shop keeps none of it. At most 30 questions an hour for each person. The answer is streamed as `application/x-ndjson`, one `AssistantEvent` a line: `{"type":"text","text":"…"}` for each piece, then one `{"type":"end","reason":"…"}` with `complete`, `cut_off`, `refused` or `unavailable`. An answer without its `end` line was interrupted.',
+        'Answers from the staff guide, in Ukrainian. `messages` is the whole conversation, ending with the question: the shop keeps none of it. At most 30 questions an hour for each person. The answer is streamed as `application/x-ndjson`, one `AssistantEvent` a line: `{"type":"text","text":"…"}` for each piece, perhaps one `{"type":"draft","draft":{…}}` with a request to the developer for an administrator to check and send, then one `{"type":"end","reason":"…"}` with `complete`, `cut_off`, `refused` or `unavailable`. An answer without its `end` line was interrupted.',
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: assistantQuestionSchema } } },
       responses: {
@@ -1892,6 +1895,30 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '429': rateLimited,
         '503': problem('The helper is not set up (`assistant_not_configured`).'),
+      },
+    },
+  },
+  '/admin/assistant/requests': {
+    post: {
+      operationId: 'sendRequestToDeveloper',
+      tags: ['admin'],
+      summary: 'Send a request to the developer (permission `requests:send`)',
+      description:
+        'Creates an issue in the GitHub repository from the settings, from a draft the administrator has checked. At most 10 a day for each administrator. Sending twice creates two issues.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: sendRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The created issue.',
+          content: { 'application/json': { schema: sentRequestSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '429': rateLimited,
+        '503': problem(
+          'Requests are not set up (`requests_not_configured`), GitHub refused it (`request_not_sent`), or GitHub did not answer, so it may have been created (`request_maybe_sent`).',
+        ),
       },
     },
   },

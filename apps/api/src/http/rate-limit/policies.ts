@@ -205,4 +205,11 @@ export const RATE_LIMITS = {
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /** Requests to the developer (#549): each one notifies a person. */
+  developerRequestsPerUser: {
+    scope: 'developer-requests-user',
+    limit: 10,
+    windowMs: 24 * 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
 } as const satisfies Record<string, RateLimitPolicy>;

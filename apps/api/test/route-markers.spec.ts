@@ -269,6 +269,7 @@ describe('route markers', () => {
       'AdminOrdersController.returnOrder': 'orders:write',
       'AdminOrdersController.startFulfilment': 'orders:write',
       'AdminAssistantController.ask': 'assistant:use',
+      'AdminAssistantController.sendRequest': 'requests:send',
       'AdminAssistantController.status': 'assistant:use',
       'AdminAttentionController.list': 'orders:read',
       'AdminBulkShipmentsController.bulk': 'orders:write',

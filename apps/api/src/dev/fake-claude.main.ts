@@ -5,11 +5,12 @@
  */
 import { createServer } from 'node:http';
 
+import { withDrafts } from './fake-claude-drafts.js';
 import { createFakeClaude } from './fake-claude.js';
 
 const port = Number(process.env.FAKE_CLAUDE_PORT ?? '3011');
 const log = (line: string) => process.stdout.write(`${line}\n`);
-const handler = createFakeClaude({ delayMs: 40 });
+const handler = withDrafts(createFakeClaude({ delayMs: 40 }));
 
 createServer((request, response) => {
   handler(request, response).catch((error: unknown) => {

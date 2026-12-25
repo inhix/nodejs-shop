@@ -1,8 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Logger } from '@nestjs/common';
-import type { AssistantEnd, AssistantEvent } from '@shop/contracts';
+import type { AssistantEnd, AssistantEvent, RequestDraft } from '@shop/contracts';
+import { z } from 'zod';
 
-import type { AssistantLookup, AssistantRequest, TextAssistant } from './text-assistant.js';
+import type {
+  AssistantDrafting,
+  AssistantLookup,
+  AssistantRequest,
+  TextAssistant,
+} from './text-assistant.js';
 
 type Beta = Anthropic.Beta.Messages.BetaMessage;
 type Content = Anthropic.Beta.Messages.BetaContentBlock;
@@ -74,7 +80,10 @@ export class ClaudeAssistant implements TextAssistant {
             { type: 'text', text: request.instructions, cache_control: { type: 'ephemeral' } },
             { type: 'text', text: request.context },
           ],
-          tools: request.lookups.map(toolOf),
+          tools: [
+            ...request.lookups.map(toolOf),
+            ...(request.drafting === undefined ? [] : [draftToolOf(request.drafting)]),
+          ],
           tool_choice: { type: round < MAX_LOOKUP_ROUNDS ? 'auto' : 'none' },
           messages,
         },
@@ -90,6 +99,12 @@ export class ClaudeAssistant implements TextAssistant {
       if (message.stop_reason !== 'tool_use') return endOf(message.stop_reason);
 
       const content = withoutDeclinedCalls(message.content);
+      const draft = request.drafting && draftIn(content, request.drafting);
+      if (draft !== undefined) {
+        // The person decides what happens with it, so the answer is over.
+        yield { type: 'draft', draft };
+        return 'complete';
+      }
       messages.push(
         { role: 'assistant', content },
         { role: 'user', content: await runLookups(content, request.lookups) },
@@ -127,6 +142,21 @@ function toolOf({ name, description, argument }: AssistantLookup) {
   };
 }
 
+function draftToolOf({ name, description, schema }: AssistantDrafting) {
+  // The library's type wants the literal `object`, which this schema always is.
+  const input = z.toJSONSchema(schema, { io: 'input' }) as { type: 'object' };
+  return { name, description, input_schema: input };
+}
+
+/** Undefined also for a draft that breaks the rules: Claude is then told so, and tries again. */
+function draftIn(
+  content: Content[],
+  { name, schema }: AssistantDrafting,
+): RequestDraft | undefined {
+  const call = content.find((block) => block.type === 'tool_use' && block.name === name);
+  return call?.type === 'tool_use' ? schema.safeParse(call.input).data : undefined;
+}
+
 /**
  * When one model declined and another went on, the first one's thinking and calls must not be
  * sent back (docs/vendor/anthropic/messages-api.md); its text and the `fallback` mark stay.
@@ -150,7 +180,12 @@ async function runLookups(
       const lookup = lookups.find((candidate) => candidate.name === name);
       const value = lookup && (input as Record<string, unknown> | null)?.[lookup.argument.name];
       if (typeof value !== 'string' || !lookup?.argument.values.includes(value)) {
-        return { type: 'tool_result', tool_use_id: id, content: 'No such value.', is_error: true };
+        return {
+          type: 'tool_result',
+          tool_use_id: id,
+          content: 'Not a valid value.',
+          is_error: true,
+        };
       }
       return { type: 'tool_result', tool_use_id: id, content: await lookup.run(value) };
     }),

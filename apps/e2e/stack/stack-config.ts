@@ -19,6 +19,7 @@ export const PORTS = {
   admin: 4102,
   fakeNovaPoshta: 4110,
   fakeClaude: 4111,
+  fakeGithub: 4112,
   storage: 54533,
 } as const;
 
@@ -35,6 +36,7 @@ export const STOREFRONT = `http://localhost:${String(PORTS.storefront)}`;
 export const ADMIN = `http://localhost:${String(PORTS.admin)}`;
 export const FAKE_NOVA_POSHTA = `http://127.0.0.1:${String(PORTS.fakeNovaPoshta)}`;
 export const FAKE_CLAUDE = `http://127.0.0.1:${String(PORTS.fakeClaude)}`;
+export const FAKE_GITHUB = `http://127.0.0.1:${String(PORTS.fakeGithub)}`;
 export const API = `http://127.0.0.1:${String(PORTS.api)}`;
 
 /**
@@ -126,6 +128,10 @@ export function adminApiEnv(keys: StorageKeys): Record<string, string> {
     ANTHROPIC_API_URL: FAKE_CLAUDE,
     ANTHROPIC_API_KEY: 'e2e-fake',
     FAKE_CLAUDE_PORT: String(PORTS.fakeClaude),
+    GITHUB_API_URL: FAKE_GITHUB,
+    REQUESTS_GITHUB_REPOSITORY: 'e2e/requests',
+    REQUESTS_GITHUB_TOKEN: 'e2e-fake',
+    FAKE_GITHUB_PORT: String(PORTS.fakeGithub),
   };
 }
 

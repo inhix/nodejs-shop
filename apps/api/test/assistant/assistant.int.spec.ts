@@ -226,10 +226,10 @@ describe("the staff's helper (#549)", () => {
         (await from.inject({ method: 'GET', url: '/admin/assistant', headers })).json(),
       );
     const headers = await signIn('staff');
-    expect(await status(app, headers)).toEqual({ available: true });
+    expect(await status(app, headers)).toEqual({ available: true, requests: false });
     const without = await start({});
     try {
-      expect(await status(without, headers)).toEqual({ available: false });
+      expect(await status(without, headers)).toEqual({ available: false, requests: false });
       const ask = { method: 'POST', url: ASK, headers, payload: question('Як?') } as const;
       const response = await without.inject(ask);
       expect(response.statusCode).toBe(503);

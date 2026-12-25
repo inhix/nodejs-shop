@@ -1,8 +1,9 @@
+import { requestDraftSchema } from '@shop/contracts';
 import type { Role } from '@shop/contracts';
 import { guideFor, STAFF_GUIDE, topicsOfPage } from '@shop/staff-guide';
 import type { GuideArticle } from '@shop/staff-guide';
 
-import type { AssistantLookup } from './text-assistant.js';
+import type { AssistantDrafting, AssistantLookup } from './text-assistant.js';
 
 const RULES = `You are "Помічник", the helper inside the admin panel of a Ukrainian online fabric shop. The people who ask run the shop every day and are not technical. You explain how to do things in the admin panel.
 
@@ -21,8 +22,34 @@ How you answer
 - Where it helps, link to a page of the admin panel or to an answer in the guide, like this: [Замовлення](/orders) or [Як скасувати замовлення](/help/orders#cancel). Use only addresses listed below.
 - Never ask for a customer's name, phone, email or address. If someone writes one, don't repeat it.`;
 
+/**
+ * Requests to the developer (#549): `send` for those who can send them, `ask_admin` for staff
+ * where the shop has them, `off` where it does not.
+ */
+export type RequestAccess = 'send' | 'ask_admin' | 'off';
+
+const REQUESTS: Readonly<Record<RequestAccess, string>> = {
+  send: `Requests to the developer
+- This person can send the shop's developer a request: an idea (something the shop should be able to do) or a problem (something that does not work as the guide says). You write the draft with draft_request; the person reads it, changes it and sends it with a button. You cannot send it, so never say that it was sent.
+- First check the guide. If the shop can already do it, explain how instead of drafting.
+- Draft only when the person wants a change or reports a fault, not when they merely ask how something works. If you are not sure, offer it in one sentence.
+- If something important is missing, ask one or two short questions first: what they are trying to do and why, or, for a problem, what they pressed, what they expected and what happened. Then draft with what you have.
+- Write for a developer who has never heard of this conversation: what is needed, what for, how it is done today, and how one will see that it works. For a problem: the steps, what was expected, what happened. Use only what the person told you or the guide says, and mark nothing as certain that is not. Suggest no technical solution.
+- Before the draft say one short sentence, for example that it is ready to check. Do not repeat the draft's text in your answer. To change a draft, call draft_request again with the whole new version.`,
+  ask_admin:
+    'If this person wants something the shop cannot do, or something does not work, tell them to ask an administrator, who can send the developer a request from this chat.',
+  off: 'If this person wants something the shop cannot do, or something does not work, tell them to speak to the owner of the shop. You cannot pass anything on.',
+};
+
+export const REQUEST_DRAFTING: AssistantDrafting = {
+  name: 'draft_request',
+  description:
+    "Shows the administrator a draft of a request to the shop's developer, to check, edit and send. `title`: what is wanted, in a few words. `text`: the request. Both in natural Ukrainian, plain text. `english`: the same in two or three plain English sentences. No names, phones, emails or addresses of customers in any of them.",
+  schema: requestDraftSchema,
+};
+
 /** The rules and the guide's questions: the same for everyone with this role, so it is cached. */
-export function instructionsFor(role: Role): string {
+export function instructionsFor(role: Role, requests: RequestAccess): string {
   const guide = guideFor(role);
   const hidden = STAFF_GUIDE.filter((article) => !guide.includes(article));
   const contents = guide.map(
@@ -38,6 +65,7 @@ export function instructionsFor(role: Role): string {
       : `You are talking to a member of staff who is not an administrator. Only administrators can open ${hidden
           .map(({ title }) => `«${title}»`)
           .join(', ')}: for those, send the person to an administrator.`,
+    REQUESTS[requests],
     `The guide's topics and questions:\n\n${contents.join('\n\n')}`,
   ].join('\n\n');
 }
