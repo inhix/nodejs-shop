@@ -135,8 +135,7 @@ describe('storefront catalog (real Postgres)', () => {
     if (options.stock !== undefined && first !== undefined) {
       await admin('PUT', `/admin/variants/${first.id}/stock`, {
         available: options.stock,
-        expectedOnHand: 0,
-        expectedReserved: 0,
+        version: 1,
         reason: 'received',
       });
     }
@@ -529,8 +528,7 @@ describe('storefront catalog (real Postgres)', () => {
       const product = adminProductSchema.parse(response.json());
       await admin('PUT', `/admin/variants/${product.variants[0]?.id ?? ''}/stock`, {
         available: stock,
-        expectedOnHand: 0,
-        expectedReserved: 0,
+        version: 1,
         reason: 'received',
       });
       return product;
@@ -621,8 +619,7 @@ describe('storefront catalog (real Postgres)', () => {
       if (stock > 0) {
         await admin('PUT', `/admin/variants/${product.variants[0]?.id ?? ''}/stock`, {
           available: stock,
-          expectedOnHand: 0,
-          expectedReserved: 0,
+          version: 1,
           reason: 'received',
         });
       }

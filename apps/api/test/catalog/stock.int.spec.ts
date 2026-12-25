@@ -126,8 +126,8 @@ describe('stock levels (real Postgres)', () => {
   it('creates a stock row with every new variant, shown on the product', async () => {
     const product = await newProduct();
     expect(product.variants.map((variant) => variant.stock)).toEqual([
-      { onHand: 0, reserved: 0, available: 0 },
-      { onHand: 0, reserved: 0, available: 0 },
+      { onHand: 0, reserved: 0, available: 0, version: 1 },
+      { onHand: 0, reserved: 0, available: 0, version: 1 },
     ]);
     const added = await call('POST', `/admin/products/${product.id}/variants`, {
       sku: unique('SKU'),
@@ -152,7 +152,7 @@ describe('stock levels (real Postgres)', () => {
     expect(
       (await call('GET', `/admin/variants/${variantId}/stock`, undefined, customer)).statusCode,
     ).toBe(403);
-    const body = { available: 5, expectedOnHand: 0, expectedReserved: 0, reason: 'received' };
+    const body = { available: 5, version: 1, reason: 'received' };
     expect((await setStock(variantId, body, customer)).statusCode).toBe(403);
   });
 
@@ -161,8 +161,7 @@ describe('stock levels (real Postgres)', () => {
     const variantId = product.variants[0]?.id ?? '';
     const response = await setStock(variantId, {
       available: 20,
-      expectedOnHand: 0,
-      expectedReserved: 0,
+      version: 1,
       reason: 'received',
     });
     expect(response.statusCode).toBe(200);
@@ -171,6 +170,7 @@ describe('stock levels (real Postgres)', () => {
       onHand: 20,
       reserved: 0,
       available: 20,
+      version: 2,
     });
     const [entry] = await database.db
       .select()
@@ -196,52 +196,51 @@ describe('stock levels (real Postgres)', () => {
     const variantId = await newVariantId();
     await setStock(variantId, {
       available: 10,
-      expectedOnHand: 0,
-      expectedReserved: 0,
+      version: 1,
       reason: 'count',
     });
     const stale = await setStock(variantId, {
       available: 12,
-      expectedOnHand: 0,
-      expectedReserved: 0,
+      version: 1,
       reason: 'count',
     });
     expect(stale.statusCode).toBe(409);
     expect(problemDetailsSchema.parse(stale.json())).toMatchObject({
       code: 'stock_changed',
-      currentOnHand: 10,
+      currentVersion: 2,
     });
   });
 
   it('adds what orders reserved to a count that leaves it out (#484 W1)', async () => {
     const variantId = await newVariantId();
-    const count = (available: number, expectedOnHand: number, expectedReserved: number) =>
-      setStock(variantId, { available, expectedOnHand, expectedReserved, reason: 'count' });
-    await count(10, 0, 0);
+    const count = (available: number, version: number) =>
+      setStock(variantId, { available, version, reason: 'count' });
+    await count(10, 1);
     await database.db
       .update(stockLevels)
       .set({ reserved: 6 })
       .where(eq(stockLevels.variantId, variantId));
     // An order placed after the page was opened: on hand is the same, but not what is free.
-    const stale = await count(3, 10, 0);
+    const stale = await count(3, 2);
     expect(stale.statusCode).toBe(409);
     expect(problemDetailsSchema.parse(stale.json())).toMatchObject({
       code: 'stock_changed',
-      currentOnHand: 10,
-      currentReserved: 6,
+      currentVersion: 3,
     });
-    expect(variantStockSchema.parse((await count(3, 10, 6)).json())).toEqual({
+    expect(variantStockSchema.parse((await count(3, 3)).json())).toEqual({
       variantId,
       onHand: 9,
       reserved: 6,
       available: 3,
+      version: 4,
     });
     // An empty shelf leaves the goods of open orders.
-    expect(variantStockSchema.parse((await count(0, 9, 6)).json())).toEqual({
+    expect(variantStockSchema.parse((await count(0, 4)).json())).toEqual({
       variantId,
       onHand: 6,
       reserved: 6,
       available: 0,
+      version: 5,
     });
     const entries = await database.db
       .select({ changes: auditLog.changes })
@@ -263,18 +262,24 @@ describe('stock levels (real Postgres)', () => {
       .where(eq(stockLevels.variantId, variantId));
     const first = await setStock(variantId, {
       available: max,
-      expectedOnHand: 5,
-      expectedReserved: 5,
+      version: 2,
       reason: 'count',
     });
     expect(first.statusCode).toBe(200);
     const corrected = await setStock(variantId, {
       available: 1,
-      expectedOnHand: max + 5,
-      expectedReserved: 5,
+      version: 3,
       reason: 'correction',
     });
     expect(variantStockSchema.parse(corrected.json())).toMatchObject({ onHand: 6, available: 1 });
+  });
+
+  it('refuses a request without the version, or with the numbers sent before it', async () => {
+    const variantId = await newVariantId();
+    const body = { available: 1, reason: 'count' };
+    expect((await setStock(variantId, body)).statusCode).toBe(400);
+    const before = { ...body, expectedOnHand: 0, expectedReserved: 0 };
+    expect((await setStock(variantId, before)).statusCode).toBe(400);
   });
 
   it('records nothing when the count does not change', async () => {
@@ -283,8 +288,7 @@ describe('stock levels (real Postgres)', () => {
       (
         await setStock(variantId, {
           available: 0,
-          expectedOnHand: 0,
-          expectedReserved: 0,
+          version: 1,
           reason: 'count',
         })
       ).statusCode,
@@ -304,8 +308,7 @@ describe('stock levels (real Postgres)', () => {
       (
         await setStock(first.id, {
           available: 1,
-          expectedOnHand: 0,
-          expectedReserved: 0,
+          version: 1,
           reason: 'stolen',
         })
       ).statusCode,
@@ -314,8 +317,7 @@ describe('stock levels (real Postgres)', () => {
       (
         await setStock(first.id, {
           available: -1,
-          expectedOnHand: 0,
-          expectedReserved: 0,
+          version: 1,
           reason: 'count',
         })
       ).statusCode,
@@ -324,8 +326,7 @@ describe('stock levels (real Postgres)', () => {
       (
         await setStock(randomUUID(), {
           available: 1,
-          expectedOnHand: 0,
-          expectedReserved: 0,
+          version: 1,
           reason: 'count',
         })
       ).statusCode,
@@ -335,8 +336,7 @@ describe('stock levels (real Postgres)', () => {
       (
         await setStock(second.id, {
           available: 1,
-          expectedOnHand: 0,
-          expectedReserved: 0,
+          version: 1,
           reason: 'count',
         })
       ).statusCode,
@@ -352,14 +352,12 @@ describe('stock levels (real Postgres)', () => {
         const responses = await Promise.all([
           setStock(variantId, {
             available: 5,
-            expectedOnHand: 0,
-            expectedReserved: 0,
+            version: 1,
             reason: 'count',
           }),
           setStock(variantId, {
             available: 7,
-            expectedOnHand: 0,
-            expectedReserved: 0,
+            version: 1,
             reason: 'count',
           }),
         ]);
@@ -372,8 +370,7 @@ describe('stock levels (real Postgres)', () => {
     const variantId = await newVariantId();
     await setStock(variantId, {
       available: 10,
-      expectedOnHand: 0,
-      expectedReserved: 0,
+      version: 1,
       reason: 'count',
     });
     const sale = await database.pool.connect();
@@ -383,21 +380,21 @@ describe('stock levels (real Postgres)', () => {
       await sale.query('SELECT 1 FROM stock_levels WHERE variant_id = $1 FOR UPDATE', [variantId]);
       const change = setStock(variantId, {
         available: 15,
-        expectedOnHand: 10,
-        expectedReserved: 0,
+        version: 2,
         reason: 'received',
       });
       // The request is waiting for the lock: Postgres reports it, no sleep needed (#109).
       await waitForLockWait(database.pool);
-      await sale.query('UPDATE stock_levels SET on_hand = on_hand - 1 WHERE variant_id = $1', [
-        variantId,
-      ]);
+      await sale.query(
+        'UPDATE stock_levels SET on_hand = on_hand - 1, version = version + 1 WHERE variant_id = $1',
+        [variantId],
+      );
       await sale.query('COMMIT');
       const response = await change;
       expect(response.statusCode).toBe(409);
       expect(problemDetailsSchema.parse(response.json())).toMatchObject({
         code: 'stock_changed',
-        currentOnHand: 9,
+        currentVersion: 3,
       });
     } finally {
       // A no-op after COMMIT; after a failed assertion it frees the lock (#109).
@@ -426,14 +423,13 @@ describe('stock levels (real Postgres)', () => {
       .select()
       .from(stockLevels)
       .where(eq(stockLevels.variantId, legacy.id));
-    expect(rows).toEqual([expect.objectContaining({ onHand: 0, reserved: 0 })]);
+    expect(rows).toEqual([expect.objectContaining({ onHand: 0, reserved: 0, version: 1 })]);
     // Leaves rows that already exist untouched.
     expect(
       code(
         await setStock(legacy.id, {
           available: 1,
-          expectedOnHand: 1,
-          expectedReserved: 0,
+          version: 2,
           reason: 'count',
         }),
       ),

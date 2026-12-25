@@ -10015,7 +10015,7 @@
             }
           },
           "409": {
-            "description": "On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`).",
+            "description": "The stock changed since `version` (`stock_changed`, with `currentVersion`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14635,15 +14635,8 @@
             "maximum": 1000000000,
             "description": "Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m."
           },
-          "expectedOnHand": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "expectedReserved": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
+          "version": {
+            "$ref": "#/components/schemas/Version"
           },
           "reason": {
             "$ref": "#/components/schemas/StockChangeReason"
@@ -14651,8 +14644,7 @@
         },
         "required": [
           "available",
-          "expectedOnHand",
-          "expectedReserved",
+          "version",
           "reason"
         ],
         "additionalProperties": false
@@ -17900,12 +17892,16 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
           }
         },
         "required": [
           "onHand",
           "reserved",
-          "available"
+          "available",
+          "version"
         ],
         "additionalProperties": false,
         "description": "In pieces, or in steps of 10 cm of fabric: 500 is 50 m."
@@ -18018,6 +18014,9 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          },
           "variantId": {
             "type": "string",
             "format": "uuid",
@@ -18028,6 +18027,7 @@
           "onHand",
           "reserved",
           "available",
+          "version",
           "variantId"
         ],
         "additionalProperties": false,
