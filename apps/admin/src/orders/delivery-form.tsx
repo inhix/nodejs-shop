@@ -12,16 +12,15 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
-import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
 import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { changeDelivery } from './delivery-actions';
-import { RECIPIENT_FIELDS } from './delivery-state';
+import { changedRecipient, RECIPIENT_FIELDS } from './delivery-state';
 import type { DeliveryState } from './delivery-state';
 
 const send = keepingTyped<DeliveryState>(changeDelivery, (form) => ({
   result: 'unavailable',
-  typed: typedIn(form, RECIPIENT_FIELDS),
+  typed: changedRecipient(form),
 }));
 
 interface DeliveryFormProps {
