@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { inlineScriptHashes } from '../../src/http/api-docs.js';
+import { rateLimited, RateLimiter } from '../../src/http/rate-limit/rate-limiter.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 
 /** No reachable database or Redis: neither is needed for these routes. */
@@ -52,6 +53,30 @@ describe('security headers', () => {
       'referrer-policy': 'no-referrer',
       'strict-transport-security': expect.stringContaining('max-age=') as unknown,
     });
+  });
+
+  // Fastify answers a malformed URL itself, before helmet's hook: its headers are our own copy.
+  it('are the same on a malformed URL as on any other answer (#427 O9)', async () => {
+    const own = ['content-type', 'content-length', 'date', 'x-request-id', 'connection'];
+    const headersOf = async (url: string, status: number) => {
+      const response = await app.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(status);
+      return Object.fromEntries(
+        Object.entries(response.headers).filter(([name]) => !own.includes(name)),
+      );
+    };
+
+    expect(await headersOf('/auth/%E0%A4%A', 400)).toEqual(await headersOf('/no-such-url', 404));
+  });
+
+  it('are set on a refused request too (#427 TO16)', async () => {
+    const limiter = vi
+      .spyOn(app.get(RateLimiter), 'consume')
+      .mockRejectedValueOnce(rateLimited(1_000));
+    const response = await app.inject({ method: 'GET', url: '/does-not-exist' });
+    limiter.mockRestore();
+    expect(response.statusCode).toBe(429);
+    expect(response.headers['content-security-policy']).toBe(DENY_ALL);
   });
 
   it('let the API docs page load its own script and nothing from elsewhere', async () => {

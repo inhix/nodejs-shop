@@ -29,6 +29,22 @@ export const newPasswordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWOR
 /** A first or last name, as people type it; no control or invisible characters (#128). */
 export const personNameSchema = lineTextSchema(100);
 
+/** Letters of any Latin or Cyrillic alphabet with their accents, apostrophes, hyphens, spaces. */
+const PERSON_NAME = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{M}'’ʼ‘´`\-‐‑\p{Zs}]+$/u;
+
+/**
+ * Whether a text can be a name. Names stand in emails from the shop, so they must not carry a
+ * link or a phone number (#476 U4): no dots, slashes or digits.
+ */
+export function isPersonName(text: string): boolean {
+  return PERSON_NAME.test(text) && /\p{L}/u.test(text);
+}
+
+/** A name given for a new account. A changed one is checked by the API (`PATCH /me`). */
+export const newPersonNameSchema = personNameSchema
+  .refine(isPersonName, 'Only letters, apostrophes, hyphens and spaces.')
+  .meta({ description: 'Latin or Cyrillic letters, apostrophes, hyphens and spaces only.' });
+
 export const userSchema = z
   .object({
     id: z.uuid(),
@@ -86,8 +102,8 @@ export const registerRequestSchema = z
   .strictObject({
     email: emailSchema,
     password: newPasswordSchema,
-    firstName: personNameSchema,
-    lastName: personNameSchema,
+    firstName: newPersonNameSchema,
+    lastName: newPersonNameSchema,
     locale: localeSchema.default('uk'),
   })
   .meta({ id: 'RegisterRequest' });
@@ -105,7 +121,7 @@ export const updateProfileRequestSchema = z
   .meta({
     id: 'UpdateProfileRequest',
     description:
-      'Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts.',
+      'Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts.',
   });
 
 export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
