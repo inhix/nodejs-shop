@@ -25,6 +25,7 @@ import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ProblemException } from '../http/problem-details.filter.js';
+import { lineName } from './line-name.js';
 import { PENDING_PAYMENT_STATES } from './order-payment-state.js';
 import type { PendingPaymentStates } from './order-payment-state.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
@@ -47,7 +48,7 @@ import {
   orders,
   orderStatusHistory,
 } from './orders.schema.js';
-import { sampleCode, sampleName } from './sample-line.js';
+import { sampleCode } from './sample-line.js';
 
 /** All prices are hryvnias (#112). */
 const CURRENCY = 'UAH';
@@ -728,12 +729,8 @@ export class OrdersService {
       .orderBy(asc(orderItems.id));
     return {
       lines: lines.map((line) => ({
-        ...(line.kind === 'sample'
-          ? {
-              name: sampleName(line.productName.uk, line.attributes, 'uk'),
-              sku: sampleCode(line.sku),
-            }
-          : { name: line.productName.uk, sku: line.sku }),
+        name: lineName({ ...line, name: line.productName.uk }, 'uk'),
+        sku: line.kind === 'sample' ? sampleCode(line.sku) : line.sku,
         unitPrice: line.unitPriceAmount,
         quantity: line.quantity,
         measure: line.measure,

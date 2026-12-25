@@ -176,6 +176,8 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   money will be returned; a parcel back with the shop is a received return), `order.refunded`
   (amount, card or bank transfer). Staff's cancel reason is never shown; refunds promise no
   number of days. No "parcel arrived" email: Nova Poshta texts the recipient.
+  *Amended by #433 (R7), 2026-12-25:* the confirmation names each line with its variant ("Льон,
+  синій"), and so does the fiscal receipt: two colours of one fabric looked the same.
 - **Staff alerts** to `STAFF_ALERT_EMAIL` (required in production) in Ukrainian, with the order
   number, amounts, reasons and record IDs, never customer contact details: `payment.excess`,
   `refund.succeeded` with reason `manual`, and two new events written in the transaction that
