@@ -36,6 +36,10 @@ import {
   ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../../src/notifications/staff-alerts.job.js';
+import {
+  ParcelLostAlertJob,
+  TrackingStoppedAlertJob,
+} from '../../src/notifications/parcel-alerts.job.js';
 import { StaffAlerts } from '../../src/notifications/staff-alerts.service.js';
 import { formatMoney } from '../../src/notifications/templates/format.js';
 import { payments, refunds } from '../../src/payments/payments.schema.js';
@@ -43,7 +47,7 @@ import { PaymentsService } from '../../src/payments/payments.service.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { ShipmentsService } from '../../src/shipping/shipments.service.js';
 import { shipments } from '../../src/shipping/shipping.schema.js';
-import { orders } from '../../src/orders/orders.schema.js';
+import { orders, orderStatusHistory } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
 import type { OrderEventPayload } from '../../src/orders/orders.events.js';
@@ -526,6 +530,28 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain('Ми отримали повернення');
     });
 
+    it.each([
+      ['system', 'Ми отримали повернення'],
+      ['staff', 'не вдалося доставити'],
+    ] as const)('a sent parcel ended by %s says "%s" (#433 R2)', async (actorType, words) => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'refund_pending' });
+      await database.db.insert(orderStatusHistory).values({
+        orderId: order.orderId,
+        fromStatus: 'shipped',
+        toStatus: 'refund_pending',
+        event: 'parcel_returned',
+        actorType,
+      });
+
+      await new OrderRefundPendingEmailJob(emails()).handle(
+        statusEvent(order.orderId, 'refund_pending', 'shipped'),
+      );
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.text).toContain(words);
+      expect(sender.sent[0]?.text).toContain('Ми повернемо');
+    });
+
     it('money returned: the refunded amount, to the card', async () => {
       const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
       await refund(order.orderId, await cardPayment(order.orderId), {
@@ -828,6 +854,31 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         `[Магазин] Накладну не створено: замовлення №${String(row?.number)}`,
       );
       expect(sender.sent[0]?.text).toContain(words);
+    });
+
+    it('alerts to a lost parcel, and to one no longer tracked, naming the order (#433 R2)', async () => {
+      const { orderId } = await placed();
+      const [row] = await database.db.select().from(orders).where(eq(orders.id, orderId));
+      const shipmentId = randomUUID();
+
+      await new ParcelLostAlertJob(alerts()).handle(
+        envelope('shipment.lost', shipmentId, { shipmentId, orderId, carrierStatusCode: '124' }),
+      );
+      for (const reason of ['too_long', 'waybill_gone'] as const) {
+        await new TrackingStoppedAlertJob(alerts()).handle(
+          envelope('shipment.tracking_stopped', shipmentId, { shipmentId, orderId, reason }),
+        );
+      }
+
+      const number = String(row?.number);
+      expect(sender.sent.map((email) => email.subject)).toEqual([
+        `[Магазин] Нова пошта втратила посилку: замовлення №${number}`,
+        `[Магазин] Магазин більше не відстежує посилку: замовлення №${number}`,
+        `[Магазин] Магазин більше не відстежує посилку: замовлення №${number}`,
+      ]);
+      expect(sender.sent[1]?.text).toContain('понад 60 днів');
+      expect(sender.sent[2]?.text).toContain('не знаходить накладну');
+      for (const email of sender.sent) expect(email.text).toContain('«Закрити посилку»');
     });
 
     it('sends no alert without STAFF_ALERT_EMAIL', async () => {

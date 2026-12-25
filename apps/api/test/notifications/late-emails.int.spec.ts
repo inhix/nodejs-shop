@@ -400,6 +400,8 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.order_refund_pending': 'order.refund_pending',
       'notifications.order_refunded': 'order.refunded',
       'notifications.alert_fiscal_receipts_overdue': 'fiscal_receipt.overdue',
+      'notifications.alert_parcel_lost': 'shipment.lost',
+      'notifications.alert_tracking_stopped': 'shipment.tracking_stopped',
       'notifications.alert_excess_payment': 'payment.excess',
       'notifications.alert_manual_refund': 'refund.succeeded',
       'notifications.alert_refund_failed': 'refund.failed',

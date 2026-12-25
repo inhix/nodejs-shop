@@ -43,7 +43,32 @@ export function outboundStatus(code: string): TrackedStatus {
 
 /** The shipment status a code on the return waybill means: returned once received. */
 export function returnStatus(code: string): TrackedStatus {
+  if (outboundStatus(code) === 'lost') return 'lost'; // destroyed on its way back (#470 S7)
   return RECEIVED.has(code) ? 'returned' : 'returning';
+}
+
+/**
+ * Whether Nova Poshta no longer knows the waybill of a parcel it had taken (#470 S7): deleted (2),
+ * or not found (3) twice in a row, since one such answer could be a mistake. Tracking it further
+ * would never tell how the parcel ended.
+ */
+export function waybillGone(code: string, previousCode: string | null): boolean {
+  return code === '2' || (code === '3' && previousCode === '3');
+}
+
+/**
+ * Whether staff may close the parcel by hand (#433 R2): it is lost, or no longer tracked, so
+ * tracking will never move its order. A parcel still tracked is left to tracking.
+ */
+export function closableByStaff(shipment: {
+  readonly status: ShipmentStatus;
+  readonly trackingStoppedAt: Date | null;
+}): boolean {
+  if (shipment.status === 'lost') return true;
+  return (
+    shipment.trackingStoppedAt !== null &&
+    ['in_transit', 'arrived', 'returning'].includes(shipment.status)
+  );
 }
 
 /** Statuses tracking still checks. */
