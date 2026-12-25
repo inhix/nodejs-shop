@@ -1,23 +1,26 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 
 import { runSql } from '../stack/containers.js';
 import { CONTAINERS } from '../stack/stack-config.js';
 import {
   addToCart,
   checkAccessibility,
+  emailText,
   expect,
   fillCheckout,
   hydrated,
+  linkIn,
   placeOrder,
   stack,
   test,
+  uniqueEmail,
   uniquePhone,
 } from './shop.js';
 
 test('a customer registers, signs out, signs back in and finds the order in the account', async ({
   page,
 }, testInfo) => {
-  const email = `e2e-${randomBytes(4).toString('hex')}@example.com`;
+  const email = uniqueEmail();
   const password = randomBytes(12).toString('base64url');
 
   await page.goto('/register');
@@ -65,9 +68,7 @@ test('a customer saves their details, and checkout fills them in @phone', async 
   await hydrated(register);
   await page.getByLabel("Ім'я").fill('Олена');
   await page.getByLabel('Прізвище').fill('Коваль');
-  await page
-    .getByLabel('Електронна пошта')
-    .fill(`e2e-${randomBytes(4).toString('hex')}@example.com`);
+  await page.getByLabel('Електронна пошта').fill(uniqueEmail());
   await page.getByLabel('Пароль', { exact: true }).fill(randomBytes(12).toString('base64url'));
   await register.click();
   await expect(page).toHaveURL(/\/account$/);
@@ -131,7 +132,7 @@ test('a confirmation link opened signed out asks to sign in, then confirms (#476
   page,
   context,
 }, testInfo) => {
-  const email = `e2e-${randomBytes(4).toString('hex')}@example.com`;
+  const email = uniqueEmail();
   const password = randomBytes(12).toString('base64url');
   await page.goto('/register');
   const register = page.getByRole('button', { name: 'Зареєструватися' });
@@ -143,17 +144,11 @@ test('a confirmation link opened signed out asks to sign in, then confirms (#476
   await register.click();
   await expect(page.getByText(/Підтвердіть пошту/)).toBeVisible();
 
-  // The stack sends no email: the link's token is put where the email job would store it.
-  const token = randomBytes(32).toString('base64url');
-  const hash = createHash('sha256').update(token).digest('hex');
-  runSql(
-    CONTAINERS.postgres,
-    `UPDATE users SET email_verification_token_hash = '${hash}',
-       email_verification_expires_at = now() + interval '1 hour' WHERE email = '${email}';`,
-  );
+  // The link the worker emailed, opened in a browser that is signed out.
+  const link = linkIn(await emailText(email, 'Підтвердіть'), /^\/verify-email$/);
   await context.clearCookies();
 
-  await page.goto(`/verify-email#token=${token}`);
+  await page.goto(link);
   await expect(page.getByText(/Увійдіть, щоб підтвердити пошту/)).toBeVisible();
   await expect(page).toHaveURL(/\/verify-email$/);
   await checkAccessibility(page, testInfo, '/verify-email');
@@ -174,7 +169,7 @@ test('a confirmation link opened signed out asks to sign in, then confirms (#476
 test('a session ended during checkout asks to sign in again, and the cart is there (#430)', async ({
   page,
 }, testInfo) => {
-  const email = `e2e-${randomBytes(4).toString('hex')}@example.com`;
+  const email = uniqueEmail();
   const password = randomBytes(12).toString('base64url');
   await page.goto('/register');
   const register = page.getByRole('button', { name: 'Зареєструватися' });

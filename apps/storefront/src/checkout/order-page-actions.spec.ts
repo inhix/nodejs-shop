@@ -202,6 +202,16 @@ describe('openOrderFromLink', () => {
     expect(state.sets[0]?.value).toContain(`${ID}.${ORDER_TOKEN}`);
   });
 
+  it("keeps the browser's earlier guest orders beside the opened one (TP8 of #430)", async () => {
+    const earlier = `0193b6d0-0000-7000-8000-0000000000ee.${'e'.repeat(43)}`;
+    state.cookies.set('__Host-orders', earlier);
+    state.answers.set('GET /store/orders/{id}', [{ status: 200, body: order() }]);
+
+    await openOrderFromLink(ID, ORDER_TOKEN);
+
+    expect(state.sets[0]?.value).toBe(`${earlier},${ID}.${ORDER_TOKEN}`);
+  });
+
   it('keeps nothing when the API refuses the token', async () => {
     state.answers.set('GET /store/orders/{id}', [{ status: 404, body: problem(404, 'not_found') }]);
 
