@@ -20,6 +20,8 @@ import { getCartToken } from '../cart/cart-token';
 export interface DiscountState {
   readonly at: number;
   readonly applied?: DiscountCheck;
+  /** With an error: the code as typed, to refill the field (React resets a form after its action). */
+  readonly refusedCode?: string;
   /** `discount_code_invalid`, `discount_code_minimum`, …, `rate_limited`, … */
   readonly error?: string;
   /** With `discount_code_minimum`: the order total the code needs. */
@@ -38,8 +40,9 @@ export async function applyDiscount(
   form: FormData,
 ): Promise<DiscountState> {
   const at = Date.now();
+  const refusedCode = text(form, 'code').slice(0, 32);
   const code = discountCodeTextSchema.safeParse(form.get('code'));
-  if (!code.success) return { at, error: 'discount_code_invalid' };
+  if (!code.success) return { at, refusedCode, error: 'discount_code_invalid' };
   const cartToken = await getCartToken();
   const client = await getApiClient();
   try {
@@ -49,12 +52,21 @@ export async function applyDiscount(
     });
     if (response.ok) {
       const applied = discountCheckSchema.safeParse(data);
-      return applied.success ? { at, applied: applied.data } : { at, error: 'unknown_error' };
+      return applied.success
+        ? { at, applied: applied.data }
+        : { at, refusedCode, error: 'unknown_error' };
     }
     const minimum = minimumSchema.safeParse(error);
-    if (minimum.success) return { at, error: minimum.data.code, minOrder: minimum.data.minOrder };
-    return { at, error: toApiError(error, response).code };
+    if (minimum.success) {
+      return { at, refusedCode, error: minimum.data.code, minOrder: minimum.data.minOrder };
+    }
+    return { at, refusedCode, error: toApiError(error, response).code };
   } catch (thrown) {
-    return { at, error: toApiError(thrown).code };
+    return { at, refusedCode, error: toApiError(thrown).code };
   }
+}
+
+function text(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === 'string' ? value.trim() : '';
 }

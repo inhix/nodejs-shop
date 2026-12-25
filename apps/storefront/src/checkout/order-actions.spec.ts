@@ -338,6 +338,53 @@ describe('placeOrder', () => {
     expect(result).toMatchObject({ formError: 'unknown_error', key: KEY });
   });
 
+  it('keeps the changed total for the discount after another refusal (#430 P9)', async () => {
+    const withCode = (amount: number, key: string) =>
+      form({ discountCode: 'SUMMER10', expectedAmount: String(amount), idempotencyKey: key });
+    state.answers.set('/store/checkout', {
+      status: 409,
+      body: problem(409, 'price_changed', { total: money(48_600) }),
+    });
+    const repriced = await placeOrder(IDLE, withCode(45_000, KEY));
+    expect(repriced.discount).toEqual({ code: 'SUMMER10', total: money(48_600) });
+
+    for (const answer of [
+      { status: 409, body: problem(409, 'cod_limit') },
+      { status: 400, body: problem(400, 'validation_error') },
+      { status: 500, body: {} },
+      { status: 201, body: { orderId: 'nope' } },
+      'throw',
+    ] satisfies Answer[]) {
+      state.answers.set('/store/checkout', answer);
+      const refused = await placeOrder(repriced, withCode(48_600, repriced.key));
+      expect(refused.discount).toEqual({ code: 'SUMMER10', total: money(48_600) });
+    }
+    const unfilled = withCode(48_600, repriced.key);
+    unfilled.set('lastName', '');
+    expect((await placeOrder(repriced, unfilled)).discount?.total).toEqual(money(48_600));
+  });
+
+  it('does not bring a refused discount code back with a later refusal (#430 P9)', async () => {
+    state.answers.set('/store/checkout', {
+      status: 409,
+      body: problem(409, 'discount_code_expired'),
+    });
+    const first = await placeOrder(IDLE, form({ discountCode: 'SUMMER10' }));
+    expect(first.discount).toEqual({ code: 'SUMMER10', total: null });
+    state.answers.set('/store/checkout', { status: 409, body: problem(409, 'cod_limit') });
+
+    const second = await placeOrder(first, form({ idempotencyKey: first.key }));
+
+    expect(second.discount).toEqual({ code: 'SUMMER10', total: null });
+  });
+
+  it('renders the page again when the cart turned out empty (#430 P15)', async () => {
+    state.answers.set('/store/checkout', { status: 400, body: problem(400, 'cart_empty') });
+
+    expect(await placeOrder(IDLE, form())).toMatchObject({ formError: 'cart_empty' });
+    expect(state.refreshed).toBe(1);
+  });
+
   it('says the service is unavailable when the API cannot be reached', async () => {
     state.answers.set('/store/checkout', 'throw');
 
