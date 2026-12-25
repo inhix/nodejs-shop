@@ -67,6 +67,7 @@ export const orderTimelineEntrySchema = z
 /**
  * Where the customer's payment stands (#295, Phase 3 review C2): the latest attempt only, never a
  * provider's own codes. `declined`: they may try again or switch to cash on delivery.
+ * `refund_pending` and `refunded`: a cancelled order whose money was taken all the same (#430 P8).
  */
 export const ORDER_PAYMENT_STATES = [
   'not_started',
@@ -74,6 +75,8 @@ export const ORDER_PAYMENT_STATES = [
   'declined',
   'paid',
   'cash_on_delivery',
+  'refund_pending',
+  'refunded',
 ] as const;
 
 export type OrderPaymentState = (typeof ORDER_PAYMENT_STATES)[number];
