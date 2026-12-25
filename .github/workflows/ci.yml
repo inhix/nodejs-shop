@@ -143,6 +143,7 @@ jobs:
               --env CHECKBOX_COD_RECEIPTS=false
               --env EMAIL_SENDER=ses
               --env EMAIL_FROM=no-reply@example.com
+              --env SUPPORT_EMAIL=support@example.com
               --env STOREFRONT_URL=https://shop.example.com
               --env STAFF_ALERT_EMAIL=staff@example.com
               --env TRUST_PROXY=10.0.0.0/16
@@ -270,6 +271,7 @@ jobs:
             --env CHECKBOX_COD_RECEIPTS=false \
             --env EMAIL_SENDER=ses \
             --env EMAIL_FROM=no-reply@example.com \
+            --env SUPPORT_EMAIL=support@example.com \
             --env STOREFRONT_URL=https://shop.example.com \
             --env STAFF_ALERT_EMAIL=staff@example.com \
             --env TRUST_PROXY=10.0.0.0/16 \

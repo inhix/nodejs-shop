@@ -81,6 +81,7 @@ describe('AWS calls to a service that stops answering', { timeout: 30_000 }, () 
     } as AppConfig);
     const send = sender?.send({
       from: { address: 'no-reply@shop.example.ua', name: null },
+      replyTo: 'help@shop.example.ua',
       to: 'olena@example.com',
       subject: 'Тема',
       text: 'Текст',

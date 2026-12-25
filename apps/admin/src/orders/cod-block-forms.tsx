@@ -5,8 +5,17 @@ import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@sho
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { typedIn } from '../products/form-input';
+import { keepingTyped } from '../staff/lost-answer';
 import { changeCodBlock } from './cod-block-actions';
+import type { CodBlockState } from './cod-block-state';
 import { useOrderTime } from './use-order-time';
+
+const send = keepingTyped<CodBlockState>(changeCodBlock, (form) => ({
+  action: form.has('blockId') ? 'lift' : 'block',
+  result: 'unavailable',
+  typed: typedIn(form, ['blockReason']).blockReason,
+}));
 
 interface CodBlockFormsProps {
   /** The order's phone: what a new block is for. */
@@ -18,7 +27,7 @@ interface CodBlockFormsProps {
 export function CodBlockForms({ phone, blocks }: CodBlockFormsProps) {
   const t = useTranslations('CodBlock');
   const time = useOrderTime();
-  const [state, run, pending] = useActionState(changeCodBlock, {});
+  const [state, run, pending] = useActionState(send, {});
   const { action: last, result } = state;
   return (
     <section aria-label={t('title')} className="mt-2 flex flex-col gap-3">

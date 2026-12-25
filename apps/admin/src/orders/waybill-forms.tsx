@@ -5,9 +5,17 @@ import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@sho
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { typedIn } from '../products/form-input';
+import { keepingTyped } from '../staff/lost-answer';
 import { changeWaybill } from './waybill-actions';
 import { PARCEL_FIELDS } from './waybill-state';
-import type { ParcelField } from './waybill-state';
+import type { ParcelField, WaybillState } from './waybill-state';
+
+const send = keepingTyped<WaybillState>(changeWaybill, (form) => ({
+  refusal: 'unavailable',
+  // Deleting has no fields: the form to create one keeps what it starts with.
+  ...(form.get('action') === 'create' && { typed: typedIn(form, PARCEL_FIELDS) }),
+}));
 
 interface WaybillFormsProps {
   orderId: string;
@@ -19,7 +27,7 @@ interface WaybillFormsProps {
 /** Create or delete the order's waybill, and what the last try came to (#436). */
 export function WaybillForms({ orderId, allowed, shipment, toLocker }: WaybillFormsProps) {
   const t = useTranslations('Waybill');
-  const [state, run, pending] = useActionState(changeWaybill, {});
+  const [state, run, pending] = useActionState(send, {});
   const { done, refusal, invalid, typed } = state;
   // Not known to exist at Nova Poshta: staff look there first, so the words differ.
   const removal = shipment?.status === 'needs_check' ? 'checked' : 'delete';

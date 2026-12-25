@@ -8,7 +8,11 @@ import { users } from './users.schema.js';
 
 export interface AccountContact {
   readonly email: string;
-  readonly firstName: string;
+  /**
+   * How to greet them; `null` while the address is unconfirmed: anyone can sign up with somebody
+   * else's address, and the name would carry their text to its owner (#476 U4).
+   */
+  readonly confirmedName: string | null;
   readonly locale: Locale;
 }
 
@@ -19,10 +23,17 @@ export class AccountContactReader {
 
   /** `undefined` when the account is gone. */
   async contactOf(userId: string): Promise<AccountContact | undefined> {
-    const [contact] = await this.db
-      .select({ email: users.email, firstName: users.firstName, locale: users.locale })
+    const [user] = await this.db
+      .select({
+        email: users.email,
+        firstName: users.firstName,
+        verifiedAt: users.emailVerifiedAt,
+        locale: users.locale,
+      })
       .from(users)
       .where(eq(users.id, userId));
-    return contact;
+    if (user === undefined) return undefined;
+    const { email, firstName, verifiedAt, locale } = user;
+    return { email, confirmedName: verifiedAt === null ? null : firstName, locale };
   }
 }
