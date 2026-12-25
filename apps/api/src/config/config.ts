@@ -368,11 +368,17 @@ export const appConfigSchema = configSchema
     { path: ['LIQPAY_PUBLIC_KEY'], message: 'Production cannot use LiqPay sandbox keys' },
   )
   // Client IP (ADR 0024, #136): unset, every customer behind Next.js shares one rate limit. A hop
-  // count trusts the ALB's hop for direct callers too (webhooks), so they could forge their IP.
-  .refine((config) => config.NODE_ENV !== 'production' || Array.isArray(config.TRUST_PROXY), {
-    path: ['TRUST_PROXY'],
-    message: 'Production needs TRUST_PROXY as the Next.js and ALB addresses or CIDR ranges',
-  })
+  // count trusts the ALB's hop for direct callers too (webhooks), so they could forge their IP. A
+  // `/0` range trusts everyone, so any client could (#427 O5).
+  .refine(
+    ({ NODE_ENV, TRUST_PROXY }) =>
+      NODE_ENV !== 'production' ||
+      (Array.isArray(TRUST_PROXY) && !TRUST_PROXY.some((entry) => entry.endsWith('/0'))),
+    {
+      path: ['TRUST_PROXY'],
+      message: 'Production needs TRUST_PROXY as the Next.js and ALB addresses or CIDR ranges',
+    },
+  )
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||

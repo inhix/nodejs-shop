@@ -91,8 +91,9 @@ export class AuthController {
   @ResponseSchema(z.undefined())
   async confirmPasswordReset(
     @ValidBody(passwordResetConfirmRequestSchema) body: PasswordResetConfirmRequest,
+    @Client() client: ClientInfo,
   ): Promise<void> {
-    await this.auth.confirmPasswordReset(body);
+    await this.auth.confirmPasswordReset(body, client);
   }
 
   @Post('auth/logout')
