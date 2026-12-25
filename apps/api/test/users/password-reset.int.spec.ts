@@ -76,6 +76,7 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     job = new PasswordResetEmailJob(
       new EmailService(database.db, sender, {
         from: { address: 'no-reply@shop.example.ua', name: null },
+        replyTo: 'help@shop.example.ua',
         storefrontUrl: STOREFRONT,
         staffAlertEmail: null,
       }),
@@ -241,6 +242,11 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     expect((await confirm(await emailedToken(user))).statusCode).toBe(204);
     const [again] = await database.db.select().from(users).where(eq(users.id, user.id));
     expect(again?.emailVerifiedAt).toEqual(verifiedAt);
+    // The name only once the address is confirmed: it may be a stranger's text (#476 U4).
+    expect(sender.sent.map(({ text }) => text.split('\n')[0])).toEqual([
+      'Вітаємо!',
+      'Вітаємо, Олена!',
+    ]);
   });
 
   it('links an English account to the English page, and that link works (#310)', async () => {

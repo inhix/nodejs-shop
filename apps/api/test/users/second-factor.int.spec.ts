@@ -6,6 +6,7 @@ import {
   recoveryCodesSchema,
   secondFactorConfirmedSchema,
   secondFactorSetupSchema,
+  secondFactorStatusSchema,
   sessionSchema,
   validationProblemSchema,
 } from '@shop/contracts';
@@ -593,6 +594,40 @@ describe('second factor of staff (real Postgres)', () => {
         code: codeNow(user.secret),
       });
       expect([refused.statusCode, codeOf(refused)]).toEqual([403, 'second_factor_required']);
+    });
+  });
+
+  describe('its status', () => {
+    const status = (token: string) => get('/me/second-factor', token);
+
+    it('counts one’s own unused recovery codes, and shows no code', async () => {
+      const [user] = [await enrolled(), await enrolled()];
+      const left = async (token: string) =>
+        secondFactorStatusSchema.parse((await status(token)).json()).recoveryCodesLeft;
+      expect(await left(user.token)).toBe(10);
+
+      const code = user.recoveryCodes[0] ?? '';
+      const entered = await post('/me/second-factor/verify', user.token, { code });
+      const { token } = sessionSchema.parse(entered.json());
+      expect((await status(token)).json()).toEqual({ recoveryCodesLeft: 9 });
+
+      await post('/me/second-factor/recovery-codes', token, { code: codeNow(user.secret) });
+      expect(await left(token)).toBe(10);
+    });
+
+    it('refuses a session that has not passed it, and an account without one', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const answers = [
+        await status(await signIn(await enrolled())),
+        await status(await signIn(await account())),
+        await status(await signIn(await account('customer'))),
+      ];
+      expect(answers.map((answer) => [answer.statusCode, codeOf(answer)])).toEqual([
+        [403, 'second_factor_required'],
+        [409, 'second_factor_off'],
+        [409, 'second_factor_off'],
+      ]);
+      expect((await app.inject({ url: '/me/second-factor' })).statusCode).toBe(401);
     });
   });
 

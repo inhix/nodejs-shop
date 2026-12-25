@@ -4,6 +4,7 @@ import type { AdminOrderAction } from '@shop/contracts';
 export const ORDER_PAGE_ACTIONS = [
   'start_fulfilment',
   'cancel',
+  'close_parcel',
   'return',
   'refund_by_transfer',
   'record_refund',
@@ -18,6 +19,7 @@ const REFUSALS = [
   'payment_in_progress',
   'shipment_exists',
   'order_not_returnable',
+  'parcel_not_closable',
   'return_period_ended',
   'refund_not_refused',
   'refund_not_recordable',

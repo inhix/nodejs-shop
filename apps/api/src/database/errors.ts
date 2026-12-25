@@ -48,3 +48,14 @@ export function isForeignKeyViolation(error: unknown, constraint: string): boole
     cause.constraint === constraint
   );
 }
+
+/**
+ * The SQLSTATE when Postgres refused the values themselves, so the same write can never succeed:
+ * a bad value (class 22), a broken constraint (23), or one row twice in an upsert (21000).
+ */
+export function badDataCode(error: unknown): string | undefined {
+  const cause: unknown = error instanceof Error && error.cause !== undefined ? error.cause : error;
+  if (cause === null || typeof cause !== 'object' || !('code' in cause)) return undefined;
+  const { code } = cause;
+  return typeof code === 'string' && /^2[123]...$/.test(code) ? code : undefined;
+}

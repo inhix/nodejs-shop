@@ -1,8 +1,9 @@
 import { sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { check, index, integer, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 
 import { productVariants } from '../catalog/catalog.schema.js';
-import { id, nonNegative, oneOf, timestamps } from '../database/columns.js';
+import { id, nonNegative, oneOf, positive, timestamps, version } from '../database/columns.js';
 import { orders } from '../orders/orders.schema.js';
 
 /**
@@ -26,11 +27,18 @@ export const stockLevels = pgTable(
       .references(() => productVariants.id, { onDelete: 'restrict' }),
     onHand: integer().notNull().default(0),
     reserved: integer().notNull().default(0),
+    /**
+     * One higher after every change, so a staff count notices changes that cancel out (#484 W1).
+     * Drizzle adds it to every `update()`, like `updatedAt`: no write in the app can forget it.
+     * Raw SQL and data migrations must raise it themselves.
+     */
+    version: version().$onUpdate((): SQL => sql`${stockLevels.version} + 1`),
     ...timestamps(),
   },
   (table) => [
     nonNegative('stock_levels_on_hand_non_negative', table.onHand),
     nonNegative('stock_levels_reserved_non_negative', table.reserved),
+    positive('stock_levels_version_positive', table.version),
     check('stock_levels_reserved_within_on_hand', sql`${table.reserved} <= ${table.onHand}`),
   ],
 );

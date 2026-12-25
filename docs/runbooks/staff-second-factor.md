@@ -9,6 +9,13 @@ Sign in with the password, choose "Немає телефону? Введіть �
 "Безпека", choose "Перейти на інший телефон": the lost phone's codes and the old recovery codes stop
 working. It asks for the password, not for a code from the old phone.
 
+## The set-up failed, but the admin asks for a code
+
+The answer got lost after the second factor was turned on. The code is in the entry they just added to
+the authenticator app, so it must not be deleted. Sign in with it, then get new recovery codes under
+"Безпека" ("Нові резервні коди"): the first ones were never shown. If the entry is already deleted,
+they have neither a phone nor a recovery code: see below.
+
 ## They have neither
 
 First make sure the request really comes from them, in person or by a call to a number you already

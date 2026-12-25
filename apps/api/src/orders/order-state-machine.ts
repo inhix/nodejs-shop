@@ -15,7 +15,7 @@ import type { OrderStatus, PaymentMethod } from '@shop/contracts';
  * | `cancel_requested`    | from `pending_payment`: no payment in progress or succeeded   |
  * | `reservation_expired` | the reservation is still unpaid (`payment_due_at` passed)     |
  * | `parcel_accepted`     | a shipment exists for the order                               |
- * | `parcel_returned`     | for card orders: the parcel is back with us                   |
+ * | `parcel_returned`     | the parcel is back with us, or staff may close it (#433 R2)   |
  * | `return_period_ended` | the return period since delivery has passed                   |
  * | `return_received`     | the goods arrived, within the return period                   |
  * | `refund_completed`    | the full amount is refunded                                   |
@@ -206,7 +206,8 @@ export function transition(order: OrderState, event: OrderEvent): TransitionResu
 }
 
 /** The events staff trigger with a button on the order. */
-export type StaffOrderEvent = 'fulfilment_started' | 'cancel_requested' | 'return_received';
+export type StaffOrderEvent =
+  'fulfilment_started' | 'cancel_requested' | 'parcel_returned' | 'return_received';
 
 /** Whether staff may trigger `event` in the order's status (#415): the same table as `transition`. */
 export function staffMay(order: OrderState, event: StaffOrderEvent): boolean {

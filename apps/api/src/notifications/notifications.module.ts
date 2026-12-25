@@ -27,6 +27,7 @@ import {
   OrderRefundPendingEmailJob,
   OrderShippedEmailJob,
 } from './order-update-emails.job.js';
+import { ParcelLostAlertJob, TrackingStoppedAlertJob } from './parcel-alerts.job.js';
 import { MailpitEmailSender } from './senders/mailpit-email-sender.js';
 import {
   ExcessPaymentAlertJob,
@@ -60,10 +61,14 @@ export function emailSender(config: AppConfig): EmailSender | undefined {
 }
 
 export function emailSettings(config: AppConfig): EmailSettings | undefined {
-  if (config.EMAIL_FROM === undefined || config.STOREFRONT_URL === undefined) return undefined;
+  const { EMAIL_FROM, SUPPORT_EMAIL, STOREFRONT_URL } = config;
+  if (EMAIL_FROM === undefined || SUPPORT_EMAIL === undefined || STOREFRONT_URL === undefined) {
+    return undefined;
+  }
   return {
-    from: { address: config.EMAIL_FROM, name: config.EMAIL_FROM_NAME ?? null },
-    storefrontUrl: config.STOREFRONT_URL,
+    from: { address: EMAIL_FROM, name: config.EMAIL_FROM_NAME ?? null },
+    replyTo: SUPPORT_EMAIL,
+    storefrontUrl: STOREFRONT_URL,
     staffAlertEmail: config.STAFF_ALERT_EMAIL ?? null,
   };
 }
@@ -80,6 +85,8 @@ const EVENT_EMAIL_JOBS = [
   OrderRefundPendingEmailJob,
   OrderRefundedEmailJob,
   FiscalReceiptsOverdueAlertJob,
+  ParcelLostAlertJob,
+  TrackingStoppedAlertJob,
   ExcessPaymentAlertJob,
   ManualRefundAlertJob,
   PartlyRefundedAlertJob,

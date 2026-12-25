@@ -51,11 +51,16 @@ export function createPool(connectionString: string, options: PoolOptions = {}):
     // statement_timeout does not apply while idle. End it instead (#113, D9).
     idle_in_transaction_session_timeout: 60_000,
   });
-  // An idle connection dropped by the server (restart, failover) is emitted here.
-  // Without a listener Node treats it as unhandled and the process crashes.
-  pool.on('error', (error) => {
-    logger.warn({ err: error }, 'Idle Postgres connection failed');
+  // A connection dropped by the server (restart, failover) emits `error`, and without a listener
+  // Node ends the process. The pool listens only while it is idle, so each connection gets its own
+  // listener: one in use, or inside a transaction, must not stop the worker either (#470 S10).
+  pool.on('connect', (client) => {
+    client.on('error', (error) => {
+      logger.warn({ err: error }, 'Postgres connection failed');
+    });
   });
+  // The pool repeats an idle connection's error, already logged above.
+  pool.on('error', () => undefined);
   return pool;
 }
 

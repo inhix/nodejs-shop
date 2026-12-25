@@ -26,7 +26,7 @@ import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ValidationProblemException } from '../http/validation.js';
-import { InventoryService } from '../inventory/inventory.service.js';
+import { InventoryService, NO_STOCK } from '../inventory/inventory.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
@@ -166,7 +166,7 @@ function toAdminProduct(
 }
 
 function stockOf(stock: ReadonlyMap<string, Stock>, variantId: string): Stock {
-  return stock.get(variantId) ?? { onHand: 0, reserved: 0, available: 0 };
+  return stock.get(variantId) ?? NO_STOCK;
 }
 
 /** What a row in the list says about a product's variants (#454). All share one measure. */
