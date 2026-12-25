@@ -7,6 +7,7 @@ import type { Database } from '../../database/drizzle.js';
 import type { JobHandler } from '../queue/job-handler.js';
 import type { JobRunner } from '../queue/job-runner.js';
 import type { QueueName } from '../queue/queues.js';
+import { isRedisTrouble } from '../queue/redis-errors.js';
 import type { EventEnvelope } from './outbox-event.js';
 import { envelopeOf, outboxEvents } from './outbox.schema.js';
 import type { OutboxRow } from './outbox.schema.js';
@@ -165,7 +166,7 @@ export class OutboxRelay {
 
   /**
    * Adds the batch's jobs; if Redis refuses the batch itself (not a timeout, not a lost
-   * connection), adds row by row, so a row that can never be added does not block every newer
+   * connection, not trouble of its own such as `OOM`, #565), adds row by row, so a row that can never be added does not block every newer
    * event (#183 I10). Such a row is returned as refused, to be set aside: it is tried again only
    * after `refusedRetryMs`, so even many of them cannot fill every batch (#230). The backlog
    * alarm keeps reporting it. Throws when Redis itself is the problem.
@@ -177,8 +178,8 @@ export class OutboxRelay {
       await this.addJobs(rows);
       return { added: rows, refused: [] };
     } catch (error) {
-      // Redis slow or gone: trying each row would only queue more. Let the pass fail.
-      if (this.redisStruggling()) throw error;
+      // Redis slow, gone or unable to write: no row would fare better. Let the pass fail.
+      if (this.redisStruggling(error)) throw error;
       const added: OutboxRow[] = [];
       const refused: OutboxRow[] = [];
       for (const row of rows) {
@@ -186,8 +187,8 @@ export class OutboxRelay {
           await this.addJobs([row]);
           added.push(row);
         } catch (rowError) {
-          // Not a refusal of this row: Redis went away meanwhile. Leave the rest for later.
-          if (this.redisStruggling()) break;
+          // Not a refusal of this row: Redis got into trouble meanwhile. Leave the rest for later.
+          if (this.redisStruggling(rowError)) break;
           // Once per set-aside: the row comes back only after `refusedRetryMs` (#230).
           this.logger.error(
             {
@@ -302,9 +303,12 @@ export class OutboxRelay {
     }
   }
 
-  /** An add still pending, or the queue connection down: Redis, not a row, is the problem. */
-  private redisStruggling(): boolean {
-    return this.pendingAdd !== undefined || !this.runner.queuesReady();
+  /**
+   * An add still pending, the queue connection down, or an answer that says so (#565): Redis, not
+   * a row, is the problem.
+   */
+  private redisStruggling(error: unknown): boolean {
+    return this.pendingAdd !== undefined || !this.runner.queuesReady() || isRedisTrouble(error);
   }
 
   /** `stop()` sets the flag while a pass is awaited; a method keeps TS from assuming it unchanged. */

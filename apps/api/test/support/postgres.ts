@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Client, Pool } from 'pg';
@@ -57,15 +58,18 @@ export async function createTestDatabase(): Promise<MigratedDatabase> {
 /**
  * Postgres from docker-compose.yml's image in a container of its own, with every committed
  * migration applied. Slower than `createTestDatabase`: only for tests that must not share the
- * server, such as ones that need a server-wide view of it.
+ * server, such as ones that need a server-wide view of it or restart it.
  */
-export async function startMigratedDatabase(): Promise<MigratedDatabase> {
+export async function startMigratedDatabase(): Promise<
+  MigratedDatabase & { readonly container: StartedPostgreSqlContainer }
+> {
   const container = await new PostgreSqlContainer(composeImage('postgres')).start();
   const url = withLockTimeout(container.getConnectionUri());
   await runMigrations({ databaseUrl: url, migrationsFolder: MIGRATIONS });
   const connection = connect(url);
   return {
     ...connection,
+    container,
     async stop() {
       await connection.pool.end();
       await container.stop();
