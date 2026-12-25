@@ -965,7 +965,7 @@ export interface paths {
         put?: never;
         /**
          * Block cash on delivery for a phone or an account (permission `orders:write`)
-         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account, which does not tell the customer about the block; card payment still works. Orders already open are left as they are.
+         * @description Checkout and switching an order to cash on delivery then answer 409 `cod_unavailable` for that phone or account (also for a guest’s order with the account’s email), which does not tell the customer about the block; card payment still works. Orders already open are left as they are.
          */
         post: operations["createCodBlock"];
         delete?: never;
@@ -5982,7 +5982,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            /** @description Too many requests (`rate_limited`), or 30 orders in an hour from this IP by guests and accounts without a confirmed email (`order_limit`): a customer with a confirmed email can still order. Retry after `Retry-After` seconds. */
             429: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

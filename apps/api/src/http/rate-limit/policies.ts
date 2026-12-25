@@ -8,6 +8,8 @@ export interface RateLimitPolicy {
   readonly windowMs: number;
   /** When Redis is down: let everything through, or count in this instance's memory. */
   readonly whenRedisIsDown: 'allow' | 'count-in-memory';
+  /** How the 429 reads when the customer can do more than wait a moment; else `rate_limited`. */
+  readonly refusal?: { readonly code: string; readonly detail: string };
 }
 
 /**
@@ -61,18 +63,24 @@ export const RATE_LIMITS = {
     whenRedisIsDown: 'allow',
   },
   /**
-   * Guest card orders placed from one IP. Each holds stock for 30 minutes, and the 3 unpaid
-   * orders a guest may have are counted per cart (#182 H4), so a script with fresh carts
-   * would otherwise be bounded only by `checkoutsPerIp`. Counted before the checkout runs and
-   * given back unless it places a new guest card order (ADR 0016): refused checkouts and
-   * repeats of a placed one do not count. Not keyed on the phone: the caller types it, so a
-   * script varies it freely, and keying holds on it would let anyone block a real customer.
+   * Orders placed from one IP by guests and by accounts whose email is not confirmed, card and cash
+   * on delivery together (#423 M6, M7). Each holds stock and sends an email to a typed address, and
+   * the limits per cart, phone and account start again with a fresh one. Mobile operators put many
+   * customers behind one IP, hence 30, and the way round it: a confirmed email is not limited.
+   * Counted before the checkout runs and given back unless it places a new order (ADR 0016). Not
+   * keyed on the phone or email: the caller types them, so a script varies them freely, and anyone
+   * could block a real customer.
    */
-  guestCardOrdersPerIp: {
-    scope: 'guest-card-order-ip',
-    limit: 10,
+  unconfirmedOrdersPerIp: {
+    scope: 'unconfirmed-order-ip',
+    limit: 30,
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'allow',
+    refusal: {
+      code: 'order_limit',
+      detail:
+        'Too many orders from this network in the last hour. Try again within an hour, or order from an account with a confirmed email.',
+    },
   },
   /**
    * Cancels and switches to cash on delivery from one IP (`POST /store/orders/:id/...`). Each

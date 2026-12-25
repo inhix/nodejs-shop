@@ -83,7 +83,10 @@ export class OrderActionsService {
         await this.payments.retireOpenAttempts(order.id, 'switched_to_cod', tx);
         // #299: the same block as checkout; card payment still works.
         if (
-          await this.codBlocks.isBlocked({ phone: order.customerPhone, userId: caller.userId }, tx)
+          await this.codBlocks.isBlocked(
+            { phone: order.customerPhone, userId: caller.userId, email: order.customerEmail },
+            tx,
+          )
         ) {
           throw codUnavailable();
         }
