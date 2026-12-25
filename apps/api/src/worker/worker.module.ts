@@ -47,6 +47,7 @@ import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
 import { CompleteDeliveredJob } from '../orders/complete-delivered.job.js';
 import { CreateWaybillJob } from '../shipping/create-waybill.job.js';
+import { RetryWaybillsJob } from '../shipping/retry-waybills.job.js';
 import { ParcelTrackingJob } from '../shipping/parcel-tracking.job.js';
 import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
 import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
@@ -69,6 +70,7 @@ import {
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
+  ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
@@ -156,6 +158,7 @@ export class WorkerModule {
             ReservedCheckJob,
             DirectorySyncJob,
             CreateWaybillJob,
+            RetryWaybillsJob,
             ParcelTrackingJob,
             CompleteDeliveredJob,
             SaleReceiptJob,
@@ -178,6 +181,7 @@ export class WorkerModule {
             RefundFailedAlertJob,
             ReturnedToCardAlertJob,
             FiscalReceiptFailedAlertJob,
+            ShipmentFailedAlertJob,
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
             PasswordResetEmailJob,
