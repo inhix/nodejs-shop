@@ -51,6 +51,8 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Searches and filters (`GET /store/products` and `/store/facets` with `q` or a filter, #425 N4) | client IP | 120 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
 | Wrong second factor codes (ADR 0037) | user | 5 per 15 minutes |
+| Verification emails (`POST /me/email-verification`, #267) | user | 1 per minute |
+| Verification emails (`POST /me/email-verification`, #267) | user | 5 per day |
 | Password reset emails (`POST /auth/password-reset/request`) | client IP | 20 per hour |
 | Password reset emails (`POST /auth/password-reset/request`) | email (hashed) | 3 per hour |
 

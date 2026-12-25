@@ -77,13 +77,18 @@ describe('email verification (real Postgres and Redis)', () => {
     await Promise.all([database.stop(), redis.stop()]);
   });
 
+  let customers = 0;
+
   async function register(
     locale: Locale = 'uk',
   ): Promise<{ id: string; email: string; token: string }> {
     const email = `user-${randomUUID()}@example.com`;
+    customers += 1;
     const response = await app.inject({
       method: 'POST',
       url: '/auth/register',
+      // Each from their own address: sign-ups are limited per IP.
+      remoteAddress: `203.0.113.${String(customers)}`,
       headers: { 'user-agent': 'vitest' },
       payload: { email, password: PASSWORD, firstName: 'Олена', lastName: 'Коваль', locale },
     });
@@ -134,7 +139,7 @@ describe('email verification (real Postgres and Redis)', () => {
     });
   }
 
-  it('asks for the email at registration; the link verifies the address once', async () => {
+  it('asks for the email at registration; the link verifies the address', async () => {
     const user = await register();
     expect(userSchema.parse((await me(user.token)).json()).emailVerified).toBe(false);
     const [request] = await requests(user.id);
@@ -160,15 +165,36 @@ describe('email verification (real Postgres and Redis)', () => {
     expect((await verify(token, user.token)).statusCode).toBe(204);
 
     expect(userSchema.parse((await me(user.token)).json()).emailVerified).toBe(true);
-    const used = await verify(token, user.token);
-    expect(used.statusCode).toBe(400);
-    expect(problemDetailsSchema.parse(used.json()).code).toBe('invalid_verification_token');
     const [after] = await database.db.select().from(users).where(eq(users.id, user.id));
     expect(after).toMatchObject({
       emailVerificationTokenHash: null,
       emailVerificationExpiresAt: null,
     });
     expect(after?.emailVerifiedAt).toBeInstanceOf(Date);
+  });
+
+  it('says a used link worked, but only in the account that is confirmed (#476 U9)', async () => {
+    const user = await register();
+    const [request] = await requests(user.id);
+    await job.handle(request as EventEnvelope<{ userId: string }>);
+    const token = tokenFrom(sender.sent[0]);
+    const other = await register();
+    expect((await verify(token, user.token)).statusCode).toBe(204);
+    const [first] = await database.db.select().from(users).where(eq(users.id, user.id));
+
+    expect((await verify(token, user.token)).statusCode).toBe(204);
+
+    const [second] = await database.db.select().from(users).where(eq(users.id, user.id));
+    expect(second?.emailVerifiedAt).toEqual(first?.emailVerifiedAt);
+    const elsewhere = await verify(token, other.token);
+    expect(elsewhere.statusCode).toBe(400);
+    expect(problemDetailsSchema.parse(elsewhere.json()).code).toBe('invalid_verification_token');
+    expect(userSchema.parse((await me(other.token)).json()).emailVerified).toBe(false);
+    // A live link of another account is still told apart, so its owner can find the right one.
+    const [theirs] = await requests(other.id);
+    await job.handle(theirs as EventEnvelope<{ userId: string }>);
+    expect((await verify(tokenFrom(sender.sent[1]), user.token)).statusCode).toBe(403);
+    expect((await verify(token)).statusCode).toBe(401);
   });
 
   it("never verifies a stranger's account that used the customer's address (#476 U1)", async () => {
@@ -289,16 +315,22 @@ describe('email verification (real Postgres and Redis)', () => {
 
     it('stops at five a day', async () => {
       const user = await register();
-      // As after five resends on five different minutes: the day's window is full.
       const client = createClient({ url: redis.getConnectionUrl() });
       await client.connect();
-      await client.set(`ratelimit:verify-email-user-day:${user.id}`, '5', { PX: 60_000 });
-      await client.quit();
+      const nextMinute = () => client.del(`ratelimit:verify-email-user-minute:${user.id}`);
+      for (let sent = 0; sent < 5; sent += 1) {
+        expect((await resend(user.token)).statusCode).toBe(204);
+        expect(await nextMinute()).toBe(1);
+      }
 
       const sixth = await resend(user.token);
+      await client.quit();
 
       expect(sixth.statusCode).toBe(429);
-      expect(await requests(user.id)).toHaveLength(1);
+      // Until the day is over, not the minute.
+      expect(Number(sixth.headers['retry-after'])).toBeGreaterThan(23 * 60 * 60);
+      // The one at registration and five more.
+      expect(await requests(user.id)).toHaveLength(6);
     });
 
     it('refuses an address already verified with 409, and needs a session', async () => {

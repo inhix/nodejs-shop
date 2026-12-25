@@ -80,7 +80,8 @@ the default backoff; every other SES error fails the job at once (unrecoverable)
 goes on after the retries; see "Late emails" below.*
 **Accepted risk:** if SES accepts a message but the answer is lost (timeout), the retry sends it
 again. A rare duplicate email is better than a lost order email; the record makes this the only
-duplicate path.
+duplicate path. *Amended by #476 (U7), 2026-12-25: a second one, saving `sent`, is nearly closed;
+see "The email is out, but its row is not saved" below.*
 
 The address itself is not stored in `email_messages`; it is read from the order or user when
 sending. Logs carry the template, the row ID and the hashed recipient, never the address.
@@ -101,6 +102,7 @@ sending. Logs carry the template, the row ID and the hashed recipient, never the
 |---|---|
 | `order.placed` | Order confirmation (guest: with the order link) |
 | `order.paid` | Payment received, with the receipt link once issued |
+| `order.confirmed` (#476 U8) | A card order switched to cash on delivery: nothing to pay by card any more |
 | `order.shipped` | Parcel on its way, waybill number |
 | `order.cancelled` | Order cancelled |
 | `order.refunded` | Money returned |
@@ -126,7 +128,8 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
 
 - Email never blocks an order; an SES outage only delays mail, and failed jobs stay visible.
 - Development sees every email in Mailpit's UI without AWS credentials.
-- A rare duplicate email is possible after an SES timeout; a lost email is not.
+- A rare duplicate email is possible after an SES timeout, and an email SES refuses for 3 days is
+  given up (*amended by #476 (U12), 2026-12-25; before, this said that no email can be lost*).
 - Until Phase 8, bounces are invisible to us; SES still protects our reputation by suppressing
   bad addresses.
 - Writing templates in TypeScript keeps them typed and testable, but designers cannot edit them
@@ -204,6 +207,11 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   without one, 403 `verification_for_other_account` in another, and it stays usable. Confirming a
   password reset verifies the email as well, since that link was emailed too, and ends every
   session, so the owner of an address can always take the account back.
+  *Amended by #476 (U9), 2026-12-25:* a used link opened again answers 204, not
+  `invalid_verification_token`, in an account whose email is confirmed: what the person came for is
+  true, and "invalid" sent them to ask for a new email that is refused. The token itself still
+  works once. A live link of another account is still 403, and a used one tells an account that is
+  not confirmed that it is invalid.
 - **Staff roles need a verified email:** moving a user up (customer to staff or admin, staff to
   admin) is refused with `email_not_verified`; moving down never is; current staff keep their
   roles. The admin created or promoted by the bootstrap command is marked verified.
@@ -284,3 +292,24 @@ this ADR promised that an outage only delays mail.
   is on the list (#184).
 - **Alternative considered:** search names for links. Mail programs turn many forms of text into
   links, so a list of what a name may have is safer than a list of what it may not.
+
+### Duplicates, the switch to cash on delivery, and SES texts (#476 U7, U8, U11)
+
+*Amended by #476 (U7, U8, U11), 2026-12-25:*
+
+- **The email is out, but its row is not saved (U7).** When Postgres failed just after SES took an
+  email, the retry sent it again, and a link in the first one was dead by then. Now the worker
+  remembers in memory that the email is out, and the retries, the hourly job included, only save its
+  row. The claim is kept, so no other worker sends it while the lease lasts. **Still possible:** the
+  worker stops, or another one takes over the retry after the lease, before the row could be saved.
+  Then the email goes out twice, which stays better than losing it.
+- **Switching to cash on delivery sends an email (U8),** on `order.confirmed`, which only the switch
+  writes. Before, the customer's last email still said "pay by …, or the order will be cancelled".
+  It says that no card payment is needed, what to pay and where. It goes out while the order is
+  confirmed, being prepared or on its way.
+- **SES's own text never leaves the sender (U11).** It may repeat the customer's address, and the
+  logger writes the message of an error's `cause` too. The error keeps SES's error name, the HTTP
+  status, the request ID (AWS support finds the call by it) and, when the text is about the account,
+  which of the known problems it is.
+- **Alternative considered for U7:** a status `sending` in the table. After a crash it would only say
+  that nobody knows whether the email went out, and the choice between twice and never stays.
