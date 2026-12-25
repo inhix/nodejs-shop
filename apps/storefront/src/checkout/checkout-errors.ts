@@ -9,7 +9,7 @@ export type CheckoutErrorKey =
   | 'codForSamples'
   | 'tooManySamples'
   | 'codLimit'
-  | 'codBlocked'
+  | 'codUnavailable'
   | 'tooManyUnpaid'
   | 'cardsOff'
   | 'priceChanged'
@@ -22,7 +22,6 @@ export type CheckoutErrorKey =
   | 'rateLimited'
   | 'unavailable'
   | 'discountInvalid'
-  | 'discountNotStarted'
   | 'discountExpired'
   | 'discountMinimum'
   | 'discountExhausted'
@@ -44,7 +43,7 @@ const ERRORS: Readonly<Record<string, readonly [CheckoutErrorKey, CheckoutErrorP
   cod_not_available_for_samples: ['codForSamples', 'form'],
   too_many_samples: ['tooManySamples', 'form'],
   cod_limit: ['codLimit', 'form'],
-  cod_blocked: ['codBlocked', 'form'],
+  cod_unavailable: ['codUnavailable', 'form'],
   too_many_unpaid_orders: ['tooManyUnpaid', 'form'],
   card_payments_unavailable: ['cardsOff', 'form'],
   provider_not_enabled: ['cardsOff', 'form'],
@@ -58,7 +57,6 @@ const ERRORS: Readonly<Record<string, readonly [CheckoutErrorKey, CheckoutErrorP
   too_many_attempts: ['tooManyAttempts', 'form'],
   rate_limited: ['rateLimited', 'form'],
   discount_code_invalid: ['discountInvalid', 'discount'],
-  discount_code_not_started: ['discountNotStarted', 'discount'],
   discount_code_expired: ['discountExpired', 'discount'],
   discount_code_minimum: ['discountMinimum', 'discount'],
   discount_code_exhausted: ['discountExhausted', 'discount'],
