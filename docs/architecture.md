@@ -779,8 +779,8 @@ must be empty before launch (ADR 0018, #184).
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
-| `payment.expired` | payments | none planned yet |
-| `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
+| `payment.expired` | payments | notifications (Phase 4) |
+| `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.payment_excess` tells the customer it goes back and why (#433); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
 | `refund.returned_to_card` | payments (money back on the card while a bank transfer waits, or after it was recorded) | **today:** `notifications.alert_returned_to_card` alerts staff (#484) |

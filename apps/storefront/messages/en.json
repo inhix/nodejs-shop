@@ -297,7 +297,6 @@
     "signOutDeviceLabel": "Sign out on {device}",
     "signingOutDevice": "Signing out…",
     "signOutOthers": "Sign out on all other devices",
-    "signOutOthersFailed": "{count, plural, one {Couldn't sign out on # device.} other {Couldn't sign out on # devices.}} Try again.",
     "profileTitle": "Personal details",
     "profileIntro": "We fill these in for you at checkout. Orders you've already placed don't change.",
     "lastName": "Surname",

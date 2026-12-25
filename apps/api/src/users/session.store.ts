@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MAX_LISTED_SESSIONS } from '@shop/contracts';
 import type { ActiveSession, Role, SecondFactorState } from '@shop/contracts';
-import { and, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, DbExecutor } from '../database/drizzle.js';
@@ -58,6 +58,8 @@ export interface SessionStore {
   isLive(sessionId: string, executor?: DbExecutor): Promise<boolean>;
   /** Ends every session of the user, e.g. on a password change. */
   revokeAllForUser(userId: string, executor?: DbExecutor): Promise<void>;
+  /** Ends every session of the user but this one. */
+  revokeOthers(userId: string, sessionId: string, executor?: DbExecutor): Promise<void>;
   /** The user's active sessions, most recently used first, at most `MAX_LISTED_SESSIONS`. */
   listActive(userId: string, currentSessionId: string): Promise<ActiveSession[]>;
   /**
@@ -163,6 +165,16 @@ export class PostgresSessionStore implements SessionStore {
 
   async revokeAllForUser(userId: string, executor: DbExecutor = this.db): Promise<void> {
     await executor.delete(sessions).where(eq(sessions.userId, userId));
+  }
+
+  async revokeOthers(
+    userId: string,
+    sessionId: string,
+    executor: DbExecutor = this.db,
+  ): Promise<void> {
+    await executor
+      .delete(sessions)
+      .where(and(eq(sessions.userId, userId), ne(sessions.id, sessionId)));
   }
 
   async listActive(userId: string, currentSessionId: string): Promise<ActiveSession[]> {

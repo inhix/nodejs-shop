@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { MAX_POPULAR_FABRICS, ORDER_STATUSES, storePopularFabricsSchema } from '@shop/contracts';
-import type { OrderStatus } from '@shop/contracts';
+import { MAX_POPULAR_FABRICS, storePopularFabricsSchema } from '@shop/contracts';
+import type { OrderStatus, PaymentMethod } from '@shop/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -28,12 +28,14 @@ const POSITIONS = [...reachablePositions().values()].map(({ start, steps }) => (
   start,
   steps,
   status: steps.at(-1)?.status ?? start.status,
+  paymentMethod: steps.at(-1)?.paymentMethod ?? start.paymentMethod,
 }));
 
 interface Purchase {
   readonly variantId: string;
   readonly customer: number;
   readonly status?: OrderStatus;
+  readonly paymentMethod?: PaymentMethod;
   readonly daysAgo?: number;
   readonly quantity?: number;
   readonly measure?: 'piece' | 'length';
@@ -115,7 +117,11 @@ describe('popular fabrics (#408, real Postgres)', () => {
 
   async function buy(purchase: Purchase): Promise<string> {
     const { variantId, customer, status = 'completed', daysAgo = 0, quantity = 10 } = purchase;
-    const way = POSITIONS.find((position) => position.status === status);
+    const way = POSITIONS.find(
+      (position) =>
+        position.status === status &&
+        (purchase.paymentMethod ?? position.paymentMethod) === position.paymentMethod,
+    );
     if (way === undefined) throw new Error(`No order can be ${status}`);
     const [order] = await database.db
       .insert(orders)
@@ -196,22 +202,24 @@ describe('popular fabrics (#408, real Postgres)', () => {
     expect(await counts()).toEqual({ [fabric.id]: 2 });
   });
 
-  it('counts only orders that were bought and not undone', async () => {
-    const byStatus = new Map<string, string>();
-    for (const status of ORDER_STATUSES) {
+  it('counts card orders once paid, and cash on delivery once sent (#425 N13)', async () => {
+    const byPosition = new Map<string, string>();
+    for (const { paymentMethod, status } of POSITIONS) {
       const fabric = await product(status);
-      byStatus.set(fabric.id, status);
-      await buy({ variantId: fabric.variantId, customer: 1, status });
+      byPosition.set(fabric.id, `${paymentMethod}:${status}`);
+      await buy({ variantId: fabric.variantId, customer: 1, status, paymentMethod });
     }
     await job.handle();
-    const counted = Object.keys(await counts()).map((id) => byStatus.get(id));
+    const counted = Object.keys(await counts()).map((id) => byPosition.get(id));
     expect(counted.sort()).toEqual([
-      'completed',
-      'confirmed',
-      'delivered',
-      'fulfilling',
-      'paid',
-      'shipped',
+      'card:completed',
+      'card:delivered',
+      'card:fulfilling',
+      'card:paid',
+      'card:shipped',
+      'cod:completed',
+      'cod:delivered',
+      'cod:shipped',
     ]);
   });
 
@@ -232,14 +240,14 @@ describe('popular fabrics (#408, real Postgres)', () => {
     const kept = await product('Сатин');
     const orderIds: string[] = [];
     for (const customer of [1, 2, 3]) {
-      orderIds.push(await buy({ variantId: cancelled.variantId, customer, status: 'confirmed' }));
+      orderIds.push(await buy({ variantId: cancelled.variantId, customer, status: 'paid' }));
     }
     await buyers(3, { variantId: kept.variantId });
     await job.handle();
     expect(await popular()).toHaveLength(2);
 
     for (const id of orderIds) {
-      await database.db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, id));
+      await database.db.update(orders).set({ status: 'refund_pending' }).where(eq(orders.id, id));
     }
     await buy({ variantId: kept.variantId, customer: 4 });
     await job.handle();

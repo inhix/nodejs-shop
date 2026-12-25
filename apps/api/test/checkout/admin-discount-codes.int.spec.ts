@@ -158,9 +158,20 @@ describe('staff discount codes (real Postgres)', () => {
         note: 'Instagram, грудень',
         version: 1,
       });
-      expect(await auditsFor(body.id, 'discount_code.created')).toMatchObject([
-        { actorId: staff.id },
-      ]);
+      const [audit, ...others] = await auditsFor(body.id, 'discount_code.created');
+      expect(others).toEqual([]);
+      expect(audit?.actorId).toBe(staff.id);
+      // Every rule staff chose (#423 M17): with these missing, nobody could tell later what it was.
+      expect(audit?.changes).toEqual({
+        code: { from: null, to: 'NEW-YEAR-2027' },
+        value: { from: null, to: { kind: 'fixed', amount: 20_000 } },
+        minOrderAmount: { from: null, to: 100_000 },
+        startsAt: { from: null, to: '2026-12-19T22:00:00.000Z' },
+        endsAt: { from: null, to: '2027-01-09T22:00:00.000Z' },
+        maxRedemptions: { from: null, to: 500 },
+        active: { from: null, to: true },
+        note: { from: null, to: 'Instagram, грудень' },
+      });
     });
 
     it('takes defaults: any order, no window, no limit, active', async () => {
@@ -173,6 +184,13 @@ describe('staff discount codes (real Postgres)', () => {
         active: true,
         note: null,
       });
+      const [audit] = await auditsFor(body.id, 'discount_code.created');
+      expect(Object.keys(audit?.changes ?? {}).sort()).toEqual([
+        'active',
+        'code',
+        'minOrderAmount',
+        'value',
+      ]);
     });
 
     it('refuses a code that exists in any case with 409 discount_code_taken', async () => {

@@ -39,7 +39,8 @@ import { startPayment } from './start-payment';
  * What the checkout and the order page's "Оплатити" show after a refusal (#328). Codes only, the
  * page translates them. `key` is the `Idempotency-Key` for the next try: a new one after any
  * refusal, so a corrected form is a new attempt, while a double click repeats the same one. So
- * does a try after a lost answer: the API then answers with the order it may have placed.
+ * does a try after a lost answer: the API then answers with the order it may have placed. A 429
+ * keeps the key too.
  */
 export interface OrderFormState {
   readonly at: number;
@@ -147,14 +148,16 @@ export async function placeOrder(
       }),
     );
   const answer = await send(request.data);
-  const noAnswer = (formError: string): OrderFormState => ({
+  const sameKey = (formError: string, tries: readonly CheckoutRequest[]): OrderFormState => ({
     at: Date.now(),
     key: key.data,
     formError,
     values,
     discount: discount(),
-    unanswered: [...unanswered, request.data].slice(-MAX_UNANSWERED),
+    unanswered: tries,
   });
+  const noAnswer = (formError: string) =>
+    sameKey(formError, [...unanswered, request.data].slice(-MAX_UNANSWERED));
   // No answer, or a server error: the order may be placed all the same, so the next try keeps the
   // key and gets that order, with a guest's token (#430 P2).
   if (!('response' in answer)) {
@@ -178,9 +181,13 @@ export async function placeOrder(
       });
     }
     const error = toApiError(answer.error, answer.response);
+    // Counted before the API looks at the key: nothing is known of it, and an earlier try may still
+    // have placed the order (#484 W3).
+    if (error.code === 'rate_limited') return sameKey(error.code, unanswered);
     if (error.code === 'idempotency_key_reused') {
       const earlier = await earlierOrder(unanswered, send);
-      if (earlier === 'no_answer') return noAnswer('unavailable');
+      // This request was refused, so it is not one that may have placed the order.
+      if (typeof earlier === 'string') return sameKey(earlier, unanswered);
       if (earlier !== undefined) {
         await keepOrder(earlier);
         return redirect({
@@ -228,11 +235,12 @@ export async function placeOrder(
 async function earlierOrder(
   unanswered: readonly CheckoutRequest[],
   send: (body: CheckoutRequest) => Promise<Answer | ApiError>,
-): Promise<PlacedOrderResponse | 'no_answer' | undefined> {
+): Promise<PlacedOrderResponse | 'unavailable' | 'rate_limited' | undefined> {
   for (const body of unanswered) {
     const answer = await send(body);
-    // Lost again: the next press asks once more.
-    if (!('response' in answer) || answer.response.status >= 500) return 'no_answer';
+    // Lost again, or too many tries this minute: the next press asks once more.
+    if (!('response' in answer) || answer.response.status >= 500) return 'unavailable';
+    if (answer.response.status === 429) return 'rate_limited';
     const placed = placedOrderSchema.safeParse(answer.data);
     if (placed.success) return placed.data;
   }

@@ -21,6 +21,7 @@ import { emailMessages } from '../../src/notifications/notifications.schema.js';
 import { OrderEmails } from '../../src/notifications/order-emails.service.js';
 import { OrderPlacedEmailJob } from '../../src/notifications/order-placed-email.job.js';
 import {
+  ExcessPaymentEmailJob,
   OrderCancelledEmailJob,
   OrderPaidEmailJob,
   OrderRefundedEmailJob,
@@ -683,6 +684,32 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
 
       expect(sender.sent).toHaveLength(1);
       expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
+    });
+
+    it('tells the customer about a payment that goes back at once, once (#433 R9)', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'cancelled' });
+      const paymentId = await cardPayment(order.orderId, true);
+      const excess = envelope('payment.excess', paymentId, {
+        paymentId,
+        orderId: order.orderId,
+        provider: 'monobank' as const,
+        excessReason: 'order_not_payable' as const,
+        failureReason: null,
+      });
+      const job = new ExcessPaymentEmailJob(emails(), app.get(PaymentsService));
+
+      await job.handle(excess);
+      await job.handle(excess);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]).toMatchObject({
+        to: 'olena@example.com',
+        tags: { template: 'payment_excess' },
+      });
+      expect(sender.sent[0]?.text).toContain(
+        `Ми отримали ${formatMoney(45_000, 'UAH', 'uk')} за замовлення №`,
+      );
+      expect(sender.sent[0]?.text).toContain('але його вже скасовано');
     });
 
     it('says nothing of a refund in the cabinet while the order goes on', async () => {

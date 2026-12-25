@@ -36,6 +36,19 @@ function columnsOf(value: DiscountValue): Pick<DiscountCodeRow, 'kind' | 'value'
     : { kind: 'fixed', value: value.amount };
 }
 
+/** What staff can set on a code, as the audit log records it. */
+function settingsOf(row: DiscountCodeRow) {
+  return {
+    value: valueOf(row),
+    minOrderAmount: row.minOrderAmount,
+    startsAt: row.startsAt?.toISOString() ?? null,
+    endsAt: row.endsAt?.toISOString() ?? null,
+    maxRedemptions: row.maxRedemptions,
+    active: row.active,
+    note: row.note,
+  };
+}
+
 function toAdmin(row: DiscountCodeRow, used: boolean): AdminDiscountCode {
   return {
     id: row.id,
@@ -130,11 +143,12 @@ export class AdminDiscountCodesService {
             action: 'discount_code.created',
             entityType: 'discount_code',
             entityId: row.id,
-            changes: {
-              code: { from: null, to: row.code },
-              value: { from: null, to: valueOf(row) },
-              active: { from: null, to: row.active },
-            },
+            // Every rule that was set (#423 M17); one left empty is no change.
+            changes: Object.fromEntries(
+              Object.entries({ code: row.code, ...settingsOf(row) })
+                .filter(([, to]) => to !== null)
+                .map(([key, to]) => [key, { from: null, to }]),
+            ),
           },
           context,
           tx,
@@ -159,28 +173,16 @@ export class AdminDiscountCodesService {
       if (current.version !== request.version) {
         throw staleVersion('discount code', current.version);
       }
+      const before = settingsOf(current);
       const next = {
-        value: request.value ?? valueOf(current),
-        minOrderAmount: request.minOrderAmount ?? current.minOrderAmount,
-        startsAt:
-          request.startsAt === undefined
-            ? (current.startsAt?.toISOString() ?? null)
-            : request.startsAt,
-        endsAt:
-          request.endsAt === undefined ? (current.endsAt?.toISOString() ?? null) : request.endsAt,
+        value: request.value ?? before.value,
+        minOrderAmount: request.minOrderAmount ?? before.minOrderAmount,
+        startsAt: request.startsAt === undefined ? before.startsAt : request.startsAt,
+        endsAt: request.endsAt === undefined ? before.endsAt : request.endsAt,
         maxRedemptions:
-          request.maxRedemptions === undefined ? current.maxRedemptions : request.maxRedemptions,
-        active: request.active ?? current.active,
-        note: request.note === undefined ? current.note : request.note,
-      };
-      const before = {
-        value: valueOf(current),
-        minOrderAmount: current.minOrderAmount,
-        startsAt: current.startsAt?.toISOString() ?? null,
-        endsAt: current.endsAt?.toISOString() ?? null,
-        maxRedemptions: current.maxRedemptions,
-        active: current.active,
-        note: current.note,
+          request.maxRedemptions === undefined ? before.maxRedemptions : request.maxRedemptions,
+        active: request.active ?? before.active,
+        note: request.note === undefined ? before.note : request.note,
       };
       const changes: Record<string, { from: unknown; to: unknown }> = {};
       for (const key of Object.keys(next) as (keyof typeof next)[]) {
