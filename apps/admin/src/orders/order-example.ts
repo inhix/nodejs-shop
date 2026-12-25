@@ -88,7 +88,11 @@ export function hiddenFields(page: string): Record<string, string> {
 
 /** The page's HTML for an order that differs from the example, with plain spaces. */
 export function shown(over: Partial<AdminOrder> = {}, backTo = '/orders'): string {
-  const children = createElement(OrderDetails, { order: { ...ORDER, ...over }, backTo });
+  const children = createElement(OrderDetails, {
+    order: { ...ORDER, ...over },
+    backTo,
+    printFormat: 'labels_a4',
+  });
   const props = { locale: 'uk' as const, messages, timeZone: 'Europe/Kyiv', children };
   return renderToStaticMarkup(createElement(NextIntlClientProvider, props)).replaceAll(
     /[\u00a0\u202f]|&nbsp;/g,

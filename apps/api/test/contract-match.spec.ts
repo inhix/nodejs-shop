@@ -100,11 +100,15 @@ function routes(app: NestFastifyApplication): Route[] {
 
 type Operation = NonNullable<(typeof API_PATHS)[string]['get']>;
 
-/** The body schema: JSON, or a form for provider callbacks that post one (LiqPay, #177). */
-function jsonSchema(holder: unknown): unknown {
+/** The body schema: JSON, a form for provider callbacks (LiqPay, #177), or a PDF to print (#440). */
+function bodySchema(holder: unknown): unknown {
   const content = (holder as { content?: Record<string, { schema?: unknown }> } | undefined)
     ?.content;
-  return (content?.['application/json'] ?? content?.['application/x-www-form-urlencoded'])?.schema;
+  return (
+    content?.['application/json'] ??
+    content?.['application/x-www-form-urlencoded'] ??
+    content?.['application/pdf']
+  )?.schema;
 }
 
 /** The ways one route differs from its documented operation. */
@@ -112,7 +116,7 @@ function differences(route: Route, operation: Operation): string[] {
   const found: string[] = [];
   const params = operation.requestParams as Partial<Record<'query' | 'path', unknown>> | undefined;
   const documented = {
-    body: jsonSchema(operation.requestBody),
+    body: bodySchema(operation.requestBody),
     query: params?.query,
     path: params?.path,
   };
@@ -126,7 +130,7 @@ function differences(route: Route, operation: Operation): string[] {
   if (success.length !== 1 || Number(success[0]) !== route.status) {
     found.push(`it answers ${String(route.status)}, documented ${success.join(', ') || 'nothing'}`);
   }
-  const documentedResponse = jsonSchema(responses[String(route.status)]);
+  const documentedResponse = bodySchema(responses[String(route.status)]);
   if (route.status === 204) {
     if (documentedResponse !== undefined) found.push('a 204 is documented with a body');
     if (route.response?.def.type !== 'undefined') found.push('a 204 parses a response body');

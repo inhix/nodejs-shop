@@ -6,6 +6,7 @@ import type {
   BulkShipmentRequest,
   BulkShipmentResponse,
   CreateShipmentRequest,
+  PrintWaybillsQuery,
   User,
   ShipmentStatus,
 } from '@shop/contracts';
@@ -733,6 +734,41 @@ export class ShipmentsService {
       .where(eq(shipments.id, shipmentId));
     if (row?.waybillNumber == null) return undefined;
     return { ...row, waybillNumber: row.waybillNumber };
+  }
+
+  /**
+   * What Nova Poshta prints for these orders' waybills (#440). All or nothing: with a part of them,
+   * staff would find out at the branch which parcel has no label.
+   */
+  async print({ orderId: orderIds, format }: PrintWaybillsQuery): Promise<Buffer> {
+    const provider = this.provider;
+    if (provider === undefined) throw notConfigured();
+    const latest = await this.latestForOrders(orderIds);
+    const numberOf = (orderId: string) => {
+      const shipment = latest.get(orderId);
+      return shipment?.status === 'created' ? shipment.waybillNumber : null;
+    };
+    const refused = orderIds.filter((orderId) => numberOf(orderId) === null);
+    if (refused.length > 0) {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'waybill_not_printable',
+        detail: 'Some orders have no waybill, or their parcel is already with Nova Poshta.',
+        extensions: { orderIds: refused },
+      });
+    }
+    try {
+      return await provider.printWaybills(
+        orderIds.flatMap((orderId) => numberOf(orderId) ?? []),
+        format,
+      );
+    } catch (error) {
+      if (!(error instanceof ShippingProviderError)) throw error;
+      this.logger.warn({ format, orders: orderIds.length, reason: error.message }, 'Not printed');
+      throw new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
+        code: 'carrier_unavailable',
+        detail: 'Nova Poshta sent nothing to print. Try again later.',
+      });
+    }
   }
 
   /** The order's latest shipment, for the staff order view; null before any. */

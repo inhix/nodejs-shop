@@ -7,6 +7,7 @@ import { getTranslations } from 'next-intl/server';
 import { getApiClient } from '../../../api-client';
 import { requireStaff } from '../../../staff/current-staff';
 import { ListTabs } from '../../../staff/list-tabs';
+import { lastPrintFormat } from '../../../waybills/print-format';
 import { WaybillResults } from '../../../waybills/waybill-results';
 import { PAGE_SIZE, parseWaybillsView, waybillsHref } from '../../../waybills/waybills-view';
 
@@ -47,7 +48,7 @@ export default async function WaybillsPage({ searchParams }: PageProps<'/waybill
           current: name === view.view,
         }))}
       />
-      <WaybillResults view={view} loaded={loaded} />
+      <WaybillResults view={view} loaded={loaded} printFormat={await lastPrintFormat()} />
     </div>
   );
 }

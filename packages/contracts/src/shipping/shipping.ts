@@ -259,3 +259,38 @@ export const bulkShipmentResponseSchema = z
   .meta({ id: 'BulkShipmentResponse' });
 
 export type BulkShipmentResponse = z.infer<typeof bulkShipmentResponseSchema>;
+
+/**
+ * What Nova Poshta prints for a waybill (#440): labels six to an A4 sheet, labels of 100 × 100 mm
+ * for a label printer, or the waybill itself on A4.
+ */
+export const WAYBILL_PRINT_FORMATS = ['labels_a4', 'labels_100x100', 'waybills'] as const;
+
+export const waybillPrintFormatSchema = z
+  .enum(WAYBILL_PRINT_FORMATS)
+  .meta({ id: 'WaybillPrintFormat' });
+
+export type WaybillPrintFormat = z.infer<typeof waybillPrintFormatSchema>;
+
+/**
+ * `GET /admin/shipments/print` (#440): one order (`?orderId=…`) or several (the parameter
+ * repeated), in the order they should come out of the printer.
+ */
+export const printWaybillsQuerySchema = z.strictObject({
+  format: waybillPrintFormatSchema,
+  orderId: z.preprocess(
+    (value) => (typeof value === 'string' ? [value] : value),
+    z
+      .array(uuidInputSchema)
+      .min(1)
+      .max(MAX_BULK_SHIPMENTS)
+      .transform((ids) => [...new Set(ids)]),
+  ),
+});
+
+export type PrintWaybillsQuery = z.infer<typeof printWaybillsQuerySchema>;
+
+/** The PDF to print: bytes, not JSON. */
+export const waybillsPdfSchema = z
+  .instanceof(Uint8Array)
+  .meta({ override: { type: 'string', format: 'binary' } });

@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { z } from 'zod';
 
+import { testPdf } from './test-pdf.js';
+
 /**
  * A local stand-in for Nova Poshta, for development only (#435): the API's `NOVA_POSHTA_API_URL`
  * points here, so waybills can be tried without a key and without creating real ones. Never
@@ -11,6 +13,7 @@ import { z } from 'zod';
  * - `/v2.0/json/`: `Counterparty.save`, `InternetDocument.save` and `delete`, and
  *   `getStatusDocuments`, answering as in docs/vendor/nova-poshta/api.md. Every other method is
  *   refused, the directory too: a shop using the fake keeps the pickup points it has.
+ * - `/orders/print…`: labels and waybills to print (#440), as plain test PDFs.
  * - `/`: a page that lists the waybills, moves their parcels, and chooses what happens to the
  *   next waybill.
  *
@@ -256,6 +259,33 @@ export function createFakeNovaPoshta(options: FakeNovaPoshtaOptions = {}): Handl
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
   }
 
+  /** Our guess where the docs are silent: a waybill it does not know gets a page, not a PDF. */
+  function print(pathname: string, response: ServerResponse): void {
+    const numbers = pathname.match(/\d{14}/g) ?? [];
+    const known = numbers.every(
+      (number) => (waybills.get(number)?.stage ?? 'deleted') !== 'deleted',
+    );
+    if (numbers.length === 0 || !known) {
+      response.writeHead(200, { 'content-type': 'text/html' }).end('<p>Not found</p>');
+      return;
+    }
+    const layout = pathname.includes('printMarking85x85')
+      ? 'six to A4'
+      : pathname.includes('printMarking100x100')
+        ? '100 x 100 mm'
+        : 'A4';
+    log(`printed ${numbers.join(', ')} (${layout})`);
+    response
+      .writeHead(200, { 'content-type': 'application/pdf' })
+      .end(testPdf(numbers.map(labelLines), layout));
+  }
+
+  /** Latin letters and digits only: the PDF's built-in font has no Cyrillic. */
+  function labelLines(number: string): string[] {
+    const order = /\d+/.exec(waybills.get(number)?.description ?? '')?.[0] ?? '?';
+    return ['TEST, NOT A REAL LABEL', number, `Order ${order}`];
+  }
+
   async function move(number: string, stage: Stage): Promise<boolean> {
     const waybill = waybills.get(number);
     if (waybill === undefined || !movesFrom(waybill).includes(stage)) return false;
@@ -275,6 +305,10 @@ export function createFakeNovaPoshta(options: FakeNovaPoshtaOptions = {}): Handl
     const { pathname } = new URL(request.url ?? '/', 'http://fake');
     if (request.method === 'POST' && pathname === '/v2.0/json/') {
       await api(request, response);
+      return;
+    }
+    if (request.method === 'GET' && pathname.startsWith('/orders/print')) {
+      print(pathname, response);
       return;
     }
     if (request.method === 'GET' && pathname === '/') {

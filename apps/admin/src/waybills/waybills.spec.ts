@@ -27,7 +27,7 @@ const ORDER: AdminOrderSummary = {
 };
 
 function results(view: WaybillsView, loaded: Loaded<AdminOrderList>): string {
-  const children = createElement(WaybillResults, { view, loaded });
+  const children = createElement(WaybillResults, { view, loaded, printFormat: 'labels_a4' });
   const props = { locale: 'uk' as const, messages, timeZone: 'Europe/Kyiv', children };
   return renderToStaticMarkup(createElement(NextIntlClientProvider, props)).replaceAll(
     /[\u00a0\u202f]|&nbsp;/g,

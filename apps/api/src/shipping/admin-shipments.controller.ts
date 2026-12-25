@@ -1,4 +1,13 @@
-import { Controller, Delete, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Post,
+} from '@nestjs/common';
 import {
   adminShipmentSchema,
   bulkShipmentRequestSchema,
@@ -6,6 +15,8 @@ import {
   cancelShipmentQuerySchema,
   createShipmentRequestSchema,
   idParamsSchema,
+  printWaybillsQuerySchema,
+  waybillsPdfSchema,
 } from '@shop/contracts';
 import type {
   AdminShipment,
@@ -14,6 +25,7 @@ import type {
   CancelShipmentQuery,
   CreateShipmentRequest,
   IdParams,
+  PrintWaybillsQuery,
   User,
 } from '@shop/contracts';
 
@@ -73,5 +85,14 @@ export class AdminBulkShipmentsController {
     @RequestId() requestId: string,
   ): Promise<BulkShipmentResponse> {
     return this.shipments.bulk(body, actor, requestId);
+  }
+
+  /** Labels or waybills for parcels still with the shop, as one PDF made by Nova Poshta (#440). */
+  @Get('print')
+  @RequirePermission('orders:read')
+  @Header('content-type', 'application/pdf')
+  @ResponseSchema(waybillsPdfSchema)
+  print(@ValidQuery(printWaybillsQuerySchema) query: PrintWaybillsQuery): Promise<Buffer> {
+    return this.shipments.print(query);
   }
 }

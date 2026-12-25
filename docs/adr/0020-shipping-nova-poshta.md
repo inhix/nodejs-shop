@@ -198,6 +198,22 @@ returns only the fields we use.
   confirmed from the portal's waybill page before 4f.
 - Creating a waybill does not move the order (ADR 0011): the parcel is not with the carrier yet.
 
+### Printing (#440, 2026-12-25)
+
+- **The API fetches the file and passes it on.** Nova Poshta's printable files are at addresses that
+  contain the API key, so the address never reaches a browser, a log or an error.
+- **Only a real PDF counts.** The docs do not say what comes back for a wrong key or an unknown
+  waybill; anything else is 503 `carrier_unavailable`, and redirects are not followed.
+- **All or nothing, for parcels still with the shop** (shipment `created`). A PDF without one of the
+  chosen parcels would be noticed only at the branch.
+- **Three formats**, the browser remembers the last: labels six to an A4 sheet (the default: the shop
+  has an ordinary printer), labels of 100 × 100 mm, and the waybill itself, which the docs ask for on
+  a single-place parcel handed over without a register.
+- What was printed is not recorded: printing twice does no harm. Registers are left for later.
+- With any `NOVA_POSHTA_API_URL` but the official one, files come from that same address, so a
+  development shop never asks the real Nova Poshta.
+- Before launch: print one real label and two real waybills in one file with the shop's own key.
+
 ### Tracking (PR 4g)
 
 - A scheduled job `shipping.track_parcels` runs every 2 hours (a constant in the code). It asks Nova Poshta for

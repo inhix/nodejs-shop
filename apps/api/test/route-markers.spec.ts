@@ -270,6 +270,7 @@ describe('route markers', () => {
       'AdminOrdersController.startFulfilment': 'orders:write',
       'AdminAttentionController.list': 'orders:read',
       'AdminBulkShipmentsController.bulk': 'orders:write',
+      'AdminBulkShipmentsController.print': 'orders:read',
       'AdminShipmentsController.cancel': 'orders:write',
       'AdminShipmentsController.create': 'orders:write',
       'AdminProductsController.addVariant': 'catalog:write',
