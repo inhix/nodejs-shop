@@ -49,6 +49,10 @@ export default function config(phase: string): NextConfig {
     outputFileTracingIncludes: { '/**': ['./content/legal/**/*.md'] },
     turbopack: { root: repoRoot },
     poweredByHeader: false,
+    // The same as the product page's `revalidate` (PUBLIC_REVALIDATE_SECONDS): a page nobody
+    // visited for longer is made again before it is shown, instead of showing yesterday's price
+    // once more and refreshing afterwards (#432, Q3; ADR 0008 Amendments).
+    expireTime: 300,
     // Next's dev server trusts only `localhost` for its dev-only resources (the hot-reload
     // WebSocket); the documented dev URLs use 127.0.0.1, where pages would never hydrate (#319).
     // Development only: production builds have no such check.

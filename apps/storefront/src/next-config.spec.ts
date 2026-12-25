@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_SERVER } from 'next/constants';
 import { describe, expect, it } from 'vitest';
 
 import config, { securityHeaders } from '../next.config';
+import { PUBLIC_REVALIDATE_SECONDS } from './public-api-client';
 
 function header(headers: readonly { key: string; value: string }[], key: string) {
   return headers.find((candidate) => candidate.key === key)?.value;
@@ -12,6 +15,16 @@ describe('next.config', () => {
     const production = config(PHASE_PRODUCTION_SERVER);
     expect(production.output).toBe('standalone');
     expect(production.poweredByHeader).toBe(false);
+  });
+
+  // #432, Q3: with a longer one, the first visitor after a quiet night sees yesterday's price.
+  it('never shows a kept page older than its revalidation time', () => {
+    expect(config(PHASE_PRODUCTION_SERVER).expireTime).toBe(PUBLIC_REVALIDATE_SECONDS);
+    const page = readFileSync(
+      new URL('./app/[locale]/product/[slug]/page.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(page).toContain(`export const revalidate = ${String(PUBLIC_REVALIDATE_SECONDS)};`);
   });
 
   // #128, F4: nothing may frame the storefront, and scripts come from this origin only.
