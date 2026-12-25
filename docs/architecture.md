@@ -486,10 +486,12 @@ erDiagram
         text status "pending | issued | failed"
         int amount
         uuid related_receipt_id FK "return receipts: the sale receipt"
-        text fiscal_code "from Checkbox once issued"
+        text fiscal_code "from Checkbox once issued, or typed by staff"
         text tax_url
         timestamptz issued_at
         text failure_reason "Checkbox's status or error code; staff decide"
+        timestamptz recorded_at "issued by hand and recorded by staff (#433)"
+        uuid recorded_by FK "the staff member"
         text waybill_number "COD sale receipts: the waybill its draft is under"
         text draft_ref "COD: the draft's ID at Checkbox"
         uuid provider_receipt_id "COD: the receipt Checkbox made from the draft"
@@ -594,6 +596,8 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   ADR 0022).
 - **Fiscal receipts:** a `CHECK` that a sale receipt has `payment_id` and no `refund_id`, and
   a return receipt the opposite; the unique keys give one receipt per payment and per refund.
+  A receipt recorded as issued by hand names who recorded it and stays `issued`, so nothing can
+  put it back in the queue (#433).
 - **Carts:** one cart per user (`UNIQUE (user_id)`), and a guest cart is found by the hash of
   its cookie token, never the token itself. A `CHECK` gives every cart exactly one owner, and
   only guest carts have an expiry. A cart stores quantities only: prices come from the catalog

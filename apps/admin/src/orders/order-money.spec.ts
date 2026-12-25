@@ -74,6 +74,25 @@ describe('payments, refunds and receipts', () => {
     expect(page).toContain('Тестова Марія');
   });
 
+  it('says who issued a receipt by hand, and no longer why the shop could not (#433 R3)', () => {
+    const page = shown({
+      receipts: [
+        receipt({
+          fiscalCode: 'FN-HAND',
+          issuedAt: null,
+          failureReason: 'total_mismatch',
+          recordedAt: '2026-12-25T10:00:00.000Z',
+          recordedByName: 'Тестова Марія',
+        }),
+      ],
+    });
+    expect(page).toContain(`${money.receiptKind.sale}: ${money.issuedByHand}`);
+    expect(page).toContain('FN-HAND');
+    expect(page).toContain('Тестова Марія');
+    expect(page).toContain('dateTime="2026-12-25T10:00:00.000Z"');
+    expect(page).not.toContain(money.reasons.total_mismatch);
+  });
+
   it('links the tax receipt, but only over https', () => {
     const taxUrl = 'https://cabinet.tax.gov.ua/cashregs/check?id=1';
     expect(shown({ receipts: [receipt({ taxUrl })] })).toContain(`href="${taxUrl}"`);

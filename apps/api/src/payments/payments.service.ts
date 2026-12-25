@@ -25,7 +25,7 @@ import {
 } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database, Transaction } from '../database/drizzle.js';
+import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { OrdersService } from '../orders/orders.service.js';
@@ -968,8 +968,8 @@ export class PaymentsService {
     return row;
   }
 
-  async paymentsForOrder(orderId: string): Promise<AdminPayment[]> {
-    const rows = await this.db
+  async paymentsForOrder(orderId: string, executor: DbExecutor = this.db): Promise<AdminPayment[]> {
+    const rows = await executor
       .select({
         id: payments.id,
         method: payments.method,

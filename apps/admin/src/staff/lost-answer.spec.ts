@@ -79,6 +79,7 @@ describe('an answer lost between the browser and the admin app', () => {
     method: 'card',
     money: 'held',
     refunds: [],
+    receipts: [],
   };
   const create = 'create_shipment' as const;
   const waybill = { orderId, allowed: [create], shipment: null, toLocker: false };
@@ -95,6 +96,12 @@ describe('an answer lost between the browser and the admin app', () => {
       createElement(OrderActionForms, order),
       { action: 'record_refund', refundId: orderId, text: 'П-17' },
       { action: 'record_refund', refundId: orderId, result: 'unavailable', typed: 'П-17' },
+    ],
+    [
+      'the number of a receipt',
+      createElement(OrderActionForms, order),
+      { action: 'record_receipt', receiptId: orderId, text: 'FN-1' },
+      { action: 'record_receipt', receiptId: orderId, result: 'unavailable', typed: 'FN-1' },
     ],
     [
       'a block',

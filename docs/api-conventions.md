@@ -175,7 +175,8 @@ filter in `src/http/problem-details.filter.ts`:
   `too_many_samples`,
   `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_unavailable`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,
   `order_not_cancellable`, `return_period_ended`, `order_not_returnable`, `order_not_completed`,
-  `refund_not_refused`, `refund_not_recordable`, `order_not_ready_for_shipment`,
+  `refund_not_refused`, `refund_not_recordable`, `refund_recorded_differently`,
+  `receipt_not_recordable`, `receipt_recorded_differently`, `fiscal_code_taken`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
   `stale_version`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals

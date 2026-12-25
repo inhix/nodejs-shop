@@ -7,6 +7,7 @@ import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizz
 import { id, moneyAmount, oneOf, timestamps } from '../database/columns.js';
 import { orders } from '../orders/orders.schema.js';
 import { payments, refunds } from '../payments/payments.schema.js';
+import { users } from '../users/users.schema.js';
 
 /**
  * Fiscal receipts issued through Checkbox (ADR 0021): one sale receipt per card or COD payment,
@@ -32,12 +33,21 @@ export const fiscalReceipts = pgTable(
     status: text().$type<FiscalReceiptStatus>().notNull().default('pending'),
     /** Kopiykas: the receipt total, equal to the payment or refund. */
     amount: moneyAmount(),
-    /** From Checkbox once `DONE`: the tax service's number and link for the receipt. */
+    /**
+     * From Checkbox once `DONE`: the tax service's number and link for the receipt. Of a receipt
+     * issued by hand only the number is known, as staff typed it.
+     */
     fiscalCode: text(),
     taxUrl: text(),
     issuedAt: timestamp({ withTimezone: true }),
     /** Checkbox's reason when the receipt ended in `ERROR` or `CANCELLED`. */
     failureReason: text(),
+    /**
+     * Staff issued the receipt by hand after ours failed, and recorded it (#433 R3): when and who.
+     * Checkbox does not know such a receipt by our `id`, so no return receipt can link to it.
+     */
+    recordedAt: timestamp({ withTimezone: true }),
+    recordedBy: uuid().references(() => users.id, { onDelete: 'restrict' }),
     /** COD sale receipts (#303): the Nova Poshta waybill the draft is registered under. */
     waybillNumber: text(),
     /** COD sale receipts: the draft's ID at Checkbox, once registered. */
@@ -58,6 +68,9 @@ export const fiscalReceipts = pgTable(
     uniqueIndex('fiscal_receipts_refund_id_key').on(table.refundId),
     index('fiscal_receipts_order_id_idx').on(table.orderId),
     index('fiscal_receipts_related_receipt_id_idx').on(table.relatedReceiptId),
+    index('fiscal_receipts_recorded_by_idx').on(table.recordedBy),
+    // One number, one receipt: `HandReceiptsService` looks a typed one up.
+    index('fiscal_receipts_fiscal_code_idx').on(table.fiscalCode),
     // The nightly close waits for receipts still being issued (#261).
     index('fiscal_receipts_pending_idx')
       .on(table.createdAt)
@@ -84,9 +97,16 @@ export const fiscalReceipts = pgTable(
       'fiscal_receipts_draft_has_waybill',
       sql`${table.draftRef} IS NULL OR ${table.waybillNumber} IS NOT NULL`,
     ),
+    // By hand: when it was issued is not known, only when it was recorded.
     check(
       'fiscal_receipts_issued_has_fiscal_code',
-      sql`${table.status} <> 'issued' OR (${table.fiscalCode} IS NOT NULL AND ${table.issuedAt} IS NOT NULL)`,
+      sql`${table.status} <> 'issued' OR (${table.fiscalCode} IS NOT NULL AND (${table.issuedAt} IS NOT NULL OR ${table.recordedAt} IS NOT NULL))`,
+    ),
+    // One recorded by hand is final: nothing may put it back in the queue (#433 R3).
+    check(
+      'fiscal_receipts_recorded_is_issued',
+      sql`(${table.recordedAt} IS NULL AND ${table.recordedBy} IS NULL)
+        OR (${table.recordedAt} IS NOT NULL AND ${table.recordedBy} IS NOT NULL AND ${table.status} = 'issued')`,
     ),
   ],
 );

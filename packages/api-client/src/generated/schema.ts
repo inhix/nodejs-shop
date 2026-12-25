@@ -1441,6 +1441,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/orders/{id}/receipt/recorded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a fiscal receipt issued by hand (permission `orders:write`)
+         * @description The shop could not issue a sale or return receipt, so staff issued it in Checkbox's cabinet: the failed receipt named by `receiptId` becomes `issued` with its fiscal code, and the shop never sends it again. Nothing is sent to Checkbox or to the customer. Repeating it with the same code changes nothing. Only receipts with `recordable: true` are accepted: failed for good, and for a sale, paid. If the order is refunded later, its return receipt has to be issued by hand as well (`sale_receipt_by_hand`).
+         */
+        post: operations["recordAdminOrderReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/orders/{id}/shipment": {
         parameters: {
             query?: never;
@@ -1987,7 +2007,7 @@ export interface components {
          */
         WaybillFilter: "none" | "ready" | "attention" | "moving";
         /**
-         * @description Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days).
+         * @description Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days, and none issued by hand is recorded).
          * @enum {string}
          */
         OrderProblemFilter: "transfer_due" | "refund_refused" | "excess_payment" | "receipt_failed";
@@ -2011,6 +2031,11 @@ export interface components {
             /** Format: uuid */
             refundId: string;
             reference?: string;
+        };
+        RecordReceiptRequest: {
+            /** Format: uuid */
+            receiptId: string;
+            fiscalCode: string;
         };
         CreateShipmentRequest: {
             weightKg: number;
@@ -2938,6 +2963,10 @@ export interface components {
             taxUrl: string | null;
             issuedAt: string | null;
             failureReason: string | null;
+            recordable: boolean;
+            recordedAt: string | null;
+            recordedBy: string | null;
+            recordedByName: string | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -2964,10 +2993,10 @@ export interface components {
             createdAt: string;
         };
         /**
-         * @description A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).
+         * @description A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer`, `record_refund` and `record_receipt` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).
          * @enum {string}
          */
-        AdminOrderAction: "start_fulfilment" | "change_delivery" | "cancel" | "close_parcel" | "return" | "late_return" | "refund_by_transfer" | "record_refund" | "create_shipment" | "delete_shipment";
+        AdminOrderAction: "start_fulfilment" | "change_delivery" | "cancel" | "close_parcel" | "return" | "late_return" | "refund_by_transfer" | "record_refund" | "record_receipt" | "create_shipment" | "delete_shipment";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -10562,6 +10591,117 @@ export interface operations {
                 };
             };
             /** @description The refund is not waiting to be recorded (`refund_not_recordable`), or it was recorded with another reference or by somebody else without one, so the money may have been sent twice (`refund_recorded_differently`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    recordAdminOrderReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description The order, with the receipt `issued`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrder"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such order, or no such receipt on it (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The shop still tries this receipt or has issued it (`receipt_not_recordable`), it was recorded with another code, so the customer may have two (`receipt_recorded_differently`), or the code belongs to another receipt (`fiscal_code_taken`). */
             409: {
                 headers: {
                     [name: string]: unknown;

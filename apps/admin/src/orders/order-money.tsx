@@ -69,13 +69,22 @@ export function OrderMoney({ order }: { order: AdminOrder }) {
             <MoneyRow
               key={receipt.id}
               name={t(`receiptKind.${receipt.kind}`)}
-              status={t(`receiptStatus.${receipt.status}`)}
+              status={
+                receipt.recordedAt === null
+                  ? t(`receiptStatus.${receipt.status}`)
+                  : t('issuedByHand')
+              }
               amount={receipt.amount}
-              at={receipt.issuedAt ?? receipt.createdAt}
+              at={receipt.issuedAt ?? receipt.recordedAt ?? receipt.createdAt}
             >
-              {receipt.failureReason !== null && <p>{reason(receipt.failureReason)}</p>}
+              {receipt.status === 'failed' && receipt.failureReason !== null && (
+                <p>{reason(receipt.failureReason)}</p>
+              )}
               {receipt.fiscalCode !== null && (
                 <p className="break-all">{t('fiscalCode', { code: receipt.fiscalCode })}</p>
+              )}
+              {receipt.recordedByName !== null && (
+                <p>{t('recordedBy', { name: receipt.recordedByName })}</p>
               )}
               {receipt.taxUrl?.startsWith('https://') === true && (
                 <p>

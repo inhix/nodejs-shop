@@ -14,8 +14,14 @@ vi.mock('next/headers', () => ({
 
 const ID = '01937a5e-0000-7000-8000-000000000001';
 const REFUND = '01937a5e-0000-7000-8000-000000000009';
-/** What the state says about the refund, for the one action that has one. */
-const about = (action: string) => (action === 'record_refund' ? { refundId: REFUND } : {});
+const RECEIPT = '01937a5e-0000-7000-8000-000000000005';
+/** What the state says about the refund or receipt, for the actions that have one. */
+const about = (action: string): Record<string, string> =>
+  action === 'record_refund'
+    ? { refundId: REFUND }
+    : action === 'record_receipt'
+      ? { receiptId: RECEIPT }
+      : {};
 
 /** Records each call; `answer` makes the response. */
 function stubApi(answer: () => Response | Promise<Response>) {
@@ -39,7 +45,7 @@ function run(action: string, text?: string, orderId = ID) {
   form.set('orderId', orderId);
   form.set('action', action);
   if (text !== undefined) form.set('text', text);
-  if (action === 'record_refund') form.set('refundId', REFUND);
+  for (const [name, id] of Object.entries(about(action))) form.set(name, id);
   return runOrderAction({}, form);
 }
 
@@ -62,6 +68,7 @@ describe('runOrderAction', () => {
     ['refund_by_transfer', undefined, 'refund/bank-transfer', null],
     ['record_refund', 'ПН-1', 'refund/recorded', { refundId: REFUND, reference: 'ПН-1' }],
     ['record_refund', ' ', 'refund/recorded', { refundId: REFUND }],
+    ['record_receipt', ' FN-1 ', 'receipt/recorded', { receiptId: RECEIPT, fiscalCode: 'FN-1' }],
   ])('%s calls its route and loads the page again', async (action, text, path, body) => {
     const sent = stubApi(() => Response.json({}));
 
@@ -77,6 +84,9 @@ describe('runOrderAction', () => {
     ['return', ''],
     ['late_return', ''],
     ['record_refund', 'x'.repeat(101)],
+    ['record_receipt', ''],
+    ['record_receipt', 'FN 1'],
+    ['record_receipt', 'x'.repeat(65)],
   ])('%s with a wrong text sends nothing and keeps what was typed', async (action, text) => {
     const sent = stubApi(() => Response.json({}));
 
@@ -94,11 +104,14 @@ describe('runOrderAction', () => {
     const sent = stubApi(() => Response.json({}));
 
     expect(await run('delete_shipment')).toEqual({ result: 'generic' });
-    // A transfer that does not say which refund it is for.
-    const form = new FormData();
-    form.set('orderId', ID);
-    form.set('action', 'record_refund');
-    expect(await runOrderAction({}, form)).toEqual({ result: 'generic' });
+    // A transfer or a receipt that does not say which one it is for.
+    for (const action of ['record_refund', 'record_receipt']) {
+      const form = new FormData();
+      form.set('orderId', ID);
+      form.set('action', action);
+      form.set('text', 'FN-1');
+      expect(await runOrderAction({}, form)).toEqual({ result: 'generic' });
+    }
     expect(await run('cancel', 'Причина', '../users')).toEqual({ result: 'generic' });
 
     expect(sent).toEqual([]);

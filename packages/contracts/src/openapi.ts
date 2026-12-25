@@ -12,6 +12,7 @@ import {
   adminOrderListSchema,
   adminOrderSchema,
   cancelOrderRequestSchema,
+  recordReceiptRequestSchema,
   recordRefundRequestSchema,
   changeDeliveryRequestSchema,
   closeParcelRequestSchema,
@@ -2072,6 +2073,31 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such order (`not_found`).'),
         '409': problem(
           'The refund is not waiting to be recorded (`refund_not_recordable`), or it was recorded with another reference or by somebody else without one, so the money may have been sent twice (`refund_recorded_differently`).',
+        ),
+      },
+    },
+  },
+  '/admin/orders/{id}/receipt/recorded': {
+    post: {
+      operationId: 'recordAdminOrderReceipt',
+      tags: ['admin'],
+      summary: 'Record a fiscal receipt issued by hand (permission `orders:write`)',
+      description:
+        "The shop could not issue a sale or return receipt, so staff issued it in Checkbox's cabinet: the failed receipt named by `receiptId` becomes `issued` with its fiscal code, and the shop never sends it again. Nothing is sent to Checkbox or to the customer. Repeating it with the same code changes nothing. Only receipts with `recordable: true` are accepted: failed for good, and for a sale, paid. If the order is refunded later, its return receipt has to be issued by hand as well (`sale_receipt_by_hand`).",
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: recordReceiptRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, with the receipt `issued`.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order, or no such receipt on it (`not_found`).'),
+        '409': problem(
+          'The shop still tries this receipt or has issued it (`receipt_not_recordable`), it was recorded with another code, so the customer may have two (`receipt_recorded_differently`), or the code belongs to another receipt (`fiscal_code_taken`).',
         ),
       },
     },
