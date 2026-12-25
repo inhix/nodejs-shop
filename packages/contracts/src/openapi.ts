@@ -32,6 +32,7 @@ import {
   printWaybillsQuerySchema,
   storeCitySearchQuerySchema,
   storePickupPointListQuerySchema,
+  waybillsPdfSchema,
 } from './shipping/shipping.js';
 import { paginationQuerySchema } from './common/pagination.js';
 import { problemDetailsSchema } from './common/problem-details.js';
@@ -2217,7 +2218,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': {
           description: 'The PDF.',
-          content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } },
+          content: { 'application/pdf': { schema: waybillsPdfSchema } },
         },
         '400': invalidRequest,
         '401': unauthenticated,

@@ -289,3 +289,8 @@ export const printWaybillsQuerySchema = z.strictObject({
 });
 
 export type PrintWaybillsQuery = z.infer<typeof printWaybillsQuerySchema>;
+
+/** The PDF to print: bytes, not JSON. */
+export const waybillsPdfSchema = z
+  .instanceof(Uint8Array)
+  .meta({ override: { type: 'string', format: 'binary' } });

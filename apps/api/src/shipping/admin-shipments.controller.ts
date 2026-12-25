@@ -16,6 +16,7 @@ import {
   createShipmentRequestSchema,
   idParamsSchema,
   printWaybillsQuerySchema,
+  waybillsPdfSchema,
 } from '@shop/contracts';
 import type {
   AdminShipment,
@@ -27,7 +28,6 @@ import type {
   PrintWaybillsQuery,
   User,
 } from '@shop/contracts';
-import { z } from 'zod';
 
 import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
@@ -70,9 +70,6 @@ export class AdminShipmentsController {
   }
 }
 
-/** The one answer that is a file, not JSON: checked to be bytes, sent as they are. */
-const fileSchema = z.instanceof(Buffer);
-
 /** Waybills for several orders at once (#251): queued, created by the worker. */
 @Controller('admin/shipments')
 export class AdminBulkShipmentsController {
@@ -94,7 +91,7 @@ export class AdminBulkShipmentsController {
   @Get('print')
   @RequirePermission('orders:read')
   @Header('content-type', 'application/pdf')
-  @ResponseSchema(fileSchema)
+  @ResponseSchema(waybillsPdfSchema)
   print(@ValidQuery(printWaybillsQuerySchema) query: PrintWaybillsQuery): Promise<Buffer> {
     return this.shipments.print(query);
   }
