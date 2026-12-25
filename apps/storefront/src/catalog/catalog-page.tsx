@@ -58,7 +58,7 @@ export async function catalogMetadata({
   const seo = publicPageMetadata(path, siteLocale(locale), { indexable: isPlainCatalog(filters) });
   if (filters.q !== undefined) return { title: t('searchTitle', { q: filters.q }), ...seo };
   if (categorySlug !== undefined) {
-    const categories = await getCategories(locale);
+    const categories = await getCategories(locale, categorySlug);
     const category = categories.ok
       ? categories.data.find((c) => c.slug === categorySlug)
       : undefined;
@@ -77,7 +77,7 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const tHeader = await getTranslations({ locale, namespace: 'Header' });
   const { filters, invalid } = parseCatalogParams(searchParams);
   const [categories, products, counts] = await Promise.all([
-    getCategories(locale),
+    getCategories(locale, categorySlug),
     getProducts(toProductsQuery(filters, locale, categorySlug)),
     getFacets(toFacetsQuery(filters, locale, categorySlug)),
   ]);
