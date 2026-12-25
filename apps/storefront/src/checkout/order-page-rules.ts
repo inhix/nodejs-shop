@@ -76,6 +76,7 @@ export type OrderErrorKey =
   | 'codUnavailable'
   | 'nothingAdded'
   | 'lengthChanged'
+  | 'codAtLocker'
   | 'notFound'
   | 'tooMany'
   | 'busy'
@@ -89,6 +90,7 @@ const KEYS: Readonly<Record<string, OrderErrorKey>> = {
   cod_unavailable: 'codUnavailable',
   nothing_added: 'nothingAdded',
   invalid_quantity: 'lengthChanged',
+  cod_not_available_at_locker: 'codAtLocker',
   not_found: 'notFound',
   rate_limited: 'tooMany',
   database_busy: 'busy',

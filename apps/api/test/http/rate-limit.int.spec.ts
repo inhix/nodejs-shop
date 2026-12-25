@@ -238,62 +238,178 @@ describe('rate limits (real Redis and Postgres)', () => {
     return variantId;
   }
 
-  it('refuses the 11th guest card order from one IP within the hour, whatever the cart', async () => {
-    const variantId = await stockedVariant();
-    const point = await addPickupPoint(database.db);
-    const limiter = app.get(RateLimiter);
-    const ip = nextIp();
-    /** A fresh guest cart (made from another IP, so the cart limit stays out of the way). */
-    const newCart = async () => {
-      const added = await app.inject({
-        method: 'POST',
-        url: '/store/cart/items',
-        remoteAddress: nextIp(),
-        payload: { variantId, quantity: 1 },
-      });
-      return cartSchema.parse(added.json()).cartToken ?? '';
-    };
-    const checkout = async (
-      cartToken: string,
-      options: { paymentMethod?: PaymentMethod; shownTotal?: number; from?: string } = {},
-    ) => {
-      const from = options.from ?? ip;
-      // Only the limit under test: the per-IP checkout limit (10 a minute) would refuse first.
-      await limiter.reset(RATE_LIMITS.checkoutsPerIp, from);
-      return app.inject({
-        method: 'POST',
-        url: '/store/checkout',
-        remoteAddress: from,
-        headers: { 'idempotency-key': randomUUID(), 'x-cart-token': cartToken },
-        payload: {
-          paymentMethod: options.paymentMethod ?? 'card',
-          customer: {
-            lastName: 'Коваль',
-            firstName: 'Олена',
-            email: 'olena@example.com',
-            phone: `050 ${String(1_000_000 + counter).slice(-7)}`,
-          },
-          locale: 'uk',
-          delivery: { pickupPointId: point.id },
-          expectedTotal: { amount: options.shownTotal ?? 100, currency: 'UAH' },
-        },
-      });
-    };
+  // What the tests of the hourly order limit share (#423 M6, M7).
+  let orderable: Promise<{ variantId: string; pointId: string }> | undefined;
+  let phones = 1_000_000;
+  /** A fresh number: cash on delivery is limited per phone. */
+  const phone = () => `050${String((phones += 1))}`;
 
-    // Refused checkouts give their slot back: they hold no stock.
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      expect((await checkout(await newCart(), { shownTotal: 99 })).statusCode).toBe(409);
+  /** The headers of a fresh guest cart, or of the customer's own, with one item. */
+  async function newCart(sessionToken?: string): Promise<Record<string, string>> {
+    orderable ??= stockedVariant().then(async (variantId) => ({
+      variantId,
+      pointId: (await addPickupPoint(database.db)).id,
+    }));
+    const { variantId } = await orderable;
+    const session: Record<string, string> =
+      sessionToken === undefined ? {} : { authorization: `Bearer ${sessionToken}` };
+    const added = await app.inject({
+      method: 'POST',
+      url: '/store/cart/items',
+      // Another IP, so the limit of new carts stays out of the way.
+      remoteAddress: nextIp(),
+      headers: session,
+      payload: { variantId, quantity: 1 },
+    });
+    return { ...session, 'x-cart-token': cartSchema.parse(added.json()).cartToken ?? '' };
+  }
+
+  /** A checkout from `ip`: cash on delivery, from a phone of its own, unless `options` say. */
+  async function checkout(
+    ip: string,
+    headers: Record<string, string>,
+    options: {
+      paymentMethod?: PaymentMethod;
+      shownTotal?: number;
+      key?: string;
+      phone?: string;
+    } = {},
+  ) {
+    // Only the limit under test: the 10 checkouts a minute would refuse first.
+    await app.get(RateLimiter).reset(RATE_LIMITS.checkoutsPerIp, ip);
+    return app.inject({
+      method: 'POST',
+      url: '/store/checkout',
+      remoteAddress: ip,
+      headers: { 'idempotency-key': options.key ?? randomUUID(), ...headers },
+      payload: {
+        paymentMethod: options.paymentMethod ?? 'cod',
+        customer: {
+          lastName: 'Коваль',
+          firstName: 'Олена',
+          email: 'olena@example.com',
+          phone: options.phone ?? phone(),
+        },
+        locale: 'uk',
+        delivery: { pickupPointId: (await orderable)?.pointId },
+        expectedTotal: { amount: options.shownTotal ?? 100, currency: 'UAH' },
+      },
+    });
+  }
+
+  /** Counts `n` orders for `ip`, as if they had been placed. */
+  async function countOrders(ip: string, n: number): Promise<void> {
+    for (let i = 0; i < n; i += 1) {
+      await app.get(RateLimiter).consume(RATE_LIMITS.unconfirmedOrdersPerIp, ip);
     }
-    for (let order = 0; order < RATE_LIMITS.guestCardOrdersPerIp.limit; order += 1) {
-      expect((await checkout(await newCart())).statusCode).toBe(201);
+  }
+
+  describe('orders without a confirmed email, per IP and hour (#423 M6, M7)', () => {
+    const { limit } = RATE_LIMITS.unconfirmedOrdersPerIp;
+
+    /** A new account's session; `change` is written to its row. */
+    async function account(
+      change: Partial<typeof users.$inferInsert> = { emailVerifiedAt: null },
+    ): Promise<string> {
+      const email = nextEmail();
+      await register(nextIp(), email);
+      await database.db.update(users).set(change).where(eq(users.email, email));
+      // Signed in after the change: a session keeps the limits of the role it started with.
+      return sessionSchema.parse((await login(app, nextIp(), email, PASSWORD)).json()).token;
     }
-    // A fresh cart token no longer starts the count again.
-    expectRateLimited(await checkout(await newCart()));
-    // Cash on delivery holds no payment window (it has its own limit per phone).
-    expect((await checkout(await newCart(), { paymentMethod: 'cod' })).statusCode).toBe(201);
-    // Another IP is another client.
-    expect((await checkout(await newCart(), { from: nextIp() })).statusCode).toBe(201);
-  }, 30_000);
+
+    function expectOrderLimit(response: Awaited<ReturnType<typeof checkout>>) {
+      expect(response.statusCode).toBe(429);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('order_limit');
+      const wait = Number(response.headers['retry-after']);
+      expect(wait).toBeGreaterThan(60);
+      expect(wait).toBeLessThanOrEqual(3600);
+    }
+
+    it('refuses the 31st, card and cash on delivery together, whatever the cart', async () => {
+      const ip = nextIp();
+      for (let order = 0; order < limit; order += 1) {
+        const paymentMethod = order % 2 === 0 ? 'card' : 'cod';
+        expect((await checkout(ip, await newCart(), { paymentMethod })).statusCode).toBe(201);
+      }
+      expectOrderLimit(await checkout(ip, await newCart(), { paymentMethod: 'card' }));
+      expectOrderLimit(await checkout(ip, await newCart(), { paymentMethod: 'cod' }));
+      // Another IP is another client.
+      expect((await checkout(nextIp(), await newCart())).statusCode).toBe(201);
+    }, 30_000);
+
+    it('does not count a refused checkout, so correcting a mistake costs nothing', async () => {
+      const ip = nextIp();
+      await countOrders(ip, limit - 1);
+      const cart = await newCart();
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        expect((await checkout(ip, cart, { shownTotal: 99 })).statusCode).toBe(409);
+      }
+      expect((await checkout(ip, cart)).statusCode).toBe(201);
+      expectOrderLimit(await checkout(ip, await newCart()));
+    });
+
+    it('does not count what the limit itself refused', async () => {
+      const ip = nextIp();
+      await countOrders(ip, limit);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        expectOrderLimit(await checkout(ip, await newCart()));
+      }
+      await app.get(RateLimiter).release(RATE_LIMITS.unconfirmedOrdersPerIp, ip);
+      expect((await checkout(ip, await newCart())).statusCode).toBe(201);
+    });
+
+    it('counts a repeated checkout once, and answers it when the limit is reached', async () => {
+      const ip = nextIp();
+      await countOrders(ip, limit - 2);
+      const cart = await newCart();
+      const same = { key: randomUUID(), phone: phone() };
+      const first = await checkout(ip, cart, same);
+      expect(first.statusCode).toBe(201);
+      expect((await checkout(ip, cart, same)).json()).toEqual(first.json());
+      expect((await checkout(ip, await newCart())).statusCode).toBe(201);
+      expect((await checkout(ip, cart, same)).json()).toEqual(first.json());
+      expectOrderLimit(await checkout(ip, await newCart()));
+    });
+
+    it('lets both of a double submit through for the last order of the hour', async () => {
+      const ip = nextIp();
+      await countOrders(ip, limit - 1);
+      const cart = await newCart();
+      const same = { key: randomUUID(), phone: phone() };
+      const submits = await Promise.all(Array.from({ length: 4 }, () => checkout(ip, cart, same)));
+      expect(submits.map((answer) => answer.statusCode)).toEqual([201, 201, 201, 201]);
+      expect(new Set(submits.map((answer) => answer.body)).size).toBe(1);
+    });
+
+    it('holds for a burst of checkouts at once', async () => {
+      const ip = nextIp();
+      await countOrders(ip, limit - 1);
+      const carts = await Promise.all(Array.from({ length: 4 }, () => newCart()));
+      const answers = await Promise.all(carts.map((cart) => checkout(ip, cart)));
+      expect(answers.map((answer) => answer.statusCode).sort()).toEqual([201, 429, 429, 429]);
+    });
+
+    it('covers an account with an unconfirmed email, not a confirmed one or staff', async () => {
+      const ip = nextIp();
+      const unconfirmed = await account();
+      await countOrders(ip, limit - 1);
+      const cod = { paymentMethod: 'cod' } as const;
+      expect((await checkout(ip, await newCart(unconfirmed), cod)).statusCode).toBe(201);
+      expectOrderLimit(await checkout(ip, await newCart(unconfirmed), cod));
+      expectOrderLimit(await checkout(ip, await newCart(unconfirmed), { paymentMethod: 'card' }));
+
+      const confirmed = await account({ emailVerifiedAt: new Date() });
+      const staff = await account({ role: 'staff' });
+      expect((await checkout(ip, await newCart(confirmed), cod)).statusCode).toBe(201);
+      expect((await checkout(ip, await newCart(staff), cod)).statusCode).toBe(201);
+      // Nor do they use up the guests' share.
+      const other = nextIp();
+      await countOrders(other, limit - 1);
+      expect((await checkout(other, await newCart(confirmed), cod)).statusCode).toBe(201);
+      expect((await checkout(other, await newCart())).statusCode).toBe(201);
+    });
+  });
 
   it('refuses the 11th cancel or switch to COD from one IP within a minute', async () => {
     const ip = nextIp();
@@ -803,6 +919,13 @@ describe('rate limits (real Redis and Postgres)', () => {
       expect((await resend()).statusCode).toBe(204);
       expectRateLimited(await resend());
     });
+
+    it('keeps checkout working: orders without a confirmed email are not limited', async () => {
+      const ip = nextIp();
+      for (let order = 0; order <= RATE_LIMITS.unconfirmedOrdersPerIp.limit; order += 1) {
+        expect((await checkout(ip, await newCart())).statusCode).toBe(201);
+      }
+    }, 30_000);
 
     it('still limits wrong current passwords, counting in memory (#91)', async () => {
       // Signed up before Redis stopped would be cleaner, but sign-ups fail open: fine here.

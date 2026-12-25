@@ -26,6 +26,17 @@ export const DEFAULT_LENGTH_QUANTITY_STEP = 1;
 /** A fabric's minimum or step, in 10 cm steps: at least one, at most a whole 100 m line. */
 export const lengthQuantitySchema = z.int().min(1).max(MAX_LENGTH_QUANTITY);
 
+/**
+ * Whether staff may save this minimum with this step: a multiple of it. Then any two lengths that
+ * can be cut add up to one that can, so nothing a customer adds twice is refused (#425 N9).
+ * Fabric saved before the rule may break it, so never assume it of a stored variant.
+ */
+export function minFitsStep(minQuantity: number, quantityStep: number): boolean {
+  return minQuantity % quantityStep === 0;
+}
+
+export const MIN_OFF_STEP_MESSAGE = 'The minimum must be a multiple of the step';
+
 /** The stored price per 10 cm for a price per metre that passed `pricePerMetreInputSchema`. */
 export function pricePerStep(pricePerMetre: number): number {
   if (!Number.isInteger(pricePerMetre / STEPS_PER_METRE)) {
