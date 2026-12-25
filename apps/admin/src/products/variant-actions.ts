@@ -139,30 +139,32 @@ export async function deleteVariant(
 const stockTargetSchema = z.object({
   id: uuidInputSchema,
   measure: measureSchema,
-  /** The count the page showed: the API refuses the change when it is no longer the count. */
+  /** The stock the page showed: the API refuses the change when it is no longer the stock. */
   expectedOnHand: z.coerce.number(),
+  expectedReserved: z.coerce.number(),
 });
 
-/** Sets how much of a variant the shop has, with the reason (#465). */
+/** Sets how much of a variant is free to sell, with the reason (#465). The API adds the reserved. */
 export async function setStock(_previous: StockFormState, form: FormData): Promise<StockFormState> {
   const typed = typedIn(form, STOCK_FIELDS);
   const target = stockTargetSchema.safeParse({
     id: form.get('id'),
     measure: form.get('measure'),
     expectedOnHand: form.get('expectedOnHand'),
+    expectedReserved: form.get('expectedReserved'),
   });
   if (!target.success) return { problem: 'generic', typed };
-  const { id, measure, expectedOnHand } = target.data;
+  const { id, measure, ...expected } = target.data;
   const body = setStockRequestSchema.safeParse({
-    onHand: quantityOf(measure, typed.onHand),
-    expectedOnHand,
+    ...expected,
+    available: quantityOf(measure, typed.available),
     reason: typed.reason,
   });
   if (!body.success) {
     const errors = errorsOf(body.error.issues, (path) =>
       path === 'reason'
         ? (['reason', 'reason_required'] as const)
-        : (['onHand', measure === 'length' ? 'length_format' : 'pieces_format'] as const),
+        : (['available', measure === 'length' ? 'length_format' : 'pieces_format'] as const),
     );
     return { errors, typed };
   }
@@ -171,9 +173,5 @@ export async function setStock(_previous: StockFormState, form: FormData): Promi
     client.PUT('/admin/variants/{id}/stock', { params: { path: { id } }, body: body.data }),
   );
   refresh();
-  if (saved.ok) return { saved: true };
-  const { code } = saved.error;
-  return code === 'below_reserved'
-    ? { errors: { onHand: code }, typed }
-    : { problem: stockProblemOf(code), typed };
+  return saved.ok ? { saved: true } : { problem: stockProblemOf(saved.error.code), typed };
 }

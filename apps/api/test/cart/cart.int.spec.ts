@@ -115,8 +115,9 @@ describe('carts (real Postgres)', () => {
 
   async function setStock(variantId: string, expectedOnHand: number, onHand: number) {
     const response = await admin('PUT', `/admin/variants/${variantId}/stock`, {
-      onHand,
+      available: onHand,
       expectedOnHand,
+      expectedReserved: 0,
       reason: onHand >= expectedOnHand ? 'received' : 'correction',
     });
     expect(response.statusCode).toBe(200);

@@ -237,11 +237,15 @@ export class InventoryService {
   }
 
   /**
-   * Sets the on-hand count (#77), compare-and-set: refused when the count is no longer
-   * `expectedOnHand` (checkout or someone else changed it) or would fall below what is
-   * reserved. The caller has checked the variant exists and passes its transaction.
+   * Sets what is free to sell to a staff member's count (#77). The goods of open orders are not in
+   * that count, packed or not, so they are added here, under the row lock: a parcel that leaves
+   * later takes off only its own goods (#484 W1).
+   *
+   * Refused when on hand or reserved is no longer what the count is based on. Comparing only what
+   * is free would miss goods that a colleague added and an order took. The caller has checked the
+   * variant exists and passes its transaction.
    */
-  async setOnHand(
+  async setAvailable(
     variantId: string,
     request: SetStockRequest,
     context: AuditContext,
@@ -258,38 +262,39 @@ export class InventoryService {
       .for('update');
     if (current === undefined) throw new Error('Stock row missing right after its upsert');
 
-    if (current.onHand !== request.expectedOnHand) {
+    if (
+      current.onHand !== request.expectedOnHand ||
+      current.reserved !== request.expectedReserved
+    ) {
       throw new ProblemException(HttpStatus.CONFLICT, {
         code: 'stock_changed',
-        detail: 'The stock changed since you loaded it. Check the current count and try again.',
-        extensions: { currentOnHand: current.onHand, reserved: current.reserved },
+        detail: 'The stock changed since you loaded it. Check your count against it and try again.',
+        extensions: { currentOnHand: current.onHand, currentReserved: current.reserved },
       });
     }
-    if (request.onHand < current.reserved) {
-      throw new ProblemException(HttpStatus.CONFLICT, {
-        code: 'below_reserved',
-        detail: `${String(current.reserved)} units are reserved by orders; on hand cannot be lower.`,
-        extensions: { reserved: current.reserved },
-      });
-    }
-    if (request.onHand === current.onHand) return { variantId, ...toStock(current) };
+    const before = toStock(current);
+    if (request.available === before.available) return { variantId, ...before };
 
     const [updated] = await tx
       .update(stockLevels)
-      .set({ onHand: request.onHand })
+      .set({ onHand: request.available + current.reserved })
       .where(eq(stockLevels.variantId, variantId))
       .returning({ onHand: stockLevels.onHand, reserved: stockLevels.reserved });
     if (updated === undefined) throw new Error('Stock update returned no row');
+    const after = toStock(updated);
     await this.audit.record(
       {
         action: AUDIT_ACTIONS[request.reason],
         entityType: 'stock_level',
         entityId: variantId,
-        changes: { onHand: { from: current.onHand, to: request.onHand } },
+        changes: {
+          available: { from: before.available, to: after.available },
+          onHand: { from: before.onHand, to: after.onHand },
+        },
       },
       context,
       tx,
     );
-    return { variantId, ...toStock(updated) };
+    return { variantId, ...after };
   }
 }

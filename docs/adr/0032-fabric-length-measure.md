@@ -49,7 +49,10 @@ totals.
 and each fabric line once.
 
 **Stock.** A fabric is in stock only while at least one minimum cut is available; a shorter
-remnant is not sold online (staff can list it as a product of its own).
+remnant is not sold online (staff can list it as a product of its own). *Amended by #484 (W1),
+2026-12-25:* staff type the metres that are free to sell: the roll without the fabric of open
+orders, cut or not. The API adds the reserved metres itself; before, a parcel that was packed when
+somebody measured the roll was taken off twice. The same holds for pieces.
 
 **Display.** Fabric quantities read as lengths ("1,3 м"; "1.3 m" in English) and fabric prices
 per metre ("245,50 ₴/м"); pieces read as today. One formatter in `@shop/ui` beside

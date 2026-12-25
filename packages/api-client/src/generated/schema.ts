@@ -1176,7 +1176,7 @@ export interface paths {
         };
         /** A variant's stock (permission `inventory:read`) */
         get: operations["getVariantStock"];
-        /** Set the on-hand count (permission `inventory:write`) */
+        /** Set how much is free to sell (permission `inventory:write`) */
         put: operations["setVariantStock"];
         post?: never;
         delete?: never;
@@ -1873,8 +1873,10 @@ export interface components {
             sortOrder?: number;
         };
         SetStockRequest: {
-            onHand: number;
+            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. */
+            available: number;
             expectedOnHand: number;
+            expectedReserved: number;
             reason: components["schemas"]["StockChangeReason"];
         };
         /**
@@ -9078,7 +9080,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`). */
+            /** @description On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`). */
             409: {
                 headers: {
                     [name: string]: unknown;
