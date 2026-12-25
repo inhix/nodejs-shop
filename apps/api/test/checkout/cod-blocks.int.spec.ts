@@ -133,7 +133,7 @@ describe('blocking cash on delivery (real Postgres)', () => {
       method: 'PUT',
       url: `/admin/variants/${variantId}/stock`,
       headers: { authorization: `Bearer ${staff.token}` },
-      payload: { available: 20, expectedOnHand: 0, expectedReserved: 0, reason: 'received' },
+      payload: { available: 20, version: 1, reason: 'received' },
     });
     const headers: Record<string, string> =
       who === undefined ? {} : { authorization: `Bearer ${who.token}` };

@@ -1750,7 +1750,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such variant (`not_found`).'),
         '409': problem(
-          'On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`).',
+          'The stock changed since `version` (`stock_changed`, with `currentVersion`).',
         ),
       },
     },
