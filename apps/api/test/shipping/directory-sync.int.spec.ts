@@ -1,6 +1,6 @@
 import { UnrecoverableError } from 'bullmq';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DirectorySyncJob } from '../../src/shipping/directory-sync.job.js';
 import { deliveryCities, pickupPoints } from '../../src/shipping/shipping.schema.js';
@@ -55,6 +55,8 @@ class FakeCarrier implements ShippingProvider {
   failPointsOnPage: number | undefined;
   failure: Error = new ShippingProviderError('nova_poshta', 'down', { retryable: true });
   hold: Promise<void> | undefined;
+  /** Rows the carrier counts in its total but never sends. */
+  missing = 0;
   calls = 0;
 
   listCities(page: number): Promise<DirectoryPage<DirectoryCity>> {
@@ -86,7 +88,11 @@ class FakeCarrier implements ShippingProvider {
     this.calls += 1;
     if (this.hold !== undefined) await this.hold;
     const start = (page - 1) * PAGE_SIZE;
-    return { items: items.slice(start, start + PAGE_SIZE), total: items.length, skipped: 0 };
+    return {
+      items: items.slice(start, start + PAGE_SIZE),
+      total: items.length + this.missing,
+      skipped: 0,
+    };
   }
 }
 
@@ -209,12 +215,47 @@ describe('directory sync (real Postgres, fake carrier)', () => {
   });
 
   it('deactivates a point the carrier now marks closed', async () => {
+    // Six active points: closing one stays within the share check.
+    carrier.points.push(point('p6', 'c1'), point('p7', 'c1'), point('p8', 'c1'));
     await job.sync();
     carrier.points = carrier.points.map((row) =>
       row.providerRef === 'p2' ? { ...row, offered: false, providerStatus: 'Closed' } : row,
     );
+    expect(await job.sync()).toMatchObject({ deactivated: 1, deactivationSkipped: false });
+    expect(await activePoints()).toEqual(['p1', 'p3', 'p6', 'p7', 'p8']);
+  });
+
+  it('closes nothing when every point comes back as closed, and fails for staff (#470 S3)', async () => {
     await job.sync();
-    expect(await activePoints()).toEqual(['p1', 'p3']);
+    carrier.points = carrier.points.map((row) => ({
+      ...row,
+      kind: null,
+      offered: false,
+      providerStatus: 'Renamed',
+    }));
+    expect(await job.sync()).toMatchObject({ deactivated: 0, deactivationSkipped: true });
+    expect(await activePoints()).toEqual(['p1', 'p2', 'p3']);
+    expect(await activeCities()).toEqual(['c1', 'c2']);
+    // A failed job is what alerts staff; the same answer again would not help.
+    await expect(job.handle()).rejects.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it.each([
+    ['closes 1 of 5 active points', 1, false],
+    ['refuses to close 2 of 5, however many closed ones there are', 2, true],
+  ])('%s', async (_case, lost, refused) => {
+    const active = ['a1', 'a2', 'a3', 'a4', 'a5'].map((ref) => point(ref, 'c1'));
+    const closed = ['z1', 'z2', 'z3', 'z4', 'z5', 'z6', 'z7'].map((ref) =>
+      point(ref, 'c1', { offered: false }),
+    );
+    carrier.points = [...active, ...closed];
+    await job.sync();
+    // New branches do not make up for the lost ones.
+    carrier.points = [...active.slice(lost), ...closed, point('n1', 'c1'), point('n2', 'c1')];
+    expect(await job.sync()).toMatchObject({
+      deactivated: refused ? 0 : lost,
+      deactivationSkipped: refused,
+    });
   });
 
   it('deactivates nothing when a sync sees too few points (#241, decision 3)', async () => {
@@ -228,8 +269,9 @@ describe('directory sync (real Postgres, fake carrier)', () => {
 
   it('deactivates nothing when the sync fails halfway, and the job retries', async () => {
     await job.sync();
-    carrier.points = [point('p1', 'c1')];
-    carrier.failPointsOnPage = 1;
+    // Two closed points are stored before the third page fails.
+    carrier.points = carrier.points.map((row) => ({ ...row, offered: false }));
+    carrier.failPointsOnPage = 3;
     await expect(job.handle()).rejects.toBeInstanceOf(ShippingProviderError);
     expect(await activePoints()).toEqual(['p1', 'p2', 'p3']);
   });
@@ -238,6 +280,38 @@ describe('directory sync (real Postgres, fake carrier)', () => {
     carrier.failPointsOnPage = 1;
     carrier.failure = new ShippingProviderError('nova_poshta', 'refused: 20000200001');
     await expect(job.handle()).rejects.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it('fails, to be tried again, when the carrier sends fewer rows than it counts (#470 S11)', async () => {
+    await job.sync();
+    carrier.missing = 1;
+    await expect(job.handle()).rejects.not.toBeInstanceOf(UnrecoverableError);
+    expect(await activePoints()).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('stores the other rows of a page with an odd one (#470 S12)', async () => {
+    carrier.points = [
+      point('p1', 'c1'),
+      point('p1', 'c1', { shortAddress: 'Київ, Нова, 2' }),
+      point('p2', 'c1', { name: 'NUL \u0000' }),
+      point('p3', 'c2'),
+    ];
+    carrier.cities.push(city('c4', 'NUL \u0000'));
+    expect(await job.sync()).toMatchObject({ cities: 3, points: 3, skipped: 2 });
+    expect(await activePoints()).toEqual(['p1', 'p3']);
+    const [p1] = await database.db
+      .select()
+      .from(pickupPoints)
+      .where(eq(pickupPoints.providerRef, 'p1'));
+    expect(p1?.shortAddress).toBe('Київ, Нова, 2');
+  });
+
+  it('does not take a lost database for an odd row', async () => {
+    const lost = Object.assign(new Error('terminating connection'), { code: '57P01' });
+    vi.spyOn(database.db, 'insert').mockImplementationOnce(() => {
+      throw lost;
+    });
+    await expect(job.sync()).rejects.toBe(lost);
   });
 
   it('counts points whose city it does not know, and stores the rest', async () => {

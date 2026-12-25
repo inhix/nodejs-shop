@@ -60,6 +60,7 @@ describe('Overview', () => {
       problems: { ...NOTHING.problems, refund_refused: 1, receipt_failed: 3 },
     });
     expect(links.slice(4)).toEqual([
+      '/attention',
       '/waybills?view=attention',
       '/orders?view=all&problem=refund_refused',
       '/orders?view=all&problem=receipt_failed',

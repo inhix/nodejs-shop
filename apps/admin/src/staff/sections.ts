@@ -3,6 +3,7 @@ import type { Role } from '@shop/contracts';
 /** The sidebar's sections, in order: the keys under `Shell` in the messages and their paths. */
 const SECTIONS = [
   { key: 'overview', href: '/' },
+  { key: 'attention', href: '/attention' },
   { key: 'orders', href: '/orders' },
   { key: 'products', href: '/products' },
   { key: 'categories', href: '/categories' },

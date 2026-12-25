@@ -7,7 +7,7 @@ import { eq, sql } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
@@ -98,24 +98,28 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     await Promise.all([database.stop(), redisContainer.stop()]);
   });
 
-  function provider() {
+  function provider(client = redis) {
     return new CheckboxProvider({
       baseUrl: FAKE_CHECKBOX_URL,
       licenseKey: FAKE_LICENSE_KEY,
       cashierPin: FAKE_CASHIER_PIN,
-      tokens: new RedisTokenStore(redis),
+      tokens: new RedisTokenStore(client),
       pollDelaysMs: [5, 5, 5],
     });
   }
 
-  function service(settings: Partial<FiscalSettings> = {}, configured = true) {
+  function service(
+    settings: Partial<FiscalSettings> = {},
+    configured = true,
+    client: RedisClient = redis,
+  ) {
     return new FiscalReceiptsService(
       database.db,
       app.get(OrdersService),
       app.get(PaymentsService),
       app.get(RefundsService),
-      redis,
-      configured ? provider() : undefined,
+      client,
+      configured ? provider(client) : undefined,
       { taxCodes: [], requireTestRegister: true, codReceipts: false, ...settings },
       app.get(OutboxService),
     );
@@ -395,6 +399,36 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     });
     expect(await redis.get('lock:checkbox-shift')).toBe('another-worker');
     await redis.del('lock:checkbox-shift');
+  });
+
+  it('issues receipts while Redis takes commands but never answers (#427 O6)', async () => {
+    // Connected and silent, like a Redis in the middle of a failover.
+    const never = () => new Promise<never>(() => undefined);
+    const silent = { get: never, set: never, del: never, eval: never } as unknown as RedisClient;
+    const order = await paid();
+
+    expect(await service({}, true, silent).issueSale(order.paymentId)).toBe('issued');
+
+    expect(checkbox.sells).toBe(1);
+    // Forgetting a token Checkbox refused does not wait for Redis either.
+    await new RedisTokenStore(silent).clear();
+  }, 10_000);
+
+  it('frees a shift lock that Redis granted after the deadline (#427 O6)', async () => {
+    const set = redis.set.bind(redis);
+    const late = vi.spyOn(redis, 'set').mockImplementationOnce(async (...args) => {
+      await set(...args);
+      return new Promise<never>(() => undefined);
+    });
+    let heldWhileWorking: string | null = null;
+
+    await withShiftLock(redis, async () => {
+      heldWhileWorking = await redis.get('lock:checkbox-shift');
+    });
+    late.mockRestore();
+
+    expect(heldWhileWorking).not.toBeNull();
+    expect(await redis.get('lock:checkbox-shift')).toBeNull();
   });
 
   it('signs in again when Checkbox no longer accepts the cached token', async () => {
@@ -1303,6 +1337,28 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       const order = await paid();
       expect(await service().issueSale(order.paymentId)).toBe('issued');
       expect(checkbox.shiftOpens).toBe(1);
+    });
+
+    it('never closes the shift of the wrong register (#427 O10)', async () => {
+      checkbox.openShift();
+      checkbox.isTest = false;
+
+      await expect(service().closeShift({ waitMs: 0 })).rejects.toBeInstanceOf(WrongRegisterError);
+
+      expect(checkbox.closes).toBe(0);
+      expect(checkbox.shiftStatus).toBe('OPENED');
+    });
+
+    it('waits while another worker holds the shift lock (#427 TO8)', async () => {
+      checkbox.openShift();
+      let closing: Promise<unknown> | undefined;
+      await withShiftLock(redis, async () => {
+        closing = service().closeShift({ waitMs: 0 });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(checkbox.closes).toBe(0);
+      });
+
+      expect(await closing).toBe('closed');
     });
 
     it('does nothing without an open shift', async () => {

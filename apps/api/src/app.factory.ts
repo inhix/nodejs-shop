@@ -22,7 +22,7 @@ import { RATE_LIMITS } from './http/rate-limit/policies.js';
 import { RateLimiter } from './http/rate-limit/rate-limiter.js';
 import { isTrustedProxy, REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
 import { ResponseSchemaInterceptor } from './http/response-schema.js';
-import { SECURITY_HEADERS } from './http/security-headers.js';
+import { FRAMEWORK_ERROR_HEADERS, SECURITY_HEADERS } from './http/security-headers.js';
 import { TraceContextInterceptor } from './http/trace-context.interceptor.js';
 
 /**
@@ -55,7 +55,8 @@ export async function createApp(
     // ADR 0014: X-Forwarded-For is believed only from these hops; unset, request.ip is the peer.
     trustProxy: toTrustProxy(config.TRUST_PROXY),
     // Errors Fastify answers itself, before routing (a malformed URL), never reach Nest's
-    // filter: answer them as Problem Details with the request ID too (#100).
+    // filter: answer them as Problem Details with the request ID too (#100), and with the
+    // security headers, since helmet's hook does not run for them either.
     frameworkErrors: (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
       // A malformed URL is the client's error; anything else Fastify routes here is ours.
       const badUrl = error.code === 'FST_ERR_BAD_URL';
@@ -67,6 +68,7 @@ export async function createApp(
       );
       void reply
         .status(status)
+        .headers(FRAMEWORK_ERROR_HEADERS)
         .header(REQUEST_ID_HEADER, request.id)
         .header('content-type', 'application/problem+json')
         .send(problem);
