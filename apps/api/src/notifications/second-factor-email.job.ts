@@ -39,7 +39,7 @@ export class SecondFactorEmailJob implements JobHandler<EventEnvelope<Payload>> 
       render: () =>
         renderSecondFactorChanged({
           locale: contact.locale,
-          firstName: contact.firstName,
+          firstName: contact.confirmedName,
           change: payload.change,
           at: occurredAt,
           newPasswordUrl: storefrontLink(storefront, contact.locale, '/reset-password'),

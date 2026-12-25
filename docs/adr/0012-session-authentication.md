@@ -169,6 +169,13 @@ then is decided in the rate-limiting ADR.
   *Amended by #484 (Y1), approved 2026-12-24:* it no longer does. Somebody who knows the password
   could change it every few seconds and so cancel every link the owner of the address asks for.
   The link still works once, for an hour, and only the mailbox receives it.
+- **Failed sign-ins are forgotten** (*amended by #427 (O4), 2026-12-25*): a used link clears the
+  window of this email from the address that used it (10 per 15 minutes, ADR 0014), or the new
+  password would be refused for up to 15 minutes. It does not help someone who guesses: clearing
+  takes a live link from the mailbox, and whoever has one can set the password without guessing.
+  Even behind the same address as the customer, a guesser gets 10 tries more at a password that has
+  just changed, and only when the customer resets. Every other address keeps its count, and the
+  limit per IP (100 whatever the email) and the staff warning are untouched.
 - **Not audited:** a reset is the customer's own action on their account, which
   `docs/api-conventions.md` (Auditing) leaves to structured logs. Request and reset are logged
   with the user ID (and the IP for a request), never the email or the token.

@@ -165,7 +165,8 @@ export interface OrderForEmail {
   readonly locale: Locale;
   readonly email: string;
   readonly firstName: string;
-  readonly guest: boolean;
+  /** `null`: a guest's order. */
+  readonly userId: string | null;
   /** The guest's order token, sealed with the checkout key as context; null once cleared. */
   readonly sealedToken: { readonly sealed: string; readonly context: string } | null;
 }
@@ -785,7 +786,7 @@ export class OrdersService {
       locale: row.locale,
       email: row.email,
       firstName: row.firstName,
-      guest: row.userId === null,
+      userId: row.userId,
       sealedToken:
         row.accessTokenSealed === null || row.checkoutKey === null
           ? null

@@ -180,7 +180,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** How many recovery codes the signed-in user has left */
+        get: operations["getSecondFactor"];
         put?: never;
         /**
          * Start setting up an authenticator app (staff and admins)
@@ -1590,7 +1591,9 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             firstName: string;
+            /** @description Latin or Cyrillic letters, apostrophes, hyphens and spaces only. */
             lastName: string;
             /** @default uk */
             locale?: components["schemas"]["Locale"];
@@ -1614,7 +1617,7 @@ export interface components {
             token: string;
             newPassword: string;
         };
-        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. Orders already placed keep their contacts. */
+        /** @description Fields left out stay as they are; `null` removes the patronymic or the phone. A changed name may have Latin or Cyrillic letters, apostrophes, hyphens and spaces only. Orders already placed keep their contacts. */
         UpdateProfileRequest: {
             firstName?: string;
             lastName?: string;
@@ -2068,6 +2071,9 @@ export interface components {
         };
         /** @enum {string} */
         SecondFactorState: "off" | "setup_required" | "required" | "verified";
+        SecondFactorStatus: {
+            recoveryCodesLeft: number;
+        };
         /** @description Shown once. It does nothing until a code from the app confirms it. */
         SecondFactorSetup: {
             secret: string;
@@ -3655,6 +3661,75 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSecondFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number of unused recovery codes, never the codes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondFactorStatus"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description This session has not passed the second factor (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The account has no second factor (`second_factor_off`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

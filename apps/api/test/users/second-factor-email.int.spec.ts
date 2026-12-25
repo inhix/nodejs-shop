@@ -35,6 +35,7 @@ describe('the email about a second factor change (real Postgres)', () => {
     job = new SecondFactorEmailJob(
       new EmailService(database.db, sender, {
         from: { address: 'no-reply@shop.example.ua', name: null },
+        replyTo: 'help@shop.example.ua',
         storefrontUrl: 'https://shop.example.ua',
         staffAlertEmail: null,
       }),
@@ -42,7 +43,7 @@ describe('the email about a second factor change (real Postgres)', () => {
     );
   });
 
-  async function staff(locale: Locale): Promise<{ id: string; email: string }> {
+  async function staff(locale: Locale, verified = true): Promise<{ id: string; email: string }> {
     const email = `staff-${randomUUID()}@example.com`;
     const [user] = await database.db
       .insert(users)
@@ -52,6 +53,7 @@ describe('the email about a second factor change (real Postgres)', () => {
         firstName: 'Олена',
         lastName: 'Коваль',
         role: 'staff',
+        emailVerifiedAt: verified ? new Date() : null,
         locale,
       })
       .returning({ id: users.id });
@@ -84,6 +86,12 @@ describe('the email about a second factor change (real Postgres)', () => {
     expect(sent[0]?.text).toContain('24/12/2026, 18:30');
     // The storefront's English page: its reset form opens without a token.
     expect(sent[0]?.text).toContain('https://shop.example.ua/en/reset-password');
+  });
+
+  it('uses the name only once the address is confirmed (#476 U4)', async () => {
+    await job.handle(event((await staff('uk')).id));
+    await job.handle(event((await staff('uk', false)).id));
+    expect(sent.map(({ text }) => text.split('\n')[0])).toEqual(['Вітаємо, Олена!', 'Вітаємо!']);
   });
 
   it('goes to nobody when the account is gone', async () => {

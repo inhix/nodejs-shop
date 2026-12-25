@@ -24,11 +24,16 @@ import {
   productVariants,
   searchCounts,
 } from '../../src/catalog/catalog.schema.js';
-import { PopularSearchesService } from '../../src/catalog/popular-searches.service.js';
+import {
+  PopularSearchesService,
+  searchVisitorKey,
+} from '../../src/catalog/popular-searches.service.js';
 import { SEARCH_CLEANUP_BATCH, SearchCleanupJob } from '../../src/catalog/search-cleanup.job.js';
 import { parseConfig } from '../../src/config/config.js';
 import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
+import { RateLimiter } from '../../src/http/rate-limit/rate-limiter.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { AuditService } from '../../src/platform/audit/audit.service.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
 import { hashPassword } from '../../src/users/password.js';
@@ -97,6 +102,40 @@ describe('popular searches (#395, ADR 0035, real Postgres and Redis)', () => {
         attributes: {},
       });
     }
+    // The words the texts below are made of: a text with any other word is never shown.
+    const [satin] = await database.db
+      .insert(products)
+      .values({
+        categoryId: category?.id ?? '',
+        name: { uk: 'Сатин', en: 'Linen' },
+        description: {
+          uk: "М'яка жовто-блакитна тканина у смужку: рідкісне, рідкісний, давнє, небілений. А1 а2 а3 а4",
+        },
+        slug: 'satyn',
+        status: 'active',
+      })
+      .returning({ id: products.id });
+    await database.db.insert(productVariants).values({
+      productId: satin?.id ?? '',
+      sku: 'SATYN',
+      priceAmount: 1_000,
+      currency: 'UAH',
+      attributes: {},
+    });
+    await database.db.insert(products).values([
+      { categoryId: category?.id ?? '', name: { uk: 'Чернетка' }, slug: 'draft' },
+      {
+        categoryId: category?.id ?? '',
+        name: { uk: 'Видалений' },
+        slug: 'deleted',
+        status: 'active',
+        deletedAt: new Date(),
+      },
+    ]);
+    await database.db.insert(categories).values([
+      { name: { uk: 'Скатертини' }, slug: 'tablecloths' },
+      { name: { uk: 'Колишня' }, slug: 'former', deletedAt: new Date() },
+    ]);
     staff = await signIn('staff');
     customer = await signIn('customer');
   });
@@ -212,7 +251,23 @@ describe('popular searches (#395, ADR 0035, real Postgres and Redis)', () => {
       expect(await settled()).toEqual(['uk:льон:1']);
     });
 
-    it('keeps no address or text in Redis, and forgets a visitor within a day', async () => {
+    it('counts a word with any of the three apostrophes as one', async () => {
+      await search(q("м'яка"));
+      await search(q('М’яка'), '203.0.113.2');
+      await search(q('мʼяка'), '203.0.113.3');
+      // The same visitor again, with another one.
+      await search(q('мʼяка'));
+      expect(await settled()).toEqual(["uk:м'яка:3"]);
+    });
+
+    it('stores the day of a search, and no other time', async () => {
+      const { rows } = await database.db.execute(sql`
+        SELECT column_name AS name FROM information_schema.columns
+        WHERE table_name = 'search_counts' ORDER BY column_name`);
+      expect(rows.map((row) => row.name)).toEqual(['day', 'locale', 'query', 'searches']);
+    });
+
+    it('keeps no address, text or time in Redis, and a visitor for as long as the count', async () => {
       await search(q('льон'), '203.0.113.77');
       await settled();
       const seen = await client.keys('search-seen:*');
@@ -220,19 +275,55 @@ describe('popular searches (#395, ADR 0035, real Postgres and Redis)', () => {
       for (const key of seen) {
         expect(key).toMatch(/^search-seen:[\w-]{43}$/);
         expect(await client.get(key)).toBe('1');
-        const ttl = await client.ttl(key);
-        expect(ttl).toBeGreaterThan(24 * 60 * 60 - 60);
-        expect(ttl).toBeLessThanOrEqual(24 * 60 * 60);
+        // Until the day that this day's count is no longer used (`давнє` below). At midnight, so
+        // that the code does not tell when the search was made.
+        const day = 24 * 60 * 60;
+        const expires = await client.expireTime(key);
+        expect(expires % day).toBe(0);
+        expect(expires / day - Math.floor(Date.now() / 1000 / day)).toBe(30);
       }
     });
 
     it('stops counting one visitor after 30 texts in an hour', async () => {
       const service = app.get(PopularSearchesService);
       const { limit } = RATE_LIMITS.countedSearchesPerIp;
-      for (let index = 0; index <= limit; index += 1) {
+      expect(limit).toBe(30);
+      for (let index = 0; index < limit + 8; index += 1) {
         await service.count({ q: `льон ${String(index)}`, locale: 'uk', ip: '203.0.113.9' });
       }
       expect(await counts()).toHaveLength(limit);
+      // Past the limit nothing is remembered either: Redis is shared with the job queues.
+      expect(await client.keys('search-seen:*')).toHaveLength(limit);
+    });
+
+    it('counts a visitor once when the same search comes many times at once', async () => {
+      const service = app.get(PopularSearchesService);
+      const search = { q: 'льон', locale: 'uk', ip: '203.0.113.9' } as const;
+      await Promise.all(Array.from({ length: 5 }, () => service.count(search)));
+      expect(await counts()).toEqual(['uk:льон:1']);
+    });
+
+    it('makes the codes with the secret key, so an address cannot be guessed from them', async () => {
+      const search = { q: 'льон', locale: 'uk', ip: '203.0.113.9' } as const;
+      await app.get(PopularSearchesService).count(search);
+      const otherKey = new PopularSearchesService(
+        database.db,
+        client,
+        app.get(RateLimiter),
+        app.get(AuditService),
+        searchVisitorKey(Buffer.alloc(32, 7).toString('base64')),
+      );
+      await otherKey.count(search);
+      expect(await client.keys('search-seen:*')).toHaveLength(2);
+    });
+
+    it('does not use up the limit with repeats of one text', async () => {
+      const service = app.get(PopularSearchesService);
+      for (let index = 0; index <= RATE_LIMITS.countedSearchesPerIp.limit; index += 1) {
+        await service.count({ q: 'льон', locale: 'uk', ip: '203.0.113.9' });
+      }
+      await service.count({ q: 'сатин', locale: 'uk', ip: '203.0.113.9' });
+      expect((await counts()).sort()).toEqual(['uk:льон:1', 'uk:сатин:1']);
     });
 
     it('counts nothing without Redis, and the search still works', async () => {
@@ -264,12 +355,37 @@ describe('popular searches (#395, ADR 0035, real Postgres and Redis)', () => {
       expect(await popular()).toEqual(['льон', 'а1', 'а2', 'а3', 'а4']);
     });
 
+    it('shows only texts whose every word is in the catalog', async () => {
+      await past('льон синій', 9);
+      await past('льон, синій!', 8);
+      await past("м'яка тканина", 7);
+      await past('жовто-блакитна', 6);
+      await past('скатертини', 5);
+      // Each found a fabric, by the typo tolerance or by its start.
+      await past('льон синій фуфло', 20);
+      await past('льон синій kupy.ua', 20);
+      await past('льон син', 20);
+      await past('***', 20);
+      // Customers cannot see these.
+      await past('чернетка', 20);
+      await past('видалений', 20);
+      await past('колишня', 20);
+      const shown = ['льон синій', 'льон, синій!', "м'яка тканина", 'жовто-блакитна', 'скатертини'];
+      expect(await popular()).toEqual(shown);
+      const staffList = adminSearchesSchema.parse(
+        (await as(staff, 'GET', '/admin/searches')).json(),
+      );
+      expect(staffList.popular.map((row) => row.query)).toEqual(shown);
+      expect(await suggested('льон')).toEqual(['льон синій', 'льон, синій!']);
+    });
+
     it('suggests up to 3 with a word starting like the text, but not the text itself', async () => {
       await past('льон', 9);
       await past('білий льон', 8);
       await past('льон у смужку', 7);
       await past('льон небілений', 6);
       await past('льон рідкісний', 1);
+      await past('льон синій', 20, 0, 'en');
       await past('сатин', 9);
       expect(await suggested('льо')).toEqual(['льон', 'білий льон', 'льон у смужку']);
       expect(await suggested('ЛЬОН')).toEqual(['білий льон', 'льон у смужку', 'льон небілений']);
@@ -312,6 +428,45 @@ describe('popular searches (#395, ADR 0035, real Postgres and Redis)', () => {
         .from(auditLog)
         .where(eq(auditLog.entityId, hidden.id));
       expect(audited.map((row) => row.action).sort()).toEqual(['search.hidden', 'search.shown']);
+    });
+
+    it('hides a text whatever its punctuation, and shows all its spellings again', async () => {
+      const list = async () =>
+        adminSearchesSchema.parse((await as(staff, 'GET', '/admin/searches')).json());
+      const spellings = ['льон синій', 'льон синій!', 'льон-синій', '«льон»  синій'];
+      for (const text of spellings) await past(text, 9);
+      await past('льон', 8);
+      const hide = async (query: string) =>
+        adminHiddenSearchSchema.parse(
+          (await as(staff, 'POST', '/admin/searches/hidden', { query })).json(),
+        );
+      const hidden = await hide('Льон, синій');
+      expect(await popular()).toEqual(['льон']);
+      expect(await hide('льон синій?')).toEqual(hidden);
+
+      // Hidden twice before spellings were compared.
+      await database.db.insert(hiddenSearches).values({ query: 'льон синій.' });
+      expect((await list()).hidden).toHaveLength(2);
+      const shown = await as(staff, 'DELETE', `/admin/searches/hidden/${hidden.id}`);
+      expect(shown.statusCode).toBe(204);
+      expect((await list()).hidden).toEqual([]);
+      expect(await popular()).toHaveLength(5);
+      const audited = await database.db
+        .select({ changes: auditLog.changes })
+        .from(auditLog)
+        .where(eq(auditLog.action, 'search.shown'));
+      expect(audited.map((row) => row.changes)).toEqual(
+        expect.arrayContaining([
+          { query: { from: 'льон, синій', to: null } },
+          { query: { from: 'льон синій.', to: null } },
+        ]),
+      );
+    });
+
+    it('keeps a text hidden that was hidden with another apostrophe', async () => {
+      await past("м'яка", 9);
+      await database.db.insert(hiddenSearches).values({ query: 'м’яка' });
+      expect(await popular()).toEqual([]);
     });
 
     it.each([

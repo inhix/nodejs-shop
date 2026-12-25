@@ -3,6 +3,9 @@
 Sources, all read on 2026-12-15 unless noted (AWS documentation; quotes are verbatim):
 
 - SendEmail: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html
+- SendEmail of API v1, and raw email (both read 2026-12-25, for the sender's name):
+  https://docs.aws.amazon.com/ses/latest/APIReference/API_SendEmail.html and
+  https://docs.aws.amazon.com/ses/latest/dg/send-email-raw.html
 - Common errors: https://docs.aws.amazon.com/ses/latest/APIReference-V2/CommonErrors.html
 - Sending errors (read 2026-12-25):
   https://docs.aws.amazon.com/ses/latest/dg/troubleshoot-error-messages.html
@@ -41,7 +44,7 @@ email goes to Mailpit instead (`docs/vendor/mailpit/send-api.md`).
 |---|---|
 | `FromEmailAddress` | "The address that you specify has to be verified." Our `no-reply@<domain>` (domain identity) |
 | `Destination.ToAddresses` | One address |
-| `ReplyToAddresses` | Optional; the shop's support address |
+| `ReplyToAddresses` | Optional; the shop's support address (`SUPPORT_EMAIL`). "When the recipient replies to the message, each Reply-to address receives the reply." |
 | `Content.Simple` | `Subject { Data, Charset }`, `Body { Text { Data, Charset }, Html { Data, Charset } }`. We render both text and HTML ourselves |
 | `ConfigurationSetName` | "The name of the configuration set to use when sending the email." Needed to receive bounce and complaint events with v2 (see below) |
 | `EmailTags` | `[{ Name, Value }]`, e.g. the email kind; travels with the events |
@@ -52,6 +55,15 @@ neither.
 Response `200`: `{ "MessageId": string }`, "A unique identifier for the message that is
 generated when the message is accepted." Accepted is not delivered: "It's possible for Amazon SES
 to accept a message without sending it" (for example a suppressed address, below).
+
+**The sender's name must be ASCII.** The v2 page does not mention it; the v1 `SendEmail` page
+(`Source`) and the v2 raw email page do: "the email address string must be 7-bit ASCII" and "If you
+want to use Unicode characters in the "friendly from" name, you must encode the "friendly from"
+name using MIME encoded-word syntax": `=?charset?encoding?encoded-text?=`, encoding `B` for
+base64. RFC 2047 allows 75 characters for one such word; longer names take several, separated by
+a space. We read this as applying to `FromEmailAddress` with `Content.Simple` too (#476 U6). What
+SES does with an unencoded name is not documented. The subject needs no encoding by us: it has
+its own `Charset`.
 
 **No idempotency key:** the request has no client token. A job retried after a timeout can send
 the email twice. Our own record of sent emails (designed in 4b) is the only guard.

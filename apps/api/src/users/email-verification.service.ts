@@ -17,7 +17,6 @@ export const VERIFICATION_LINK_MS = 24 * 60 * 60 * 1000;
 export interface VerificationToIssue {
   readonly token: string;
   readonly email: string;
-  readonly firstName: string;
   readonly locale: Locale;
 }
 
@@ -86,7 +85,7 @@ export class EmailVerificationService {
         emailVerificationExpiresAt: sql`now() + ${VERIFICATION_LINK_MS} * interval '1 millisecond'`,
       })
       .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
-      .returning({ email: users.email, firstName: users.firstName, locale: users.locale });
+      .returning({ email: users.email, locale: users.locale });
     return user === undefined ? undefined : { token, ...user };
   }
 

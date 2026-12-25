@@ -5,8 +5,9 @@ import { useTranslations } from 'next-intl';
 import { useActionState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
+import { answerOr } from '../staff/lost-answer';
 import { ProblemAlert } from './problem-alert';
-import type { Refused } from './problem';
+import type { Refused, SecondFactorProblem } from './problem';
 
 /** One step of the security page. Its heading takes the focus, so the change is announced. */
 export function Step({ title, children }: { title: string; children: ReactNode }) {
@@ -27,6 +28,8 @@ export function Step({ title, children }: { title: string; children: ReactNode }
 interface StepFormProps<T> {
   /** The server action. What it returns stays in memory here, gone with a reload. */
   send: (form: FormData) => Promise<T | Refused>;
+  /** What to say when no answer came back from it. */
+  lost: SecondFactorProblem;
   onDone: (result: T) => void;
   onCancel: () => void;
   submit: string;
@@ -35,11 +38,14 @@ interface StepFormProps<T> {
 
 /** A step's form: moves on when the action succeeds, shows why when it does not. */
 export function StepForm<T extends object>(props: StepFormProps<T>) {
-  const { send, onDone, onCancel, submit, children } = props;
+  const { send, lost, onDone, onCancel, submit, children } = props;
   const t = useTranslations('SecondFactor');
   const [refused, action, pending] = useActionState(
     async (_previous: Refused | null, form: FormData): Promise<Refused | null> => {
-      const result = await send(form);
+      const result = await answerOr<T | Refused>(
+        () => send(form),
+        () => ({ problem: lost }),
+      );
       if ('problem' in result) return result;
       onDone(result);
       return null;

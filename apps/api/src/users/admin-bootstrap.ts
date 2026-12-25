@@ -3,9 +3,9 @@ import { parseArgs } from 'node:util';
 import {
   emailSchema,
   newPasswordSchema,
+  newPersonNameSchema,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
-  personNameSchema,
 } from '@shop/contracts';
 import { eq } from 'drizzle-orm';
 
@@ -82,11 +82,11 @@ export async function createAdmin(
 
   let names: { firstName: string; lastName: string } | undefined;
   if (existing === undefined) {
-    const firstName = personNameSchema.safeParse(values['first-name']);
-    const lastName = personNameSchema.safeParse(values['last-name']);
+    const firstName = newPersonNameSchema.safeParse(values['first-name']);
+    const lastName = newPersonNameSchema.safeParse(values['last-name']);
     if (!firstName.success || !lastName.success) {
       io.error(
-        `--first-name and --last-name (1 to 100 characters) are required for a new user.\n\n${USAGE}`,
+        `--first-name and --last-name (1 to 100 letters, apostrophes, hyphens or spaces) are required for a new user.\n\n${USAGE}`,
       );
       return 2;
     }
