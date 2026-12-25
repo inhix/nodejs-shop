@@ -10,6 +10,10 @@ import {
   API,
   apiEnv,
   CONTAINERS,
+  E2E_API_ENV,
+  FAKE_LIQPAY,
+  FAKE_MONOBANK,
+  MAILPIT,
   PORTS,
   REPO,
   STACK_DIR,
@@ -20,8 +24,8 @@ import {
 import type { StackState } from './stack-config.ts';
 
 /**
- * Starts the stack the tests run against (#342): Postgres and Redis containers with fresh
- * data, the built API, worker and fake payment providers, and the storefront's production
+ * Starts the stack the tests run against (#342): Postgres, Redis and Mailpit containers with
+ * fresh data, the built API, worker and fake payment providers, and the storefront's production
  * build; then the test data. Nothing of the developer's (`.env`, databases, ports) is used.
  */
 export default async function globalSetup(): Promise<void> {
@@ -36,7 +40,7 @@ export default async function globalSetup(): Promise<void> {
 
   // Throwaway credentials for this run's containers, never written down.
   const databasePassword = randomBytes(18).toString('base64url');
-  const apiSettings = apiEnv(databasePassword);
+  const apiSettings = { ...apiEnv(databasePassword), ...E2E_API_ENV };
   await startContainers(CONTAINERS, PORTS, databasePassword);
 
   const env = { ...apiSettings, PATH: process.env.PATH ?? '' };
@@ -88,12 +92,14 @@ export default async function globalSetup(): Promise<void> {
       { ...apiSettings, PORT: String(PORTS.worker), WORKER_PORT: String(PORTS.worker) },
       REPO,
     ),
-    start(
-      STACK_DIR,
-      'fake payment providers',
-      join(api, 'dev', 'fake-payment-providers.main.js'),
-      apiSettings,
-      REPO,
+    ...[PORTS.fakePayments, PORTS.fakeLiqpay].map((port) =>
+      start(
+        STACK_DIR,
+        `fake payment provider ${String(port)}`,
+        join(api, 'dev', 'fake-payment-providers.main.js'),
+        { ...apiSettings, FAKE_PAYMENTS_PORT: String(port) },
+        REPO,
+      ),
     ),
     start(STACK_DIR, 'storefront', join(storefront, 'server.js'), STOREFRONT_ENV, storefront),
   ];
@@ -109,10 +115,12 @@ export default async function globalSetup(): Promise<void> {
   );
 
   await waitFor('API', () => answers(`${API}/health/live`));
-  await waitFor('worker', () => answers(`http://127.0.0.1:${String(PORTS.worker)}/health/live`));
-  await waitFor('fake payment providers', () =>
-    answers(`http://127.0.0.1:${String(PORTS.fakePayments)}/`),
-  );
+  // Ready, not only alive: its queues run and its schedules are in Redis. That jobs do their work
+  // is proven by the tests that wait for an email (#433 R4).
+  await waitFor('worker', () => answers(`http://127.0.0.1:${String(PORTS.worker)}/health/ready`));
+  await waitFor('fake monobank', () => answers(`${FAKE_MONOBANK}/`));
+  await waitFor('fake LiqPay', () => answers(`${FAKE_LIQPAY}/`));
+  await waitFor('Mailpit', () => answers(`${MAILPIT}/livez`));
   await waitFor('storefront', () => answers(`${STOREFRONT}/health/live`));
 
   const seeded = await seed(adminPassword);

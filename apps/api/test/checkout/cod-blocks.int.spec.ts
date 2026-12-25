@@ -416,6 +416,31 @@ describe('blocking cash on delivery (real Postgres)', () => {
     expect(code(again)).toBe('cod_block_exists');
   });
 
+  it('refuses a second active block for the same account the same way (TM18 of #423)', async () => {
+    const customer = await signIn('customer');
+    expect((await block({ userId: customer.id })).statusCode).toBe(201);
+    const again = await block({ userId: customer.id });
+    expect(again.statusCode).toBe(409);
+    expect(code(again)).toBe('cod_block_exists');
+  });
+
+  it('records who blocked and who lifted in the audit log, once each (TM19 of #423)', async () => {
+    const created = adminCodBlockSchema.parse((await block({ phone: phone() })).json());
+    const lifter = await signIn('staff');
+    await as(lifter, 'DELETE', `/admin/cod-blocks/${created.id}`);
+    await as(staff, 'DELETE', `/admin/cod-blocks/${created.id}`);
+
+    const entries = await database.db
+      .select({ action: auditLog.action, actor: auditLog.actorId })
+      .from(auditLog)
+      .where(eq(auditLog.entityId, created.id))
+      .orderBy(auditLog.id);
+    expect(entries).toEqual([
+      { action: 'cod_block.created', actor: staff.id },
+      { action: 'cod_block.lifted', actor: lifter.id },
+    ]);
+  });
+
   it.each([
     ['neither phone nor account', {}],
     ['both', { phone: '+380501111111', userId: randomUUID() }],

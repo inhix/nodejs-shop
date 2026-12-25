@@ -16,10 +16,12 @@ function composeImage(prefix: string): string {
 export interface Containers {
   readonly postgres: string;
   readonly redis: string;
+  /** Catches the emails; the load tests send none. */
+  readonly mailpit?: string;
 }
 
 export function removeContainers(names: Containers): void {
-  for (const name of [names.postgres, names.redis]) {
+  for (const name of Object.values(names) as string[]) {
     try {
       docker(['rm', '-f', name]);
     } catch {
@@ -28,10 +30,10 @@ export function removeContainers(names: Containers): void {
   }
 }
 
-/** Fresh Postgres and Redis containers, replacing those an earlier run left behind. */
+/** Fresh Postgres, Redis and Mailpit containers, replacing those an earlier run left behind. */
 export async function startContainers(
   names: Containers,
-  ports: { readonly postgres: number; readonly redis: number },
+  ports: { readonly postgres: number; readonly redis: number; readonly mailpit?: number },
   databasePassword: string,
   postgresOptions: readonly string[] = [],
 ): Promise<void> {
@@ -45,6 +47,9 @@ export async function startContainers(
     ...['-e', 'POSTGRES_DB=shop', composeImage('postgres'), ...postgresOptions],
   );
   run(names.redis, `${String(ports.redis)}:6379`, composeImage('redis'));
+  if (names.mailpit !== undefined && ports.mailpit !== undefined) {
+    run(names.mailpit, `${String(ports.mailpit)}:8025`, composeImage('axllent/mailpit'));
+  }
   await waitFor('Postgres', () => {
     // Over TCP: on a fresh volume the image's init server answers only on the socket.
     docker(['exec', names.postgres, 'pg_isready', '-U', 'shop', '-d', 'shop', '-h', '127.0.0.1']);

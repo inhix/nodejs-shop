@@ -10,7 +10,7 @@ the source of truth, and any PR that changes the schema updates this file in the
 ## Scope
 
 The ERD covers the whole domain, but each module's tables are created in the phase that
-first uses them, because untested tables tend to be designed wrong:
+first used them, because untested tables tend to be designed wrong (all exist now):
 
 | Phase | Tables |
 |---|---|
@@ -704,12 +704,11 @@ duplicate checks are in [ADR 0019](adr/0019-payments.md).
 A COD order gets a `payments` row (`method = 'cod'`, `status = 'created'`) in the
 transaction that places it, so every order has a payment record and every refund points to
 one. The customer cannot collect a COD parcel without paying the carrier, so when shipping
-reports the parcel delivered, payments marks the COD payment `succeeded`. `settled_at` is
-set when Nova Poshta's transfer of the collected cash reaches us; how we learn that is
-defined from the Nova Poshta docs in Phase 4.
+reports the parcel delivered, payments marks the COD payment `succeeded`.
 
-Planned for Phase 4: a scheduled job in payments will flag COD payments that are `succeeded`
-but not settled after a configured number of days, for staff to follow up with the carrier.
+Not built: nothing tells the shop that Nova Poshta's transfer of the collected cash has arrived, so
+`settled_at` stays empty for COD and no job looks for late transfers. Compare them with Nova
+Poshta's statements by hand. The daily payout check covers card payments only.
 This is a money question, not an order one: the order's status never waits for settlement,
 just as it never waits for a card acquirer's payout.
 
@@ -760,7 +759,7 @@ never personal data: consumers read the current state through the owning module'
 (#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
 `notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 
-The consumers that run today are marked below. Event types
+Consumers that run are marked **today**; the others are only planned. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list
 must be empty before launch (ADR 0018, #184).
 
@@ -778,7 +777,7 @@ must be empty before launch (ADR 0018, #184).
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
-| `payment.expired` | payments | none yet |
+| `payment.expired` | payments | none planned yet |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |

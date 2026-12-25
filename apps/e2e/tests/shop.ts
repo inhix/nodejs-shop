@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import AxeBuilder from '@axe-core/playwright';
@@ -5,7 +6,7 @@ import { expect, test as base } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 
 import { docker } from '../stack/processes.js';
-import { CONTAINERS, STATE_FILE } from '../stack/stack-config.js';
+import { CONTAINERS, MAILPIT, STATE_FILE } from '../stack/stack-config.js';
 import type { StackState } from '../stack/stack-config.js';
 
 export { expect };
@@ -17,14 +18,17 @@ export function stack(): StackState {
 
 /**
  * Every test starts with the per-IP limits cleared (guest carts, checkout): the tests all come
- * from 127.0.0.1 and would otherwise run into limits meant for one customer.
+ * from 127.0.0.1 and would otherwise run into limits meant for one customer. Only those keys:
+ * the worker's queues and schedules are in the same Redis (#433 R4).
  */
 export const test = base.extend<{ freshLimits: undefined }>({
   freshLimits: [
     // Playwright reads a fixture's dependencies from this pattern: it must be an object, here empty.
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
-      docker(['exec', CONTAINERS.redis, 'redis-cli', 'FLUSHDB']);
+      const redis = (...args: string[]) => docker(['exec', CONTAINERS.redis, 'redis-cli', ...args]);
+      const limits = redis('--scan', '--pattern', 'ratelimit:*').split('\n').filter(Boolean);
+      if (limits.length > 0) redis('DEL', ...limits);
       await use(undefined);
     },
     { auto: true },
@@ -56,6 +60,40 @@ export async function addToCart(page: Page, slug: string): Promise<void> {
   await hydrated(button);
   await button.click();
   await expect(page.getByText('Додано в кошик')).toBeVisible();
+}
+
+/**
+ * The text of the email with this subject to this address, once the worker has sent it: the order,
+ * the outbox, the queue and the worker all have to work for it to arrive.
+ */
+export async function emailText(to: string, subject: string): Promise<string> {
+  const read = async <T>(path: string): Promise<T> =>
+    (await (await fetch(`${MAILPIT}/api/v1/${path}`)).json()) as T;
+  const query = encodeURIComponent(`to:"${to}" subject:"${subject}"`);
+  let id: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const found = await read<{ messages: { ID: string }[] }>(`search?query=${query}`);
+        id = found.messages[0]?.ID;
+        return id;
+      },
+      { message: `the email "${subject}" to ${to}`, timeout: 30_000 },
+    )
+    .toBeDefined();
+  return (await read<{ Text: string }>(`message/${String(id)}`)).Text;
+}
+
+/** The link to a path of the shop in an email's text. */
+export function linkIn(text: string, path: RegExp): string {
+  const link = text.match(/https?:\/\/\S+/g)?.find((url) => path.test(new URL(url).pathname));
+  if (link === undefined) throw new Error(`No link to ${String(path)} in: ${text}`);
+  return link;
+}
+
+/** An address no other test uses, to find its emails by. */
+export function uniqueEmail(): string {
+  return `e2e-${randomBytes(4).toString('hex')}@example.com`;
 }
 
 export interface Contacts {
