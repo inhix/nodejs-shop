@@ -28,6 +28,8 @@ Only what an order needs:
 - **Checkbox**: what a fiscal receipt needs;
 - **infrastructure providers**: to host the shop and send emails.
 
+Staff can ask an AI helper about an order. Its provider, **Anthropic** (USA), then receives the order's number, contents, amount, status and history and the waybill number, and keeps them for up to 30 days. The shop does not send it the customer's name, phone, email or address.
+
 To check whether a new password appears in known breaches, we send Have I Been Pwned only the first five characters of its hash; the password itself goes nowhere.
 
 ## Cookies

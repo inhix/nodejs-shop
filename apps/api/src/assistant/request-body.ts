@@ -4,14 +4,18 @@ import type { TrackedRequest } from './request-tracker.js';
 
 const KIND = { idea: 'Ідея', problem: 'Проблема' } as const;
 
-/** The approved text, the short English version, then the administrator's own words (#549). */
+/** The approved text, then what goes with it: a short English version, the words from the chat. */
 export function trackedRequest(request: SendRequest): TrackedRequest {
   const { kind, title, text, english, original } = request;
   const parts = [
     `**${KIND[kind]}** від адміністратора магазину, через помічника в адмін-панелі.`,
     asText(text),
-    `### In English\n\n_Written by the helper; the text above is what the administrator approved._\n\n${asText(english)}`,
   ];
+  if (english !== undefined) {
+    parts.push(
+      `### In English\n\n_Written by the helper; the text above is what the administrator approved._\n\n${asText(english)}`,
+    );
+  }
   if (original !== undefined) parts.push(`### Як про це написали в чаті\n\n${quote(original)}`);
   return { kind, title: withoutReferences(title), body: parts.join('\n\n') };
 }

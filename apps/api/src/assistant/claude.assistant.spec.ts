@@ -180,6 +180,15 @@ describe('ClaudeAssistant', () => {
     },
   );
 
+  it('starts a new paragraph after a lookup (#573)', async () => {
+    claude(
+      () => streamed([text('Зараз подивлюся.'), call('t1', { topic: 'orders' })], 'tool_use'),
+      () => streamed([text('1. Відкрийте '), text('замовлення.')], 'end_turn'),
+    );
+    const said = (await ask()).map((event) => (event.type === 'text' ? event.text : ''));
+    expect(said.join('')).toBe('Зараз подивлюся.\n\n1. Відкрийте замовлення.');
+  });
+
   it('goes on when a lookup fails', async () => {
     run.mockImplementationOnce(() => {
       throw new Error('Database down');
