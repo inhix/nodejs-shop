@@ -76,6 +76,8 @@ The job (one per consumer event, job ID `{eventId}.{consumer}`, ADR 0018):
 
 Retries: throttling (`TooManyRequestsException`, `ThrottlingException`) and 5xx are retried with
 the default backoff; every other SES error fails the job at once (unrecoverable) and is logged.
+*Amended by #476 (U2), 2026-12-25: only a refusal of the message itself is final, and an hourly job
+goes on after the retries; see "Late emails" below.*
 **Accepted risk:** if SES accepts a message but the answer is lost (timeout), the retry sends it
 again. A rare duplicate email is better than a lost order email; the record makes this the only
 duplicate path.
@@ -162,7 +164,8 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   The storefront page that reads the fragment comes with the storefront phase.
 - **Retry classes** are decided by the SES error name (throttling, `InternalFailure`,
   `ServiceUnavailable`, `RequestTimeoutException`), a 5xx, or no answer; anything else marks the
-  row `failed` with the error name and is not retried.
+  row `failed` with the error name and is not retried. *Amended by #476 (U2), 2026-12-25: the other
+  way round, see "Late emails" below.*
 - **Mailpit** runs in Docker Compose (`axllent/mailpit:v1.34.1`, `127.0.0.1:8025`).
 
 ### #265 (PR 4j-2, approved 2026-12-16)
@@ -215,3 +218,34 @@ request (needs the live site), IAM policy `ses:SendEmail` limited by `ses:FromAd
   fifth attempt (about 2.5 minutes after the first, ADR 0018 backoff) is past it.
 - The lease must outlast a send: Mailpit's request is cut at 10 s, and the SES client now has a
   10 s request timeout (it had none). No new column: `updated_at` holds the claim.
+
+### Late emails (#476 U2 and U5, #433 R6; Q2 approved 2026-12-24)
+
+*Amended by #476 (U2, U5) and #433 (R6), 2026-12-25:* an email was lost after about 21 minutes of
+SES being down, and at once after an account error (paused, a missing DNS record, a 403), although
+this ADR promised that an outage only delays mail.
+
+- **What is final.** Only `MessageRejected` and `BadRequestException`, the refusals of this message
+  or its recipient, unless their text names an account problem (`docs/vendor/aws/ses.md`). Every
+  other error, known or not, means "try later".
+- **The hourly job** `notifications.send_late_emails` takes the emails still `pending` 30 minutes
+  after they were first tried (their own job has given up by then), for 3 days. After that they are
+  `failed` with the reason `gave_up`, and an error is logged. It covers staff alerts too. After 5
+  unsent emails in a row it stops until the next hour.
+- **Nothing is stored to do this.** The dedup key names the event, which the outbox keeps for 7
+  days, and the job that consumes the event builds the email again. So no address, text or link is
+  kept, a link's token is made anew as the email is sent, and the claim still keeps an email
+  from going out twice.
+- **Links somebody waits for** are not sent once the request is older than the link would live: 1
+  hour for a password reset, 24 hours for an email confirmation. By then the person has asked again
+  or given up. Nor are they sent when a newer email of the same kind to the same address exists,
+  because a new token would kill the link in it.
+- **Order emails are checked against the order as it is now,** in one place, `OrderEmails.send`
+  (ADR 0018). A confirmation goes out until the parcel is delivered, never for a cancelled order;
+  "payment received" while the order is paid or being prepared; "on its way" only while it is. A
+  cancellation or a received return goes out after the refund too, then without the promise of
+  money, because a refund can finish before the email does.
+- An email with no reason left is `failed` with the reason `outdated`. No new status or column.
+- **Still possible:** SES taking an email whose answer is lost is retried for longer, so in the
+  worst case more than one duplicate. The alarm that does not depend on email is on the launch
+  list (#184).

@@ -1,9 +1,11 @@
 # Amazon SES (API v2): sending transactional email
 
-Sources, all read on 2026-12-15 (AWS documentation; quotes are verbatim):
+Sources, all read on 2026-12-15 unless noted (AWS documentation; quotes are verbatim):
 
 - SendEmail: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html
 - Common errors: https://docs.aws.amazon.com/ses/latest/APIReference-V2/CommonErrors.html
+- Sending errors (read 2026-12-25):
+  https://docs.aws.amazon.com/ses/latest/dg/troubleshoot-error-messages.html
 - Sandbox and production access: https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html
 - Quotas: https://docs.aws.amazon.com/ses/latest/dg/quotas.html and
   https://docs.aws.amazon.com/ses/latest/dg/manage-sending-quotas.html
@@ -60,13 +62,13 @@ From SendEmail (all `400` unless noted):
 
 | Error | Meaning | Retry? |
 |---|---|---|
-| `MessageRejected` | "…it contains invalid content." | No |
-| `MailFromDomainNotVerifiedException` | "…the sending domain isn't verified." | No (configuration) |
-| `AccountSuspendedException` | "…permanently restricted." | No |
-| `SendingPausedException` | "…currently paused." | No, alert staff |
+| `MessageRejected` | "…it contains invalid content." | No, unless its text is about the account (below) |
+| `MailFromDomainNotVerifiedException` | "…the sending domain isn't verified." | Later (configuration) |
+| `AccountSuspendedException` | "…permanently restricted." | Later (account) |
+| `SendingPausedException` | "…currently paused." | Later (account) |
 | `BadRequestException` | "The input you provided is invalid." | No |
-| `LimitExceededException` | "There are too many instances of the specified resource type." | No |
-| `NotFoundException` | `404` | No |
+| `LimitExceededException` | "There are too many instances of the specified resource type." | Later |
+| `NotFoundException` | `404`, "The resource you attempted to access doesn't exist." | Later (configuration) |
 | `TooManyRequestsException` | `429` | Yes, with backoff |
 
 From the common errors page: `ThrottlingException` (`400`, "Your request rate is too high. The
@@ -75,6 +77,17 @@ AWS SDKs automatically retry requests that receive this exception."), `InternalF
 `RequestTimeoutException` (`408`, "Try again."). The docs do not label errors retryable; the
 "Retry?" column is our reading of the descriptions. Retry decisions must use the error name, not
 the status code (`ThrottlingException` is a `400`).
+
+"Later" means the same email goes through once the account or its configuration is fixed (#476
+U2). So only `MessageRejected` and `BadRequestException` are final; `AccessDeniedException` and any
+name not listed here are "later" too.
+
+The sending errors page lists messages without the error name each comes with. These are about the
+account, whatever the name: "Email address is not verified. The following identities failed the
+check in region …" (an unverified sender, or in the sandbox an unverified recipient), "Account is
+paused" and "Configuration set does not exist". We read these texts in a `MessageRejected` or
+`BadRequestException` as "later". The same page confirms the duplicate risk: a request "might time
+out or return a server error after the email has already been accepted for delivery".
 
 ## Sandbox and production access
 

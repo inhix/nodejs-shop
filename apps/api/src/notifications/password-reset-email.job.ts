@@ -4,7 +4,7 @@ import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { storefrontLink } from '../platform/storefront-link.js';
-import { PasswordResetService } from '../users/password-reset.service.js';
+import { PasswordResetService, RESET_LINK_MS } from '../users/password-reset.service.js';
 import { userPasswordResetRequested } from '../users/users.events.js';
 import { EmailService } from './email.service.js';
 import { renderPasswordReset } from './templates/password-reset.js';
@@ -38,6 +38,8 @@ export class PasswordResetEmailJob implements JobHandler<EventEnvelope<{ userId:
       template: 'password_reset',
       locale: recipient.locale,
       to: recipient.email,
+      // Late, the person has asked again or moved on; the link would live no longer either.
+      link: { requestedAt: data.occurredAt, usefulForMs: RESET_LINK_MS },
       render: async () => {
         const issued = await this.passwordReset.issueToken(userId);
         if (issued === undefined) throw new Error(`User ${userId} no longer exists`);
