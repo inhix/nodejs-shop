@@ -330,3 +330,10 @@ Added 2026-12-15, for 4h and 4m:
 - Whether `reports` accepts version 7 with SHA3-256 (the page's example uses version 3 and
   SHA-1), whether the sandbox returns sandbox payments, and the response shape (array or object).
 - Whether `reports` pages long periods, and its rate limit.
+
+Added 2026-12-25 (#472 T6), for refunds with `wait_amount: true`:
+
+- When the callback is sent: with the refund's answer, or once the customer has the money. The shop
+  takes the second reading.
+- Whether a callback or a status answer repeats `wait_amount`. If one says `true`, the shop goes on
+  waiting.

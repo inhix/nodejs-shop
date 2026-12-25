@@ -69,6 +69,8 @@ interface Case {
   readonly refundRequested?: boolean;
   /** The provider refused that refund. */
   readonly refundRefused?: boolean;
+  /** LiqPay pays that refund from later payments, for this many days now (#472 T6). */
+  readonly refundWaitingDays?: number;
   readonly allowed: readonly AdminOrderAction[];
 }
 
@@ -195,6 +197,16 @@ const CASES: readonly Case[] = [
     refundRefused: true,
     allowed: ['refund_by_transfer'],
   },
+  ...([13, 15] as const).map((refundWaitingDays) => ({
+    name: `sent back, LiqPay refunding from later payments for ${String(refundWaitingDays)} days`,
+    status: 'refund_pending' as const,
+    method: 'card' as const,
+    events: [...SENT.card, 'parcel_delivered' as const, 'return_received' as const],
+    shipment: 'delivered' as const,
+    refundRequested: true,
+    refundWaitingDays,
+    allowed: refundWaitingDays > 14 ? (['record_refund'] as const) : [],
+  })),
   {
     name: 'refunded',
     status: 'refunded',
@@ -401,6 +413,16 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
       await database.db
         .update(refunds)
         .set({ status: 'failed', failureReason: 'refused' })
+        .where(eq(refunds.orderId, orderId));
+    }
+    if (state.refundWaitingDays !== undefined) {
+      await database.db
+        .update(refunds)
+        .set({
+          status: 'processing',
+          failureReason: 'from_future_income',
+          createdAt: new Date(Date.now() - state.refundWaitingDays * 24 * 60 * MINUTE_MS),
+        })
         .where(eq(refunds.orderId, orderId));
     }
     return orderId;

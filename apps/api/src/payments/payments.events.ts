@@ -65,6 +65,17 @@ export const refundReturnedToCard = defineEvent(
 
 export type RefundReturnedToCardPayload = z.infer<typeof refundReturnedToCard.schema>;
 
+/**
+ * LiqPay pays a refund out of the shop's next payments, so the customer has nothing yet (#472 T6).
+ * Written once when that is known, and once more (`overdue`) when 14 days brought no confirmation.
+ */
+export const refundWaitingForIncome = defineEvent(
+  'refund.waiting_for_income',
+  refundPayloadSchema.extend({ overdue: z.boolean() }).strict(),
+);
+
+export type RefundWaitingForIncomePayload = z.infer<typeof refundWaitingForIncome.schema>;
+
 /** The money is back with the customer: the return receipt (4i) consumes it. */
 export const refundSucceeded = defineEvent('refund.succeeded', refundPayloadSchema);
 

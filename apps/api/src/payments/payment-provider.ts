@@ -30,6 +30,11 @@ export interface RefundResult {
   readonly modifiedAt: Date | null;
   /** The provider's code for a failure. */
   readonly failureReason: string | null;
+  /**
+   * With `processing`: LiqPay took the refund, but pays it out of later payments to the shop, and
+   * the customer has the money only then (ADR 0022, #472 T6).
+   */
+  readonly fromFutureIncome?: boolean;
 }
 
 /** One successful payment as the provider's statement shows it (#297). */
@@ -137,6 +142,8 @@ export interface ProviderUpdate {
    * The status is then `ignored`: only a full refund counts as one (ADR 0022, #472 T8).
    */
   readonly partlyReversed?: boolean;
+  /** With `reversed`: the update itself says the money is still to come from later payments. */
+  readonly fromFutureIncome?: boolean;
   /** The verified body without card or wallet details, to keep in `payment_events`. */
   readonly payload: Readonly<Record<string, unknown>>;
 }

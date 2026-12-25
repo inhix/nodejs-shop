@@ -10,6 +10,7 @@ export const OWN_REASONS = [
   'no_invoice',
   'refused',
   'returned_to_card',
+  'from_future_income',
   'total_mismatch',
   'sale_receipt_failed',
   'cod_receipt_error',

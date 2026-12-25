@@ -71,6 +71,7 @@ import {
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
+  RefundWaitingAlertJob,
   ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../notifications/staff-alerts.job.js';
@@ -186,6 +187,7 @@ export class WorkerModule {
             ManualRefundAlertJob,
             RefundFailedAlertJob,
             ReturnedToCardAlertJob,
+            RefundWaitingAlertJob,
             FiscalReceiptFailedAlertJob,
             ShipmentFailedAlertJob,
             ShipmentNeedsCheckAlertJob,

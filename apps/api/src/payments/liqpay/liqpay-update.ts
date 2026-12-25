@@ -63,6 +63,7 @@ export const liqpayPaymentSchema = z.looseObject({
   err_code: z.string().max(100).optional(),
   // Read only for a reversal: anything here must not make a payment unreadable.
   refund_amount: z.unknown().optional(),
+  wait_amount: z.unknown().optional(),
 });
 
 export type LiqpayPayment = z.infer<typeof liqpayPaymentSchema>;
@@ -117,7 +118,17 @@ const STORED_FIELDS = new Set([
   'version',
   'refund_date_last',
   'refund_amount',
+  'wait_amount',
 ]);
+
+/**
+ * `wait_amount`: the refund is paid "за рахунок майбутніх платежів" (out of future payments), so
+ * the customer does not have the money yet. Documented as true or false; anything else we cannot
+ * read counts as waiting, which at worst tells the customer later than possible (#472 T6).
+ */
+export function waitsForIncome(waitAmount: unknown): boolean {
+  return ![undefined, null, false, 'false'].includes(waitAmount as undefined);
+}
 
 /**
  * LiqPay refunds in full or in part, and does not say which status a part leaves. With a
@@ -135,6 +146,7 @@ export function liqpayUpdate(payment: LiqpayPayment): ProviderUpdate | undefined
   const modifiedAt = liqpayDate(payment.end_date) ?? liqpayDate(payment.create_date);
   if (modifiedAt === undefined) return undefined;
   const partlyReversed = isPartlyReversed(payment);
+  const fromFutureIncome = payment.status === 'reversed' && waitsForIncome(payment.wait_amount);
   const status = partlyReversed
     ? 'ignored'
     : (STATUS[payment.status] ?? (payment.status.endsWith('_verify') ? 'processing' : 'ignored'));
@@ -144,13 +156,15 @@ export function liqpayUpdate(payment: LiqpayPayment): ProviderUpdate | undefined
     providerRef: payment.order_id,
     status,
     partlyReversed,
+    ...(fromFutureIncome && { fromFutureIncome }),
     modifiedAt,
     // An unreadable amount matches no payment: a success with it is flagged, never paid.
     amount: toKopiykas(payment.amount) ?? -1,
     currency: payment.currency,
     failureReason: status === 'failed' ? (payment.err_code ?? payment.status) : null,
-    // LiqPay sends no event ID; this triple identifies one update (ADR 0019).
-    dedupKey: `${String(payment.payment_id ?? payment.order_id)}:${payment.status}:${String(payment.end_date ?? payment.create_date)}`,
+    // LiqPay sends no event ID; this triple identifies one update (ADR 0019). A refund still
+    // waiting for income is another one than its confirmation, even with the same date.
+    dedupKey: `${String(payment.payment_id ?? payment.order_id)}:${payment.status}:${String(payment.end_date ?? payment.create_date)}${fromFutureIncome ? ':waiting' : ''}`,
     payload: Object.fromEntries(Object.entries(payment).filter(([key]) => STORED_FIELDS.has(key))),
   };
 }

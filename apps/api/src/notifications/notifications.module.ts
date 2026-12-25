@@ -35,6 +35,7 @@ import {
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
+  RefundWaitingAlertJob,
   ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from './staff-alerts.job.js';
@@ -82,6 +83,7 @@ const EVENT_EMAIL_JOBS = [
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
+  RefundWaitingAlertJob,
   FiscalReceiptFailedAlertJob,
   ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
