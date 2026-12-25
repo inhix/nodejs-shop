@@ -54,6 +54,41 @@ Not covered:
 
 ## Results
 
+### 3. After the review fixes, before and after 7g: 2026-12-25
+
+`main` at 5c5ba38a, all scenarios, then the suggestions fix of #548 at 33ee8277, only `mixed` and
+`suggest`. Same computer and settings as below, one run each, nothing else running. 95% of requests in
+`mixed` answered within (ms):
+
+| Request | After #503 (2.) | `main` | With #548 | Target |
+|---|---|---|---|---|
+| Category page: products | 154 | 924 | 182 | 300 |
+| Category page: filter counts | 90 | 165 | 79 | 300 |
+| Filtered products | 134 | 592 | 254 | 300 |
+| Category list | 226 | 473 | **313** | 300 |
+| Suggestions while typing | 589 | 663 | **344** | 300 |
+| Product page | 126 | 356 | 106 | 300 |
+| Add to cart | 219 | 575 | 169 | 300 |
+| Checkout | 121 | 387 | 91 | 1,000 |
+
+- **Suggestions:** matches are ranked first, and stock is read only until 4 products are found. The
+  query takes 56 ms on average instead of 96, which also shortens the wait for everything else.
+- **The category list** is why `main` was slower than after #503: its "from" prices now depend on stock
+  (#539), so it reads the stock of the whole shop on almost every page view, 171 ms instead of 94. It is
+  the same for every customer: the candidate for the cache of step 7h (#446).
+- **When all 100 customers type at once** (`suggest`), suggestions still take 1,741 ms (1,721 on
+  `main`). Half of them are answered within 624 ms instead of 883.
+- `cart` and `checkout` alone meet every target (checkout: 48 ms). `last-item`: one order placed, 99
+  told it was sold out. No server errors in any scenario.
+- One run each: differences of a few dozen milliseconds are chance.
+
+| Customers behind one address (`main`) | Requests refused |
+|---|---|
+| 10 | 6% |
+| 25 | 54% |
+| 50 | 76% |
+| 100 | 86% |
+
 ### 2. After the first catalog fix: 2026-12-25
 
 Commit b73e793 (#425 N4: stock and colours only for the products asked for, no JIT, 120 searches and

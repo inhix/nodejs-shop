@@ -251,6 +251,21 @@ describe('IDs, category loops and database timeouts (#105)', () => {
     }
   }, 20_000);
 
+  it('answers 503 database_busy when no database connection becomes free (#548)', async () => {
+    const pool = app.get<Pool>(PG_POOL);
+    const held = await Promise.all(Array.from({ length: pool.options.max }, () => pool.connect()));
+    try {
+      const response = await within(9_000, app.inject({ method: 'GET', url: '/store/categories' }));
+      expect(response.statusCode).toBe(503);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('database_busy');
+      expect(response.headers['retry-after']).toBe('5');
+    } finally {
+      for (const client of held) client.release();
+    }
+    const after = await app.inject({ method: 'GET', url: '/store/categories' });
+    expect(after.statusCode).toBe(200);
+  });
+
   it('answers 503 database_busy when Postgres ends it to break a deadlock (#484 W2)', async () => {
     const shop = await category();
     const created = await app.inject({

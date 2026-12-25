@@ -22,12 +22,17 @@ export function isUniqueViolation(error: unknown, constraint: string): boolean {
  */
 const BUSY_CODES = new Set(['55P03', '57014', '40P01']);
 
+/** pg-pool's error when every connection stayed busy for `connectionTimeoutMillis`; it has no code. */
+const POOL_FULL_MESSAGE = 'timeout exceeded when trying to connect';
+
 /**
  * True when Postgres gave up on a query because it waited too long for a lock, ran too long
- * (the pool's timeouts, #105) or waited in a deadlock: the request may succeed if retried shortly.
+ * (the pool's timeouts, #105) or waited in a deadlock, or when no connection became free in time
+ * (#548): the request may succeed if retried shortly.
  */
 export function isDatabaseBusy(error: unknown): boolean {
   const cause: unknown = error instanceof Error && error.cause !== undefined ? error.cause : error;
+  if (cause instanceof Error && cause.message === POOL_FULL_MESSAGE) return true;
   return (
     cause !== null &&
     typeof cause === 'object' &&
