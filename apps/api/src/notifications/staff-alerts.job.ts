@@ -1,7 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { fiscalReceiptFailed } from '../fiscalization/fiscalization.events.js';
-import type { FiscalReceiptEventPayload } from '../fiscalization/fiscalization.events.js';
+import {
+  fiscalReceiptFailed,
+  fiscalReceiptsOverdue,
+} from '../fiscalization/fiscalization.events.js';
+import type {
+  FiscalReceiptEventPayload,
+  FiscalReceiptsOverduePayload,
+} from '../fiscalization/fiscalization.events.js';
 import {
   paymentExcess,
   refundFailed,
@@ -18,8 +24,11 @@ import { RefundsService } from '../payments/refunds.service.js';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
-import { shipmentNeedsCheck } from '../shipping/shipping.events.js';
-import type { ShipmentCheckEventPayload } from '../shipping/shipping.events.js';
+import { shipmentFailed, shipmentNeedsCheck } from '../shipping/shipping.events.js';
+import type {
+  ShipmentCheckEventPayload,
+  ShipmentFailedEventPayload,
+} from '../shipping/shipping.events.js';
 import { StaffAlerts } from './staff-alerts.service.js';
 import { formatMoney } from './templates/format.js';
 
@@ -187,6 +196,46 @@ export class FiscalReceiptFailedAlertJob implements JobHandler<
 }
 
 /**
+ * The morning report of receipts still missing (`fiscal_receipt.overdue`, #472): one email for all
+ * of them. It must say which ones staff may issue by hand: the shop still sends the others.
+ */
+@Injectable()
+export class FiscalReceiptsOverdueAlertJob implements JobHandler<
+  EventEnvelope<FiscalReceiptsOverduePayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_fiscal_receipts_overdue';
+  readonly consumes = fiscalReceiptsOverdue;
+  readonly schema = envelopeSchema(fiscalReceiptsOverdue);
+
+  constructor(@Inject(StaffAlerts) private readonly alerts: StaffAlerts) {}
+
+  async handle(data: EventEnvelope<FiscalReceiptsOverduePayload>): Promise<void> {
+    const { total, receipts } = data.payload;
+    await this.alerts.send(data.eventId, null, {
+      title: 'Досі не видано фіскальні чеки',
+      facts: [
+        ['Чеків', String(total)],
+        ...receipts.map(
+          (receipt) =>
+            [
+              receipt.orderNumber === null
+                ? 'Замовлення ?'
+                : `Замовлення №${String(receipt.orderNumber)}`,
+              `${RECEIPT_KINDS[receipt.kind] ?? receipt.kind}, ${receipt.givenUp ? 'видайте вручну' : 'магазин ще пробує'} (${receipt.reason})`,
+            ] as const,
+        ),
+        ...(total > receipts.length
+          ? ([['…', `ще ${String(total - receipts.length)}`]] as const)
+          : []),
+      ],
+      action:
+        'Перевірте касу, зміну і касира в кабінеті Checkbox. Чеки з позначкою «магазин ще пробує» не видавайте вручну: магазин видасть їх сам, інакше чеків буде два. Чеки з позначкою «видайте вручну» магазин більше не надсилатиме. Інструкція: docs/runbooks/money-problems.md.',
+    });
+  }
+}
+
+/**
  * Nova Poshta may hold a waybill the shop has no record of (`shipment.needs_check`, ADR 0020):
  * staff look in the cabinet so the parcel does not go out on two waybills.
  */
@@ -219,6 +268,33 @@ export class ShipmentNeedsCheckAlertJob implements JobHandler<
         reason === 'outcome_unknown'
           ? 'Знайдіть накладні цього замовлення в кабінеті Нової пошти і видаліть їх, потім видаліть відправлення в адмінці та створіть нове.'
           : 'Видаліть зайву накладну в кабінеті Нової пошти; відправлення в адмінці має свою.',
+    });
+  }
+}
+
+/** No waybill for an order, and nobody saw it fail (`shipment.failed`, #470 S1). */
+@Injectable()
+export class ShipmentFailedAlertJob implements JobHandler<
+  EventEnvelope<ShipmentFailedEventPayload>
+> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.alert_shipment_failed';
+  readonly consumes = shipmentFailed;
+  readonly schema = envelopeSchema(shipmentFailed);
+
+  constructor(@Inject(StaffAlerts) private readonly alerts: StaffAlerts) {}
+
+  async handle(data: EventEnvelope<ShipmentFailedEventPayload>): Promise<void> {
+    const refused = data.payload.reason === 'refused';
+    await this.alerts.send(data.eventId, data.payload.orderId, {
+      title: 'Накладну не створено',
+      facts: [
+        ['Причина', refused ? 'Нова пошта не прийняла дані' : 'Нова пошта не відповідала добу'],
+        ['Відправлення', data.payload.shipmentId],
+      ],
+      action: refused
+        ? 'Відкрийте замовлення в адмінці: у розділі «Накладна» вказано, що не так. Виправте дані посилки та створіть накладну ще раз.'
+        : 'Магазин більше не пробує. Відкрийте замовлення в адмінці та створіть накладну ще раз.',
     });
   }
 }

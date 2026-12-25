@@ -117,6 +117,13 @@ describe('worker process (real Postgres and Redis)', () => {
     expect(await every('payments')).toEqual([
       // #297: the daily payout check, for the previous Kyiv day.
       { key: 'payments.check_payouts', every: undefined, pattern: '0 6 * * *', tz: 'Europe/Kyiv' },
+      // #472 T8: refunds made in a provider's cabinet, away from the hour's other jobs.
+      {
+        key: 'payments.find_outside_refunds',
+        every: undefined,
+        pattern: '30 * * * *',
+        tz: 'Europe/Kyiv',
+      },
       { key: 'payments.reconcile', every: 5 * 60 * 1000, pattern: undefined, tz: undefined },
       // #255: refunds for orders waiting without one, hourly.
       { key: 'payments.refund_missing', every: 60 * 60 * 1000, pattern: undefined, tz: undefined },
@@ -131,7 +138,7 @@ describe('worker process (real Postgres and Redis)', () => {
     ]);
   });
 
-  it('schedules the nightly shift close (#261) and the late COD receipts (#423)', async () => {
+  it('schedules the nightly shift close (#261) and the late and missing receipts (#423, #472)', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('fiscalization').getJobSchedulers();
     expect(
       schedulers
@@ -145,8 +152,20 @@ describe('worker process (real Postgres and Redis)', () => {
     ).toEqual([
       { key: 'fiscalization.close_shift', pattern: '45 23 * * *', tz: 'Europe/Kyiv', attempts: 6 },
       {
+        key: 'fiscalization.issue_missing_receipts',
+        pattern: '5 * * * *',
+        tz: 'Europe/Kyiv',
+        attempts: 8,
+      },
+      {
         key: 'fiscalization.record_late_cod_receipts',
         pattern: '20 */6 * * *',
+        tz: 'Europe/Kyiv',
+        attempts: 8,
+      },
+      {
+        key: 'fiscalization.report_missing_receipts',
+        pattern: '35 8 * * *',
         tz: 'Europe/Kyiv',
         attempts: 8,
       },

@@ -200,9 +200,10 @@ export class FiscalReceiptsService {
   }
 
   /**
-   * Sends a built receipt: an open shift, the create (a repeat is read back), the outcome. A
-   * refusal or a Checkbox error is final (`failed`); an outage or a receipt still being created
-   * throws, so the job retries.
+   * Sends a built receipt: an open shift, the create (a repeat is read back), the outcome. Only a
+   * refusal of the receipt itself or a Checkbox error is final (`failed`). Anything else (an
+   * outage, a register that is not ready, a receipt still being created) throws, so the job
+   * retries and `MissingReceiptsService` goes on after it (#472).
    */
   private async send(
     provider: FiscalProvider,
@@ -210,30 +211,30 @@ export class FiscalReceiptsService {
     receipt: FiscalReceiptRequest,
     context: Record<string, string>,
   ): Promise<SaleOutcome> {
+    await withShiftLock(this.redis, () => provider.ensureShiftOpen());
+    let refusal: FiscalProviderError | undefined;
     try {
-      await withShiftLock(this.redis, () => provider.ensureShiftOpen());
       // No 5-minute check: offline mode is not needed (the accountant, #301; ADR 0021).
       await provider.createReceipt(receipt);
     } catch (error) {
-      if (error instanceof FiscalProviderError && !error.retryable) {
-        await this.fail(receiptId, error.code ?? 'refused', {
-          ...context,
-          error: error.message,
-        });
-        return 'failed';
-      }
-      throw error;
+      if (!(error instanceof FiscalProviderError) || error.retryable) throw error;
+      refusal = error;
     }
+    // Read back after a refusal too: an earlier try whose answer was lost may have created the
+    // receipt, and staff would then issue a second one (#472 T4).
     const outcome = await provider.receiptOutcome(receiptId);
-    if (outcome.status === 'pending') {
+    if (outcome.status === 'not_found' && refusal !== undefined) {
+      return this.fail(receiptId, refusal.code ?? 'refused', {
+        ...context,
+        error: refusal.message,
+      });
+    }
+    if (outcome.status === 'pending' || outcome.status === 'not_found') {
       throw new FiscalProviderError(`Receipt ${receiptId} is still being fiscalized`, {
         retryable: true,
       });
     }
-    if (outcome.status === 'failed') {
-      await this.fail(receiptId, outcome.reason, context);
-      return 'failed';
-    }
+    if (outcome.status === 'failed') return this.fail(receiptId, outcome.reason, context);
     await this.db
       .update(fiscalReceipts)
       .set({
@@ -241,6 +242,7 @@ export class FiscalReceiptsService {
         fiscalCode: outcome.fiscalCode,
         taxUrl: outcome.taxUrl,
         issuedAt: outcome.issuedAt,
+        failureReason: null,
       })
       .where(eq(fiscalReceipts.id, receiptId));
     this.logger.log(
@@ -253,12 +255,15 @@ export class FiscalReceiptsService {
   /**
    * Closes the day's shift (the nightly job, #261). First waits, up to 5 minutes, while receipts
    * started in the last hour are still pending, because Checkbox closes a shift only once all its
-   * transactions are done; then closes it. Throws (the job retries) when that is not possible yet.
+   * transactions are done; then closes it. Throws (the job retries) when that is not possible yet,
+   * and for the wrong register: a development worker with live keys must not end the shop's real
+   * shift (#427 O10).
    */
   async closeShift(
     options: { waitMs?: number; pollMs?: number } = {},
   ): Promise<'closed' | 'no_shift' | 'not_configured'> {
     if (this.provider === undefined) return 'not_configured';
+    await this.checkRegister(this.provider);
     const deadline = Date.now() + (options.waitMs ?? CLOSE_WAIT_MS);
     for (;;) {
       const [unfinished] = await this.db
@@ -289,6 +294,12 @@ export class FiscalReceiptsService {
     return result;
   }
 
+  /** The right register with an open shift: throws when no receipt could be issued now (#472). */
+  async prepareRegister(provider: FiscalProvider): Promise<void> {
+    await this.checkRegister(provider);
+    await withShiftLock(this.redis, () => provider.ensureShiftOpen());
+  }
+
   /** Test register outside production, real one in it; checked once per process. */
   async checkRegister(provider: FiscalProvider): Promise<void> {
     if (this.registerChecked) return;
@@ -303,16 +314,23 @@ export class FiscalReceiptsService {
     this.registerChecked = true;
   }
 
-  /** Marks a receipt failed and alerts staff (`fiscal_receipt.failed`, #265). */
-  async fail(receiptId: string, reason: string, context: Record<string, unknown>): Promise<void> {
+  /**
+   * Marks a pending receipt failed and alerts staff (`fiscal_receipt.failed`, #265). One that
+   * another worker has settled meanwhile stays as it is, without an alert (#472 T4).
+   */
+  async fail(
+    receiptId: string,
+    reason: string,
+    context: Record<string, unknown>,
+  ): Promise<'failed' | 'already_issued'> {
     const failureReason = reason.slice(0, 200);
-    await this.db.transaction(async (tx) => {
+    const failed = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(fiscalReceipts)
         .set({ status: 'failed', failureReason })
-        .where(eq(fiscalReceipts.id, receiptId))
+        .where(and(eq(fiscalReceipts.id, receiptId), eq(fiscalReceipts.status, 'pending')))
         .returning({ orderId: fiscalReceipts.orderId, kind: fiscalReceipts.kind });
-      if (row === undefined) return;
+      if (row === undefined) return false;
       // Staff must look: the payment or refund has no receipt; the alert email consumes it (#265).
       await this.outbox.write(
         fiscalReceiptFailed,
@@ -323,7 +341,16 @@ export class FiscalReceiptsService {
         },
         tx,
       );
+      return true;
     });
-    this.logger.error({ receiptId, reason, ...context }, 'Fiscal receipt failed');
+    if (failed) {
+      this.logger.error({ receiptId, reason, ...context }, 'Fiscal receipt failed');
+      return 'failed';
+    }
+    const [row] = await this.db
+      .select({ status: fiscalReceipts.status })
+      .from(fiscalReceipts)
+      .where(eq(fiscalReceipts.id, receiptId));
+    return row?.status === 'issued' ? 'already_issued' : 'failed';
   }
 }

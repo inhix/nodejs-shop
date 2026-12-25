@@ -14,7 +14,10 @@ export interface FiscalProvider {
    * lost answer): never a second receipt.
    */
   createReceipt(receipt: FiscalReceiptRequest): Promise<'created' | 'exists'>;
-  /** Waits briefly for the receipt to be fiscalized; `pending` if it is still being created. */
+  /**
+   * Waits briefly for the receipt to be fiscalized; `pending` if it is still being created,
+   * `not_found` if the register has no receipt with this ID.
+   */
   receiptOutcome(receiptId: string): Promise<ReceiptOutcome>;
   /**
    * Closes the open shift, the register building the Z-report, and waits for it to close.
@@ -91,11 +94,19 @@ export type ReceiptOutcome =
       readonly issuedAt: Date;
     }
   | { readonly status: 'pending' }
+  | { readonly status: 'not_found' }
   | { readonly status: 'failed'; readonly reason: string };
 
-/** The register failed or did not answer. */
+/** The `code` of a `FiscalProviderError` when the register did not answer at all. */
+export const NO_ANSWER = 'no_answer';
+
+/** The register refused, failed or did not answer. */
 export class FiscalProviderError extends Error {
-  /** True when trying again later may work (no answer, 5xx, 429, still being created). */
+  /**
+   * True, the default, when trying again later may work. False only for a refusal of the receipt
+   * (or the draft) itself, which no retry changes: a receipt must not be lost to anything else
+   * (#472 T2).
+   */
   readonly retryable: boolean;
   /** The provider's error code, e.g. `cash_register.receipts_limit`. */
   readonly code: string | null;
@@ -106,7 +117,7 @@ export class FiscalProviderError extends Error {
   ) {
     super(message, options);
     this.name = 'FiscalProviderError';
-    this.retryable = options?.retryable ?? false;
+    this.retryable = options?.retryable ?? true;
     this.code = options?.code ?? null;
   }
 }

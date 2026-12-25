@@ -264,6 +264,10 @@ Response `200`: `status` (`processing` \| `success` \| `failure`), `createdDate`
 `modifiedDate`. The outcome then shows in `cancelList` on the invoice, and the invoice moves to
 `reversed` when the payment is fully returned.
 
+A refund made in the cabinet shows the same way, so `invoice/status` finds one whose webhook was
+lost (#472 T8). What `finalAmount` holds after a full refund is not documented; the shop only takes
+a `reversed` with an amount between zero and the payment for a partial refund.
+
 ## Statement (daily payout check)
 
 `GET /api/merchant/statement`: "Виписка за період" (statement for a period).

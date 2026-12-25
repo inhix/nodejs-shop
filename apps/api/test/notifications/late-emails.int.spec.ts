@@ -353,6 +353,25 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
   });
 
   it.each([
+    ['password reset', userPasswordResetRequested],
+    ['confirmation', userVerificationRequested],
+  ] as const)(
+    'sends no %s email whose first run comes after a newer request was served (#427 O3)',
+    async (_name, event) => {
+      const userId = await user();
+      const older = await requested(event, userId);
+      const newer = await requested(event, userId);
+      await ownJob(newer);
+
+      await ownJob(older);
+
+      expect(sender.sent).toHaveLength(1);
+      expect((await row(newer))?.status).toBe('sent');
+      expect((await row(older))?.status).toBe('pending');
+    },
+  );
+
+  it.each([
     ['password reset', userPasswordResetRequested, 1],
     ['confirmation', userVerificationRequested, 24],
   ] as const)('sends no %s email later than its link would live', async (_name, event, hours) => {
@@ -402,12 +421,14 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.order_cancelled': 'order.cancelled',
       'notifications.order_refund_pending': 'order.refund_pending',
       'notifications.order_refunded': 'order.refunded',
+      'notifications.alert_fiscal_receipts_overdue': 'fiscal_receipt.overdue',
       'notifications.alert_excess_payment': 'payment.excess',
       'notifications.alert_manual_refund': 'refund.succeeded',
       'notifications.alert_refund_failed': 'refund.failed',
       'notifications.alert_returned_to_card': 'refund.returned_to_card',
       'notifications.alert_fiscal_receipt_failed': 'fiscal_receipt.failed',
       'notifications.alert_shipment_needs_check': 'shipment.needs_check',
+      'notifications.alert_shipment_failed': 'shipment.failed',
       'notifications.alert_job_failed': 'job.failed',
       'notifications.alert_payout_mismatch': 'payment.payout_mismatch',
       'notifications.email_verification': 'user.verification_requested',

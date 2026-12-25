@@ -76,6 +76,10 @@ export const adminDiscountCodeSchema = z
     maxRedemptions: z.int().nullable(),
     /** Uses so far (orders not cancelled before payment, 4l-2). */
     redemptionCount: z.int().min(0),
+    used: z.boolean().meta({
+      description:
+        'Whether any order ever took this code, also one cancelled since. Then its value cannot change and it cannot be deleted.',
+    }),
     active: z.boolean(),
     note: z.string().nullable(),
     version: versionSchema,
@@ -122,7 +126,7 @@ export type CreateDiscountCodeRequest = z.infer<typeof createDiscountCodeRequest
 
 /**
  * Only the fields to change, plus the version they are based on. `value` can change only before
- * the code's first use (409 `discount_code_used`); the code itself never changes.
+ * the first order that took the code (409 `discount_code_used`); the code itself never changes.
  */
 export const updateDiscountCodeRequestSchema = z
   .strictObject({
@@ -141,16 +145,12 @@ export const updateDiscountCodeRequestSchema = z
 export type UpdateDiscountCodeRequest = z.infer<typeof updateDiscountCodeRequestSchema>;
 
 /**
- * `POST /store/discount-codes/check` (#293): what a code would take off the current cart. With
- * the customer's email or phone, "once per customer" is checked too; checkout checks it anyway.
+ * `POST /store/discount-codes/check` (#293): what a code would take off the current cart. It
+ * takes no email or phone: they could be anyone's, and the answer would tell whether that person
+ * used the code (#423 M2).
  */
 export const discountCheckRequestSchema = z
-  .strictObject({
-    code: discountCodeTextSchema,
-    email: z.email().trim().toLowerCase().max(254).optional(),
-    /** As the customer typed it; normalized to +380… like checkout's. */
-    phone: z.string().trim().min(1).max(40).optional(),
-  })
+  .strictObject({ code: discountCodeTextSchema })
   .meta({ id: 'DiscountCheckRequest' });
 
 export type DiscountCheckRequest = z.infer<typeof discountCheckRequestSchema>;

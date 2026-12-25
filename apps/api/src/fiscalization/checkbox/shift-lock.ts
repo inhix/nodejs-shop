@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { withinDeadline } from '../../http/rate-limit/rate-limiter.js';
 import type { RedisClient } from '../../redis/redis.module.js';
 
 const KEY = 'lock:checkbox-shift';
@@ -37,8 +38,9 @@ export interface ShiftLockOptions {
 
 /**
  * Stops two workers opening two shifts at once (ADR 0021). Waits for a lock another holds. If
- * Redis is down, runs without it: the fiscalization queue processes one job at a time per
- * worker, so only a deploy's overlap could race, and Checkbox refuses a second open shift.
+ * Redis is down or does not answer in time (#427 O6), runs without it: the fiscalization queue
+ * processes one job at a time per worker, so only a deploy's overlap could race, and Checkbox
+ * refuses a second open shift.
  *
  * The holder renews the lock while `work` runs, so it never expires under a live holder however
  * long Checkbox takes; a crashed holder's lock expires within the TTL.
@@ -54,9 +56,10 @@ export async function withShiftLock<T>(
   for (;;) {
     let held: boolean;
     try {
-      held = (await redis.set(KEY, owner, { NX: true, PX: ttlMs })) === 'OK';
+      held = (await withinDeadline(redis.set(KEY, owner, { NX: true, PX: ttlMs }))) === 'OK';
     } catch {
-      return work();
+      // Without the lock; a Redis that was only slow may have granted it, so it is freed below.
+      break;
     }
     if (held) break;
     if (Date.now() > deadline) throw new Error('The Checkbox shift lock is held too long');
@@ -74,7 +77,7 @@ export async function withShiftLock<T>(
   } finally {
     clearInterval(renewal);
     try {
-      await redis.eval(RELEASE_SCRIPT, { keys: [KEY], arguments: [owner] });
+      await withinDeadline(redis.eval(RELEASE_SCRIPT, { keys: [KEY], arguments: [owner] }));
     } catch {
       // It expires on its own.
     }
