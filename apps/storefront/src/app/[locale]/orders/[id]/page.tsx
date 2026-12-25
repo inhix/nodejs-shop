@@ -77,6 +77,11 @@ export default async function OrderPage({
           <p className="text-sm text-muted-foreground">{t(`payment.${payment}`)}</p>
         )}
       </div>
+      {query.placed === 'earlier' && (
+        <Alert role="status">
+          <AlertDescription>{t('placedEarlier')}</AlertDescription>
+        </Alert>
+      )}
       {paymentFailed && canPay && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{t('paymentFailed')}</AlertDescription>

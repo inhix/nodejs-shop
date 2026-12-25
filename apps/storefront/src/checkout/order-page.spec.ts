@@ -53,12 +53,12 @@ function html(element: ReactElement): string {
 }
 
 /** The order page as the server sends it. */
-async function page(found: unknown): Promise<string> {
+async function page(found: unknown, query: Record<string, string> = {}): Promise<string> {
   state.found = found;
   return html(
     await OrderPage({
       params: Promise.resolve({ locale: 'uk', id: ID }),
-      searchParams: Promise.resolve({}),
+      searchParams: Promise.resolve(query),
     }),
   );
 }
@@ -72,6 +72,12 @@ describe('the order page', () => {
     const cancelled = await page({ ok: true, data: order('cancelled', 'not_started') });
     expect(cancelled).toContain(uk.Order.status.cancelled);
     expect(cancelled).not.toContain(uk.Order.payment.not_started);
+  });
+
+  it('says when the order comes from an earlier try, with its choices (#477 V9)', async () => {
+    const found = { ok: true, data: order('confirmed', 'not_started') };
+    expect(await page(found, { placed: 'earlier' })).toContain(uk.Order.placedEarlier);
+    expect(await page(found)).not.toContain(uk.Order.placedEarlier);
   });
 
   it('says where the money of a cancelled order is (#430 P8)', async () => {

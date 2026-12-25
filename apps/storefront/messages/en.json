@@ -477,6 +477,7 @@
       "refund_pending": "Your payment arrived, but the order is cancelled: we are sending the money back.",
       "refunded": "The order is cancelled and your money was sent back."
     },
+    "placedEarlier": "Your order was already placed on the first try, although the answer did not arrive. Changes made after that were not saved: please check the payment method, delivery and contact details.",
     "paymentFailed": "Could not go to payment: the payment service did not respond. The order is saved; pay for it below.",
     "payTitle": "Payment",
     "payBefore": "Pay before {time}, or the order will be cancelled.",
