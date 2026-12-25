@@ -47,6 +47,10 @@ export class FakeCheckbox {
   readonly receipts = new Map<string, FakeReceipt>();
   signIns = 0;
   shiftOpens = 0;
+  /** Requests to open one, refused ones included. */
+  shiftOpenRequests = 0;
+  /** How long the answer about the current shift is on its way: it may be old on arrival. */
+  shiftAnswerMs = 0;
   sells = 0;
   readonly drafts = new Map<string, FakeCodDraft>();
   draftCreates = 0;
@@ -140,14 +144,17 @@ export class FakeCheckbox {
           has_shift: this.shift?.status === 'OPENED',
         });
       }),
-      http.get(`${base}/cashier/shift`, ({ request }) => {
+      http.get(`${base}/cashier/shift`, async ({ request }) => {
         const refused = this.auth(request);
         if (refused) return refused;
-        return HttpResponse.json(this.shift ?? null);
+        const answer = HttpResponse.json(this.shift ?? null);
+        await new Promise((resolve) => setTimeout(resolve, this.shiftAnswerMs));
+        return answer;
       }),
       http.post(`${base}/shifts`, ({ request }) => {
         const refused = this.auth(request) ?? this.license(request);
         if (refused) return refused;
+        this.shiftOpenRequests += 1;
         if (this.openedElsewhere) {
           this.openedElsewhere = false;
           this.shiftOpens += 1;

@@ -46,8 +46,10 @@ exact: nothing is ever rounded. Order items snapshot the price per 10 cm and the
 **Fiscal receipts.** A piece line goes to Checkbox as today. A length line goes as metres:
 `quantity` = steps × 100 (Checkbox's thousandths of a metre) and `price` = the price per metre.
 The two describe the same amount exactly. When Checkbox returns a receipt, the fiscal code
-compares each line's `sum` with our line total and stops on any difference, as it does for
-totals.
+compares each line's `sum` with our line total. *Amended by #425 (N10), 2026-12-25:* a difference is
+logged as an error for a developer and the receipt stays issued: by then it exists at the tax
+office, so there is nothing left to stop. (Our own total is checked before sending, and a mismatch
+there does stop the receipt.)
 
 **Counts.** "How many items" (the cart badge, "N товарів" on an order) counts pieces as today
 and each fabric line once.

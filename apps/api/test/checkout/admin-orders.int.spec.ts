@@ -453,6 +453,26 @@ describe('staff orders (real Postgres)', () => {
         taxUrl: 'https://cabinet.tax.gov.ua/cashregs/check?id=FC-123',
         issuedAt,
       });
+      const [refund] = await database.db
+        .insert(refunds)
+        .values({
+          paymentId: payment?.id ?? '',
+          orderId: order.id,
+          reason: 'manual',
+          method: 'provider',
+          status: 'succeeded',
+          amount: TOTAL,
+          currency: 'UAH',
+        })
+        .returning();
+      await database.db.insert(fiscalReceipts).values({
+        orderId: order.id,
+        kind: 'return',
+        refundId: refund?.id ?? '',
+        amount: TOTAL,
+        status: 'failed',
+        failureReason: 'receipt.unknown',
+      });
 
       const detail = adminOrderSchema.parse(
         (await as(staff, 'GET', `/admin/orders/${order.id}`)).json(),
@@ -469,6 +489,15 @@ describe('staff orders (real Postgres)', () => {
           taxUrl: 'https://cabinet.tax.gov.ua/cashregs/check?id=FC-123',
           issuedAt: issuedAt.toISOString(),
           failureReason: null,
+        }),
+        expect.objectContaining({
+          kind: 'return',
+          status: 'failed',
+          paymentId: null,
+          refundId: refund?.id,
+          fiscalCode: null,
+          issuedAt: null,
+          failureReason: 'receipt.unknown',
         }),
       ]);
     });

@@ -875,10 +875,13 @@ export class OrdersService {
   }
 
   /**
-   * `delivered` → `completed` for orders delivered before `cutoff` (#253), in batches, each order
-   * in its own transaction. Returns how many it completed.
+   * `delivered` → `completed` for orders whose delivery day in Kyiv is more than `days` days before
+   * the day of `at` (#253, #472 T19), in batches, each order in its own transaction. Returns how
+   * many it completed.
    */
-  async completeDeliveredBefore(cutoff: Date): Promise<number> {
+  async completeDelivered(at: Date, days: number): Promise<number> {
+    // The start of the first delivery day that is still open, as the moment it was.
+    const cutoff = sql`(date_trunc('day', ${at}::timestamptz AT TIME ZONE 'Europe/Kyiv') - make_interval(days => ${days}::int)) AT TIME ZONE 'Europe/Kyiv'`;
     let completed = 0;
     for (;;) {
       const due = await this.db

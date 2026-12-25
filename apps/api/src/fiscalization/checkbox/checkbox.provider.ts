@@ -118,6 +118,7 @@ const draftSchema = z.looseObject({
 
 interface Answer {
   readonly status: number;
+  /** Undefined when it is not JSON. Never `null`, which means "no open shift" (#472 T17). */
   readonly body: unknown;
 }
 
@@ -395,13 +396,12 @@ export class CheckboxProvider implements FiscalProvider {
       throw new FiscalProviderError('Checkbox did not answer', { cause: error, code: NO_ANSWER });
     }
     const text = await response.text().catch(() => '');
-    let parsed: unknown = null;
-    if (text !== '') {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = null;
-      }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // Empty, cut off, or a maintenance page.
+      parsed = undefined;
     }
     return { status: response.status, body: parsed };
   }

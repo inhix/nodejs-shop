@@ -249,7 +249,7 @@ describe('orders service and order pages (real Postgres)', () => {
         { name: 'Льон', sku: 'FAB-1', unitPrice: 2_455, quantity: 13, measure: 'length' },
         {
           name: 'Зразок: Льон, синій',
-          sku: 'FAB-1-SAMPLE',
+          sku: 'FAB-1/SAMPLE',
           unitPrice: 2_500,
           quantity: 1,
           measure: 'piece',

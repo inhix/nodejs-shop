@@ -45,6 +45,7 @@ import {
   FakeCheckbox,
 } from '../support/fake-checkbox.js';
 import { composeImage } from '../support/images.js';
+import { gate } from '../support/locks.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
 
@@ -297,6 +298,9 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     const first = await paid();
     const second = await paid();
 
+    // Long enough for both to be told that there is no shift.
+    checkbox.shiftAnswerMs = 200;
+
     const outcomes = await Promise.all([
       service().issueSale(first.paymentId),
       service().issueSale(second.paymentId),
@@ -304,6 +308,8 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
     expect(outcomes).toEqual(['issued', 'issued']);
     expect(checkbox.shiftOpens).toBe(1);
+    // Only one asked: without the lock the other does too, and Checkbox refuses it (#472 T21).
+    expect(checkbox.shiftOpenRequests).toBe(1);
   });
 
   it('waits for a shift another worker opened, even without the lock', async () => {
@@ -369,18 +375,21 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
   });
 
   it('keeps the shift lock while the work outlasts its TTL, and frees only its own', async () => {
-    const ttlMs = 300;
+    // Renewed every third of it: a busy machine must stall for over 600 ms to break this.
+    const ttlMs = 1_000;
     let second = false;
+    const started = gate();
     const outlasting = withShiftLock(
       redis,
       async () => {
-        // Three TTLs of work: without renewal the lock would expire and let the other in.
-        await new Promise((resolve) => setTimeout(resolve, ttlMs * 3));
+        started.open();
+        // Over two TTLs of work: without renewal the lock would expire and let the other in.
+        await new Promise((resolve) => setTimeout(resolve, ttlMs * 2.2));
         expect(second).toBe(false);
       },
       { ttlMs, pollMs: 20 },
     );
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await started.opened;
     const waiting = withShiftLock(
       redis,
       () => {
@@ -577,7 +586,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     // Its register was checked before: only the receipt itself is left to do.
     const receipts = service();
     await receipts.issueSale((await paid()).paymentId);
-    await receipts.closeShift({ waitMs: 0, pollMs: 1 });
+    await receipts.closeShift({ evenIfPending: true });
     checkbox.revokeTokens();
     const order = await paid();
     server.use(
@@ -1329,7 +1338,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     it('closes the open shift and waits for it to close', async () => {
       checkbox.openShift();
 
-      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+      expect(await service().closeShift()).toBe('closed');
 
       expect(checkbox.closes).toBe(1);
       expect(checkbox.shiftStatus).toBe('CLOSED');
@@ -1343,7 +1352,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       checkbox.openShift();
       checkbox.isTest = false;
 
-      await expect(service().closeShift({ waitMs: 0 })).rejects.toBeInstanceOf(WrongRegisterError);
+      await expect(service().closeShift()).rejects.toBeInstanceOf(WrongRegisterError);
 
       expect(checkbox.closes).toBe(0);
       expect(checkbox.shiftStatus).toBe('OPENED');
@@ -1353,7 +1362,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       checkbox.openShift();
       let closing: Promise<unknown> | undefined;
       await withShiftLock(redis, async () => {
-        closing = service().closeShift({ waitMs: 0 });
+        closing = service().closeShift();
         await new Promise((resolve) => setTimeout(resolve, 200));
         expect(checkbox.closes).toBe(0);
       });
@@ -1362,21 +1371,21 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     });
 
     it('does nothing without an open shift', async () => {
-      expect(await service().closeShift({ waitMs: 0 })).toBe('no_shift');
+      expect(await service().closeShift()).toBe('no_shift');
       expect(checkbox.closes).toBe(0);
     });
 
     it('does nothing when the shift is already closed (a retried close)', async () => {
       checkbox.openShift();
-      await service().closeShift({ waitMs: 0 });
+      await service().closeShift();
 
-      expect(await service().closeShift({ waitMs: 0 })).toBe('no_shift');
+      expect(await service().closeShift()).toBe('no_shift');
 
       expect(checkbox.closes).toBe(1);
     });
 
-    it('waits for a receipt still being issued before closing', async () => {
-      checkbox.openShift();
+    /** A sale receipt still being issued. */
+    async function unfinished() {
       const order = await paid();
       await database.db.insert(fiscalReceipts).values({
         orderId: order.orderId,
@@ -1384,42 +1393,83 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         paymentId: order.paymentId,
         amount: TOTAL,
       });
-      const row = await receiptOf(order.paymentId);
-      // It finishes a moment later.
-      setTimeout(() => {
-        void database.db
-          .update(fiscalReceipts)
-          .set({ status: 'failed', failureReason: 'test' })
-          .where(eq(fiscalReceipts.id, row?.id ?? ''))
-          // Drizzle queries run only once awaited or `then`-ed.
-          .then(() => undefined);
-      }, 100);
+      return order;
+    }
+
+    it('leaves the queue to a receipt still being issued, and closes after it (#472 T12)', async () => {
+      checkbox.openShift();
+      const order = await unfinished();
+      const job = new CloseShiftJob(service());
       const started = Date.now();
 
-      expect(await service().closeShift({ waitMs: 5_000, pollMs: 20 })).toBe('closed');
-
-      expect(Date.now() - started).toBeGreaterThanOrEqual(90);
+      // It fails at once: waiting here would keep that very receipt from being issued.
+      await expect(job.handle({}, { jobId: 'close', attempt: 1 })).rejects.toMatchObject({
+        retryable: true,
+      });
       expect(Date.now() - started).toBeLessThan(4_000);
+      expect(checkbox.closes).toBe(0);
+
+      expect(await service().issueSale(order.paymentId)).toBe('issued');
+      await job.handle({}, { jobId: 'close', attempt: 2 });
+      expect(checkbox.shiftStatus).toBe('CLOSED');
     });
 
-    it('closes after the wait even if a receipt is still pending, and retries a refusal', async () => {
+    it('closes from the sixth try even if a receipt is still pending', async () => {
       checkbox.openShift();
-      const order = await paid();
-      await database.db.insert(fiscalReceipts).values({
-        orderId: order.orderId,
-        kind: 'sale',
-        paymentId: order.paymentId,
-        amount: TOTAL,
-      });
+      await unfinished();
+      const job = new CloseShiftJob(service());
+      const attempt = (number: number) => job.handle({}, { jobId: 'close', attempt: number });
+
+      await expect(attempt(5)).rejects.toMatchObject({ retryable: true });
+      expect(checkbox.closes).toBe(0);
+      await attempt(6);
+      expect(checkbox.shiftStatus).toBe('CLOSED');
+    });
+
+    it('does not wait for a receipt that is over an hour old', async () => {
+      checkbox.openShift();
+      const order = await unfinished();
+      await database.db
+        .update(fiscalReceipts)
+        .set({ createdAt: sql`now() - interval '61 minutes'` })
+        .where(eq(fiscalReceipts.paymentId, order.paymentId));
+
+      expect(await service().closeShift()).toBe('closed');
+    });
+
+    it('retries a refusal: Checkbox still has a transaction to finish', async () => {
+      checkbox.openShift();
       checkbox.closeRefusals = 1;
 
-      // Checkbox refuses while a transaction is unfinished: the job tries again.
-      await expect(service().closeShift({ waitMs: 30, pollMs: 10 })).rejects.toMatchObject({
+      await expect(service().closeShift()).rejects.toMatchObject({
         retryable: true,
         code: 'cash_register.is_not_ready',
       });
-      expect(await service().closeShift({ waitMs: 30, pollMs: 10 })).toBe('closed');
+      expect(await service().closeShift()).toBe('closed');
     });
+
+    it.each([
+      ['cut off', 200, '{"id":"1","sta'],
+      ['empty', 200, ''],
+      ['an empty error', 500, ''],
+    ])(
+      'does not take an answer that is %s for "no shift" (#472 T17)',
+      async (_case, status, body) => {
+        checkbox.openShift();
+        server.use(
+          http.get(
+            `${FAKE_CHECKBOX_URL}/api/v1/cashier/shift`,
+            () => new HttpResponse(body, { status }),
+            { once: true },
+          ),
+        );
+
+        await expect(service().closeShift()).rejects.toMatchObject({ retryable: true });
+
+        expect(checkbox.shiftStatus).toBe('OPENED');
+        expect(await service().closeShift()).toBe('closed');
+      },
+    );
 
     it('retries a Checkbox outage on close, leaving the shift open, then closes it', async () => {
       checkbox.openShift();
@@ -1429,12 +1479,12 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         }),
       );
 
-      await expect(service().closeShift({ waitMs: 0 })).rejects.toMatchObject({
+      await expect(service().closeShift()).rejects.toMatchObject({
         retryable: true,
       });
       expect(checkbox.shiftStatus).toBe('OPENED');
 
-      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+      expect(await service().closeShift()).toBe('closed');
       expect(checkbox.closes).toBe(1);
       expect(checkbox.shiftStatus).toBe('CLOSED');
     });
@@ -1449,10 +1499,10 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
         ),
       );
 
-      await expect(service().closeShift({ waitMs: 0 })).rejects.toMatchObject({
+      await expect(service().closeShift()).rejects.toMatchObject({
         retryable: true,
       });
-      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+      expect(await service().closeShift()).toBe('closed');
     });
 
     it('signs in again when the cached token is revoked before the close', async () => {
@@ -1460,7 +1510,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       // A token from an earlier sign-in, no longer accepted.
       await redis.set('checkbox:token', 'token-revoked', { EX: 60 });
 
-      expect(await service().closeShift({ waitMs: 0 })).toBe('closed');
+      expect(await service().closeShift()).toBe('closed');
 
       expect(checkbox.signIns).toBe(1);
       expect(checkbox.shiftStatus).toBe('CLOSED');
@@ -1468,22 +1518,22 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
     it('does nothing without a configured register', async () => {
       checkbox.openShift();
-      expect(await service({}, false).closeShift({ waitMs: 0 })).toBe('not_configured');
+      expect(await service({}, false).closeShift()).toBe('not_configured');
       expect(checkbox.closes).toBe(0);
     });
 
     it('closes from the scheduled job', async () => {
       checkbox.openShift();
-      await new CloseShiftJob(service()).handle();
+      await new CloseShiftJob(service()).handle({}, { jobId: 'close', attempt: 1 });
       expect(checkbox.shiftStatus).toBe('CLOSED');
     });
 
-    it('runs at 23:45 Kyiv time with 6 attempts', () => {
+    it('runs at 23:45 Kyiv time with 8 attempts', () => {
       expect(new CloseShiftJob(service())).toMatchObject({
         queue: 'fiscalization',
         name: 'fiscalization.close_shift',
         schedule: { pattern: '45 23 * * *', tz: 'Europe/Kyiv' },
-        attempts: 6,
+        attempts: 8,
       });
     });
   });

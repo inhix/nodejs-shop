@@ -4,12 +4,15 @@ import { z } from 'zod';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { OrdersService } from './orders.service.js';
 
-/** The consumer return period (#236 decision 15, ADR 0011): 14 days after delivery. */
+/**
+ * The consumer return period (#236 decision 15, ADR 0011): 14 whole days after the day of delivery,
+ * by the calendar in Kyiv (#472 T19).
+ */
 export const RETURN_PERIOD_DAYS = 14;
 
 /**
  * Completes orders whose return period has ended (#253, ADR 0011): `delivered` → `completed`
- * 14 days after delivery, every night. A catch-up: a missed night is done the next. Idempotent.
+ * after 14 days, every night. A catch-up: a missed night is done the next. Idempotent.
  */
 @Injectable()
 export class CompleteDeliveredJob implements JobHandler<Record<string, never>> {
@@ -28,8 +31,7 @@ export class CompleteDeliveredJob implements JobHandler<Record<string, never>> {
 
   /** As of `at`; tests pass a later time instead of waiting two weeks. Returns how many. */
   async complete(at: Date): Promise<number> {
-    const cutoff = new Date(at.getTime() - RETURN_PERIOD_DAYS * 24 * 60 * 60 * 1000);
-    const completed = await this.orders.completeDeliveredBefore(cutoff);
+    const completed = await this.orders.completeDelivered(at, RETURN_PERIOD_DAYS);
     if (completed > 0) this.logger.log({ completed }, 'Completed orders past their return period');
     return completed;
   }
