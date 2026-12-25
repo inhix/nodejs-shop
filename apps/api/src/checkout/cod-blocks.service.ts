@@ -5,7 +5,7 @@ import type {
   AdminCodBlockListQuery,
   CreateCodBlockRequest,
 } from '@shop/contracts';
-import { and, asc, desc, eq, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -19,6 +19,7 @@ import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
 import { codBlocks } from './checkout.schema.js';
 import { ukrainianPhone } from '../platform/phone.js';
+import { AccountIdReader } from '../users/account-id.reader.js';
 
 type CodBlockRow = typeof codBlocks.$inferSelect;
 
@@ -37,22 +38,23 @@ function toAdmin(row: CodBlockRow): AdminCodBlock {
   };
 }
 
-/** Whose cash on delivery is asked about: a phone (E.164), and the account if there is one. */
+/**
+ * Whose cash on delivery is asked about: a phone (E.164), the order's email, and the account if
+ * there is one.
+ */
 interface CodCustomer {
   readonly phone: string;
+  readonly email: string;
   readonly userId?: string | null | undefined;
 }
 
-function activeFor(who: CodCustomer): SQL | undefined {
-  const matches: SQL[] = [eq(codBlocks.phone, who.phone)];
-  if (who.userId != null) matches.push(eq(codBlocks.userId, who.userId));
-  return and(isNull(codBlocks.liftedAt), or(...matches));
-}
-
-/** The neutral refusal customers see (#299, decision 2): it never says they were blocked. */
-export function codBlocked(): ProblemException {
+/**
+ * The neutral refusal customers see (#299, decision 2): it never says they were blocked, nor does
+ * its code, which their browser gets too (#423 M16).
+ */
+export function codUnavailable(): ProblemException {
   return new ProblemException(HttpStatus.CONFLICT, {
-    code: 'cod_blocked',
+    code: 'cod_unavailable',
     detail: 'Cash on delivery isn’t available for this order. Please pay by card.',
   });
 }
@@ -66,14 +68,15 @@ export class CodBlocksService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(AccountIdReader) private readonly accounts: AccountIdReader,
   ) {}
 
-  /** Whether cash on delivery is blocked for this phone (E.164) or this account. */
+  /** Whether cash on delivery is blocked for this phone, this account or the email's account. */
   async isBlocked(who: CodCustomer, tx?: Transaction): Promise<boolean> {
     const [row] = await (tx ?? this.db)
       .select({ id: codBlocks.id })
       .from(codBlocks)
-      .where(activeFor(who))
+      .where(await this.activeFor(who, tx))
       .limit(1);
     return row !== undefined;
   }
@@ -83,9 +86,23 @@ export class CodBlocksService {
     const rows = await this.db
       .select()
       .from(codBlocks)
-      .where(activeFor(who))
+      .where(await this.activeFor(who))
       .orderBy(asc(codBlocks.id));
     return rows.map(toAdmin);
+  }
+
+  /**
+   * An account's block also holds for its email, or signing out would avoid it (#423 M7). Confirmed
+   * or not: otherwise leaving the email unconfirmed would avoid it too.
+   */
+  private async activeFor(who: CodCustomer, tx?: Transaction): Promise<SQL | undefined> {
+    const accountIds = [who.userId, await this.accounts.idByEmail(who.email, tx)].filter(
+      (id) => id != null,
+    );
+    return and(
+      isNull(codBlocks.liftedAt),
+      or(eq(codBlocks.phone, who.phone), inArray(codBlocks.userId, accountIds)),
+    );
   }
 
   async list(query: AdminCodBlockListQuery): Promise<AdminCodBlockList> {

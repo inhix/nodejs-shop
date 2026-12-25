@@ -3,31 +3,44 @@ import { createApiClient } from '@shop/api-client';
 import type { ApiClient } from '@shop/api-client';
 
 import { getConfig } from './config';
+import { ask, isOutage, lastAnswer, toResponse } from './last-answers';
 
 /**
- * How long Next.js keeps a public API answer, in seconds. Five minutes: a new price or stock
- * status shows on the product page within that time, while a page viewed by many customers
- * costs the API one request per language every five minutes. Checkout always reads fresh
- * prices from the API, so a stale page can never charge an old price. A page's own
+ * How long a public API answer is shown, in seconds. Five minutes: a new price or stock status
+ * shows within that time, while a page viewed by many customers costs the API one request per
+ * language every five minutes. `expireTime` in `next.config.ts` is the same number, so a page
+ * nobody visited for longer is made again before it is shown (#432, Q3). Checkout always reads
+ * fresh prices from the API, so an old page can never charge an old price. A page's own
  * `export const revalidate` must repeat this number: Next.js reads that export as a literal.
  */
 export const PUBLIC_REVALIDATE_SECONDS = 300;
 
 /**
- * An API client for public data that is the same for every visitor (catalog, product pages),
- * whose answers Next.js caches for `PUBLIC_REVALIDATE_SECONDS` (ADR 0008, Amendments). Unlike
- * `getApiClient()` it reads no request headers or cookies, so a page that uses only this client
- * can be generated once and revalidated (ISR).
+ * An API client for pages Next.js keeps (ISR: the product page), with public data that is the
+ * same for every visitor (ADR 0008, Amendments). Unlike `getApiClient()` it reads no request
+ * headers or cookies, so a page that uses only this client can be generated once and
+ * revalidated. Pages and handlers that render per request use `getKeptApiClient()`.
  *
  * It sends no session and no `X-Forwarded-For`: the API counts these requests against this
  * server's own IP. Never use it for anything that depends on who is asking.
  */
 export function getPublicApiClient(): ApiClient {
-  return createApiClient({
-    baseUrl: getConfig().API_URL,
-    // openapi-fetch builds a `Request`; Next.js reads its caching options from the second
-    // argument of `fetch`, so they are added here. Only 200 answers are cached.
-    fetch: (request: Request) =>
-      fetch(request, { next: { revalidate: PUBLIC_REVALIDATE_SECONDS } }),
-  });
+  return createApiClient({ baseUrl: getConfig().API_URL, fetch: cachedFetch });
+}
+
+/**
+ * openapi-fetch builds a `Request`; Next.js reads its caching options from the second argument
+ * of `fetch`, so they are added here. Only 200 answers are cached. When the API is down, the
+ * last good answer is used, whatever its age: an old page is better than an error page. Next.js
+ * cannot do that itself: it skips its `fetch` cache while it remakes a page past `expireTime`.
+ */
+async function cachedFetch(request: Request): Promise<Response> {
+  const last = lastAnswer(request);
+  try {
+    const answer = await ask(request, { next: { revalidate: PUBLIC_REVALIDATE_SECONDS } });
+    return toResponse(last !== undefined && isOutage(answer) ? last : answer);
+  } catch (error) {
+    if (last === undefined) throw error;
+    return toResponse(last);
+  }
 }

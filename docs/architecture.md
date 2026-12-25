@@ -73,7 +73,9 @@ exported service, which may take the caller's transaction, or reacts to its even
   only when every variant with it is sold out (#432); on a phone a bar with the length,
   the total and "Додати в кошик" follows once the main button scrolls away, submitting the same form.
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
-  are for discount codes and cash-on-delivery blocks (#299).
+  are for discount codes and cash-on-delivery blocks (#299). An account's block also holds for
+  orders with the account's email, confirmed or not, placed by a guest or from another account, so
+  signing out does not avoid it (#423 M7).
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
   calling module's transaction.
 
@@ -658,8 +660,9 @@ Checkout refuses a cart with short or off-sale lines (`cart_not_ready`) rather t
 a phone may have at most 2 cash-on-delivery orders on their way (a per-phone advisory lock keeps
 the count exact under concurrency), and a customer or guest cart at most 3 card orders waiting
 for payment (`too_many_unpaid_orders`, counted under the cart lock; guest orders keep a hash of
-their cart token for it, #182 H4). A total larger than a money column holds is refused with
-`order_too_large` (#182 H7). Fabric samples (ADR 0034) reserve no stock, an order takes at most 10
+their cart token for it, #182 H4). Orders by guests and by accounts without a confirmed email are
+also limited to 30 an hour per IP (`order_limit`, ADR 0014, #423). A total larger than
+a money column holds is refused with `order_too_large` (#182 H7). Fabric samples (ADR 0034) reserve no stock, an order takes at most 10
 (`too_many_samples`), and an order of samples alone is paid by card only
 (`cod_not_available_for_samples`), also when switching it to cash on delivery.
 
@@ -733,7 +736,8 @@ transaction:
   payment row stays `created`, as it is Nova Poshta's to settle and nothing is collected for
   a cancelled parcel (#182 H6).
 - **Switch** keeps the reservation, creates the COD payment row, writes `order.confirmed`,
-  and is held to checkout's COD limit.
+  and is held to checkout's COD limit. An order to a parcel locker cannot switch
+  (`cod_not_available_at_locker`).
 
 The order machine decides under the order's row lock. If a payment lands first, the cancel is
 refused rather than becoming a refund request, and the switch is refused too. Repeating an
@@ -777,12 +781,14 @@ must be empty before launch (ADR 0018, #184).
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
 | `refund.returned_to_card` | payments (money back on the card while a bank transfer waits, or after it was recorded) | **today:** `notifications.alert_returned_to_card` alerts staff (#484) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
-| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295) |
+| `fiscal_receipt.overdue` | fiscalization (every morning, while receipts are missing) | **today:** `notifications.alert_fiscal_receipts_overdue` sends staff one alert for all of them (#472) |
+| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers |
 | `payment.payout_mismatch` | payments (the daily payout check, 06:00 Kyiv) | **today:** `notifications.alert_payout_mismatch` alerts staff (#297) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |
 | `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
 | `user.second_factor_changed` | users (every `second_factor.*` audit entry: turned on, moved to another phone, reset, a recovery code used, new recovery codes) | **today:** `notifications.second_factor_changed` emails the person what changed and what to do if it was not them (#473) |
+| `shipment.failed` | shipping (Nova Poshta refused a waybill for a job, or did not answer for 24 hours) | **today:** `notifications.alert_shipment_failed` alerts staff (#470) |
 | `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
 
 The exact list grows with the phases that build each consumer.
