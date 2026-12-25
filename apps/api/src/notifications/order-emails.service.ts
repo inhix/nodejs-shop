@@ -58,6 +58,14 @@ export class OrderEmails {
     @Inject(AccountContactReader) private readonly accounts: AccountContactReader,
   ) {}
 
+  /**
+   * Whether staff closed the order's parcel (#433 R2): it was lost or not tracked to its end, so an
+   * email must not say it came back.
+   */
+  parcelClosedByStaff(orderId: string): Promise<boolean> {
+    return this.orders.hadEvent(orderId, { type: 'parcel_returned', actor: 'staff' });
+  }
+
   async send(
     eventId: string,
     orderId: string,

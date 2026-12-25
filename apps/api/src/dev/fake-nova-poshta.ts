@@ -53,7 +53,8 @@ const STAGES = {
     button: '',
     from: [],
   },
-  deleted: { code: '2', text: 'Видалено', button: '', from: [] },
+  // By the sender before it is handed over; on this page, what tracking says of a waybill gone later.
+  deleted: { code: '2', text: 'Видалено', button: 'Накладна зникла', from: ['in_transit'] },
   in_transit: {
     code: '5',
     text: 'Відправлення прямує до міста одержувача',
@@ -301,12 +302,10 @@ export function createFakeNovaPoshta(options: FakeNovaPoshtaOptions = {}): Handl
   };
 }
 
-/** The stages a parcel can go to now. One on its way back only arrives and is collected. */
+/** The stages a parcel can go to now. One on its way back cannot be refused again. */
 function movesFrom({ stage, returnOf }: Waybill): Stage[] {
   const moves = STAGE_NAMES.filter((to) => (STAGES[to].from as readonly string[]).includes(stage));
-  return returnOf === undefined
-    ? moves
-    : moves.filter((to) => to === 'arrived' || to === 'collected');
+  return returnOf === undefined ? moves : moves.filter((to) => to !== 'refused');
 }
 
 interface Envelope {
