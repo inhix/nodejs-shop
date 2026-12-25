@@ -110,9 +110,12 @@ held for each cached `fetch` on the home page and in the header's menu.
   the server itself waits was read in the source of 16.4.6 and checked against a production build.
   **Check it again when Next.js is upgraded:** a page left alone for longer than five minutes must
   answer `x-nextjs-cache: REVALIDATED`, not `STALE`.
-- **What renders per request** (home page, header categories, popular searches, sitemap) uses
+- **What renders per request** (home page, header categories, the category list of catalog pages
+  since #553, popular searches, sitemap) uses
   `getKeptApiClient()`: answers kept in this process for five minutes, then asked for again before
   they are shown. Visitors who arrive together share one request.
+- **Catalog pages** ask the API for a category that is not in the kept list before they answer 404,
+  so a new one works at once. A renamed or deleted one can take five minutes to change there.
 - **When the API is down pages are still served.** Both clients remember the last good answer of the
   1,000 addresses refreshed last (some megabytes) and use it on no answer, a 5xx or a 429, never on
   a 404. An API that hangs counts as down after 5 seconds. The home page tries again after 30

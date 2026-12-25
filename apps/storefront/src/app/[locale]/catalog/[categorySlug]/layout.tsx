@@ -13,7 +13,7 @@ export default async function CategoryLayout({
   params,
 }: LayoutProps<'/[locale]/catalog/[categorySlug]'>) {
   const { categorySlug } = await params;
-  const categories = await getCategories(await getLocale());
+  const categories = await getCategories(await getLocale(), categorySlug);
   if (categories.ok && !categories.data.some((category) => category.slug === categorySlug)) {
     notFound();
   }

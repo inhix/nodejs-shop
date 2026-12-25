@@ -79,6 +79,8 @@ IP. `shared-ip` refuses more than the real shop does, see ADR 0024.
 - **The category list** is why `main` was slower than after #503: its "from" prices now depend on stock
   (#539), so it reads the stock of the whole shop on almost every page view, 171 ms instead of 94. It is
   the same for every customer: the candidate for the cache of step 7h (#446).
+  Since #553 the storefront's catalog pages use the list it keeps for five minutes, as the home page
+  does. These tests call the API directly, so they do not show that.
 - **When all 100 customers type at once** (`suggest`), suggestions still take 1,741 ms (1,721 on
   `main`). Half of them are answered within 624 ms instead of 883.
 - `cart` and `checkout` alone meet every target (checkout: 48 ms). `last-item`: one order placed, 99
