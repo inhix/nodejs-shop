@@ -156,6 +156,8 @@ returns only the fields we use.
   `needs_check` or `created` (Nova Poshta is asked first), and `lost` while the order is still
   `fulfilling`. After that it is refused with `waybill_not_deletable`, because it would stop the
   tracking and drop a COD order's receipt draft (amended 2026-12-24, #413).
+  *Amended by #470 (S8), 2026-12-25:* a lost parcel's order is now always `shipped`, so staff close
+  the parcel. Deleting a `lost` one still works for an order left `fulfilling` before this change.
   *Amended by #477 (V1), 2026-12-25:* the request names the shipment staff saw (`shipmentId`). When
   another one is live by now it answers 409 `shipment_changed`, so an old page never deletes a
   colleague's new waybill.
@@ -213,6 +215,8 @@ returns only the fields we use.
 - *Amended by #433 (R2) and #470 (S4, S7), 2026-12-25:* **a parcel tracking cannot finish goes to
   staff.**
   - *Lost:* code 124, on the way to the customer or back. `shipment.lost` alerts staff.
+    *Amended by #470 (S8), 2026-12-25:* also when it is the first thing tracking learns about the
+    parcel. It then counts as handed over (ADR 0011), and the customer gets no "on its way" email.
   - *No longer tracked* (`tracking_stopped_at`): unfinished 60 days after its waybill was asked for,
     or its waybill, the return one included, is gone at Nova Poshta after the parcel was handed over:
     deleted (code 2), or not found (code 3) in two runs in a row. The shipment keeps its status.

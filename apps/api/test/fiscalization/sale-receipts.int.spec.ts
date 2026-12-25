@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
@@ -34,6 +35,8 @@ import { payments, refunds } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
+import { JobRunner } from '../../src/platform/queue/job-runner.js';
+import { retryFailedJobs } from '../../src/platform/queue/retry-failed-jobs.js';
 import { RefundsService } from '../../src/payments/refunds.service.js';
 import { createRedisClient } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
@@ -44,6 +47,7 @@ import {
   FAKE_LICENSE_KEY,
   FakeCheckbox,
 } from '../support/fake-checkbox.js';
+import { recordByHand } from '../support/hand-receipts.js';
 import { composeImage } from '../support/images.js';
 import { gate } from '../support/locks.js';
 import { createTestDatabase } from '../support/postgres.js';
@@ -1337,6 +1341,162 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
 
       expect((await receiptOf(order.paymentId))?.status).toBe('issued');
       expect(await reports()).toEqual([]);
+    });
+  });
+
+  describe('receipts staff issued by hand (#433 R3)', () => {
+    /** A card payment whose receipt Checkbox refused, and staff then issued. */
+    async function byHand() {
+      const order = await paid();
+      checkbox.plan = 'error';
+      expect(await service().issueSale(order.paymentId)).toBe('failed');
+      checkbox.plan = 'done';
+      const receipt = await receiptOf(order.paymentId);
+      expect(await recordByHand(app, database.db, receipt)).toBe('recorded');
+      checkbox.sells = 0;
+      return { ...order, receipt: await receiptOf(order.paymentId) };
+    }
+
+    it('no job issues, tries again or reports one, however old it is', async () => {
+      await database.db.execute(sql`TRUNCATE payments, outbox_events CASCADE`);
+      const order = await byHand();
+      const hours = (count: number) => new Date(Date.now() - count * 60 * 60 * 1000);
+      const missing = new MissingReceiptsService(
+        database.db,
+        provider(),
+        service(),
+        app.get(PaymentsService),
+        app.get(RefundsService),
+        app.get(OrdersService),
+        app.get(OutboxService),
+      );
+      await database.db.delete(outboxEvents);
+      await database.db.update(payments).set({ updatedAt: hours(2) });
+
+      expect(await service().issueSale(order.paymentId)).toBe('already_issued');
+      for (const age of [2, 20, 73]) {
+        await database.db.update(fiscalReceipts).set({ createdAt: hours(age) });
+        await missing.issueMissing();
+        expect(await missing.report()).toBe(0);
+      }
+
+      expect(checkbox.sells).toBe(0);
+      expect(await database.db.select().from(outboxEvents)).toEqual([]);
+      const row = await receiptOf(order.paymentId);
+      expect(row).toMatchObject({ status: 'issued', fiscalCode: order.receipt?.fiscalCode });
+    });
+
+    it('running its failed job again issues no second receipt (retry-failed-jobs)', async () => {
+      const order = await paid();
+      const redisUrl = redisContainer.getConnectionUrl();
+      const runner = new JobRunner([new SaleReceiptJob(service())], {
+        redisUrl,
+        drainDelaySeconds: 1,
+        defaultJobOptions: { attempts: 1 },
+      });
+      try {
+        await runner.start();
+        const queue = runner.queue('fiscalization');
+        // Checkbox is down until the job gives up; the morning report then gives the receipt up.
+        checkbox.sellFailure = { status: 503 };
+        const event = {
+          eventId: randomUUID(),
+          type: 'payment.succeeded',
+          aggregateType: 'payment',
+          aggregateId: order.paymentId,
+          occurredAt: new Date().toISOString(),
+          payload: {
+            paymentId: order.paymentId,
+            orderId: order.orderId,
+            provider: 'monobank',
+            excessReason: null,
+            failureReason: null,
+          },
+        };
+        await queue.add('fiscalization.issue_sale_receipt', event, { jobId: 'sale-1' });
+        await vi.waitFor(async () => {
+          expect(await queue.getFailedCount()).toBe(1);
+        }, 10_000);
+        const receipt = await receiptOf(order.paymentId);
+        expect(receipt?.status).toBe('pending');
+        await service().fail(receipt?.id ?? '', 'not_issued', {});
+        expect(await recordByHand(app, database.db, receipt, 'FN-HAND')).toBe('recorded');
+
+        checkbox.sellFailure = undefined;
+        checkbox.sells = 0;
+        const ignore = () => undefined;
+        const argv = ['--id', 'sale-1'];
+        expect(await retryFailedJobs(argv, { out: ignore, error: ignore }, redisUrl)).toBe(0);
+        await vi.waitFor(async () => {
+          expect(await queue.getCompletedCount()).toBe(1);
+        }, 10_000);
+
+        expect(checkbox.sells).toBe(0);
+        expect(await receiptOf(order.paymentId)).toMatchObject({ fiscalCode: 'FN-HAND' });
+      } finally {
+        await runner.close();
+        await redis.flushAll();
+      }
+    });
+
+    it('leaves the return of a hand-made sale to staff, and tells them', async () => {
+      const order = await byHand();
+      const refundId = await refunded(order);
+
+      expect(await service().issueReturn(refundId)).toBe('failed');
+
+      const row = await returnOf(refundId);
+      expect(row).toMatchObject({
+        status: 'failed',
+        failureReason: 'sale_receipt_by_hand',
+        relatedReceiptId: order.receipt?.id,
+      });
+      expect(await alertsFor(row?.id)).toEqual([{ type: 'fiscal_receipt.failed' }]);
+      // They record it in turn, and its own job leaves it alone.
+      expect(await recordByHand(app, database.db, row)).toBe('recorded');
+      expect(await service().issueReturn(refundId)).toBe('already_issued');
+      expect(checkbox.sells).toBe(0);
+      expect(await alertsFor(row?.id)).toHaveLength(1);
+    });
+
+    it('keeps their number when another worker was just sending the same receipt', async () => {
+      const order = await paid();
+      const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      server.use(
+        http.post(
+          `${FAKE_CHECKBOX_URL}/api/v1/receipts/sell`,
+          async () => {
+            const receipt = await receiptOf(order.paymentId);
+            await service().fail(receipt?.id ?? '', 'not_issued', {});
+            await recordByHand(app, database.db, receipt, 'FN-FIRST');
+            // Answers nothing: Checkbox takes the receipt all the same.
+          },
+          { once: true },
+        ),
+      );
+
+      expect(await service().issueSale(order.paymentId)).toBe('already_issued');
+
+      expect(checkbox.sells).toBe(1);
+      expect(await receiptOf(order.paymentId)).toMatchObject({ fiscalCode: 'FN-FIRST' });
+      // The customer has two: only the log can say so.
+      expect(errors).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fiscalCode: expect.stringMatching(/^FC-/) as unknown }),
+        expect.stringContaining('the customer has two'),
+      );
+      errors.mockRestore();
+    });
+
+    it('cannot be put back in the queue, or recorded without who and the number', async () => {
+      const { receipt } = await byHand();
+      for (const change of [{ status: 'pending' }, { recordedBy: null }, { fiscalCode: null }]) {
+        await expect(
+          database.db
+            .update(fiscalReceipts)
+            .set(change as Partial<typeof fiscalReceipts.$inferInsert>)
+            .where(eq(fiscalReceipts.id, receipt?.id ?? '')),
+        ).rejects.toMatchObject({ cause: { code: '23514' } });
+      }
     });
   });
 

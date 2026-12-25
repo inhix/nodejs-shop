@@ -12236,6 +12236,174 @@
         }
       }
     },
+    "/admin/orders/{id}/receipt/recorded": {
+      "post": {
+        "operationId": "recordAdminOrderReceipt",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Record a fiscal receipt issued by hand (permission `orders:write`)",
+        "description": "The shop could not issue a sale or return receipt, so staff issued it in Checkbox's cabinet: the failed receipt named by `receiptId` becomes `issued` with its fiscal code, and the shop never sends it again. Nothing is sent to Checkbox or to the customer. Repeating it with the same code changes nothing. Only receipts with `recordable: true` are accepted: failed for good, and for a sale, paid. If the order is refunded later, its return receipt has to be issued by hand as well (`sale_receipt_by_hand`).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The order, with the receipt `issued`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order, or no such receipt on it (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The shop still tries this receipt or has issued it (`receipt_not_recordable`), it was recorded with another code, so the customer may have two (`receipt_recorded_differently`), or the code belongs to another receipt (`fiscal_code_taken`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/orders/{id}/shipment": {
       "post": {
         "operationId": "createShipment",
@@ -15131,7 +15299,7 @@
           "excess_payment",
           "receipt_failed"
         ],
-        "description": "Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days)."
+        "description": "Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days, and none issued by hand is recorded)."
       },
       "ChangeDeliveryRequest": {
         "type": "object",
@@ -15218,6 +15386,26 @@
         },
         "required": [
           "refundId"
+        ],
+        "additionalProperties": false
+      },
+      "RecordReceiptRequest": {
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "fiscalCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "receiptId",
+          "fiscalCode"
         ],
         "additionalProperties": false
       },
@@ -19538,6 +19726,39 @@
               "null"
             ]
           },
+          "recordable": {
+            "type": "boolean"
+          },
+          "recordedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recordedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recordedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -19555,6 +19776,10 @@
           "taxUrl",
           "issuedAt",
           "failureReason",
+          "recordable",
+          "recordedAt",
+          "recordedBy",
+          "recordedByName",
           "createdAt"
         ],
         "additionalProperties": false
@@ -19700,10 +19925,11 @@
           "late_return",
           "refund_by_transfer",
           "record_refund",
+          "record_receipt",
           "create_shipment",
           "delete_shipment"
         ],
-        "description": "A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`)."
+        "description": "A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer`, `record_refund` and `record_receipt` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`)."
       },
       "AdminOrderTimelineEntry": {
         "type": "object",

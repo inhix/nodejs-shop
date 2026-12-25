@@ -19,6 +19,7 @@ import { ProblemException } from '../http/problem-details.filter.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import type { TokenSealer } from '../platform/sealed-token.js';
 import { incorrectCurrentPassword } from './current-password.js';
 import { verifyPassword } from './password.js';
@@ -30,6 +31,7 @@ import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
 import { base32, matchingStep, totpUri } from './totp.js';
 import { USER_COLUMNS } from './user-columns.js';
+import { userSecondFactorLimitReached } from './users.events.js';
 import { secondFactorRecoveryCodes, secondFactors, users } from './users.schema.js';
 
 /** Injection token: seals the authenticator secrets with `SECOND_FACTOR_KEY`. */
@@ -97,6 +99,7 @@ export class SecondFactorService {
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
     @Inject(SecondFactorChanges) private readonly changes: SecondFactorChanges,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(SECOND_FACTOR_SEALER) private readonly sealer: TokenSealer,
   ) {}
 
@@ -238,6 +241,13 @@ export class SecondFactorService {
         this.logger.warn(
           { event: 'second_factor_failures', userId, failures: policy.limit },
           'Second factor limit reached: wrong codes on an account whose password was right',
+        );
+        // The last attempt before the limit refuses, so one alert per window (#477 V5). Not in the
+        // attempt's transaction, which is rolled back.
+        await this.outbox.write(
+          userSecondFactorLimitReached,
+          { aggregateType: 'user', aggregateId: userId, payload: { userId } },
+          this.db,
         );
       }
       throw error;

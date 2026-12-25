@@ -8,15 +8,18 @@ import type { Attention } from '../platform/attention.js';
 import { fiscalReceipts } from './fiscalization.schema.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** A failed receipt keeps its mark for good, so staff's lists have only recent ones (#493). */
+/** Staff's lists have only recent ones (#493): one nobody recorded would stay for good. */
 const FAILED_RECEIPT_DAYS = 30;
+
+/** A receipt as this module knows it: staff's names belong to the users module (#420). */
+export type OrderReceipt = Omit<AdminFiscalReceipt, 'recordable' | 'recordedByName'>;
 
 /** Reads receipts for the staff order view (#261); the API never issues them (the worker does). */
 @Injectable()
 export class FiscalReceiptsReader {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
-  /** Receipts that failed lately: staff issue them by hand (#477 V3). */
+  /** Receipts that failed lately: staff issue them by hand, then record them (#477 V3, #433 R3). */
   async needingStaff(): Promise<Attention[]> {
     const since = new Date(Date.now() - FAILED_RECEIPT_DAYS * DAY_MS);
     const rows = await this.db
@@ -32,7 +35,7 @@ export class FiscalReceiptsReader {
     return rows.map((row) => ({ ...row, kind: 'receipt_failed' }));
   }
 
-  async receiptsForOrder(orderId: string): Promise<AdminFiscalReceipt[]> {
+  async receiptsForOrder(orderId: string): Promise<OrderReceipt[]> {
     const rows = await this.db
       .select()
       .from(fiscalReceipts)
@@ -49,6 +52,8 @@ export class FiscalReceiptsReader {
       taxUrl: row.taxUrl,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       failureReason: row.failureReason,
+      recordedAt: row.recordedAt?.toISOString() ?? null,
+      recordedBy: row.recordedBy,
       createdAt: row.createdAt.toISOString(),
     }));
   }

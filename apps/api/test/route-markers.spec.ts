@@ -263,6 +263,7 @@ describe('route markers', () => {
       'AdminOverviewController.get': 'orders:read',
       'AdminReportsController.sales': 'reports:read',
       'AdminOrdersController.recordRefund': 'orders:write',
+      'AdminOrdersController.recordReceipt': 'orders:write',
       'AdminOrdersController.refundByTransfer': 'orders:write',
       'AdminOrdersController.returnLate': 'orders:write',
       'AdminOrdersController.returnOrder': 'orders:write',

@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import en from '../../messages/en.json';
+import uk from '../../messages/uk.json';
 import { organizationData } from '../seo/structured-data';
 import { LEGAL_PAGES, renderLegalText, unknownPlaceholders } from './legal-text';
 
@@ -61,6 +63,31 @@ describe('the legal texts (content/legal)', () => {
   it.each(LEGAL_PAGES)('%s in English follows the Ukrainian: same sections and details', (page) => {
     expect(sections(text('en', page))).toBe(sections(text('uk', page)));
     expect(placeholders(text('en', page))).toEqual(placeholders(text('uk', page)));
+  });
+});
+
+// Decided by the owner, 2026-12-25: a good sample does not come back, a bad one is made good.
+describe('what the shop says about returning samples (#432 Q6)', () => {
+  const text = (locale: string, page: string) =>
+    readFileSync(join(import.meta.dirname, '../../content/legal', locale, `${page}.md`), 'utf8');
+
+  it.each([
+    ['uk', 'returns', /не приймаємо назад і не обмінюємо/, /замінимо його або повернемо кошти/],
+    ['uk', 'offer', /не приймає назад і не обмінює/, /замінює або повертає за нього кошти/],
+    ['en', 'returns', /do not take back or exchange/, /replace it or refund you/],
+    ['en', 'offer', /does not take back or exchange/, /replaced or refunded/],
+  ])('%s/%s refuses good ones and replaces or refunds bad ones', (locale, page, good, bad) => {
+    const source = text(locale, page);
+    expect(source).toMatch(good);
+    expect(source).toMatch(bad);
+  });
+
+  it.each([
+    [uk, /лише якщо він має недолік або це не той/],
+    [en, /only if it is faulty or not the one/],
+  ])('says so where samples are sold, and promises no return beside it', (messages, sample) => {
+    expect(messages.Product.sample.returns).toMatch(sample);
+    expect(messages.Home.facts.returns.text).toMatch(/умови|conditions/);
   });
 });
 
