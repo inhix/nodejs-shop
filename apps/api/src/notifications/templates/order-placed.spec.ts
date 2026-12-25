@@ -116,6 +116,24 @@ describe('order confirmation email (#263)', () => {
     );
   });
 
+  it('tells two colours of one fabric apart (#433 R7)', () => {
+    const [item] = order.items;
+    if (item === undefined) throw new Error('No line');
+    const colours = {
+      ...order,
+      items: ['синій', '<білий>'].map((color) => ({
+        ...item,
+        name: 'Льон',
+        attributes: { color },
+      })),
+    };
+    const email = renderOrderPlaced({ ...input, order: colours });
+    expect(email.text).toContain('- Льон, синій × 2:');
+    expect(email.text).toContain('- Льон, <білий> × 2:');
+    expect(email.html).toContain('Льон, синій × 2</td>');
+    expect(email.html).toContain('Льон, &lt;білий&gt; × 2</td>');
+  });
+
   it('names a sample as one, with its colour (ADR 0034)', () => {
     const withSample = {
       ...order,

@@ -16,12 +16,15 @@ export function isUniqueViolation(error: unknown, constraint: string): boolean {
   );
 }
 
-/** `lock_not_available` (lock_timeout) and `query_canceled` (statement_timeout). */
-const BUSY_CODES = new Set(['55P03', '57014']);
+/**
+ * `lock_not_available` (lock_timeout), `query_canceled` (statement_timeout) and `deadlock_detected`:
+ * a staff edit and a checkout lock the same product in another order (#484 W2).
+ */
+const BUSY_CODES = new Set(['55P03', '57014', '40P01']);
 
 /**
- * True when Postgres gave up on a query because it waited too long for a lock or ran too long
- * (the pool's timeouts, #105): the request may succeed if retried shortly.
+ * True when Postgres gave up on a query because it waited too long for a lock, ran too long
+ * (the pool's timeouts, #105) or waited in a deadlock: the request may succeed if retried shortly.
  */
 export function isDatabaseBusy(error: unknown): boolean {
   const cause: unknown = error instanceof Error && error.cause !== undefined ? error.cause : error;

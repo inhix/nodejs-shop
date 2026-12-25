@@ -19,6 +19,10 @@ number, the one thing every order has, guests' too.
 `shipped`, `delivered` or `completed`. An order that is later cancelled, returned or refunded
 stops counting at the next run. Samples do not count.
 
+*Amended by #425 (N13), 2026-12-25:* a cash-on-delivery order counts only from `shipped`. Anyone can
+place one with an invented phone number, so three such orders made a fabric popular within the
+hour. Staff look at an order before they send it; a card order still counts once paid.
+
 **What is shown:** fabrics in stock with at least 3 customers. The API never says how many bought
 one. The storefront decides whether there are enough for a block.
 
@@ -29,8 +33,9 @@ catalog counts inside it. Phone numbers never leave the database, and only the n
 ## Consequences
 
 - The list is up to an hour behind.
-- Someone buying with two phone numbers counts twice. A person could place cash-on-delivery orders
-  from 3 numbers to push a fabric; cancelling or not collecting them takes it off again.
+- Someone buying with two phone numbers counts twice.
+- A fabric bought with cash on delivery counts a day or two later than one paid by card. Parcels sent
+  to 3 invented customers would still push a fabric until they come back.
 - A shop with few sales shows no popular fabrics.
 
 ## Alternatives considered

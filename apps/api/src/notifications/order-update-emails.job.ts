@@ -2,6 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { ORDER_STATUS_EVENTS } from '../orders/orders.events.js';
 import type { OrderEventPayload } from '../orders/orders.events.js';
+import { paymentExcess } from '../payments/payments.events.js';
+import type { PaymentEventPayload } from '../payments/payments.events.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
@@ -9,6 +12,7 @@ import type { JobHandler } from '../platform/queue/job-handler.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
 import { OrderEmails } from './order-emails.service.js';
 import {
+  renderExcessPayment,
   renderOrderCancelled,
   renderOrderPaid,
   renderOrderRefunded,
@@ -123,6 +127,29 @@ export class OrderRefundedEmailJob implements JobHandler<Envelope> {
     if (refund === null) throw new Error(`Order ${data.payload.orderId} has no refund`);
     await this.emails.send(data.eventId, data.payload.orderId, 'order_refunded', (context) =>
       renderOrderRefunded(context, refund),
+    );
+  }
+}
+
+/** A payment the order could not use goes back at once (`payment.excess`, #433 R9): why, and how much. */
+@Injectable()
+export class ExcessPaymentEmailJob implements JobHandler<EventEnvelope<PaymentEventPayload>> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.payment_excess';
+  readonly consumes = paymentExcess;
+  readonly schema = envelopeSchema(paymentExcess);
+
+  constructor(
+    @Inject(OrderEmails) private readonly emails: OrderEmails,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
+  ) {}
+
+  async handle(data: EventEnvelope<PaymentEventPayload>): Promise<void> {
+    const { paymentId, orderId, excessReason } = data.payload;
+    const payment = await this.payments.paymentForReceipt(paymentId);
+    if (payment === undefined) throw new Error(`No payment ${paymentId}`);
+    await this.emails.send(data.eventId, orderId, 'payment_excess', (context) =>
+      renderExcessPayment(context, { amount: payment.amount, reason: excessReason }),
     );
   }
 }

@@ -84,7 +84,8 @@ export const productSummarySchema = z
     /** All its variants share one measure (ADR 0032). */
     measure: measureSchema,
     /**
-     * The lowest price among the product's variants ("від 1 250 грн"): per piece, or per metre
+     * The lowest price among the product's variants in stock, or among all of them when it is sold
+     * out (#432 Q9), as "від 1 250 грн": per piece, or per metre
      * for fabric.
      */
     priceFrom: moneySchema,

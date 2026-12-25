@@ -79,3 +79,10 @@ array on `product_details` (`product_details_extra_array` checks its type); the 
 each row. This is the "additional information" table most shops have (Shopify metafields shown
 on the product page, WooCommerce product attributes), next to typed fields rather than instead
 of them.
+
+### 2026-12-25: colour together with "in stock" (#425 N14)
+
+A product matched "blue" and "in stock" when it had a blue variant and any variant in stock, so a
+fabric whose blue was sold out was found for "blue, in stock". With `inStock`, a product's colours
+are now only those of its variants in stock, for the filter and for the numbers beside the colours.
+The other filters are about the product, not a variant, so nothing changes for them.

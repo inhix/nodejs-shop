@@ -41,8 +41,10 @@ export function categoryScope(id: string): SQL {
  * of every category below it. `visible` must match the storefront's cards
  * (`StoreCatalogService.cards`): a category's number is the total its page shows, which the
  * integration tests compare. With `ids`, only those categories, reading only their products.
+ * `available` is `InventoryService.availableQuantities()`: the price is the lowest one that can be
+ * bought now, or the lowest of all when everything is sold out (#432 Q9).
  */
-export function categorySummaries(ids?: readonly string[]): SQL {
+export function categorySummaries(available: SQL, ids?: readonly string[]): SQL {
   const only =
     ids === undefined
       ? sql``
@@ -50,6 +52,9 @@ export function categorySummaries(ids?: readonly string[]): SQL {
           ids.map((id) => sql`${id}`),
           sql`, `,
         )}]::uuid[])`;
+  // Per piece, or per metre for fabric, whose stored price is per 10 cm (ADR 0032).
+  const price = sql`v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END`;
+  const inStock = sql`stock.available >= v.min_quantity`;
   return sql`
     WITH RECURSIVE tree AS (
       SELECT c.id AS root_id, c.id, 1 AS level FROM categories c WHERE c.deleted_at IS NULL ${only}
@@ -60,18 +65,18 @@ export function categorySummaries(ids?: readonly string[]): SQL {
     ),
     visible AS (
       SELECT p.id, p.category_id, min(v.measure) AS measure, min(v.currency) AS currency,
-        -- Per piece, or per metre for fabric, whose stored price is per 10 cm (ADR 0032).
-        min(v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END)
-          AS price_amount
+        min(${price}) AS any_price, min(${price}) FILTER (WHERE ${inStock}) AS stock_price
       FROM products p
       JOIN product_variants v ON v.product_id = p.id AND v.deleted_at IS NULL
+      LEFT JOIN (${available}) stock ON stock.variant_id = v.id
       WHERE p.status = 'active' AND p.deleted_at IS NULL
         ${ids === undefined ? sql`` : sql`AND p.category_id IN (SELECT id FROM tree)`}
       GROUP BY p.id
     ),
     totals AS (
       SELECT t.root_id, count(*) AS product_count, count(DISTINCT v.measure) AS measures,
-        min(v.measure) AS measure, min(v.price_amount) AS price_amount, min(v.currency) AS currency
+        min(v.measure) AS measure, coalesce(min(v.stock_price), min(v.any_price)) AS price_amount,
+        min(v.currency) AS currency
       FROM tree t JOIN visible v ON v.category_id = t.id
       GROUP BY t.root_id
     ),

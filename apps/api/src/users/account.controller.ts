@@ -88,6 +88,17 @@ export class AccountController {
     return this.auth.listSessions(user.id, sessionId);
   }
 
+  /** Every session of the account but the one asking (#484 Y3). */
+  @Delete('sessions')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ResponseSchema(z.undefined())
+  async revokeOtherSessions(
+    @CurrentUser() user: User,
+    @CurrentSessionId() sessionId: string,
+  ): Promise<void> {
+    await this.auth.revokeOtherSessions(user.id, sessionId);
+  }
+
   @Delete('sessions/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ResponseSchema(z.undefined())

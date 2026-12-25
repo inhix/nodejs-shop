@@ -370,6 +370,21 @@ export class AuthService {
     return { items: await this.sessions.listActive(userId, currentSessionId) };
   }
 
+  /**
+   * "Вийти на всіх інших пристроях": all of them, listed or not (#484 Y3). The user's row is locked
+   * first, so a sign-in under way finishes and its session ends too, as when staff do it.
+   */
+  async revokeOtherSessions(userId: string, currentSessionId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('no key update');
+      await this.sessions.revokeOthers(userId, currentSessionId, tx);
+    });
+  }
+
   /** Another user's session answers 404 like an unknown one, so IDs cannot be probed. */
   async revokeSession(userId: string, sessionId: string): Promise<void> {
     if (!(await this.sessions.revokeOwn(userId, sessionId))) {

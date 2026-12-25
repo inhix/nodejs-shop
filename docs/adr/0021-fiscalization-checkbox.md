@@ -237,6 +237,13 @@ accountant on 2026-12-19:
 6. **When the receipt is due:** no later than the moment the customer receives the order. Card
    receipts, issued at payment, are earlier; a COD receipt is issued at collection.
 
+### Line names (#433 R7, 2026-12-25)
+
+A receipt line names the variant after the product: "Льон, синій". Two colours of one fabric were two
+equal lines but for the SKU. Receipts already issued keep their names. Checkbox's published API
+description gives `good.name` no maximum length, for sales and for waybill receipts alike; this is
+known from the documentation only, not from a test receipt.
+
 ### COD receipts (#303, 2026-12-19)
 
 The accountant's answer 1, built on Checkbox's Nova Poshta waybill flow (vendor doc, "Nova Poshta

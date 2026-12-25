@@ -58,6 +58,7 @@ import { PasswordResetEmailJob } from '../notifications/password-reset-email.job
 import { SecondFactorEmailJob } from '../notifications/second-factor-email.job.js';
 import { OrderPlacedEmailJob } from '../notifications/order-placed-email.job.js';
 import {
+  ExcessPaymentEmailJob,
   OrderCancelledEmailJob,
   OrderPaidEmailJob,
   OrderRefundedEmailJob,
@@ -184,6 +185,7 @@ export class WorkerModule {
             OrderCancelledEmailJob,
             OrderRefundPendingEmailJob,
             OrderRefundedEmailJob,
+            ExcessPaymentEmailJob,
             FiscalReceiptsOverdueAlertJob,
             ParcelLostAlertJob,
             TrackingStoppedAlertJob,

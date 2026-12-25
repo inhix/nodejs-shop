@@ -279,6 +279,52 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
     });
   });
 
+  describe('DELETE /me/sessions (#484 Y3)', () => {
+    const revokeOthers = (token?: string) =>
+      app.inject({
+        method: 'DELETE',
+        url: '/me/sessions',
+        ...(token !== undefined && { headers: bearer(token) }),
+      });
+
+    it('ends every other session of the user, more than the list shows too', async () => {
+      const alice = await registered();
+      const bob = await registered();
+      const phone = await signedInAgain(alice);
+      await database.db.insert(sessions).values(
+        Array.from({ length: MAX_LISTED_SESSIONS + 5 }, () => ({
+          tokenHash: hashSessionToken(newSessionToken()),
+          userId: alice.user.id,
+          expiresAt: new Date(Date.now() + 86_400_000),
+          lastSeenAt: new Date(),
+        })),
+      );
+
+      expect((await revokeOthers(alice.token)).statusCode).toBe(204);
+
+      const left = await database.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.userId, alice.user.id));
+      expect(left).toEqual([{ id: await sessionIdOf(alice.token) }]);
+      expect(await statusOfMe(alice.token)).toBe(200);
+      expect(await statusOfMe(phone.token)).toBe(401);
+      expect(await statusOfMe(bob.token)).toBe(200);
+      // Nothing left to end is fine too.
+      expect((await revokeOthers(alice.token)).statusCode).toBe(204);
+    });
+
+    it('needs a live session', async () => {
+      const alice = await registered();
+      const ended = await signedInAgain(alice);
+      expect((await revoke(alice.token, await sessionIdOf(ended.token))).statusCode).toBe(204);
+
+      expect((await revokeOthers()).statusCode).toBe(401);
+      expect((await revokeOthers(ended.token)).statusCode).toBe(401);
+      expect(await statusOfMe(alice.token)).toBe(200);
+    });
+  });
+
   describe('DELETE /me/sessions/{id}', () => {
     it('signs out another device of the same user', async () => {
       const first = await registered();

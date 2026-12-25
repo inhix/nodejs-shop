@@ -1,14 +1,12 @@
 'use server';
 
 import {
-  activeSessionListSchema,
   changePasswordRequestSchema,
   sessionSchema,
   updateProfileRequestSchema,
   userSchema,
 } from '@shop/contracts';
 import { toApiError } from '@shop/next-session/api-error';
-import { load } from '@shop/next-session/api-result';
 import { setSession } from '@shop/next-session/session';
 import { refresh } from 'next/cache';
 import { z } from 'zod';
@@ -25,8 +23,6 @@ export interface DeviceActionState {
   /** With `rate_limited`: how long to wait, as in `AuthFormState`. */
   readonly retryAfterMinutes?: number;
   readonly retryAfterHours?: number;
-  /** "Вийти на всіх інших": how many devices could not be signed out. */
-  readonly failed?: number;
 }
 
 /**
@@ -103,29 +99,17 @@ export async function signOutDevice(
   return { at: Date.now(), done: true };
 }
 
-/**
- * "Вийти на всіх інших пристроях" (decision 4): the API has no single call, so each other
- * session is ended in turn. One that is already gone counts as signed out.
- */
+/** "Вийти на всіх інших пристроях" (decision 4): one call, for however many there are (#484 Y3). */
 export async function signOutOtherDevices(): Promise<DeviceActionState> {
   const client = await getApiClient();
-  let response: Response | undefined;
-  const sessions = await load(activeSessionListSchema, async () => {
-    const answer = await client.GET('/me/sessions');
-    response = answer.response;
-    return answer;
-  });
-  if (!sessions.ok) {
-    const { error } = sessions;
-    return { at: Date.now(), error: error.code, ...waitOf(error, response) };
-  }
-  let failed = 0;
-  for (const session of sessions.data.items) {
-    if (session.current) continue;
-    if ((await endSession(session.id)) !== undefined) failed += 1;
+  const answer = await send(() => client.DELETE('/me/sessions'));
+  if (!('response' in answer)) return { at: Date.now(), error: answer.code };
+  if (!answer.response.ok) {
+    const error = toApiError(answer.error, answer.response);
+    return { at: Date.now(), error: error.code, ...waitOf(error, answer.response) };
   }
   refresh();
-  return failed === 0 ? { at: Date.now(), done: true } : { at: Date.now(), failed };
+  return { at: Date.now(), done: true };
 }
 
 /** Ends one session; the API's code and wait when it refused, `undefined` when it is gone. */

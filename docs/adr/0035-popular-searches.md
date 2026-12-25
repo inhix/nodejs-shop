@@ -49,6 +49,10 @@ days made a text popular. A code now lasts until the day it was counted on is no
 expires at midnight (UTC), so that its expiry does not tell the time of the search. The hourly
 limit is checked before a code is stored; a repeated text does not use it up.
 
+*Amended by #425 (N15), 2026-12-25:* the hourly limit's Redis key holds such a code too, not the
+address: for an hour it told which addresses had searched, next to the counts. In memory, while Redis
+is down, it is the same code.
+
 **Counting never affects searching.** The answer does not wait for it, and its errors are only
 logged, without the text. Without Redis nothing is counted, as repeats could not be told.
 
