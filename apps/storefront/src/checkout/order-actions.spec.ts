@@ -470,6 +470,26 @@ describe('placeOrder', () => {
       });
     });
 
+    it('still finds it after too many tries in a minute (#484 W3)', async () => {
+      const LIMITED: Answer = { status: 429, body: problem(429, 'rate_limited') };
+      // The API counts tries before it looks at the key: a 429 says nothing about the order.
+      state.next = ['throw', LIMITED, REUSED, LIMITED];
+      const first = await placeOrder(IDLE, form());
+      const limited = await placeOrder(first, form({ firstName: 'Ольга' }));
+      expect(limited).toMatchObject({ key: KEY, formError: 'rate_limited' });
+      // The repeats of the earlier tries count too.
+      const again = await placeOrder(limited, form({ firstName: 'Ольга' }));
+      expect(again).toMatchObject({ key: KEY, formError: 'rate_limited' });
+      expect(again.unanswered).toHaveLength(1);
+
+      state.next = [REUSED, { status: 200, body: placed('cod') }];
+      expect(await redirectOf(() => placeOrder(again, form({ firstName: 'Ольга' })))).toMatchObject(
+        {
+          href: { query: { placed: 'earlier' } },
+        },
+      );
+    });
+
     it('starts a new attempt when none of them placed it, or the browser sent nonsense', async () => {
       state.next = ['throw', REUSED, REUSED];
       const first = await placeOrder(IDLE, form());
