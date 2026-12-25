@@ -339,10 +339,19 @@ describe('production guards (#185 J2)', () => {
   it.each([
     ['unset', undefined],
     ['a hop count', '2'],
+    ['every IPv4 address (#427 O5)', '0.0.0.0/0'],
+    ['every IPv6 address among others (#427 O5)', '10.0.0.0/16, ::/0'],
   ])('refuses to start in production with TRUST_PROXY %s (#136)', (_case, value) => {
     expect(validationErrorFor({ ...PRODUCTION, TRUST_PROXY: value }).issues).toEqual([
       'TRUST_PROXY: custom',
     ]);
+  });
+
+  it('starts in production with narrow TRUST_PROXY ranges', () => {
+    const narrow = '10.0.0.0/8,fd00::/8,10.1.2.3';
+    expect(parseConfig({ ...PRODUCTION, TRUST_PROXY: narrow }).TRUST_PROXY).toEqual(
+      narrow.split(','),
+    );
   });
 
   it('needs no Nova Poshta API key outside production', () => {

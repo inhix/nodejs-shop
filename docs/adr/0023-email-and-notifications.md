@@ -239,7 +239,9 @@ this ADR promised that an outage only delays mail.
 - **Links somebody waits for** are not sent once the request is older than the link would live: 1
   hour for a password reset, 24 hours for an email confirmation. By then the person has asked again
   or given up. Nor are they sent when a newer email of the same kind to the same address exists,
-  because a new token would kill the link in it.
+  because a new token would kill the link in it. *Amended by #427 (O3), 2026-12-25:* "newer" is the
+  order of the requests, not of the first runs: a request whose first run was held up sends
+  nothing either once a later one was served.
 - **Order emails are checked against the order as it is now,** in one place, `OrderEmails.send`
   (ADR 0018). A confirmation goes out until the parcel is delivered, never for a cancelled order;
   "payment received" while the order is paid or being prepared; "on its way" only while it is. A

@@ -99,11 +99,15 @@ export class PasswordResetService {
   /**
    * Sets the new password hash and uses the token up, in the caller's transaction. The link was
    * emailed, so using it also verifies the email (#476 U1): this is how the owner of an address
-   * takes back an account somebody else signed up with; the caller ends every session. The user's
-   * ID, or undefined when the token is no longer live (used or expired meanwhile). The token is
+   * takes back an account somebody else signed up with; the caller ends every session. The user,
+   * or undefined when the token is no longer live (used or expired meanwhile). The token is
    * found by its SHA-256, so comparing it leaks nothing about the token itself.
    */
-  async consume(token: string, passwordHash: string, tx: Transaction): Promise<string | undefined> {
+  async consume(
+    token: string,
+    passwordHash: string,
+    tx: Transaction,
+  ): Promise<{ readonly id: string; readonly email: string } | undefined> {
     const [user] = await tx
       .update(users)
       .set({
@@ -115,8 +119,8 @@ export class PasswordResetService {
         emailVerificationExpiresAt: null,
       })
       .where(liveToken(token))
-      .returning({ id: users.id });
-    return user?.id;
+      .returning({ id: users.id, email: users.email });
+    return user;
   }
 }
 
