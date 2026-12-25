@@ -446,6 +446,41 @@ describe('parcel tracking and completion (real Postgres, fake Nova Poshta)', () 
     expect(await events('shipment.cancelled', deleted.orderId)).toHaveLength(1);
   });
 
+  it.each(['card', 'cod'] as const)(
+    'counts a %s parcel first seen destroyed as handed over: its goods are gone (#470 S8)',
+    async (paymentMethod) => {
+      const parcel = await shipped(paymentMethod);
+      say(parcel.waybill, '124');
+
+      await job.run();
+      await job.run();
+
+      expect(await orderStatus(parcel.orderId)).toBe('shipped');
+      expect(await activeReservations(parcel.orderId)).toBe(0);
+      expect(await onHand(parcel.orderId)).toBe(4);
+      expect(await events('shipment.lost', parcel.orderId)).toHaveLength(1);
+      // Neither step puts the goods back on sale: no cancel, and closing keeps the stock.
+      const event = (type: 'cancel_requested' | 'parcel_returned') =>
+        database.db.transaction((tx) =>
+          app.get(OrdersService).applyEvent(parcel.orderId, { type, actor: 'staff' }, null, tx),
+        );
+      expect((await event('cancel_requested')).ok).toBe(false);
+      expect((await event('parcel_returned')).ok).toBe(true);
+      expect(await onHand(parcel.orderId)).toBe(4);
+    },
+  );
+
+  it('takes the stock once when a parcel on its way is destroyed (#470 S8)', async () => {
+    const parcel = await shipped('card');
+    say(parcel.waybill, '5');
+    await job.run();
+    say(parcel.waybill, '124');
+    await job.run();
+
+    expect(await onHand(parcel.orderId)).toBe(4);
+    expect(await events('order.shipped', parcel.orderId)).toHaveLength(1);
+  });
+
   /** A parcel refused by the customer, on its way back on a waybill of its own. */
   async function onItsWayBack() {
     const parcel = await shipped('card');
