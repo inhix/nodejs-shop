@@ -65,8 +65,11 @@ export class OrderCancelledEmailJob implements JobHandler<Envelope> {
   constructor(@Inject(OrderEmails) private readonly emails: OrderEmails) {}
 
   async handle(data: Envelope): Promise<void> {
-    await this.emails.send(data.eventId, data.payload.orderId, 'order_cancelled', (context) =>
-      renderOrderCancelled(context, false),
+    await this.emails.send(
+      data.eventId,
+      data.payload.orderId,
+      'order_cancelled',
+      renderOrderCancelled,
     );
   }
 }
@@ -88,8 +91,11 @@ export class OrderRefundPendingEmailJob implements JobHandler<Envelope> {
     const cancelled =
       data.payload.previousStatus === 'paid' || data.payload.previousStatus === 'fulfilling';
     await (cancelled
-      ? this.emails.send(data.eventId, data.payload.orderId, 'order_cancelled', (context) =>
-          renderOrderCancelled(context, true),
+      ? this.emails.send(
+          data.eventId,
+          data.payload.orderId,
+          'order_cancelled',
+          renderOrderCancelled,
         )
       : this.emails.send(
           data.eventId,

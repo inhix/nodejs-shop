@@ -337,6 +337,7 @@
     "title": "Checkout",
     "haveAccount": "Have an account?",
     "signIn": "Sign in",
+    "sessionEnded": "Your session has ended. Sign in again to finish the order: the items are waiting in your account's cart.",
     "cartUnavailable": "The cart could not be loaded. Reload the page.",
     "contacts": "Contact details",
     "namesHint": "Your name as on your ID, in Ukrainian letters: Nova Poshta checks it at pickup.",
@@ -366,6 +367,7 @@
       "branch": "Branch No. {number}",
       "locker": "Parcel locker No. {number}"
     },
+    "retryPoints": "Try again",
     "morePoints": "Show more",
     "chosen": "Chosen: {name}",
     "closed": "closed",

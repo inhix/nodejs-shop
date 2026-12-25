@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, inArray, isNotNull, lt } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 
 import { DRIZZLE } from '../../database/database.module.js';
 import type { Database, DbExecutor } from '../../database/drizzle.js';
 import { currentTrace } from '../trace-context.js';
-import type { OutboxEvent } from './outbox-event.js';
-import { outboxEvents } from './outbox.schema.js';
+import type { EventEnvelope, OutboxEvent } from './outbox-event.js';
+import { envelopeOf, outboxEvents } from './outbox.schema.js';
 
 export interface OutboxEntry<P> {
   /** The kind of thing the event is about, e.g. `order`. */
@@ -54,6 +54,12 @@ export class OutboxService {
       .returning({ id: outboxEvents.id });
     if (row === undefined) throw new Error('Outbox insert returned no row');
     return row.id;
+  }
+
+  /** An event as its consumers got it, or undefined once it is deleted (after 7 days). */
+  async find(eventId: string): Promise<EventEnvelope<unknown> | undefined> {
+    const [row] = await this.db.select().from(outboxEvents).where(eq(outboxEvents.id, eventId));
+    return row === undefined ? undefined : envelopeOf(row);
   }
 
   /**
