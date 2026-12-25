@@ -2025,7 +2025,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['admin'],
       summary: 'Record a refund sent by bank transfer (permission `orders:write`)',
       description:
-        'Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it changes nothing.',
+        'Staff sent the money back by bank transfer outside the shop (cash on delivery, or a refused card refund): the refund named by `refundId` is recorded with the bank reference, and the order becomes `refunded` (an excess payment leaves it as it is). Repeating it with the same reference changes nothing. It also confirms a card refund LiqPay pays from later payments (`from_future_income`) once 14 days passed without its confirmation. Only refunds with `recordable: true` are accepted.',
       security: SESSION_SECURITY,
       requestParams: { path: idParamsSchema },
       requestBody: { content: { 'application/json': { schema: recordRefundRequestSchema } } },
@@ -2039,7 +2039,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order (`not_found`).'),
         '409': problem(
-          'The order has no bank-transfer refund waiting to be recorded (`refund_not_recordable`).',
+          'The refund is not waiting to be recorded (`refund_not_recordable`), or it was recorded with another reference or by somebody else without one, so the money may have been sent twice (`refund_recorded_differently`).',
         ),
       },
     },

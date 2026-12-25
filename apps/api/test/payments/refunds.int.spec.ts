@@ -40,6 +40,8 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
   refundRequests: RefundRequestState[] = [];
   /** Only a part of the payment went back. */
   partlyReversed = false;
+  /** A `reversed` that says the money comes from later payments (LiqPay). */
+  fromFutureIncome = false;
   /** The payments whose status was asked for, in order. */
   statusCalls: string[] = [];
   /** What `refund` does. */
@@ -53,6 +55,8 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
   refundCalls: { providerRef: string; amount: number; refundId: string }[] = [];
   /** Runs while a status check is in flight: lets a test deliver a webhook at that moment. */
   duringStatusCheck: (() => Promise<unknown>) | undefined;
+  /** Runs before `refund` answers. */
+  duringRefund: (() => Promise<unknown>) | undefined;
 
   async fetchStatus(attempt: { providerRef: string }): Promise<ProviderUpdate | null> {
     this.statusCalls.push(attempt.providerRef);
@@ -70,6 +74,7 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
           ? 'reversed'
           : 'succeeded',
       partlyReversed: this.partlyReversed,
+      fromFutureIncome: this.fromFutureIncome,
       modifiedAt: new Date('2026-12-16T09:00:00Z'),
       amount: TOTAL,
       currency: 'UAH',
@@ -80,19 +85,20 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
     };
   }
 
-  refund(
+  async refund(
     payment: { providerRef: string; amount: number },
     refundId: string,
   ): Promise<RefundResult> {
     this.refundCalls.push({ ...payment, refundId });
+    await this.duringRefund?.();
     if (this.answer === 'down') {
-      return Promise.reject(new PaymentProviderError('monobank', 'down', { retryable: true }));
+      throw new PaymentProviderError('monobank', 'down', { retryable: true });
     }
     if (this.answer === 'refused') {
       if (this.reversedOnRefusal) this.status = 'reversed';
-      return Promise.reject(new PaymentProviderError('monobank', 'HTTP 400 BAD_REQUEST'));
+      throw new PaymentProviderError('monobank', 'HTTP 400 BAD_REQUEST');
     }
-    return Promise.resolve(this.answer);
+    return this.answer;
   }
 }
 
@@ -239,7 +245,8 @@ describe('refunds (real Postgres, fake provider)', () => {
     const rows = await database.db
       .select({ type: outboxEvents.eventType })
       .from(outboxEvents)
-      .where(eq(outboxEvents.aggregateId, refundId));
+      .where(eq(outboxEvents.aggregateId, refundId))
+      .orderBy(outboxEvents.id);
     return rows.map((row) => row.type);
   }
 
@@ -728,17 +735,64 @@ describe('refunds (real Postgres, fake provider)', () => {
       ]);
     });
 
+    /** The refused refund's transfer, waiting for staff. */
+    const transferFor = async (refundId: string) =>
+      (await inTx((tx) => service.switchToTransfer(refundId, tx))) ?? '';
+    const record = (orderId: string, refundId: string, reference: string | null, by = staffId) =>
+      inTx((tx) => service.recordBankTransfer(orderId, { refundId, actorId: by, reference }, tx));
+
     it('completes the order when staff record the transfer, with one refund.succeeded', async () => {
       const order = await refusedOrder();
-      const transferId = await inTx((tx) => service.switchToTransfer(order.refundId, tx));
+      const transferId = await transferFor(order.refundId);
 
-      const recorded = await inTx((tx) =>
-        service.recordBankTransfer(order.orderId, { actorId: staffId, reference: 'ПН-7' }, tx),
-      );
+      const recorded = await record(order.orderId, transferId, 'ПН-7');
 
       expect(recorded).toEqual({ outcome: 'recorded', refundId: transferId });
       expect(await orderStatus(order.orderId)).toBe('refunded');
-      expect(await eventsOf(transferId ?? '')).toEqual(['refund.succeeded']);
+      expect(await eventsOf(transferId)).toEqual(['refund.succeeded']);
+    });
+
+    it('refuses another reference for a recorded transfer, or none by a colleague (#472 T11)', async () => {
+      const order = await refusedOrder();
+      const id = await transferFor(order.refundId);
+      const outcome = async (reference: string | null, by?: string) =>
+        (await record(order.orderId, id, reference, by)).outcome;
+
+      expect(await outcome('ПН-1')).toBe('recorded');
+      expect(await outcome('ПН-1', randomUUID())).toBe('already_recorded');
+      expect(await outcome('ПН-2')).toBe('recorded_differently');
+      expect(await outcome(null)).toBe('recorded_differently');
+      expect((await refundsOfPayment(order.paymentId)).at(-1)?.reference).toBe('ПН-1');
+
+      const other = await refusedOrder();
+      const noNumber = await transferFor(other.refundId);
+      await record(other.orderId, noNumber, null);
+      expect((await record(other.orderId, noNumber, null)).outcome).toBe('already_recorded');
+      expect((await record(other.orderId, noNumber, null, randomUUID())).outcome).toBe(
+        'recorded_differently',
+      );
+    });
+
+    it('records the transfer it is told, when two wait on one order (#484 X4)', async () => {
+      const order = await refusedOrder();
+      const { excessId } = await payTwice(order.orderId);
+      await service.requestForExcess(excessId);
+      await refuse(excessId);
+      const [refusedExcess] = await refundsOfPayment(excessId);
+      const own = await transferFor(order.refundId);
+      const excess = await transferFor(refusedExcess?.id ?? '');
+
+      await record(order.orderId, excess, 'ПН-1');
+      // A repeat, and an order it does not belong to, leave the other one alone.
+      await record(order.orderId, excess, 'ПН-1');
+      const elsewhere = await refusedOrder();
+      expect((await record(elsewhere.orderId, own, 'ПН-1')).outcome).toBe('nothing_to_record');
+
+      expect(await statusesOf(excessId)).toEqual(['failed', 'succeeded']);
+      expect(await statusesOf(order.paymentId)).toEqual(['failed', 'pending']);
+      expect(await orderStatus(order.orderId)).toBe('refund_pending');
+      expect((await record(order.orderId, own, 'ПН-2')).outcome).toBe('recorded');
+      expect(await orderStatus(order.orderId)).toBe('refunded');
     });
 
     it('leaves the order alone for an excess payment, one refund at a time', async () => {
@@ -748,19 +802,15 @@ describe('refunds (real Postgres, fake provider)', () => {
       await refuse(excessId, 25);
       const next = async () => refusedRefund(await service.refundsForOrder(order.orderId));
       expect((await next())?.paymentId).toBe(order.paymentId);
-      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
+      const own = await transferFor(order.refundId);
       expect(await next()).toBeUndefined();
-      const record = () =>
-        inTx((tx) =>
-          service.recordBankTransfer(order.orderId, { actorId: staffId, reference: null }, tx),
-        );
-      await record();
+      await record(order.orderId, own, null);
 
       const excess = await next();
       expect(excess).toMatchObject({ paymentId: excessId, reason: 'excess' });
-      await inTx((tx) => service.switchToTransfer(excess?.id ?? '', tx));
+      const second = await transferFor(excess?.id ?? '');
       await service.requestMissing();
-      expect((await record()).outcome).toBe('recorded');
+      expect((await record(order.orderId, second, null)).outcome).toBe('recorded');
 
       expect(await statusesOf(excessId)).toEqual(['failed', 'succeeded']);
       expect(await next()).toBeUndefined();
@@ -821,6 +871,13 @@ describe('refunds (real Postgres, fake provider)', () => {
       await expect(service.settleIfReversed(order.refundId)).rejects.toMatchObject({
         retryable: true,
       });
+      // #472 T6: taken, but still to be paid out.
+      monobank.partlyReversed = false;
+      monobank.status = 'reversed';
+      monobank.fromFutureIncome = true;
+      await expect(service.settleIfReversed(order.refundId)).rejects.toMatchObject({
+        retryable: true,
+      });
       const withoutKeys = new RefundsService(
         database.db,
         app.get(OrdersService),
@@ -842,10 +899,7 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     it('tells staff when the money returns to the card after the transfer (#484 X3)', async () => {
       const order = await refusedOrder();
-      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
-      await inTx((tx) =>
-        service.recordBankTransfer(order.orderId, { actorId: staffId, reference: null }, tx),
-      );
+      await record(order.orderId, await transferFor(order.refundId), null);
       const payment = {
         id: order.paymentId,
         orderId: order.orderId,
@@ -873,22 +927,28 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     it('records one transfer once when two staff members do it at the same time (TX3)', async () => {
       const order = await refusedOrder();
-      await inTx((tx) => service.switchToTransfer(order.refundId, tx));
-      const record = (reference: string, tx: Transaction) =>
-        service.recordBankTransfer(order.orderId, { actorId: staffId, reference }, tx);
+      const refundId = await transferFor(order.refundId);
 
-      let second: ReturnType<typeof inTx<Awaited<ReturnType<typeof record>>>> | undefined;
+      let second: ReturnType<typeof record> | undefined;
       const first = await inTx(async (tx) => {
-        const recorded = await record('ПН-1', tx);
-        second = inTx((other) => record('ПН-2', other));
+        const recorded = await service.recordBankTransfer(
+          order.orderId,
+          { refundId, actorId: staffId, reference: 'ПН-1' },
+          tx,
+        );
+        second = record(order.orderId, refundId, 'ПН-2');
         // Time for the second one to reach the row the first still holds.
         await new Promise((resolve) => setTimeout(resolve, 200));
         return recorded;
       });
 
-      expect([first.outcome, (await second)?.outcome]).toEqual(['recorded', 'already_recorded']);
+      expect([first.outcome, (await second)?.outcome]).toEqual([
+        'recorded',
+        'recorded_differently',
+      ]);
       const [, transfer] = await refundsOfPayment(order.paymentId);
       expect(transfer?.reference).toBe('ПН-1');
+      expect(await eventsOf(refundId)).toEqual(['refund.succeeded']);
     });
 
     it('calls the transfer off when the money returns to the card meanwhile', async () => {
@@ -1002,6 +1062,126 @@ describe('refunds (real Postgres, fake provider)', () => {
     await run();
     expect(monobank.refundCalls).toHaveLength(1);
     expect(await orderStatus(order.orderId)).toBe('refunded');
+  });
+
+  describe('a refund LiqPay pays from later payments (#472 T6)', () => {
+    beforeEach(() => {
+      monobank.answer = {
+        status: 'processing',
+        modifiedAt: null,
+        failureReason: null,
+        fromFutureIncome: true,
+      };
+    });
+
+    async function requested() {
+      const order = await waitingForRefund();
+      await service.requestForOrder(order.orderId);
+      const [refund] = await refundsOf(order.orderId);
+      return { ...order, refundId: refund?.id ?? '' };
+    }
+    /** What LiqPay's callback does. */
+    const callback = (order: { paymentId: string; orderId: string }, fromFutureIncome?: boolean) =>
+      database.db.transaction((tx) =>
+        service.onReversed(
+          { id: order.paymentId, orderId: order.orderId, amount: TOTAL, currency: 'UAH' },
+          new Date(),
+          tx,
+          fromFutureIncome,
+        ),
+      );
+    const WAITING = ['refund.requested', 'refund.waiting_for_income'];
+
+    it('stays open whatever the status says, until the callback confirms it', async () => {
+      const order = await requested();
+      expect(await service.process(order.refundId)).toBe('processing');
+
+      // LiqPay calls the payment reversed at once; that is not the money.
+      monobank.status = 'reversed';
+      expect(await service.process(order.refundId)).toBe('processing');
+      await database.db
+        .update(refunds)
+        .set({ lastCheckedAt: sql`now() - interval '2 hours'` })
+        .where(eq(refunds.id, order.refundId));
+      await service.reconcile();
+      await callback(order, true);
+
+      expect(await refundsOf(order.orderId)).toMatchObject([
+        { status: 'processing', failureReason: 'from_future_income' },
+      ]);
+      expect(await orderStatus(order.orderId)).toBe('refund_pending');
+      expect(await eventsOf(order.refundId)).toEqual(WAITING);
+
+      await Promise.all([callback(order), callback(order)]);
+
+      expect(await refundsOf(order.orderId)).toMatchObject([
+        { status: 'succeeded', failureReason: null },
+      ]);
+      expect(await orderStatus(order.orderId)).toBe('refunded');
+      expect(await eventsOf(order.refundId)).toEqual([...WAITING, 'refund.succeeded']);
+      expect(monobank.refundCalls).toHaveLength(1);
+    });
+
+    it('is not sent again when its answer was lost', async () => {
+      const order = await requested();
+      monobank.answer = 'down';
+      expect(await service.process(order.refundId)).toBe('retry');
+      monobank.status = 'reversed';
+      monobank.fromFutureIncome = true;
+
+      expect(await service.process(order.refundId)).toBe('processing');
+
+      expect(monobank.refundCalls).toHaveLength(1);
+      expect(await orderStatus(order.orderId)).toBe('refund_pending');
+      expect(await eventsOf(order.refundId)).toEqual(WAITING);
+    });
+
+    it('is not opened again by an answer that comes after the callback', async () => {
+      const order = await requested();
+      monobank.duringRefund = () => callback(order);
+
+      await service.process(order.refundId);
+
+      expect((await refundsOf(order.orderId))[0]?.status).toBe('succeeded');
+      expect(await eventsOf(order.refundId)).toEqual(['refund.requested', 'refund.succeeded']);
+    });
+
+    it('can be confirmed by staff once 14 days passed without LiqPay, who are told once', async () => {
+      const order = await requested();
+      await service.process(order.refundId);
+      const confirm = () =>
+        database.db.transaction((tx) =>
+          service.recordBankTransfer(
+            order.orderId,
+            { refundId: order.refundId, actorId: randomUUID(), reference: null },
+            tx,
+          ),
+        );
+      const days = (count: number) => sql`now() - make_interval(hours => ${count * 24})`;
+      const startedDaysAgo = (count: number) =>
+        database.db
+          .update(refunds)
+          .set({ createdAt: days(count), lastCheckedAt: days(1.5) })
+          .where(eq(refunds.id, order.refundId));
+
+      await startedDaysAgo(13);
+      await service.reconcile();
+      expect((await confirm()).outcome).toBe('nothing_to_record');
+      expect(await eventsOf(order.refundId)).toEqual(WAITING);
+
+      await startedDaysAgo(15);
+      await service.reconcile();
+      await service.reconcile(new Date(Date.now() + 25 * 60 * 60 * 1000));
+      expect(await eventsOf(order.refundId)).toEqual([...WAITING, 'refund.waiting_for_income']);
+
+      expect((await confirm()).outcome).toBe('recorded');
+      expect((await confirm()).outcome).toBe('already_recorded');
+      await callback(order);
+      expect(await orderStatus(order.orderId)).toBe('refunded');
+      const events = await eventsOf(order.refundId);
+      expect(events.filter((type) => type === 'refund.succeeded')).toHaveLength(1);
+      expect(await refundsOf(order.orderId)).toHaveLength(1);
+    });
   });
 
   describe('the time one run may take (#472 T10)', () => {

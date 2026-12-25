@@ -22,6 +22,7 @@ import {
   liqpayUpdate,
   toHryvnias,
   toKopiykas,
+  waitsForIncome,
 } from './liqpay-update.js';
 
 /**
@@ -60,7 +61,7 @@ const reportsSchema = z.object({
 const refundAnswerSchema = z.object({
   result: z.literal('ok'),
   status: z.string(),
-  wait_amount: z.union([z.boolean(), z.string()]).optional(),
+  wait_amount: z.unknown().optional(),
 });
 
 export interface LiqpayOptions {
@@ -170,8 +171,8 @@ export class LiqpayProvider implements PaymentProvider {
 
   /**
    * `action: refund` for the whole payment (docs/vendor/liqpay/checkout.md, "Refund"). `reversed`
-   * is done; with `wait_amount: true` LiqPay pays it out of future incoming payments, which the
-   * customer sees later, but the payment is already reversed on LiqPay's side.
+   * is done, except with `wait_amount: true`: LiqPay then pays it out of future incoming payments,
+   * and the customer has the money only once they cover it (#472 T6).
    */
   async refund(payment: RefundablePayment): Promise<RefundResult> {
     const body = await this.request({
@@ -193,8 +194,14 @@ export class LiqpayProvider implements PaymentProvider {
         retryable: true,
       });
     }
-    if (answer.data.wait_amount === true || answer.data.wait_amount === 'true') {
+    if (waitsForIncome(answer.data.wait_amount)) {
       this.logger.warn({ orderId: payment.providerRef }, 'LiqPay refund paid from future income');
+      return {
+        status: 'processing',
+        modifiedAt: null,
+        failureReason: null,
+        fromFutureIncome: true,
+      };
     }
     return {
       status: answer.data.status === 'reversed' ? 'succeeded' : 'processing',

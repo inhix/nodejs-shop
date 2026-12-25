@@ -274,6 +274,43 @@ describe('LiqPay refunds (#255)', () => {
     });
   });
 
+  it.each([true, 'true', 1])(
+    'does not call a refund done that comes from later payments: wait_amount %s (#472 T6)',
+    async (wait_amount) => {
+      const waiting = { result: 'ok', status: 'reversed', wait_amount };
+      const answers = (body: object) =>
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body));
+      answers(waiting);
+      expect(await client().refund({ providerRef: 'pay-1', amount: 100 })).toMatchObject({
+        status: 'processing',
+        fromFutureIncome: true,
+      });
+
+      const payment = {
+        order_id: 'pay-1',
+        amount: 1,
+        currency: 'UAH',
+        end_date: 1_766_131_200_000,
+      };
+      const status = () => client().fetchStatus({ providerRef: 'pay-1', expiresAt: null });
+      answers({ ...waiting, ...payment });
+      const first = await status();
+      expect(first).toMatchObject({ status: 'reversed', fromFutureIncome: true });
+      answers({ ...waiting, ...payment, wait_amount: false });
+      const confirmed = await status();
+      expect(confirmed?.fromFutureIncome).toBeUndefined();
+      // The confirmation is not dropped as a repeat of the first update.
+      expect(confirmed?.dedupKey).not.toBe(first?.dedupKey);
+    },
+  );
+
+  it('is done when the money comes from the account (wait_amount false)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ result: 'ok', status: 'reversed', wait_amount: false }),
+    );
+    expect((await client().refund({ providerRef: 'pay-1', amount: 100 })).status).toBe('succeeded');
+  });
+
   it('retries an answer it cannot read: it is no refusal (#472 T7, #484 X1)', async () => {
     const status = () => client().fetchStatus({ providerRef: 'pay-1', expiresAt: null });
     const answers = (response: Response) =>

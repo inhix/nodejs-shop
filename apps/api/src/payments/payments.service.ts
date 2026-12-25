@@ -373,7 +373,7 @@ export class PaymentsService {
           );
           return finish('ignored');
         }
-        await this.refunds.onReversed(payment, update.modifiedAt, tx);
+        await this.refunds.onReversed(payment, update.modifiedAt, tx, update.fromFutureIncome);
         return finish('applied');
       }
       if (update.partlyReversed === true) {

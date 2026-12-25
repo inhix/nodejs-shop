@@ -250,13 +250,28 @@ changed: staff decide whether the order should be cancelled.
   returned" is sent for the refund of the payment that paid it, `manual` ones included. Until then
   the order goes on and the customer is told nothing.
 
-### Checks with a limit, and recorded transfers (#472 T10, T11, #484 X4, X7, #423; 2026-12-25)
+### Refunds LiqPay pays later, and checks with a limit (#472 T6, T10, T11, #484 X4, X7, #423; 2026-12-25)
 
+- **`wait_amount: true` is not done.** *Amends #255.* LiqPay then answers `reversed` at once but
+  pays the customer out of the shop's next payments. The refund stays `processing`, with
+  `from_future_income` as its `failure_reason`; the order stays `refund_pending`, and there is no
+  email to the customer and no return receipt yet. Staff are emailed once
+  (`refund.waiting_for_income`).
+- **What confirms it.** Only LiqPay's callback without `wait_amount: true`: its page names the
+  callback after the payout. The payment's status is not enough, as it says what the refund's
+  answer already said. After 14 days staff are emailed once more and can confirm on the order page
+  that the customer has the money (LiqPay's cabinet shows it). A late callback then changes nothing.
+  LiqPay does not document when the callback is sent. If it comes together with the answer, the
+  refund still completes too early; that loses no money and never refunds twice.
 - **A time limit.** Reconciliation of refunds and the hourly catch-up start no provider check after
   30 seconds, but always make one. The refunds that waited longest go first, so the next run goes on
   with the rest.
 - **`in_flight` is retried.** The run that holds a refund may have died; its job is tried again until
   the claim lapses, instead of leaving the refund to the hourly catch-up.
+- **Recording names the refund.** `refund/recorded` takes a `refundId`: an order can wait for its own
+  transfer and an excess payment's. Recording a transfer again with another reference, or by another
+  person without one, answers 409 `refund_recorded_differently`: two people may have sent it. The API
+  marks what can be recorded with `recordable`.
 - **The payout check.** A payment refunded by bank transfer still counts as received, as the provider
   kept that money. One whose card refund is under way may be listed by the provider as paid or as
   refunded. monobank's failed `cancelList` entries are ignored, and a partial refund is reported as

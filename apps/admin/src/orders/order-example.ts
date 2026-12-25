@@ -119,6 +119,7 @@ export const refund = (over: Partial<Of<'refunds'>> = {}): Of<'refunds'> => ({
   status: 'succeeded',
   amount: uah(65_000),
   failureReason: null,
+  recordable: false,
   reference: null,
   recordedBy: null,
   recordedByName: null,
