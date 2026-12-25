@@ -6,7 +6,7 @@ import { useActionState } from 'react';
 
 import { signOutDevice, signOutOtherDevices } from './account-actions';
 import type { DeviceActionState } from './account-actions';
-import { formErrorKey } from './auth-messages';
+import { formErrorMessage } from './auth-messages';
 
 const IDLE: DeviceActionState = { at: 0 };
 
@@ -55,10 +55,11 @@ function DeviceError({ state }: { state: DeviceActionState }) {
       </p>
     );
   }
-  if (state.error === undefined) return null;
+  const message = formErrorMessage({ ...state, formError: state.error });
+  if (message === null) return null;
   return (
     <p role="alert" className="text-sm text-destructive">
-      {tAuth(`formErrors.${formErrorKey(state.error)}`, { minutes: 1, hours: 1 })}
+      {tAuth(`formErrors.${message.key}`, message.values)}
     </p>
   );
 }
