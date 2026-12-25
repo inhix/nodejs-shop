@@ -2106,7 +2106,7 @@ export interface components {
         Carrier: "nova_poshta";
         OrderPayment: {
             /** @enum {string} */
-            state: "not_started" | "in_progress" | "declined" | "paid" | "cash_on_delivery" | "refund_pending" | "refunded";
+            state: "not_started" | "in_progress" | "declined" | "paid" | "cash_on_delivery";
         };
         OrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];

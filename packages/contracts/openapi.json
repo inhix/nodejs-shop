@@ -15163,9 +15163,7 @@
               "in_progress",
               "declined",
               "paid",
-              "cash_on_delivery",
-              "refund_pending",
-              "refunded"
+              "cash_on_delivery"
             ]
           }
         },
