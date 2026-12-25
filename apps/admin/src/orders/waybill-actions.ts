@@ -21,7 +21,9 @@ export async function changeWaybill(
   const action = form.get('action');
   if (!id.success) return { refusal: 'generic' };
   if (action === 'create') return createWaybill(id.data, form);
-  if (action === 'delete') return deleteWaybill(id.data);
+  // The waybill the page showed: a colleague may have made another since (#477 V1).
+  const shipmentId = uuidInputSchema.safeParse(form.get('shipmentId'));
+  if (action === 'delete' && shipmentId.success) return deleteWaybill(id.data, shipmentId.data);
   return { refusal: 'generic' };
 }
 
@@ -58,10 +60,12 @@ async function createWaybill(id: string, form: FormData): Promise<WaybillState> 
   return shipment.success ? { done: doneAs(shipment.data.status) } : { refusal: 'generic', typed };
 }
 
-async function deleteWaybill(id: string): Promise<WaybillState> {
+async function deleteWaybill(id: string, shipmentId: string): Promise<WaybillState> {
   const client = await getApiClient();
   const refusal = await refusalFrom(() =>
-    client.DELETE('/admin/orders/{id}/shipment', { params: { path: { id } } }),
+    client.DELETE('/admin/orders/{id}/shipment', {
+      params: { path: { id }, query: { shipmentId } },
+    }),
   );
   refresh();
   return refusal === null ? { done: 'deleted' } : { refusal: waybillRefusalOf(refusal) };

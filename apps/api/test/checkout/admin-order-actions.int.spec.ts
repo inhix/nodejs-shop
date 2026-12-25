@@ -469,11 +469,14 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
   /** Whether calling the action's route really did something. */
   async function works(action: AdminOrderAction, orderId: string): Promise<boolean> {
     const before = facts(await view(orderId));
+    const query: Record<string, string> =
+      action === 'delete_shipment' ? { shipmentId: before.shipment?.id ?? randomUUID() } : {};
     const { method, path, payload } = ROUTES[action];
     const response = await app.inject({
       method,
       url: `/admin/orders/${orderId}/${path}`,
       headers: { authorization: `Bearer ${session}` },
+      query,
       ...(payload !== undefined && { payload }),
     });
     expect(response.statusCode, `${action}: ${response.body}`).toBeLessThan(500);

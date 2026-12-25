@@ -7,7 +7,7 @@ import { AddToCart } from '../cart/add-to-cart';
 import { Link } from '../i18n/navigation';
 import { ShopFactsList } from '../site/shop-facts';
 import type { FabricLength } from './length-picker';
-import type { VariantDimension } from './select-variant';
+import type { VariantDimension, VariantOption } from './select-variant';
 import { selectVariant, VARIANT_PARAM, variantDimensions } from './select-variant';
 
 interface PurchasePanelProps {
@@ -118,9 +118,10 @@ export function PurchasePanel({
 }
 
 /**
- * One attribute's choices (#383): colour squares when the variants have shades, otherwise
+ * One attribute's choices (#383): colour squares when every colour has a shade, otherwise
  * buttons, under "Колір: синій" for the attributes the page names. Each is a link to the variant
- * it opens (`?variant=`), so choosing works before scripts load; a sold-out one is struck out.
+ * it opens (`?variant=`), so choosing works before scripts load. A sold-out one is struck out and
+ * says so in its name.
  */
 function OptionPicker({
   dimension,
@@ -134,38 +135,39 @@ function OptionPicker({
   const t = useTranslations('Product');
   const squares = dimension.options.every((option) => option.swatchHex !== null);
   const name = label ?? dimension.key;
+  const valueText = (value: string | null) => value ?? t('options.none');
+  const accessibleName = (option: VariantOption) =>
+    option.inStock
+      ? valueText(option.value)
+      : `${valueText(option.value)}, ${t('outOfStock').toLowerCase()}`;
   return (
     <nav aria-label={name} className="flex flex-col gap-2.5">
       {label !== null && (
         <p className="text-[0.9375rem]">
-          <span className="font-semibold">{label}:</span> {dimension.selectedValue}
+          <span className="font-semibold">{label}:</span> {valueText(dimension.selectedValue)}
         </p>
       )}
       <ul className={cn('flex flex-wrap', squares ? 'gap-3 p-0.5' : 'gap-2')}>
         {dimension.options.map((option) => (
-          <li key={option.value}>
+          <li key={option.value ?? ''}>
             <Link
               href={{ pathname: productPath, query: { [VARIANT_PARAM]: option.variantId } }}
               replace
               scroll={false}
               aria-current={option.selected ? 'true' : undefined}
-              aria-label={
-                squares || !option.inStock
-                  ? `${option.value}${option.inStock ? '' : `, ${t('outOfStock').toLowerCase()}`}`
-                  : undefined
-              }
-              title={squares ? option.value : undefined}
+              aria-label={squares || !option.inStock ? accessibleName(option) : undefined}
+              title={squares ? accessibleName(option) : undefined}
               // The chosen one has an ink ring or border and bold text: red is for actions (#361).
               className={cn(
                 squares
-                  ? 'block size-11 border border-border'
+                  ? 'relative block size-11 border border-border'
                   : 'inline-flex h-11 min-w-12 items-center justify-center border px-4 text-sm',
                 squares && option.selected && 'outline-2 outline-offset-2 outline-foreground',
                 !squares &&
                   (option.selected
                     ? 'border-2 border-foreground font-semibold'
                     : 'border-border hover:border-foreground'),
-                !option.inStock && 'text-muted-foreground line-through opacity-60',
+                !squares && !option.inStock && 'text-muted-foreground line-through opacity-60',
               )}
               style={
                 squares && option.swatchHex !== null
@@ -173,11 +175,21 @@ function OptionPicker({
                   : undefined
               }
             >
-              {!squares && option.value}
+              {squares ? !option.inStock && <SoldOutStrike /> : valueText(option.value)}
             </Link>
           </li>
         ))}
       </ul>
     </nav>
+  );
+}
+
+/** A line across a sold-out square: ink with a white edge, so it shows on dark and light shades. */
+function SoldOutStrike() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 44 44" className="absolute inset-0 size-full">
+      <path d="M0 44 44 0" className="stroke-background" strokeWidth="6" />
+      <path d="M0 44 44 0" className="stroke-foreground" strokeWidth="2" />
+    </svg>
   );
 }
