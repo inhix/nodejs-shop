@@ -2,15 +2,27 @@ import type { ApiError } from '@shop/next-session/api-error';
 import { UNKNOWN_ERROR_CODE } from '@shop/next-session/api-error';
 
 /**
- * Why "Купити знову" could not add a line (#430 P14, #433 R8): the item is off sale or short on
- * stock; its old length no longer fits the fabric's minimum or step; or the shop did not answer
- * properly, which says nothing about the item.
+ * Why "Купити знову" could not add a line (#430 P14, #433 R8): the item is off sale; there is
+ * not that much in stock; its old length no longer fits the fabric's minimum or step; the
+ * cart cannot hold that much; or the shop did not answer properly, which says nothing about the item.
  */
-export type SkipReason = 'gone' | 'length' | 'busy';
+export type SkipReason = 'gone' | 'stock' | 'length' | 'limit' | 'busy';
 
 /** The cart address's parameter for each reason, with how many lines it stopped. */
-const PARAMETERS = { gone: 'skipped', length: 'length', busy: 'busy' } as const;
-const REASONS: readonly SkipReason[] = ['gone', 'length', 'busy'];
+const PARAMETERS = {
+  gone: 'skipped',
+  stock: 'stock',
+  length: 'length',
+  limit: 'limit',
+  busy: 'busy',
+} as const;
+const REASONS: readonly SkipReason[] = ['gone', 'stock', 'length', 'limit', 'busy'];
+
+const REASON_OF: Readonly<Partial<Record<string, SkipReason>>> = {
+  insufficient_stock: 'stock',
+  invalid_quantity: 'length',
+  cart_limit: 'limit',
+};
 
 export interface SkippedLines {
   readonly reason: SkipReason;
@@ -21,13 +33,13 @@ export function skipReason({ status, code }: Pick<ApiError, 'status' | 'code'>):
   if (status === null || status >= 500 || status === 429 || code === UNKNOWN_ERROR_CODE) {
     return 'busy';
   }
-  return code === 'invalid_quantity' ? 'length' : 'gone';
+  return REASON_OF[code] ?? 'gone';
 }
 
 /** The refusal to show when nothing was added: first the one the customer can do most about. */
 export function nothingAddedCode(errors: readonly ApiError[]): string {
   const of = (reason: SkipReason) => errors.find((error) => skipReason(error) === reason)?.code;
-  return of('busy') ?? of('length') ?? 'nothing_added';
+  return of('busy') ?? of('limit') ?? of('length') ?? of('stock') ?? 'nothing_added';
 }
 
 export function skippedQuery(errors: readonly ApiError[]): Record<string, string> {
