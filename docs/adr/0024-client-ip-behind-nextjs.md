@@ -91,6 +91,15 @@ This relies on the network, which Terraform sets up in Phase 8:
 
 ## Amendments
 
+- **2026-12-25 (#557): shared IPv4 addresses measured, two limits raised.** With 25 very active
+  customers behind one address the load test had 54% of requests refused (`docs/load-tests.md`),
+  but it calls the API directly. In the storefront, of the pages customers browse only catalog
+  pages count towards the visitor's IP, with two requests a view (three before #553): the home
+  page, the header and product pages use answers the storefront keeps (ADR 0008), asked for from
+  its own IP. Suggestions, the cart, checkout and the account count too. So 600 requests a minute
+  are up to 300 catalog pages a minute for everyone behind one address, which is judged enough.
+  Raised: sign-ups from 10 to 30 an hour, searches and filters from 120 to 300 a minute (ADR
+  0014). Still not keyed on the session, for the reasons above.
 - **2026-12-22 (#336): the browser's `User-Agent` goes on too.** The API records a new
   session's User-Agent for the account's device list, and every session made through a Next.js
   app recorded the Next.js server's own ("node"). `clientHeaders()` in `@shop/api-client` adds

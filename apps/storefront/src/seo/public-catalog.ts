@@ -13,7 +13,10 @@ import { cache } from 'react';
 import { getKeptApiClient } from '../kept-api-client';
 import { getPublicApiClient } from '../public-api-client';
 
-async function loadCategories(client: ApiClient, locale: Locale): Promise<Loaded<StoreCategory[]>> {
+export async function loadCategories(
+  client: ApiClient,
+  locale: Locale,
+): Promise<Loaded<StoreCategory[]>> {
   const loaded = await load(storeCategoryListSchema, () =>
     client.GET('/store/categories', { params: { query: { locale } } }),
   );
@@ -22,7 +25,7 @@ async function loadCategories(client: ApiClient, locale: Locale): Promise<Loaded
 
 /**
  * The categories for what renders per request without reading the visitor's session (#338): the
- * home page and the header's menu.
+ * home page, the header's menu and, through `getCategories`, the catalog pages.
  */
 export const getPublicCategories = cache((locale: Locale) =>
   loadCategories(getKeptApiClient(), locale),

@@ -135,7 +135,7 @@ describe('rate limits (real Redis and Postgres)', () => {
     expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
   }
 
-  it('refuses the 11th sign-up from one IP within the hour, with Retry-After', async () => {
+  it('refuses the 31st sign-up from one IP within the hour, with Retry-After', async () => {
     const ip = nextIp();
     for (let attempt = 0; attempt < RATE_LIMITS.registrationsPerIp.limit; attempt += 1) {
       expect((await register(ip)).statusCode).toBe(201);
@@ -492,7 +492,7 @@ describe('rate limits (real Redis and Postgres)', () => {
     expectRateLimited(await ask());
   });
 
-  it('refuses the 121st search or filter from one IP within a minute, not browsing (#425 N4)', async () => {
+  it('refuses the 301st search or filter from one IP within a minute, not browsing (#425 N4)', async () => {
     const ip = nextIp();
     const ask = (url: string) => app.inject({ method: 'GET', url, remoteAddress: ip });
     // Lists and counts share the limit.

@@ -42,13 +42,13 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Failed logins | client IP | 100 per 15 minutes |
 | Failed logins | email + client IP (hashed) | 10 per 15 minutes |
 | Failed logins on a staff or admin account (only a warning, see below) | user, all IPs together | 50 per hour |
-| Sign-ups | client IP | 10 per hour |
+| Sign-ups (10 until #557) | client IP | 30 per hour |
 | Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
 | Orders placed by guests and accounts without a confirmed email, card and COD together (#423) | client IP | 30 per hour |
 | Cancels and switches to COD (`POST /store/orders/:id/...`) | client IP | 10 per minute |
 | Discount code checks (`POST /store/discount-codes/check`, #293) | client IP | 20 per minute |
 | New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
-| Searches and filters (`GET /store/products` and `/store/facets` with `q` or a filter, #425 N4) | client IP | 120 per minute |
+| Searches and filters (`GET /store/products` and `/store/facets` with `q` or a filter, #425 N4; 120 until #557) | client IP | 300 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
 | Wrong second factor codes (ADR 0037) | user | 5 per 15 minutes |
 | Verification emails (`POST /me/email-verification`, #267) | user | 1 per minute |
@@ -75,6 +75,10 @@ We limit requests in the API with our own fixed-window counters in Redis
   needed a second factor (ADR 0037) the 51st attempt was refused; that let anyone who knew a staff
   email keep the person from signing in (#423 M9), and a guessed password no longer opens anything.
   Only accounts that exist and are staff get a window; unknown emails and customers never do.
+- **Sign-ups and catalog searches were raised for shared addresses** (#557, 2026-12-25; ADR 0024).
+  Sign-ups have the same 30 an hour as orders below, for the same reason; each costs a password
+  hash and an email to a typed address, so not more. Searches and filters became about ten times
+  cheaper with #503, and a page view makes two, so 300 allow 150 views a minute.
 - **Orders without a confirmed email are limited per IP.** *Amended by #423 (M6, M7), 2026-12-25;
   before, only guests' card orders were, 10 an hour.* The limits per cart (3 unpaid card orders,
   #182 H4), per phone (2 COD orders under way, #167) and per account all start again with a fresh
