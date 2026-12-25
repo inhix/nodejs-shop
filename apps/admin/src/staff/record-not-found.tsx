@@ -7,6 +7,7 @@ const LISTS = {
   category: '/categories',
   discount: '/discounts',
   user: '/users',
+  help: '/help',
 } as const;
 
 /** For a record page's `not-found.tsx`: the address names nothing, or it was deleted. */

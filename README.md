@@ -62,7 +62,7 @@ separately and returns 503 when Postgres is unreachable.
 ```
 apps/        api (NestJS), storefront and admin (Next.js), e2e (Playwright, k6)
 packages/    contracts (Zod + OpenAPI), api-client (generated), ui (shadcn/ui), next-session (sign-in of
-             both Next.js apps), config-ts, config-eslint
+             both Next.js apps), staff-guide (the admin's written guide), config-ts, config-eslint
 infra/       Terraform: bootstrap stack (state, cost alerts, GitHub OIDC); see infra/README.md
 docs/        project brief, ADRs, vendor API docs, runbooks
 ```

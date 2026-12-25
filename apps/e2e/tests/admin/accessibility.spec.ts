@@ -54,6 +54,8 @@ test('every page', async ({ browser, administrator }, testInfo) => {
     [`/users/${idOf("SELECT id FROM users WHERE email = 'e2e-admin@shop.example';")}`]:
       'Адмін Тест',
     '/security': 'Безпека',
+    '/help': 'Довідка',
+    '/help/orders': 'Замовлення',
   });
   await context.close();
 });

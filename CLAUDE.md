@@ -27,7 +27,7 @@ correctness, clarity, and consistency over speed.
 apps/api          NestJS API and BullMQ worker
 apps/storefront   Next.js customer app
 apps/admin        Next.js staff app
-packages/contracts, api-client, ui, next-session, config-eslint, config-ts
+packages/contracts, api-client, ui, next-session, staff-guide, config-eslint, config-ts
 infra/            Terraform
 docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
 ```
