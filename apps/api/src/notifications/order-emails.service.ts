@@ -1,5 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
-import type { Locale, Order } from '@shop/contracts';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Locale, Order, OrderStatus } from '@shop/contracts';
 
 import { OrdersService } from '../orders/orders.service.js';
 import { TokenSealer } from '../platform/sealed-token.js';
@@ -10,6 +10,23 @@ import type { RenderedEmail } from './templates/format.js';
 
 /** Injection token: opens the sealed guest order tokens (the API's `ORDER_TOKEN_KEY`). */
 export const GUEST_TOKEN_OPENER = Symbol('GUEST_TOKEN_OPENER');
+
+/**
+ * The order statuses in which each email is still true (#476 U5, #433 R6). Emails can be late or
+ * out of order (ADR 0018), and "we are getting it ready" must not reach the customer of a
+ * cancelled order. The emails about later steps have been or will be sent on their own.
+ */
+const TRUE_IN = {
+  order_placed: ['pending_payment', 'confirmed', 'paid', 'fulfilling', 'shipped'],
+  order_paid: ['paid', 'fulfilling'],
+  order_shipped: ['shipped'],
+  // Refunds can finish within seconds: these two then leave out the promise of money.
+  order_cancelled: ['cancelled', 'refund_pending', 'refunded'],
+  return_received: ['refund_pending', 'refunded'],
+  order_refunded: ['refunded'],
+} as const satisfies Readonly<Record<string, readonly OrderStatus[]>>;
+
+export type OrderEmailTemplate = keyof typeof TRUE_IN;
 
 /** What every customer order email knows (ADR 0023). */
 export interface OrderEmailContext {
@@ -23,12 +40,15 @@ export interface OrderEmailContext {
 }
 
 /**
- * Sends one email about an order to its customer, once per event (ADR 0023, #263, #265). A guest's
+ * Sends one email about an order to its customer, once per event (ADR 0023, #263, #265), unless
+ * the order has moved on (`TRUE_IN`). A guest's
  * link carries their token in the URL fragment, which browsers never send to a server (#236 C3);
  * the token is opened from the sealed copy kept a day after checkout and never logged.
  */
 @Injectable()
 export class OrderEmails {
+  private readonly logger = new Logger(OrderEmails.name);
+
   constructor(
     @Inject(EmailService) private readonly emails: EmailService,
     @Inject(OrdersService) private readonly orders: OrdersService,
@@ -38,13 +58,19 @@ export class OrderEmails {
   async send(
     eventId: string,
     orderId: string,
-    template: string,
+    template: OrderEmailTemplate,
     render: (context: OrderEmailContext) => RenderedEmail,
   ): Promise<SendOutcome> {
     const storefront = this.emails.storefrontUrl;
     if (storefront === undefined) return 'not_configured';
     const found = await this.orders.orderForEmail(orderId);
     if (found === undefined) throw new Error(`No order ${orderId}`);
+    const { status } = found.order;
+    const trueIn: readonly OrderStatus[] = TRUE_IN[template];
+    if (!trueIn.includes(status)) {
+      this.logger.log({ orderId, template, status }, 'Order email no longer true; not sent');
+      return 'outdated';
+    }
     const token =
       found.sealedToken === null
         ? undefined

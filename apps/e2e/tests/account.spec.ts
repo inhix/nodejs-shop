@@ -170,3 +170,40 @@ test('a confirmation link opened signed out asks to sign in, then confirms (#476
   await expect(page.getByText('Вітаємо, Олена!')).toBeVisible();
   await expect(page.getByText(/Підтвердіть пошту/)).toBeHidden();
 });
+
+test('a session ended during checkout asks to sign in again, and the cart is there (#430)', async ({
+  page,
+}, testInfo) => {
+  const email = `e2e-${randomBytes(4).toString('hex')}@example.com`;
+  const password = randomBytes(12).toString('base64url');
+  await page.goto('/register');
+  const register = page.getByRole('button', { name: 'Зареєструватися' });
+  await hydrated(register);
+  await page.getByLabel("Ім'я").fill('Олена');
+  await page.getByLabel('Прізвище').fill('Коваль');
+  await page.getByLabel('Електронна пошта').fill(email);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await register.click();
+  await expect(page).toHaveURL(/\/account$/);
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { phone: uniquePhone() });
+
+  // Ended elsewhere, as "Вийти на всіх пристроях" or a password change does.
+  runSql(
+    CONTAINERS.postgres,
+    `DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = '${email}');`,
+  );
+  await placeOrder(page, /Оплата при отриманні/);
+
+  await expect(page.getByText(/Ваш сеанс завершився/)).toBeVisible();
+  await checkAccessibility(page, testInfo, '/checkout after the session ended');
+  await page.getByRole('main').getByRole('link', { name: 'Увійти' }).click();
+  const signIn = page.getByRole('main').getByRole('button', { name: 'Увійти' });
+  await hydrated(signIn);
+  await page.getByLabel('Електронна пошта').fill(email);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await signIn.click();
+
+  await expect(page).toHaveURL(/\/checkout$/);
+  await expect(page.getByRole('button', { name: 'Підтвердити замовлення' })).toBeVisible();
+});

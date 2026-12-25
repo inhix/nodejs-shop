@@ -22,6 +22,7 @@ import { jobLogContext } from '../logging/job-log-context.js';
 import { pinoOptions } from '../logging/pino-options.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
+import { OutsideRefundsJob } from '../payments/outside-refunds.job.js';
 import { PaymentRetiredInvoiceJob } from '../payments/payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PayoutCheckJob } from '../payments/payout-check.job.js';
@@ -38,6 +39,7 @@ import { StorageModule } from '../platform/storage/storage.module.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { jobFailureReporter } from '../platform/queue/job-failure-reporter.js';
 import { JobFailedAlertJob } from '../notifications/job-failed-alert.job.js';
+import { LateEmailsJob } from '../notifications/late-emails.job.js';
 import { PayoutMismatchAlertJob } from '../notifications/payout-mismatch-alert.job.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { JobRunner } from '../platform/queue/job-runner.js';
@@ -141,6 +143,7 @@ export class WorkerModule {
             ReleaseDiscountJob,
             PaymentReconciliationJob,
             PayoutCheckJob,
+            OutsideRefundsJob,
             PaymentRetiredInvoiceJob,
             RequestRefundJob,
             RefundJob,
@@ -179,6 +182,7 @@ export class WorkerModule {
             EmailVerificationJob,
             PasswordResetEmailJob,
             SecondFactorEmailJob,
+            LateEmailsJob,
             JobFailedAlertJob,
             PayoutMismatchAlertJob,
           ],

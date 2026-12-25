@@ -65,8 +65,11 @@ export class OrderCancelledEmailJob implements JobHandler<Envelope> {
   constructor(@Inject(OrderEmails) private readonly emails: OrderEmails) {}
 
   async handle(data: Envelope): Promise<void> {
-    await this.emails.send(data.eventId, data.payload.orderId, 'order_cancelled', (context) =>
-      renderOrderCancelled(context, false),
+    await this.emails.send(
+      data.eventId,
+      data.payload.orderId,
+      'order_cancelled',
+      renderOrderCancelled,
     );
   }
 }
@@ -88,8 +91,11 @@ export class OrderRefundPendingEmailJob implements JobHandler<Envelope> {
     const cancelled =
       data.payload.previousStatus === 'paid' || data.payload.previousStatus === 'fulfilling';
     await (cancelled
-      ? this.emails.send(data.eventId, data.payload.orderId, 'order_cancelled', (context) =>
-          renderOrderCancelled(context, true),
+      ? this.emails.send(
+          data.eventId,
+          data.payload.orderId,
+          'order_cancelled',
+          renderOrderCancelled,
         )
       : this.emails.send(
           data.eventId,
@@ -114,12 +120,10 @@ export class OrderRefundedEmailJob implements JobHandler<Envelope> {
   ) {}
 
   async handle(data: Envelope): Promise<void> {
-    const refund = (await this.refunds.refundsForOrder(data.payload.orderId))
-      .filter((row) => row.reason === 'order' && row.status === 'succeeded')
-      .at(-1);
-    if (refund === undefined) throw new Error(`Order ${data.payload.orderId} has no refund`);
+    const refund = await this.refunds.refundOfOrderPayment(data.payload.orderId);
+    if (refund === null) throw new Error(`Order ${data.payload.orderId} has no refund`);
     await this.emails.send(data.eventId, data.payload.orderId, 'order_refunded', (context) =>
-      renderOrderRefunded(context, { amount: refund.amount.amount, method: refund.method }),
+      renderOrderRefunded(context, refund),
     );
   }
 }

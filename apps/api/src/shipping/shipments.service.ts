@@ -10,7 +10,7 @@ import type {
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database } from '../database/drizzle.js';
+import type { Database, Transaction } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { OrderForShipment } from '../orders/orders.service.js';
@@ -71,7 +71,9 @@ export type ShipmentOutcome =
   /** Someone else holds the claim right now. */
   | 'busy'
   /** Staff deleted it before it was created (#251): nothing to do. */
-  | 'cancelled';
+  | 'cancelled'
+  /** The order is not being packed any more: the shipment was cancelled, no waybill asked for. */
+  | 'order_not_ready';
 
 /**
  * Waybills (#249, ADR 0020). Staff request one for an order being packed; the request calls Nova
@@ -104,6 +106,9 @@ export class ShipmentsService {
     const { shipment, fresh } = await this.prepare(orderId, parcel, actor, requestId);
     if (!fresh) return { shipment: toAdmin(shipment), created: shipment.status === 'created' };
     const outcome = await this.process(shipment.id);
+    if (outcome === 'order_not_ready') {
+      throw creationRefused('order_not_ready_for_shipment');
+    }
     const current = await this.byId(shipment.id);
     if (outcome === 'failed') {
       throw new ProblemException(HttpStatus.BAD_REQUEST, {
@@ -150,14 +155,26 @@ export class ShipmentsService {
   /**
    * Staff delete the order's live waybill (#251): a queued one is cancelled here (the job then
    * finds nothing); a created one is deleted at Nova Poshta first. The order may then get a new
-   * shipment. Refused once the parcel is with Nova Poshta (`waybillDeletion`, #413).
+   * shipment. Refused once the parcel is with Nova Poshta (`waybillDeletion`, #413), and when
+   * `shipmentId`, the one staff saw, is not the live one any more (#477 V1).
    */
-  async cancel(orderId: string, actor: User, requestId: string): Promise<AdminShipment> {
+  async cancel(
+    orderId: string,
+    shipmentId: string,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminShipment> {
     const live = await this.live(orderId);
     if (live === undefined) {
       throw new ProblemException(HttpStatus.NOT_FOUND, {
         code: 'not_found',
         detail: 'This order has no waybill to delete.',
+      });
+    }
+    if (live.id !== shipmentId) {
+      throw new ProblemException(HttpStatus.CONFLICT, {
+        code: 'shipment_changed',
+        detail: 'The order has another waybill by now. Load the order again and check that one.',
       });
     }
     const order = await this.orders.orderForShipment(orderId);
@@ -255,9 +272,12 @@ export class ShipmentsService {
     return toAdmin(cancelled);
   }
 
-  /** Whether the order has a live waybill (queued, being created, or created): #251. */
-  async hasLiveShipment(orderId: string): Promise<boolean> {
-    return (await this.live(orderId)) !== undefined;
+  /**
+   * Whether the order has a live waybill (queued, being created, or created): #251. The caller
+   * holds the order's lock in `tx`, so none can appear before it commits.
+   */
+  async hasLiveShipment(orderId: string, tx: Transaction): Promise<boolean> {
+    return (await this.live(orderId, tx)) !== undefined;
   }
 
   /**
@@ -288,6 +308,11 @@ export class ShipmentsService {
   /**
    * Checks the order and parcel, then inserts a queued shipment with its outbox event and audit
    * row. A live shipment already there is returned instead (`fresh: false`).
+   *
+   * The order is locked first: cancelling it takes the same lock, so a cancelled order gets no
+   * waybill and an order with one is not cancelled (#470 S2). Live shipments are read before the
+   * insert, not found by its conflict: that would wait for tracking, which locks a shipment and
+   * then its order.
    */
   private async prepare(
     orderId: string,
@@ -296,23 +321,26 @@ export class ShipmentsService {
     requestId: string,
   ): Promise<{ shipment: Shipment; fresh: boolean }> {
     if (this.provider?.canCreateWaybills !== true) throw notConfigured();
-    const order = await this.orders.orderForShipment(orderId);
-    if (order === undefined) throw notFound();
-    const live = await this.live(orderId);
-    if (live !== undefined) return { shipment: live, fresh: false };
-    const refusal = creationRefusal(order);
-    if (refusal !== undefined) throw this.refused(refusal, order, actor);
-    const point = order.pickupPointId === null ? undefined : await this.point(order.pickupPointId);
-    if (point === undefined) throw this.refused('order_without_pickup_point', order, actor);
-    const weightGrams = Math.round(parcel.weightKg * 1000);
-    if (point.kind === 'locker') checkLockerLimits(parcel, weightGrams, order.totalAmount);
+    return this.db.transaction(async (tx) => {
+      const order = await this.orders.orderForShipment(orderId, tx);
+      if (order === undefined) throw notFound();
+      const live = await this.live(orderId, tx);
+      if (live !== undefined) return { shipment: live, fresh: false };
+      const refusal = creationRefusal(order);
+      if (refusal !== undefined) throw this.refused(refusal, order, actor);
+      const { pickupPointId } = order;
+      const point = pickupPointId === null ? undefined : await this.point(pickupPointId, tx);
+      if (pickupPointId === null || point === undefined) {
+        throw this.refused('order_without_pickup_point', order, actor);
+      }
+      const weightGrams = Math.round(parcel.weightKg * 1000);
+      if (point.kind === 'locker') checkLockerLimits(parcel, weightGrams, order.totalAmount);
 
-    const shipment = await this.db.transaction(async (tx) => {
-      const [row] = await tx
+      const [shipment] = await tx
         .insert(shipments)
         .values({
           orderId,
-          pickupPointId: order.pickupPointId ?? '',
+          pickupPointId,
           carrier: this.carrier(),
           weightGrams,
           lengthCm: parcel.lengthCm,
@@ -322,16 +350,14 @@ export class ShipmentsService {
           codAmount: order.paymentMethod === 'cod' ? order.totalAmount : null,
           requestedBy: actor.id,
         })
-        .onConflictDoNothing()
         .returning();
-      // Another request for the same order won the race: answer with its shipment.
-      if (row === undefined) return undefined;
+      if (shipment === undefined) throw new Error('Insert returned no shipment');
       await this.outbox.write(
         shipmentRequested,
         {
           aggregateType: 'shipment',
-          aggregateId: row.id,
-          payload: { shipmentId: row.id, orderId },
+          aggregateId: shipment.id,
+          payload: { shipmentId: shipment.id, orderId },
         },
         tx,
       );
@@ -340,17 +366,13 @@ export class ShipmentsService {
           action: 'shipment.requested',
           entityType: 'order',
           entityId: orderId,
-          changes: { shipment: { from: null, to: row.id } },
+          changes: { shipment: { from: null, to: shipment.id } },
         },
         { actorId: actor.id, requestId },
         tx,
       );
-      return row;
+      return { shipment, fresh: true };
     });
-    if (shipment !== undefined) return { shipment, fresh: true };
-    const winner = await this.live(orderId);
-    if (winner === undefined) throw new Error(`Shipment for order ${orderId} vanished`);
-    return { shipment: winner, fresh: false };
   }
 
   /**
@@ -417,6 +439,10 @@ export class ShipmentsService {
           .returning({ id: shipments.id });
         if (kept.length === 0) return this.claimLost(claim, 'before creating the waybill');
       }
+      // Checked once more: a bulk request may have waited here for minutes, and a waybill for an
+      // order cancelled meanwhile would send its parcel (#470 S2).
+      const now = await this.orders.orderForShipment(order.id);
+      if (now?.status !== 'fulfilling') return await this.dropShipment(claim);
       // Kept before the call: if this process dies during it, or the result cannot be saved, no
       // later attempt asks for a second waybill.
       const marked = await this.db
@@ -455,6 +481,29 @@ export class ShipmentsService {
       );
       throw error;
     }
+  }
+
+  /** The order stopped being packed before its waybill was asked for: the shipment ends here. */
+  private async dropShipment(claim: Claim): Promise<ShipmentOutcome> {
+    const { id: shipmentId, orderId } = claim.shipment;
+    const dropped = await this.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(shipments)
+        .set({ status: 'cancelled', claimedUntil: null })
+        .where(held(claim))
+        .returning({ id: shipments.id });
+      if (rows.length === 0) return false;
+      const payload = { shipmentId, orderId };
+      await this.outbox.write(
+        shipmentCancelled,
+        { aggregateType: 'shipment', aggregateId: shipmentId, payload },
+        tx,
+      );
+      return true;
+    });
+    if (!dropped) return this.claimLost(claim, 'before creating the waybill');
+    this.logger.warn({ shipmentId, orderId }, 'Order no longer being packed: waybill not created');
+    return 'order_not_ready';
   }
 
   /**
@@ -655,8 +704,11 @@ export class ShipmentsService {
     return new Map(rows.map(({ orderId, ...latest }) => [orderId, latest]));
   }
 
-  private async live(orderId: string): Promise<Shipment | undefined> {
-    const [row] = await this.db
+  private async live(
+    orderId: string,
+    db: Database | Transaction = this.db,
+  ): Promise<Shipment | undefined> {
+    const [row] = await db
       .select()
       .from(shipments)
       .where(
@@ -674,8 +726,8 @@ export class ShipmentsService {
     return row;
   }
 
-  private async point(pointId: string) {
-    const [row] = await this.db
+  private async point(pointId: string, db: Database | Transaction = this.db) {
+    const [row] = await db
       .select({
         providerRef: pickupPoints.providerRef,
         kind: pickupPoints.kind,
@@ -698,17 +750,20 @@ export class ShipmentsService {
       { actorId: actor.id, orderId: order.id, reason: code },
       'Staff action refused',
     );
-    return new ProblemException(HttpStatus.CONFLICT, {
-      code,
-      detail:
-        code === 'order_not_ready_for_shipment'
-          ? 'Start fulfilment first: a waybill is made for an order being packed.'
-          : 'This order has no pickup point (placed before they were required).',
-    });
+    return creationRefused(code);
   }
 }
 
 type CreationRefusal = 'order_not_ready_for_shipment' | 'order_without_pickup_point';
+
+const creationRefused = (code: CreationRefusal) =>
+  new ProblemException(HttpStatus.CONFLICT, {
+    code,
+    detail:
+      code === 'order_not_ready_for_shipment'
+        ? 'Start fulfilment first: a waybill is made for an order being packed.'
+        : 'This order has no pickup point (placed before they were required).',
+  });
 
 /** Whether the attempt creating it ran out of time. The write that follows checks it again. */
 function claimExpired(shipment: Shipment): boolean {

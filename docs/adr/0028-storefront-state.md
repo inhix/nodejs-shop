@@ -204,6 +204,11 @@ letters for cities.
   provider form first, and otherwise sends a visitor with an empty or unready cart to the cart
   from the browser. When the action itself redirects (monobank, cash on delivery), Next.js
   navigates without rendering the page again.
+  *Amended by #430 (P15), 2026-12-25:* a visitor whose session ended during checkout is asked to
+  sign in again instead: the cart is empty only because it stayed with the account. The form
+  remembers whether it opened with a session; a page opened with a session the API no longer
+  takes says so too. If the proxy has already removed that cookie, the visitor is a guest.
+  `cart_empty` renders the page again, so that the form can tell.
 - **Radios are uncontrolled (`defaultChecked`).** React resets a form after its action; a
   controlled radio came back unticked after a refusal, so the customer had to choose the
   payment and point again. An uncontrolled radio is reset to the choice the page last

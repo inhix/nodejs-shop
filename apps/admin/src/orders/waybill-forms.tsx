@@ -77,12 +77,13 @@ export function WaybillForms({ orderId, allowed, shipment, toLocker }: WaybillFo
           </form>
         </details>
       )}
-      {allowed.includes('delete_shipment') && (
+      {allowed.includes('delete_shipment') && shipment !== null && (
         <details>
           <summary className={button('outline')}>{t(`${removal}.button`)}</summary>
           <form action={run} className={form}>
             <input type="hidden" name="orderId" value={orderId} />
             <input type="hidden" name="action" value="delete" />
+            <input type="hidden" name="shipmentId" value={shipment.id} />
             <p className="text-sm">{t(`${removal}.advice`)}</p>
             <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
               {pending ? t('working') : t(`${removal}.confirm`)}

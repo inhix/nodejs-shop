@@ -117,6 +117,13 @@ describe('worker process (real Postgres and Redis)', () => {
     expect(await every('payments')).toEqual([
       // #297: the daily payout check, for the previous Kyiv day.
       { key: 'payments.check_payouts', every: undefined, pattern: '0 6 * * *', tz: 'Europe/Kyiv' },
+      // #472 T8: refunds made in a provider's cabinet, away from the hour's other jobs.
+      {
+        key: 'payments.find_outside_refunds',
+        every: undefined,
+        pattern: '30 * * * *',
+        tz: 'Europe/Kyiv',
+      },
       { key: 'payments.reconcile', every: 5 * 60 * 1000, pattern: undefined, tz: undefined },
       // #255: refunds for orders waiting without one, hourly.
       { key: 'payments.refund_missing', every: 60 * 60 * 1000, pattern: undefined, tz: undefined },
@@ -150,6 +157,13 @@ describe('worker process (real Postgres and Redis)', () => {
         tz: 'Europe/Kyiv',
         attempts: 8,
       },
+    ]);
+  });
+
+  it('sends late emails hourly (#476 U2)', async () => {
+    const schedulers = await worker.app.get(JobRunner).queue('notifications').getJobSchedulers();
+    expect(schedulers.map(({ key, every }) => ({ key, every }))).toEqual([
+      { key: 'notifications.send_late_emails', every: 60 * 60 * 1000 },
     ]);
   });
 

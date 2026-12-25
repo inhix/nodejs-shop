@@ -12,6 +12,16 @@ test('a guest orders with cash on delivery @phone', async ({ page }) => {
 
   await addToCart(page, products.sneakers);
   await fillCheckout(page, { ...guest, phone: uniquePhone() });
+  // Pressing the filter already on asks again; the list does not wait forever (#430 P5).
+  await page.getByRole('button', { name: 'Усі', exact: true }).click();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  // A mistyped code stays in its field, to be corrected (#430 P11). The page has two such fields,
+  // one for each screen width.
+  const code = page.getByLabel('Маєте промокод?').filter({ visible: true });
+  await code.fill('NOSUCHCODE');
+  await page.getByRole('button', { name: 'Застосувати' }).click();
+  await expect(page.getByText('Такого промокоду немає').filter({ visible: true })).toBeVisible();
+  await expect(code).toHaveValue('NOSUCHCODE');
   await placeOrder(page, /Оплата при отриманні/);
 
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);

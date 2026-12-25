@@ -4,6 +4,7 @@ import { checkoutOptionsSchema, userSchema } from '@shop/contracts';
 import type { CheckoutOptions } from '@shop/contracts';
 import { Alert, AlertDescription } from '@shop/ui';
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { getLocale, getTranslations } from 'next-intl/server';
 
 import { getApiClient } from '../../../api-client';
@@ -11,10 +12,12 @@ import { load } from '@shop/next-session/api-result';
 import { getCart } from '../../../cart/load-cart';
 import { CheckoutForm } from '../../../checkout/checkout-form';
 import type { CheckoutPrefill } from '../../../checkout/checkout-form';
+import { checkoutSession } from '../../../checkout/checkout-session';
 import { latestAwaitingPayment } from '../../../checkout/order-access';
 import { OrderSummary } from '../../../checkout/order-summary';
 import { Link } from '../../../i18n/navigation';
 import { getSessionToken } from '@shop/next-session/session';
+import { SESSION_COOKIE } from '@shop/next-session/session-cookie';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Checkout' });
@@ -39,7 +42,12 @@ export default async function CheckoutPage() {
   // Back from the bank's page: the cart is empty, the order waits for payment (#334).
   const awaitingPayment =
     cart.ok && cart.data.lines.length === 0 ? await latestAwaitingPayment(locale) : null;
-  const signedIn = (await getSessionToken()) !== undefined;
+  // After the cart: loading it is how the page learns that the API no longer takes the session.
+  const session = checkoutSession(
+    (await cookies()).get(SESSION_COOKIE)?.value,
+    await getSessionToken(),
+  );
+  const signedIn = session === 'active';
   const prefill = signedIn ? await prefillOf() : {};
   const options = await checkoutOptions();
   return (
@@ -47,7 +55,7 @@ export default async function CheckoutPage() {
       <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
         {t('title')}
       </h1>
-      {!signedIn && (
+      {!signedIn && !blocked && (
         <p className="text-sm">
           {t('haveAccount')}{' '}
           <Link
@@ -62,6 +70,7 @@ export default async function CheckoutPage() {
         <CheckoutForm
           blocked={blocked}
           awaitingPayment={awaitingPayment}
+          session={session}
           prefill={prefill}
           options={options}
           samplesOnly={cart.data.lines.every((line) => line.kind === 'sample')}

@@ -5,17 +5,15 @@ import { EmailSendError } from '../email-sender.js';
 import type { EmailMessage, EmailSender } from '../email-sender.js';
 
 /**
- * Errors worth another try (docs/vendor/aws/ses.md, "Errors"): decided by name, never by status
- * (`ThrottlingException` is a 400). Anything else (rejected content, an unverified identity, a
- * paused account) fails at once.
+ * The refusals of this message or its recipient (docs/vendor/aws/ses.md, "Errors"): another try
+ * gets the same answer. Decided by name, never by status (`ThrottlingException` is a 400).
+ * Everything else, known or not, is about the account or the service (paused, no permission, a
+ * missing DNS record, throttling) and may pass, so the email waits (#476 U2).
  */
-const RETRYABLE = new Set([
-  'TooManyRequestsException',
-  'ThrottlingException',
-  'InternalFailure',
-  'ServiceUnavailable',
-  'RequestTimeoutException',
-]);
+const REFUSED = new Set(['MessageRejected', 'BadRequestException']);
+
+/** SES also words account problems as a refused message; these texts are documented there. */
+const ACCOUNT_PROBLEM = /not verified|account is paused|configuration set/i;
 
 /**
  * Amazon SES v2 `SendEmail` (ADR 0023): credentials from the ECS task role through the SDK's
@@ -62,10 +60,8 @@ export class SesEmailSender implements EmailSender {
     } catch (error) {
       if (error instanceof EmailSendError) throw error;
       const name = error instanceof Error ? error.name : 'UnknownError';
-      const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata
-        ?.httpStatusCode;
-      // No status at all: no answer (a network error or a timeout).
-      const retryable = RETRYABLE.has(name) || status === undefined || status >= 500;
+      const text = error instanceof Error ? error.message : '';
+      const retryable = !REFUSED.has(name) || ACCOUNT_PROBLEM.test(text);
       // Never the message: SES may echo the address back.
       throw new EmailSendError(`SES refused the email: ${name}`, {
         code: name,
