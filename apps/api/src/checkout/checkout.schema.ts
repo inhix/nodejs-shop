@@ -101,6 +101,8 @@ export const discountRedemptions = pgTable(
   },
   (table) => [
     uniqueIndex('discount_redemptions_order_id_key').on(table.orderId),
+    // For the foreign key: the three below leave out released uses (#484).
+    index('discount_redemptions_discount_code_id_idx').on(table.discountCodeId),
     // "Has this customer used this code?" by phone, email or account, among live uses.
     index('discount_redemptions_code_phone_idx')
       .on(table.discountCodeId, table.customerPhone)
