@@ -32,11 +32,19 @@ goes ahead as normal.
 
 **What happened.** Someone refunded a payment in the monobank or LiqPay cabinet. The shop
 recorded it as a `manual` refund and issues the return receipt, but did not change the order
-(ADR 0022).
+(ADR 0022). The provider usually tells the shop at once. If that message is lost, the shop finds the
+refund itself within hours, or about a day when there are many orders, by asking about the card
+payments of the last 30 days (#472).
 
 **What to do.** Find out who refunded it and why. If the order should not go ahead, cancel it in
-the admin: it becomes "refunded" shortly after, and no money is sent again. If it was a mistake and the goods were already sent, contact the customer: the shop
+the admin: it becomes "refunded" shortly after, the customer gets the "money returned" email, and no
+money is sent again. If it was a mistake and the goods were already sent, contact the customer: the shop
 cannot take the money again.
+
+**Better: cancel the order in the admin instead of refunding in the cabinet.** If you must use the
+cabinet, cancel the order right after, and return the **full** amount only. The shop does not record
+a partial refund: it sends no alert (only an error in the logs, and not always) and issues no return
+receipt. Tell the accountant about it.
 
 ## "Повернення коштів не вдалося" (refund refused)
 
@@ -149,6 +157,8 @@ together (a provider outage), one email stands for all of them.
      that order is refunded later, issue the return receipt by hand too.
    - `fiscalization.drop_cod_draft_cancelled`, `fiscalization.drop_cod_draft_returned`: a draft for
      a cancelled or returned parcel is still at Checkbox; delete it in the cabinet.
+   - `payments.find_outside_refunds`: the hourly look for refunds made in the provider's cabinet. The
+     next run tries again; if the alert comes back, ask a developer.
    - `payments.refund`: a refund is waiting; the daily catch-up also picks it up.
    - `shipping.create_waybill`: a waybill was not created in the first 21 minutes. Nothing to do yet:
      despite what the alert says, the shop goes on trying every 15 minutes for 24 hours

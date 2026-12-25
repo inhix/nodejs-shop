@@ -681,7 +681,8 @@ transaction, not through an event, keeps the window for a late payment as small 
 A succeeded payment never changes back from a later update. A `reversed` update settles the
 payment's open refund (#255); one we did not ask for (a refund made in the merchant cabinet)
 becomes a `manual` refund, already `succeeded`, logged for staff, and the order is left alone
-(ADR 0022).
+(ADR 0022). If its webhook was lost, `payments.find_outside_refunds` (hourly) finds it by asking the
+provider about paid payments of the last 30 days (#472).
 
 A payment that succeeds when its order can no longer be paid (already paid, cancelled, or a
 different amount) is recorded with `excess_reason`, and the order is left alone. A scheduled

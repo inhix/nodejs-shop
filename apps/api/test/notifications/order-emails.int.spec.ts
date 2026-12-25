@@ -540,6 +540,45 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
     });
 
+    it('money returned in the cabinet: the same email, not about an extra payment (#472 T5)', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
+      const job = new OrderRefundedEmailJob(emails(), app.get(RefundsService));
+      const refunded = statusEvent(order.orderId, 'refunded', 'refund_pending');
+      const paymentId = await cardPayment(order.orderId);
+      // The extra payment of an order paid twice, returned in the cabinet too: not the order's.
+      const extra = await cardPayment(order.orderId, true);
+      const extraRefund = await refund(order.orderId, extra, {
+        reason: 'manual',
+        status: 'succeeded',
+      });
+      await database.db.update(refunds).set({ amount: 100 }).where(eq(refunds.id, extraRefund));
+      await expect(job.handle(refunded)).rejects.toThrow('has no refund');
+      await refund(order.orderId, paymentId, { reason: 'order', status: 'failed' });
+      await expect(job.handle(refunded)).rejects.toThrow('has no refund');
+      expect(sender.sent).toEqual([]);
+
+      await refund(order.orderId, paymentId, { reason: 'manual', status: 'succeeded' });
+      await job.handle(refunded);
+      await job.handle(refunded);
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
+    });
+
+    it('says nothing of a refund in the cabinet while the order goes on', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'paid' });
+      await refund(order.orderId, await cardPayment(order.orderId), {
+        reason: 'manual',
+        status: 'succeeded',
+      });
+
+      await new OrderRefundedEmailJob(emails(), app.get(RefundsService)).handle(
+        statusEvent(order.orderId, 'refunded', 'refund_pending'),
+      );
+
+      expect(sender.sent).toEqual([]);
+    });
+
     it('a cancelled paid order says nothing of money to come once it is refunded', async () => {
       const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
 

@@ -132,6 +132,11 @@ export interface ProviderUpdate {
    * While one runs the payment itself still reads `succeeded` (#484 X1). LiqPay lists none.
    */
   readonly refundRequests?: readonly RefundRequestState[];
+  /**
+   * The provider says `reversed`, but also that only a part went back, or a part we cannot read.
+   * The status is then `ignored`: only a full refund counts as one (ADR 0022, #472 T8).
+   */
+  readonly partlyReversed?: boolean;
   /** The verified body without card or wallet details, to keep in `payment_events`. */
   readonly payload: Readonly<Record<string, unknown>>;
 }

@@ -43,6 +43,18 @@ export function orderPageActions(
   };
 }
 
+/**
+ * How the payment stands, for the line under the order's status. None for a cancelled order, as
+ * nobody will pay it any more, unless money was taken: then where it is (#430 P8).
+ */
+export function paymentLine(
+  order: Pick<Order, 'status' | 'payment'>,
+): Order['payment']['state'] | null {
+  const { state } = order.payment;
+  const moneyBack = state === 'refund_pending' || state === 'refunded';
+  return order.status === 'cancelled' && !moneyBack ? null : state;
+}
+
 /** A moment of the order's history, in Kyiv: "22.12.2026, 14:05". */
 export function orderTime(at: string, locale: Locale): string {
   return new Intl.DateTimeFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
@@ -63,6 +75,7 @@ export type OrderErrorKey =
   | 'codLimit'
   | 'codBlocked'
   | 'nothingAdded'
+  | 'lengthChanged'
   | 'notFound'
   | 'tooMany'
   | 'busy'
@@ -75,6 +88,7 @@ const KEYS: Readonly<Record<string, OrderErrorKey>> = {
   cod_limit: 'codLimit',
   cod_blocked: 'codBlocked',
   nothing_added: 'nothingAdded',
+  invalid_quantity: 'lengthChanged',
   not_found: 'notFound',
   rate_limited: 'tooMany',
   database_busy: 'busy',
