@@ -3379,7 +3379,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines).",
+            "description": "Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3546,7 +3546,7 @@
             }
           },
           "400": {
-            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "description": "Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4392,7 +4392,7 @@
             }
           },
           "409": {
-            "description": "The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this order (`cod_unavailable`).",
+            "description": "The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this order (`cod_unavailable`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14029,7 +14029,8 @@
             "default": 5,
             "type": "integer",
             "minimum": 1,
-            "maximum": 1000
+            "maximum": 1000,
+            "description": "In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`."
           },
           "quantityStep": {
             "default": 1,
@@ -14239,7 +14240,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 1000000000,
-            "description": "Goods on the shelf without those of open orders. On hand becomes this plus what is reserved."
+            "description": "Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m."
           },
           "expectedOnHand": {
             "type": "integer",
@@ -14291,7 +14292,8 @@
           "minQuantity": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1000
+            "maximum": 1000,
+            "description": "In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`."
           },
           "quantityStep": {
             "type": "integer",
@@ -17484,7 +17486,8 @@
           "reserved",
           "available"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "In pieces, or in steps of 10 cm of fabric: 500 is 50 m."
       },
       "AdminProductImage": {
         "type": "object",
@@ -17606,7 +17609,8 @@
           "available",
           "variantId"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "In pieces, or in steps of 10 cm of fabric: 500 is 50 m."
       },
       "AdminOverview": {
         "type": "object",

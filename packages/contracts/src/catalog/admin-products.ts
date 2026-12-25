@@ -17,6 +17,8 @@ import {
   DEFAULT_LENGTH_QUANTITY_STEP,
   lengthQuantitySchema,
   measureSchema,
+  MIN_OFF_STEP_MESSAGE,
+  minFitsStep,
   STEPS_PER_METRE,
 } from './measure.js';
 import { uuidInputSchema } from '../common/ids.js';
@@ -175,6 +177,10 @@ export const adminProductListSchema = paginatedSchema(adminProductSummarySchema)
 
 export type AdminProductList = z.infer<typeof adminProductListSchema>;
 
+const minQuantityInput = lengthQuantitySchema.meta({
+  description: 'In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`.',
+});
+
 /** A variant sold by the piece, as every variant was before fabric; `measure` may be left out. */
 export const pieceVariantInputSchema = z
   .strictObject({
@@ -192,10 +198,14 @@ export const lengthVariantInputSchema = z
     measure: z.literal('length'),
     sku: skuSchema,
     pricePerMetre: pricePerMetreInputSchema,
-    minQuantity: lengthQuantitySchema.default(DEFAULT_LENGTH_MIN_QUANTITY),
+    minQuantity: minQuantityInput.default(DEFAULT_LENGTH_MIN_QUANTITY),
     quantityStep: lengthQuantitySchema.default(DEFAULT_LENGTH_QUANTITY_STEP),
     attributes: variantAttributesSchema.default({}),
     ...variantColorInput,
+  })
+  .refine(({ minQuantity, quantityStep }) => minFitsStep(minQuantity, quantityStep), {
+    path: ['minQuantity'],
+    message: MIN_OFF_STEP_MESSAGE,
   })
   .meta({ id: 'LengthVariantInput' });
 
@@ -260,13 +270,21 @@ export const updateVariantRequestSchema = z
     price: priceInputSchema.optional(),
     /** Fabric only, like `minQuantity` and `quantityStep`. A variant's measure never changes. */
     pricePerMetre: pricePerMetreInputSchema.optional(),
-    minQuantity: lengthQuantitySchema.optional(),
+    minQuantity: minQuantityInput.optional(),
     quantityStep: lengthQuantitySchema.optional(),
     attributes: variantAttributesSchema.optional(),
     colorFamilies: colorFamiliesSchema.optional(),
     /** `null` removes the shade. */
     swatchHex: swatchHexSchema.nullable().optional(),
   })
+  // One sent without the other is checked against the stored variant by the API.
+  .refine(
+    ({ minQuantity, quantityStep }) =>
+      minQuantity === undefined ||
+      quantityStep === undefined ||
+      minFitsStep(minQuantity, quantityStep),
+    { path: ['minQuantity'], message: MIN_OFF_STEP_MESSAGE },
+  )
   .meta({ id: 'UpdateVariantRequest' });
 
 export type UpdateVariantRequest = z.infer<typeof updateVariantRequestSchema>;

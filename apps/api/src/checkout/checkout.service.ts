@@ -53,6 +53,12 @@ export const samplesByCardOnly = {
   detail: 'An order of samples alone is paid by card. Pay by card, or add something else.',
 } as const;
 
+/** ADR 0020: Nova Poshta disables payment control at its lockers. */
+export const lockersByCardOnly = {
+  code: 'cod_not_available_at_locker',
+  detail: 'Cash on delivery goes to a branch only. Choose a branch, or pay by card.',
+} as const;
+
 const cartEmpty = () =>
   new ProblemException(HttpStatus.BAD_REQUEST, {
     code: 'cart_empty',
@@ -171,11 +177,7 @@ export class CheckoutService {
           });
         }
         if (request.paymentMethod === 'cod' && point.kind === 'locker') {
-          // ADR 0020: Nova Poshta disables payment control at its lockers.
-          throw new ProblemException(HttpStatus.BAD_REQUEST, {
-            code: 'cod_not_available_at_locker',
-            detail: 'Cash on delivery goes to a branch only. Choose a branch, or pay by card.',
-          });
+          throw new ProblemException(HttpStatus.BAD_REQUEST, lockersByCardOnly);
         }
         const variantIds = [...new Set(contents.lines.map((line) => line.variantId))];
         const [variants, stock] = await Promise.all([

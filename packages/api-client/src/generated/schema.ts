@@ -1826,7 +1826,10 @@ export interface components {
             measure: "length";
             sku: components["schemas"]["Sku"];
             pricePerMetre: components["schemas"]["PricePerMetreInput"];
-            /** @default 5 */
+            /**
+             * @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`.
+             * @default 5
+             */
             minQuantity?: number;
             /** @default 1 */
             quantityStep?: number;
@@ -1869,7 +1872,7 @@ export interface components {
             sortOrder?: number;
         };
         SetStockRequest: {
-            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. */
+            /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m. */
             available: number;
             expectedOnHand: number;
             expectedReserved: number;
@@ -1885,6 +1888,7 @@ export interface components {
             sku?: components["schemas"]["Sku"];
             price?: components["schemas"]["PriceInput"];
             pricePerMetre?: components["schemas"]["PricePerMetreInput"];
+            /** @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`. */
             minQuantity?: number;
             quantityStep?: number;
             attributes?: components["schemas"]["VariantAttributes"];
@@ -2580,6 +2584,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         Stock: {
             onHand: number;
             reserved: number;
@@ -2605,6 +2610,7 @@ export interface components {
         AdminProductImageList: {
             items: components["schemas"]["AdminProductImage"][];
         };
+        /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         VariantStock: {
             onHand: number;
             reserved: number;
@@ -4893,7 +4899,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description Invalid request (`validation_error`), or more than the cart allows (`cart_limit`: 99 of a variant, 50 lines). */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more than the cart allows (`cart_limit`: 99 of a variant, 100 m of a fabric, 50 lines). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5058,7 +5064,7 @@ export interface operations {
                     "application/json": components["schemas"]["Cart"];
                 };
             };
-            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            /** @description Invalid request (`validation_error`), a fabric length off its minimum or step (`invalid_quantity`), or more of a variant than the cart allows (`cart_limit`: 99, or 100 m of a fabric). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5474,7 +5480,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), or cash on delivery is not available for this order (`cod_unavailable`). */
+            /** @description The order is no longer waiting for a card payment (`order_not_switchable`), a payment is being processed (`payment_in_progress`), the phone already has the most cash-on-delivery orders on their way (`cod_limit`), the order is of samples alone (`cod_not_available_for_samples`), it goes to a parcel locker (`cod_not_available_at_locker`), or cash on delivery is not available for this order (`cod_unavailable`). */
             409: {
                 headers: {
                     [name: string]: unknown;
