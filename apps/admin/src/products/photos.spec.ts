@@ -40,7 +40,7 @@ const VARIANT = {
   attributes: {},
   colorFamilies: [],
   swatchHex: null,
-  stock: { onHand: 0, reserved: 0, available: 0 },
+  stock: { onHand: 0, reserved: 0, available: 0, version: 1 },
   version: 1,
   createdAt: AT,
   updatedAt: AT,
