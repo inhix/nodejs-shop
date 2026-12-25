@@ -497,7 +497,7 @@ erDiagram
         text status "pending | sent | failed"
         text provider_message_id "SES MessageId"
         timestamptz sent_at
-        text failure_reason "the provider's error name"
+        text failure_reason "the provider's error name, gave_up or outdated"
     }
     outbox_events {
         uuid id PK
@@ -536,8 +536,15 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   commit (covered by an integration test). `InventoryService` locks stock rows in variant-ID order, so
   checkouts sharing variants never deadlock, and reserves all of an order's lines or none (#163). Every variant has exactly one stock row, created
   through `InventoryService` in the transaction that creates the variant (#77; migration
-  `0007` added rows for older variants). Staff set `on_hand` compare-and-set
-  (`expectedOnHand`, 409 `stock_changed`) and never below `reserved` (409 `below_reserved`).
+  `0007` added rows for older variants). Staff count what is free to sell, without the
+  goods of open orders, and `InventoryService` sets `on_hand` to that count plus `reserved`, under
+  the row lock. So a packed parcel is taken off once, when Nova Poshta accepts it (#484 W1). The
+  change is compare-and-set on both numbers (`expectedOnHand`, `expectedReserved`, 409
+  `stock_changed`): an order, a cancellation, an accepted parcel or a colleague's change since the
+  page was opened refuses it. An accepted parcel alone would not make the count wrong, but the two
+  numbers cannot tell it from other changes that do. Left open: changes that together bring both
+  numbers back to what the page showed are not noticed, such as an order placed and cancelled
+  while the page was open. That matters only if the goods were counted in between.
 - **Rules no CHECK can see** (they span rows), kept by the writing service in one transaction:
   `stock_levels.reserved` equals the sum of the variant's active reservations; order item line
   totals add up to `orders.subtotal_amount`; every status change writes
@@ -742,7 +749,8 @@ An event is defined in the module that produces it (`defineEvent('order.placed',
 validates the payload. A consumer is a job handler that declares `consumes: orderPlaced`; the
 relay routes each event to every handler that consumes it. Payloads carry IDs and small facts,
 never personal data: consumers read the current state through the owning module's service
-(#157). Published events are deleted after 7 days; unpublished ones never are.
+(#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
+`notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 
 One consumer runs today, marked below; the others arrive with the phase named. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list

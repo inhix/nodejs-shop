@@ -95,11 +95,9 @@ export function renderOrderShipped(
  * The order is cancelled (`order.cancelled`, or a paid order's `order.refund_pending` after a
  * cancel). Staff's own reason is internal and never shown (#265, decision 3).
  */
-export function renderOrderCancelled(
-  context: OrderEmailContext,
-  refundComing: boolean,
-): RenderedEmail {
+export function renderOrderCancelled(context: OrderEmailContext): RenderedEmail {
   const { number } = context.order;
+  const refundComing = isRefundComing(context);
   const total = money(context, context.order.total.amount);
   if (context.locale === 'uk') {
     return orderUpdate(context, `Замовлення №${String(number)} скасовано`, [
@@ -116,15 +114,16 @@ export function renderOrderCancelled(
 /** A delivered or refused parcel is back with the shop (`order.refund_pending`). */
 export function renderReturnReceived(context: OrderEmailContext): RenderedEmail {
   const { number } = context.order;
+  const refundComing = isRefundComing(context);
   const total = money(context, context.order.total.amount);
   return context.locale === 'uk'
     ? orderUpdate(context, `Повернення замовлення №${String(number)}`, [
         `Ми отримали повернення замовлення №${String(number)}.`,
-        refundComingUk(total),
+        ...(refundComing ? [refundComingUk(total)] : []),
       ])
     : orderUpdate(context, `Return of order No. ${String(number)}`, [
         `We have received the return of order No. ${String(number)}.`,
-        refundComingEn(total),
+        ...(refundComing ? [refundComingEn(total)] : []),
       ]);
 }
 
@@ -149,6 +148,11 @@ export function renderOrderRefunded(
       : `We have refunded ${amount} for order No. ${String(number)} by bank transfer.`,
     'Your bank may take a few days to show it.',
   ]);
+}
+
+/** From the order as it is now: once refunded, "we will refund" is no longer true. */
+function isRefundComing(context: OrderEmailContext): boolean {
+  return context.order.status === 'refund_pending';
 }
 
 /** No promised number of days: banks differ (#265, decision 4). */

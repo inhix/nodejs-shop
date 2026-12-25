@@ -8,7 +8,8 @@ import type { JobHandler } from '../queue/job-handler.js';
 import type { JobRunner } from '../queue/job-runner.js';
 import type { QueueName } from '../queue/queues.js';
 import type { EventEnvelope } from './outbox-event.js';
-import { outboxEvents } from './outbox.schema.js';
+import { envelopeOf, outboxEvents } from './outbox.schema.js';
+import type { OutboxRow } from './outbox.schema.js';
 
 export interface OutboxRelayOptions {
   /** Pause between passes when the outbox is empty. ADR 0018: one second. */
@@ -40,8 +41,6 @@ interface Route {
   /** The handler's own attempts, if it asks for more than the default. */
   readonly attempts?: number;
 }
-
-type OutboxRow = typeof outboxEvents.$inferSelect;
 
 /**
  * Moves outbox events to BullMQ (ADR 0018), in the worker. Each pass locks a batch of
@@ -238,17 +237,7 @@ export class OutboxRelay {
       { name: string; data: EventEnvelope<unknown>; opts: { jobId: string; attempts?: number } }[]
     >();
     for (const row of rows) {
-      const envelope: EventEnvelope<unknown> = {
-        eventId: row.id,
-        type: row.eventType,
-        aggregateType: row.aggregateType,
-        aggregateId: row.aggregateId,
-        occurredAt: row.createdAt.toISOString(),
-        payload: row.payload,
-        // Only when there is one: a scheduled job's events carry no request (ADR 0018).
-        ...(row.requestId !== null && { requestId: row.requestId }),
-        ...(row.traceparent !== null && { traceparent: row.traceparent }),
-      };
+      const envelope = envelopeOf(row);
       for (const route of this.routes.get(row.eventType) ?? []) {
         const jobs = byQueue.get(route.queue) ?? [];
         jobs.push({

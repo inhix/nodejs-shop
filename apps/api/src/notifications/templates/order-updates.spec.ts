@@ -58,6 +58,11 @@ const uk: OrderEmailContext = {
   guestWithoutToken: false,
 };
 const en: OrderEmailContext = { ...uk, locale: 'en' };
+
+/** The same order while its money is on the way back. */
+function refundPending(context: OrderEmailContext): OrderEmailContext {
+  return { ...context, order: { ...context.order, status: 'refund_pending' } };
+}
 const total = formatMoney(90_000, 'UAH', 'uk');
 
 describe('order update emails (#265)', () => {
@@ -82,22 +87,25 @@ describe('order update emails (#265)', () => {
   });
 
   it('cancelled: a refund line only when money will go back, with no promised days', () => {
-    expect(renderOrderCancelled(uk, false).text).not.toContain('повернемо');
-    const paid = renderOrderCancelled(uk, true);
+    expect(renderOrderCancelled(uk).text).not.toContain('повернемо');
+    const paid = renderOrderCancelled(refundPending(uk));
     expect(paid.subject).toBe('Замовлення №100123 скасовано');
     expect(paid.text).toContain(`Ми повернемо ${total}.`);
     expect(paid.text).toContain('Банку може знадобитися кілька днів');
     expect(paid.text).not.toMatch(/\d+\s*(робочих\s*)?дн/);
-    expect(renderOrderCancelled(en, true).text).toContain(
+    expect(renderOrderCancelled(refundPending(en)).text).toContain(
       `We will refund ${formatMoney(90_000, 'UAH', 'en')}.`,
     );
   });
 
   it('return received: the refund is on its way', () => {
-    const email = renderReturnReceived(uk);
+    const email = renderReturnReceived(refundPending(uk));
     expect(email.subject).toBe('Повернення замовлення №100123');
     expect(email.text).toContain('Ми отримали повернення замовлення №100123.');
     expect(email.text).toContain(`Ми повернемо ${total}.`);
+    // Late, once the money is back: no promise of it.
+    const refunded = { ...uk, order: { ...order, status: 'refunded' as const } };
+    expect(renderReturnReceived(refunded).text).not.toContain('повернемо');
   });
 
   it('refunded: to the card, or by bank transfer for cash on delivery', () => {

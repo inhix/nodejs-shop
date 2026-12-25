@@ -156,5 +156,13 @@ together (a provider outage), one email stands for all of them.
      the parcel another way sooner, delete the waiting waybill in the admin first.
    - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.
 
-Emails that fail for good (`notifications` jobs) only leave an error in the logs: if email itself
-is failing, an alert email would fail too.
+A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail
+too. The email is not lost. The shop tries again every hour for 3 days (`notifications.send_late_emails`),
+staff alerts included, so alerts may arrive hours late: check first whether the problem still
+exists. Password reset links are given up after 1 hour and email confirmations after 24 hours; the
+customer asks for a new one.
+
+If emails stop arriving, ask a developer to look in the logs for "Email is still failing" and the
+error's name: a paused SES account, a missing DNS record and missing permissions are fixed in AWS,
+and the waiting emails then go out within the hour. "Emails not sent within 3 days" means they
+were closed; `email_messages` shows them as `failed` with the reason `gave_up`.

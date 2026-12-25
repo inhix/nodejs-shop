@@ -765,7 +765,7 @@ export class AdminProductsService {
   ): Promise<VariantStock> {
     return this.db.transaction(async (tx) => {
       await shareActiveVariant(tx, variantId);
-      return this.inventory.setOnHand(variantId, request, context, tx);
+      return this.inventory.setAvailable(variantId, request, context, tx);
     });
   }
 

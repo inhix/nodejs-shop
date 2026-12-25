@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { Locale, OrderStatus } from '@shop/contracts';
+import type { Locale, OrderStatus, PaymentMethod } from '@shop/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -51,6 +51,8 @@ import { newSecretToken } from '../../src/platform/secret-token.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { gate } from '../support/locks.js';
+import { positionKey, reachablePositions } from '../support/order-states.js';
+import type { OrderPosition } from '../support/order-states.js';
 import { addPickupPoint } from '../support/pickup-points.js';
 import { createTestDatabase } from '../support/postgres.js';
 import type { MigratedDatabase } from '../support/postgres.js';
@@ -123,7 +125,9 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
   }
 
   /** A placed order: a guest's (with its sealed token) or a signed-in customer's. */
-  async function placed(options: { guest?: boolean; locale?: Locale } = {}) {
+  async function placed(
+    options: { guest?: boolean; locale?: Locale; paymentMethod?: PaymentMethod } = {},
+  ) {
     const [category] = await database.db
       .insert(categories)
       .values({ slug: `cat-${randomUUID()}`, name: { uk: 'Взуття' } })
@@ -150,13 +154,14 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         .returning();
       userId = user?.id ?? null;
     }
+    const paymentMethod = options.paymentMethod ?? 'cod';
     const token = newSecretToken();
     const checkoutKey = `guest:${randomUUID()}`;
     const order = await database.db.transaction((tx) =>
       app.get(OrdersService).placeOrder(
         {
           userId,
-          paymentMethod: 'cod',
+          paymentMethod,
           customer: {
             email: 'olena@example.com',
             phone: '+380501234567',
@@ -177,7 +182,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
           ],
           discountAmount: 0,
           shippingAmount: 0,
-          paymentDueAt: null,
+          paymentDueAt: paymentMethod === 'card' ? new Date(Date.now() + 3_600_000) : null,
           checkoutKey,
           checkoutFingerprint: randomUUID(),
           ...(userId === null && {
@@ -188,6 +193,20 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       ),
     );
     return { orderId: order.id, token };
+  }
+
+  /** An order moved step by step, as the database allows, to where the state machine can take it. */
+  async function placedIn(position: OrderPosition) {
+    const path = reachablePositions().get(positionKey(position));
+    if (path === undefined) throw new Error(`No order gets to ${positionKey(position)}`);
+    const order = await placed({ paymentMethod: path.start.paymentMethod });
+    for (const { status, paymentMethod } of path.steps) {
+      await database.db
+        .update(orders)
+        .set({ status, paymentMethod, ...(paymentMethod === 'cod' && { paymentDueAt: null }) })
+        .where(eq(orders.id, order.orderId));
+    }
+    return order;
   }
 
   function event(orderId: string): EventEnvelope<OrderEventPayload> {
@@ -438,7 +457,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     const emails = () => emailsWith(sender);
 
     it('payment received, once per event', async () => {
-      const order = await placed();
+      const order = await placedIn({ paymentMethod: 'card', status: 'paid' });
       const paid = statusEvent(order.orderId, 'paid', 'pending_payment');
       const job = new OrderPaidEmailJob(emails());
 
@@ -452,7 +471,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     });
 
     it('parcel on its way, with the waybill number', async () => {
-      const order = await placed();
+      const order = await placedIn({ paymentMethod: 'cod', status: 'shipped' });
       const point = await addPickupPoint(database.db);
       await database.db.insert(shipments).values({
         orderId: order.orderId,
@@ -478,11 +497,11 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     });
 
     it('cancelled: unpaid says nothing of money; a paid cancel says it will be returned', async () => {
-      const unpaid = await placed();
+      const unpaid = await placedIn({ paymentMethod: 'cod', status: 'cancelled' });
       await new OrderCancelledEmailJob(emails()).handle(
         statusEvent(unpaid.orderId, 'cancelled', 'confirmed'),
       );
-      const paid = await placed();
+      const paid = await placedIn({ paymentMethod: 'card', status: 'refund_pending' });
       await new OrderRefundPendingEmailJob(emails()).handle(
         statusEvent(paid.orderId, 'refund_pending', 'paid'),
       );
@@ -496,7 +515,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     });
 
     it('a parcel back with the shop is a received return', async () => {
-      const order = await placed();
+      const order = await placedIn({ paymentMethod: 'card', status: 'refund_pending' });
 
       await new OrderRefundPendingEmailJob(emails()).handle(
         statusEvent(order.orderId, 'refund_pending', 'delivered'),
@@ -507,7 +526,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     });
 
     it('money returned: the refunded amount, to the card', async () => {
-      const order = await placed();
+      const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
       await refund(order.orderId, await cardPayment(order.orderId), {
         reason: 'order',
         status: 'succeeded',
@@ -520,6 +539,63 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       expect(sender.sent[0]?.subject).toMatch(/повернено$/);
       expect(sender.sent[0]?.text).toContain(`${formatMoney(45_000, 'UAH', 'uk')} на картку`);
     });
+
+    it('a cancelled paid order says nothing of money to come once it is refunded', async () => {
+      const order = await placedIn({ paymentMethod: 'card', status: 'refunded' });
+
+      await new OrderRefundPendingEmailJob(emails()).handle(
+        statusEvent(order.orderId, 'refund_pending', 'paid'),
+      );
+
+      expect(sender.sent[0]?.subject).toMatch(/скасовано$/);
+      expect(sender.sent[0]?.text).not.toContain('повернемо');
+    });
+
+    // #476 U5, #433 R6: each email against everywhere the order can be by the time it is sent.
+    it.each([
+      [
+        'order_placed',
+        'placed',
+        null,
+        ['pending_payment', 'confirmed', 'paid', 'fulfilling', 'shipped'],
+      ],
+      ['order_paid', 'paid', 'pending_payment', ['paid', 'fulfilling']],
+      ['order_shipped', 'shipped', 'fulfilling', ['shipped']],
+      ['order_cancelled', 'cancelled', 'confirmed', ['cancelled', 'refund_pending', 'refunded']],
+      ['order_cancelled', 'refund_pending', 'paid', ['cancelled', 'refund_pending', 'refunded']],
+      ['return_received', 'refund_pending', 'delivered', ['refund_pending', 'refunded']],
+      ['order_refunded', 'refunded', 'refund_pending', ['refunded']],
+    ] as const)(
+      '%s (order.%s from %s) goes out only while it is true',
+      async (template, name, previousStatus, trueIn) => {
+        const jobs = {
+          placed: job,
+          paid: new OrderPaidEmailJob(emails()),
+          shipped: new OrderShippedEmailJob(emails(), app.get(ShipmentsService)),
+          cancelled: new OrderCancelledEmailJob(emails()),
+          refund_pending: new OrderRefundPendingEmailJob(emails()),
+          refunded: new OrderRefundedEmailJob(emails(), app.get(RefundsService)),
+        };
+        const sentIn = new Set<OrderStatus>();
+        for (const { start, steps } of reachablePositions().values()) {
+          const position = steps.at(-1) ?? start;
+          const { orderId } = await placedIn(position);
+          await refund(orderId, await cardPayment(orderId), {
+            reason: 'order',
+            status: 'succeeded',
+          });
+          sender.sent.length = 0;
+
+          await jobs[name].handle(
+            statusEvent(orderId, name === 'placed' ? 'confirmed' : name, previousStatus),
+          );
+
+          if (sender.sent.length > 0) sentIn.add(position.status);
+          for (const email of sender.sent) expect(email.tags).toEqual({ template });
+        }
+        expect([...sentIn].sort()).toEqual([...trueIn].sort());
+      },
+    );
   });
 
   describe('staff alerts (#265)', () => {
