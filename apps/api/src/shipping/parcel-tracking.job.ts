@@ -106,18 +106,43 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
       .limit(TRACKING_RUN_LIMIT);
 
     let changed = 0;
+    let failedParcels = 0;
+    let failedCalls = 0;
+    let cause: unknown;
     for (let start = 0; start < due.length; start += TRACKING_BATCH) {
       const batch = due.slice(start, start + TRACKING_BATCH);
-      const parcels = new Map(
-        (await provider.track(batch.map(trackedNumber))).map((parcel) => [parcel.number, parcel]),
-      );
+      let parcels: ReadonlyMap<string, TrackedParcel>;
+      try {
+        const answer = await provider.track(batch.map(trackedNumber));
+        parcels = new Map(answer.map((parcel) => [parcel.number, parcel]));
+      } catch (error) {
+        this.logger.error({ parcels: batch.length, err: error }, 'Nova Poshta did not track them');
+        failedCalls += 1;
+        cause ??= error;
+        continue;
+      }
       for (const shipment of batch) {
-        const parcel = parcels.get(trackedNumber(shipment));
-        if (await this.apply(shipment, parcel)) changed += 1;
+        try {
+          if (await this.apply(shipment, parcels.get(trackedNumber(shipment)))) changed += 1;
+        } catch (error) {
+          this.logger.error({ shipmentId: shipment.id, err: error }, 'Could not track a parcel');
+          failedParcels += 1;
+          cause ??= error;
+          // To the back of the line. With the database down this fails too, and ends the run.
+          await this.markTracked(shipment.id, this.db);
+        }
       }
     }
     if (due.length > 0 || stopped > 0) {
       this.logger.log({ checked: due.length, changed, stopped }, 'Tracked parcels');
+    }
+    // Only now, so one that always fails never stops those behind it (#470 S9). The job tries again,
+    // and a failed job alerts staff.
+    if (failedParcels + failedCalls > 0) {
+      throw new Error(
+        `Tracking failed for ${String(failedParcels)} parcels and ${String(failedCalls)} calls`,
+        { cause },
+      );
     }
     return { checked: due.length, changed, stopped };
   }
@@ -133,10 +158,7 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
       // Changed meanwhile (staff deleted it, another run): the next run sees it as it is.
       if (shipment?.status !== seen.status || shipment.trackingStoppedAt !== null) return false;
       if (parcel === undefined) {
-        await tx
-          .update(shipments)
-          .set({ lastTrackedAt: sql`now()` })
-          .where(eq(shipments.id, seen.id));
+        await this.markTracked(seen.id, tx);
         return false;
       }
       const onReturnLeg = shipment.status === 'returning' && shipment.returnWaybillNumber !== null;
@@ -209,6 +231,13 @@ export class ParcelTrackingJob implements JobHandler<Record<string, never>> {
       }
       return true;
     });
+  }
+
+  private async markTracked(shipmentId: string, db: Database | Transaction): Promise<void> {
+    await db
+      .update(shipments)
+      .set({ lastTrackedAt: sql`now()` })
+      .where(eq(shipments.id, shipmentId));
   }
 
   /**
