@@ -19,11 +19,57 @@ git archive origin/main | tar -x -C "$dir"
 sed -i.bak 's|RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store |RUN |' "$dir"/apps/*/Dockerfile
 cd "$dir"
 railway link --project nodejs-shop-demo --environment production
-for service in api worker storefront admin; do railway up --service "$service" --detach; done
+railway down --service worker --yes        # 1. removes its deployment, not the service
+railway up --service api &&               # 2. applies the migrations, then starts the new API
+  railway up --service worker &&          # 3.
+  railway up --service storefront &&      # 4.
+  railway up --service admin
 ```
 
-The API's pre-deploy command applies pending migrations before the new version starts. The
-worker has no pre-deploy command, so deploy the API first when a release has migrations.
+Without `--detach`, `railway up` waits until the deployment runs and fails if it does not, so `&&`
+stops at the first problem.
+
+### Why this order
+
+It holds for every environment, production in Phase 8 included (#433 R5):
+
+1. **Stop the worker.** An old worker marks events of a type it does not know as published, so the
+   job the new version has for them never runs: a lost email or receipt. Stopped, nothing is lost:
+   events and jobs wait in Postgres and Redis. Emails and receipts are late by the length of the
+   release.
+2. **The API, with the migrations** as its pre-deploy command, before the new version starts.
+3. **The worker**, which needs the new tables.
+4. **The storefront and the admin**, which need the new API.
+
+Between the migrations and the new API, the old API runs on the new tables for a moment. That can
+fail: after migration 0059 the old version could not add to the cart, because the unique constraint
+it named was gone. From the first real customers on, a release that removes or renames something the
+running version uses is split in two: the first adds the new thing and uses it, the next removes the
+old one.
+
+**Only forward.** Once fabric or samples are sold, never go back to a version from before migrations
+0055–0060: it would read 13 steps of 10 cm as 13 pieces, and a sample as a whole product. Fix the
+problem in a new release instead.
+
+### If the migrations stop
+
+The pending migrations roll back together (unless one is marked `no-transaction`: the error then
+says what was kept), the old API goes on, and the worker is still stopped: fix
+the cause and repeat, or start the old worker again (deploy the old commit's `worker`). Known case:
+
+- **0048** fails with `could not create unique index "payments_one_counted_per_order"` when an order
+  has two succeeded payments that both count (#433 R10). It is right to stop: one of them must go
+  back to the customer. Find them:
+
+  ```sql
+  SELECT order_id, array_agg(id) FROM payments
+  WHERE status = 'succeeded' AND excess_reason IS NULL GROUP BY order_id HAVING count(*) > 1;
+  ```
+
+  Do not delete a payment. A developer checks both at the provider, marks the extra one
+  `excess_reason = 'duplicate'` with a reviewed script and has it refunded, then the release is
+  repeated. No database has this problem today: the shop has not sold anything yet, and a database
+  with 0048 never allows it.
 
 ## Variables
 
