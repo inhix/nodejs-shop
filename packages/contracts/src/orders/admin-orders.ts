@@ -253,6 +253,7 @@ export const adminTimelineEntrySchema = z
 export const ADMIN_ORDER_ACTIONS = [
   'start_fulfilment',
   'cancel',
+  'close_parcel',
   'return',
   'refund_by_transfer',
   'record_refund',
@@ -263,7 +264,7 @@ export const ADMIN_ORDER_ACTIONS = [
 export const adminOrderActionSchema = z.enum(ADMIN_ORDER_ACTIONS).meta({
   id: 'AdminOrderAction',
   description:
-    'A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`).',
+    'A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
 });
 
 export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
@@ -306,6 +307,15 @@ export const cancelOrderRequestSchema = z
   .meta({ id: 'CancelOrderRequest' });
 
 export type CancelOrderRequest = z.infer<typeof cancelOrderRequestSchema>;
+
+/** `POST /admin/orders/{id}/shipment/close`: what happened to the parcel (#433 R2). */
+export const closeParcelRequestSchema = z
+  .strictObject({
+    reason: lineTextSchema(500).refine((text) => text.length >= 3, 'At least 3 characters.'),
+  })
+  .meta({ id: 'CloseParcelRequest' });
+
+export type CloseParcelRequest = z.infer<typeof closeParcelRequestSchema>;
 
 /** `POST /admin/orders/{id}/return`: why the customer sent it back (#257). */
 export const returnOrderRequestSchema = z

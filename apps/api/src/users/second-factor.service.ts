@@ -6,10 +6,11 @@ import type {
   RecoveryCodes,
   SecondFactorConfirmed,
   SecondFactorSetup,
+  SecondFactorStatus,
   Session,
   User,
 } from '@shop/contracts';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -101,6 +102,18 @@ export class SecondFactorService {
     @Inject(SecondFactorChanges) private readonly changes: SecondFactorChanges,
     @Inject(SECOND_FACTOR_SEALER) private readonly sealer: TokenSealer,
   ) {}
+
+  /** How many recovery codes still work: lost ones cannot be shown again, only replaced. */
+  async status({ user, secondFactor }: RequestAuth): Promise<SecondFactorStatus> {
+    if (secondFactor === 'required') throw secondFactorRequired();
+    if (secondFactor !== 'verified') throw secondFactorOff();
+    const [unused] = await this.db
+      .select({ recoveryCodesLeft: count() })
+      .from(secondFactorRecoveryCodes)
+      .innerJoin(secondFactors, eq(secondFactors.id, secondFactorRecoveryCodes.secondFactorId))
+      .where(and(eq(secondFactors.userId, user.id), isNull(secondFactorRecoveryCodes.usedAt)));
+    return unused ?? { recoveryCodesLeft: 0 };
+  }
 
   /** A new secret, kept beside the active one (if any) until a code from the app confirms it. */
   async start(auth: RequestAuth, currentPassword: string): Promise<SecondFactorSetup> {

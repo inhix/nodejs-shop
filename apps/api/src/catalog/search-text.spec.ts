@@ -9,6 +9,10 @@ describe('countableSearch', () => {
     expect(countableSearch('синий'.normalize('NFD'))).toBe('синий');
   });
 
+  it('writes the three apostrophes the same way, as search reads them', () => {
+    for (const q of ["м'яка", 'м’яка', 'мʼяка']) expect(countableSearch(q)).toBe("м'яка");
+  });
+
   it.each(['льон 150 см', 'cotton', '100% бавовна', 'сатин 220'])('keeps "%s"', (q) => {
     expect(countableSearch(q)).toBe(q);
   });

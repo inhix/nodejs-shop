@@ -132,6 +132,8 @@ filter in `src/http/problem-details.filter.ts`:
   escapes, zero-width spaces, right-to-left overrides); long texts keep line breaks, tabs and
   the zero-width joiner. Use `lineTextSchema` / `longTextSchema` from `packages/contracts`
   for new text fields (#128).
+- A first, last or paternal name with anything but letters, apostrophes, hyphens and spaces is
+  `custom` at its field, at `POST /auth/register` and, when it changed, at `PATCH /me` (#476).
 - A NUL character anywhere in a body, a query or a path is refused before the schema, with the
   field code `nul_character`: Postgres stores none, so it would be a 500 (#425 N6). The check is
   in `ZodValidationPipe`, so every route has it; only a provider's signed webhook body
@@ -214,11 +216,10 @@ Staff-edited rows (categories, products, variants, product images) carry a `vers
   changes nothing returns the row as it is: no new version, no audit entry.
 - A successful edit increments `version` and is audited with the changed fields.
 
-Stock is the exception (#77): checkout changes it constantly, so a stock edit does not use
-`version`. It sends the stock it was based on (`expectedOnHand` and `expectedReserved`) and is
-refused with 409 `stock_changed`, `currentOnHand` and `currentReserved` if either moved, like
-Shopify's `compareQuantity`. What it sets is `available`, the goods free to sell: the API adds the
-reserved ones itself (#484 W1).
+Stock has a `version` of its own (`stock.version`, not the variant's), because orders and parcels
+change it too (#77). Every change raises it, so a count is refused with 409 `stock_changed` and
+`currentVersion` even when the numbers are the same again. What it sets is `available`, the goods
+free to sell: the API adds the reserved ones itself (#484 W1).
 
 ## File uploads
 

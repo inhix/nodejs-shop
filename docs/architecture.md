@@ -83,7 +83,8 @@ exported service, which may take the caller's transaction, or reacts to its even
 
 - `id uuid PRIMARY KEY DEFAULT uuidv7()` (Postgres 18). Code may pass its own UUIDv7.
 - Every table has `created_at` and `updated_at` (`timestamptz NOT NULL`); `updated_at` is set
-  by Drizzle's `$onUpdate`. They are left out of the diagrams below.
+  by Drizzle's `$onUpdate`. They are left out of the diagrams below. Only `search_counts` has
+  neither them nor an `id`, because it must not tell when a search was made (ADR 0035).
 - Money: `<name>_amount integer` in minor units with `CHECK (<name>_amount >= 0)`, and
   `currency char(3) NOT NULL DEFAULT 'UAH'`. An order has one currency; its rows use it.
 - Statuses and kinds: `text` with a `CHECK` listing the allowed values, not Postgres enums.
@@ -225,10 +226,9 @@ erDiagram
         timestamptz deleted_at
     }
     search_counts {
-        uuid id PK
-        date day "UTC; unique with locale and query (ADR 0035)"
-        text locale "uk | en"
-        text query "lower-case"
+        date day PK "UTC (ADR 0035)"
+        text locale PK "uk | en"
+        text query PK "lower-case"
         int searches "> 0"
     }
     product_popularity {
@@ -274,6 +274,7 @@ erDiagram
         uuid variant_id PK, FK
         int on_hand ">= 0"
         int reserved "0 <= reserved <= on_hand"
+        int version "raised by every change"
     }
     inventory_reservations {
         uuid id PK
@@ -527,8 +528,8 @@ erDiagram
 Rules that must always hold are enforced by the database, not only in code (ADR 0004).
 
 - **Foreign keys, including between modules,** with `ON DELETE RESTRICT`, and an index on
-  every foreign key. One database makes them cheap; extracting a module later means dropping
-  the ones that cross its boundary. Drizzle declares a foreign key with the referenced table,
+  every foreign key (a partial index counts only if it leaves out nothing but NULLs). One database
+  makes them cheap; extracting a module later means dropping the ones that cross its boundary. Drizzle declares a foreign key with the referenced table,
   so a module's `*.schema.ts` may import another module's schema for that alone; the lint rule
   keeps every other file away from other modules' tables.
 - **Stock:** `CHECK (on_hand >= 0)`, `CHECK (reserved >= 0 AND reserved <= on_hand)`.
@@ -541,12 +542,11 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   `0007` added rows for older variants). Staff count what is free to sell, without the
   goods of open orders, and `InventoryService` sets `on_hand` to that count plus `reserved`, under
   the row lock. So a packed parcel is taken off once, when Nova Poshta accepts it (#484 W1). The
-  change is compare-and-set on both numbers (`expectedOnHand`, `expectedReserved`, 409
-  `stock_changed`): an order, a cancellation, an accepted parcel or a colleague's change since the
-  page was opened refuses it. An accepted parcel alone would not make the count wrong, but the two
-  numbers cannot tell it from other changes that do. Left open: changes that together bring both
-  numbers back to what the page showed are not noticed, such as an order placed and cancelled
-  while the page was open. That matters only if the goods were counted in between.
+  change is compare-and-set on the row's `version` (409 `stock_changed`): an order, a
+  cancellation, an accepted parcel or a colleague's change since the page was opened refuses it,
+  also when together they bring the numbers back to what the page showed. Drizzle raises the
+  version in every `update()` of the table, as it sets `updated_at`, so no write in the app can
+  forget it; raw SQL and data migrations must raise it themselves.
 - **Rules no CHECK can see** (they span rows), kept by the writing service in one transaction:
   `stock_levels.reserved` equals the sum of the variant's active reservations; order item line
   totals add up to `orders.subtotal_amount`; every status change writes
@@ -771,7 +771,7 @@ must be empty before launch (ADR 0018, #184).
 | `order.shipped` | orders | **today:** `notifications.order_shipped` emails the waybill number (#265) |
 | `order.delivered`, `order.returned` | orders | none yet (Nova Poshta texts on arrival; returned goods are restocked by hand) |
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
-| `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`) or a received return (#265) |
+| `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`), a received return (#265), or, for a parcel staff closed, that it was not delivered (#433) |
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
 | `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
@@ -791,6 +791,7 @@ must be empty before launch (ADR 0018, #184).
 | `user.password_reset_requested` | users (`POST /auth/password-reset/request`, only for an existing account) | **today:** `notifications.password_reset` makes a fresh token and emails the reset link (ADR 0012 amendment) |
 | `user.second_factor_changed` | users (every `second_factor.*` audit entry: turned on, moved to another phone, reset, a recovery code used, new recovery codes) | **today:** `notifications.second_factor_changed` emails the person what changed and what to do if it was not them (#473) |
 | `shipment.failed` | shipping (Nova Poshta refused a waybill for a job, or did not answer for 24 hours) | **today:** `notifications.alert_shipment_failed` alerts staff (#470) |
-| `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253) | none yet: emails (4j). The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
+| `shipment.accepted`, `shipment.arrived`, `shipment.delivered`, `shipment.returning`, `shipment.returned`, `shipment.lost` | shipping (tracking, #253; `shipment.returned` also when staff close a parcel, #433) | **today:** `fiscalization.drop_cod_draft_returned` drops a COD receipt draft on `shipment.returned` (#303); `notifications.alert_parcel_lost` alerts staff to `shipment.lost` (#433). None for the others. The tracking job itself moves the order (`parcel_accepted`, `parcel_delivered`, `parcel_returned`), consumes the reservation and marks a COD payment collected, in the same transaction |
+| `shipment.tracking_stopped` | shipping (tracking gave up: 60 days, or the waybill is gone at Nova Poshta) | **today:** `notifications.alert_tracking_stopped` alerts staff (#433) |
 
 The exact list grows with the phases that build each consumer.

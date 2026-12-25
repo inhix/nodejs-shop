@@ -29,6 +29,7 @@ export function allowedActions(facts: ActionFacts): AdminOrderAction[] {
       staffMay(order, 'cancel_requested') &&
       !shipment.live &&
       !payments.some((payment) => isAttemptInProgress(payment)),
+    close_parcel: shipment.close && staffMay(order, 'parcel_returned'),
     return: staffMay(order, 'return_received'),
     refund_by_transfer: refusedRefund(refunds) !== undefined,
     record_refund: refunds.some((refund) => isRecordable(refund)),

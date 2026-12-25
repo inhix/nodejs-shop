@@ -153,8 +153,8 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
 - **An order completes when its return period ends** (*amended by #472 (T19), 2026-12-25: 14 whole
   days after the day of delivery, in Kyiv; before, a parcel collected between 00:00 and 04:00 lost
   part of the 14th day*). A scheduled job applies
-  `return_period_ended` to orders `delivered` longer than the return period (a config value,
-  14 days by default, matching the consumer return period under Ukrainian law; to be
+  `return_period_ended` to orders `delivered` longer than the return period (14 days, a
+  constant in the code, `RETURN_PERIOD_DAYS`, matching the consumer return period under Ukrainian law; to be
   confirmed with the accountant). Staff may register a return (`return_received`) only
   while the order is `delivered`; goods announced for return in time but arriving after
   completion are handled as the exception below. Reports treat `completed` as final revenue.
@@ -166,6 +166,12 @@ events (receipts, emails, stock changes, waybills) are defined in the phases tha
 - **A card parcel the customer never collects** stays `shipped` (the shipment's own status
   shows it returning) until it is back with us, then goes to `refund_pending`. `returned` is
   for COD only, because no money was taken.
+- *Amended by #433 (R2), 2026-12-25:* **staff apply `parcel_returned` only to a parcel tracking
+  cannot finish**: Nova Poshta lost it, or the shop stopped tracking it (ADR 0020). The parcel then
+  need not be back with us: it is enough that the customer will not get it. The order ends as after
+  a normal return (`returned` for COD, `refund_pending` for card), so its money goes back and it no
+  longer counts towards the COD limit. The stock does not change: the goods left it when the parcel
+  did, and staff add them again if they came back.
 - **The order status tracks the goods, not the money.** Payment and settlement live in the
   payments module, as most commerce platforms separate order and payment status. For COD,
   `delivered` means the customer has paid the carrier, because the parcel is not handed

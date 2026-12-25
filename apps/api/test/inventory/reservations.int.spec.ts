@@ -82,6 +82,10 @@ describe('stock reservations (real Postgres)', () => {
     return row;
   }
 
+  async function versionOf(variantId: string): Promise<number> {
+    return (await inventory.stockFor([variantId])).get(variantId)?.version ?? 0;
+  }
+
   const reserve = (orderId: string, lines: ReservationLine[]) =>
     database.db.transaction((tx) => inventory.reserve(orderId, lines, tx));
   const release = (orderId: string) =>
@@ -341,6 +345,63 @@ describe('stock reservations (real Postgres)', () => {
     expect(new Set(await drift())).toEqual(new Set([0]));
   });
 
+  describe('the version of a stock row (#484 W1)', () => {
+    it('rises by one with every kind of change, and only for the variants changed', async () => {
+      const variantId = await stocked(10);
+      const other = await stocked(10);
+      const [first, second] = [await order(), await order()];
+      const lines = [{ variantId, quantity: 2 }];
+      expect(await versionOf(variantId)).toBe(1);
+
+      await reserve(first, lines);
+      expect(await versionOf(variantId)).toBe(2);
+      await release(first);
+      expect(await versionOf(variantId)).toBe(3);
+      await reserve(second, lines);
+      await consume(second);
+      expect(await versionOf(variantId)).toBe(5);
+      const saved = await database.db.transaction((tx) =>
+        inventory.setAvailable(
+          variantId,
+          { available: 7, version: 5, reason: 'count' },
+          { actorId: null, requestId: null },
+          tx,
+        ),
+      );
+      expect(saved.version).toBe(6);
+      expect(await versionOf(variantId)).toBe(6);
+      expect(await versionOf(other)).toBe(1);
+    });
+
+    it('stays when nothing changed: a repeated release, or an order that was refused', async () => {
+      const variantId = await stocked(2);
+      const orderId = await order();
+      await reserve(orderId, [{ variantId, quantity: 2 }]);
+      await release(orderId);
+      await release(orderId);
+      await expect(reserve(await order(), [{ variantId, quantity: 3 }])).rejects.toThrow(
+        InsufficientStockError,
+      );
+      expect(await versionOf(variantId)).toBe(3);
+    });
+
+    it('rises with a write that does not name it, so new code cannot forget it', async () => {
+      const variantId = await stocked(10);
+      const change = () =>
+        database.db
+          .update(stockLevels)
+          .set({ onHand: sql`${stockLevels.onHand} - 1` })
+          .where(eq(stockLevels.variantId, variantId));
+      await Promise.all([change(), change(), change()]);
+      expect(await versionOf(variantId)).toBe(4);
+      await database.db
+        .insert(stockLevels)
+        .values({ variantId })
+        .onConflictDoUpdate({ target: stockLevels.variantId, set: { onHand: 1 } });
+      expect(await versionOf(variantId)).toBe(5);
+    });
+  });
+
   // Fabric counts in 10 cm steps: 45.3 m on the roll, 2.5 m of it ordered.
   describe.each([
     { measure: 'piece', onHand: 10, ordered: 2 },
@@ -352,15 +413,19 @@ describe('stock reservations (real Postgres)', () => {
       const variantId = await stocked(onHand, measure);
       const orderId = await order();
       await reserve(orderId, [{ variantId, quantity: ordered }]);
-      return { variantId, orderId };
+      return { variantId, orderId, version: await versionOf(variantId) };
     }
     type Counted = Awaited<ReturnType<typeof counted>>;
 
-    /** Saves `available` as free to sell, on the stock that `counted` gives. */
-    const count = (variantId: string, available: number, tx: Transaction) =>
+    /** Saves `available` as free to sell, on the stock that `counted` gave. */
+    const count = (
+      { variantId, version }: Pick<Counted, 'variantId' | 'version'>,
+      available: number,
+      tx: Transaction,
+    ) =>
       inventory.setAvailable(
         variantId,
-        { available, expectedOnHand: onHand, expectedReserved: ordered, reason: 'count' },
+        { available, version, reason: 'count' },
         { actorId: null, requestId: null },
         tx,
       );
@@ -386,23 +451,42 @@ describe('stock reservations (real Postgres)', () => {
       ],
       [
         "a colleague's delivery",
-        ({ variantId }, tx) => count(variantId, FREE + NEW, tx),
+        (at, tx) => count(at, FREE + NEW, tx),
         { onHand: onHand + NEW, reserved: ordered },
       ],
       [
         'a delivery that an order took whole, so as much is free as before',
-        async ({ variantId }, tx) => {
-          await count(variantId, FREE + NEW, tx);
+        async (at, tx) => {
+          const { variantId } = at;
+          await count(at, FREE + NEW, tx);
           await inventory.reserve(await order(), [{ variantId, quantity: NEW }], tx);
         },
         { onHand: onHand + NEW, reserved: ordered + NEW },
       ],
+      [
+        'an order placed and cancelled, so both numbers are as before',
+        async ({ variantId }, tx) => {
+          const placed = await order();
+          await inventory.reserve(placed, [{ variantId, quantity: NEW }], tx);
+          await inventory.release(placed, tx);
+        },
+        { onHand, reserved: ordered },
+      ],
+      [
+        "a colleague's change and its correction, so both numbers are as before",
+        async (at, tx) => {
+          const { version } = await count(at, FREE + NEW, tx);
+          await count({ ...at, version }, FREE, tx);
+        },
+        { onHand, reserved: ordered },
+      ],
     ];
 
     it('a parcel accepted after the count takes its goods off once', async () => {
-      const { variantId, orderId } = await counted();
+      const at = await counted();
+      const { variantId, orderId } = at;
       // The parcel is packed: exactly what is free lies on the shelf.
-      await database.db.transaction((tx) => count(variantId, FREE, tx));
+      await database.db.transaction((tx) => count(at, FREE, tx));
       expect(await stockOf(variantId)).toEqual({ onHand, reserved: ordered });
       await consume(orderId);
       expect(await stockOf(variantId)).toEqual({ onHand: FREE, reserved: 0 });
@@ -419,7 +503,7 @@ describe('stock reservations (real Postgres)', () => {
       });
       await happened.opened;
       const second = database.db
-        .transaction((tx) => count(at.variantId, FREE - 1, tx))
+        .transaction((tx) => count(at, FREE - 1, tx))
         .catch((error: unknown) => error);
       try {
         await waitForLockWait(database.pool);
@@ -432,7 +516,8 @@ describe('stock reservations (real Postgres)', () => {
     });
 
     it('a checkout that fails in the end does not stop the waiting count', async () => {
-      const { variantId } = await counted();
+      const at = await counted();
+      const { variantId } = at;
       const happened = gate();
       const fail = gate();
       const first = database.db
@@ -444,7 +529,7 @@ describe('stock reservations (real Postgres)', () => {
         })
         .catch((error: unknown) => error);
       await happened.opened;
-      const second = database.db.transaction((tx) => count(variantId, FREE - 1, tx));
+      const second = database.db.transaction((tx) => count(at, FREE - 1, tx));
       try {
         await waitForLockWait(database.pool);
       } finally {
@@ -457,14 +542,14 @@ describe('stock reservations (real Postgres)', () => {
 
     /** Saves a count, and starts `event` while the count's transaction is still open. */
     async function countThen<T>(
-      variantId: string,
+      at: Counted,
       available: number,
       event: (tx: Transaction) => Promise<T>,
     ): Promise<unknown> {
       const saved = gate();
       const commit = gate();
       const first = database.db.transaction(async (tx) => {
-        await count(variantId, available, tx);
+        await count(at, available, tx);
         saved.open();
         await commit.opened;
       });
@@ -485,14 +570,15 @@ describe('stock reservations (real Postgres)', () => {
       ['an accepted parcel', EVENTS[2]?.[1], { onHand: FREE - 1, reserved: 0 }],
     ])('the count first: %s that waited builds on it', async (_name, event, left) => {
       const at = await counted();
-      await countThen(at.variantId, FREE - 1, async (tx) => event?.(at, tx));
+      await countThen(at, FREE - 1, async (tx) => event?.(at, tx));
       expect(await stockOf(at.variantId)).toEqual(left);
     });
 
     it('the count first: a checkout cannot take more than was counted', async () => {
-      const { variantId } = await counted();
+      const at = await counted();
+      const { variantId } = at;
       const orderId = await order();
-      const outcome = await countThen(variantId, NEW - 1, (tx) =>
+      const outcome = await countThen(at, NEW - 1, (tx) =>
         inventory.reserve(orderId, [{ variantId, quantity: NEW }], tx),
       );
       expect(outcome).toBeInstanceOf(InsufficientStockError);
@@ -500,10 +586,10 @@ describe('stock reservations (real Postgres)', () => {
     });
 
     it('the count first: a colleague who counted on the old stock is refused', async () => {
-      const { variantId } = await counted();
-      const outcome = await countThen(variantId, FREE - 1, (tx) => count(variantId, FREE, tx));
+      const at = await counted();
+      const outcome = await countThen(at, FREE - 1, (tx) => count(at, FREE, tx));
       expect(outcome).toMatchObject({ code: 'stock_changed' });
-      expect(await stockOf(variantId)).toEqual({ onHand: onHand - 1, reserved: ordered });
+      expect(await stockOf(at.variantId)).toEqual({ onHand: onHand - 1, reserved: ordered });
     });
   });
 });
