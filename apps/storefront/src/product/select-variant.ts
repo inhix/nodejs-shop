@@ -22,29 +22,36 @@ export function selectVariant<V extends Pick<ProductVariant, 'id' | 'inStock'>>(
 
 /** One choice of an attribute: its value, the variant it opens, and that variant's state. */
 export interface VariantOption {
-  value: string;
-  /** The variant with this value and the other chosen values, or the first with this value. */
+  /** `null`: the variants without this attribute. */
+  value: string | null;
+  /** The variant this choice opens. */
   variantId: string;
   selected: boolean;
+  /** Whether any variant with this value can be bought, not only the one it opens. */
   inStock: boolean;
-  /** The colour's shade, when the variant has one (ADR 0033). */
+  /** The colour's shade, when the variant has one (ADR 0033); always `null` for other attributes. */
   swatchHex: string | null;
 }
 
 export interface VariantDimension {
   /** The attribute's key, e.g. `color` or `size`. */
   key: string;
-  /** The chosen variant's value of it. */
-  selectedValue: string | undefined;
+  /** The chosen variant's value of it; `null` when it has none. */
+  selectedValue: string | null;
   options: VariantOption[];
 }
 
 type OptionVariant = Pick<ProductVariant, 'id' | 'inStock' | 'attributes' | 'swatchHex'>;
 
+/** The attribute that `swatchHex` is the shade of. */
+const COLOR_KEY = 'color';
+
 /**
  * The product page's choices (#383): each attribute the variants have, with its values in the
  * order they first appear. A value opens the variant that keeps the other chosen values, or, if
- * there is no such variant, the first one with that value. A product with one variant has none.
+ * there is no such variant, the first in stock with that value, or else the first (#432).
+ * Variants that lack an attribute others have are its last choice: without it, no link would
+ * lead to them. A product with one variant has no choices.
  */
 export function variantDimensions(
   variants: readonly OptionVariant[],
@@ -53,24 +60,30 @@ export function variantDimensions(
   if (variants.length < 2) return [];
   const keys = [...new Set(variants.flatMap((variant) => Object.keys(variant.attributes)))];
   return keys.map((key) => {
-    const values = [...new Set(variants.flatMap((variant) => variant.attributes[key] ?? []))];
+    const valueOf = (variant: OptionVariant) => variant.attributes[key] ?? null;
+    const all = new Set(variants.map(valueOf));
+    const values = [
+      ...[...all].filter((value) => value !== null),
+      ...(all.has(null) ? [null] : []),
+    ];
     const keeps = (variant: OptionVariant) =>
       keys.every(
         (other) => other === key || variant.attributes[other] === selected.attributes[other],
       );
     return {
       key,
-      selectedValue: selected.attributes[key],
+      selectedValue: valueOf(selected),
       options: values.map((value) => {
-        const withValue = variants.filter((variant) => variant.attributes[key] === value);
-        const target = withValue.find(keeps) ?? withValue[0];
+        const withValue = variants.filter((variant) => valueOf(variant) === value);
+        const target =
+          withValue.find(keeps) ?? withValue.find((variant) => variant.inStock) ?? withValue[0];
         if (target === undefined) throw new RangeError('Every value comes from a variant');
         return {
           value,
           variantId: target.id,
-          selected: selected.attributes[key] === value,
-          inStock: target.inStock,
-          swatchHex: target.swatchHex,
+          selected: valueOf(selected) === value,
+          inStock: withValue.some((variant) => variant.inStock),
+          swatchHex: key === COLOR_KEY ? target.swatchHex : null,
         };
       }),
     };
