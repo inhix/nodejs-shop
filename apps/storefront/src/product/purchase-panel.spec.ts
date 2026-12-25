@@ -56,7 +56,8 @@ function choices(variants: ProductVariant[], name: string, locale: Locale = 'uk'
   return nav.match(/<a .*?<\/a>/gs) ?? [];
 }
 
-const text = (link: string | undefined) => link?.replaceAll(/<[^>]*>/g, '');
+/** What stands between the tags. */
+const text = (link = '') => Array.from(link.matchAll(/>([^<]+)/g), ([, words]) => words).join('');
 
 describe('the option picker', () => {
   const tees = [
