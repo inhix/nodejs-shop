@@ -147,6 +147,10 @@ export const receipt = (over: Partial<Of<'receipts'>> = {}): Of<'receipts'> => (
   taxUrl: null,
   issuedAt: AT,
   failureReason: null,
+  recordable: false,
+  recordedAt: null,
+  recordedBy: null,
+  recordedByName: null,
   createdAt: AT,
   ...over,
 });

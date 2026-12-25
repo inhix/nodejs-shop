@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, eq, gt, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -85,7 +85,7 @@ export class CodReceiptsService {
     if (moved) {
       // A new waybill for the order (the old one cancelled): its draft goes, if it is still there.
       if (row.draftRef !== null) await provider.deleteCodDraft(row.draftRef);
-      await this.db
+      const [reopened] = await this.db
         .update(fiscalReceipts)
         .set({
           status: 'pending',
@@ -94,7 +94,10 @@ export class CodReceiptsService {
           draftRef: null,
           amount: waybill.codAmount,
         })
-        .where(eq(fiscalReceipts.id, row.id));
+        // Collected and recorded by staff while the old draft was being deleted (#433 R3).
+        .where(and(eq(fiscalReceipts.id, row.id), ne(fiscalReceipts.status, 'issued')))
+        .returning({ id: fiscalReceipts.id });
+      if (reopened === undefined) return 'already_registered';
     }
 
     await this.receipts.checkRegister(provider);

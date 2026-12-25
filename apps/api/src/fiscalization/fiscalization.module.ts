@@ -10,6 +10,7 @@ import { RedisTokenStore } from './checkbox/token-store.js';
 import { FISCAL_PROVIDER } from './fiscal-provider.js';
 import type { FiscalProvider } from './fiscal-provider.js';
 import { FiscalReceiptsReader } from './fiscal-receipts.reader.js';
+import { HandReceiptsService } from './hand-receipts.service.js';
 import { FISCAL_SETTINGS, FiscalReceiptsService } from './fiscal-receipts.service.js';
 import type { FiscalSettings } from './fiscal-receipts.service.js';
 import { CloseShiftJob } from './close-shift.job.js';
@@ -47,10 +48,13 @@ export function fiscalSettings(config: AppConfig): FiscalSettings {
   };
 }
 
-/** Fiscal receipts in the API process: read-only, for the staff order view (#261). */
+/**
+ * Fiscal receipts in the API process: read for the staff order view (#261), and recorded when staff
+ * issued one by hand (#433 R3). Only the worker talks to Checkbox.
+ */
 @Module({
-  providers: [FiscalReceiptsReader],
-  exports: [FiscalReceiptsReader],
+  providers: [FiscalReceiptsReader, HandReceiptsService],
+  exports: [FiscalReceiptsReader, HandReceiptsService],
 })
 export class FiscalizationModule {}
 

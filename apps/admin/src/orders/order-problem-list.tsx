@@ -10,6 +10,8 @@ export function OrderProblemList({ order }: { order: AdminOrder }) {
   const problems = orderProblems(order);
   if (problems.length === 0) return null;
   const blocked = order.codBlocks.some((block) => block.target === 'account') ? 'account' : 'phone';
+  // Cash on delivery before the parcel is collected: a new waybill gets a new try (#423 M5).
+  const receipt = order.receipts.some(({ recordable }) => recordable) ? 'byHand' : 'notDue';
   return (
     <section aria-label={t('title')} className="flex flex-col gap-2">
       {problems.map((problem) => (
@@ -19,7 +21,9 @@ export function OrderProblemList({ order }: { order: AdminOrder }) {
           <AlertDescription>
             {problem === 'cod_blocked'
               ? t(`cod_blocked.advice.${blocked}`)
-              : t(`${problem}.advice`)}
+              : problem === 'receipt_failed'
+                ? t(`receipt_failed.advice.${receipt}`)
+                : t(`${problem}.advice`)}
           </AlertDescription>
         </Alert>
       ))}

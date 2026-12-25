@@ -5,6 +5,7 @@ import type {
   AdminOrderListQuery,
   OrderProblemFilter,
   OrderStatus,
+  RecordReceiptRequest,
   RecordRefundRequest,
   ShipmentStatus,
   User,
@@ -20,9 +21,11 @@ import { OrdersService } from '../orders/orders.service.js';
 import type { AdminOrderFilter } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { FiscalReceiptsReader } from '../fiscalization/fiscal-receipts.reader.js';
+import { HandReceiptsService } from '../fiscalization/hand-receipts.service.js';
+import type { HandReceiptOutcome } from '../fiscalization/hand-receipts.service.js';
 import { CodBlocksService } from './cod-blocks.service.js';
 import { DiscountsService } from './discounts.service.js';
-import { allowedActions, orderState } from './admin-order-actions.js';
+import { allowedActions, orderState, receiptRecordable } from './admin-order-actions.js';
 import { PaymentProviderError } from '../payments/payment-provider.js';
 import {
   isRecordable,
@@ -65,7 +68,10 @@ type Refusal =
   | 'parcel_not_closable'
   | 'refund_not_refused'
   | 'refund_not_recordable'
-  | 'refund_recorded_differently';
+  | 'refund_recorded_differently'
+  | 'receipt_not_recordable'
+  | 'receipt_recorded_differently'
+  | 'fiscal_code_taken';
 
 const REFUSALS: Record<Refusal, string> = {
   order_not_fulfillable: 'Fulfilment starts from a paid card order or a confirmed COD order.',
@@ -80,6 +86,21 @@ const REFUSALS: Record<Refusal, string> = {
   refund_not_recordable: 'This order has no such refund waiting to be recorded.',
   refund_recorded_differently:
     'This transfer was already recorded with another reference, or by somebody else. The money may have been sent twice.',
+  receipt_not_recordable:
+    'The shop still tries to issue this receipt, or has issued it. Only a failed one can be recorded, and a sale receipt only once the order is paid.',
+  receipt_recorded_differently:
+    'This receipt was already recorded with another fiscal code. The customer may have two receipts.',
+  fiscal_code_taken: 'Another receipt already has this fiscal code.',
+};
+
+/** Why a receipt issued by hand is not recorded. */
+const RECEIPT_REFUSALS: Record<
+  Exclude<HandReceiptOutcome, 'recorded' | 'already_recorded' | 'not_found'>,
+  Refusal
+> = {
+  not_recordable: 'receipt_not_recordable',
+  recorded_differently: 'receipt_recorded_differently',
+  code_taken: 'fiscal_code_taken',
 };
 
 /**
@@ -101,6 +122,7 @@ export class AdminOrdersService {
     @Inject(ShipmentsService) private readonly shipments: ShipmentsService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
     @Inject(FiscalReceiptsReader) private readonly receipts: FiscalReceiptsReader,
+    @Inject(HandReceiptsService) private readonly handReceipts: HandReceiptsService,
     @Inject(DiscountsService) private readonly discounts: DiscountsService,
     @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
     @Inject(StaffNamesReader) private readonly staffNames: StaffNamesReader,
@@ -180,6 +202,7 @@ export class AdminOrdersService {
       [
         ...order.timeline.map(staffIdOf),
         ...refunds.map((refund) => refund.recordedBy),
+        ...receipts.map((receipt) => receipt.recordedBy),
         ...blocks.map((block) => block.createdBy),
       ].filter((id) => id !== null),
     );
@@ -193,12 +216,17 @@ export class AdminOrdersService {
         recordable: isRecordable(refund),
         recordedByName: nameOf(refund.recordedBy),
       })),
-      receipts,
+      receipts: receipts.map((receipt) => ({
+        ...receipt,
+        recordable: receiptRecordable(receipt, payments),
+        recordedByName: nameOf(receipt.recordedBy),
+      })),
       shipment,
       allowedActions: allowedActions({
         order: orderState(order),
         payments,
         refunds,
+        receipts,
         shipment: options,
       }),
       discountCode,
@@ -537,6 +565,43 @@ export class AdminOrdersService {
     return this.get(orderId);
   }
 
+  /**
+   * Staff issued by hand a receipt the shop could not (#433 R3): it is recorded with its fiscal code,
+   * and no job sends or reports it again. A repeat is a no-op.
+   */
+  async recordReceipt(
+    orderId: string,
+    { receiptId, fiscalCode }: RecordReceiptRequest,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminOrder> {
+    if ((await this.orders.adminView(orderId)) === undefined) throw notFound();
+    await this.db.transaction(async (tx) => {
+      const recorded = { receiptId, fiscalCode, actorId: actor.id };
+      const outcome = await this.handReceipts.record(orderId, recorded, tx);
+      if (outcome === 'already_recorded') return;
+      if (outcome === 'not_found') throw notFound('No such receipt on this order.');
+      if (outcome !== 'recorded') {
+        throw this.refused(RECEIPT_REFUSALS[outcome], 'record_receipt', actor.id, orderId);
+      }
+      await this.audit.record(
+        {
+          action: 'fiscal_receipt.recorded_by_hand',
+          entityType: 'fiscal_receipt',
+          entityId: receiptId,
+          changes: {
+            status: { from: 'failed', to: 'issued' },
+            fiscalCode: { from: null, to: fiscalCode },
+          },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      this.logger.log({ orderId, actorId: actor.id, receiptId }, 'Receipt issued by hand recorded');
+    });
+    return this.get(orderId);
+  }
+
   /** Logs a refused staff action (who, which order, why), then returns its 409. */
   private refused(
     refusal: Refusal,
@@ -565,5 +630,5 @@ function search(q: string): Pick<AdminOrderFilter, 'number' | 'phone' | 'email'>
   return { number: 0 };
 }
 
-const notFound = () =>
-  new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail: 'No such order.' });
+const notFound = (detail = 'No such order.') =>
+  new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail });

@@ -33,6 +33,7 @@ export function OrderDetails({ order, backTo }: OrderDetailsProps) {
         method={order.paymentMethod}
         money={returned ? 'returned' : order.payment.state === 'paid' ? 'held' : 'none'}
         refunds={order.refunds}
+        receipts={order.receipts}
       />
       <OrderHints order={order} />
       <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">

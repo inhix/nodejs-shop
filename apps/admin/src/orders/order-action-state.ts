@@ -9,6 +9,7 @@ export const ORDER_PAGE_ACTIONS = [
   'late_return',
   'refund_by_transfer',
   'record_refund',
+  'record_receipt',
 ] as const satisfies readonly AdminOrderAction[];
 
 export type OrderPageAction = (typeof ORDER_PAGE_ACTIONS)[number];
@@ -26,6 +27,9 @@ const REFUSALS = [
   'refund_not_refused',
   'refund_not_recordable',
   'refund_recorded_differently',
+  'receipt_not_recordable',
+  'receipt_recorded_differently',
+  'fiscal_code_taken',
   // This app's own: somebody was first, and the reason typed now is not kept (#477 V23).
   'cancelled_before',
   'returned_before',
@@ -68,6 +72,8 @@ export interface OrderActionState {
   readonly action?: OrderPageAction;
   /** `record_refund`: which refund. */
   readonly refundId?: string;
+  /** `record_receipt`: which receipt. */
+  readonly receiptId?: string;
   readonly result?: 'done' | OrderActionRefusal;
   /** The reason or number was refused; nothing was sent. */
   readonly invalid?: boolean;

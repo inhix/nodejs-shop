@@ -162,6 +162,12 @@ export class FiscalReceiptsService {
     if (row === undefined) throw new Error(`No receipt row for refund ${refundId}`);
     if (row.status === 'issued') return 'already_issued';
     if (row.status === 'failed') return 'failed';
+    if (sale.recordedAt !== null) {
+      // Checkbox does not know that receipt by our ID, and staff's number is no ID: the return is
+      // made by hand too, and `fail` tells them (#433 R3).
+      await this.fail(row.id, 'sale_receipt_by_hand', { refundId, saleReceiptId: sale.id });
+      return 'failed';
+    }
     if (sale.status === 'failed') {
       // Nothing to return against: staff settle the sale first (decision 1).
       await this.fail(row.id, 'sale_receipt_failed', { refundId, saleReceiptId: sale.id });
@@ -232,7 +238,7 @@ export class FiscalReceiptsService {
       });
     }
     if (outcome.status === 'failed') return this.fail(receiptId, outcome.reason, context);
-    await this.db
+    const [saved] = await this.db
       .update(fiscalReceipts)
       .set({
         status: 'issued',
@@ -241,7 +247,17 @@ export class FiscalReceiptsService {
         issuedAt: outcome.issuedAt,
         failureReason: null,
       })
-      .where(eq(fiscalReceipts.id, receiptId));
+      .where(and(eq(fiscalReceipts.id, receiptId), isNull(fiscalReceipts.recordedAt)))
+      .returning({ id: fiscalReceipts.id });
+    if (saved === undefined) {
+      // Another worker gave it up and staff issued it by hand, all while this one was sending it.
+      // Their number stays on the order; the other one is only here.
+      this.logger.error(
+        { receiptId, fiscalCode: outcome.fiscalCode, ...context },
+        'Checkbox issued a receipt that staff recorded by hand: the customer has two',
+      );
+      return 'already_issued';
+    }
     this.logger.log(
       { receiptId, kind: receipt.kind, ...context },
       receipt.kind === 'sale' ? 'Sale receipt issued' : 'Return receipt issued',

@@ -73,8 +73,8 @@ export type WaybillFilter = z.infer<typeof waybillFilterSchema>;
  * - `transfer_due`: staff still have to send the refund from the bank and record it;
  * - `refund_refused`: the bank refused the refund, and no other one is open or done;
  * - `excess_payment`: money taken twice or too late, and not given back yet;
- * - `receipt_failed`: a fiscal receipt failed in the last 30 days. A receipt issued by hand in
- *   Checkbox does not clear the mark, so older ones would only pile up.
+ * - `receipt_failed`: a fiscal receipt failed in the last 30 days, and nobody has recorded one
+ *   issued by hand (#433 R3).
  */
 export const ORDER_PROBLEM_FILTERS = [
   'transfer_due',
@@ -86,7 +86,7 @@ export const ORDER_PROBLEM_FILTERS = [
 export const orderProblemFilterSchema = z.enum(ORDER_PROBLEM_FILTERS).meta({
   id: 'OrderProblemFilter',
   description:
-    'Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days).',
+    'Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days, and none issued by hand is recorded).',
 });
 
 export type OrderProblemFilter = z.infer<typeof orderProblemFilterSchema>;
@@ -196,7 +196,7 @@ export const adminRefundSchema = z
 
 export type AdminRefund = z.infer<typeof adminRefundSchema>;
 
-/** A fiscal receipt issued through Checkbox for the order (ADR 0021, #261). */
+/** A fiscal receipt of the order, issued through Checkbox or by hand (ADR 0021, #261, #433). */
 export const adminFiscalReceiptSchema = z
   .object({
     id: z.uuid(),
@@ -206,12 +206,23 @@ export const adminFiscalReceiptSchema = z
     /** Sale receipts: the payment; return receipts: the refund. */
     paymentId: z.uuid().nullable(),
     refundId: z.uuid().nullable(),
-    /** The tax service's number and link, once issued. */
+    /** The tax service's number and link, once issued. By hand: the number staff typed, no link. */
     fiscalCode: z.string().nullable(),
     taxUrl: z.string().nullable(),
+    /** Null for one issued by hand: only `recordedAt` is known. */
     issuedAt: z.iso.datetime({ offset: true }).nullable(),
-    /** Why it failed: Checkbox's status or error code, or `total_mismatch`, `sale_receipt_failed`. */
+    /**
+     * Why the shop could not issue it: Checkbox's status or error code, `total_mismatch`,
+     * `sale_receipt_failed` or `sale_receipt_by_hand`. Kept when it was then issued by hand.
+     */
     failureReason: z.string().nullable(),
+    /** `POST /admin/orders/{id}/receipt/recorded` would take it now. */
+    recordable: z.boolean(),
+    /** When staff recorded it as issued by hand (#433 R3); null for one the shop issued. */
+    recordedAt: z.iso.datetime({ offset: true }).nullable(),
+    recordedBy: z.uuid().nullable(),
+    /** Their name, last name first. */
+    recordedByName: z.string().nullable(),
     createdAt: z.iso.datetime({ offset: true }),
   })
   .meta({ id: 'AdminFiscalReceipt' });
@@ -250,7 +261,7 @@ export const adminTimelineEntrySchema = z
 
 /**
  * What staff can do to an order right now (#415), so the admin shows only the buttons that work:
- * the order's own steps, its waybill, and refunds by bank transfer.
+ * the order's own steps, its waybill, refunds by bank transfer, and receipts issued by hand.
  */
 export const ADMIN_ORDER_ACTIONS = [
   'start_fulfilment',
@@ -261,6 +272,7 @@ export const ADMIN_ORDER_ACTIONS = [
   'late_return',
   'refund_by_transfer',
   'record_refund',
+  'record_receipt',
   'create_shipment',
   'delete_shipment',
 ] as const;
@@ -268,7 +280,7 @@ export const ADMIN_ORDER_ACTIONS = [
 export const adminOrderActionSchema = z.enum(ADMIN_ORDER_ACTIONS).meta({
   id: 'AdminOrderAction',
   description:
-    'A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
+    'A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `late_return`, `refund_by_transfer`, `record_refund` and `record_receipt` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).',
 });
 
 export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
@@ -362,3 +374,15 @@ export const recordRefundRequestSchema = z
   .meta({ id: 'RecordRefundRequest' });
 
 export type RecordRefundRequest = z.infer<typeof recordRefundRequestSchema>;
+
+/** `POST /admin/orders/{id}/receipt/recorded`: a failed receipt that staff issued by hand (#433). */
+export const recordReceiptRequestSchema = z
+  .strictObject({
+    /** Which receipt: a sale's and its return's can both have failed. */
+    receiptId: z.uuid(),
+    /** The number on the receipt. Its form is the tax service's, so only spaces are refused. */
+    fiscalCode: lineTextSchema(64).refine((code) => !/\s/.test(code), 'Must not contain spaces.'),
+  })
+  .meta({ id: 'RecordReceiptRequest' });
+
+export type RecordReceiptRequest = z.infer<typeof recordReceiptRequestSchema>;

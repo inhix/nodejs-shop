@@ -486,10 +486,12 @@ erDiagram
         text status "pending | issued | failed"
         int amount
         uuid related_receipt_id FK "return receipts: the sale receipt"
-        text fiscal_code "from Checkbox once issued"
+        text fiscal_code "from Checkbox once issued, or typed by staff"
         text tax_url
         timestamptz issued_at
         text failure_reason "Checkbox's status or error code; staff decide"
+        timestamptz recorded_at "issued by hand and recorded by staff (#433)"
+        uuid recorded_by FK "the staff member"
         text waybill_number "COD sale receipts: the waybill its draft is under"
         text draft_ref "COD: the draft's ID at Checkbox"
         uuid provider_receipt_id "COD: the receipt Checkbox made from the draft"
@@ -594,6 +596,8 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   ADR 0022).
 - **Fiscal receipts:** a `CHECK` that a sale receipt has `payment_id` and no `refund_id`, and
   a return receipt the opposite; the unique keys give one receipt per payment and per refund.
+  A receipt recorded as issued by hand names who recorded it and stays `issued`, so nothing can
+  put it back in the queue (#433).
 - **Carts:** one cart per user (`UNIQUE (user_id)`), and a guest cart is found by the hash of
   its cookie token, never the token itself. A `CHECK` gives every cart exactly one owner, and
   only guest carts have an expiry. A cart stores quantities only: prices come from the catalog
@@ -777,9 +781,9 @@ must be empty before launch (ADR 0018, #184).
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
 | `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`), a received return (#265), or, for a parcel staff closed, that it was not delivered (#433) |
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
-| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
+| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
-| `payment.expired` | payments | notifications (Phase 4) |
+| `payment.expired` | payments | none planned yet |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.payment_excess` tells the customer it goes back and why (#433); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
