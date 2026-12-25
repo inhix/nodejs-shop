@@ -1,8 +1,13 @@
+import { inspect } from 'node:util';
+
 import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
+import { pino } from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { serializeError } from '../../logging/error-serializer.js';
+import { EmailSendError } from '../email-sender.js';
 import type { EmailMessage } from '../email-sender.js';
 import { MailpitEmailSender } from './mailpit-email-sender.js';
 import { SesEmailSender } from './ses-email-sender.js';
@@ -133,6 +138,24 @@ describe('SES sender (#263)', () => {
     });
   });
 
+  it("keeps SES's own text out of the error and what is logged of it (#476 U11)", async () => {
+    answer(400, { message: 'Address olena@example.com is on no list' }, 'MessageRejected');
+    const error: unknown = await new SesEmailSender(client, undefined).send(message).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    const lines: string[] = [];
+    pino({ serializers: { err: serializeError } }, { write: (line) => lines.push(line) }).error({
+      err: error,
+    });
+
+    expect(error).toBeInstanceOf(EmailSendError);
+    expect(inspect(error, { depth: null, showHidden: true })).not.toContain('olena');
+    expect(lines.join('')).not.toContain('olena');
+    // What is left to find it by.
+    expect(lines.join('')).toContain('SES refused the email: MessageRejected (HTTP 400)');
+  });
+
   it.each([
     'Email address is not verified. The following identities failed the check in region EU-CENTRAL-1: shop.example.ua',
     'Account is paused',
@@ -142,6 +165,8 @@ describe('SES sender (#263)', () => {
     await expect(new SesEmailSender(client, undefined).send(message)).rejects.toMatchObject({
       code: 'MessageRejected',
       retryable: true,
+      // Says which problem, or the log would only name a refused message.
+      message: expect.stringMatching(/not verified|account is paused|configuration set/i) as string,
     });
   });
 });

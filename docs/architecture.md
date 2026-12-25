@@ -772,7 +772,7 @@ must be empty before launch (ADR 0018, #184).
 | Event | Producer | Consumers (the phase each comes in) |
 |---|---|---|
 | `order.placed` | orders | **today:** `notifications.order_placed` emails the confirmation (#263; a guest's carries the order link) |
-| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
+| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | **today:** `notifications.order_switched_to_cod` emails that nothing is due by card any more (#476) |
 | `order.paid` | orders | **today:** `notifications.order_paid` emails "payment received" (#265) |
 | `order.fulfilling` | orders | none planned yet |
 | `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265); `checkout.release_discount` gives its discount code back (#293) |
