@@ -64,12 +64,21 @@ through next-intl (`src/i18n/request.ts`), so another language needs no change t
 components. Components and the theme come from `@shop/ui` (shadcn/ui, see its README):
 `src/app/globals.css` imports Tailwind and then `@shop/ui/styles.css`.
 
+## Errors and lost answers
+
+- `error.tsx` (one inside the staff frame, one outside), `global-error.tsx` and `not-found.tsx` are in
+  Ukrainian (#477). An action whose answer is lost between the browser and this app ends on the error
+  page too, so it says that the action may have worked.
+- A form with typed text keeps it instead: `keepingTyped` (`src/staff/lost-answer.ts`) turns a lost
+  answer into the form's `unavailable` result. It does not load the page again, so that message tells
+  staff to do it. These forms need JavaScript.
+
 ## Endpoints
 
 - `/login`, `/no-access`: sign-in, and the page for an account that is not staff.
 - `/second-factor`: the code after the password; `?recovery=1` asks for a recovery code instead.
 - `/security`: one's own second factor (#467), `src/second-factor/`: turn it on, move it to another
-  phone, get new recovery codes. The key and the codes exist only in the page's memory: never in a
+  phone, get new recovery codes, see how many are left. The key and the codes exist only in the page's memory: never in a
   URL, a cookie or a log. `qrcode.react` draws the QR code in the browser. This page needs
   JavaScript; signing in does not.
 - `/`: the overview (#493), `src/overview/`: `GET /admin/overview`'s counts, each a link to the list it
@@ -84,7 +93,7 @@ components. Components and the theme come from `@shop/ui` (shadcn/ui, see its RE
   customer, pickup point, waybill, payments, refunds, receipts and history with who did each step.
   The shop's own failure codes are explained; a provider's are shown as they are. An unknown order
   is a 404. The buttons (#428) follow the API's `allowedActions`; `order-actions.ts` runs them and
-  loads the page again after any answer. The
+  loads the page again after any answer from the API. The
   customer's section shows active cash-on-delivery blocks and changes them (#429); the
   waybill section creates and deletes the Nova Poshta waybill (#436; locally against the fake,
   `docs/runbooks/nova-poshta-sandbox.md`).

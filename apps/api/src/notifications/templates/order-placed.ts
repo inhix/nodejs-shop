@@ -7,6 +7,7 @@ import {
   formatKyivTime,
   formatLineQuantity,
   formatMoney,
+  greeting,
   htmlLayout,
 } from './format.js';
 import type { RenderedEmail } from './format.js';
@@ -16,7 +17,6 @@ export type OrderPlacedInput = OrderEmailContext;
 const TEXT = {
   uk: {
     subject: (number: number) => `Замовлення №${String(number)} прийнято`,
-    greeting: (name: string) => `Вітаємо, ${name}!`,
     received: (number: number) => `Ми отримали ваше замовлення №${String(number)}.`,
     items: 'Товари',
     subtotal: 'Сума',
@@ -34,7 +34,6 @@ const TEXT = {
   },
   en: {
     subject: (number: number) => `Order No. ${String(number)} received`,
-    greeting: (name: string) => `Hello, ${name}!`,
     received: (number: number) => `We have received your order No. ${String(number)}.`,
     items: 'Items',
     subtotal: 'Subtotal',
@@ -76,7 +75,7 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
     order.delivery === null ? null : `${order.delivery.name}, ${order.delivery.city}`;
 
   const text = [
-    t.greeting(input.firstName),
+    greeting(locale, input.firstName),
     '',
     t.received(order.number),
     '',
@@ -112,7 +111,7 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
   const html = htmlLayout(
     locale,
     t.subject(order.number),
-    `<p>${escapeHtml(t.greeting(input.firstName))}</p>
+    `<p>${escapeHtml(greeting(locale, input.firstName))}</p>
 <p>${escapeHtml(t.received(order.number))}</p>
 <table style="width: 100%; border-collapse: collapse;">
 ${rows}

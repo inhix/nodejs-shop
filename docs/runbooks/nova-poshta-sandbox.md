@@ -26,7 +26,8 @@ Nothing leaves this machine.
 
 3. Create a waybill for an order being packed, then open http://127.0.0.1:3010:
    - **move the parcel**: handed over, arrived, collected, refused (it then travels back on a
-     waybill of its own), lost. The fake asks the worker to track parcels at once, through
+     waybill of its own), lost, or its waybill gone ("Накладна зникла"). The last two work on the
+     return waybill too. The fake asks the worker to track parcels at once, through
      `REDIS_URL`; without it the shop learns at the next run, every 2 hours;
    - **the next waybill**: create it; refuse it; create it but drop the answer (`needs_check`);
      or be unavailable (`queued`, then the worker creates it).
@@ -37,5 +38,5 @@ locker, and deleting a waybill once the parcel was handed over.
 The fake has no cities or branches. Fill the directory first, with a real key or
 `demo-pickup-points.sql`; a sync against the fake fails and changes nothing.
 
-State is in memory: after a restart the fake knows none of its waybills, and their orders stay as
-they are.
+State is in memory: after a restart the fake knows none of its waybills. Orders whose parcel was not
+handed over stay as they are; one already on its way counts as no longer tracked after two runs.

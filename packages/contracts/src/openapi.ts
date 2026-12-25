@@ -13,6 +13,7 @@ import {
   adminOrderSchema,
   cancelOrderRequestSchema,
   recordRefundRequestSchema,
+  closeParcelRequestSchema,
   returnOrderRequestSchema,
 } from './orders/admin-orders.js';
 import { adminOverviewSchema } from './orders/overview.js';
@@ -49,6 +50,7 @@ import {
   secondFactorCodeRequestSchema,
   secondFactorConfirmedSchema,
   secondFactorSetupSchema,
+  secondFactorStatusSchema,
   startSecondFactorRequestSchema,
 } from './users/second-factor.js';
 import {
@@ -427,6 +429,21 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
     },
   },
   '/me/second-factor': {
+    get: {
+      operationId: 'getSecondFactor',
+      tags: ['auth'],
+      summary: 'How many recovery codes the signed-in user has left',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'The number of unused recovery codes, never the codes.',
+          content: { 'application/json': { schema: secondFactorStatusSchema } },
+        },
+        '401': unauthenticated,
+        '403': problem('This session has not passed the second factor (`second_factor_required`).'),
+        '409': problem('The account has no second factor (`second_factor_off`).'),
+      },
+    },
     post: {
       operationId: 'startSecondFactor',
       tags: ['auth'],
@@ -2024,6 +2041,31 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or the order has another waybill by now (`shipment_changed`).',
         ),
         '503': problem('Nova Poshta did not answer; nothing changed (`carrier_unavailable`).'),
+      },
+    },
+  },
+  '/admin/orders/{id}/shipment/close': {
+    post: {
+      operationId: 'closeAdminOrderParcel',
+      tags: ['admin'],
+      summary: 'Close a sent parcel that will not reach the customer (permission `orders:write`)',
+      description:
+        'For a sent parcel tracking cannot finish: Nova Poshta lost it, or the shop no longer tracks it (60 days unfinished, or its waybill is gone at Nova Poshta). A card order becomes `refund_pending` and its payment is refunded in full by a queued job; a cash-on-delivery order becomes `returned`. Returned goods are not restocked automatically. The reason is shown on the order. Repeating it changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: closeParcelRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order, now `refund_pending` (card) or `returned` (cash on delivery).',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem(
+          'The order has no sent parcel, or tracking still follows it (`parcel_not_closable`).',
+        ),
       },
     },
   },

@@ -8,10 +8,18 @@ import { useActionState } from 'react';
 
 import { OrderLink } from '../orders/order-link';
 import { PhoneLink } from '../orders/phone-link';
+import { keepingTyped } from '../staff/lost-answer';
 import { createWaybills } from './bulk-actions';
 import { commonField, numberField, orderField, SIZE_FIELDS } from './bulk-state';
 import type { BulkState } from './bulk-state';
 import { waybillsHref } from './waybills-view';
+
+const send = keepingTyped<BulkState>(createWaybills, (form) => ({
+  problem: 'unavailable',
+  typed: Object.fromEntries(
+    Array.from(form).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value]] : [])),
+  ),
+}));
 
 interface BulkFormProps {
   orders: readonly AdminOrderSummary[];
@@ -27,7 +35,7 @@ export function BulkForm({ orders, empty }: BulkFormProps) {
   const t = useTranslations('BulkWaybills');
   const tParcel = useTranslations('Waybill');
   const tOrders = useTranslations('Orders');
-  const [state, run, pending] = useActionState(createWaybills, {});
+  const [state, run, pending] = useActionState(send, {});
   const field = (name: string, kind: 'weightKg' | (typeof SIZE_FIELDS)[number]) => ({
     name,
     label: tParcel(`fields.${kind}`),

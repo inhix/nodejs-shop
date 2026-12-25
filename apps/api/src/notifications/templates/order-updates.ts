@@ -1,18 +1,16 @@
 import type { OrderEmailContext } from '../order-emails.service.js';
-import { escapeHtml, formatMoney, htmlLayout } from './format.js';
+import { escapeHtml, formatMoney, greeting, htmlLayout } from './format.js';
 import type { RenderedEmail } from './format.js';
 
 /** Words every order update shares. */
 const COMMON = {
   uk: {
-    greeting: (name: string) => `Вітаємо, ${name}!`,
     view: 'Переглянути замовлення',
     guestNoToken:
       'Відкрийте посилання в тому браузері, де ви оформили замовлення, або напишіть нам у відповідь на цей лист.',
     thanks: 'Дякуємо, що обрали нас!',
   },
   en: {
-    greeting: (name: string) => `Hello, ${name}!`,
     view: 'View your order',
     guestNoToken:
       'Open the link in the browser you ordered from, or reply to this email and we will help.',
@@ -28,7 +26,7 @@ function orderUpdate(
 ): RenderedEmail {
   const t = COMMON[context.locale];
   const text = [
-    t.greeting(context.firstName),
+    greeting(context.locale, context.firstName),
     '',
     ...paragraphs.flatMap((paragraph) => [paragraph, '']),
     `${t.view}: ${context.orderUrl}`,
@@ -40,7 +38,7 @@ function orderUpdate(
     context.locale,
     subject,
     [
-      `<p>${escapeHtml(t.greeting(context.firstName))}</p>`,
+      `<p>${escapeHtml(greeting(context.locale, context.firstName))}</p>`,
       ...paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`),
       `<p><a href="${escapeHtml(context.orderUrl)}">${escapeHtml(t.view)}</a></p>`,
       ...(context.guestWithoutToken ? [`<p>${escapeHtml(t.guestNoToken)}</p>`] : []),
@@ -123,6 +121,22 @@ export function renderReturnReceived(context: OrderEmailContext): RenderedEmail 
       ])
     : orderUpdate(context, `Return of order No. ${String(number)}`, [
         `We have received the return of order No. ${String(number)}.`,
+        ...(refundComing ? [refundComingEn(total)] : []),
+      ]);
+}
+
+/** Staff closed the parcel (#433 R2): lost, or not followed to its end, so nothing "came back". */
+export function renderParcelUndelivered(context: OrderEmailContext): RenderedEmail {
+  const { number } = context.order;
+  const refundComing = isRefundComing(context);
+  const total = money(context, context.order.total.amount);
+  return context.locale === 'uk'
+    ? orderUpdate(context, `Замовлення №${String(number)} не доставлено`, [
+        `На жаль, посилку із замовленням №${String(number)} не вдалося доставити.`,
+        ...(refundComing ? [refundComingUk(total)] : []),
+      ])
+    : orderUpdate(context, `Order No. ${String(number)} was not delivered`, [
+        `Unfortunately, the parcel with order No. ${String(number)} could not be delivered.`,
         ...(refundComing ? [refundComingEn(total)] : []),
       ]);
 }

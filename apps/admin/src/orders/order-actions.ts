@@ -2,6 +2,7 @@
 
 import {
   cancelOrderRequestSchema,
+  closeParcelRequestSchema,
   recordRefundRequestSchema,
   returnOrderRequestSchema,
   uuidInputSchema,
@@ -64,6 +65,11 @@ async function request(
       const body = cancelOrderRequestSchema.safeParse({ reason: typed });
       if (!body.success) return null;
       return () => client.POST('/admin/orders/{id}/cancel', { params, body: body.data });
+    }
+    case 'close_parcel': {
+      const body = closeParcelRequestSchema.safeParse({ reason: typed });
+      if (!body.success) return null;
+      return () => client.POST('/admin/orders/{id}/shipment/close', { params, body: body.data });
     }
     case 'return': {
       const body = returnOrderRequestSchema.safeParse({ reason: typed });

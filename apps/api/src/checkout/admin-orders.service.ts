@@ -62,6 +62,7 @@ type Refusal =
   | 'shipment_exists'
   | 'return_period_ended'
   | 'order_not_returnable'
+  | 'parcel_not_closable'
   | 'refund_not_refused'
   | 'refund_not_recordable'
   | 'refund_recorded_differently';
@@ -72,6 +73,8 @@ const REFUSALS: Record<Refusal, string> = {
   shipment_exists: 'This order has a waybill. Delete the waybill first, then cancel the order.',
   return_period_ended: 'The 14-day return period has ended for this order.',
   order_not_returnable: 'Only a delivered order can be returned.',
+  parcel_not_closable:
+    'Only a parcel that is lost or no longer tracked can be closed; the shop follows this one.',
   refund_not_refused: 'This order has no refused card refund to replace by a bank transfer.',
   refund_not_recordable: 'This order has no such refund waiting to be recorded.',
   refund_recorded_differently:
@@ -324,7 +327,7 @@ export class AdminOrdersService {
         const status = result.error.status;
         // Already returned (another tab, another staff member): the same outcome.
         if (status === 'refund_pending' || status === 'refunded') {
-          if (await this.orders.wasReturned(orderId, tx)) return;
+          if (await this.orders.hadEvent(orderId, { type: 'return_received' }, tx)) return;
         }
         if (status === 'completed') {
           throw this.refused('return_period_ended', 'return', actor.id, orderId);
@@ -346,6 +349,56 @@ export class AdminOrdersService {
       );
     });
     this.logger.log({ orderId, actorId: actor.id }, 'Return received by staff');
+    return this.get(orderId);
+  }
+
+  /**
+   * Staff close a sent parcel tracking cannot finish: lost, or no longer tracked (#433 R2, ADR
+   * 0011 `parcel_returned`). A card order goes to `refund_pending`, whose event starts the refund;
+   * a COD order ends as `returned`. The goods left the stock when the parcel did: staff add them
+   * again if they came back. A repeat, or tracking having been faster, is a no-op.
+   */
+  async closeParcel(
+    orderId: string,
+    reason: string,
+    actor: User,
+    requestId: string,
+  ): Promise<AdminOrder> {
+    if ((await this.orders.adminView(orderId)) === undefined) throw notFound();
+    await this.db.transaction(async (tx) => {
+      // The parcel first, then its order: the order tracking locks them in.
+      const parcel = await this.shipments.lockParcelToClose(orderId, tx);
+      const result =
+        parcel === undefined
+          ? undefined
+          : await this.orders.applyEvent(
+              orderId,
+              { type: 'parcel_returned', actor: 'staff' },
+              actor.id,
+              tx,
+              { note: reason },
+            );
+      if (parcel === undefined || result?.ok !== true) {
+        if (await this.orders.hadEvent(orderId, { type: 'parcel_returned' }, tx)) return;
+        throw this.refused('parcel_not_closable', 'close_parcel', actor.id, orderId);
+      }
+      const shipment = await this.shipments.closeParcel(parcel, tx);
+      await this.audit.record(
+        {
+          action: 'order.parcel_closed',
+          entityType: 'order',
+          entityId: orderId,
+          changes: {
+            status: { from: result.from, to: result.to },
+            shipment,
+            reason: { from: null, to: reason },
+          },
+        },
+        { actorId: actor.id, requestId },
+        tx,
+      );
+      this.logger.log({ orderId, actorId: actor.id, shipment }, 'Parcel closed by staff');
+    });
     return this.get(orderId);
   }
 
