@@ -71,8 +71,12 @@
       "dependsOn": ["^generate"],
       "cache": false
     },
-    "e2e": {
-      "dependsOn": ["^build"],
+    "@shop/e2e#e2e": {
+      "dependsOn": ["@shop/api#build", "@shop/storefront#build"],
+      "cache": false
+    },
+    "@shop/e2e#e2e:admin": {
+      "dependsOn": ["@shop/api#build", "@shop/storefront#build", "@shop/admin#build"],
       "cache": false
     }
   }

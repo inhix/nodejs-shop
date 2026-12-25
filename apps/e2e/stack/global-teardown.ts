@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { removeContainers } from './containers.ts';
 import { stop } from './processes.ts';
-import { CONTAINERS, STATE_FILE } from './stack-config.ts';
+import { ADMIN_CONTAINERS, STATE_FILE } from './stack-config.ts';
 import type { StackState } from './stack-config.ts';
 
 /**
@@ -18,5 +18,5 @@ export default async function globalTeardown(): Promise<void> {
     ? (JSON.parse(readFileSync(STATE_FILE, 'utf8')) as StackState).pids
     : [];
   await stop(pids);
-  removeContainers(CONTAINERS);
+  removeContainers(ADMIN_CONTAINERS);
 }

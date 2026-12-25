@@ -52,6 +52,8 @@ INSERT INTO order_items (order_id, variant_id, product_name, sku, variant_attrib
   unit_price_amount, quantity, line_total_amount, measure)
 SELECT order_id, variant_id, '{"uk": "Батист"}', sku, '{}', price_amount, 10, price_amount * 10, 'length'
 FROM sold;
+INSERT INTO order_status_history (order_id, to_status, event, actor_type)
+SELECT order_id, 'confirmed', 'order_placed', 'customer' FROM sold;
 INSERT INTO product_popularity (product_id, buyers)
 SELECT product_id, count(*) FROM sold GROUP BY product_id;
 `;

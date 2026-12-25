@@ -7,7 +7,7 @@ export default defineConfig(
   createBaseConfig(import.meta.dirname),
   {
     // Playwright requires default exports from its config and its global setup and teardown.
-    files: ['playwright.config.ts', 'stack/global-setup.ts', 'stack/global-teardown.ts'],
+    files: ['playwright*.config.ts', 'stack/*-setup.ts', 'stack/global-teardown.ts'],
     rules: { 'no-restricted-exports': 'off' },
   },
   {

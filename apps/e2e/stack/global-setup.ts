@@ -3,16 +3,22 @@ import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { startContainers } from './containers.ts';
+import { removeContainers, startContainers, startStorage } from './containers.ts';
 import { answers, start, waitFor } from './processes.ts';
 import { seed } from './seed.ts';
 import {
+  ADMIN,
+  ADMIN_CONTAINERS,
+  ADMIN_ENV,
+  ADMIN_STOREFRONT_ENV,
+  adminApiEnv,
   API,
   apiEnv,
   CONTAINERS,
   E2E_API_ENV,
   FAKE_LIQPAY,
   FAKE_MONOBANK,
+  FAKE_NOVA_POSHTA,
   MAILPIT,
   PORTS,
   REPO,
@@ -24,24 +30,58 @@ import {
 import type { StackState } from './stack-config.ts';
 
 /**
+ * A fresh copy of an app's standalone build, in the stack's own folder. The server writes the
+ * pages it renders (ISR) and the API answers it caches into its build folder, and a reused build
+ * would show the last run's products, with ids this database has never seen.
+ */
+function freshBuild(app: 'storefront' | 'admin'): string {
+  const source = join(REPO, 'apps', app);
+  const copy = join(STACK_DIR, `${app}-build`);
+  rmSync(copy, { recursive: true, force: true });
+  cpSync(join(source, '.next', 'standalone'), copy, { recursive: true, verbatimSymlinks: true });
+  const built = join(copy, 'apps', app);
+  // It serves the static files from next to it, as the Docker image does.
+  cpSync(join(source, '.next', 'static'), join(built, '.next', 'static'), { recursive: true });
+  const publicDir = join(source, 'public');
+  if (existsSync(publicDir)) cpSync(publicDir, join(built, 'public'), { recursive: true });
+  return built;
+}
+
+/**
  * Starts the stack the tests run against (#342): Postgres, Redis and Mailpit containers with
  * fresh data, the built API, worker and fake payment providers, and the storefront's production
  * build; then the test data. Nothing of the developer's (`.env`, databases, ports) is used.
+ *
+ * `withAdmin` (#542) adds the admin, storage for its photos, and a fake Nova Poshta.
  */
-export default async function globalSetup(): Promise<void> {
+export async function startStack({ withAdmin }: { withAdmin: boolean }): Promise<void> {
   const api = join(REPO, 'apps', 'api', 'dist');
-  const standalone = join(REPO, 'apps', 'storefront', '.next', 'standalone', 'apps', 'storefront');
+  const server = (app: string) =>
+    join(REPO, 'apps', app, '.next', 'standalone', 'apps', app, 'server.js');
   for (const [built, what] of [
     [join(api, 'main.js'), '@shop/api'],
-    [join(standalone, 'server.js'), '@shop/storefront'],
+    [server('storefront'), '@shop/storefront'],
+    ...(withAdmin ? [[server('admin'), '@shop/admin'] as const] : []),
   ] as const) {
-    if (!existsSync(built)) throw new Error(`Build ${what} first (pnpm e2e does).`);
+    if (!existsSync(built))
+      throw new Error(`Build ${what} first (pnpm e2e and pnpm e2e:admin do).`);
   }
 
   // Throwaway credentials for this run's containers, never written down.
   const databasePassword = randomBytes(18).toString('base64url');
-  const apiSettings = { ...apiEnv(databasePassword), ...E2E_API_ENV };
+  const storageKeys = {
+    accessKeyId: randomBytes(12).toString('hex'),
+    secretAccessKey: randomBytes(24).toString('hex'),
+  };
+  const apiSettings = {
+    ...apiEnv(databasePassword),
+    ...E2E_API_ENV,
+    ...(withAdmin && adminApiEnv(storageKeys)),
+  };
+  // All of them, so neither kind of run trips over what the other left behind.
+  removeContainers(ADMIN_CONTAINERS);
   await startContainers(CONTAINERS, PORTS, databasePassword);
+  if (withAdmin) await startStorage(ADMIN_CONTAINERS.storage, PORTS.storage, storageKeys);
 
   const env = { ...apiSettings, PATH: process.env.PATH ?? '' };
   execFileSync(process.execPath, [join(api, 'database', 'migrate.js')], { env, stdio: 'inherit' });
@@ -62,20 +102,7 @@ export default async function globalSetup(): Promise<void> {
     { env, input: adminPassword, stdio: ['pipe', 'ignore', 'inherit'] },
   );
 
-  // A fresh copy of the standalone build every run, in the stack's own folder: the server
-  // writes the pages it renders (ISR) and the API answers it caches into its build folder, and
-  // a reused build would show the last run's products, with ids this database has never seen.
-  const builtStandalone = join(REPO, 'apps', 'storefront', '.next', 'standalone');
-  const copy = join(STACK_DIR, 'storefront-build');
-  rmSync(copy, { recursive: true, force: true });
-  cpSync(builtStandalone, copy, { recursive: true, verbatimSymlinks: true });
-  const storefront = join(copy, 'apps', 'storefront');
-  // It serves the static files from next to it, as the Docker image does.
-  cpSync(join(REPO, 'apps', 'storefront', '.next', 'static'), join(storefront, '.next', 'static'), {
-    recursive: true,
-  });
-  const publicDir = join(REPO, 'apps', 'storefront', 'public');
-  if (existsSync(publicDir)) cpSync(publicDir, join(storefront, 'public'), { recursive: true });
+  const storefront = freshBuild('storefront');
 
   const pids = [
     start(
@@ -101,7 +128,14 @@ export default async function globalSetup(): Promise<void> {
         REPO,
       ),
     ),
-    start(STACK_DIR, 'storefront', join(storefront, 'server.js'), STOREFRONT_ENV, storefront),
+    start(
+      STACK_DIR,
+      'storefront',
+      join(storefront, 'server.js'),
+      { ...STOREFRONT_ENV, ...(withAdmin && ADMIN_STOREFRONT_ENV) },
+      storefront,
+    ),
+    ...(withAdmin ? startAdmin(api, apiSettings) : []),
   ];
   mkdirSync(dirname(STATE_FILE), { recursive: true });
   // Written now, so the teardown stops them even if a step below fails.
@@ -122,8 +156,25 @@ export default async function globalSetup(): Promise<void> {
   await waitFor('fake LiqPay', () => answers(`${FAKE_LIQPAY}/`));
   await waitFor('Mailpit', () => answers(`${MAILPIT}/livez`));
   await waitFor('storefront', () => answers(`${STOREFRONT}/health/live`));
+  if (withAdmin) {
+    await waitFor('fake Nova Poshta', () => answers(`${FAKE_NOVA_POSHTA}/`));
+    await waitFor('admin', () => answers(`${ADMIN}/health/live`));
+  }
 
   const seeded = await seed(adminPassword);
   const state: StackState = { pids, ...seeded };
   writeFileSync(STATE_FILE, JSON.stringify(state));
+}
+
+function startAdmin(api: string, apiSettings: Record<string, string>): number[] {
+  const admin = freshBuild('admin');
+  const fake = join(api, 'dev', 'fake-nova-poshta.main.js');
+  return [
+    start(STACK_DIR, 'fake Nova Poshta', fake, apiSettings, REPO),
+    start(STACK_DIR, 'admin', join(admin, 'server.js'), ADMIN_ENV, admin),
+  ];
+}
+
+export default async function globalSetup(): Promise<void> {
+  await startStack({ withAdmin: false });
 }

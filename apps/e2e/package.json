@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "e2e": "playwright test",
+    "e2e:admin": "playwright test --config playwright.admin.config.ts",
     "load": "node load/run.ts",
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "tsc --noEmit"
@@ -12,6 +13,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.0",
+    "@shop/admin": "workspace:*",
     "@shop/api": "workspace:*",
     "@shop/config-eslint": "workspace:*",
     "@shop/config-ts": "workspace:*",

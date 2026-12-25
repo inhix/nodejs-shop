@@ -15,6 +15,10 @@ export const PORTS = {
   fakePayments: 4119,
   fakeLiqpay: 4120,
   storefront: 4101,
+  // The admin's tests only (#542).
+  admin: 4102,
+  fakeNovaPoshta: 4110,
+  storage: 54533,
 } as const;
 
 export const CONTAINERS = {
@@ -23,7 +27,12 @@ export const CONTAINERS = {
   mailpit: 'shop-e2e-mailpit',
 } as const;
 
+/** The admin's tests upload photos, so their stack has storage too. */
+export const ADMIN_CONTAINERS = { ...CONTAINERS, storage: 'shop-e2e-storage' } as const;
+
 export const STOREFRONT = `http://localhost:${String(PORTS.storefront)}`;
+export const ADMIN = `http://localhost:${String(PORTS.admin)}`;
+export const FAKE_NOVA_POSHTA = `http://127.0.0.1:${String(PORTS.fakeNovaPoshta)}`;
 export const API = `http://127.0.0.1:${String(PORTS.api)}`;
 
 /**
@@ -85,6 +94,45 @@ export const STOREFRONT_ENV: Record<string, string> = {
   PAYMENT_FORM_ORIGINS: FAKE_LIQPAY,
   HOSTNAME: 'localhost',
   PORT: String(PORTS.storefront),
+};
+
+/** The bucket docker/seaweedfs/s3.json lets anyone read, as in Docker Compose. */
+const MEDIA = `http://127.0.0.1:${String(PORTS.storage)}/shop-media`;
+
+/** Made up per run by the setup, like the database password. */
+export interface StorageKeys {
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+}
+
+/** What the API and the worker get on top for the admin's tests: storage and a fake Nova Poshta. */
+export function adminApiEnv(keys: StorageKeys): Record<string, string> {
+  return {
+    S3_BUCKET: 'shop-media',
+    S3_ENDPOINT: new URL(MEDIA).origin,
+    S3_ACCESS_KEY_ID: keys.accessKeyId,
+    S3_SECRET_ACCESS_KEY: keys.secretAccessKey,
+    ASSETS_BASE_URL: MEDIA,
+    NOVA_POSHTA_API_URL: FAKE_NOVA_POSHTA,
+    NOVA_POSHTA_API_KEY: 'e2e-fake',
+    NOVA_POSHTA_SENDER_REF: 'e2e-sender',
+    NOVA_POSHTA_SENDER_CONTACT_REF: 'e2e-contact',
+    NOVA_POSHTA_SENDER_CITY_REF: 'e2e-sender-city',
+    NOVA_POSHTA_SENDER_ADDRESS_REF: 'e2e-sender-branch',
+    NOVA_POSHTA_SENDER_PHONE: '+380501234567',
+    FAKE_NOVA_POSHTA_PORT: String(PORTS.fakeNovaPoshta),
+  };
+}
+
+/** The storefront's extra setting then: photos come from the storage. */
+export const ADMIN_STOREFRONT_ENV: Record<string, string> = { ASSETS_BASE_URL: MEDIA };
+
+export const ADMIN_ENV: Record<string, string> = {
+  NODE_ENV: 'production',
+  API_URL: API,
+  ASSETS_BASE_URL: MEDIA,
+  HOSTNAME: 'localhost',
+  PORT: String(PORTS.admin),
 };
 
 /**

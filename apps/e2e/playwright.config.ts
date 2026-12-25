@@ -8,6 +8,8 @@ import { STOREFRONT } from './stack/stack-config.js';
  */
 export default defineConfig({
   testDir: './tests',
+  // The admin's have their own stack: playwright.admin.config.ts.
+  testIgnore: 'admin/**',
   globalSetup: './stack/global-setup.ts',
   globalTeardown: './stack/global-teardown.ts',
   fullyParallel: false,

@@ -141,6 +141,8 @@ export async function checkAccessibility(
   testInfo: TestInfo,
   name: string,
 ): Promise<void> {
+  // Next streams the title in after the page's content; a page with none still fails here.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).withTags(STANDARDS).analyze();
   const summary = violations.map((v) => ({
     impact: v.impact,
