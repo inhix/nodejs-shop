@@ -113,6 +113,42 @@ describe('monobank statement (#297)', () => {
     expect(JSON.stringify(settled)).not.toContain('444403');
   });
 
+  it('counts only refunds that did not fail, and a part as a part (#423 M14)', async () => {
+    const payment = { status: 'success', amount: 10_000, date: '2026-12-19T11:00:00Z' };
+    const lists = [
+      [{ status: 'failure', amount: 10_000 }],
+      [
+        { status: 'failure', amount: 10_000 },
+        { status: 'processing', amount: 10_000 },
+      ],
+      [{ status: 'success', amount: 4_000 }],
+      [
+        { status: 'success', amount: 4_000 },
+        { status: 'success', amount: 6_000 },
+      ],
+      [{ status: 'success', amount: 'x' }],
+    ];
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        list: lists.map((cancelList, index) => ({
+          ...payment,
+          reference: String(index),
+          cancelList,
+        })),
+      }),
+    );
+
+    const settled = await provider().settledPayments(new Date(0), new Date(1000));
+
+    expect(settled.map(({ amount, refunded }) => [amount, refunded])).toEqual([
+      [10_000, false],
+      [10_000, true],
+      [6_000, false],
+      [10_000, true],
+      [10_000, true],
+    ]);
+  });
+
   it('retries an answer it cannot read', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ items: [] }));
     await expect(provider().settledPayments(new Date(0), new Date(1000))).rejects.toMatchObject({

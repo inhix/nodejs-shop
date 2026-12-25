@@ -206,7 +206,8 @@ export class LiqpayProvider implements PaymentProvider {
   /**
    * `action: reports` (docs/vendor/liqpay/checkout.md, "Payment archive"): checked on the
    * sandbox (#297): version 7 with SHA3-256 works and the answer is `{ result: 'success', data }`.
-   * `reversed` payments were refunded. Payers' names, phones, card masks and IPs in the archive
+   * `reversed` payments were refunded, and `wait_compensation` ones are paid, as in the webhook
+   * path (#423 M4). Payers' names, phones, card masks and IPs in the archive
    * are never read.
    */
   async settledPayments(from: Date, to: Date): Promise<SettledPayment[]> {
@@ -229,7 +230,7 @@ export class LiqpayProvider implements PaymentProvider {
       });
     }
     return archive.data.data.flatMap((item) => {
-      if (item.status !== 'success' && item.status !== 'reversed') return [];
+      if (!['success', 'wait_compensation', 'reversed'].includes(item.status)) return [];
       const amount = toKopiykas(item.amount);
       if (amount === undefined) return [];
       return [

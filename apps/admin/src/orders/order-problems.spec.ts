@@ -1,5 +1,5 @@
 import type { AdminOrder, OrderStatus, ShipmentStatus } from '@shop/contracts';
-import { ORDER_STATUSES, SHIPMENT_STATUSES } from '@shop/contracts';
+import { ORDER_STATUSES, SHIPMENT_STATUSES, WAYBILL_DELAYED_MINUTES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import messages from '../../messages/uk.json';
@@ -7,14 +7,25 @@ import { ORDER, payment, receipt, refund, shipment, shown } from './order-exampl
 import { ORDER_PROBLEMS, orderProblems } from './order-problems';
 
 const problems = (over: Partial<AdminOrder>) => orderProblems({ ...ORDER, ...over });
-const parcel = (status: OrderStatus, at: ShipmentStatus) =>
-  problems({ status, shipment: shipment({ status: at }) });
+const parcel = (status: OrderStatus, at: ShipmentStatus, minutesOld = 0) => {
+  const createdAt = new Date(Date.now() - minutesOld * 60_000).toISOString();
+  return problems({ status, shipment: shipment({ status: at, createdAt }) });
+};
 
 describe('orderProblems', () => {
   it('finds nothing wrong with a normal order, whatever its status', () => {
     for (const status of ORDER_STATUSES) {
+      // A cancelled order has had its waybill deleted.
+      const at = ['cancelled', 'refund_pending', 'refunded'].includes(status)
+        ? 'cancelled'
+        : 'created';
       expect(
-        problems({ status, payments: [payment()], receipts: [receipt()], shipment: shipment() }),
+        problems({
+          status,
+          payments: [payment()],
+          receipts: [receipt()],
+          shipment: shipment({ status: at }),
+        }),
       ).toEqual([]);
     }
   });
@@ -71,6 +82,26 @@ describe('orderProblems', () => {
     expect(parcel('cancelled', 'failed')).toEqual([]);
     // A waybill may exist at Nova Poshta even though the order is cancelled.
     expect(parcel('cancelled', 'needs_check')).toEqual(['waybill_needs_check']);
+  });
+
+  it('reports a waybill Nova Poshta has not made for a while (#477 V24)', () => {
+    for (const at of ['queued', 'creating'] as const) {
+      expect(parcel('fulfilling', at, WAYBILL_DELAYED_MINUTES - 1)).toEqual([]);
+      expect(parcel('fulfilling', at, WAYBILL_DELAYED_MINUTES + 1)).toEqual(['waybill_delayed']);
+    }
+    expect(parcel('fulfilling', 'created', 5000)).toEqual([]);
+    // The next try drops it: the order is not being packed any more.
+    expect(parcel('cancelled', 'queued', 5000)).toEqual([]);
+  });
+
+  it('reports the waybill a cancelled order still has, as the list does (#477 V24)', () => {
+    for (const status of ['cancelled', 'refund_pending', 'refunded'] as const) {
+      const reported = SHIPMENT_STATUSES.filter((at) =>
+        parcel(status, at).includes('waybill_of_cancelled'),
+      );
+      expect(reported).toEqual(['created', 'in_transit', 'arrived']);
+    }
+    expect(parcel('returned', 'created')).toEqual([]);
   });
 
   it('reports a parcel staff may close because nobody tracks it, and names a lost one once', () => {

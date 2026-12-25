@@ -270,10 +270,10 @@
         },
         "responses": {
           "204": {
-            "description": "The email is verified."
+            "description": "The email is verified, by this link or before: opening a used link again is no error."
           },
           "400": {
-            "description": "The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).",
+            "description": "The request is invalid (`validation_error`, `bad_request`), or the email is not verified and the token is unknown, used or expired (`invalid_verification_token`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11188,6 +11188,174 @@
         }
       }
     },
+    "/admin/orders/{id}/delivery": {
+      "patch": {
+        "operationId": "changeAdminOrderDelivery",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Correct the pickup point, phone or name of an order (permission `orders:write`)",
+        "description": "For an order not sent yet and without a waybill (delete the waybill first). Send only what changes. The names, the phone and the pickup point follow the rules of checkout. The customer is not told. Values the order already has change nothing.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDeliveryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The order with its new delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`validation_error`; `cyrillic_required` and `invalid_phone` name the field), the order is cash on delivery and the point a locker (`cod_not_available_at_locker`), or it is worth more than a locker takes (`order_too_valuable_for_locker`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The order has a waybill (`shipment_exists`), was sent, cancelled or refunded (`delivery_not_changeable`), or the pickup point is closed or unknown (`pickup_point_unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/orders/{id}/cancel": {
       "post": {
         "operationId": "cancelAdminOrder",
@@ -14726,6 +14894,47 @@
           "receipt_failed"
         ],
         "description": "Orders with money trouble: `transfer_due` (a bank transfer staff still have to send), `refund_refused` (the bank refused the refund), `excess_payment` (money taken twice or too late, not given back yet), `receipt_failed` (a fiscal receipt failed in the last 30 days)."
+      },
+      "ChangeDeliveryRequest": {
+        "type": "object",
+        "properties": {
+          "pickupPointId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "lastName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "description": "Surname. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup."
+          },
+          "firstName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "description": "Given name. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup."
+          },
+          "paternalName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50,
+                "description": "Paternal name (по батькові); null removes it. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "additionalProperties": false
       },
       "CancelOrderRequest": {
         "type": "object",
@@ -19234,6 +19443,7 @@
         "type": "string",
         "enum": [
           "start_fulfilment",
+          "change_delivery",
           "cancel",
           "close_parcel",
           "return",
@@ -19242,7 +19452,7 @@
           "create_shipment",
           "delete_shipment"
         ],
-        "description": "A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`)."
+        "description": "A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`)."
       },
       "AdminOrderTimelineEntry": {
         "type": "object",

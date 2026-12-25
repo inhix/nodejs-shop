@@ -13,6 +13,7 @@ import {
   adminOrderSchema,
   cancelOrderRequestSchema,
   recordRefundRequestSchema,
+  changeDeliveryRequestSchema,
   closeParcelRequestSchema,
   returnOrderRequestSchema,
 } from './orders/admin-orders.js';
@@ -308,9 +309,12 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: verifyEmailRequestSchema } } },
       responses: {
-        '204': { description: 'The email is verified.' },
+        '204': {
+          description:
+            'The email is verified, by this link or before: opening a used link again is no error.',
+        },
         '400': badRequest(
-          'The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).',
+          'The request is invalid (`validation_error`, `bad_request`), or the email is not verified and the token is unknown, used or expired (`invalid_verification_token`).',
         ),
         '401': unauthenticated,
         '403': problem(
@@ -1909,6 +1913,33 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order (`not_found`).'),
         '409': problem('The order is in no state to start fulfilment (`order_not_fulfillable`).'),
+      },
+    },
+  },
+  '/admin/orders/{id}/delivery': {
+    patch: {
+      operationId: 'changeAdminOrderDelivery',
+      tags: ['admin'],
+      summary: 'Correct the pickup point, phone or name of an order (permission `orders:write`)',
+      description:
+        'For an order not sent yet and without a waybill (delete the waybill first). Send only what changes. The names, the phone and the pickup point follow the rules of checkout. The customer is not told. Values the order already has change nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: changeDeliveryRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order with its new delivery.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': badRequest(
+          'The request is not valid (`validation_error`; `cyrillic_required` and `invalid_phone` name the field), the order is cash on delivery and the point a locker (`cod_not_available_at_locker`), or it is worth more than a locker takes (`order_too_valuable_for_locker`).',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem(
+          'The order has a waybill (`shipment_exists`), was sent, cancelled or refunded (`delivery_not_changeable`), or the pickup point is closed or unknown (`pickup_point_unavailable`).',
+        ),
       },
     },
   },

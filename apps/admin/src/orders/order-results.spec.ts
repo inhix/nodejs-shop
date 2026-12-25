@@ -34,8 +34,8 @@ function html(element: ReturnType<typeof createElement>): string {
   );
 }
 
-const results = (view: OrdersView, loaded: Loaded<AdminOrderList>) =>
-  html(createElement(OrderResults, { view, loaded }));
+const results = (view: OrdersView, loaded: Loaded<AdminOrderList>, allDone = false) =>
+  html(createElement(OrderResults, { view, loaded, allDone }));
 const page = (items: AdminOrderSummary[], nextCursor: string | null = null) =>
   ({ ok: true, data: { items, nextCursor } }) as const;
 
@@ -72,12 +72,18 @@ describe('OrderResults', () => {
   });
 
   it.each([
-    ['nothing waits for staff', { view: 'action' }, 'nothingToDo'],
     ['the shop has no orders', { view: 'all' }, 'empty'],
     ['nothing matches', { view: 'all', q: '1042' }, 'notFound'],
     ['the last page emptied', { view: 'all', cursor: 'abc' }, 'noMore'],
   ] as const)('says so when %s', (_case, view, message) => {
     expect(results(view, page([]))).toContain(messages.Orders[message]);
+  });
+
+  it('says "all done" only when nothing else waits either (#477 V3)', () => {
+    expect(results({ view: 'action' }, page([]), true)).toContain(messages.Orders.nothingToDo);
+    const shown = results({ view: 'action' }, page([]));
+    expect(shown).not.toContain(messages.Orders.nothingToDo);
+    expect(shown).toContain('href="/attention"');
   });
 
   it('says so when the API is down, without calling the list empty', () => {

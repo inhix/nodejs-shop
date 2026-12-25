@@ -40,6 +40,8 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
   refundRequests: RefundRequestState[] = [];
   /** Only a part of the payment went back. */
   partlyReversed = false;
+  /** The payments whose status was asked for, in order. */
+  statusCalls: string[] = [];
   /** What `refund` does. */
   answer: RefundResult | 'down' | 'refused' = {
     status: 'succeeded',
@@ -52,7 +54,8 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
   /** Runs while a status check is in flight: lets a test deliver a webhook at that moment. */
   duringStatusCheck: (() => Promise<unknown>) | undefined;
 
-  async fetchStatus(): Promise<ProviderUpdate | null> {
+  async fetchStatus(attempt: { providerRef: string }): Promise<ProviderUpdate | null> {
+    this.statusCalls.push(attempt.providerRef);
     await this.duringStatusCheck?.();
     if (this.status === 'down') {
       throw new PaymentProviderError('monobank', 'down', { retryable: true });
@@ -964,6 +967,90 @@ describe('refunds (real Postgres, fake provider)', () => {
 
     expect(await statusesOf(order.paymentId)).toEqual(['failed', 'pending']);
     expect(await statusesOf(excessId)).toEqual(['failed']);
+  });
+
+  it('tries again later while another run holds the refund: that run may have died (#423 M13)', async () => {
+    const order = await waitingForRefund();
+    await service.requestForOrder(order.orderId);
+    const [refund] = await refundsOf(order.orderId);
+    const refundId = refund?.id ?? '';
+    const run = () =>
+      new RefundJob(service).handle({
+        eventId: randomUUID(),
+        type: 'refund.requested',
+        aggregateType: 'refund',
+        aggregateId: refundId,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          refundId,
+          orderId: order.orderId,
+          paymentId: order.paymentId,
+          reason: 'order' as const,
+        },
+      });
+    const claimedAgo = (seconds: number) =>
+      database.db
+        .update(refunds)
+        .set({ lastCheckedAt: sql`now() - make_interval(secs => ${seconds})` })
+        .where(eq(refunds.id, refundId));
+
+    await claimedAgo(5);
+    await expect(run()).rejects.toThrow('held by another run');
+    expect(monobank.refundCalls).toEqual([]);
+
+    await claimedAgo(130);
+    await run();
+    expect(monobank.refundCalls).toHaveLength(1);
+    expect(await orderStatus(order.orderId)).toBe('refunded');
+  });
+
+  describe('the time one run may take (#472 T10)', () => {
+    const at = (interval: string) => sql`now() - ${interval}::interval`;
+
+    it('reconciliation stops when it is over, and the next run goes on with the others', async () => {
+      const refs: string[] = [];
+      for (const wait of ['400 days', '399 days']) {
+        const order = await waitingForRefund();
+        monobank.answer = { status: 'processing', modifiedAt: null, failureReason: null };
+        await service.requestForOrder(order.orderId);
+        const [refund] = await refundsOf(order.orderId);
+        await service.process(refund?.id ?? '');
+        await database.db
+          .update(refunds)
+          .set({ lastCheckedAt: at(wait) })
+          .where(eq(refunds.id, refund?.id ?? ''));
+        refs.push(order.providerRef);
+      }
+      monobank.status = 'down';
+      monobank.statusCalls = [];
+
+      await service.reconcile(new Date(), 0);
+      expect(monobank.statusCalls).toEqual(refs.slice(0, 1));
+      await service.reconcile(new Date(), 0);
+      expect(monobank.statusCalls).toEqual(refs);
+    });
+
+    it('the catch-up stops too, and a refund without an answer waits its turn', async () => {
+      const refs: string[] = [];
+      for (const [created, tried] of [
+        ['401 days', '400 days'],
+        ['2 hours', '399 days'],
+      ] as const) {
+        const order = await waitingForRefund();
+        await service.requestForOrder(order.orderId);
+        await database.db
+          .update(refunds)
+          .set({ createdAt: at(created), updatedAt: at(tried) })
+          .where(eq(refunds.orderId, order.orderId));
+        refs.push(order.providerRef);
+      }
+      monobank.status = 'down';
+
+      await service.requestMissing(new Date(), 0);
+      expect(monobank.statusCalls).toEqual(refs.slice(0, 1));
+      await service.requestMissing(new Date(), 0);
+      expect(monobank.statusCalls).toEqual(refs);
+    });
   });
 
   describe('reconciliation of processing refunds', () => {

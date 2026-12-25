@@ -825,27 +825,50 @@ export class PaymentsService {
   /** What a fiscal receipt needs from a payment (ADR 0021, #259); undefined if there is none. */
   /**
    * Our side of the daily payout check (#297): the provider's payments we marked succeeded and
-   * have not refunded, timed by the provider's own time (our record's time when it gave none).
+   * have not refunded, timed by the provider's own time (our record's time when it gave none). One
+   * refunded by bank transfer still counts: the provider kept that money (#484 X7). `refunding`: a
+   * card refund is under way, so the provider may list the payment either way.
    */
   async settledForPayout(
     provider: CardPaymentProvider,
     from: Date,
     to: Date,
-  ): Promise<{ paymentId: string; orderId: string; amount: number; at: Date }[]> {
+  ): Promise<
+    { paymentId: string; orderId: string; amount: number; at: Date; refunding: boolean }[]
+  > {
     const at = sql<Date>`coalesce(${payments.providerModifiedAt}, ${payments.updatedAt})`;
     const rows = await this.db
-      .select({ paymentId: payments.id, orderId: payments.orderId, amount: payments.amount, at })
+      .select({
+        paymentId: payments.id,
+        orderId: payments.orderId,
+        amount: payments.amount,
+        at,
+        openRefund: refunds.id,
+      })
       .from(payments)
+      // At most one row: a payment has one refund that is not failed.
+      .leftJoin(
+        refunds,
+        and(
+          eq(refunds.paymentId, payments.id),
+          eq(refunds.method, 'provider'),
+          inArray(refunds.status, ['pending', 'processing']),
+        ),
+      )
       .where(
         and(
           eq(payments.provider, provider),
           eq(payments.status, 'succeeded'),
           sql`${at} >= ${from}`,
           sql`${at} < ${to}`,
-          sql`NOT EXISTS (SELECT 1 FROM ${refunds} WHERE ${refunds.paymentId} = ${payments.id} AND ${refunds.status} = 'succeeded')`,
+          sql`NOT EXISTS (SELECT 1 FROM ${refunds} done WHERE done.payment_id = ${payments.id} AND done.method = 'provider' AND done.status = 'succeeded')`,
         ),
       );
-    return rows.map((row) => ({ ...row, at: new Date(row.at) }));
+    return rows.map(({ openRefund, ...row }) => ({
+      ...row,
+      at: new Date(row.at),
+      refunding: openRefund !== null,
+    }));
   }
 
   /** The order of each payment ID we know, for the payout alert (#297). */
