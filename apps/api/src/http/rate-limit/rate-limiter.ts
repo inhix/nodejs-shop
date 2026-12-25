@@ -79,11 +79,15 @@ export function emailKey(email: string): string {
   return createHash('sha256').update(email).digest('hex').slice(0, 32);
 }
 
-/** 429 `rate_limited` with `Retry-After` in whole seconds (ADR 0014). */
-export function rateLimited(remainingMs: number): ProblemException {
+const RATE_LIMITED = { code: 'rate_limited', detail: 'Too many requests. Try again later.' };
+
+/** 429 with `Retry-After` in whole seconds (ADR 0014): `rate_limited` unless the policy says more. */
+export function rateLimited(
+  remainingMs: number,
+  refusal: NonNullable<RateLimitPolicy['refusal']> = RATE_LIMITED,
+): ProblemException {
   return new ProblemException(HttpStatus.TOO_MANY_REQUESTS, {
-    code: 'rate_limited',
-    detail: 'Too many requests. Try again later.',
+    ...refusal,
     headers: { 'retry-after': String(Math.max(1, Math.ceil(remainingMs / 1000))) },
   });
 }
@@ -109,7 +113,9 @@ export class RateLimiter {
    */
   async consume(policy: RateLimitPolicy, key: string): Promise<WindowCount | undefined> {
     const window = await this.count(policy, key);
-    if (window !== undefined && window.count > policy.limit) throw rateLimited(window.remainingMs);
+    if (window !== undefined && window.count > policy.limit) {
+      throw rateLimited(window.remainingMs, policy.refusal);
+    }
     return window;
   }
 

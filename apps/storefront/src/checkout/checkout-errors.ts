@@ -20,6 +20,7 @@ export type CheckoutErrorKey =
   | 'windowClosing'
   | 'tooManyAttempts'
   | 'rateLimited'
+  | 'orderLimit'
   | 'unavailable'
   | 'discountInvalid'
   | 'discountExpired'
@@ -56,6 +57,7 @@ const ERRORS: Readonly<Record<string, readonly [CheckoutErrorKey, CheckoutErrorP
   payment_window_closing: ['windowClosing', 'form'],
   too_many_attempts: ['tooManyAttempts', 'form'],
   rate_limited: ['rateLimited', 'form'],
+  order_limit: ['orderLimit', 'form'],
   discount_code_invalid: ['discountInvalid', 'discount'],
   discount_code_expired: ['discountExpired', 'discount'],
   discount_code_minimum: ['discountMinimum', 'discount'],

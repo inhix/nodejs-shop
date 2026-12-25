@@ -144,7 +144,8 @@ filter in `src/http/problem-details.filter.ts`:
 - Database busy: a query that waits for a lock longer than 5 s or runs longer than 10 s
   (the pool's `lock_timeout` and `statement_timeout`) answers `503` with
   `code: database_busy` and `Retry-After`, and is logged as a warning (#105).
-- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). The limits
+- Too many requests: `429` with `code: rate_limited` and `Retry-After` (seconds). Only the hourly
+  limit of orders without a confirmed email has its own code, `order_limit` (#423). The limits
   and where they apply are in ADR 0014. A service limits an action with `RateLimiter`
   (`src/http/rate-limit/`): `consume()` counts an attempt before it runs and refuses it over
   the limit. To limit only failures, call `release()` when the attempt does not fail; never
