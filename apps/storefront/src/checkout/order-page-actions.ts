@@ -9,6 +9,7 @@ import {
 } from '@shop/contracts';
 import type { Cart } from '@shop/contracts';
 import type { ApiClient } from '@shop/api-client';
+import type { ApiError } from '@shop/next-session/api-error';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 
@@ -16,10 +17,12 @@ import { getApiClient } from '../api-client';
 import { load } from '@shop/next-session/api-result';
 import { cartCookies } from '../cart/cart-cookie';
 import { getCartToken } from '../cart/cart-token';
+import { nothingAddedCode, skippedQuery } from '../cart/reorder';
 import { redirect } from '../i18n/navigation';
 import { getSessionToken } from '@shop/next-session/session';
 import { getOrder, orderTokenFromCookie } from './order-access';
 import { ORDERS_COOKIE, rememberOrder } from './order-cookie';
+import type { OrderLinkResult } from './order-link';
 
 /** What an order page form shows after its action (#334). Codes only; the page translates. */
 export interface OrderActionState {
@@ -35,37 +38,44 @@ const orderIdSchema = z.uuid();
 /**
  * The email's link to a guest order (`/orders/{id}#token=…`, ADR 0023): the page hands over the
  * token it read from the address. It is kept in `__Host-orders` (ADR 0028) only if the API opens
- * the order with it, so a mistyped link stores nothing. `true` when the order now opens here.
+ * the order with it, so a mistyped link stores nothing. Only a 404 says the link is wrong; any
+ * other failure says nothing about it (#430 P7).
  */
-export async function openOrderFromLink(orderId: unknown, token: unknown): Promise<boolean> {
+export async function openOrderFromLink(
+  orderId: unknown,
+  token: unknown,
+): Promise<OrderLinkResult> {
   const id = orderIdSchema.safeParse(orderId);
   const secret = secretTokenSchema.safeParse(token);
-  if (!id.success || !secret.success) return false;
+  if (!id.success || !secret.success) return 'refused';
   const client = await getApiClient();
   const order = await load(orderSchema, () =>
     client.GET('/store/orders/{id}', {
       params: { path: { id: id.data }, header: { [ORDER_TOKEN_HEADER]: secret.data } },
     }),
   );
-  if (!order.ok) return false;
+  if (!order.ok) return order.error.status === 404 ? 'refused' : 'unavailable';
   const jar = await cookies();
   const write = rememberOrder(jar.get(ORDERS_COOKIE)?.value, {
     orderId: id.data,
     token: secret.data,
   });
   jar.set(write.name, write.value, write.options);
-  return true;
+  return 'opened';
 }
 
 /**
  * "Скасувати замовлення" (#334, decision 3): the first press only asks; the second, with
- * `step=confirm`, cancels. Both are plain form posts, so it works without JavaScript.
+ * `step=confirm`, cancels, and `step=back` ("Ні") takes the question away. All are plain form
+ * posts, so it works without JavaScript.
  */
 export async function cancelOrder(
   _previous: OrderActionState,
   form: FormData,
 ): Promise<OrderActionState> {
-  if (form.get('step') !== 'confirm') return { at: Date.now(), confirmCancel: true };
+  const step = form.get('step');
+  if (step === 'back') return { at: Date.now() };
+  if (step !== 'confirm') return { at: Date.now(), confirmCancel: true };
   return changeOrder(form, (client, id, header) =>
     client.POST('/store/orders/{id}/cancel', { params: { path: { id }, header } }),
   );
@@ -109,9 +119,8 @@ async function changeOrder(form: FormData, call: OrderCall): Promise<OrderAction
 
 /**
  * "Купити знову" (#334, decision 5; Phase 3 R1): the order's items back into the cart at
- * today's prices, one add per line, then the cart. A line the cart refuses (off sale, not
- * enough stock, the cart's limits) is skipped, and the cart says how many were.
- * `nothing_added` when the cart took none.
+ * today's prices, one add per line, then the cart. A line that could not be added is skipped, and
+ * the cart says how many were and why; when none was added, the order page says why.
  */
 export async function buyAgain(
   _previous: OrderActionState,
@@ -127,7 +136,7 @@ export async function buyAgain(
   const client = await getApiClient();
   let token = await getCartToken();
   let cart: Cart | undefined;
-  let skipped = 0;
+  const skipped: ApiError[] = [];
   for (const item of order.data.items) {
     const params = { header: token === undefined ? {} : { [CART_TOKEN_HEADER]: token } };
     const { kind, variantId, quantity } = item;
@@ -138,7 +147,7 @@ export async function buyAgain(
         : client.POST('/store/cart/items', { params, body: { variantId, quantity } }),
     );
     if (!added.ok) {
-      skipped += 1;
+      skipped.push(added.error);
       continue;
     }
     if (added.data.cartToken !== undefined) {
@@ -150,7 +159,7 @@ export async function buyAgain(
     }
     cart = added.data;
   }
-  if (cart === undefined) return { at: Date.now(), error: 'nothing_added' };
+  if (cart === undefined) return { at: Date.now(), error: nothingAddedCode(skipped) };
 
   // A signed-in customer's cart follows the session: only the item count is written.
   const guestToken = (await getSessionToken()) === undefined ? token : undefined;
@@ -158,10 +167,7 @@ export async function buyAgain(
   for (const write of cartCookies(guestToken, cart))
     jar.set(write.name, write.value, write.options);
   return redirect({
-    href: {
-      pathname: '/cart',
-      query: { from: 'reorder', ...(skipped === 0 ? {} : { skipped: String(skipped) }) },
-    },
+    href: { pathname: '/cart', query: { from: 'reorder', ...skippedQuery(skipped) } },
     locale,
   });
 }

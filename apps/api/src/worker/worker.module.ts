@@ -22,6 +22,7 @@ import { jobLogContext } from '../logging/job-log-context.js';
 import { pinoOptions } from '../logging/pino-options.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { SealedTokenCleanupJob } from '../orders/sealed-token-cleanup.job.js';
+import { OutsideRefundsJob } from '../payments/outside-refunds.job.js';
 import { PaymentRetiredInvoiceJob } from '../payments/payment-retired-invoice.job.js';
 import { PaymentReconciliationJob } from '../payments/payment-reconciliation.job.js';
 import { PayoutCheckJob } from '../payments/payout-check.job.js';
@@ -46,6 +47,7 @@ import { REDIS_CLIENT, RedisModule } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
 import { CompleteDeliveredJob } from '../orders/complete-delivered.job.js';
 import { CreateWaybillJob } from '../shipping/create-waybill.job.js';
+import { RetryWaybillsJob } from '../shipping/retry-waybills.job.js';
 import { ParcelTrackingJob } from '../shipping/parcel-tracking.job.js';
 import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
 import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
@@ -65,9 +67,11 @@ import {
 import {
   ExcessPaymentAlertJob,
   FiscalReceiptFailedAlertJob,
+  FiscalReceiptsOverdueAlertJob,
   ManualRefundAlertJob,
   RefundFailedAlertJob,
   ReturnedToCardAlertJob,
+  ShipmentFailedAlertJob,
   ShipmentNeedsCheckAlertJob,
 } from '../notifications/staff-alerts.job.js';
 import { CloseShiftJob } from '../fiscalization/close-shift.job.js';
@@ -76,8 +80,10 @@ import { CodSaleReceiptJob } from '../fiscalization/cod-sale-receipt.job.js';
 import { DropCodDraftOnCancelJob } from '../fiscalization/drop-cod-draft-on-cancel.job.js';
 import { DropCodDraftOnReturnJob } from '../fiscalization/drop-cod-draft-on-return.job.js';
 import { ExcessSaleReceiptJob } from '../fiscalization/excess-sale-receipt.job.js';
+import { IssueMissingReceiptsJob } from '../fiscalization/issue-missing-receipts.job.js';
 import { LateCodReceiptJob } from '../fiscalization/late-cod-receipt.job.js';
 import { RegisterCodDraftJob } from '../fiscalization/register-cod-draft.job.js';
+import { ReportMissingReceiptsJob } from '../fiscalization/report-missing-receipts.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
@@ -142,6 +148,7 @@ export class WorkerModule {
             ReleaseDiscountJob,
             PaymentReconciliationJob,
             PayoutCheckJob,
+            OutsideRefundsJob,
             PaymentRetiredInvoiceJob,
             RequestRefundJob,
             RefundJob,
@@ -154,6 +161,7 @@ export class WorkerModule {
             ReservedCheckJob,
             DirectorySyncJob,
             CreateWaybillJob,
+            RetryWaybillsJob,
             ParcelTrackingJob,
             CompleteDeliveredJob,
             SaleReceiptJob,
@@ -161,6 +169,8 @@ export class WorkerModule {
             RegisterCodDraftJob,
             CodSaleReceiptJob,
             LateCodReceiptJob,
+            IssueMissingReceiptsJob,
+            ReportMissingReceiptsJob,
             DropCodDraftOnCancelJob,
             DropCodDraftOnReturnJob,
             ReturnReceiptJob,
@@ -171,11 +181,13 @@ export class WorkerModule {
             OrderCancelledEmailJob,
             OrderRefundPendingEmailJob,
             OrderRefundedEmailJob,
+            FiscalReceiptsOverdueAlertJob,
             ExcessPaymentAlertJob,
             ManualRefundAlertJob,
             RefundFailedAlertJob,
             ReturnedToCardAlertJob,
             FiscalReceiptFailedAlertJob,
+            ShipmentFailedAlertJob,
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
             PasswordResetEmailJob,

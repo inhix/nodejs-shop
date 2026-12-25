@@ -120,12 +120,10 @@ export class OrderRefundedEmailJob implements JobHandler<Envelope> {
   ) {}
 
   async handle(data: Envelope): Promise<void> {
-    const refund = (await this.refunds.refundsForOrder(data.payload.orderId))
-      .filter((row) => row.reason === 'order' && row.status === 'succeeded')
-      .at(-1);
-    if (refund === undefined) throw new Error(`Order ${data.payload.orderId} has no refund`);
+    const refund = await this.refunds.refundOfOrderPayment(data.payload.orderId);
+    if (refund === null) throw new Error(`Order ${data.payload.orderId} has no refund`);
     await this.emails.send(data.eventId, data.payload.orderId, 'order_refunded', (context) =>
-      renderOrderRefunded(context, { amount: refund.amount.amount, method: refund.method }),
+      renderOrderRefunded(context, refund),
     );
   }
 }

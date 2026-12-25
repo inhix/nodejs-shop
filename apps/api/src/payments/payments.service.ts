@@ -6,7 +6,23 @@ import type {
   PaymentMethod,
   PaymentStatus,
 } from '@shop/contracts';
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notExists,
+  sql,
+} from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -90,6 +106,15 @@ export const RECONCILE_BUDGET_MS = 60 * 1000;
  */
 export const STUCK_AFTER_MS = 60 * 60 * 1000;
 
+/** How long after the payment its refunds in the provider's cabinet are looked for (#472 T8). */
+export const OUTSIDE_REFUND_DAYS = 30;
+
+/**
+ * What one look for them may cost. The payments queue runs one job at a time, so refunds and
+ * reconciliation wait for it, and the providers do not document their rate limits.
+ */
+export const OUTSIDE_REFUND_LIMITS = { budgetMs: 30 * 1000, maxChecks: 100 } as const;
+
 /**
  * Lifecycle order of statuses, for two updates with the same provider time (#181, G3). A
  * success outranks a decline or an expiry, so money taken in the same second as a recorded
@@ -125,8 +150,19 @@ export interface ReconcileSummary {
   readonly stopped: boolean;
 }
 
+/** What one look for refunds made outside the shop did, for its log line. */
+export type OutsideRefundSummary = Pick<
+  ReconcileSummary,
+  'checked' | 'failedChecks' | 'stopped'
+> & {
+  /** Refunds the shop did not know about. */
+  readonly found: number;
+};
+
 /** Where the last reconciliation pass stopped, per query, so the next one continues there. */
 interface ReconcileCursor {
+  /** `findOutsideRefunds`: goes from the newest payment to the oldest. */
+  paid?: string;
   open?: string;
   closed?: { readonly expiresAt: Date; readonly id: string };
 }
@@ -330,8 +366,21 @@ export class PaymentsService {
           );
           return finish('ignored');
         }
+        if (update.amount !== payment.amount || update.currency !== payment.currency) {
+          this.logger.error(
+            { paymentId: payment.id, provider: update.provider },
+            'Reversal of another amount than was paid; not taken for a refund',
+          );
+          return finish('ignored');
+        }
         await this.refunds.onReversed(payment, update.modifiedAt, tx);
         return finish('applied');
+      }
+      if (update.partlyReversed === true) {
+        this.logger.error(
+          { paymentId: payment.id, provider: update.provider },
+          'Payment refunded in part outside the shop; not taken for a refund',
+        );
       }
       if (update.status === 'ignored') return finish('ignored');
       // The newer update wins: monobank may deliver them out of order (its docs). Two with the
@@ -810,6 +859,23 @@ export class PaymentsService {
     return new Map(rows.map((row) => [row.id, row.orderId]));
   }
 
+  /** Card payments that succeeded in this time, excess ones included, for missing receipts (#472). */
+  async cardPaymentsSucceeded(from: Date, to: Date): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.method, 'card'),
+          eq(payments.status, 'succeeded'),
+          gt(payments.updatedAt, from),
+          lt(payments.updatedAt, to),
+        ),
+      )
+      .orderBy(asc(payments.updatedAt), asc(payments.id));
+    return rows.map((row) => row.id);
+  }
+
   async paymentForReceipt(paymentId: string): Promise<PaymentForReceipt | undefined> {
     const [row] = await this.db
       .select({
@@ -960,6 +1026,81 @@ export class PaymentsService {
     this.cursor.closed = closed.next;
     summary.stopped = open.stopped || closed.stopped;
     return summary;
+  }
+
+  /**
+   * Looks for payments refunded in the provider's cabinet whose webhook was lost (#472 T8). Each is
+   * asked about by its own status, the one answer both providers document for a refund (ADR 0022).
+   * A reversal goes the webhook's way, so the two together still make one refund; any other answer,
+   * or none, changes nothing. Newest first, as their orders may still be sent. Stops at `limits`,
+   * and the next look goes on from there.
+   */
+  async findOutsideRefunds(
+    now: Date,
+    limits: { readonly budgetMs?: number; readonly maxChecks?: number } = {},
+  ): Promise<OutsideRefundSummary> {
+    const { budgetMs, maxChecks } = { ...OUTSIDE_REFUND_LIMITS, ...limits };
+    const deadline = Date.now() + budgetMs;
+    const summary = { checked: 0, failedChecks: 0, found: 0 };
+    const oldest = lowestUuidv7(new Date(now.getTime() - OUTSIDE_REFUND_DAYS * 24 * 3_600_000));
+    const { next, stopped } = await this.checkInTurn(
+      this.cursor.paid,
+      (after, upTo) =>
+        this.db
+          .select(ATTEMPT_TO_CHECK)
+          .from(payments)
+          .where(
+            and(
+              // By ID, so by when the attempt started: a range on the primary key.
+              gte(payments.id, oldest),
+              after === undefined ? undefined : lt(payments.id, after),
+              upTo === undefined ? undefined : gte(payments.id, upTo),
+              eq(payments.status, 'succeeded'),
+              inArray(payments.provider, [...this.providers.keys()]),
+              // A card refund that is done needs no look, and an open one has its own job.
+              notExists(
+                this.db
+                  .select({ id: refunds.id })
+                  .from(refunds)
+                  .where(
+                    and(
+                      eq(refunds.paymentId, payments.id),
+                      eq(refunds.method, 'provider'),
+                      ne(refunds.status, 'failed'),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .orderBy(desc(payments.id))
+          .limit(RECONCILE_BATCH),
+      (payment) => payment.id,
+      async (payment) => {
+        try {
+          if (await this.refundedOutside(payment)) summary.found += 1;
+          summary.checked += 1;
+        } catch (error) {
+          summary.failedChecks += 1;
+          this.logger.warn({ err: error, paymentId: payment.id }, 'Refund check failed');
+        }
+      },
+      () => Date.now() >= deadline || summary.checked + summary.failedChecks >= maxChecks,
+    );
+    this.cursor.paid = next;
+    return { ...summary, stopped };
+  }
+
+  /** Asks the provider whether it returned this payment, and records it if so. */
+  private async refundedOutside(payment: AttemptToCheck): Promise<boolean> {
+    const client =
+      payment.provider === 'nova_poshta' ? undefined : this.providers.get(payment.provider);
+    if (client === undefined || payment.providerRef === null) return false;
+    const update = await client.fetchStatus({
+      providerRef: payment.providerRef,
+      expiresAt: payment.expiresAt,
+    });
+    if (update?.status !== 'reversed' && update?.partlyReversed !== true) return false;
+    return (await this.applyUpdate(update)) === 'applied';
   }
 
   /**
@@ -1166,6 +1307,12 @@ export class PaymentsService {
     }
     return toAttempt(row);
   }
+}
+
+/** Below every UUIDv7 made from `at` on: its first 48 bits are the time in milliseconds. */
+function lowestUuidv7(at: Date): string {
+  const time = at.getTime().toString(16).padStart(12, '0');
+  return `${time.slice(0, 8)}-${time.slice(8)}-0000-0000-000000000000`;
 }
 
 function toAttempt(row: PaymentRow): PaymentAttempt {

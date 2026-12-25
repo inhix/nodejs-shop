@@ -223,6 +223,9 @@ letters for cities.
   re-renders the page under the address the router knew, and that put the token back in the
   address bar. A browser that already opens the order only drops the fragment, with no action.
   A wrong token is removed from the address too, and the page says the link does not match.
+  *Amended by #430 (P7), 2026-12-25:* only a 404 from the API makes a link wrong. After an outage
+  or a rate limit the token stays in the address (the fragment is never sent anywhere), and the
+  page offers to try again; a reload works too.
 - **Order changes send the guest token whenever this browser has one,** for a signed-in
   customer too: the API accepts the session and the token together, and a guest order placed
   before signing in is reachable only by its token.
@@ -239,6 +242,9 @@ letters for cities.
   still leaves first.
 - **"Купити знову"** adds the order's lines one by one into the same cart (a new guest cart's
   token is used for the following lines) and writes the cart cookies as the cart actions do.
+  *Amended by #430 (P14) and #433 (R8), 2026-12-25:* the cart's address carries how many lines
+  were not added for each reason (`skipped`: off sale or short on stock, `length`: the fabric's
+  minimum or step changed, `busy`: no proper answer), and the page explains each.
 
 ### The header's categories (2026-12-22, #349)
 

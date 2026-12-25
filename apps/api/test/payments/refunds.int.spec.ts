@@ -38,6 +38,8 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
   status: 'success' | 'reversed' | 'down' | 'refuses' = 'success';
   /** Its `cancelList`. */
   refundRequests: RefundRequestState[] = [];
+  /** Only a part of the payment went back. */
+  partlyReversed = false;
   /** What `refund` does. */
   answer: RefundResult | 'down' | 'refused' = {
     status: 'succeeded',
@@ -59,7 +61,12 @@ class FakeMonobank implements Pick<PaymentProvider, 'name' | 'fetchStatus' | 're
     return {
       provider: 'monobank',
       providerRef: 'x',
-      status: this.status === 'reversed' ? 'reversed' : 'succeeded',
+      status: this.partlyReversed
+        ? 'ignored'
+        : this.status === 'reversed'
+          ? 'reversed'
+          : 'succeeded',
+      partlyReversed: this.partlyReversed,
       modifiedAt: new Date('2026-12-16T09:00:00Z'),
       amount: TOTAL,
       currency: 'UAH',
@@ -805,6 +812,12 @@ describe('refunds (real Postgres, fake provider)', () => {
           retryable: true,
         });
       }
+      // #472 T8: a transfer of the whole amount would pay the returned part twice.
+      monobank.refundRequests = [];
+      monobank.partlyReversed = true;
+      await expect(service.settleIfReversed(order.refundId)).rejects.toMatchObject({
+        retryable: true,
+      });
       const withoutKeys = new RefundsService(
         database.db,
         app.get(OrdersService),

@@ -237,6 +237,9 @@ later webhook for the same change is a harmless duplicate.
   it is logged as an error on every pass, for staff to look at, and never changed automatically
   (#228).
 
+*Amended by #472 (T8), 2026-12-25:* paid payments are asked about too, by a job of its own, only to
+find refunds made in the provider's cabinet: see "Lost webhooks of outside refunds" in ADR 0022.
+
 ### Extra and late payments
 
 A payment that succeeds but cannot pay its order stays `succeeded`, because the money really was

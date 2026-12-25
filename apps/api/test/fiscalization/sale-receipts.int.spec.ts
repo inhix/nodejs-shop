@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import type { SetupServer } from 'msw/node';
@@ -24,6 +24,9 @@ import type { FiscalSettings } from '../../src/fiscalization/fiscal-receipts.ser
 import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
 import { CloseShiftJob } from '../../src/fiscalization/close-shift.job.js';
 import { ExcessSaleReceiptJob } from '../../src/fiscalization/excess-sale-receipt.job.js';
+import { IssueMissingReceiptsJob } from '../../src/fiscalization/issue-missing-receipts.job.js';
+import { MissingReceiptsService } from '../../src/fiscalization/missing-receipts.service.js';
+import { ReportMissingReceiptsJob } from '../../src/fiscalization/report-missing-receipts.job.js';
 import { ReturnReceiptJob } from '../../src/fiscalization/return-receipt.job.js';
 import { SaleReceiptJob } from '../../src/fiscalization/sale-receipt.job.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
@@ -95,6 +98,16 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     await Promise.all([database.stop(), redisContainer.stop()]);
   });
 
+  function provider() {
+    return new CheckboxProvider({
+      baseUrl: FAKE_CHECKBOX_URL,
+      licenseKey: FAKE_LICENSE_KEY,
+      cashierPin: FAKE_CASHIER_PIN,
+      tokens: new RedisTokenStore(redis),
+      pollDelaysMs: [5, 5, 5],
+    });
+  }
+
   function service(settings: Partial<FiscalSettings> = {}, configured = true) {
     return new FiscalReceiptsService(
       database.db,
@@ -102,15 +115,7 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       app.get(PaymentsService),
       app.get(RefundsService),
       redis,
-      configured
-        ? new CheckboxProvider({
-            baseUrl: FAKE_CHECKBOX_URL,
-            licenseKey: FAKE_LICENSE_KEY,
-            cashierPin: FAKE_CASHIER_PIN,
-            tokens: new RedisTokenStore(redis),
-            pollDelaysMs: [5, 5, 5],
-          })
-        : undefined,
+      configured ? provider() : undefined,
       { taxCodes: [], requireTestRegister: true, codReceipts: false, ...settings },
       app.get(OutboxService),
     );
@@ -222,6 +227,14 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       .from(fiscalReceipts)
       .where(eq(fiscalReceipts.paymentId, paymentId));
     return row;
+  }
+
+  /** The staff alerts written about a receipt that failed for good. */
+  async function alertsFor(receiptId: string | undefined) {
+    return database.db
+      .select({ type: outboxEvents.eventType })
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, receiptId ?? ''));
   }
 
   it('issues the sale receipt: lines, discount and card payment as Checkbox wants them', async () => {
@@ -472,14 +485,17 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     expect(checkbox.sells).toBe(sells);
   });
 
-  it('fails a refusal for good (e.g. the test register limit), retries an outage', async () => {
+  it('fails a refusal of the receipt itself for good, retries an outage', async () => {
     const refused = await paid();
-    checkbox.sellFailure = { status: 403, code: 'cash_register.receipts_limit' };
+    checkbox.sellFailure = { status: 400, code: 'receipt.payment_sum_too_small' };
     expect(await service().issueSale(refused.paymentId)).toBe('failed');
     expect(await receiptOf(refused.paymentId)).toMatchObject({
       status: 'failed',
-      failureReason: 'cash_register.receipts_limit',
+      failureReason: 'receipt.payment_sum_too_small',
     });
+    const invalid = await paid();
+    checkbox.sellFailure = { status: 422 };
+    expect(await service().issueSale(invalid.paymentId)).toBe('failed');
 
     const outage = await paid();
     checkbox.sellFailure = { status: 503 };
@@ -489,6 +505,99 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
     expect(error).toBeInstanceOf(FiscalProviderError);
     expect((error as FiscalProviderError).retryable).toBe(true);
     expect((await receiptOf(outage.paymentId))?.status).toBe('pending');
+  });
+
+  it.each([
+    [409, 'online.need_to_go_offline'],
+    [400, 'cash_register.is_not_ready'],
+    [401, 'cash_register.invalid_license_key'],
+    [403, 'cash_register.receipts_limit'],
+    [403, 'cashier.test_data'],
+    // Another worker closed the shift; the docs name no code for it.
+    [400, 'shift.not_opened'],
+    // A code nobody documented, and none at all.
+    [400, 'receipt.something_new'],
+    [400, undefined],
+  ])(
+    'keeps the receipt when Checkbox refuses with %s %s, then issues it (#472 T2)',
+    async (...refusal) => {
+      const [status, code] = refusal;
+      const order = await paid();
+      checkbox.sellFailure = { status, ...(code !== undefined && { code }) };
+
+      await expect(service().issueSale(order.paymentId)).rejects.toMatchObject({ retryable: true });
+      const pending = await receiptOf(order.paymentId);
+      expect(pending?.status).toBe('pending');
+
+      checkbox.sellFailure = undefined;
+      expect(await service().issueSale(order.paymentId)).toBe('issued');
+      expect([...checkbox.receipts.keys()]).toEqual([pending?.id]);
+    },
+  );
+
+  it.each([
+    ['the cashier PIN is refused', 'post', '/cashier/signinPinCode', 403],
+    ['the sign-in answer is unreadable', 'post', '/cashier/signinPinCode', 200],
+    ['no shift can be opened', 'post', '/shifts', 400],
+  ] as const)('keeps the receipt while %s (#472 T2)', async (_case, method, path, status) => {
+    // Its register was checked before: only the receipt itself is left to do.
+    const receipts = service();
+    await receipts.issueSale((await paid()).paymentId);
+    await receipts.closeShift({ waitMs: 0, pollMs: 1 });
+    checkbox.revokeTokens();
+    const order = await paid();
+    server.use(
+      http[method](`${FAKE_CHECKBOX_URL}/api/v1${path}`, () =>
+        HttpResponse.json({ message: 'no' }, { status }),
+      ),
+    );
+
+    await expect(receipts.issueSale(order.paymentId)).rejects.toMatchObject({ retryable: true });
+
+    expect((await receiptOf(order.paymentId))?.status).toBe('pending');
+  });
+
+  it('reads a refused receipt back before failing it: Checkbox may have it (#472 T4)', async () => {
+    const order = await paid();
+    checkbox.sellFailure = { status: 503 };
+    await expect(service().issueSale(order.paymentId)).rejects.toThrow();
+    const row = await receiptOf(order.paymentId);
+    // The 503 was a lost answer: the receipt exists. The repeat is refused for another reason.
+    checkbox.preload(row?.id ?? '');
+    checkbox.sellFailure = { status: 422 };
+
+    expect(await service().issueSale(order.paymentId)).toBe('issued');
+
+    expect(await receiptOf(order.paymentId)).toMatchObject({ status: 'issued' });
+    expect(await alertsFor(row?.id)).toEqual([]);
+  });
+
+  it('keeps a refused receipt pending while it cannot be read back (#472 T4)', async () => {
+    const order = await paid();
+    checkbox.sellFailure = { status: 422 };
+    server.use(
+      http.get(`${FAKE_CHECKBOX_URL}/api/v1/receipts/:id`, () =>
+        HttpResponse.json({ message: 'down' }, { status: 502 }),
+      ),
+    );
+
+    await expect(service().issueSale(order.paymentId)).rejects.toMatchObject({ retryable: true });
+
+    expect((await receiptOf(order.paymentId))?.status).toBe('pending');
+  });
+
+  it('never fails a receipt another worker has issued, and sends no alert (#472 T4)', async () => {
+    const order = await paid();
+    await service().issueSale(order.paymentId);
+    const row = await receiptOf(order.paymentId);
+
+    expect(await service().fail(row?.id ?? '', 'ERROR', {})).toBe('already_issued');
+
+    expect(await receiptOf(order.paymentId)).toMatchObject({
+      status: 'issued',
+      failureReason: null,
+    });
+    expect(await alertsFor(row?.id)).toEqual([]);
   });
 
   it('sends nothing when the receipt would not add up to the payment', async () => {
@@ -799,17 +908,17 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       expect(checkbox.sells).toBe(sells);
     });
 
-    it('fails a refused return for good (e.g. the test register limit)', async () => {
+    it('fails a refused return for good (its goods already returned)', async () => {
       const order = await paid();
       await service().issueSale(order.paymentId);
       const refundId = await refunded(order);
-      checkbox.sellFailure = { status: 403, code: 'cash_register.receipts_limit' };
+      checkbox.sellFailure = { status: 400, code: 'receipt.goods_already_returned' };
 
       expect(await service().issueReturn(refundId)).toBe('failed');
 
       expect(await returnOf(refundId)).toMatchObject({
         status: 'failed',
-        failureReason: 'cash_register.receipts_limit',
+        failureReason: 'receipt.goods_already_returned',
       });
     });
 
@@ -859,6 +968,318 @@ describe('sale receipts (real Postgres and Redis, fake Checkbox)', () => {
       const job = new ReturnReceiptJob(service());
       expect(job).toMatchObject({ queue: 'fiscalization', attempts: 12 });
       expect(job.consumes.type).toBe('refund.succeeded');
+    });
+  });
+
+  describe('receipts still missing after their jobs gave up (#472 T3)', () => {
+    const HOURS = 60 * 60 * 1000;
+
+    beforeEach(async () => {
+      // Whatever earlier tests left unfinished is not this test's.
+      await database.db.execute(sql`TRUNCATE payments, outbox_events CASCADE`);
+    });
+
+    function missing(configured = true) {
+      return new MissingReceiptsService(
+        database.db,
+        configured ? provider() : undefined,
+        service(),
+        app.get(PaymentsService),
+        app.get(RefundsService),
+        app.get(OrdersService),
+        app.get(OutboxService),
+      );
+    }
+
+    /** A card payment whose receipt job has given up: its row is `hours` old, still pending. */
+    async function waiting(hours: number) {
+      const order = await paid();
+      const [row] = await database.db
+        .insert(fiscalReceipts)
+        .values({
+          orderId: order.orderId,
+          kind: 'sale',
+          paymentId: order.paymentId,
+          amount: TOTAL,
+          createdAt: ago(hours),
+        })
+        .returning({ id: fiscalReceipts.id });
+      return { ...order, receiptId: row?.id ?? '' };
+    }
+
+    function ago(hours: number): Date {
+      return new Date(Date.now() - hours * HOURS);
+    }
+
+    async function reports() {
+      const events = await database.db
+        .select({ payload: outboxEvents.payload })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.eventType, 'fiscal_receipt.overdue'));
+      return events.map((event) => event.payload);
+    }
+
+    async function numberOf(orderId: string) {
+      return (await app.get(OrdersService).numbersFor([orderId])).get(orderId);
+    }
+
+    /** The next receipt sent is refused with this code. */
+    function refuseNext(code: string) {
+      server.use(
+        http.post(
+          `${FAKE_CHECKBOX_URL}/api/v1/receipts/sell`,
+          () => HttpResponse.json({ code, message: 'no' }, { status: 400 }),
+          { once: true },
+        ),
+      );
+    }
+
+    it('issues them every hour, under the ID they already have, and tells nobody', async () => {
+      const order = await waiting(20);
+      const lostAnswer = await waiting(20);
+      checkbox.preload(lostAnswer.receiptId);
+
+      await new IssueMissingReceiptsJob(missing()).handle();
+
+      expect((await receiptOf(order.paymentId))?.status).toBe('issued');
+      expect((await receiptOf(lostAnswer.paymentId))?.status).toBe('issued');
+      expect([...checkbox.receipts.keys()].toSorted()).toEqual(
+        [order.receiptId, lostAnswer.receiptId].toSorted(),
+      );
+      expect(await reports()).toEqual([]);
+    });
+
+    it('issues the sale and then the return whose jobs never ran', async () => {
+      const order = await paid({ excess: 'duplicate' });
+      const refundId = await refunded(order);
+      await database.db.update(payments).set({ updatedAt: ago(2) });
+      // The money went back days ago; the return waited for its sale receipt.
+      await database.db.update(refunds).set({ updatedAt: ago(100) });
+
+      await missing().issueMissing();
+
+      const sale = await receiptOf(order.paymentId);
+      expect(sale?.status).toBe('issued');
+      expect(await returnOf(refundId)).toMatchObject({
+        status: 'issued',
+        relatedReceiptId: sale?.id,
+      });
+    });
+
+    it('finishes a return receipt that was started', async () => {
+      const order = await waiting(20);
+      const refundId = await refunded(order);
+      await service().issueSale(order.paymentId);
+      checkbox.sellFailure = { status: 503 };
+      await expect(service().issueReturn(refundId)).rejects.toThrow();
+      await database.db.update(fiscalReceipts).set({ createdAt: ago(20) });
+      checkbox.sellFailure = undefined;
+
+      await missing().issueMissing();
+
+      expect((await returnOf(refundId))?.status).toBe('issued');
+    });
+
+    it('leaves alone: new receipts, those over 3 days old, failed ones and COD', async () => {
+      await waiting(0.5);
+      await waiting(73);
+      const failed = await waiting(20);
+      await service().fail(failed.receiptId, 'ERROR', {});
+      const cod = await paid({ method: 'cod' });
+      await refunded(cod);
+      // Paid a moment ago: its own job is about to run.
+      await paid();
+      await database.db
+        .update(payments)
+        .set({ updatedAt: ago(2) })
+        .where(eq(payments.method, 'cod'));
+      await database.db.update(refunds).set({ updatedAt: ago(2) });
+
+      await missing().issueMissing();
+
+      expect(checkbox.signIns).toBe(0);
+      expect(checkbox.shiftOpens).toBe(0);
+    });
+
+    it('goes on past one that Checkbox refuses, and keeps it', async () => {
+      const refused = await waiting(21);
+      const order = await waiting(20);
+      refuseNext('receipt.something_new');
+
+      await missing().issueMissing();
+
+      expect((await receiptOf(refused.paymentId))?.status).toBe('pending');
+      expect((await receiptOf(order.paymentId))?.status).toBe('issued');
+    });
+
+    it('stops when Checkbox goes away, instead of waiting for every receipt', async () => {
+      await waiting(21);
+      await waiting(20);
+      let sells = 0;
+      server.use(
+        http.post(`${FAKE_CHECKBOX_URL}/api/v1/receipts/sell`, () => {
+          sells += 1;
+          return HttpResponse.error();
+        }),
+      );
+
+      await missing().issueMissing();
+
+      expect(sells).toBe(1);
+    });
+
+    it('tries a refused PIN once a pass, not once a receipt', async () => {
+      await waiting(80);
+      await waiting(20);
+      let signIns = 0;
+      server.use(
+        http.post(`${FAKE_CHECKBOX_URL}/api/v1/cashier/signinPinCode`, () => {
+          signIns += 1;
+          return HttpResponse.json({ code: 'cashier.invalid_credentials' }, { status: 403 });
+        }),
+      );
+
+      await missing().report();
+
+      expect(signIns).toBe(1);
+      // Nothing is given up: staff could not issue them by hand either.
+      expect(await reports()).toMatchObject([
+        {
+          total: 2,
+          receipts: [
+            { reason: 'cashier.invalid_credentials', givenUp: false },
+            { reason: 'cashier.invalid_credentials', givenUp: false },
+          ],
+        },
+      ]);
+    });
+
+    it('reports them to staff in one alert, and gives up after 3 days', async () => {
+      const old = await waiting(73);
+      const overdue = await waiting(20);
+      await waiting(3);
+      checkbox.sellFailure = { status: 400, code: 'receipt.something_new' };
+
+      await new ReportMissingReceiptsJob(missing()).handle();
+
+      expect(await reports()).toEqual([
+        {
+          total: 2,
+          receipts: [
+            {
+              orderNumber: await numberOf(old.orderId),
+              kind: 'sale',
+              reason: 'receipt.something_new',
+              givenUp: true,
+            },
+            {
+              orderNumber: await numberOf(overdue.orderId),
+              kind: 'sale',
+              reason: 'receipt.something_new',
+              givenUp: false,
+            },
+          ],
+        },
+      ]);
+      expect(await receiptOf(old.paymentId)).toMatchObject({
+        status: 'failed',
+        failureReason: 'receipt.something_new',
+      });
+      expect((await receiptOf(overdue.paymentId))?.status).toBe('pending');
+      // No second alert for the one given up.
+      expect(await alertsFor(old.receiptId)).toEqual([]);
+    });
+
+    it.each([
+      ['Checkbox has it, still being created', 'stuck'],
+      ['it cannot be read back', 'unreadable'],
+    ])('never gives up a receipt when %s', async (_case, state) => {
+      const order = await waiting(100);
+      if (state === 'stuck') {
+        checkbox.plan = 'stuck';
+        await expect(service().issueSale(order.paymentId)).rejects.toThrow();
+      } else {
+        checkbox.sellFailure = { status: 400, code: 'receipt.something_new' };
+        server.use(
+          http.get(`${FAKE_CHECKBOX_URL}/api/v1/receipts/:id`, () =>
+            HttpResponse.json({ message: 'down' }, { status: 502 }),
+          ),
+        );
+      }
+
+      await missing().report();
+
+      expect((await receiptOf(order.paymentId))?.status).toBe('pending');
+      expect(await reports()).toMatchObject([{ receipts: [{ givenUp: false }] }]);
+    });
+
+    it('gives up only as many as the alert lists, the oldest first', async () => {
+      const { orderId } = await paid();
+      const attempts = await database.db
+        .insert(payments)
+        .values(
+          Array.from({ length: 51 }, () => ({
+            orderId,
+            method: 'card' as const,
+            provider: 'monobank' as const,
+            status: 'succeeded' as const,
+            amount: TOTAL,
+            currency: 'UAH',
+            idempotencyKey: randomUUID(),
+            expiresAt: new Date(),
+            excessReason: 'duplicate' as const,
+          })),
+        )
+        .returning({ id: payments.id });
+      await database.db.insert(fiscalReceipts).values(
+        attempts.map(({ id }, index) => ({
+          orderId,
+          kind: 'sale' as const,
+          paymentId: id,
+          amount: TOTAL,
+          createdAt: ago(100 + index),
+        })),
+      );
+      checkbox.sellFailure = { status: 400, code: 'receipt.something_new' };
+
+      await missing().report();
+
+      const [report] = (await reports()) as unknown as { total: number; receipts: unknown[] }[];
+      expect([report?.total, report?.receipts.length]).toEqual([51, 50]);
+      const left = await database.db
+        .select({ paymentId: fiscalReceipts.paymentId })
+        .from(fiscalReceipts)
+        .where(eq(fiscalReceipts.status, 'pending'));
+      expect(left).toEqual([{ paymentId: attempts[0]?.id }]);
+    });
+
+    it('says nothing about a COD draft that waits for its parcel', async () => {
+      const cod = await paid({ method: 'cod' });
+      await database.db.insert(fiscalReceipts).values({
+        orderId: cod.orderId,
+        kind: 'sale',
+        paymentId: cod.paymentId,
+        amount: TOTAL,
+        waybillNumber: '20450000000001',
+        createdAt: ago(100),
+      });
+
+      expect(await missing().report()).toBe(0);
+
+      expect((await receiptOf(cod.paymentId))?.status).toBe('pending');
+      expect(checkbox.shiftOpens).toBe(0);
+    });
+
+    it('sends no alert when the morning pass issues them all, or without a register', async () => {
+      const order = await waiting(100);
+      expect(await missing(false).report()).toBe(0);
+      await missing(false).issueMissing();
+      expect(checkbox.signIns).toBe(0);
+
+      expect(await missing().report()).toBe(0);
+
+      expect((await receiptOf(order.paymentId))?.status).toBe('issued');
+      expect(await reports()).toEqual([]);
     });
   });
 
