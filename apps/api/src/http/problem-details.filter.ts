@@ -111,10 +111,10 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const request = http.getRequest<FastifyRequest>();
     const reply = http.getResponse<FastifyReply>();
 
-    // A lock or statement timeout is load, not a bug: answer 503 and let the client retry.
+    // A timeout or a deadlock is load, not a bug: answer 503 and let the client retry.
     let exception = caught;
     if (isDatabaseBusy(caught)) {
-      this.logger.warn({ err: caught }, 'Database busy: query timed out');
+      this.logger.warn({ err: caught }, 'Database busy: query ended');
       exception = new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
         code: 'database_busy',
         headers: { 'Retry-After': '5' },

@@ -250,4 +250,46 @@ describe('IDs, category loops and database timeouts (#105)', () => {
       other.release();
     }
   }, 20_000);
+
+  it('answers 503 database_busy when Postgres ends it to break a deadlock (#484 W2)', async () => {
+    const shop = await category();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/admin/products',
+      headers,
+      payload: {
+        categoryId: shop.id,
+        name: { uk: unique('Взаємне блокування ') },
+        variants: [{ sku: unique('DEAD-'), price: { amount: 100, currency: 'UAH' } }],
+      },
+    });
+    const product = adminProductSchema.parse(created.json());
+    const variantId = product.variants[0]?.id ?? '';
+    const other = await database.pool.connect();
+    try {
+      await other.query('BEGIN');
+      // Checked late here, so that Postgres finds the app's side first and ends that one.
+      await other.query("SET LOCAL deadlock_timeout = '30s'");
+      // Checkout's order: the variant, then its product. A staff edit locks the product first.
+      await other.query('SELECT id FROM product_variants WHERE id = $1 FOR SHARE', [variantId]);
+      const edit = app.inject({
+        method: 'PATCH',
+        url: `/admin/variants/${variantId}`,
+        headers,
+        payload: { version: 1, sku: unique('DEAD-') },
+      });
+      await waitForLockWait(database.pool);
+      const checkout = other.query('SELECT id FROM products WHERE id = $1 FOR SHARE', [product.id]);
+
+      const response = await within(9_000, edit);
+
+      expect(response.statusCode).toBe(503);
+      expect(problemDetailsSchema.parse(response.json()).code).toBe('database_busy');
+      expect(response.headers['retry-after']).toBe('5');
+      expect((await checkout).rowCount).toBe(1);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+  }, 20_000);
 });
