@@ -169,6 +169,7 @@ describe('production guards (#185 J2)', () => {
     ['CHECKBOX_API_URL', 'http://127.0.0.1:3011'],
     ['ANTHROPIC_API_URL', 'http://127.0.0.1:3011'],
     ['ANTHROPIC_API_URL', 'https://api.anthropic.com.example.com'],
+    ['GITHUB_API_URL', 'http://127.0.0.1:3012'],
     ['CHECKBOX_API_URL', 'https://api.checkbox.ua.example.com'],
     ['LIQPAY_PUBLIC_KEY', 'sandbox_i00000000000'],
     ['LIQPAY_PRIVATE_KEY', 'sandbox_private_secret'],
@@ -411,12 +412,26 @@ describe('parseConfig', () => {
       NOVA_POSHTA_API_URL: 'https://api.novaposhta.ua',
       CHECKBOX_API_URL: 'https://api.checkbox.ua',
       ANTHROPIC_API_URL: 'https://api.anthropic.com',
+      GITHUB_API_URL: 'https://api.github.com',
       MAILPIT_URL: 'http://127.0.0.1:8025',
       SES_REGION: 'eu-central-1',
       ORDER_TOKEN_KEY: DEV_ORDER_TOKEN_KEY,
       SECOND_FACTOR_KEY: DEV_SECOND_FACTOR_KEY,
       ...REQUIRED,
     });
+  });
+
+  it('takes the repository for requests and its token together (#549)', () => {
+    const repository = { REQUESTS_GITHUB_REPOSITORY: 'shop/requests' };
+    expect(() => parseConfig({ ...REQUIRED, ...repository })).toThrow(/REQUESTS_GITHUB_TOKEN/);
+    expect(() => parseConfig({ ...REQUIRED, REQUESTS_GITHUB_TOKEN: 'x' })).toThrow(
+      /REQUESTS_GITHUB_TOKEN/,
+    );
+    const token = { REQUESTS_GITHUB_TOKEN: 'x' };
+    expect(parseConfig({ ...REQUIRED, ...repository, ...token })).toMatchObject(repository);
+    expect(() =>
+      parseConfig({ ...REQUIRED, ...token, REQUESTS_GITHUB_REPOSITORY: '../../user' }),
+    ).toThrow(/REQUESTS_GITHUB_REPOSITORY/);
   });
 
   it('takes the Checkbox credentials together, and tax codes as a list (#259)', () => {

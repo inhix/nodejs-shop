@@ -5,24 +5,36 @@ import {
   assistantAnswerSchema,
   assistantQuestionSchema,
   assistantStatusSchema,
+  sendRequestSchema,
+  sentRequestSchema,
 } from '@shop/contracts';
-import type { AssistantQuestion, AssistantStatus, User } from '@shop/contracts';
+import type {
+  AssistantQuestion,
+  AssistantStatus,
+  SendRequest,
+  SentRequest,
+  User,
+} from '@shop/contracts';
 
-import { CurrentUser, RequirePermission } from '../http/access.js';
+import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
 import { AssistantService } from './assistant.service.js';
+import { RequestsService } from './requests.service.js';
 
 /** The staff's helper in the admin panel (#549). */
 @Controller('admin/assistant')
 export class AdminAssistantController {
-  constructor(@Inject(AssistantService) private readonly assistant: AssistantService) {}
+  constructor(
+    @Inject(AssistantService) private readonly assistant: AssistantService,
+    @Inject(RequestsService) private readonly requests: RequestsService,
+  ) {}
 
   @Get()
   @RequirePermission('assistant:use')
   @ResponseSchema(assistantStatusSchema)
-  status(): AssistantStatus {
-    return this.assistant.status();
+  status(@CurrentUser() user: User): AssistantStatus {
+    return this.assistant.status(user);
   }
 
   /** Streams the answer. Once it has begun, a failure is its last line, not a status code. */
@@ -37,5 +49,17 @@ export class AdminAssistantController {
     @ValidBody(assistantQuestionSchema) question: AssistantQuestion,
   ): Promise<Readable> {
     return this.assistant.ask(question, user);
+  }
+
+  /** Sends a request to the developer, once the administrator has checked the draft. */
+  @Post('requests')
+  @RequirePermission('requests:send')
+  @ResponseSchema(sentRequestSchema)
+  sendRequest(
+    @CurrentUser() user: User,
+    @RequestId() requestId: string,
+    @ValidBody(sendRequestSchema) request: SendRequest,
+  ): Promise<SentRequest> {
+    return this.requests.send(request, user, requestId);
   }
 }

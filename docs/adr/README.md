@@ -55,5 +55,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0036](0036-popular-fabrics.md) | Popular fabrics by number of buyers | Accepted |
 | [0037](0037-staff-second-factor.md) | A second factor for staff, checked by the API on each session | Accepted |
 | [0038](0038-staff-helper-with-claude.md) | A helper for staff that answers from the guide, with Claude | Accepted |
+| [0039](0039-requests-to-the-developer.md) | Administrators send requests to the developer through the helper | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

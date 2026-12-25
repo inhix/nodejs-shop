@@ -1275,9 +1275,29 @@ export interface paths {
         put?: never;
         /**
          * Ask the staff's helper (permission `assistant:use`)
-         * @description Answers from the staff guide, in Ukrainian. `messages` is the whole conversation, ending with the question: the shop keeps none of it. At most 30 questions an hour for each person. The answer is streamed as `application/x-ndjson`, one `AssistantEvent` a line: `{"type":"text","text":"…"}` for each piece, then one `{"type":"end","reason":"…"}` with `complete`, `cut_off`, `refused` or `unavailable`. An answer without its `end` line was interrupted.
+         * @description Answers from the staff guide, in Ukrainian. `messages` is the whole conversation, ending with the question: the shop keeps none of it. At most 30 questions an hour for each person. The answer is streamed as `application/x-ndjson`, one `AssistantEvent` a line: `{"type":"text","text":"…"}` for each piece, perhaps one `{"type":"draft","draft":{…}}` with a request to the developer for an administrator to check and send, then one `{"type":"end","reason":"…"}` with `complete`, `cut_off`, `refused` or `unavailable`. An answer without its `end` line was interrupted.
          */
         post: operations["askAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/assistant/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a request to the developer (permission `requests:send`)
+         * @description Creates an issue in the GitHub repository from the settings, from a draft the administrator has checked. At most 10 a day for each administrator. Sending twice creates two issues.
+         */
+        post: operations["sendRequestToDeveloper"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9744,7 +9764,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `available`: false without an Anthropic API key. */
+            /** @description `available`: false without an Anthropic API key. `requests`: whether this person can send requests to the developer. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9752,6 +9772,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         available: boolean;
+                        requests: boolean;
                     };
                 };
             };
@@ -9887,6 +9908,108 @@ export interface operations {
                 };
             };
             /** @description The helper is not set up (`assistant_not_configured`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sendRequestToDeveloper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "idea" | "problem";
+                    title: string;
+                    text: string;
+                    english: string;
+                    original?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The created issue. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        number: number;
+                        /** Format: uri */
+                        url: string;
+                    };
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Requests are not set up (`requests_not_configured`), GitHub refused it (`request_not_sent`), or GitHub did not answer, so it may have been created (`request_maybe_sent`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying. */

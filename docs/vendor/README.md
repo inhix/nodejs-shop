@@ -18,4 +18,5 @@ in the docs" and checked against the vendor's sandbox, not guessed.
 | Checkbox | [checkbox/api.md](checkbox/api.md) | Fiscal receipts: shifts, sale and return receipts | 2026-12-15 |
 | Amazon SES | [aws/ses.md](aws/ses.md) | Transactional email, bounces and complaints | 2026-12-15 |
 | Anthropic | [anthropic/messages-api.md](anthropic/messages-api.md) | The staff's helper: streamed answers from Claude (ADR 0038) | 2026-12-25 |
+| GitHub | [github/issues-api.md](github/issues-api.md) | Requests from administrators become issues (ADR 0039) | 2026-12-25 |
 | Mailpit | [mailpit/send-api.md](mailpit/send-api.md) | Local email catcher (development only) | 2026-12-15 |

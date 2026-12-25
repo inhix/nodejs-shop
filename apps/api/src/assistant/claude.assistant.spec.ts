@@ -4,6 +4,7 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ClaudeAssistant } from './claude.assistant.js';
+import { REQUEST_DRAFTING } from './guide-prompt.js';
 import type { AssistantRequest } from './text-assistant.js';
 
 const CLAUDE = 'https://claude.test';
@@ -95,7 +96,10 @@ function claude(...answers: (() => Response)[]) {
 
 const run = vi.fn((topic: string) => `Text of ${topic}`);
 
-async function ask(signal = new AbortController().signal): Promise<AssistantEvent[]> {
+async function ask(
+  signal = new AbortController().signal,
+  drafting?: AssistantRequest['drafting'],
+): Promise<AssistantEvent[]> {
   const request: AssistantRequest = {
     instructions: 'RULES',
     context: 'PAGE',
@@ -108,6 +112,7 @@ async function ask(signal = new AbortController().signal): Promise<AssistantEven
         run,
       },
     ],
+    drafting,
     signal,
   };
   const events: AssistantEvent[] = [];
@@ -233,6 +238,59 @@ describe('ClaudeAssistant', () => {
       { type: 'text', text: 'Поч' },
       { type: 'end', reason: 'unavailable' },
     ]);
+  });
+
+  describe('drafting a request to the developer', () => {
+    const DRAFT = {
+      kind: 'idea',
+      title: 'Подарункові сертифікати',
+      text: 'Покупці питають про сертифікати.',
+      english: 'Customers ask for gift cards.',
+    };
+    const drafted = (input: unknown): Block => ({
+      type: 'tool_use',
+      id: 'd1',
+      name: 'draft_request',
+      input,
+    });
+    const withDrafts = () => ask(undefined, REQUEST_DRAFTING);
+
+    it('gives the draft to the person and ends there', async () => {
+      const { sent } = claude(() => streamed([text('Перевірте.'), drafted(DRAFT)], 'tool_use'));
+      expect(await withDrafts()).toEqual([
+        { type: 'text', text: 'Перевірте.' },
+        { type: 'draft', draft: DRAFT },
+        { type: 'end', reason: 'complete' },
+      ]);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.tools).toMatchObject([
+        { name: 'open_topic' },
+        {
+          name: 'draft_request',
+          input_schema: { type: 'object', required: ['kind', 'title', 'text', 'english'] },
+        },
+      ]);
+    });
+
+    it('sends a draft that breaks the rules back to Claude', async () => {
+      const { sent } = claude(
+        () => streamed([drafted({ ...DRAFT, title: '' })], 'tool_use'),
+        () => streamed([drafted(DRAFT)], 'tool_use'),
+      );
+      expect(await withDrafts()).toContainEqual({ type: 'draft', draft: DRAFT });
+      expect(sent[1]?.messages.at(-1)?.content).toMatchObject([
+        { tool_use_id: 'd1', is_error: true },
+      ]);
+    });
+
+    it('does not exist for someone who cannot send it', async () => {
+      const { sent } = claude(
+        () => streamed([drafted(DRAFT)], 'tool_use'),
+        () => streamed([text('Ні.')], 'end_turn'),
+      );
+      expect((await ask()).map(({ type }) => type)).toEqual(['text', 'end']);
+      expect(sent[0]?.tools).toHaveLength(1);
+    });
   });
 
   it('says nothing more once nobody is waiting', async () => {

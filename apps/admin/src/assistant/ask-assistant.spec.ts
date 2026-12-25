@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 const POST = vi.fn();
 vi.mock('../api-client', () => ({ getApiClient: () => Promise.resolve({ POST }) }));
 
-const { askAssistant } = await import('./ask-assistant');
+const { askAssistant, sendRequestToDeveloper } = await import('./ask-assistant');
 
 const QUESTION = { page: '/orders', messages: [{ role: 'user', text: 'Як?' }] };
 
@@ -54,5 +54,27 @@ describe('POST /api/assistant (#549)', () => {
     expect(await refused.json()).toEqual({ code: 'rate_limited' });
     POST.mockRejectedValueOnce(new TypeError('fetch failed'));
     expect((await askAssistant(request(QUESTION))).status).toBe(503);
+  });
+});
+
+describe('POST /api/assistant/requests (#549)', () => {
+  const REQUEST = { kind: 'idea', title: 'Сертифікати', text: 'Треба.', english: 'Needed.' };
+  beforeEach(() => {
+    POST.mockReset();
+  });
+
+  it('passes a checked request on, and its number back', async () => {
+    const sent = { number: 4, url: 'https://github.test/4' };
+    POST.mockResolvedValue({ data: sent, response: new Response(null, { status: 201 }) });
+    const answer = await sendRequestToDeveloper(request(REQUEST));
+    expect(answer.status).toBe(201);
+    expect(await answer.json()).toEqual(sent);
+    expect(POST).toHaveBeenCalledWith('/admin/assistant/requests', { body: REQUEST });
+  });
+
+  it('refuses another site, and a request that breaks the contract', async () => {
+    expect((await sendRequestToDeveloper(request(REQUEST, 'https://evil.test'))).status).toBe(403);
+    expect((await sendRequestToDeveloper(request({ ...REQUEST, title: '' }))).status).toBe(400);
+    expect(POST).not.toHaveBeenCalled();
   });
 });

@@ -10692,7 +10692,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`available`: false without an Anthropic API key.",
+            "description": "`available`: false without an Anthropic API key. `requests`: whether this person can send requests to the developer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10700,10 +10700,14 @@
                   "properties": {
                     "available": {
                       "type": "boolean"
+                    },
+                    "requests": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "available"
+                    "available",
+                    "requests"
                   ],
                   "additionalProperties": false
                 }
@@ -10782,7 +10786,7 @@
           "admin"
         ],
         "summary": "Ask the staff's helper (permission `assistant:use`)",
-        "description": "Answers from the staff guide, in Ukrainian. `messages` is the whole conversation, ending with the question: the shop keeps none of it. At most 30 questions an hour for each person. The answer is streamed as `application/x-ndjson`, one `AssistantEvent` a line: `{\"type\":\"text\",\"text\":\"…\"}` for each piece, then one `{\"type\":\"end\",\"reason\":\"…\"}` with `complete`, `cut_off`, `refused` or `unavailable`. An answer without its `end` line was interrupted.",
+        "description": "Answers from the staff guide, in Ukrainian. `messages` is the whole conversation, ending with the question: the shop keeps none of it. At most 30 questions an hour for each person. The answer is streamed as `application/x-ndjson`, one `AssistantEvent` a line: `{\"type\":\"text\",\"text\":\"…\"}` for each piece, perhaps one `{\"type\":\"draft\",\"draft\":{…}}` with a request to the developer for an administrator to check and send, then one `{\"type\":\"end\",\"reason\":\"…\"}` with `complete`, `cut_off`, `refused` or `unavailable`. An answer without its `end` line was interrupted.",
         "security": [
           {
             "session": []
@@ -10949,6 +10953,194 @@
           },
           "503": {
             "description": "The helper is not set up (`assistant_not_configured`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/assistant/requests": {
+      "post": {
+        "operationId": "sendRequestToDeveloper",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Send a request to the developer (permission `requests:send`)",
+        "description": "Creates an issue in the GitHub repository from the settings, from a draft the administrator has checked. At most 10 a day for each administrator. Sending twice creates two issues.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "idea",
+                      "problem"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 3000
+                  },
+                  "english": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "original": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 7000
+                  }
+                },
+                "required": [
+                  "kind",
+                  "title",
+                  "text",
+                  "english"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created issue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the API accepts (`payload_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not in a content type this route accepts (`unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Requests are not set up (`requests_not_configured`), GitHub refused it (`request_not_sent`), or GitHub did not answer, so it may have been created (`request_maybe_sent`). The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
             "headers": {
               "Retry-After": {
                 "required": true,

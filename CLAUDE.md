@@ -228,6 +228,7 @@ pnpm --filter @shop/api fake:nova-poshta   # fake Nova Poshta on :3010 (docs/run
 pnpm --filter @shop/api exec vitest run test/app.spec.ts   # a single test file
 pnpm --filter @shop/api exec vitest run test/health.int.spec.ts   # integration (needs Docker)
 pnpm --filter @shop/api fake:claude   # fake Claude for the staff's helper on :3011 (docs/runbooks/staff-helper.md)
+pnpm --filter @shop/api fake:github   # fake GitHub for requests to the developer on :3012 (the same runbook)
 docker build -f apps/api/Dockerfile -t shop-api .         # API image (from repo root)
 docker run ... shop-api node dist/worker.js               # the same image as the worker (ADR 0018)
 docker build -f apps/storefront/Dockerfile -t shop-storefront .   # storefront image

@@ -22,6 +22,18 @@ this machine.
 
 3. Open the admin and press «Помічник» at the bottom right.
 
+To try requests to the developer too (ADR 0039), also start a stand-in for GitHub, on
+`http://127.0.0.1:3012` (`FAKE_GITHUB_PORT` changes it), and give the shop its address:
+
+```sh
+pnpm --filter @shop/api fake:github
+GITHUB_API_URL=http://127.0.0.1:3012 REQUESTS_GITHUB_REPOSITORY=demo/requests REQUESTS_GITHUB_TOKEN=fake \
+ANTHROPIC_API_URL=http://127.0.0.1:3011 ANTHROPIC_API_KEY=fake pnpm dev
+```
+
+Sign in as an administrator and write a message that begins with "Ідея:" or "Проблема:". The sent
+requests are at http://127.0.0.1:3012 until the stand-in stops.
+
 ## Turn on the real one
 
 1. Create an account at https://platform.claude.com. A Claude subscription does not work here:
@@ -31,6 +43,20 @@ this machine.
 4. Put it in `.env` as `ANTHROPIC_API_KEY=…` (in production: the secret store) and restart the API.
    Leave `ANTHROPIC_API_URL` unset.
 5. Ask it a few questions whose answers you know, before telling staff about it.
+
+## Turn on requests to the developer
+
+1. Choose the repository. Everyone who can read it can read the requests, so for a real shop take a
+   private one. Create the labels `staff-idea` and `staff-problem` in it.
+2. On GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens. Choose
+   "Only select repositories" with that one repository, and the permission Issues: write. Nothing else.
+3. Put `REQUESTS_GITHUB_REPOSITORY=owner/name` and `REQUESTS_GITHUB_TOKEN=…` in `.env` (in
+   production: the secret store) and restart the API. If the token has an expiry date, note it.
+4. Send one request from the chat and look at the issue, then close it.
+
+"Запит не надіслано": look for `Request not sent` in the API's log. 401 means the token expired or
+was deleted, 403 or 404 that it does not cover this repository, 410 that its issues are turned off.
+Who sent a request is in the audit log (`developer_request.sent`).
 
 ## If it stops answering
 

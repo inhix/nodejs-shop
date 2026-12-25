@@ -7,7 +7,8 @@ import type { AssistantEvent, AssistantQuestion, AssistantStatus, User } from '@
 import { ProblemException } from '../http/problem-details.filter.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
-import { contextFor, instructionsFor, openTopicLookup } from './guide-prompt.js';
+import { contextFor, instructionsFor, openTopicLookup, REQUEST_DRAFTING } from './guide-prompt.js';
+import { RequestsService } from './requests.service.js';
 import { TEXT_ASSISTANT } from './text-assistant.js';
 import type { TextAssistant } from './text-assistant.js';
 
@@ -17,14 +18,19 @@ export class AssistantService {
   constructor(
     @Inject(TEXT_ASSISTANT) private readonly assistant: TextAssistant | undefined,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
+    @Inject(RequestsService) private readonly requests: RequestsService,
   ) {}
 
-  status(): AssistantStatus {
-    return { available: this.assistant !== undefined };
+  status(user: User): AssistantStatus {
+    return {
+      available: this.assistant !== undefined,
+      requests: this.requests.accessOf(user) === 'send',
+    };
   }
 
   /** The answer as it is written, one JSON event a line. */
-  async ask({ page, messages }: AssistantQuestion, { id, role }: User): Promise<Readable> {
+  async ask({ page, messages }: AssistantQuestion, user: User): Promise<Readable> {
+    const { id, role } = user;
     if (this.assistant === undefined) {
       throw new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
         code: 'assistant_not_configured',
@@ -32,12 +38,14 @@ export class AssistantService {
       });
     }
     await this.limiter.consume(RATE_LIMITS.assistantQuestionsPerUser, id);
+    const requests = this.requests.accessOf(user);
     const left = new AbortController();
     const events = this.assistant.answer({
-      instructions: instructionsFor(role),
+      instructions: instructionsFor(role, requests),
       context: contextFor(role, page),
       messages,
       lookups: [openTopicLookup(role)],
+      drafting: requests === 'send' ? REQUEST_DRAFTING : undefined,
       signal: left.signal,
     });
     const body = new PassThrough();

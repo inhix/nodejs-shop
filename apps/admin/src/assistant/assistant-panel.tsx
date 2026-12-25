@@ -10,7 +10,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { AssistantAnswer } from './assistant-answer';
-import type { Exchange } from './conversation';
+import type { DraftedRequest, Exchange } from './conversation';
+import { RequestForm } from './request-form';
 import { useAssistant } from './use-assistant';
 
 const SUGGESTIONS = 3;
@@ -22,7 +23,7 @@ const BESIDE_THE_PAGE = '(min-width: 64rem)';
  * when asked to, never covers the page on a computer, and keeps the conversation while the
  * person moves between pages, so they can follow its steps.
  */
-export function AssistantPanel({ role }: { role: string }) {
+export function AssistantPanel({ role, requests }: { role: string; requests: boolean }) {
   const t = useTranslations('Assistant');
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -46,15 +47,23 @@ export function AssistantPanel({ role }: { role: string }) {
           {t('open')}
         </Button>
       )}
-      <Chat role={role} open={open} onClose={close} />
+      <Chat role={role} requests={requests} open={open} onClose={close} />
     </>
   );
 }
 
-function Chat({ role, open, onClose }: { role: string; open: boolean; onClose: () => void }) {
+interface ChatProps {
+  role: string;
+  /** Whether this person can send requests to the developer. */
+  requests: boolean;
+  open: boolean;
+  onClose: () => void;
+}
+
+function Chat({ role, requests, open, onClose }: ChatProps) {
   const t = useTranslations('Assistant');
   const pathname = usePathname();
-  const { exchanges, busy, ask, restart } = useAssistant(pathname);
+  const { exchanges, busy, ask, restart, changeRequest, sendRequest } = useAssistant(pathname);
   const [draft, setDraft] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -63,10 +72,12 @@ function Chat({ role, open, onClose }: { role: string; open: boolean; onClose: (
   useEffect(() => {
     if (open) field.current?.focus();
   }, [open]);
-  // The newest words stay in view while they are written.
+  // The newest words stay in view while they are written, but not while a draft is edited.
+  const last = exchanges.at(-1);
+  const progress = `${String(exchanges.length)}:${String(last?.answer.length)}:${String(last?.end)}`;
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [exchanges, open]);
+  }, [progress, open]);
 
   if (!open) return null;
 
@@ -126,6 +137,7 @@ function Chat({ role, open, onClose }: { role: string; open: boolean; onClose: (
         className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm"
       >
         <p>{t('hello')}</p>
+        {requests && <p>{t('request.hello')}</p>}
         {exchanges.length === 0 && (
           <ul className="flex flex-col items-start gap-2">
             {suggestions.map(({ id: key, question }) => (
@@ -146,7 +158,19 @@ function Chat({ role, open, onClose }: { role: string; open: boolean; onClose: (
           </ul>
         )}
         {exchanges.map((exchange, index) => (
-          <ExchangeView key={index} exchange={exchange} pages={pages} onFollow={onFollow} />
+          <ExchangeView
+            key={index}
+            exchange={exchange}
+            pages={pages}
+            onFollow={onFollow}
+            replaced={exchanges.slice(index + 1).some(({ request }) => request !== undefined)}
+            onChange={(request) => {
+              changeRequest(index, request);
+            }}
+            onSend={(request) => {
+              void sendRequest(index, request);
+            }}
+          />
         ))}
       </div>
       <form
@@ -192,11 +216,18 @@ interface ExchangeViewProps {
   exchange: Exchange;
   pages: readonly string[];
   onFollow: () => void;
+  /** A later answer has a newer draft. */
+  replaced: boolean;
+  onChange: (request: DraftedRequest) => void;
+  onSend: (request: DraftedRequest) => void;
 }
 
-function ExchangeView({ exchange, pages, onFollow }: ExchangeViewProps) {
+function ExchangeView(props: ExchangeViewProps) {
+  const { exchange, pages, onFollow, replaced, onChange, onSend } = props;
   const t = useTranslations('Assistant');
-  const { question, answer, end } = exchange;
+  const { question, answer, end, request } = exchange;
+  // Two open drafts of one request would invite sending both.
+  const outdated = replaced && request !== undefined && typeof request.state !== 'object';
   return (
     <div className="flex flex-col gap-3">
       <p className="ml-8 self-end bg-muted px-3 py-2 break-words whitespace-pre-wrap">
@@ -204,6 +235,16 @@ function ExchangeView({ exchange, pages, onFollow }: ExchangeViewProps) {
         {question}
       </p>
       {answer !== '' && <AssistantAnswer answer={answer} pages={pages} onFollow={onFollow} />}
+      {outdated && <p className="text-muted-foreground">{t('request.replaced')}</p>}
+      {request !== undefined && !outdated && (
+        <RequestForm
+          request={request}
+          onChange={onChange}
+          onSend={() => {
+            onSend(request);
+          }}
+        />
+      )}
       {end === null && answer === '' && <p className="text-muted-foreground">{t('thinking')}</p>}
       {end !== null && end !== 'complete' && (
         <p className="text-destructive">{t(`problems.${end}`)}</p>

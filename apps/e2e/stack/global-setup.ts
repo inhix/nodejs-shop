@@ -19,6 +19,7 @@ import {
   FAKE_LIQPAY,
   FAKE_MONOBANK,
   FAKE_CLAUDE,
+  FAKE_GITHUB,
   FAKE_NOVA_POSHTA,
   MAILPIT,
   PORTS,
@@ -160,6 +161,7 @@ export async function startStack({ withAdmin }: { withAdmin: boolean }): Promise
   if (withAdmin) {
     await waitFor('fake Nova Poshta', () => answers(`${FAKE_NOVA_POSHTA}/`));
     await waitFor('fake Claude', () => answers(`${FAKE_CLAUDE}/`));
+    await waitFor('fake GitHub', () => answers(`${FAKE_GITHUB}/`));
     await waitFor('admin', () => answers(`${ADMIN}/health/live`));
   }
 
@@ -174,6 +176,7 @@ function startAdmin(api: string, apiSettings: Record<string, string>): number[] 
   return [
     start(STACK_DIR, 'fake Nova Poshta', fake, apiSettings, REPO),
     start(STACK_DIR, 'fake Claude', join(api, 'dev', 'fake-claude.main.js'), apiSettings, REPO),
+    start(STACK_DIR, 'fake GitHub', join(api, 'dev', 'fake-github.main.js'), apiSettings, REPO),
     start(STACK_DIR, 'admin', join(admin, 'server.js'), ADMIN_ENV, admin),
   ];
 }

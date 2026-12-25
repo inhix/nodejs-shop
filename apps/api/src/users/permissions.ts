@@ -27,6 +27,8 @@ export const PERMISSIONS = [
   'reports:read',
   /** Ask the helper in the admin panel (#549). Each question costs money. */
   'assistant:use',
+  /** Send requests to the developer through the helper (#549). Administrators only. */
+  'requests:send',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
