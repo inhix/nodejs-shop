@@ -26,9 +26,9 @@ function stubApi(answer: () => Response | Promise<Response>) {
   return sent;
 }
 
-const queued = (orderId: string) => ({
+const queued = (orderId: string, parcel: Parameters<typeof shipment>[0] = {}) => ({
   orderId,
-  shipment: shipment({ status: 'queued', waybillNumber: null }),
+  shipment: shipment({ status: 'queued', waybillNumber: null, ...parcel }),
   error: null,
 });
 
@@ -54,7 +54,11 @@ describe('createWaybills', () => {
   });
 
   it('sends the orders with a weight, with the common sizes or their own', async () => {
-    const sent = stubApi(() => Response.json({ results: [queued(A), queued(B)] }));
+    const sent = stubApi(() =>
+      Response.json({
+        results: [queued(A, { weightKg: 0.8 }), queued(B, { weightKg: 2, lengthCm: 60 })],
+      }),
+    );
 
     const state = await run({
       ...COMMON,
@@ -84,6 +88,27 @@ describe('createWaybills', () => {
     expect(await run({ ...COMMON, [`weightKg.${B}`]: '1' })).toMatchObject({ queued: ['2'] });
 
     expect(sent[0]?.body).toMatchObject({ shipments: [{ orderId: B }] });
+  });
+
+  it('tells an order that already had another waybill from the new ones (#477 V14)', async () => {
+    stubApi(() => Response.json({ results: [queued(A), queued(B, { weightKg: 5 })] }));
+
+    const state = await run({ ...COMMON, [`weightKg.${A}`]: '1', [`weightKg.${B}`]: '1' });
+
+    expect(state).toMatchObject({
+      queued: ['1'],
+      refused: [{ number: '2', reason: 'parcel_ignored' }],
+    });
+  });
+
+  it('sends nothing while a weight looks like grams (#477 V20)', async () => {
+    const sent = stubApi(() => Response.json({}));
+
+    const state = await run({ ...COMMON, [`weightKg.${A}`]: '30', [`weightKg.${B}`]: '800' });
+
+    const heavy = [`weightKg.${B}`];
+    expect(state).toMatchObject({ problem: 'invalid', invalid: heavy, heavy });
+    expect(sent).toEqual([]);
   });
 
   it('says why an order was refused, next to those that were not', async () => {

@@ -1,6 +1,7 @@
 'use server';
 
 import {
+  adminOrderSchema,
   cancelOrderRequestSchema,
   recordRefundRequestSchema,
   returnOrderRequestSchema,
@@ -11,7 +12,7 @@ import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from './api-refusal';
-import { ORDER_PAGE_ACTIONS, refusalOf } from './order-action-state';
+import { keptReason, ORDER_PAGE_ACTIONS, refusalOf } from './order-action-state';
 import type { OrderActionState } from './order-action-state';
 
 const actionSchema = z.enum(ORDER_PAGE_ACTIONS);
@@ -34,14 +35,22 @@ export async function runOrderAction(
 
   const send = await request(id.data, action, typed.trim());
   if (send === null) return { action, invalid: true, typed };
-  const refusal = await refusalFrom(send);
+  let answer: unknown;
+  const refusal = await refusalFrom(async () => {
+    const sent = await send();
+    answer = sent.data;
+    return sent;
+  });
   refresh();
-  return refusal === null
-    ? { action, result: 'done' }
-    : { action, result: refusalOf(refusal), typed };
+  if (refusal !== null) return { action, result: refusalOf(refusal), typed };
+  const order = adminOrderSchema.safeParse(answer);
+  return {
+    action,
+    result: order.success ? keptReason(action, typed.trim(), order.data.timeline) : 'done',
+  };
 }
 
-type Send = () => Promise<{ error?: unknown; response: Response }>;
+type Send = () => Promise<{ data?: unknown; error?: unknown; response: Response }>;
 
 /** The call for an action, or `null` when what was typed does not fit it. */
 async function request(

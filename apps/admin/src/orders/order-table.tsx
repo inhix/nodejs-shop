@@ -10,8 +10,14 @@ import { useOrderTime } from './use-order-time';
 
 const HEADINGS = ['order', 'customer', 'city', 'items', 'total', 'payment', 'status'] as const;
 
+interface OrderTableProps {
+  orders: readonly AdminOrderSummary[];
+  /** This list's address, when an order's page should lead back to it. */
+  list?: string;
+}
+
 /** The orders as a table, or as cards where a table does not fit (a phone). */
-export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] }) {
+export function OrderTable({ orders, list }: OrderTableProps) {
   const t = useTranslations('Orders');
   const time = useOrderTime();
   const name = ({ customer }: AdminOrderSummary) => `${customer.lastName} ${customer.firstName}`;
@@ -36,7 +42,7 @@ export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] })
           {orders.map((order) => (
             <tr key={order.id} className={`align-top ${WHOLE_ROW.row}`}>
               <th scope="row" className="py-3 pr-4 font-normal whitespace-nowrap">
-                <OrderLink order={order} wholeRow />
+                <OrderLink order={order} list={list} wholeRow />
                 <div className="text-muted-foreground">{time(order.placedAt)}</div>
               </th>
               <td className="py-3 pr-4">
@@ -62,7 +68,7 @@ export function OrderTable({ orders }: { orders: readonly AdminOrderSummary[] })
         {orders.map((order) => (
           <li key={order.id} className={`flex flex-col gap-1 py-3 text-sm ${WHOLE_ROW.row}`}>
             <div className="flex items-baseline justify-between gap-3">
-              <OrderLink order={order} wholeRow />
+              <OrderLink order={order} list={list} wholeRow />
               <span className="font-medium tabular-nums">{formatMoney(order.total, 'uk')}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-muted-foreground">

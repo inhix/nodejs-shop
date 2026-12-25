@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { KNOWN_CARRIER_ERRORS } from './carrier-error';
-import { ORDER, shipment, shown } from './order-example';
+import { hiddenFields, ORDER, shipment, shown } from './order-example';
 import { changeWaybill } from './waybill-actions';
 import { waybillRefusalOf } from './waybill-state';
 
@@ -17,6 +17,8 @@ const words = messages.Waybill;
 const PATH = `/admin/orders/${ORDER.id}/shipment`;
 const DELETE = { action: 'delete', shipmentId: shipment().id };
 const PARCEL = { weightKg: '0,8', lengthCm: '30', widthCm: '20', heightCm: '10' };
+/** What the API answers for that parcel. */
+const MADE = shipment({ weightKg: 0.8 });
 
 function stubApi(answer: () => Response | Promise<Response>) {
   const sent: { call: string; body: unknown }[] = [];
@@ -52,7 +54,7 @@ describe('changeWaybill', () => {
   });
 
   it('sends the parcel as numbers, a decimal comma included', async () => {
-    const sent = stubApi(() => Response.json(shipment(), { status: 201 }));
+    const sent = stubApi(() => Response.json(MADE, { status: 201 }));
 
     expect(await run({ action: 'create', ...PARCEL })).toEqual({ done: 'created' });
 
@@ -66,9 +68,40 @@ describe('changeWaybill', () => {
     ['creating', 'queued'],
     ['needs_check', 'needs_check'],
   ] as const)('does not call a %s waybill created', async (status, done) => {
-    stubApi(() => Response.json(shipment({ status, waybillNumber: null }), { status: 201 }));
+    const answer = { ...MADE, status, waybillNumber: null };
+    stubApi(() => Response.json(answer, { status: 201 }));
 
     expect(await run({ action: 'create', ...PARCEL })).toEqual({ done });
+  });
+
+  it.each(['weightKg', 'lengthCm', 'widthCm', 'heightCm'] as const)(
+    'says that a waybill was there already when its %s is another (#477 V14)',
+    async (name) => {
+      stubApi(() => Response.json({ ...MADE, [name]: 7 }));
+
+      expect(await run({ action: 'create', ...PARCEL })).toEqual({
+        refusal: 'parcel_ignored',
+        typed: PARCEL,
+      });
+    },
+  );
+
+  it('asks about a weight that looks like grams, once for each weight (#477 V20)', async () => {
+    const sent = stubApi(() => Response.json({ ...MADE, weightKg: 800 }, { status: 201 }));
+    const typed = { ...PARCEL, weightKg: '800' };
+
+    expect(await run({ action: 'create', ...typed })).toEqual({ heavy: true, typed });
+    // Confirmed for 40 kg, then changed.
+    expect(await run({ action: 'create', ...typed, heavy: '40' })).toEqual({ heavy: true, typed });
+    expect(sent).toEqual([]);
+
+    expect(await run({ action: 'create', ...typed, heavy: '800' })).toEqual({ done: 'created' });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('does not ask about a weight up to 30 kg', async () => {
+    stubApi(() => Response.json({ ...MADE, weightKg: 30 }, { status: 201 }));
+    expect(await run({ action: 'create', ...PARCEL, weightKg: '30' })).toEqual({ done: 'created' });
   });
 
   it('names each field that makes no sense, and sends nothing', async () => {
@@ -99,12 +132,7 @@ describe('changeWaybill', () => {
         allowedActions: ['delete_shipment'],
         shipment: shipment({ status, waybillNumber: null }),
       });
-      // The fields the page really sends, not ones made up here.
-      const fields = Object.fromEntries(
-        [...page.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1], m[2]]),
-      ) as Record<string, string>;
-
-      expect(await run(fields)).toEqual({ done: 'deleted' });
+      expect(await run(hiddenFields(page))).toEqual({ done: 'deleted' });
 
       expect(sent).toEqual([{ call: `DELETE ${PATH}?shipmentId=${shipment().id}`, body: null }]);
     },
@@ -173,6 +201,34 @@ describe('the waybill section', () => {
     const unsure = shown({ allowedActions, shipment: shipment({ status: 'needs_check' }) });
     expect(unsure).toContain(words.checked.advice);
     expect(unsure).not.toContain(words.delete.button);
+  });
+
+  it('does not ask for a lost parcel to be with us (#477 V13)', () => {
+    const page = shown({
+      status: 'fulfilling',
+      allowedActions: ['delete_shipment'],
+      shipment: shipment({ status: 'lost' }),
+    });
+    expect(page).toContain(words.lost.advice);
+    expect(page).not.toContain(words.delete.advice);
+  });
+
+  it('says why a packed order has no button for a waybill (#477 V15)', () => {
+    const { order_without_pickup_point: noPoint, shipping_not_configured: notSetUp } =
+      words.refusals;
+    const packed = { status: 'fulfilling' as const };
+    expect(shown(packed)).toContain(notSetUp);
+    expect(shown({ ...packed, delivery: null })).toContain(noPoint);
+    for (const fine of [
+      shown({ ...packed, allowedActions: ['create_shipment'] }),
+      shown({ ...packed, shipment: shipment() }),
+      shown(),
+    ]) {
+      expect(fine).not.toContain(notSetUp);
+      expect(fine).not.toContain(noPoint);
+    }
+    // A refused waybill is no waybill: another one is needed.
+    expect(shown({ ...packed, shipment: shipment({ status: 'failed' }) })).toContain(notSetUp);
   });
 
   it('says a refusal in words where it can, else by its code', () => {

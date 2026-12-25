@@ -28,7 +28,7 @@ export function OrderCustomer({ order }: { order: AdminOrder }) {
       <p className="text-muted-foreground">
         {t(userId === null ? 'guest' : 'account')} · {t(`language.${order.locale}`)}
       </p>
-      <CodBlockForms phone={phone} blocks={order.codBlocks} />
+      <CodBlockForms phone={phone} userId={userId} blocks={order.codBlocks} />
     </OrderSection>
   );
 }

@@ -1,4 +1,4 @@
-import type { AdminOrderAction } from '@shop/contracts';
+import type { AdminOrder, AdminOrderAction } from '@shop/contracts';
 
 /** The actions with a button on the order page. The waybill's two are in its own section. */
 export const ORDER_PAGE_ACTIONS = [
@@ -21,6 +21,9 @@ const REFUSALS = [
   'return_period_ended',
   'refund_not_refused',
   'refund_not_recordable',
+  // This app's own: somebody was first, and the reason typed now is not kept (#477 V23).
+  'cancelled_before',
+  'returned_before',
   'provider_unavailable',
   'forbidden',
   'unavailable',
@@ -30,6 +33,29 @@ export type OrderActionRefusal = (typeof REFUSALS)[number] | 'generic';
 
 export function refusalOf(code: string): OrderActionRefusal {
   return REFUSALS.find((known) => known === code) ?? 'generic';
+}
+
+/** The step an action adds to the order's history, and what to say when another reason is there. */
+const BEFORE = {
+  cancel: { event: 'cancel_requested', refusal: 'cancelled_before' },
+  return: { event: 'return_received', refusal: 'returned_before' },
+} as const;
+
+/**
+ * The API answers a repeat like the first time, so an answer lost on the way does no harm. When
+ * the order was already cancelled or returned for another reason, that reason stays: say so.
+ */
+export function keptReason(
+  action: OrderPageAction,
+  reason: string,
+  timeline: AdminOrder['timeline'],
+): 'done' | OrderActionRefusal {
+  if (action !== 'cancel' && action !== 'return') return 'done';
+  const { event, refusal } = BEFORE[action];
+  const kept = timeline.some(
+    (step) => step.event === event && step.actorType === 'staff' && step.note === reason,
+  );
+  return kept ? 'done' : refusal;
 }
 
 /** What the last action came to: message keys, translated by the form. */

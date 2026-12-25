@@ -71,7 +71,7 @@ describe('an answer lost between the browser and the admin app', () => {
     given.actions = [];
   });
 
-  const order = { orderId, allowed: ['cancel'], method: 'card', paid: true } as const;
+  const order = { orderId, allowed: ['cancel'], method: 'card', money: 'held' } as const;
   const create = 'create_shipment' as const;
   const waybill = { orderId, allowed: [create], shipment: null, toLocker: false };
   it.each<[string, ReactElement, Record<string, string>, object]>([
@@ -83,9 +83,9 @@ describe('an answer lost between the browser and the admin app', () => {
     ],
     [
       'a block',
-      createElement(CodBlockForms, { phone: '+380671234567', blocks: [] }),
-      { blockReason: 'Не забирає посилки' },
-      { action: 'block', result: 'unavailable', typed: 'Не забирає посилки' },
+      createElement(CodBlockForms, { phone: '+380671234567', userId: null, blocks: [] }),
+      { target: 'account', blockReason: 'Не забирає посилки' },
+      { action: 'block', target: 'account', result: 'unavailable', typed: 'Не забирає посилки' },
     ],
     [
       'a waybill',

@@ -7,6 +7,7 @@ import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
+import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { ORDER_PAGE_ACTIONS } from './order-action-state';
 import type { OrderActionState, OrderPageAction } from './order-action-state';
 import { runOrderAction } from './order-actions';
@@ -28,25 +29,25 @@ interface OrderActionFormsProps {
   orderId: string;
   allowed: readonly AdminOrderAction[];
   method: PaymentMethod;
-  /** The shop has the customer's money: cancelling gives it back. */
-  paid: boolean;
+  /** Whose money cancelling the order is about: the shop still has it, or it already went back. */
+  money: 'none' | 'held' | 'returned';
 }
 
 /**
  * What staff can do with the order now, and what the last action came to. The result is shown
  * here, not in the action's own form: that form is gone once the action is no longer allowed.
  */
-export function OrderActionForms({ orderId, allowed, method, paid }: OrderActionFormsProps) {
+export function OrderActionForms({ orderId, allowed, method, money }: OrderActionFormsProps) {
   const t = useTranslations('OrderActions');
   const [state, run, pending] = useActionState(send, {});
+  const area = useAnswerFocus<HTMLElement>(state, pending);
   const actions = ORDER_PAGE_ACTIONS.filter((action) => allowed.includes(action));
   const { action: last, result } = state;
   if (actions.length === 0 && result === undefined) return null;
 
-  const money = method === 'cod' ? 'cod' : 'card';
   const advice = {
-    cancel: paid ? t('cancel.advicePaid') : t('cancel.advice'),
-    return: t(`return.advice.${money}`),
+    cancel: t(`cancel.advice.${money}`),
+    return: t(`return.advice.${method}`),
     refund_by_transfer: t('refund_by_transfer.advice'),
     record_refund: t('record_refund.advice'),
   };
@@ -57,9 +58,8 @@ export function OrderActionForms({ orderId, allowed, method, paid }: OrderAction
     </>
   );
   return (
-    <section aria-label={t('title')} className="flex flex-col gap-3">
-      {/* Always there, so a screen reader hears the message when it appears. */}
-      <div aria-live="polite">
+    <section ref={area} aria-label={t('title')} className="flex flex-col gap-3">
+      <div {...ANSWER} className="outline-none">
         {result !== undefined && (
           <Alert role="note" variant={result === 'done' ? 'default' : 'destructive'}>
             <AlertDescription>

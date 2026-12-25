@@ -7,6 +7,7 @@ import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
+import { ANSWER, useAnswerFocus } from '../staff/use-answer-focus';
 import { changeWaybill } from './waybill-actions';
 import { PARCEL_FIELDS } from './waybill-state';
 import type { ParcelField, WaybillState } from './waybill-state';
@@ -28,9 +29,19 @@ interface WaybillFormsProps {
 export function WaybillForms({ orderId, allowed, shipment, toLocker }: WaybillFormsProps) {
   const t = useTranslations('Waybill');
   const [state, run, pending] = useActionState(send, {});
-  const { done, refusal, invalid, typed } = state;
-  // Not known to exist at Nova Poshta: staff look there first, so the words differ.
-  const removal = shipment?.status === 'needs_check' ? 'checked' : 'delete';
+  const area = useAnswerFocus<HTMLDivElement>(state, pending);
+  const { done, refusal, invalid, heavy, typed } = state;
+  // Not known to exist at Nova Poshta: staff look there first. A lost parcel is not with us either.
+  const removal =
+    shipment?.status === 'needs_check'
+      ? 'checked'
+      : shipment?.status === 'lost'
+        ? 'lost'
+        : 'delete';
+  const problemWith = (name: ParcelField) => {
+    if (name === 'weightKg' && heavy) return t('heavy.problem');
+    return invalid?.includes(name) ? t(`invalid.${name}`) : undefined;
+  };
   const start = (name: ParcelField) =>
     typed?.[name] ?? (shipment === null ? undefined : String(shipment[name]).replace('.', ','));
   const button = (variant: 'default' | 'outline') =>
@@ -41,9 +52,8 @@ export function WaybillForms({ orderId, allowed, shipment, toLocker }: WaybillFo
     });
   const form = 'mt-3 flex flex-col gap-3 border-l-2 border-foreground pl-4';
   return (
-    <div className="flex flex-col gap-3">
-      {/* Always there, so a screen reader hears the message when it appears. */}
-      <div aria-live="polite">
+    <div ref={area} className="flex flex-col gap-3">
+      <div {...ANSWER} className="outline-none">
         {(done !== undefined || refusal !== undefined) && (
           <Alert
             role="note"
@@ -75,10 +85,16 @@ export function WaybillForms({ orderId, allowed, shipment, toLocker }: WaybillFo
                   autoComplete="off"
                   required
                   defaultValue={start(name)}
-                  error={invalid?.includes(name) ? t(`invalid.${name}`) : undefined}
+                  error={problemWith(name)}
                 />
               ))}
             </div>
+            {heavy && typed !== undefined && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="heavy" value={typed.weightKg} />
+                {t('heavy.confirm', { weight: typed.weightKg })}
+              </label>
+            )}
             <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
               {pending ? t('working') : t('create.confirm')}
             </Button>

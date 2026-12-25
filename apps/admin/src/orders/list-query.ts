@@ -101,3 +101,16 @@ export function ordersHref({ view, ...filters }: OrdersView): string {
   const query = params.toString();
   return query === '' ? '/orders' : `/orders?${query}`;
 }
+
+/** An order's page, which leads back to the list it was opened from. */
+export function orderHref(id: string, list = '/orders'): string {
+  const [, filters] = list.split('?');
+  const back = filters === undefined ? '' : `?${new URLSearchParams({ list: filters }).toString()}`;
+  return `/orders/${id}${back}`;
+}
+
+/** The list an order's address names (`orderHref`); only ever the orders list, whatever it says. */
+export function listOf({ list }: SearchParams): string {
+  if (typeof list !== 'string') return '/orders';
+  return ordersHref(parseOrdersView(Object.fromEntries(new URLSearchParams(list))));
+}

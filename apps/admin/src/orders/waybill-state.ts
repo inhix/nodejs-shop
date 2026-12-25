@@ -14,11 +14,27 @@ const REFUSALS = [
   'waybill_not_deletable',
   'shipment_busy',
   'shipment_changed',
+  // This app's own: the API answered with a waybill that was there already (#477 V14).
+  'parcel_ignored',
   'carrier_unavailable',
   'not_found',
   'forbidden',
   'unavailable',
 ] as const;
+
+/**
+ * A heavier parcel is asked about first: 800 typed as grams would be a freight waybill of 800 kg.
+ * Our own number, far above a parcel of fabric; Nova Poshta takes more.
+ */
+export const HEAVY_KG = 30;
+
+/** Whether the API answered with a parcel staff did not type: a colleague's waybill was first. */
+export function isOtherParcel(
+  shipment: Readonly<Record<ParcelField, number>>,
+  sent: Readonly<Record<ParcelField, number>>,
+): boolean {
+  return PARCEL_FIELDS.some((name) => shipment[name] !== sent[name]);
+}
 
 export type WaybillRefusal = (typeof REFUSALS)[number] | 'generic';
 
@@ -35,6 +51,8 @@ export interface WaybillState {
   readonly refusal?: WaybillRefusal;
   /** Fields that make no sense; nothing was sent. */
   readonly invalid?: readonly ParcelField[];
+  /** The weight looks like grams: nothing was sent until staff confirm it (#477 V20). */
+  readonly heavy?: boolean;
   /** What was typed, to refill the form after a refusal. */
   readonly typed?: Readonly<Record<ParcelField, string>>;
 }
