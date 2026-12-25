@@ -212,6 +212,39 @@ describe('rate limits (real Redis and Postgres)', () => {
     }
     expectRateLimited(await add());
     expect((await add(token)).statusCode).toBe(200);
+
+    // A sample starts a guest's cart too, under the same limit (TN5 of #425).
+    const [fabric] = await database.db
+      .insert(products)
+      .values({
+        categoryId: category?.id ?? '',
+        slug: `p-${randomUUID()}`,
+        name: { uk: 'Льон' },
+        status: 'active',
+        samplePriceAmount: 2_500,
+      })
+      .returning();
+    const [colour] = await database.db
+      .insert(productVariants)
+      .values({
+        productId: fabric?.id ?? '',
+        sku: `SKU-${randomUUID()}`,
+        priceAmount: 100,
+        measure: 'length',
+        minQuantity: 5,
+        quantityStep: 1,
+      })
+      .returning();
+    await database.db.insert(stockLevels).values({ variantId: colour?.id ?? '', onHand: 50 });
+    const addSample = (from: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/store/cart/samples',
+        remoteAddress: from,
+        payload: { variantId: colour?.id },
+      });
+    expectRateLimited(await addSample(ip));
+    expect((await addSample(nextIp())).statusCode).toBe(200);
   });
 
   /** An active variant with plenty of stock, at 100 kopiykas. */
@@ -918,6 +951,21 @@ describe('rate limits (real Redis and Postgres)', () => {
         });
       expect((await resend()).statusCode).toBe(204);
       expectRateLimited(await resend());
+    });
+
+    it('still limits password reset emails to one address, counting in memory (TO12 of #427)', async () => {
+      const email = nextEmail();
+      const ask = () =>
+        app.inject({
+          method: 'POST',
+          url: '/auth/password-reset/request',
+          remoteAddress: nextIp(),
+          payload: { email },
+        });
+      for (let sent = 0; sent < RATE_LIMITS.passwordResetsPerEmail.limit; sent += 1) {
+        expect((await ask()).statusCode).toBeLessThan(300);
+      }
+      expectRateLimited(await ask());
     });
 
     it('keeps checkout working: orders without a confirmed email are not limited', async () => {

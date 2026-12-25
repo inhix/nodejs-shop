@@ -16,6 +16,10 @@ import { CancelQuestion } from './order-forms';
 const state = vi.hoisted((): { found: unknown } => ({ found: null }));
 
 vi.mock('./order-access', () => ({ getOrder: () => Promise.resolve(state.found) }));
+// The ways to pay: with no answer, the page still shows the form.
+vi.mock('../api-client', () => ({
+  getApiClient: () => Promise.resolve({ GET: () => Promise.reject(new TypeError('no API here')) }),
+}));
 vi.mock('next-intl/server', () => ({
   getLocale: () => Promise.resolve('uk'),
   getTranslations: (namespace: 'Order') =>
@@ -27,6 +31,7 @@ vi.mock('next/navigation', async (original) => ({
 }));
 
 const ID = '0193b6d0-0000-7000-8000-000000000001';
+const SOON = '2026-12-22T10:30:00.000Z';
 const uah = (amount: number) => ({ amount, currency: 'UAH' as const });
 
 function order(status: Order['status'], payment: Order['payment']['state']): Order {
@@ -87,6 +92,18 @@ describe('the order page', () => {
         uk.Order.payment[payment],
       );
     }
+  });
+
+  it('hides paying and cancelling while the bank is still confirming a payment (TP1 of #430)', async () => {
+    const waiting = { ...order('pending_payment', 'in_progress'), paymentDueAt: SOON };
+    const asBankConfirms = await page({ ok: true, data: waiting });
+    expect(asBankConfirms).toContain(uk.Order.checkingPayment);
+    expect(asBankConfirms).not.toContain('<form');
+
+    const unpaid = { ...order('pending_payment', 'not_started'), paymentDueAt: SOON };
+    const beforePaying = await page({ ok: true, data: unpaid });
+    expect(beforePaying).toContain(uk.Order.payTitle);
+    expect(beforePaying).toContain('<form');
   });
 
   it('goes on checking a payment when one check fails (#430 P16)', async () => {

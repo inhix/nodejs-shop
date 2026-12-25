@@ -4,13 +4,17 @@ import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import type { OrderStatus } from '@shop/contracts';
 import { eq, like, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { EMAIL_SENDER, EmailSendError } from '../../src/notifications/email-sender.js';
 import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
-import { EmailService, LATE_AFTER_MS } from '../../src/notifications/email.service.js';
+import {
+  EmailInProgressError,
+  EmailService,
+  LATE_AFTER_MS,
+} from '../../src/notifications/email.service.js';
 import {
   EMAIL_JOBS,
   LateEmailsJob,
@@ -251,6 +255,27 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
     await hourly();
     expect(sender.attempts).toBe(0);
     expect((await row(eventId))?.status).toBe('pending');
+  });
+
+  it('leaves an email that another run took over when its own send fails late (TO7 of #427)', async () => {
+    const eventId = await orderEvent(await order());
+    const mine = like(emailMessages.dedupKey, `${eventId}.%`);
+    // This run hung past its lease; another one has claimed the email and is sending it.
+    const send = vi.spyOn(sender, 'send').mockImplementationOnce(async () => {
+      await database.db
+        .update(emailMessages)
+        .set({ updatedAt: sql`clock_timestamp() + interval '1 second'` })
+        .where(mine);
+      throw DOWN;
+    });
+    try {
+      await expect(ownJob(eventId)).rejects.toBe(DOWN);
+      // Freed, a third run would send it a second time.
+      await expect(ownJob(eventId)).rejects.toBeInstanceOf(EmailInProgressError);
+      expect(sender.sent).toEqual([]);
+    } finally {
+      send.mockRestore();
+    }
   });
 
   it('tries for 3 days, then closes the email and never sends it', async () => {

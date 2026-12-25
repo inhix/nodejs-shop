@@ -43,6 +43,14 @@ describe('sale receipts (#259)', () => {
     });
   });
 
+  it('sells fabric by the metre, as the customer bought it (TN1 of #425)', () => {
+    // 1.3 m at 245,50 ₴/m, stored as 13 steps of 10 cm (ADR 0032).
+    const line = { name: 'Льон', sku: 'FAB-1', unitPrice: 2_455, quantity: 13 };
+    const lines = [{ ...line, measure: 'length' as const }];
+    const { goods } = sellPayload(saleReceipt({ ...input, lines, discount: 0, paid: 31_915 }));
+    expect(goods).toMatchObject([{ good: { price: 24_550 }, quantity: 1_300 }]);
+  });
+
   it('refuses a receipt that does not add up to the payment', () => {
     expect(() => saleReceipt({ ...input, paid: 95_001 })).toThrow(ReceiptTotalMismatch);
     expect(() => saleReceipt({ ...input, discount: 0 })).toThrow(ReceiptTotalMismatch);
