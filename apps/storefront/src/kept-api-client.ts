@@ -18,7 +18,7 @@ const asking = new Map<string, Promise<Answer>>();
 
 /**
  * An API client for public data on what renders per request: the home page, the header's
- * categories and popular searches (ADR 0008, Amendments). It keeps each answer in
+ * categories and popular searches, the sitemap (ADR 0008, Amendments). It keeps each answer in
  * this process for five minutes, then waits for a new one; while the API is down it goes on
  * with the last. Next.js's own `fetch` cache would show the old answer once more to whoever
  * comes first after a quiet night (#432, Q3).

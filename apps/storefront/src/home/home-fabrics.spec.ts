@@ -29,6 +29,16 @@ describe('homeFabrics', () => {
     expect(ids(grid.products)).toEqual(['n7', 'n8', 'n9', 'n10', 'n11', 'n12', 'n13', 'n14']);
   });
 
+  it('shows only fabric under "more": the heading says so (#432, Q10)', () => {
+    const mixed = newest.map((product, index) => ({
+      ...product,
+      measure: index % 2 === 0 ? ('piece' as const) : ('length' as const),
+    }));
+    const { hero, grid } = homeFabrics(mixed, []);
+    expect(hero).toHaveLength(6);
+    expect(ids(grid.products)).toEqual(['n8', 'n10', 'n12', 'n14']);
+  });
+
   it('shows only popular fabrics, in their order, from four', () => {
     expect(homeFabrics(newest, products('p', 3)).grid.title).toBe('more');
     const { grid } = homeFabrics(newest, products('p', 4));

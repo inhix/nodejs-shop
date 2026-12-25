@@ -8,17 +8,24 @@ import { useActionState } from 'react';
 
 import { CategoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
+import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { TextAreaField } from '../staff/text-area-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
 import { DetailsFields } from './details-fields';
+import { typedIn } from './form-input';
 import { FormResult } from './form-result';
 import { saveProduct } from './product-form-actions';
 import { fieldsOf, PRODUCT_FIELDS } from './product-form-state';
-import type { ProductField } from './product-form-state';
+import type { ProductField, ProductFormState } from './product-form-state';
 import { SlugField } from './slug-field';
 import { useDetailsText } from './use-details-text';
+
+const send = keepingTyped<ProductFormState>(saveProduct, (form) => ({
+  problem: 'unavailable',
+  typed: typedIn(form, PRODUCT_FIELDS),
+}));
 
 interface ProductFormProps {
   product: AdminProduct;
@@ -29,7 +36,7 @@ interface ProductFormProps {
 export function ProductForm({ product, categories }: ProductFormProps) {
   const t = useTranslations('ProductForm');
   const tStatus = useTranslations('ProductStatus');
-  const [state, run, pending] = useActionState(saveProduct, {});
+  const [state, run, pending] = useActionState(send, {});
   const version = useSeen(product.version, state, pending);
   const form = useFirstInvalid(state, pending);
   const now = fieldsOf(product);

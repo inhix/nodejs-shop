@@ -18,6 +18,12 @@ export function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+/** The first line; without a name when the address is unconfirmed (#476 U4). */
+export function greeting(locale: Locale, name: string | null): string {
+  const hello = locale === 'uk' ? 'Вітаємо' : 'Hello';
+  return name === null ? `${hello}!` : `${hello}, ${name}!`;
+}
+
 /** Kopiykas as the locale writes money, e.g. "1 234,50 ₴" (`uk`). Display only. */
 export function formatMoney(amount: number, currency: string, locale: Locale): string {
   return new Intl.NumberFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {

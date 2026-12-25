@@ -31,6 +31,14 @@ export function homeFabrics(
     grid:
       bought.length >= MIN_POPULAR
         ? { title: 'popular', products: bought.slice(0, HOME_GRID) }
-        : { title: 'more', products: newest.slice(HERO_NEWEST, HERO_NEWEST + HOME_GRID) },
+        : { title: 'more', products: moreFabrics(newest) },
   };
+}
+
+/** "Більше тканин" promises fabric (sold by length), so other new products stay out (#432, Q10). */
+function moreFabrics(newest: readonly ProductSummary[]): ProductSummary[] {
+  return newest
+    .slice(HERO_NEWEST)
+    .filter((product) => product.measure === 'length')
+    .slice(0, HOME_GRID);
 }
