@@ -9,6 +9,7 @@ import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { contextFor, instructionsFor, openTopicLookup, REQUEST_DRAFTING } from './guide-prompt.js';
 import { RequestsService } from './requests.service.js';
+import { ShopLookups } from './shop-lookups.js';
 import { TEXT_ASSISTANT } from './text-assistant.js';
 import type { TextAssistant } from './text-assistant.js';
 
@@ -19,6 +20,7 @@ export class AssistantService {
     @Inject(TEXT_ASSISTANT) private readonly assistant: TextAssistant | undefined,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
     @Inject(RequestsService) private readonly requests: RequestsService,
+    @Inject(ShopLookups) private readonly lookups: ShopLookups,
   ) {}
 
   status(user: User): AssistantStatus {
@@ -44,7 +46,7 @@ export class AssistantService {
       instructions: instructionsFor(role, requests),
       context: contextFor(role, page),
       messages,
-      lookups: [openTopicLookup(role)],
+      lookups: [openTopicLookup(role), ...this.lookups.for(user, page)],
       drafting: requests === 'send' ? REQUEST_DRAFTING : undefined,
       signal: left.signal,
     });

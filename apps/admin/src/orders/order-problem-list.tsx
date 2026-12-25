@@ -1,8 +1,7 @@
+import { orderProblems } from '@shop/contracts';
 import type { AdminOrder } from '@shop/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@shop/ui';
 import { useTranslations } from 'next-intl';
-
-import { orderProblems } from './order-problems';
 
 /** What is wrong with the order and what to do about it; nothing when all is well. */
 export function OrderProblemList({ order }: { order: AdminOrder }) {

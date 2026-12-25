@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 
+import { CatalogModule } from '../catalog/catalog.module.js';
 import type { AppConfig } from '../config/config.js';
 import { AdminAssistantController } from './admin-assistant.controller.js';
 import { AssistantService } from './assistant.service.js';
@@ -9,6 +10,7 @@ import { GithubRequestTracker } from './github-request-tracker.js';
 import { REQUEST_TRACKER } from './request-tracker.js';
 import type { RequestTracker } from './request-tracker.js';
 import { RequestsService } from './requests.service.js';
+import { ShopLookups } from './shop-lookups.js';
 import { TEXT_ASSISTANT } from './text-assistant.js';
 import type { TextAssistant } from './text-assistant.js';
 
@@ -35,13 +37,16 @@ function requestTracker(config: AppConfig): RequestTracker | undefined {
 /** The staff's helper (#549, ADR 0038). It owns no tables. */
 @Module({})
 export class AssistantModule {
-  static forRoot(config: AppConfig): DynamicModule {
+  /** `checkout`: the app's own instance, whose services the lookups read through. */
+  static forRoot(config: AppConfig, checkout: DynamicModule): DynamicModule {
     return {
       module: AssistantModule,
+      imports: [CatalogModule, checkout],
       controllers: [AdminAssistantController],
       providers: [
         AssistantService,
         RequestsService,
+        ShopLookups,
         { provide: TEXT_ASSISTANT, useValue: textAssistant(config) },
         { provide: REQUEST_TRACKER, useValue: requestTracker(config) },
       ],

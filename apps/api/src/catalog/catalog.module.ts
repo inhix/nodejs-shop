@@ -48,7 +48,7 @@ import { SearchCleanupJob } from './search-cleanup.job.js';
     CatalogService,
   ],
   // What other modules may read from the catalog (the cart now, checkout later).
-  exports: [CatalogService],
+  exports: [CatalogService, AdminProductsService],
 })
 export class CatalogModule {}
 

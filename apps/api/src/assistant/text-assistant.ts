@@ -5,8 +5,9 @@ import type { z } from 'zod';
 export interface AssistantLookup {
   readonly name: string;
   readonly description: string;
-  /** Its one argument, and every value it can have. */
-  readonly argument: { readonly name: string; readonly values: readonly string[] };
+  /** Its one argument, if any. Only what the schema accepts reaches `run`. */
+  readonly argument?: { readonly name: string; readonly schema: z.ZodType<string> };
+  /** `value` is empty without an argument. */
   readonly run: (value: string) => string | Promise<string>;
 }
 

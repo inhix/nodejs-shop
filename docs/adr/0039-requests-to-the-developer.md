@@ -39,7 +39,7 @@ GitHub sits behind the interface `RequestTracker`.
 - Without an Anthropic key there is no chat, so no requests either.
 - The shop does not show what became of a request; the link opens the issue, for those with access.
 - The stand-in for Claude drafts from a message that begins with "Ідея:" or "Проблема:"
-  (`src/dev/fake-claude-drafts.ts`). A stand-in for GitHub keeps development away from real issues.
+  (`src/dev/fake-claude-extras.ts`). A stand-in for GitHub keeps development away from real issues.
 
 ## Alternatives considered
 

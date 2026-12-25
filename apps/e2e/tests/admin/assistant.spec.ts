@@ -90,3 +90,36 @@ test('an administrator checks a drafted request and sends it to the developer', 
   expect(issue).not.toContain('Як про це написали в чаті');
   await context.close();
 });
+
+test('the helper looks up a product and the order on the screen', async ({
+  browser,
+  staff,
+}, testInfo) => {
+  const context = await browser.newContext({ storageState: staff });
+  const page = await context.newPage();
+  const talk = page.getByRole('log');
+  const ask = async (question: string) => {
+    await page.getByLabel('Ваше запитання').fill(question);
+    await page.keyboard.press('Enter');
+  };
+  await page.goto('/orders?view=all');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /^№\d+$/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/orders\/[\da-f-]{36}/);
+  const title = await page.getByRole('heading', { level: 1 }).textContent();
+  await openHelper(page);
+  await ask('Це замовлення');
+  await expect(talk).toContainText(title ?? 'no title');
+  await expect(talk).toContainText('Кнопки, які зараз є для цього замовлення');
+  await checkAccessibility(page, testInfo, 'an order in the helper');
+
+  await ask('Товар: E2E-FAB-01');
+  await expect(talk).toContainText('можна продати');
+  await talk.getByRole('link', { name: 'відкрити' }).last().click();
+  await expect(page).toHaveURL(/\/products\/[\da-f-]{36}$/);
+  await expect(talk).toContainText('можна продати');
+  await context.close();
+});

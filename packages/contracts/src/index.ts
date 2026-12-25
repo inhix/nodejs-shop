@@ -4,6 +4,7 @@ export * from './common/query.js';
 export * from './common/problem-details.js';
 export * from './common/validation-problem.js';
 export * from './health.js';
+export * from './orders/order-problems.js';
 export * from './orders/order-status.js';
 export * from './orders/orders.js';
 export * from './orders/admin-orders.js';
