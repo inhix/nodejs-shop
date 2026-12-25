@@ -198,7 +198,11 @@
     "fixLinesFirst": "First change or remove the items that cannot be ordered.",
     "backFromCheckout": "To check out, the cart must not be empty and every item must be in stock.",
     "fromReorder": "The order's items are in your cart at today's prices.",
-    "fromReorderSkipped": "The order's items are in your cart at today's prices. Not added: {count}. They are off sale or short on stock.",
+    "reorderSkipped": {
+      "gone": "Not added: {count}. They are off sale or short on stock.",
+      "length": "Not added because of the length: {count}. This fabric is now cut differently: choose a length on its page.",
+      "busy": "Not added because the service did not answer: {count}. Add them again from the product page."
+    },
     "fixLength": "Change to {length}",
     "unitPricePerMetre": "{price} per m",
     "sampleName": "Sample: {name}",
@@ -337,6 +341,7 @@
     "title": "Checkout",
     "haveAccount": "Have an account?",
     "signIn": "Sign in",
+    "sessionEnded": "Your session has ended. Sign in again to finish the order: the items are waiting in your account's cart.",
     "cartUnavailable": "The cart could not be loaded. Reload the page.",
     "contacts": "Contact details",
     "namesHint": "Your name as on your ID, in Ukrainian letters: Nova Poshta checks it at pickup.",
@@ -366,6 +371,7 @@
       "branch": "Branch No. {number}",
       "locker": "Parcel locker No. {number}"
     },
+    "retryPoints": "Try again",
     "morePoints": "Show more",
     "chosen": "Chosen: {name}",
     "closed": "closed",
@@ -467,7 +473,9 @@
       "in_progress": "The payment is being processed. We will email you as soon as the bank confirms it.",
       "declined": "The bank declined the payment. Try again or use another card.",
       "paid": "Payment received.",
-      "cash_on_delivery": "Pay on collection at the branch."
+      "cash_on_delivery": "Pay on collection at the branch.",
+      "refund_pending": "Your payment arrived, but the order is cancelled: we are sending the money back.",
+      "refunded": "The order is cancelled and your money was sent back."
     },
     "paymentFailed": "Could not go to payment: the payment service did not respond. The order is saved; pay for it below.",
     "payTitle": "Payment",
@@ -477,6 +485,8 @@
     "delivery": "Delivery",
     "linkOpening": "Opening the order…",
     "linkRefused": "The email's link doesn't match this order. Check that you copied all of it.",
+    "linkUnavailable": "The order could not be opened right now: the service is temporarily unavailable. Try again in a minute.",
+    "linkRetry": "Try again",
     "checkingPayment": "Checking the payment… This takes up to a minute.",
     "alreadyPaid": "If you have already paid, there's nothing to do: we'll email you as soon as the bank confirms it.",
     "switch": "Pay on delivery",
@@ -498,6 +508,7 @@
       "codLimit": "This phone already has several pay-on-delivery orders. Pay by card, or wait for those.",
       "codBlocked": "Pay on delivery isn't available for this phone. Pay by card.",
       "nothingAdded": "None of these items is on sale now.",
+      "lengthChanged": "We no longer cut that length: the fabric's minimum or step has changed. Choose a length on the fabric's page.",
       "notFound": "Order not found. Reload the page.",
       "tooMany": "Too many attempts. Wait a minute.",
       "busy": "The service is busy right now. Try again in a moment.",

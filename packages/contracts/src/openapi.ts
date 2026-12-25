@@ -1711,7 +1711,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
     put: {
       operationId: 'setVariantStock',
       tags: ['admin'],
-      summary: 'Set the on-hand count (permission `inventory:write`)',
+      summary: 'Set how much is free to sell (permission `inventory:write`)',
       security: SESSION_SECURITY,
       requestParams: { path: idParamsSchema },
       requestBody: { content: { 'application/json': { schema: setStockRequestSchema } } },
@@ -1725,7 +1725,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such variant (`not_found`).'),
         '409': problem(
-          'On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`).',
+          'On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`).',
         ),
       },
     },

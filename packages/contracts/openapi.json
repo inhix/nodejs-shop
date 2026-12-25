@@ -9832,7 +9832,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Set the on-hand count (permission `inventory:write`)",
+        "summary": "Set how much is free to sell (permission `inventory:write`)",
         "security": [
           {
             "session": []
@@ -9919,7 +9919,7 @@
             }
           },
           "409": {
-            "description": "On hand is no longer `expectedOnHand` (`stock_changed`, with `currentOnHand`), or the new count is below what is reserved (`below_reserved`, with `reserved`).",
+            "description": "On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14246,23 +14246,30 @@
       "SetStockRequest": {
         "type": "object",
         "properties": {
-          "onHand": {
+          "available": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1000000000
+            "maximum": 1000000000,
+            "description": "Goods on the shelf without those of open orders. On hand becomes this plus what is reserved."
           },
           "expectedOnHand": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1000000000
+            "maximum": 9007199254740991
+          },
+          "expectedReserved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           },
           "reason": {
             "$ref": "#/components/schemas/StockChangeReason"
           }
         },
         "required": [
-          "onHand",
+          "available",
           "expectedOnHand",
+          "expectedReserved",
           "reason"
         ],
         "additionalProperties": false
@@ -15165,7 +15172,9 @@
               "in_progress",
               "declined",
               "paid",
-              "cash_on_delivery"
+              "cash_on_delivery",
+              "refund_pending",
+              "refunded"
             ]
           }
         },
