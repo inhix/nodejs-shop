@@ -45,7 +45,7 @@ export class PasswordResetEmailJob implements JobHandler<EventEnvelope<{ userId:
         if (issued === undefined) throw new Error(`User ${userId} no longer exists`);
         return renderPasswordReset({
           locale: issued.locale,
-          firstName: issued.firstName,
+          firstName: issued.confirmedName,
           resetUrl: storefrontLink(
             storefront,
             issued.locale,

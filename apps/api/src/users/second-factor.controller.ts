@@ -1,9 +1,10 @@
-import { Controller, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
 import {
   recoveryCodesSchema,
   secondFactorCodeRequestSchema,
   secondFactorConfirmedSchema,
   secondFactorSetupSchema,
+  secondFactorStatusSchema,
   sessionSchema,
   startSecondFactorRequestSchema,
 } from '@shop/contracts';
@@ -12,6 +13,7 @@ import type {
   SecondFactorCodeRequest,
   SecondFactorConfirmed,
   SecondFactorSetup,
+  SecondFactorStatus,
   Session,
   StartSecondFactorRequest,
 } from '@shop/contracts';
@@ -30,6 +32,12 @@ import { SecondFactorService } from './second-factor.service.js';
 @Authenticated()
 export class SecondFactorController {
   constructor(@Inject(SecondFactorService) private readonly secondFactor: SecondFactorService) {}
+
+  @Get()
+  @ResponseSchema(secondFactorStatusSchema)
+  status(@CurrentAuth() auth: RequestAuth): Promise<SecondFactorStatus> {
+    return this.secondFactor.status(auth);
+  }
 
   @Post()
   @HttpCode(HttpStatus.OK)

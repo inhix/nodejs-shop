@@ -42,5 +42,6 @@ describe('Nova Poshta tracking codes (#253)', () => {
     expect(returnStatus('11')).toBe('returned');
     expect(returnStatus('5')).toBe('returning');
     expect(returnStatus('7')).toBe('returning');
+    expect(returnStatus('124')).toBe('lost');
   });
 });

@@ -144,6 +144,11 @@ describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
     expect(page.skipped).toBe(1);
   });
 
+  it('does not take a page without a total for the whole directory (#470 S11)', async () => {
+    answerWith({ ...CITIES, info: [] });
+    await expect(provider.listCities(1)).rejects.toMatchObject({ retryable: true });
+  });
+
   it('waits as told and tries again when rate-limited (HTTP 200, code 20000401501)', async () => {
     answerWith(RATE_LIMITED, RATE_LIMITED, CITIES);
     const page = await provider.listCities(1);

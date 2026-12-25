@@ -349,8 +349,7 @@ describe('admin products and variants (real Postgres)', () => {
           headers: bearer(),
           payload: {
             available: onHand,
-            expectedOnHand: 0,
-            expectedReserved: 0,
+            version: 1,
             reason: 'received',
           },
         });

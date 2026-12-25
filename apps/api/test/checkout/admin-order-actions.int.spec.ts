@@ -63,6 +63,8 @@ interface Case {
   /** Applied in turn after the order is placed. */
   readonly events?: readonly OrderEvent['type'][];
   readonly shipment?: ShipmentStatus;
+  /** Tracking gave up on the parcel. */
+  readonly untracked?: boolean;
   readonly payingNow?: boolean;
   readonly withoutPoint?: boolean;
   /** Runs what `payments.request_refund` does on `order.refund_pending`. */
@@ -145,7 +147,7 @@ const CASES: readonly Case[] = [
     shipment,
     allowed: ['cancel', 'create_shipment'] as const,
   })),
-  ...(['in_transit', 'arrived', 'returning', 'lost'] as const).map((shipment) => ({
+  ...(['in_transit', 'arrived', 'returning'] as const).map((shipment) => ({
     name: 'sent',
     status: 'shipped' as const,
     method: 'cod' as const,
@@ -153,6 +155,32 @@ const CASES: readonly Case[] = [
     shipment,
     allowed: [],
   })),
+  ...(['in_transit', 'arrived', 'returning'] as const).map((shipment) => ({
+    name: 'sent and no longer tracked',
+    status: 'shipped' as const,
+    method: 'cod' as const,
+    events: SENT.cod,
+    shipment,
+    untracked: true,
+    allowed: ['close_parcel'] as const,
+  })),
+  ...(['card', 'cod'] as const).map((method) => ({
+    name: 'sent',
+    status: 'shipped' as const,
+    method,
+    events: SENT[method],
+    shipment: 'lost' as const,
+    allowed: ['close_parcel'] as const,
+  })),
+  {
+    name: 'being packed, its waybill unused for 60 days',
+    status: 'fulfilling',
+    method: 'cod',
+    events: PACKED.cod,
+    shipment: 'created',
+    untracked: true,
+    allowed: ['delete_shipment'],
+  },
   ...(['card', 'cod'] as const).map((method) => ({
     name: 'collected',
     status: 'delivered' as const,
@@ -426,7 +454,9 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
       });
     }
     for (const type of state.events ?? []) await apply(orderId, type);
-    if (state.shipment !== undefined) await addShipment(orderId, point.id, state.shipment);
+    if (state.shipment !== undefined) {
+      await addShipment(orderId, point.id, state.shipment, state.untracked);
+    }
     if (state.refundRequested === true) await app.get(RefundsService).requestForOrder(orderId);
     if (state.refundRefused === true) {
       await database.db
@@ -461,7 +491,12 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
     });
   }
 
-  async function addShipment(orderId: string, pickupPointId: string, status: ShipmentStatus) {
+  async function addShipment(
+    orderId: string,
+    pickupPointId: string,
+    status: ShipmentStatus,
+    untracked = false,
+  ) {
     const hasWaybill = (SHIPMENT_STATUSES_WITH_WAYBILL as readonly string[]).includes(status);
     await database.db.insert(shipments).values({
       orderId,
@@ -473,6 +508,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
       widthCm: 20,
       heightCm: 10,
       declaredValueAmount: TOTAL,
+      ...(untracked && { trackingStoppedAt: new Date() }),
       ...(status === 'creating' && { claimedUntil: new Date(Date.now() + 5 * MINUTE_MS) }),
       ...(hasWaybill && { waybillNumber: waybillNumber(), waybillRef: randomUUID() }),
     });
@@ -493,6 +529,7 @@ describe('staff actions an order allows (real Postgres, fake Nova Poshta) (#415)
   > = {
     start_fulfilment: { method: 'POST', path: 'fulfilment' },
     cancel: { method: 'POST', path: 'cancel', payload: { reason: 'Покупець передумав' } },
+    close_parcel: { method: 'POST', path: 'shipment/close', payload: { reason: 'Втрачено' } },
     return: { method: 'POST', path: 'return', payload: { reason: 'Не підійшов колір' } },
     late_return: { method: 'POST', path: 'late-return', payload: { reason: 'Прихований брак' } },
     refund_by_transfer: { method: 'POST', path: 'refund/bank-transfer' },

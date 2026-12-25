@@ -13,6 +13,7 @@ import {
   renderOrderPaid,
   renderOrderRefunded,
   renderOrderShipped,
+  renderParcelUndelivered,
   renderReturnReceived,
 } from './templates/order-updates.js';
 
@@ -76,7 +77,8 @@ export class OrderCancelledEmailJob implements JobHandler<Envelope> {
 
 /**
  * Money will go back (`order.refund_pending`, ADR 0011): a paid order cancelled says so
- * (#265, decision 3); a delivered or refused parcel back with the shop is a received return.
+ * (#265, decision 3); a delivered or refused parcel back with the shop is a received return; one
+ * that staff closed did not reach the customer (#433 R2).
  */
 @Injectable()
 export class OrderRefundPendingEmailJob implements JobHandler<Envelope> {
@@ -88,21 +90,18 @@ export class OrderRefundPendingEmailJob implements JobHandler<Envelope> {
   constructor(@Inject(OrderEmails) private readonly emails: OrderEmails) {}
 
   async handle(data: Envelope): Promise<void> {
-    const cancelled =
-      data.payload.previousStatus === 'paid' || data.payload.previousStatus === 'fulfilling';
-    await (cancelled
-      ? this.emails.send(
-          data.eventId,
-          data.payload.orderId,
-          'order_cancelled',
-          renderOrderCancelled,
-        )
-      : this.emails.send(
-          data.eventId,
-          data.payload.orderId,
-          'return_received',
-          renderReturnReceived,
-        ));
+    const { orderId, previousStatus } = data.payload;
+    if (previousStatus === 'paid' || previousStatus === 'fulfilling') {
+      await this.emails.send(data.eventId, orderId, 'order_cancelled', renderOrderCancelled);
+      return;
+    }
+    const undelivered = await this.emails.parcelClosedByStaff(orderId);
+    await this.emails.send(
+      data.eventId,
+      orderId,
+      'return_received',
+      undelivered ? renderParcelUndelivered : renderReturnReceived,
+    );
   }
 }
 

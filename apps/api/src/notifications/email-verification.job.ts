@@ -48,7 +48,6 @@ export class EmailVerificationJob implements JobHandler<EventEnvelope<{ userId: 
         if (issued === undefined) throw new Error(`User ${userId} needs no verification email`);
         return renderEmailVerification({
           locale: issued.locale,
-          firstName: issued.firstName,
           verifyUrl: storefrontLink(
             storefront,
             issued.locale,

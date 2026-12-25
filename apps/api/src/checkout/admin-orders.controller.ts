@@ -4,6 +4,7 @@ import {
   adminOrderListSchema,
   adminOrderSchema,
   cancelOrderRequestSchema,
+  closeParcelRequestSchema,
   idParamsSchema,
   recordRefundRequestSchema,
   returnOrderRequestSchema,
@@ -13,6 +14,7 @@ import type {
   AdminOrderList,
   AdminOrderListQuery,
   CancelOrderRequest,
+  CloseParcelRequest,
   IdParams,
   RecordRefundRequest,
   ReturnOrderRequest,
@@ -79,6 +81,19 @@ export class AdminOrdersController {
     @RequestId() requestId: string,
   ): Promise<AdminOrder> {
     return this.service.returnOrder(params.id, body.reason, actor, requestId);
+  }
+
+  @Post(':id/shipment/close')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  closeParcel(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(closeParcelRequestSchema) body: CloseParcelRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    return this.service.closeParcel(params.id, body.reason, actor, requestId);
   }
 
   @Post(':id/late-return')

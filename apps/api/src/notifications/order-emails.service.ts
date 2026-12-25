@@ -4,6 +4,7 @@ import type { Locale, Order, OrderStatus } from '@shop/contracts';
 import { OrdersService } from '../orders/orders.service.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { storefrontLink } from '../platform/storefront-link.js';
+import { AccountContactReader } from '../users/account-contact.reader.js';
 import { EmailService } from './email.service.js';
 import type { SendOutcome } from './email.service.js';
 import type { RenderedEmail } from './templates/format.js';
@@ -32,7 +33,8 @@ export type OrderEmailTemplate = keyof typeof TRUE_IN;
 export interface OrderEmailContext {
   readonly order: Order;
   readonly locale: Locale;
-  readonly firstName: string;
+  /** `null` unless the address is confirmed (`isConfirmed`). */
+  readonly firstName: string | null;
   /** The order page; a guest's carries the token in the fragment while it is kept. */
   readonly orderUrl: string;
   /** A guest whose token is gone: the link opens only in the browser they ordered from. */
@@ -53,7 +55,16 @@ export class OrderEmails {
     @Inject(EmailService) private readonly emails: EmailService,
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(GUEST_TOKEN_OPENER) private readonly sealer: TokenSealer,
+    @Inject(AccountContactReader) private readonly accounts: AccountContactReader,
   ) {}
+
+  /**
+   * Whether staff closed the order's parcel (#433 R2): it was lost or not tracked to its end, so an
+   * email must not say it came back.
+   */
+  parcelClosedByStaff(orderId: string): Promise<boolean> {
+    return this.orders.hadEvent(orderId, { type: 'parcel_returned', actor: 'staff' });
+  }
 
   async send(
     eventId: string,
@@ -79,9 +90,9 @@ export class OrderEmails {
     const context: OrderEmailContext = {
       order: found.order,
       locale: found.locale,
-      firstName: found.firstName,
+      firstName: (await this.isConfirmed(found)) ? found.firstName : null,
       orderUrl: token === undefined ? base : `${base}#token=${encodeURIComponent(token)}`,
-      guestWithoutToken: found.guest && token === undefined,
+      guestWithoutToken: found.userId === null && token === undefined,
     };
     return this.emails.sendOnce({
       dedupKey: `${eventId}.${template}`,
@@ -90,5 +101,16 @@ export class OrderEmails {
       to: found.email,
       render: () => render(context),
     });
+  }
+
+  /**
+   * Whether the customer proved that the order's address is theirs: it is the confirmed one of
+   * their account. A guest, or a customer who typed another address, could be writing to a
+   * stranger, who must not get a text of theirs from the shop (#476 U4).
+   */
+  private async isConfirmed(order: { userId: string | null; email: string }): Promise<boolean> {
+    if (order.userId === null) return false;
+    const account = await this.accounts.contactOf(order.userId);
+    return account?.email === order.email && account.confirmedName !== null;
   }
 }

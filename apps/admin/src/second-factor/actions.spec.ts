@@ -163,6 +163,15 @@ describe('second factor actions', () => {
       expect(state.sets.some(({ value }) => value.includes('CODE'))).toBe(false);
     });
 
+    it('says that it may be on when no answer came', async () => {
+      stubApi(() => Promise.reject(new TypeError('fetch failed')));
+      expect(await confirmSetup(form({ code: '123456' }))).toEqual({ problem: 'confirmLost' });
+      stubApi(() => new Response('<html>Bad Gateway</html>', { status: 502 }));
+      expect(await confirmSetup(form({ code: '123456' }))).toEqual({ problem: 'confirmLost' });
+      stubApi(() => fieldProblem('/code', 'incorrect_code'));
+      expect(await confirmSetup(form({ code: '123456' }))).toEqual({ problem: 'incorrectCode' });
+    });
+
     it('says when the set-up was finished in another tab', async () => {
       stubApi(() => problem(409, 'second_factor_not_started'));
       expect(await confirmSetup(form({ code: '123456' }))).toEqual({ problem: 'notStarted' });
@@ -174,5 +183,12 @@ describe('second factor actions', () => {
     const sent = stubApi(() => Response.json({ recoveryCodes: CODES }));
     expect(await replaceRecoveryCodes(form({ code: '123456' }))).toEqual(CODES);
     expect(sent).toEqual([{ path: '/me/second-factor/recovery-codes', body: { code: '123456' } }]);
+  });
+
+  it('says that the old recovery codes may be gone when no answer came', async () => {
+    stubApi(() => Promise.reject(new TypeError('fetch failed')));
+    expect(await replaceRecoveryCodes(form({ code: '123456' }))).toEqual({
+      problem: 'newCodesLost',
+    });
   });
 });
