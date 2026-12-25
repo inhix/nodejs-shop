@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
-import type { ReactElement } from 'react';
+import type { ComponentProps, ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -71,13 +71,13 @@ describe('an answer lost between the browser and the admin app', () => {
     given.actions = [];
   });
 
-  const order = {
+  const order: ComponentProps<typeof OrderActionForms> = {
     orderId,
     allowed: ['cancel'],
     method: 'card',
     paid: true,
     refunds: [],
-  } as const;
+  };
   const create = 'create_shipment' as const;
   const waybill = { orderId, allowed: [create], shipment: null, toLocker: false };
   it.each<[string, ReactElement, Record<string, string>, object]>([

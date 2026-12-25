@@ -21,7 +21,7 @@ const hasText = (action: OrderPageAction): action is ActionWithText => action in
 const send = keepingTyped<OrderActionState>(runOrderAction, (form) => ({
   action: ORDER_PAGE_ACTIONS.find((action) => action === form.get('action')),
   // Which refund's form it was, or the number typed there would be lost.
-  ...(form.has('refundId') && { refundId: typedIn(form, ['refundId']).refundId }),
+  refundId: form.has('refundId') ? typedIn(form, ['refundId']).refundId : undefined,
   result: 'unavailable',
   typed: typedIn(form, ['text']).text,
 }));
