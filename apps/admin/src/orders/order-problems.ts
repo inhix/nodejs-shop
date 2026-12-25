@@ -1,3 +1,4 @@
+import { WAYBILL_DELAYED_MINUTES } from '@shop/contracts';
 import type { AdminOrder, OrderStatus } from '@shop/contracts';
 
 /** What can be wrong with an order, most urgent first. */
@@ -8,6 +9,8 @@ export const ORDER_PROBLEMS = [
   'parcel_untracked',
   'waybill_needs_check',
   'waybill_failed',
+  'waybill_delayed',
+  'waybill_of_cancelled',
   'excess_payment',
   'receipt_failed',
   'cod_blocked',
@@ -22,6 +25,8 @@ type Facts = Pick<
 
 /** The goods are still with the shop, or could be. */
 const BEFORE_SHIPPING: readonly OrderStatus[] = ['paid', 'confirmed', 'fulfilling'];
+/** The order will not be sent, so its waybill must go. */
+const CANCELLED: readonly OrderStatus[] = ['cancelled', 'refund_pending', 'refunded'];
 /** Nobody waits for the parcel, or for its money, any more. */
 export const CLOSED: readonly OrderStatus[] = ['completed', 'cancelled', 'refunded', 'returned'];
 
@@ -56,6 +61,15 @@ export function orderProblems(order: Facts): OrderProblem[] {
     parcel_untracked: shipment?.status !== 'lost' && order.allowedActions.includes('close_parcel'),
     waybill_needs_check: shipment?.status === 'needs_check',
     waybill_failed: shipment?.status === 'failed' && status === 'fulfilling',
+    waybill_delayed:
+      (shipment?.status === 'queued' || shipment?.status === 'creating') &&
+      status === 'fulfilling' &&
+      Date.parse(shipment.createdAt) < Date.now() - WAYBILL_DELAYED_MINUTES * 60_000,
+    waybill_of_cancelled:
+      (shipment?.status === 'created' ||
+        shipment?.status === 'in_transit' ||
+        shipment?.status === 'arrived') &&
+      CANCELLED.includes(status),
     // A refused refund of it is said above; saying both would only repeat it.
     excess_payment: [...excess].some((id) => !returned.has(id) && !refused.has(id)),
     receipt_failed: receipts.some((receipt) => receipt.status === 'failed'),

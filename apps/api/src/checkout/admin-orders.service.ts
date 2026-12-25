@@ -30,6 +30,7 @@ import {
   refusedRefund,
   RefundsService,
 } from '../payments/refunds.service.js';
+import type { Attention } from '../platform/attention.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ShipmentsService } from '../shipping/shipments.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
@@ -38,13 +39,12 @@ import { StaffNamesReader } from '../users/staff-names.reader.js';
 /** The largest order number Postgres `integer` holds: a longer digit string is not a number. */
 const MAX_ORDER_NUMBER = 2_147_483_647;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** A failed receipt keeps its mark for good, so the filter lists only recent ones (#493). */
-const FAILED_RECEIPT_DAYS = 30;
-
-/** What each waybill filter looks for: the orders' statuses and their latest waybill's. */
+/**
+ * What each waybill filter looks for: the orders' statuses and their latest waybill's. The shipping
+ * module knows which ones need attention (`needingStaff`).
+ */
 const WAYBILLS: Record<
-  WaybillFilter,
+  Exclude<WaybillFilter, 'attention'>,
   {
     readonly orders: readonly OrderStatus[];
     readonly shipments: readonly (ShipmentStatus | 'none')[];
@@ -52,7 +52,6 @@ const WAYBILLS: Record<
 > = {
   none: { orders: ['fulfilling'], shipments: ['none', 'cancelled'] },
   ready: { orders: ['fulfilling'], shipments: ['queued', 'creating', 'created'] },
-  attention: { orders: ['fulfilling', 'shipped'], shipments: ['failed', 'needs_check', 'lost'] },
   moving: { orders: ['shipped'], shipments: ['in_transit', 'arrived', 'returning'] },
 };
 
@@ -135,13 +134,12 @@ export class AdminOrdersService {
     return { ids: first.filter((id) => others.every((ids) => ids.includes(id))) };
   }
 
-  /** The orders a problem filter means (#493). */
-  idsByProblem(problem: OrderProblemFilter): Promise<string[]> {
-    return problem === 'receipt_failed'
-      ? this.receipts.orderIdsWithFailedReceipts(
-          new Date(Date.now() - FAILED_RECEIPT_DAYS * DAY_MS),
-        )
-      : this.refunds.orderIdsWithProblem(problem);
+  /** The orders a problem filter means (#493): those of the attention list, and excess money. */
+  async idsByProblem(problem: OrderProblemFilter): Promise<string[]> {
+    if (problem === 'excess_payment') return this.refunds.orderIdsWithExcess();
+    const source = problem === 'receipt_failed' ? this.receipts : this.refunds;
+    const items = await source.needingStaff();
+    return orderIds(items.filter((item) => item.kind === problem));
   }
 
   /**
@@ -149,10 +147,15 @@ export class AdminOrdersService {
    * at: few at a time, so the shipping module is asked about each of them.
    */
   async idsByWaybill(filter: WaybillFilter): Promise<string[]> {
+    if (filter === 'attention') return orderIds(await this.shipments.needingStaff());
     const { orders, shipments } = WAYBILLS[filter];
     const ids = await this.orders.allIdsInStatuses(orders);
     const latest = await this.shipments.latestForOrders(ids);
-    return ids.filter((id) => shipments.includes(latest.get(id)?.status ?? 'none'));
+    const found = ids.filter((id) => shipments.includes(latest.get(id)?.status ?? 'none'));
+    if (filter !== 'ready') return found;
+    // Asked for long ago and still not made: nothing to hand over (#477 V24).
+    const waiting = new Set(orderIds(await this.shipments.needingStaff()));
+    return found.filter((id) => !waiting.has(id));
   }
 
   async get(orderId: string): Promise<AdminOrder> {
@@ -506,6 +509,9 @@ export class AdminOrdersService {
     return new ProblemException(HttpStatus.CONFLICT, { code: refusal, detail: REFUSALS[refusal] });
   }
 }
+
+/** Each order once: it may have several problems. */
+const orderIds = (items: readonly Attention[]) => [...new Set(items.map((item) => item.orderId))];
 
 /** `q`: a phone (any Ukrainian spelling), else an order number, else an email (#247, decision 3). */
 function search(q: string): Pick<AdminOrderFilter, 'number' | 'phone' | 'email'> {

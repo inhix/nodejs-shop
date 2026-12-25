@@ -51,6 +51,8 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Searches and filters (`GET /store/products` and `/store/facets` with `q` or a filter, #425 N4) | client IP | 120 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
 | Wrong second factor codes (ADR 0037) | user | 5 per 15 minutes |
+| Verification emails (`POST /me/email-verification`, #267) | user | 1 per minute |
+| Verification emails (`POST /me/email-verification`, #267) | user | 5 per day |
 | Password reset emails (`POST /auth/password-reset/request`) | client IP | 20 per hour |
 | Password reset emails (`POST /auth/password-reset/request`) | email (hashed) | 3 per hour |
 
@@ -110,6 +112,8 @@ We limit requests in the API with our own fixed-window counters in Redis
 - `TRUST_PROXY` (validated at startup) lists the proxies allowed to set `X-Forwarded-For`:
   a hop count or IPs/CIDR ranges, passed to Fastify's `trustProxy`. Unset (the default), the
   client IP is the TCP peer and a forged header is ignored. "Trust everyone" is rejected.
+  *Amended by #427 (O5), 2026-12-25:* so are `0.0.0.0/0` and `::/0` in production, alone or in a
+  list. Elsewhere they are still taken, so an existing local setup keeps starting.
 - **Required before production:** the Next.js servers must forward the browser's IP in
   `X-Forwarded-For` when they call the API (with the storefront login, Phase 5), and
   `TRUST_PROXY` must name the Next.js and ALB hops (Terraform, Phase 8).

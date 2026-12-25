@@ -13,9 +13,11 @@ import {
   adminOrderSchema,
   cancelOrderRequestSchema,
   recordRefundRequestSchema,
+  changeDeliveryRequestSchema,
   closeParcelRequestSchema,
   returnOrderRequestSchema,
 } from './orders/admin-orders.js';
+import { attentionListSchema } from './orders/attention.js';
 import { adminOverviewSchema } from './orders/overview.js';
 import { salesReportQuerySchema, salesReportSchema } from './orders/reports.js';
 import {
@@ -29,6 +31,7 @@ import {
   storeCitySearchQuerySchema,
   storePickupPointListQuerySchema,
 } from './shipping/shipping.js';
+import { paginationQuerySchema } from './common/pagination.js';
 import { problemDetailsSchema } from './common/problem-details.js';
 import { validationProblemSchema } from './common/validation-problem.js';
 import { livenessSchema, readinessProblemSchema, readinessSchema } from './health.js';
@@ -306,9 +309,12 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: verifyEmailRequestSchema } } },
       responses: {
-        '204': { description: 'The email is verified.' },
+        '204': {
+          description:
+            'The email is verified, by this link or before: opening a used link again is no error.',
+        },
         '400': badRequest(
-          'The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).',
+          'The request is invalid (`validation_error`, `bad_request`), or the email is not verified and the token is unknown, used or expired (`invalid_verification_token`).',
         ),
         '401': unauthenticated,
         '403': problem(
@@ -1749,7 +1755,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such variant (`not_found`).'),
         '409': problem(
-          'On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`).',
+          'The stock changed since `version` (`stock_changed`, with `currentVersion`).',
         ),
       },
     },
@@ -1791,6 +1797,26 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           "Changed since `version` was read (`stale_version`), or it is the product's last variant (`last_variant`).",
         ),
+      },
+    },
+  },
+  '/admin/attention': {
+    get: {
+      operationId: 'listAttention',
+      tags: ['admin'],
+      summary: 'Everything that waits for a person (permission `orders:read`)',
+      description:
+        'Refused refunds, bank transfers to send, failed receipts and waybills to look at, the longest waiting first. An order is listed once for each problem.',
+      security: SESSION_SECURITY,
+      requestParams: { query: paginationQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of problems.',
+          content: { 'application/json': { schema: attentionListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
       },
     },
   },
@@ -1887,6 +1913,33 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order (`not_found`).'),
         '409': problem('The order is in no state to start fulfilment (`order_not_fulfillable`).'),
+      },
+    },
+  },
+  '/admin/orders/{id}/delivery': {
+    patch: {
+      operationId: 'changeAdminOrderDelivery',
+      tags: ['admin'],
+      summary: 'Correct the pickup point, phone or name of an order (permission `orders:write`)',
+      description:
+        'For an order not sent yet and without a waybill (delete the waybill first). Send only what changes. The names, the phone and the pickup point follow the rules of checkout. The customer is not told. Values the order already has change nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: changeDeliveryRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The order with its new delivery.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': badRequest(
+          'The request is not valid (`validation_error`; `cyrillic_required` and `invalid_phone` name the field), the order is cash on delivery and the point a locker (`cod_not_available_at_locker`), or it is worth more than a locker takes (`order_too_valuable_for_locker`).',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+        '409': problem(
+          'The order has a waybill (`shipment_exists`), was sent, cancelled or refunded (`delivery_not_changeable`), or the pickup point is closed or unknown (`pickup_point_unavailable`).',
+        ),
       },
     },
   },
@@ -2038,7 +2091,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such order, or it has no waybill (`not_found`).'),
         '409': problem(
-          'The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or the order has another waybill by now (`shipment_changed`).',
+          'The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or Nova Poshta may have made it without the shop knowing, so staff first look for it in the Nova Poshta cabinet and then repeat the request (`waybill_unconfirmed`), or the order has another waybill by now (`shipment_changed`).',
         ),
         '503': problem('Nova Poshta did not answer; nothing changed (`carrier_unavailable`).'),
       },

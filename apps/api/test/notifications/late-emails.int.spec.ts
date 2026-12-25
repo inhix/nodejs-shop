@@ -24,6 +24,8 @@ import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import type { JobHandler } from '../../src/platform/queue/job-handler.js';
 import { jobFailed } from '../../src/platform/queue/queue.events.js';
+import { TokenSealer } from '../../src/platform/sealed-token.js';
+import { newSecretToken } from '../../src/platform/secret-token.js';
 import { PasswordResetService } from '../../src/users/password-reset.service.js';
 import {
   userPasswordResetRequested,
@@ -37,6 +39,7 @@ import type { MigratedDatabase } from '../support/postgres.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const ORDER_TOKEN_KEY = Buffer.alloc(32, 7).toString('base64');
 const DOWN = new EmailSendError('paused', { code: 'SendingPausedException', retryable: true });
 
 class FakeSender implements EmailSender {
@@ -73,6 +76,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       SUPPORT_EMAIL: 'help@shop.example.ua',
       STOREFRONT_URL: 'https://shop.example.ua',
       STAFF_ALERT_EMAIL: 'staff@shop.example.ua',
+      ORDER_TOKEN_KEY,
     });
     app = await Test.createTestingModule({ imports: [WorkerModule.forRoot(config)] })
       .overrideProvider(EMAIL_SENDER)
@@ -129,7 +133,8 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
     return found;
   }
 
-  async function order(): Promise<string> {
+  async function order(token = newSecretToken()): Promise<string> {
+    const checkoutKey = `guest:${randomUUID()}`;
     const [category] = await database.db
       .insert(categories)
       .values({ slug: `c-${randomUUID()}`, name: { uk: 'Тканини' } })
@@ -168,8 +173,12 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
           discountAmount: 0,
           shippingAmount: 0,
           paymentDueAt: null,
-          checkoutKey: `guest:${randomUUID()}`,
+          checkoutKey,
           checkoutFingerprint: randomUUID(),
+          accessToken: {
+            token,
+            sealed: TokenSealer.fromBase64(ORDER_TOKEN_KEY).seal(token, checkoutKey),
+          },
         },
         tx,
       ),
@@ -234,7 +243,8 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
     );
 
   it('sends a waiting email once its own job has given up, and only once', async () => {
-    const eventId = await unsent(await orderEvent(await order()));
+    const token = newSecretToken();
+    const eventId = await unsent(await orderEvent(await order(token)));
     expect(await row(eventId)).toEqual({ status: 'pending', reason: null });
 
     await hourly();
@@ -243,6 +253,8 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
 
     expect(sender.sent.map(({ to }) => to)).toEqual(['olena@example.com']);
     expect(sender.sent[0]?.subject).toMatch(/^Замовлення №\d+ прийнято$/);
+    // The worker opens the guest's token with its own key (#476 TU3).
+    expect(sender.sent[0]?.text).toContain(`#token=${encodeURIComponent(token)}`);
     expect(await row(eventId)).toEqual({ status: 'sent', reason: null });
   });
 
@@ -353,6 +365,25 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
   });
 
   it.each([
+    ['password reset', userPasswordResetRequested],
+    ['confirmation', userVerificationRequested],
+  ] as const)(
+    'sends no %s email whose first run comes after a newer request was served (#427 O3)',
+    async (_name, event) => {
+      const userId = await user();
+      const older = await requested(event, userId);
+      const newer = await requested(event, userId);
+      await ownJob(newer);
+
+      await ownJob(older);
+
+      expect(sender.sent).toHaveLength(1);
+      expect((await row(newer))?.status).toBe('sent');
+      expect((await row(older))?.status).toBe('pending');
+    },
+  );
+
+  it.each([
     ['password reset', userPasswordResetRequested, 1],
     ['confirmation', userVerificationRequested, 24],
   ] as const)('sends no %s email later than its link would live', async (_name, event, hours) => {
@@ -398,6 +429,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
     expect(Object.fromEntries(jobs.map((job) => [job.name, job.consumes?.type]))).toEqual({
       'notifications.order_placed': 'order.placed',
       'notifications.order_paid': 'order.paid',
+      'notifications.order_switched_to_cod': 'order.confirmed',
       'notifications.order_shipped': 'order.shipped',
       'notifications.order_cancelled': 'order.cancelled',
       'notifications.order_refund_pending': 'order.refund_pending',

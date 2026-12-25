@@ -11,11 +11,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
+import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
 import type { EmailMessage, EmailSender } from '../../src/notifications/email-sender.js';
 import { EmailService } from '../../src/notifications/email.service.js';
 import { PasswordResetEmailJob } from '../../src/notifications/password-reset-email.job.js';
 import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
+import type { RedisClient } from '../../src/redis/redis.module.js';
 import { EmailVerificationService } from '../../src/users/email-verification.service.js';
 import { PasswordResetService } from '../../src/users/password-reset.service.js';
 import { SESSION_STORE } from '../../src/users/session.store.js';
@@ -121,20 +124,20 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     });
   }
 
-  function confirm(token: string, newPassword = NEW_PASSWORD) {
+  function confirm(token: string, newPassword = NEW_PASSWORD, ip = nextIp()) {
     return app.inject({
       method: 'POST',
       url: '/auth/password-reset/confirm',
-      remoteAddress: nextIp(),
+      remoteAddress: ip,
       payload: { token, newPassword },
     });
   }
 
-  function login(email: string, password: string) {
+  function login(email: string, password: string, ip = nextIp()) {
     return app.inject({
       method: 'POST',
       url: '/auth/login',
-      remoteAddress: nextIp(),
+      remoteAddress: ip,
       payload: { email, password },
     });
   }
@@ -233,7 +236,9 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     const [row] = await database.db.select().from(users).where(eq(users.id, user.id));
     const verifiedAt = row?.emailVerifiedAt;
     expect(verifiedAt).toBeInstanceOf(Date);
-    await expect(verification.verify(user.id, link?.token ?? '')).rejects.toThrow();
+    // The confirmation link is used up; opened now, it says what is true and changes nothing (U9).
+    expect(row?.emailVerificationTokenHash).toBeNull();
+    await verification.verify(user.id, link?.token ?? '');
     // Whoever signed up is out, and a second reset keeps the first date.
     expect(await sessionCount(user.id)).toBe(0);
     expect((await confirm(await emailedToken(user))).statusCode).toBe(204);
@@ -357,6 +362,81 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     // The link was not used up, so trying again works.
     expect((await confirm(token)).statusCode).toBe(204);
     expect(await sessionCount(user.id)).toBe(0);
+  });
+
+  it('tells only one of two confirmations at once that its password was set (#427 TO10)', async () => {
+    const user = await register();
+    const token = await emailedToken(user);
+    const passwords = [NEW_PASSWORD, 'yet another long passphrase'];
+
+    const answers = await Promise.all(passwords.map((password) => confirm(token, password)));
+
+    expect(answers.map(({ statusCode }) => statusCode).sort()).toEqual([204, 400]);
+    for (const [index, password] of passwords.entries()) {
+      const set = answers[index]?.statusCode === 204;
+      expect((await login(user.email, password)).statusCode).toBe(set ? 200 : 401);
+    }
+  });
+
+  it('spends no breach lookup on a dead link (#427 TO11)', async () => {
+    let lookups = 0;
+    const count = () => {
+      lookups += 1;
+    };
+    hibp.events.on('request:start', count);
+    try {
+      expect((await confirm('x'.repeat(43))).statusCode).toBe(400);
+      expect(lookups).toBe(0);
+    } finally {
+      hibp.events.removeListener('request:start', count);
+    }
+  });
+
+  describe('failed sign-ins before the reset (#427 O4)', () => {
+    const LIMIT = RATE_LIMITS.loginFailuresPerAccount.limit;
+
+    async function lockedOut(ip: string) {
+      const user = await register();
+      for (let attempt = 0; attempt < LIMIT; attempt += 1) {
+        expect((await login(user.email, 'a wrong passphrase', ip)).statusCode).toBe(401);
+      }
+      expect((await login(user.email, PASSWORD, ip)).statusCode).toBe(429);
+      return user;
+    }
+
+    it('are forgotten at the address that used the link, so the new password works', async () => {
+      const ip = nextIp();
+      const user = await lockedOut(ip);
+
+      expect((await confirm(await emailedToken(user), NEW_PASSWORD, ip)).statusCode).toBe(204);
+
+      expect((await login(user.email, NEW_PASSWORD, ip)).statusCode).toBe(200);
+    });
+
+    it('stay counted for everybody else, and without a live link', async () => {
+      const guesser = nextIp();
+      const user = await lockedOut(guesser);
+
+      expect((await confirm('x'.repeat(43), NEW_PASSWORD, guesser)).statusCode).toBe(400);
+      expect((await login(user.email, PASSWORD, guesser)).statusCode).toBe(429);
+
+      // The owner resets from their own address: the one that guessed is still refused.
+      expect((await confirm(await emailedToken(user))).statusCode).toBe(204);
+      expect((await login(user.email, NEW_PASSWORD, guesser)).statusCode).toBe(429);
+    });
+
+    it('still count towards the limit of the IP, whatever the email', async () => {
+      const ip = nextIp();
+      const user = await lockedOut(ip);
+      const redisClient = app.get<RedisClient>(REDIS_CLIENT);
+      const key = `ratelimit:${RATE_LIMITS.loginFailuresPerIp.scope}:${ip}`;
+      const before = await redisClient.get(key);
+
+      expect((await confirm(await emailedToken(user), NEW_PASSWORD, ip)).statusCode).toBe(204);
+
+      expect(before).toBe(String(LIMIT));
+      expect(await redisClient.get(key)).toBe(before);
+    });
   });
 
   describe('rate limits', () => {

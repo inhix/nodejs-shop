@@ -1203,6 +1203,26 @@ export interface paths {
         patch: operations["updateVariant"];
         trace?: never;
     };
+    "/admin/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything that waits for a person (permission `orders:read`)
+         * @description Refused refunds, bank transfers to send, failed receipts and waybills to look at, the longest waiting first. An order is listed once for each problem.
+         */
+        get: operations["listAttention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/overview": {
         parameters: {
             query?: never;
@@ -1295,6 +1315,26 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/orders/{id}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct the pickup point, phone or name of an order (permission `orders:write`)
+         * @description For an order not sent yet and without a waybill (delete the waybill first). Send only what changes. The names, the phone and the pickup point follow the rules of checkout. The customer is not told. Values the order already has change nothing.
+         */
+        patch: operations["changeAdminOrderDelivery"];
         trace?: never;
     };
     "/admin/orders/{id}/cancel": {
@@ -1897,8 +1937,7 @@ export interface components {
         SetStockRequest: {
             /** @description Goods on the shelf without those of open orders. On hand becomes this plus what is reserved. Pieces, or steps of 10 cm of fabric: 500 is 50 m. */
             available: number;
-            expectedOnHand: number;
-            expectedReserved: number;
+            version: components["schemas"]["Version"];
             reason: components["schemas"]["StockChangeReason"];
         };
         /**
@@ -1919,7 +1958,7 @@ export interface components {
             swatchHex?: components["schemas"]["SwatchHex"] | null;
         };
         /**
-         * @description Orders by waybill: `none` (being packed, no waybill), `ready` (made or queued, not handed over), `attention` (refused, unconfirmed or lost), `moving` (with Nova Poshta).
+         * @description Orders by waybill: `none` (being packed, no waybill), `ready` (made or just asked for, not handed over), `attention` (refused, delayed, unconfirmed or lost, or left on a cancelled order), `moving` (with Nova Poshta).
          * @enum {string}
          */
         WaybillFilter: "none" | "ready" | "attention" | "moving";
@@ -1928,6 +1967,16 @@ export interface components {
          * @enum {string}
          */
         OrderProblemFilter: "transfer_due" | "refund_refused" | "excess_payment" | "receipt_failed";
+        ChangeDeliveryRequest: {
+            /** Format: uuid */
+            pickupPointId?: string;
+            /** @description Surname. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup. */
+            lastName?: string;
+            /** @description Given name. In Ukrainian letters (apostrophe, hyphen and space allowed), as on the recipient's ID: Nova Poshta checks it at pickup. */
+            firstName?: string;
+            paternalName?: string | null;
+            phone?: string;
+        };
         CancelOrderRequest: {
             reason: string;
         };
@@ -2620,6 +2669,7 @@ export interface components {
             onHand: number;
             reserved: number;
             available: number;
+            version: components["schemas"]["Version"];
         };
         AdminProductImage: {
             /** Format: uuid */
@@ -2646,9 +2696,37 @@ export interface components {
             onHand: number;
             reserved: number;
             available: number;
+            version: components["schemas"]["Version"];
             /** Format: uuid */
             variantId: string;
         };
+        AttentionList: {
+            items: components["schemas"]["AttentionItem"][];
+            nextCursor: string | null;
+        };
+        AttentionItem: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AttentionKind"];
+            /** Format: date-time */
+            since: string;
+            amount: components["schemas"]["Money"] | null;
+            order: {
+                /** Format: uuid */
+                id: string;
+                number: number;
+                status: components["schemas"]["OrderStatus"];
+                customer: {
+                    lastName: string;
+                    firstName: string;
+                };
+            };
+        };
+        /**
+         * @description What waits for a person: `transfer_due` (a bank transfer to send), `refund_refused` (the bank refused the refund), `receipt_failed` (a fiscal receipt failed in the last 30 days), `waybill_failed` (not made), `waybill_needs_check` (Nova Poshta may have made it), `waybill_delayed` (asked for over 30 minutes ago, not made yet), `waybill_lost` (the parcel is lost), `waybill_of_cancelled` (a cancelled order still has one).
+         * @enum {string}
+         */
+        AttentionKind: "transfer_due" | "refund_refused" | "receipt_failed" | "waybill_failed" | "waybill_needs_check" | "waybill_delayed" | "waybill_lost" | "waybill_of_cancelled";
         AdminOverview: {
             orders: {
                 paid: number;
@@ -2862,10 +2940,10 @@ export interface components {
             createdAt: string;
         };
         /**
-         * @description A staff action on an order: `start_fulfilment`, `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).
+         * @description A staff action on an order: `start_fulfilment`, `change_delivery` (`PATCH /admin/orders/{id}/delivery`), `cancel`, `return`, `refund_by_transfer` and `record_refund` (its routes under `/admin/orders/{id}`), `create_shipment` and `delete_shipment` (`/admin/orders/{id}/shipment`), and `close_parcel` (`/admin/orders/{id}/shipment/close`).
          * @enum {string}
          */
-        AdminOrderAction: "start_fulfilment" | "cancel" | "close_parcel" | "return" | "refund_by_transfer" | "record_refund" | "create_shipment" | "delete_shipment";
+        AdminOrderAction: "start_fulfilment" | "change_delivery" | "cancel" | "close_parcel" | "return" | "refund_by_transfer" | "record_refund" | "create_shipment" | "delete_shipment";
         AdminOrderTimelineEntry: {
             status: components["schemas"]["OrderStatus"];
             /** Format: date-time */
@@ -3125,14 +3203,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The email is verified. */
+            /** @description The email is verified, by this link or before: opening a used link again is no error. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`). */
+            /** @description The request is invalid (`validation_error`, `bad_request`), or the email is not verified and the token is unknown, used or expired (`invalid_verification_token`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9113,7 +9191,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description On hand or reserved is no longer what was expected (`stock_changed`, with `currentOnHand` and `currentReserved`). */
+            /** @description The stock changed since `version` (`stock_changed`, with `currentVersion`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9333,6 +9411,78 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listAttention: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of problems. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttentionList"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9714,6 +9864,117 @@ export interface operations {
             };
             /** @description The order is in no state to start fulfilment (`order_not_fulfillable`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    changeAdminOrderDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeDeliveryRequest"];
+            };
+        };
+        responses: {
+            /** @description The order with its new delivery. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrder"];
+                };
+            };
+            /** @description The request is not valid (`validation_error`; `cyrillic_required` and `invalid_phone` name the field), the order is cash on delivery and the point a locker (`cod_not_available_at_locker`), or it is worth more than a locker takes (`order_too_valuable_for_locker`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such order (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The order has a waybill (`shipment_exists`), was sent, cancelled or refunded (`delivery_not_changeable`), or the pickup point is closed or unknown (`pickup_point_unavailable`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10336,7 +10597,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or the order has another waybill by now (`shipment_changed`). */
+            /** @description The parcel is already with Nova Poshta, or Nova Poshta no longer lets the waybill be deleted (`waybill_not_deletable`, with its `errorCodes`, empty when it was not asked), or it is being created right now (`shipment_busy`), or Nova Poshta may have made it without the shop knowing, so staff first look for it in the Nova Poshta cabinet and then repeat the request (`waybill_unconfirmed`), or the order has another waybill by now (`shipment_changed`). */
             409: {
                 headers: {
                     [name: string]: unknown;

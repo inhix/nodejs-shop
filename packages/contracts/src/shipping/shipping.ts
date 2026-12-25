@@ -107,7 +107,8 @@ export type PickupPointList = z.infer<typeof pickupPointListSchema>;
 
 /**
  * Where an order goes, as it was when the order was placed (#245): copied from the pickup point
- * like prices are copied to order lines, so a renamed or closed branch never changes the order.
+ * like prices are copied to order lines, so a renamed or closed branch never changes the order. Only
+ * staff change it, by choosing another point before a waybill exists (#470 S5).
  */
 export const deliverySnapshotSchema = z
   .object({
@@ -158,6 +159,12 @@ export const SHIPMENT_STATUSES_WITH_WAYBILL = [
   'returned',
   'lost',
 ] as const satisfies readonly (typeof SHIPMENT_STATUSES)[number][];
+
+/**
+ * A waybill still not made this long after it was asked for is no longer "in a moment" (#477 V24):
+ * its first job has given up by then (about 21 minutes), and the shop tries on for a day (#470 S1).
+ */
+export const WAYBILL_DELAYED_MINUTES = 30;
 
 export const shipmentStatusSchema = z.enum(SHIPMENT_STATUSES).meta({ id: 'ShipmentStatus' });
 

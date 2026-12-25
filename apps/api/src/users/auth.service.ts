@@ -145,19 +145,31 @@ export class AuthService {
    * of the user ends in the same transaction; the user signs in again. The token is checked
    * before the breached-password check and the hash, so a dead link costs no Argon2 work, and
    * a breached password does not use the link up.
+   *
+   * The failed sign-ins of this email from this address are then forgotten, or the new password
+   * would be refused for up to 15 minutes (#427 O4). That gives a guesser nothing: it takes a live
+   * link from the mailbox, and whoever has that can set the password without guessing. Other
+   * addresses, the IP's own limit and the staff warning keep their counts.
    */
-  async confirmPasswordReset(request: PasswordResetConfirmRequest): Promise<void> {
+  async confirmPasswordReset(
+    request: PasswordResetConfirmRequest,
+    client: ClientInfo,
+  ): Promise<void> {
     if (!(await this.passwordReset.isLive(request.token))) throw invalidPasswordResetToken();
     await this.rejectIfBreached(request.newPassword, '/newPassword');
     const passwordHash = await hashPassword(request.newPassword);
-    const userId = await this.db.transaction(async (tx) => {
+    const user = await this.db.transaction(async (tx) => {
       const consumed = await this.passwordReset.consume(request.token, passwordHash, tx);
-      if (consumed !== undefined) await this.sessions.revokeAllForUser(consumed, tx);
+      if (consumed !== undefined) await this.sessions.revokeAllForUser(consumed.id, tx);
       return consumed;
     });
     // Used or expired while the password was being hashed.
-    if (userId === undefined) throw invalidPasswordResetToken();
-    this.logger.log({ userId }, 'Password reset');
+    if (user === undefined) throw invalidPasswordResetToken();
+    await this.rateLimiter.reset(
+      RATE_LIMITS.loginFailuresPerAccount,
+      loginAccountKey(user.email, clientKey(client.ip)),
+    );
+    this.logger.log({ userId: user.id }, 'Password reset');
   }
 
   /**

@@ -82,7 +82,8 @@ describe('job failure alerts (#295)', () => {
     'fiscalization.issue_sale_receipt',
     'fiscalization.issue_excess_sale_receipt',
     'fiscalization.issue_return_receipt',
-  ])('leaves %s to the morning report of missing receipts (#472)', async (jobName) => {
+    'shipping.create_waybill',
+  ])('leaves %s to the alert that names the order (#472, #477)', async (jobName) => {
     const { redis } = fakeRedis();
     const { alerts, sent } = fakeAlerts();
     const event = envelope('evt-1');
@@ -94,6 +95,22 @@ describe('job failure alerts (#295)', () => {
 
     expect(sent).toEqual([]);
   });
+
+  it.each(['shipping.retry_waybills', 'shipping.track_parcels', 'payments.refund'])(
+    'still alerts for %s',
+    async (jobName) => {
+      const { redis } = fakeRedis();
+      const { alerts, sent } = fakeAlerts();
+      const event = envelope('evt-1');
+
+      await new JobFailedAlertJob(alerts, redis).handle({
+        ...event,
+        payload: { ...failure, jobName },
+      });
+
+      expect(sent).toHaveLength(1);
+    },
+  );
 
   it('sends the alert on a retry when the first send failed (#423 M1)', async () => {
     const { redis } = fakeRedis();

@@ -3,9 +3,17 @@ import { MAX_POPULAR_SEARCH_LENGTH } from '@shop/contracts';
 /** An order number has 6 digits, a phone at least 9: from this many, a search is not kept. */
 const PRIVATE_DIGITS = 6;
 
-/** One spelling per search: "  ЛЬОН  білий" and "льон білий" are the same one. */
+/**
+ * One spelling per search: "  ЛЬОН  білий" and "льон білий" are the same one, and so are `м'яка`,
+ * `м’яка` and `мʼяка`, as `shop_unaccent` makes them when searching.
+ */
 export function searchKey(q: string): string {
-  return q.normalize('NFC').trim().replaceAll(/\s+/g, ' ').toLocaleLowerCase('uk');
+  return q
+    .normalize('NFC')
+    .trim()
+    .replaceAll(/\s+/g, ' ')
+    .replaceAll(/[\u2019\u02BC]/g, "'")
+    .toLocaleLowerCase('uk');
 }
 
 /**

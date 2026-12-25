@@ -131,8 +131,7 @@ describe('checkout options and card payments switched off (#310, real Postgres)'
     const variantId = product.variants[0]?.id ?? '';
     await asStaff('PUT', `/admin/variants/${variantId}/stock`, {
       available: 1,
-      expectedOnHand: 0,
-      expectedReserved: 0,
+      version: 1,
       reason: 'received',
     });
     const added = await cardsOff.inject({

@@ -24,7 +24,13 @@ const PREREQUISITES = ['0008_search_extensions.sql'];
 const OTHER_PRIMARY_KEYS: Readonly<Record<string, string>> = {
   product_details: 'one row per product, keyed by product_id (ADR 0033)',
   product_popularity: 'one row per fabric sold (ADR 0036)',
+  search_counts: 'one row per day, language and text, with no time of day (ADR 0035)',
   stock_levels: 'one row per variant, keyed by variant_id',
+};
+
+/** Tables without `created_at` and `updated_at`, and why. */
+const WITHOUT_TIMESTAMPS: Readonly<Record<string, string>> = {
+  search_counts: 'must not tell when a search was made (ADR 0035)',
 };
 
 /**
@@ -140,6 +146,10 @@ describe('the database the migrations build (real Postgres)', () => {
       GROUP BY c.relname`);
     expect(result.rows.length).toBeGreaterThan(10);
     for (const row of result.rows) {
+      if (row.table in WITHOUT_TIMESTAMPS) {
+        expect(row.columns, row.table).toEqual([null]);
+        continue;
+      }
       expect(row.columns, row.table).toEqual([
         'created_at timestamp with time zone true now()',
         'updated_at timestamp with time zone true now()',
@@ -172,6 +182,11 @@ describe('the database the migrations build (real Postgres)', () => {
         AND NOT EXISTS (
           SELECT 1 FROM pg_index i
           WHERE i.indrelid = k.conrelid
+            -- A partial index serves the key only when it holds every row that has one (#484).
+            AND (i.indpred IS NULL
+              OR pg_get_expr(i.indpred, i.indrelid) = format('(%s IS NOT NULL)', (
+                SELECT quote_ident(a.attname) FROM pg_attribute a
+                WHERE a.attrelid = k.conrelid AND a.attnum = k.conkey[1])))
             AND (i.indkey::int2[])[0:cardinality(k.conkey) - 1] @> k.conkey
             AND (i.indkey::int2[])[0:cardinality(k.conkey) - 1] <@ k.conkey)`);
     expect(result.rows.map((row) => row.name)).toEqual([]);

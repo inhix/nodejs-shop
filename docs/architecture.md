@@ -75,7 +75,10 @@ exported service, which may take the caller's transaction, or reacts to its even
 - **Checkout** orchestrates cart, inventory, orders and payments; the only tables it owns
   are for discount codes and cash-on-delivery blocks (#299). An account's block also holds for
   orders with the account's email, confirmed or not, placed by a guest or from another account, so
-  signing out does not avoid it (#423 M7).
+  signing out does not avoid it (#423 M7). What waits for a person
+  (`GET /admin/attention`, #477) is put together there too: payments, fiscalization and shipping
+  each say through `needingStaff()` what of their own does, and the overview's counts and the order
+  list's filters use the same answers.
 - **Platform tables** are written through `OutboxService` and `AuditService`, inside the
   calling module's transaction.
 
@@ -83,7 +86,8 @@ exported service, which may take the caller's transaction, or reacts to its even
 
 - `id uuid PRIMARY KEY DEFAULT uuidv7()` (Postgres 18). Code may pass its own UUIDv7.
 - Every table has `created_at` and `updated_at` (`timestamptz NOT NULL`); `updated_at` is set
-  by Drizzle's `$onUpdate`. They are left out of the diagrams below.
+  by Drizzle's `$onUpdate`. They are left out of the diagrams below. Only `search_counts` has
+  neither them nor an `id`, because it must not tell when a search was made (ADR 0035).
 - Money: `<name>_amount integer` in minor units with `CHECK (<name>_amount >= 0)`, and
   `currency char(3) NOT NULL DEFAULT 'UAH'`. An order has one currency; its rows use it.
 - Statuses and kinds: `text` with a `CHECK` listing the allowed values, not Postgres enums.
@@ -225,10 +229,9 @@ erDiagram
         timestamptz deleted_at
     }
     search_counts {
-        uuid id PK
-        date day "UTC; unique with locale and query (ADR 0035)"
-        text locale "uk | en"
-        text query "lower-case"
+        date day PK "UTC (ADR 0035)"
+        text locale PK "uk | en"
+        text query PK "lower-case"
         int searches "> 0"
     }
     product_popularity {
@@ -274,6 +277,7 @@ erDiagram
         uuid variant_id PK, FK
         int on_hand ">= 0"
         int reserved "0 <= reserved <= on_hand"
+        int version "raised by every change"
     }
     inventory_reservations {
         uuid id PK
@@ -354,7 +358,7 @@ erDiagram
         text customer_first_name
         text customer_paternal_name "optional"
         uuid pickup_point_id FK "pickup_points; set by checkout, null before #245"
-        jsonb delivery_snapshot "the point as at purchase; set with pickup_point_id"
+        jsonb delivery_snapshot "the point as at purchase, or as staff corrected it; set with pickup_point_id"
         char currency
         int subtotal_amount
         int discount_amount
@@ -527,8 +531,8 @@ erDiagram
 Rules that must always hold are enforced by the database, not only in code (ADR 0004).
 
 - **Foreign keys, including between modules,** with `ON DELETE RESTRICT`, and an index on
-  every foreign key. One database makes them cheap; extracting a module later means dropping
-  the ones that cross its boundary. Drizzle declares a foreign key with the referenced table,
+  every foreign key (a partial index counts only if it leaves out nothing but NULLs). One database
+  makes them cheap; extracting a module later means dropping the ones that cross its boundary. Drizzle declares a foreign key with the referenced table,
   so a module's `*.schema.ts` may import another module's schema for that alone; the lint rule
   keeps every other file away from other modules' tables.
 - **Stock:** `CHECK (on_hand >= 0)`, `CHECK (reserved >= 0 AND reserved <= on_hand)`.
@@ -541,12 +545,11 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   `0007` added rows for older variants). Staff count what is free to sell, without the
   goods of open orders, and `InventoryService` sets `on_hand` to that count plus `reserved`, under
   the row lock. So a packed parcel is taken off once, when Nova Poshta accepts it (#484 W1). The
-  change is compare-and-set on both numbers (`expectedOnHand`, `expectedReserved`, 409
-  `stock_changed`): an order, a cancellation, an accepted parcel or a colleague's change since the
-  page was opened refuses it. An accepted parcel alone would not make the count wrong, but the two
-  numbers cannot tell it from other changes that do. Left open: changes that together bring both
-  numbers back to what the page showed are not noticed, such as an order placed and cancelled
-  while the page was open. That matters only if the goods were counted in between.
+  change is compare-and-set on the row's `version` (409 `stock_changed`): an order, a
+  cancellation, an accepted parcel or a colleague's change since the page was opened refuses it,
+  also when together they bring the numbers back to what the page showed. Drizzle raises the
+  version in every `update()` of the table, as it sets `updated_at`, so no write in the app can
+  forget it; raw SQL and data migrations must raise it themselves.
 - **Rules no CHECK can see** (they span rows), kept by the writing service in one transaction:
   `stock_levels.reserved` equals the sum of the variant's active reservations; order item line
   totals add up to `orders.subtotal_amount`; every status change writes
@@ -757,14 +760,14 @@ never personal data: consumers read the current state through the owning module'
 (#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
 `notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 
-One consumer runs today, marked below; the others arrive with the phase named. Event types
+The consumers that run today are marked below. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list
 must be empty before launch (ADR 0018, #184).
 
 | Event | Producer | Consumers (the phase each comes in) |
 |---|---|---|
 | `order.placed` | orders | **today:** `notifications.order_placed` emails the confirmation (#263; a guest's carries the order link) |
-| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
+| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | **today:** `notifications.order_switched_to_cod` emails that nothing is due by card any more (#476) |
 | `order.paid` | orders | **today:** `notifications.order_paid` emails "payment received" (#265) |
 | `order.fulfilling` | orders | none planned yet |
 | `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265); `checkout.release_discount` gives its discount code back (#293) |
@@ -773,9 +776,9 @@ must be empty before launch (ADR 0018, #184).
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
 | `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`), a received return (#265), or, for a parcel staff closed, that it was not delivered (#433) |
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
-| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
+| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
-| `payment.expired` | payments | notifications (Phase 4) |
+| `payment.expired` | payments | none yet |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |
@@ -783,7 +786,7 @@ must be empty before launch (ADR 0018, #184).
 | `refund.waiting_for_income` | payments (LiqPay pays a refund out of later payments; again, `overdue`, after 14 days without its confirmation) | **today:** `notifications.alert_refund_waiting` alerts staff (#472) |
 | `fiscal_receipt.failed` | fiscalization (written with the receipt's `failed`) | **today:** `notifications.alert_fiscal_receipt_failed` alerts staff (#265) |
 | `fiscal_receipt.overdue` | fiscalization (every morning, while receipts are missing) | **today:** `notifications.alert_fiscal_receipts_overdue` sends staff one alert for all of them (#472) |
-| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers |
+| `job.failed` | platform (the worker, when a job runs out of retries; not for `notifications`) | **today:** `notifications.alert_job_failed` alerts staff, at most once per job type per hour (#295); not for card receipt jobs, which `fiscal_receipt.overdue` covers, nor for `shipping.create_waybill`, which `shipment.failed` covers |
 | `payment.payout_mismatch` | payments (the daily payout check, 06:00 Kyiv) | **today:** `notifications.alert_payout_mismatch` alerts staff (#297) |
 | `refund.succeeded` | payments | **today:** `fiscalization.issue_return_receipt` issues the Checkbox return receipt (#261; none for refunds of payments without a sale receipt); `notifications.alert_manual_refund` alerts staff to a `manual` one (#265). The order's `refund_completed` is applied in the same transaction, not from this event (ADR 0022, amendment #255) |
 | `user.verification_requested` | users (registration, `POST /me/email-verification`) | **today:** `notifications.email_verification` makes a fresh token and emails the link (#267) |

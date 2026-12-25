@@ -9,6 +9,8 @@ import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule, OrdersModule } from '../orders/orders.module.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { UsersModule } from '../users/users.module.js';
+import { AdminAttentionController } from './admin-attention.controller.js';
+import { AdminAttentionService } from './admin-attention.service.js';
 import { AdminCodBlocksController } from './admin-cod-blocks.controller.js';
 import { CodBlocksService } from './cod-blocks.service.js';
 import { AdminDiscountCodesController } from './admin-discount-codes.controller.js';
@@ -23,6 +25,7 @@ import { StoreDiscountCodesController } from './store-discount-codes.controller.
 import { AdminOrdersService } from './admin-orders.service.js';
 import { CheckoutService, ORDER_TOKEN_SEALER } from './checkout.service.js';
 import { OrderActionsService } from './order-actions.service.js';
+import { OrderDeliveryService } from './order-delivery.service.js';
 import { OrderExpiryJob } from './order-expiry.job.js';
 import { ReleaseDiscountJob } from './release-discount.job.js';
 import { StoreOrderActionsController } from './store-order-actions.controller.js';
@@ -52,6 +55,7 @@ export class CheckoutModule {
         StoreOrderActionsController,
         AdminOrdersController,
         AdminOverviewController,
+        AdminAttentionController,
         AdminReportsController,
         AdminDiscountCodesController,
         StoreDiscountCodesController,
@@ -60,8 +64,10 @@ export class CheckoutModule {
       providers: [
         CheckoutService,
         OrderActionsService,
+        OrderDeliveryService,
         AdminOrdersService,
         AdminOverviewService,
+        AdminAttentionService,
         AdminReportsService,
         AdminDiscountCodesService,
         DiscountsService,

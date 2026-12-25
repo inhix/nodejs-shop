@@ -25,7 +25,7 @@ import { REDIS_CLIENT } from '../redis/redis.module.js';
 import type { RedisClient } from '../redis/redis.module.js';
 import { hiddenSearches, searchCounts } from './catalog.schema.js';
 import { notFound } from './editing.js';
-import { escapeLike } from './search.js';
+import { escapeLike, everyWordInCatalog, wordsOf } from './search.js';
 import { countableSearch, searchKey } from './search-text.js';
 
 /** Injection token for the key visitor codes are made with. */
@@ -42,8 +42,16 @@ export function searchVisitorKey(secretBase64: string): Buffer {
 export const POPULAR_FROM = 5;
 export const POPULAR_DAYS = 30;
 
-/** A visitor's same search counts again after this long (decision 7). */
-const SEEN_SECONDS = 24 * 60 * 60;
+const DAY_SECONDS = 24 * 60 * 60;
+
+/**
+ * When a visitor's same search may count again: at the start of the day (UTC) that today's count
+ * is no longer used, so one visitor is one of the `POPULAR_FROM`, not one a day (#425 N3).
+ * Midnight and not 30 days from now: the expiry would tell the exact time of the search.
+ */
+function forgottenAt(): number {
+  return (Math.floor(Date.now() / 1000 / DAY_SECONDS) + POPULAR_DAYS) * DAY_SECONDS;
+}
 
 /** How many popular searches staff see. */
 const ADMIN_POPULAR = 50;
@@ -59,7 +67,7 @@ const popularRowSchema = z.object({
 
 /**
  * Popular searches (ADR 0035): how often each text was searched per day, never by whom. Redis
- * remembers for a day that a visitor's search was counted, as a code that cannot be turned back.
+ * remembers for 30 days that a visitor's search was counted, as a code that cannot be turned back.
  */
 @Injectable()
 export class PopularSearchesService {
@@ -85,17 +93,25 @@ export class PopularSearchesService {
       const code = createHmac('sha256', this.visitorKey)
         .update(JSON.stringify([visitor, search.locale, query]))
         .digest('base64url');
-      const first = await withinDeadline(
-        this.redis.set(`search-seen:${code}`, '1', { NX: true, EX: SEEN_SECONDS }),
-      );
-      if (first === null) return;
+      const key = `search-seen:${code}`;
+      // Read first, so that a repeat does not use up the limit; store only within the limit, so
+      // that one visitor cannot fill the Redis the job queues share (#425 N5).
+      if ((await withinDeadline(this.redis.exists(key))) > 0) return;
       if (!(await this.withinHourlyLimit(visitor))) return;
+      const first = await withinDeadline(
+        this.redis.set(key, '1', {
+          condition: 'NX',
+          expiration: { type: 'EXAT', value: forgottenAt() },
+        }),
+      );
+      // Counted by a request that came at the same moment.
+      if (first === null) return;
       await this.db
         .insert(searchCounts)
         .values({ day: TODAY, locale: search.locale, query, searches: 1 })
         .onConflictDoUpdate({
           target: [searchCounts.day, searchCounts.locale, searchCounts.query],
-          set: { searches: sql`${searchCounts.searches} + 1`, updatedAt: sql`now()` },
+          set: { searches: sql`${searchCounts.searches} + 1` },
         });
     } catch (error) {
       // Without the text: it is a customer's.
@@ -141,10 +157,20 @@ export class PopularSearchesService {
     };
   }
 
-  /** Hides a search from customers in both languages; hiding it again changes nothing. */
+  /**
+   * Hides a search from customers in both languages, whatever its punctuation; hiding it again
+   * changes nothing.
+   */
   async hide(request: HideSearchRequest, context: AuditContext): Promise<AdminHiddenSearch> {
     const query = searchKey(request.query);
     return this.db.transaction(async (tx) => {
+      const [hidden] = await tx
+        .select()
+        .from(hiddenSearches)
+        .where(sameWords(query))
+        .orderBy(hiddenSearches.id)
+        .limit(1);
+      if (hidden !== undefined) return toHidden(hidden);
       const [created] = await tx
         .insert(hiddenSearches)
         .values({ query })
@@ -173,40 +199,56 @@ export class PopularSearchesService {
     });
   }
 
-  /** Lets customers see it again, once it is popular. */
+  /**
+   * Lets customers see it again, once it is popular. Another spelling of it would keep it hidden,
+   * so those go too: two people may hide two at the same moment, and older ones were not compared.
+   */
   async show(id: string, context: AuditContext): Promise<void> {
     await this.db.transaction(async (tx) => {
-      const [removed] = await tx
-        .delete(hiddenSearches)
-        .where(eq(hiddenSearches.id, id))
-        .returning();
-      if (removed === undefined) throw notFound('hidden search');
-      await this.audit.record(
-        {
-          action: 'search.shown',
-          entityType: 'hidden_search',
-          entityId: id,
-          changes: { query: { from: removed.query, to: null } },
-        },
-        context,
-        tx,
-      );
+      const [asked] = await tx.select().from(hiddenSearches).where(eq(hiddenSearches.id, id));
+      if (asked === undefined) throw notFound('hidden search');
+      const removed = await tx.delete(hiddenSearches).where(sameWords(asked.query)).returning();
+      // Shown by someone else between the two statements.
+      if (removed.length === 0) throw notFound('hidden search');
+      for (const { id: entityId, query } of removed) {
+        await this.audit.record(
+          {
+            action: 'search.shown',
+            entityType: 'hidden_search',
+            entityId,
+            changes: { query: { from: query, to: null } },
+          },
+          context,
+          tx,
+        );
+      }
     });
   }
 
   private async top(limit: number, only: SQL = sql``) {
+    // Sorted first, so that only the texts up to the limit are looked up in the catalog.
     const result = await this.db.execute(sql`
-      SELECT s.query, s.locale, sum(s.searches) AS total
-      FROM search_counts s
-      WHERE s.day > ${TODAY} - ${POPULAR_DAYS}::int ${only}
-        AND NOT EXISTS (SELECT 1 FROM hidden_searches h WHERE h.query = s.query)
-      GROUP BY s.query, s.locale
-      HAVING sum(s.searches) >= ${POPULAR_FROM}
-      ORDER BY total DESC, s.query, s.locale
+      WITH searched AS MATERIALIZED (
+        SELECT s.query, s.locale, sum(s.searches) AS total, ${wordsOf(sql`s.query`)} AS words
+        FROM search_counts s
+        WHERE s.day > ${TODAY} - ${POPULAR_DAYS}::int ${only}
+        GROUP BY s.query, s.locale
+        HAVING sum(s.searches) >= ${POPULAR_FROM}
+        ORDER BY total DESC, s.query, s.locale
+      )
+      SELECT query, locale, total FROM searched
+      WHERE words NOT IN (SELECT ${wordsOf(sql`h.query`)} FROM hidden_searches h)
+        AND ${everyWordInCatalog(sql`words`)}
+      ORDER BY total DESC, query, locale
       LIMIT ${limit}
     `);
     return z.array(popularRowSchema).parse(result.rows);
   }
+}
+
+/** Hidden searches that differ from `query` at most in punctuation. */
+function sameWords(query: string): SQL {
+  return sql`${wordsOf(sql`${hiddenSearches.query}`)} = ${wordsOf(sql`${query}`)}`;
 }
 
 function toHidden(row: typeof hiddenSearches.$inferSelect): AdminHiddenSearch {

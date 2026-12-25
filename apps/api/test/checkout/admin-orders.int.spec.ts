@@ -9,7 +9,7 @@ import {
   validationProblemSchema,
 } from '@shop/contracts';
 import type { PaymentMethod, Role, ShipmentStatus } from '@shop/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -229,6 +229,30 @@ describe('staff orders (real Postgres)', () => {
   });
 
   describe('GET /admin/orders', () => {
+    it('skips no order placed in the same millisecond as the last of a page (#470 S17)', async () => {
+      const phone = '+380671112299';
+      const placed = [];
+      for (const micros of ['456', '455', '100']) {
+        const { id } = await place('card', { phone });
+        await database.db
+          .update(orders)
+          .set({ createdAt: sql.raw(`'2026-12-01T10:00:00.123${micros}Z'::timestamptz`) })
+          .where(eq(orders.id, id));
+        placed.push(id);
+      }
+
+      const seen: string[] = [];
+      let next = '';
+      do {
+        const response = await as(staff, 'GET', `/admin/orders?q=0671112299&limit=1${next}`);
+        const page = adminOrderListSchema.parse(response.json());
+        seen.push(...page.items.map((item) => item.id));
+        next = page.nextCursor === null ? '' : `&cursor=${page.nextCursor}`;
+      } while (next !== '');
+
+      expect(seen).toEqual(placed);
+    });
+
     it('lists orders newest first, with the customer and city, page by page', async () => {
       const first = await place('card', { phone: '+380671112233' });
       const second = await place('cod', { phone: '+380671112233' });

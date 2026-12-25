@@ -23,6 +23,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
 import { OrdersService } from '../orders/orders.service.js';
+import type { Attention } from '../platform/attention.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { PAYMENT_PROVIDERS, PaymentProviderError } from './payment-provider.js';
 import type {
@@ -129,6 +130,7 @@ const AFTER_FAILURE_MS = 24 * 60 * 60 * 1000;
 const CLAIM_MS = 2 * 60 * 1000;
 
 type Refund = typeof refunds.$inferSelect;
+type OtherRefund = ReturnType<typeof alias<typeof refunds, 'other'>>;
 
 export interface RefundForReceipt {
   readonly id: string;
@@ -460,50 +462,76 @@ export class RefundsService {
   }
 
   /**
-   * Orders whose refunds need staff (#493), as the order page tells it: a transfer still to be
-   * sent, a refused refund with no other one open or done, or excess money not given back yet
-   * (a refused refund of it is only listed as refused).
+   * Refunds that wait for a person (#477 V3), as the order page tells it: a transfer still to be
+   * sent, and a payment whose refund was refused, with no other one open or done. That one waits
+   * since its first refusal: the daily tries only add to it.
    */
-  async orderIdsWithProblem(
-    problem: 'transfer_due' | 'refund_refused' | 'excess_payment',
-  ): Promise<string[]> {
+  async needingStaff(): Promise<Attention[]> {
     const other = alias(refunds, 'other');
-    const refundOf = (paymentId: AnyPgColumn, condition: SQL) =>
+    const [transfers, refused] = await Promise.all([
       this.db
-        .select({ found: sql`1` })
-        .from(other)
-        .where(and(eq(other.paymentId, paymentId), condition));
-    if (problem === 'excess_payment') {
-      const rows = await this.db
-        .selectDistinct({ orderId: payments.orderId })
-        .from(payments)
+        .select({
+          id: refunds.id,
+          orderId: refunds.orderId,
+          since: refunds.createdAt,
+          amount: refunds.amount,
+        })
+        .from(refunds)
         .where(
           and(
-            isNotNull(payments.excessReason),
-            notExists(refundOf(payments.id, eq(other.status, 'succeeded'))),
-            or(
-              exists(refundOf(payments.id, ne(other.status, 'failed'))),
-              notExists(refundOf(payments.id, eq(other.status, 'failed'))),
-            ),
-          ),
-        );
-      return rows.map((row) => row.orderId);
-    }
-    const wanted =
-      problem === 'transfer_due'
-        ? and(
             eq(refunds.method, WAITING_FOR_TRANSFER.method),
             eq(refunds.status, WAITING_FOR_TRANSFER.status),
-          )
-        : and(
+          ),
+        ),
+      this.db
+        .selectDistinctOn([refunds.paymentId], {
+          id: refunds.paymentId,
+          orderId: refunds.orderId,
+          since: refunds.updatedAt,
+          amount: refunds.amount,
+        })
+        .from(refunds)
+        .where(
+          and(
             eq(refunds.status, 'failed'),
-            notExists(refundOf(refunds.paymentId, ne(other.status, 'failed'))),
-          );
+            notExists(this.refundOf(other, refunds.paymentId, ne(other.status, 'failed'))),
+          ),
+        )
+        .orderBy(asc(refunds.paymentId), asc(refunds.updatedAt)),
+    ]);
+    return [
+      ...transfers.map((row) => ({ ...row, kind: 'transfer_due' as const })),
+      ...refused.map((row) => ({ ...row, kind: 'refund_refused' as const })),
+    ];
+  }
+
+  /**
+   * Orders with excess money not given back yet (#493). The shop returns it itself; once that is
+   * refused, it is in `needingStaff` instead.
+   */
+  async orderIdsWithExcess(): Promise<string[]> {
+    const other = alias(refunds, 'other');
     const rows = await this.db
-      .selectDistinct({ orderId: refunds.orderId })
-      .from(refunds)
-      .where(wanted);
+      .selectDistinct({ orderId: payments.orderId })
+      .from(payments)
+      .where(
+        and(
+          isNotNull(payments.excessReason),
+          notExists(this.refundOf(other, payments.id, eq(other.status, 'succeeded'))),
+          or(
+            exists(this.refundOf(other, payments.id, ne(other.status, 'failed'))),
+            notExists(this.refundOf(other, payments.id, eq(other.status, 'failed'))),
+          ),
+        ),
+      );
     return rows.map((row) => row.orderId);
+  }
+
+  private refundOf(other: OtherRefund, paymentId: AnyPgColumn, condition: SQL) {
+    return this.db
+      .select({ found: sql`1` })
+      .from(other)
+      .where(and(eq(other.paymentId, paymentId), condition));
   }
 
   /** An order's refunds for the staff view, oldest first, failed ones included (#257). */
