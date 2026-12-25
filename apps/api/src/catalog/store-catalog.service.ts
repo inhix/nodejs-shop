@@ -272,7 +272,12 @@ export class StoreCatalogService {
     q,
     locale,
   }: StoreSuggestionsQuery): Promise<Omit<StoreSuggestions, 'searches'>> {
-    const cards = await this.cards({ locale }, searchTerms(q));
+    const search = searchTerms(q);
+    const ids = await this.bestMatches(search, MAX_SUGGESTED_PRODUCTS);
+    const cards = await this.cards(
+      { locale },
+      { ...search, match: sql`p.id = ANY(${uuidArray(ids)})` },
+    );
     // What can be bought now comes first (decision 3), then the best match.
     const found = await this.db.execute(sql`
       ${cards}
@@ -283,6 +288,45 @@ export class StoreCatalogService {
       categories: await this.suggestedCategories(q, locale),
       products: await this.toSummaries(z.array(cardRowSchema).parse(found.rows), locale),
     };
+  }
+
+  /**
+   * The `count` best matches in stock and the `count` best of all, so that the first cover the
+   * suggestions and the second fill them up. Matches are ranked first and their stock is read in
+   * that order until enough are found: two letters can match the whole shop (#548).
+   */
+  private async bestMatches(search: { match: SQL; rank: SQL }, count: number): Promise<string[]> {
+    const best = (condition: SQL) => sql`(
+      SELECT r.id FROM (SELECT * FROM ranked ORDER BY rank DESC, id DESC) r
+      WHERE ${condition}
+      ORDER BY r.rank DESC, r.id DESC
+      LIMIT ${count}
+    )`;
+    // Aggregates, not EXISTS: Postgres turns that into one scan of the whole shop (#425 N4).
+    const inStock = sql`(
+      SELECT coalesce(bool_or(stock.available >= v.min_quantity), false)
+      FROM product_variants v
+      JOIN (${this.inventory.availableQuantities()}) stock ON stock.variant_id = v.id
+      WHERE v.product_id = r.id AND v.deleted_at IS NULL
+    )`;
+    const hasVariant = sql`(
+      SELECT count(*) > 0 FROM product_variants v
+      WHERE v.product_id = r.id AND v.deleted_at IS NULL
+    )`;
+    // Which products are visible must match `cards`, which reads the result once more.
+    const result = await this.db.execute(sql`
+      WITH ranked AS MATERIALIZED (
+        SELECT p.id, ${search.rank} AS rank
+        FROM products p
+        JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+        WHERE p.status = 'active' AND p.deleted_at IS NULL AND ${search.match}
+      )
+      ${best(inStock)} UNION ${best(hasVariant)}
+    `);
+    return z
+      .array(z.object({ id: z.uuid() }))
+      .parse(result.rows)
+      .map(({ id }) => id);
   }
 
   /** Named by a word of `q` before by a likely typo, then fabric first (decision 10). */
