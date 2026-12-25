@@ -8,6 +8,7 @@ import {
   renderOrderPaid,
   renderOrderRefunded,
   renderOrderShipped,
+  renderOrderSwitchedToCod,
   renderReturnReceived,
 } from './order-updates.js';
 import { renderStaffAlert } from './staff-alert.js';
@@ -72,7 +73,20 @@ describe('order update emails (#265)', () => {
     expect(email.text).toContain(`Ми отримали оплату ${total} за замовлення №100123`);
     expect(email.text).toContain('Фіскальний чек надійде окремим листом.');
     expect(email.text).toContain('Переглянути замовлення: https://shop.example.ua/orders/1');
+    expect(email.html).toContain('href="https://shop.example.ua/orders/1"');
     expect(renderOrderPaid(en).subject).toBe('Payment for order No. 100123 received');
+  });
+
+  it('switched to cash on delivery: the old deadline is gone, and what is paid where (#476 U8)', () => {
+    const email = renderOrderSwitchedToCod(uk);
+    expect(email.subject).toBe('Замовлення №100123: оплата при отриманні');
+    expect(email.text).toContain('строк оплати з попереднього листа вже не діє');
+    expect(email.text).toContain(`Сума до сплати: ${total}.`);
+    expect(email.text).toContain('Доставка оплачується окремо');
+    const english = renderOrderSwitchedToCod(en);
+    expect(english.subject).toBe('Order No. 100123: pay on collection');
+    expect(english.text).toContain('the payment deadline in our earlier email no longer applies');
+    expect(english.text).toContain(`Amount to pay: ${formatMoney(90_000, 'UAH', 'en')}.`);
   });
 
   it('shipped: the waybill number and the pickup point; no number line without one', () => {

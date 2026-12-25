@@ -13,6 +13,7 @@ import {
   renderOrderPaid,
   renderOrderRefunded,
   renderOrderShipped,
+  renderOrderSwitchedToCod,
   renderReturnReceived,
 } from './templates/order-updates.js';
 
@@ -30,6 +31,30 @@ export class OrderPaidEmailJob implements JobHandler<Envelope> {
 
   async handle(data: Envelope): Promise<void> {
     await this.emails.send(data.eventId, data.payload.orderId, 'order_paid', renderOrderPaid);
+  }
+}
+
+/**
+ * A card order the customer switched to cash on delivery (#476 U8): without it, the last email
+ * still asks for a card payment by a deadline. Only a switch writes `order.confirmed`; an order
+ * placed as cash on delivery has `order.placed`.
+ */
+@Injectable()
+export class OrderSwitchedToCodEmailJob implements JobHandler<Envelope> {
+  readonly queue = 'notifications';
+  readonly name = 'notifications.order_switched_to_cod';
+  readonly consumes = ORDER_STATUS_EVENTS.confirmed;
+  readonly schema = envelopeSchema(ORDER_STATUS_EVENTS.confirmed);
+
+  constructor(@Inject(OrderEmails) private readonly emails: OrderEmails) {}
+
+  async handle(data: Envelope): Promise<void> {
+    await this.emails.send(
+      data.eventId,
+      data.payload.orderId,
+      'order_switched_to_cod',
+      renderOrderSwitchedToCod,
+    );
   }
 }
 

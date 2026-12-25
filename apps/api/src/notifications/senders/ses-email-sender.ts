@@ -1,4 +1,4 @@
-import { SendEmailCommand } from '@aws-sdk/client-sesv2';
+import { SendEmailCommand, SESv2ServiceException } from '@aws-sdk/client-sesv2';
 import type { SESv2Client } from '@aws-sdk/client-sesv2';
 
 import { EmailSendError } from '../email-sender.js';
@@ -62,15 +62,30 @@ export class SesEmailSender implements EmailSender {
       if (error instanceof EmailSendError) throw error;
       const name = error instanceof Error ? error.name : 'UnknownError';
       const text = error instanceof Error ? error.message : '';
-      const retryable = !REFUSED.has(name) || ACCOUNT_PROBLEM.test(text);
-      // Never the message: SES may echo the address back.
-      throw new EmailSendError(`SES refused the email: ${name}`, {
-        code: name,
-        retryable,
-        cause: error,
-      });
+      const accountProblem = ACCOUNT_PROBLEM.exec(text)?.[0];
+      const retryable = !REFUSED.has(name) || accountProblem !== undefined;
+      // Never SES's own text, nor the error as the cause: it may echo the address back, and causes
+      // are logged too (#476 U11).
+      const details = [...requestDetails(error), accountProblem].filter((it) => it !== undefined);
+      throw new EmailSendError(
+        `SES refused the email: ${name}${details.length === 0 ? '' : ` (${details.join(', ')})`}`,
+        { code: name, retryable },
+      );
     }
   }
+}
+
+/** What finds a failed call again without its text: HTTP status, request ID or network code. */
+function requestDetails(error: unknown): (string | undefined)[] {
+  if (error instanceof SESv2ServiceException) {
+    const { httpStatusCode, requestId } = error.$metadata;
+    return [
+      httpStatusCode === undefined ? undefined : `HTTP ${String(httpStatusCode)}`,
+      requestId === undefined ? undefined : `request ${requestId}`,
+    ];
+  }
+  const code = error instanceof Error && 'code' in error ? error.code : undefined;
+  return [typeof code === 'string' ? code : undefined];
 }
 
 /** RFC 2047: an encoded word is at most 75 characters, here 12 of them `=?UTF-8?B?` and `?=`. */

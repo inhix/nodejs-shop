@@ -757,14 +757,14 @@ never personal data: consumers read the current state through the owning module'
 (#157). Published events are deleted after 7 days; unpublished ones never are. The hourly job
 `notifications.send_late_emails` reads them again to build emails SES did not take (ADR 0023).
 
-One consumer runs today, marked below; the others arrive with the phase named. Event types
+The consumers that run today are marked below. Event types
 without a consumer are listed in `platform/outbox/events-without-consumer.ts`, and that list
 must be empty before launch (ADR 0018, #184).
 
 | Event | Producer | Consumers (the phase each comes in) |
 |---|---|---|
 | `order.placed` | orders | **today:** `notifications.order_placed` emails the confirmation (#263; a guest's carries the order link) |
-| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | none planned yet |
+| `order.confirmed` | orders (a card order switched to COD; one placed as COD has `order.placed` only) | **today:** `notifications.order_switched_to_cod` emails that nothing is due by card any more (#476) |
 | `order.paid` | orders | **today:** `notifications.order_paid` emails "payment received" (#265) |
 | `order.fulfilling` | orders | none planned yet |
 | `order.cancelled` | orders | **today:** `notifications.order_cancelled` emails the customer (#265); `checkout.release_discount` gives its discount code back (#293) |
@@ -773,9 +773,9 @@ must be empty before launch (ADR 0018, #184).
 | `order.completed` | orders | none yet; reports (Phase 6) and review requests later |
 | `order.refund_pending` | orders | **today:** `payments.request_refund` creates the refund (#255); staff cancels release the reservation in the same transaction; returned goods are restocked by hand; `notifications.order_refund_pending` emails a cancellation (from `paid`/`fulfilling`) or a received return (#265) |
 | `order.refunded` | orders | **today:** `notifications.order_refunded` emails the refunded amount (#265) |
-| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); notifications (Phase 4) |
+| `payment.failed` | payments | **today:** `payments.remove_retired_invoice` removes a retired attempt's invoice (#228); no email about it (ADR 0023) |
 | `payment.succeeded` | payments | **today:** `fiscalization.issue_sale_receipt` issues the Checkbox sale receipt for card payments (#259; COD skipped); excess payments write `payment.excess` instead |
-| `payment.expired` | payments | notifications (Phase 4) |
+| `payment.expired` | payments | none yet |
 | `payment.excess` | payments | **today:** `payments.refund_excess` creates its refund (#257); `notifications.alert_excess_payment` alerts staff (#265) |
 | `refund.requested` | payments (card refunds) | **today:** `payments.refund` sends it to the provider (#255) |
 | `refund.failed` | payments (written with the refund's `failed`) | **today:** `notifications.alert_refund_failed` alerts staff (#265) |

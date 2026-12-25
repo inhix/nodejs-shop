@@ -63,6 +63,7 @@ import {
   OrderRefundedEmailJob,
   OrderRefundPendingEmailJob,
   OrderShippedEmailJob,
+  OrderSwitchedToCodEmailJob,
 } from '../notifications/order-update-emails.job.js';
 import {
   ExcessPaymentAlertJob,
@@ -177,6 +178,7 @@ export class WorkerModule {
             CloseShiftJob,
             OrderPlacedEmailJob,
             OrderPaidEmailJob,
+            OrderSwitchedToCodEmailJob,
             OrderShippedEmailJob,
             OrderCancelledEmailJob,
             OrderRefundPendingEmailJob,

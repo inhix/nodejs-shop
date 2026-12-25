@@ -304,9 +304,12 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: verifyEmailRequestSchema } } },
       responses: {
-        '204': { description: 'The email is verified.' },
+        '204': {
+          description:
+            'The email is verified, by this link or before: opening a used link again is no error.',
+        },
         '400': badRequest(
-          'The request is invalid (`validation_error`, `bad_request`), or the token is unknown, used or expired (`invalid_verification_token`).',
+          'The request is invalid (`validation_error`, `bad_request`), or the email is not verified and the token is unknown, used or expired (`invalid_verification_token`).',
         ),
         '401': unauthenticated,
         '403': problem(
