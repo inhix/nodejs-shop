@@ -228,6 +228,7 @@ describe('route markers', () => {
       'AccountController.changePassword': 'authenticated',
       'AccountController.resendVerification': 'authenticated',
       'AccountController.listSessions': 'authenticated',
+      'AccountController.revokeOtherSessions': 'authenticated',
       'AccountController.revokeSession': 'authenticated',
       'AdminCategoriesController.create': 'catalog:write',
       'AdminCategoriesController.createImageUpload': 'catalog:write',

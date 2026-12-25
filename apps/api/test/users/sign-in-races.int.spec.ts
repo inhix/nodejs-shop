@@ -203,6 +203,35 @@ describe('sign-in races (real Postgres)', () => {
     expect((await login(user.email)).statusCode).toBe(200);
   });
 
+  it('signs out a device that was signing in at that moment (#484 Y3)', async () => {
+    const user = await account();
+    const mine = sessionSchema.parse((await login(user.email)).json());
+    const other = await database.pool.connect();
+    try {
+      await other.query('BEGIN');
+      // As a sign-in does: the user's row is held until its session exists.
+      await other.query('SELECT id FROM users WHERE id = $1 FOR SHARE', [user.id]);
+      const signOut = app.inject({
+        method: 'DELETE',
+        url: '/me/sessions',
+        headers: { authorization: `Bearer ${mine.token}` },
+      });
+      await waitForLockWait(database.pool);
+      await other.query(
+        `INSERT INTO sessions (id, token_hash, user_id, expires_at, last_seen_at)
+         VALUES (gen_random_uuid(), $1, $2, now() + interval '1 day', now())`,
+        [hashSessionToken('B'.repeat(43)), user.id],
+      );
+      await other.query('COMMIT');
+      expect((await signOut).statusCode).toBe(204);
+      expect(await sessionsOf(user.id)).toMatchObject([
+        { tokenHash: hashSessionToken(mine.token) },
+      ]);
+    } finally {
+      await release(other);
+    }
+  });
+
   it('ends a staff session that has no absolute limit', async () => {
     const user = await account('staff');
     const token = 'A'.repeat(43);

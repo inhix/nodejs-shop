@@ -62,9 +62,7 @@ const CURRENT = 'the old passphrase here';
 const NEXT = 'a long and fresh passphrase';
 const SESSION_TOKEN = 's'.repeat(43);
 const IDLE = { at: 0 };
-const THIS = '0193b6d0-0000-7000-8000-000000000001';
 const PHONE = '0193b6d0-0000-7000-8000-000000000002';
-const LAPTOP = '0193b6d0-0000-7000-8000-000000000003';
 
 const user = {
   id: '0193b6d0-0000-7000-8000-0000000000aa',
@@ -85,14 +83,6 @@ const problem = (status: number, code: string, extra: object = {}) => ({
   code,
   instance: '/me',
   ...extra,
-});
-const device = (id: string, current: boolean) => ({
-  id,
-  createdAt: '2026-12-01T10:00:00.000Z',
-  lastSeenAt: '2026-12-22T10:00:00.000Z',
-  expiresAt: '2027-01-21T10:00:00.000Z',
-  userAgent: null,
-  current,
 });
 
 function form(fields: Record<string, string>): FormData {
@@ -218,7 +208,7 @@ describe('the wait after too many requests (#432, Q12)', () => {
     ['7200', { retryAfterHours: 2 }],
   ])('passes on what the API answered (%s s)', async (retryAfter, wait) => {
     state.answers.set('DELETE /me/sessions/{id}', [limited(retryAfter)]);
-    state.answers.set('GET /me/sessions', [limited(retryAfter)]);
+    state.answers.set('DELETE /me/sessions', [limited(retryAfter)]);
 
     const expected = { at: expect.any(Number) as number, error: 'rate_limited', ...wait };
     expect(await signOutDevice(IDLE, form({ sessionId: PHONE }))).toEqual(expected);
@@ -227,42 +217,23 @@ describe('the wait after too many requests (#432, Q12)', () => {
 });
 
 describe('signOutOtherDevices', () => {
-  it('ends every session but this one', async () => {
-    state.answers.set('GET /me/sessions', [
-      {
-        status: 200,
-        body: { items: [device(THIS, true), device(PHONE, false), device(LAPTOP, false)] },
-      },
-    ]);
-    state.answers.set('DELETE /me/sessions/{id}', [{ status: 204 }]);
+  it('ends all the others with one call (#484 Y3)', async () => {
+    state.answers.set('DELETE /me/sessions', [{ status: 204 }]);
 
     expect(await signOutOtherDevices()).toMatchObject({ done: true });
-    expect(state.calls.filter((call) => call.method === 'DELETE').map((call) => call.init)).toEqual(
-      [{ params: { path: { id: PHONE } } }, { params: { path: { id: LAPTOP } } }],
-    );
+    expect(state.calls).toHaveLength(1);
     expect(state.refreshed).toBe(1);
   });
 
-  it('says how many it could not sign out', async () => {
-    state.answers.set('GET /me/sessions', [
-      {
-        status: 200,
-        body: { items: [device(THIS, true), device(PHONE, false), device(LAPTOP, false)] },
-      },
-    ]);
-    state.answers.set('DELETE /me/sessions/{id}', [
-      { status: 503, body: problem(503, 'database_busy') },
-      { status: 204 },
+  it('says why when the API refused, and does not claim it worked', async () => {
+    state.answers.set('DELETE /me/sessions', [
+      { status: 401, body: problem(401, 'unauthenticated') },
     ]);
 
-    expect(await signOutOtherDevices()).toMatchObject({ failed: 1 });
-  });
-
-  it('passes a failed list on', async () => {
-    state.answers.set('GET /me/sessions', [{ status: 401, body: problem(401, 'unauthenticated') }]);
-
-    expect(await signOutOtherDevices()).toMatchObject({ error: 'unauthenticated' });
-    expect(state.calls.filter((call) => call.method === 'DELETE')).toEqual([]);
+    const result = await signOutOtherDevices();
+    expect(result).toMatchObject({ error: 'unauthenticated' });
+    expect(result.done).toBeUndefined();
+    expect(state.refreshed).toBe(0);
   });
 });
 

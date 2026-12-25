@@ -584,6 +584,18 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '401': unauthenticated,
       },
     },
+    delete: {
+      operationId: 'revokeOtherSessions',
+      tags: ['auth'],
+      summary: 'Sign out every other device',
+      description:
+        'Ends all sessions of the user but the one asking, also those the list leaves out.',
+      security: SESSION_SECURITY,
+      responses: {
+        '204': { description: 'No other session is left.' },
+        '401': unauthenticated,
+      },
+    },
   },
   '/me/sessions/{id}': {
     delete: {

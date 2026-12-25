@@ -58,6 +58,9 @@ Management Cheat Sheet and the Copenhagen Book.
   device, in one transaction.
 - A role change deletes all of the user's sessions, so the new lifetime applies.
 - Users can list and revoke their own sessions; admins can revoke anyone's.
+  *Amended by #484 (Y3), 2026-12-25:* `DELETE /me/sessions` ends every session but the one asking, in one
+  statement. The list shows 50, so ending those one by one left the rest signed in. The user's row is
+  locked first, so a sign-in under way at that moment is ended too.
 
 ### Transport
 
