@@ -152,7 +152,7 @@ or knows that none was made, so there is no other one to look for.
 
 ## "Фонова задача не виконалася" (a job ran out of retries)
 
-**What happened.** A background job (a receipt, a refund, a waybill, reconciliation…) failed on
+**What happened.** A background job (a receipt draft, a refund, reconciliation…) failed on
 every attempt and will not run again. At most one such email per job type per hour: if many fail
 together (a provider outage), one email stands for all of them.
 
@@ -181,10 +181,10 @@ together (a provider outage), one email stands for all of them.
    - `payments.find_outside_refunds`: the hourly look for refunds made in the provider's cabinet. The
      next run tries again; if the alert comes back, ask a developer.
    - `payments.refund`: a refund is waiting; the daily catch-up also picks it up.
-   - `shipping.create_waybill`: a waybill was not created in the first 21 minutes. Nothing to do yet:
-     despite what the alert says, the shop goes on trying every 15 minutes for 24 hours
-     (`shipping.retry_waybills`), then sends "Накладну не створено" with the order number. To send
-     the parcel another way sooner, delete the waiting waybill in the admin first.
+   - `shipping.create_waybill` sends no such alert (#477): the shop goes on trying every 15 minutes
+     for 24 hours (`shipping.retry_waybills`), then sends "Накладну не створено" with the order
+     number (section above). To send the parcel another way sooner, delete the waiting waybill in
+     the admin first.
    - `fiscalization.close_shift`: the shift stayed open; close it in the Checkbox cabinet.
 
 A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail

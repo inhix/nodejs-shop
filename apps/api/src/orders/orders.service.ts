@@ -886,12 +886,23 @@ export class OrdersService {
     return this.db.$count(orders, eq(orders.status, status));
   }
 
-  /** Every order in these statuses: for statuses few orders are in at a time, like `fulfilling`. */
-  async allIdsInStatuses(statuses: readonly OrderStatus[]): Promise<string[]> {
+  /**
+   * Every order in these statuses: for statuses few orders are in at a time, like `fulfilling`, or
+   * among a few orders (`among`).
+   */
+  async allIdsInStatuses(
+    statuses: readonly OrderStatus[],
+    among?: readonly string[],
+  ): Promise<string[]> {
     const rows = await this.db
       .select({ id: orders.id })
       .from(orders)
-      .where(inArray(orders.status, [...statuses]));
+      .where(
+        and(
+          inArray(orders.status, [...statuses]),
+          among === undefined ? undefined : inArray(orders.id, [...among]),
+        ),
+      );
     return rows.map((row) => row.id);
   }
 

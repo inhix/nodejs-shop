@@ -159,6 +159,12 @@ export const SHIPMENT_STATUSES_WITH_WAYBILL = [
   'lost',
 ] as const satisfies readonly (typeof SHIPMENT_STATUSES)[number][];
 
+/**
+ * A waybill still not made this long after it was asked for is no longer "in a moment" (#477 V24):
+ * its first job has given up by then (about 21 minutes), and the shop tries on for a day (#470 S1).
+ */
+export const WAYBILL_DELAYED_MINUTES = 30;
+
 export const shipmentStatusSchema = z.enum(SHIPMENT_STATUSES).meta({ id: 'ShipmentStatus' });
 
 export type ShipmentStatus = z.infer<typeof shipmentStatusSchema>;

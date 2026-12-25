@@ -1,6 +1,8 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { WAYBILL_DELAYED_MINUTES } from '@shop/contracts';
 import type {
   AdminShipment,
+  AttentionKind,
   BulkShipmentRequest,
   BulkShipmentResponse,
   CreateShipmentRequest,
@@ -14,6 +16,7 @@ import type { Database, Transaction } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { OrderForShipment } from '../orders/orders.service.js';
+import type { Attention } from '../platform/attention.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { LOCKER_LIMITS } from './locker-limits.js';
@@ -716,6 +719,63 @@ export class ShipmentsService {
     return new Map(rows.map(({ orderId, ...latest }) => [orderId, latest]));
   }
 
+  /**
+   * Waybills that wait for a person (#477 V3, V24). Orders being packed or on their way are few, so
+   * each one's latest waybill is looked at. A waybill of a cancelled order is found from the other
+   * side, among the waybills being tracked: cancelled orders only grow in number.
+   */
+  async needingStaff(): Promise<Attention[]> {
+    const columns = {
+      id: shipments.id,
+      orderId: shipments.orderId,
+      status: shipments.status,
+      createdAt: shipments.createdAt,
+      updatedAt: shipments.updatedAt,
+    };
+    const open = await this.orders.allIdsInStatuses(['fulfilling', 'shipped']);
+    const [latest, tracked] = await Promise.all([
+      this.db
+        .selectDistinctOn([shipments.orderId], columns)
+        .from(shipments)
+        .where(inArray(shipments.orderId, open))
+        .orderBy(shipments.orderId, desc(shipments.createdAt), desc(shipments.id)),
+      this.db
+        .select(columns)
+        .from(shipments)
+        .where(
+          and(
+            inArray(shipments.status, ['created', 'in_transit', 'arrived']),
+            isNull(shipments.trackingStoppedAt),
+          ),
+        ),
+    ]);
+    const cancelled = new Set(
+      await this.orders.allIdsInStatuses(
+        ['cancelled', 'refund_pending', 'refunded'],
+        tracked.map((row) => row.orderId),
+      ),
+    );
+    const item = (row: (typeof latest)[number], kind: AttentionKind, since: Date): Attention => ({
+      id: row.id,
+      kind,
+      orderId: row.orderId,
+      since,
+      amount: null,
+    });
+    return [
+      ...latest.flatMap((row) => {
+        const kind = waitingFor(row);
+        if (kind === undefined) return [];
+        // Every try at a delayed one writes the row; the other statuses are not written again.
+        return [item(row, kind, kind === 'waybill_delayed' ? row.createdAt : row.updatedAt)];
+      }),
+      // Tracking writes these all the time.
+      ...tracked
+        .filter((row) => cancelled.has(row.orderId))
+        .map((row) => item(row, 'waybill_of_cancelled', row.createdAt)),
+    ];
+  }
+
   private async live(
     orderId: string,
     db: Database | Transaction = this.db,
@@ -776,6 +836,34 @@ const creationRefused = (code: CreationRefusal) =>
         ? 'Start fulfilment first: a waybill is made for an order being packed.'
         : 'This order has no pickup point (placed before they were required).',
   });
+
+/** What staff have to do about an open order's latest waybill; undefined when nothing. */
+function waitingFor({
+  status,
+  createdAt,
+}: Pick<Shipment, 'status' | 'createdAt'>): AttentionKind | undefined {
+  switch (status) {
+    case 'failed':
+      return 'waybill_failed';
+    case 'needs_check':
+      return 'waybill_needs_check';
+    case 'lost':
+      return 'waybill_lost';
+    case 'queued':
+    case 'creating':
+      return createdAt.getTime() < Date.now() - WAYBILL_DELAYED_MINUTES * 60_000
+        ? 'waybill_delayed'
+        : undefined;
+    case 'created':
+    case 'cancelled':
+    case 'in_transit':
+    case 'arrived':
+    case 'delivered':
+    case 'returning':
+    case 'returned':
+      return undefined;
+  }
+}
 
 /** Whether the attempt creating it ran out of time. The write that follows checks it again. */
 function claimExpired(shipment: Shipment): boolean {

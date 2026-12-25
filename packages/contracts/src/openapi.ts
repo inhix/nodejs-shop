@@ -15,6 +15,7 @@ import {
   recordRefundRequestSchema,
   returnOrderRequestSchema,
 } from './orders/admin-orders.js';
+import { attentionListSchema } from './orders/attention.js';
 import { adminOverviewSchema } from './orders/overview.js';
 import { salesReportQuerySchema, salesReportSchema } from './orders/reports.js';
 import {
@@ -28,6 +29,7 @@ import {
   storeCitySearchQuerySchema,
   storePickupPointListQuerySchema,
 } from './shipping/shipping.js';
+import { paginationQuerySchema } from './common/pagination.js';
 import { problemDetailsSchema } from './common/problem-details.js';
 import { validationProblemSchema } from './common/validation-problem.js';
 import { livenessSchema, readinessProblemSchema, readinessSchema } from './health.js';
@@ -1767,6 +1769,26 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           "Changed since `version` was read (`stale_version`), or it is the product's last variant (`last_variant`).",
         ),
+      },
+    },
+  },
+  '/admin/attention': {
+    get: {
+      operationId: 'listAttention',
+      tags: ['admin'],
+      summary: 'Everything that waits for a person (permission `orders:read`)',
+      description:
+        'Refused refunds, bank transfers to send, failed receipts and waybills to look at, the longest waiting first. An order is listed once for each problem.',
+      security: SESSION_SECURITY,
+      requestParams: { query: paginationQuerySchema },
+      responses: {
+        '200': {
+          description: 'A page of problems.',
+          content: { 'application/json': { schema: attentionListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
       },
     },
   },
