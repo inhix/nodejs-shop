@@ -11,6 +11,7 @@ import {
 } from '@shop/contracts';
 import type { Cart } from '@shop/contracts';
 import type { ApiClient } from '@shop/api-client';
+import { refresh } from 'next/cache';
 import { cookies } from 'next/headers';
 import { load } from '@shop/next-session/api-result';
 import { getSessionToken } from '@shop/next-session/session';
@@ -76,6 +77,9 @@ export async function addSample(
 /**
  * Sets a line's quantity: the cart page's − and + buttons, and "Змінити на …" for fabric. Pieces or
  * 10 cm steps (ADR 0032): the API checks each variant's own minimum, step and limit.
+ *
+ * `not_found` is an item off sale, or a line removed in another tab. The page then renders the cart
+ * as it is: the first stays and says so, the second goes (#430 P13).
  */
 export async function changeQuantity(
   _previous: CartActionState,
@@ -84,15 +88,20 @@ export async function changeQuantity(
   const path = cartItemParamsSchema.safeParse({ variantId: form.get('variantId') });
   const body = updateCartItemRequestSchema.safeParse({ quantity: Number(form.get('quantity')) });
   if (!path.success || !body.success) return failed('validation_error');
-  return changeCart((client, header) =>
+  const changed = await changeCart((client, header) =>
     client.PATCH('/store/cart/items/{variantId}', {
       params: { path: path.data, header },
       body: body.data,
     }),
   );
+  if (isNotFound(changed)) refresh();
+  return changed;
 }
 
-/** Removes a line: the variant's own, or with `kind=sample` its sample's. */
+/**
+ * Removes a line: the variant's own, or with `kind=sample` its sample's. One already removed in
+ * another tab is what the customer asked for; only the page has to catch up (#430 P13).
+ */
 export async function removeFromCart(
   _previous: CartActionState,
   form: FormData,
@@ -100,12 +109,19 @@ export async function removeFromCart(
   const path = cartItemParamsSchema.safeParse({ variantId: form.get('variantId') });
   if (!path.success) return failed('validation_error');
   const sample = form.get('kind') === 'sample';
-  return changeCart((client, header) => {
+  const removed = await changeCart((client, header) => {
     const params = { path: path.data, header };
     return sample
       ? client.DELETE('/store/cart/samples/{variantId}', { params })
       : client.DELETE('/store/cart/items/{variantId}', { params });
   });
+  if (!isNotFound(removed)) return removed;
+  refresh();
+  return { result: 'done', at: Date.now() };
+}
+
+function isNotFound(state: CartActionState): boolean {
+  return state.result === 'error' && state.code === 'not_found';
 }
 
 /**

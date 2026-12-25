@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import uk from '../../messages/uk.json';
+import { VerifyEmailAnswer } from '../account/verify-email';
 import OrderPage from '../app/[locale]/orders/[id]/page';
 import { parseSkipped } from '../cart/reorder';
 import { ReorderNotice } from '../cart/reorder-notice';
@@ -53,12 +54,12 @@ function html(element: ReactElement): string {
 }
 
 /** The order page as the server sends it. */
-async function page(found: unknown): Promise<string> {
+async function page(found: unknown, query: Record<string, string> = {}): Promise<string> {
   state.found = found;
   return html(
     await OrderPage({
       params: Promise.resolve({ locale: 'uk', id: ID }),
-      searchParams: Promise.resolve({}),
+      searchParams: Promise.resolve(query),
     }),
   );
 }
@@ -80,6 +81,12 @@ describe('the order page', () => {
         uk.Order.payment[payment],
       );
     }
+  });
+
+  it('goes on checking a payment when one check fails (#430 P16)', async () => {
+    const failed = { ok: false, error: { status: 503, code: 'database_busy' } };
+    expect(await page(failed, { from: 'bank' })).toContain(uk.Order.checkingPayment);
+    expect(await page(failed)).toContain(uk.Order.unavailable);
   });
 });
 
@@ -121,5 +128,14 @@ describe('the cart after "Купити знову" (#430 P14, #433 R8)', () => {
       expect(notice(query)).toContain(uk.Cart.fromReorder);
       expect(notice(query)).not.toContain('Не вдалося');
     }
+  });
+});
+
+describe('the email confirmation page', () => {
+  it('has a button to try again only after a failure that is not the link’s (#430 P16)', () => {
+    const answer = (status: 'error' | 'invalid') =>
+      html(createElement(VerifyEmailAnswer, { status, onRetry: () => undefined }));
+    expect(answer('error')).toMatch(/<button .*Спробувати ще раз<\/button>/s);
+    expect(answer('invalid')).not.toContain('<button');
   });
 });

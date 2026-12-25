@@ -4,6 +4,7 @@ import type {
   CheckoutRequest,
   FieldError,
   PlacedOrderResponse,
+  User,
 } from '@shop/contracts';
 import { MAX_CART_SAMPLES, quantityFits } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
@@ -98,7 +99,8 @@ export class CheckoutService {
     owner: CartOwner,
     idempotencyKey: string,
     request: CheckoutRequest,
-    clientIp: string,
+    /** `user`: the signed-in customer, if any. */
+    client: { readonly ip: string; readonly user: User | undefined },
   ): Promise<PlacedOrderResponse> {
     // Scoped to the caller, as Stripe scopes keys per account: another caller sending the same
     // key never reaches this order, it just places its own. A guest without a cart token has
@@ -120,13 +122,11 @@ export class CheckoutService {
       });
     }
 
-    // A guest's unpaid card orders are counted per cart below; a fresh cart would start again
-    // at zero, so guest card orders are also limited per client IP. The slot is taken first
-    // and given back unless this checkout places a new order (ADR 0016).
-    const ipLimit = RATE_LIMITS.guestCardOrdersPerIp;
-    const ipKey =
-      owner.userId === undefined && request.paymentMethod === 'card' ? clientKey(clientIp) : null;
-    if (ipKey !== null) await this.rateLimiter.consume(ipLimit, ipKey);
+    // The limits below count per cart, account and phone, and a script starts each again with a
+    // fresh one. So orders without a confirmed email are also limited per client IP (#423).
+    const ipLimit = RATE_LIMITS.unconfirmedOrdersPerIp;
+    const ipKey = hasConfirmedEmail(client.user) ? null : clientKey(client.ip);
+    const slot = { taken: false };
     let placedNew = false;
     try {
       const outcome = await this.db.transaction(async (tx) => {
@@ -138,6 +138,14 @@ export class CheckoutService {
         const placedMeanwhile = await this.orders.findByCheckoutKey(checkoutKey, tx);
         if (placedMeanwhile !== undefined)
           return { kind: 'replay', order: placedMeanwhile } as const;
+
+        // Only now, so a repeat never takes a slot; and before the cart and stock are locked, so
+        // no other checkout waits for Redis. Given back unless this places a new order (ADR 0016), also when
+        // the limit itself refuses.
+        if (ipKey !== null) {
+          slot.taken = true;
+          await this.rateLimiter.consume(ipLimit, ipKey);
+        }
 
         const contents = await this.cart.lockForCheckout(owner, tx);
         if (contents === undefined || contents.lines.length === 0) throw cartEmpty();
@@ -263,8 +271,14 @@ export class CheckoutService {
         }
 
         if (request.paymentMethod === 'cod') {
-          // #299: staff blocked cash on delivery for this phone or account; card still works.
-          if (await this.codBlocks.isBlocked({ phone, userId: owner.userId }, tx)) {
+          // #299: staff blocked cash on delivery for this phone or account (also by its email, for
+          // who signs out, #423 M7); card still works.
+          if (
+            await this.codBlocks.isBlocked(
+              { phone, userId: owner.userId, email: request.customer.email },
+              tx,
+            )
+          ) {
             throw codUnavailable();
           }
           const open = await this.orders.lockAndCountOpenCodOrders(phone, tx);
@@ -353,7 +367,8 @@ export class CheckoutService {
       }
       throw error;
     } finally {
-      if (ipKey !== null && !placedNew) await this.rateLimiter.release(ipLimit, ipKey);
+      if (ipKey !== null && slot.taken && !placedNew)
+        await this.rateLimiter.release(ipLimit, ipKey);
     }
   }
 
@@ -389,6 +404,11 @@ export class CheckoutService {
     }
     return toResponse({ ...earlier, accessToken });
   }
+}
+
+/** Staff accounts are made by the shop, so they count as confirmed. */
+function hasConfirmedEmail(user: User | undefined): boolean {
+  return user !== undefined && (user.emailVerified || user.role !== 'customer');
 }
 
 interface CustomerNames {

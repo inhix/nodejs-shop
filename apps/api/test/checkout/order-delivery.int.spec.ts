@@ -20,6 +20,7 @@ import { OrdersService } from '../../src/orders/orders.service.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { pickupPoints, shipments } from '../../src/shipping/shipping.schema.js';
 import { ShipmentsService } from '../../src/shipping/shipments.service.js';
+import { ShippingService } from '../../src/shipping/shipping.service.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -310,6 +311,48 @@ describe('staff correct the delivery of an order (real Postgres) (#470 S5)', () 
         app.get(ShipmentsService).hasLiveShipment(order.id, tx),
       ),
     ).toBe(true);
+  });
+
+  it('keeps a customer from switching to cash on delivery an order just moved to a locker', async () => {
+    const order = await place('card');
+    await database.db
+      .update(orders)
+      .set({
+        userId: customer.id,
+        accessTokenHash: null,
+        // Its own: the other tests' orders use up the limit per phone.
+        customerPhone: '+380931112244',
+      })
+      .where(eq(orders.id, order.id));
+    const locker = await addPickupPoint(database.db, { kind: 'locker' });
+    const held = gate();
+    const locked = gate();
+    const moving = database.db.transaction(async (tx) => {
+      // What the staff change does: it locks the order, then stores the new point.
+      const current = await app.get(OrdersService).orderForShipment(order.id, tx);
+      locked.open();
+      await held.opened;
+      const point = await app.get(ShippingService).pointForOrder(locker.id, tx);
+      if (current === undefined || point === undefined) throw new Error('no order or point');
+      await app.get(OrdersService).changeDelivery(order.id, { ...current, point }, tx);
+    });
+    await locked.opened;
+    const switching = app.inject({
+      method: 'POST',
+      url: `/store/orders/${order.id}/switch-to-cod?locale=uk`,
+      headers: { authorization: `Bearer ${customer.session}` },
+    });
+    try {
+      await waitForLockWait(database.pool);
+    } finally {
+      held.open();
+    }
+    await moving;
+
+    const refused = await switching;
+    expect([refused.statusCode, code(refused)]).toEqual([409, 'cod_not_available_at_locker']);
+    const { paymentMethod, status } = await stored(order.id);
+    expect([paymentMethod, status]).toEqual(['card', 'pending_payment']);
   });
 
   it('refuses a cancelled order', async () => {

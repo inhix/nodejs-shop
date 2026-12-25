@@ -1,7 +1,7 @@
 import type { Category } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { categoryTree } from './category-tree';
+import { categoryTree, subcategories } from './category-tree';
 
 function category(id: string, parentId: string | null, sortOrder: number): Category {
   return { id, parentId, slug: `c-${id}`, name: id, sortOrder };
@@ -25,5 +25,25 @@ describe('categoryTree', () => {
 
   it('shows a category whose parent is missing at the top level', () => {
     expect(ids(categoryTree([category('orphan', 'gone', 0)]))).toEqual(['orphan']);
+  });
+});
+
+describe('subcategories', () => {
+  const list = [
+    category('fabric', null, 0),
+    category('silk', 'fabric', 2),
+    category('linen', 'fabric', 1),
+    category('dyed', 'linen', 0),
+  ];
+  const under = (slug: string) => subcategories(list, slug).map((c) => c.id);
+
+  it('lists the next level only, in sort order, on any level (#432, Q7)', () => {
+    expect(under('c-fabric')).toEqual(['linen', 'silk']);
+    expect(under('c-linen')).toEqual(['dyed']);
+  });
+
+  it('is empty for a category without any, and for an unknown one', () => {
+    expect(under('c-dyed')).toEqual([]);
+    expect(under('gone')).toEqual([]);
   });
 });

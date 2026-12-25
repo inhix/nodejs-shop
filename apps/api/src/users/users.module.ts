@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 
 import type { AppConfig } from '../config/config.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { AccountIdReader } from './account-id.reader.js';
 import { AccountController } from './account.controller.js';
 import { AdminUsersController } from './admin-users.controller.js';
 import { AdminUsersService } from './admin-users.service.js';
@@ -27,6 +28,7 @@ import { StaffNamesReader } from './staff-names.reader.js';
 @Module({
   controllers: [AuthController, AccountController, SecondFactorController, AdminUsersController],
   providers: [
+    AccountIdReader,
     AuthService,
     AdminUsersService,
     EmailVerificationService,
@@ -39,7 +41,7 @@ import { StaffNamesReader } from './staff-names.reader.js';
     { provide: BREACHED_PASSWORD_CHECKER, useFactory: () => new HibpPasswordChecker() },
     { provide: APP_GUARD, useClass: SessionGuard },
   ],
-  exports: [StaffNamesReader],
+  exports: [AccountIdReader, StaffNamesReader],
 })
 export class UsersModule {}
 

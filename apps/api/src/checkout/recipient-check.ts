@@ -38,6 +38,12 @@ export function checkedName(input: string, pointer: string, errors: FieldError[]
   return '';
 }
 
+/** ADR 0020: Nova Poshta disables payment control at its lockers. */
+export const lockersByCardOnly = {
+  code: 'cod_not_available_at_locker',
+  detail: 'Cash on delivery goes to a branch only. Choose a branch, or pay by card.',
+} as const;
+
 /** Refuses a point customers cannot pick now, or a locker for a cash-on-delivery order. */
 export function assertPointFits(
   point: OrderPickupPoint | undefined,
@@ -50,11 +56,7 @@ export function assertPointFits(
     });
   }
   if (paymentMethod === 'cod' && point.kind === 'locker') {
-    // ADR 0020: Nova Poshta disables payment control at its lockers.
-    throw new ProblemException(HttpStatus.BAD_REQUEST, {
-      code: 'cod_not_available_at_locker',
-      detail: 'Cash on delivery goes to a branch only. Choose a branch, or pay by card.',
-    });
+    throw new ProblemException(HttpStatus.BAD_REQUEST, lockersByCardOnly);
   }
 }
 
