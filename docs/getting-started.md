@@ -90,7 +90,7 @@ work as they are. Create `.env` **before** step 4: `pnpm infra:up` refuses to st
 ## 4. Start the infrastructure
 
 ```sh
-pnpm infra:up                          # Postgres, Redis and SeaweedFS (S3 for images), waits until healthy
+pnpm infra:up                          # Postgres, Redis, SeaweedFS (S3 for images) and Mailpit, waits until healthy
 pnpm db:migrate                        # create the database tables
 ```
 
@@ -155,9 +155,10 @@ curl http://127.0.0.1:3000/health/ready
 
 The API reference is at <http://127.0.0.1:3000/docs> (development only).
 
-Open the storefront link (<http://127.0.0.1:3001>): the page shows «API працює» when the
-storefront can reach the API. The admin (<http://127.0.0.1:3002>) shows the same status. It has
-no login yet (Phase 2), so never expose it outside your machine.
+Open the storefront link (<http://127.0.0.1:3001>): the home page, without products until you add
+some. The admin (<http://127.0.0.1:3002>) asks you to sign in: create an account for it first
+("Create an admin account" below), then add categories and products there. Emails the shop sends are
+caught at <http://127.0.0.1:8025> (Mailpit) when `.env` has `EMAIL_SENDER=mailpit`.
 
 Then run the same checks as CI (needs Docker running; integration tests start their own
 containers with Testcontainers, separate from `infra:up`):
@@ -246,4 +247,4 @@ waybills in that account: delete test ones in the Nova Poshta cabinet.
 | `[dev] Cannot start: Postgres rejected DATABASE_URL` (`password authentication failed`) | The database was created with other credentials than `DATABASE_URL` now has (for example, `pnpm infra:up` ran before `.env` existed). Set `DATABASE_URL` to the values it was created with, or, if local data can go, `pnpm infra:reset && pnpm infra:up`. |
 | `pnpm db:migrate`: `Migration … was changed after it was applied` | Locally: a migration you applied on a branch was regenerated. If local data can go, `pnpm infra:reset && pnpm infra:up && pnpm db:migrate`. Never edit a merged migration; add a new one. |
 | `pnpm db:migrate`: `… is dated before the newest applied migration` / `is not dated after` | Two branches added migrations and the older one merged last. Give it a later `when` in `apps/api/migrations/meta/_journal.json` than every migration before it. |
-| Storefront or admin shows «API недоступний»                          | Run `pnpm dev` again and read the `[dev]` lines; check `curl <API link>/health/ready`, which says whether Postgres or Redis is down.                    |
+| The storefront or admin says that data cannot be loaded     | Run `pnpm dev` again and read the `[dev]` lines; check `curl <API link>/health/ready`, which says whether Postgres or Redis is down.                    |
