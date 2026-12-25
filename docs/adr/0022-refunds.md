@@ -248,6 +248,14 @@ changed: staff decide whether the order should be cancelled.
   returned" is sent for the refund of the payment that paid it, `manual` ones included. Until then
   the order goes on and the customer is told nothing.
 
+### Small gaps in refunds (#472 T14, T16; 2026-12-25)
+
+- LiqPay's refund answer `ok` with the status `failure` or `error` is a refusal: the refund fails, staff
+  are told, and it is tried again a day later. Before, it stayed `processing` for good.
+- Whoever creates a refund locks the payment's row first, as a provider's update does. Before, a refund
+  made in the cabinet and one requested in the shop at the same moment could deadlock; Postgres
+  ended one of them and it was retried.
+
 ### Refunds LiqPay pays later, and checks with a limit (#472 T6, T10, T11, #484 X4, X7, #423; 2026-12-25)
 
 - **`wait_amount: true` is not done.** *Amends #255.* LiqPay then answers `reversed` at once but

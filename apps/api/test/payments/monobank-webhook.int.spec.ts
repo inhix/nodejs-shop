@@ -379,6 +379,16 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
       expect(await orderStatus(placed.id)).toBe('pending_payment');
       expect((await paymentOf(invoiceId)).excessReason).toBe('order_not_payable');
     }
+    // What was taken is what goes back (#423 M15); a sum not in hryvnias is not one of ours.
+    expect((await paymentOf(cheaper.invoiceId)).amount).toBe(100);
+    expect((await paymentOf(dollars.invoiceId)).amount).toBe(TOTAL);
+
+    const { id: paymentId } = await paymentOf(cheaper.invoiceId);
+    expect(await app.get(RefundsService).requestForExcess(paymentId)).toBe(true);
+    await deliver(update(cheaper.invoiceId, 'reversed', { amount: 100, finalAmount: 0 }));
+    expect(
+      await database.db.select().from(refunds).where(eq(refunds.paymentId, paymentId)),
+    ).toMatchObject([{ reason: 'excess', status: 'succeeded', amount: 100 }]);
   });
 
   it('a newer failure after a success leaves the payment succeeded', async () => {
@@ -589,6 +599,9 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
       expect(await orderStatus(placed.id)).toBe('refunded');
     });
 
+    const partlyTold = async (paymentId: string) =>
+      (await outboxOf(paymentId)).filter((row) => row.type === 'payment.partly_refunded').length;
+
     it('takes nothing but a full refund for one', async () => {
       const partly = {
         finalAmount: TOTAL - 50_000,
@@ -599,6 +612,10 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
         (row) => row.invoiceId,
       );
       if (!still || !part || !partReversed || !running || !unreadable || !other) throw new Error();
+      answer(
+        still,
+        update(still, 'success', { cancelList: [{ status: 'failure', amount: 50_000, ccy: 980 }] }),
+      );
       answer(part, update(part, 'success', partly));
       answer(partReversed, update(partReversed, 'reversed', partly));
       answer(
@@ -617,6 +634,11 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
         expect(await refundsOf(paymentId)).toEqual([]);
         expect(await orderStatus(placed.id)).toBe('paid');
       }
+      // Staff are told of both, and once however often we look (#472 T13).
+      expect(await look()).toMatchObject({ found: 0 });
+      for (const [index, told] of [0, 1, 1, 0, 0, 1].entries()) {
+        expect(await partlyTold(paid[index]?.paymentId ?? '')).toBe(told);
+      }
       // The rest is returned later: now it is a full refund.
       answer(partReversed, update(partReversed, 'reversed', { finalAmount: 0 }));
       expect(await look()).toMatchObject({ found: 1 });
@@ -627,6 +649,27 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
 
       await deliver(update(invoiceId, 'reversed', { finalAmount: 1 }));
 
+      expect(await refundsOf(paymentId)).toEqual([]);
+      expect(await partlyTold(paymentId)).toBe(1);
+    });
+
+    it('tells staff again when another part goes back, even in the same second (#472 T13)', async () => {
+      const { invoiceId, paymentId } = await paidOrder();
+      const { providerModifiedAt } = await paymentOf(invoiceId);
+      const parts = (...amounts: number[]) =>
+        update(invoiceId, 'success', {
+          modifiedDate: '2026-12-11T10:00:00Z',
+          cancelList: amounts.map((amount) => ({ status: 'success', amount, ccy: 980 })),
+        });
+
+      await deliver(parts(10_000));
+      await deliver(parts(10_000));
+      expect(await partlyTold(paymentId)).toBe(1);
+      await deliver(parts(10_000, 5_000));
+      expect(await partlyTold(paymentId)).toBe(2);
+
+      // Still paid, and on the day it was paid: the payout check goes by that time.
+      expect(await paymentOf(invoiceId)).toMatchObject({ status: 'succeeded', providerModifiedAt });
       expect(await refundsOf(paymentId)).toEqual([]);
     });
 
@@ -665,12 +708,47 @@ describe('monobank webhook (real Postgres, fake monobank)', () => {
     });
   });
 
-  it('ignores a reversal of a payment that never succeeded', async () => {
-    const { invoiceId } = await orderWithInvoice();
+  it('records money taken and returned before we saw it, leaving the order (#484 X6, #472 T15)', async () => {
+    const { placed, invoiceId } = await orderWithInvoice();
+    const lateSuccess = update(invoiceId, 'success');
+    await deliver(update(invoiceId, 'failure', { errCode: '59' }));
 
     expect((await deliver(update(invoiceId, 'reversed'))).statusCode).toBe(200);
+    await deliver(lateSuccess);
+    await deliver(update(invoiceId, 'reversed'));
 
     const payment = await paymentOf(invoiceId);
+    // Closed, so nobody asks about it again and the customer can pay with another one.
+    expect(payment).toMatchObject({
+      status: 'succeeded',
+      excessReason: 'order_not_payable',
+      failureReason: null,
+      settledAt: expect.any(Date) as Date,
+    });
+    expect(payment.providerModifiedAt).toEqual(payment.settledAt);
+    expect(await orderStatus(placed.id)).toBe('pending_payment');
+    expect((await outboxOf(payment.id)).map((row) => row.type)).toEqual([
+      'payment.failed',
+      'payment.excess',
+    ]);
+    const recorded = await database.db
+      .select()
+      .from(refunds)
+      .where(eq(refunds.paymentId, payment.id));
+    expect(recorded).toMatchObject([{ reason: 'manual', status: 'succeeded', amount: TOTAL }]);
+    // The excess event finds nothing left to give back.
+    expect(await app.get(RefundsService).requestForExcess(payment.id)).toBe(false);
+    await deliver(update(await invoiceFor(placed), 'success'));
+    expect(await orderStatus(placed.id)).toBe('paid');
+  });
+
+  it('leaves a reversal alone whose sum it cannot read', async () => {
+    const { invoiceId } = await orderWithInvoice();
+
+    expect((await deliver(update(invoiceId, 'reversed', { ccy: 840 }))).statusCode).toBe(200);
+
+    const payment = await paymentOf(invoiceId);
+    expect(payment.status).toBe('created');
     expect(
       await database.db.select().from(refunds).where(eq(refunds.paymentId, payment.id)),
     ).toEqual([]);

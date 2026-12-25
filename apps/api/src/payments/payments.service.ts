@@ -43,6 +43,7 @@ import {
   paymentExcess,
   paymentExpired,
   paymentFailed,
+  paymentPartlyRefunded,
   paymentSucceeded,
 } from './payments.events.js';
 import { canChangePaymentStatus } from './payment-status-rules.js';
@@ -218,6 +219,8 @@ type AttemptToCheck = Pick<PaymentRow, keyof typeof ATTEMPT_TO_CHECK>;
 
 const CURRENCY = 'UAH';
 
+type ExcessReason = NonNullable<typeof payments.$inferSelect.excessReason>;
+
 const conflict = (code: string, detail: string) =>
   new ProblemException(HttpStatus.CONFLICT, { code, detail });
 
@@ -358,19 +361,23 @@ export class PaymentsService {
       }
       if (update.status === 'reversed') {
         // Money returned: it confirms our refund, or records one made in the provider's cabinet
-        // (ADR 0022, #255). Only taken money can be returned.
+        // (ADR 0022, #255).
         if (payment.status !== 'succeeded') {
+          const taken = takenAmount(update);
           this.logger.error(
-            { paymentId: payment.id, provider: update.provider, status: payment.status },
-            'Reversal of a payment that never succeeded',
+            { paymentId: payment.id, provider: update.provider, status: payment.status, taken },
+            'Reversal of a payment we never saw succeed',
           );
-          return finish('ignored');
-        }
-        if (update.amount !== payment.amount || update.currency !== payment.currency) {
+          if (taken === null) return finish('ignored');
+          // Taken and returned before we heard of it (#484 X6): the order was never paid by it.
+          await this.recordSuccess(payment, update, 'order_not_payable', tx);
+          payment.amount = taken;
+        } else if (update.amount !== payment.amount || update.currency !== payment.currency) {
           this.logger.error(
             { paymentId: payment.id, provider: update.provider },
             'Reversal of another amount than was paid; not taken for a refund',
           );
+          await this.tellPartlyRefunded(payment, tx);
           return finish('ignored');
         }
         await this.refunds.onReversed(payment, update.modifiedAt, tx, update.fromFutureIncome);
@@ -381,6 +388,10 @@ export class PaymentsService {
           { paymentId: payment.id, provider: update.provider },
           'Payment refunded in part outside the shop; not taken for a refund',
         );
+        await this.tellPartlyRefunded(payment, tx);
+        // The payment itself did not change: `provider_modified_at` stays the day it was paid,
+        // which the payout check goes by.
+        if (payment.status === 'succeeded') return finish('ignored');
       }
       if (update.status === 'ignored') return finish('ignored');
       // The newer update wins: monobank may deliver them out of order (its docs). Two with the
@@ -443,16 +454,7 @@ export class PaymentsService {
           .for('update');
         const excessReason = await this.settle(payment, update, tx);
         paidExcess = excessReason;
-        await tx
-          .update(payments)
-          .set({
-            status: 'succeeded',
-            excessReason,
-            // The provider's time of the first success: when the money reached us (#185 J5). A
-            // later success report (LiqPay `wait_compensation` then `success`) keeps it.
-            settledAt: update.modifiedAt,
-          })
-          .where(eq(payments.id, payment.id));
+        await this.recordSuccess(payment, update, excessReason, tx);
         if (excessReason === null && leftovers.length > 0) {
           // Paid: nothing else may take money for this order. Their invoices are removed after
           // commit by `payments.remove_retired_invoice`, which consumes their `payment.failed`:
@@ -473,21 +475,6 @@ export class PaymentsService {
             .returning(FAILED_ROW);
           await this.tellFailed(closed, 'order_paid', tx);
         }
-        await this.outbox.write(
-          excessReason === null ? paymentSucceeded : paymentExcess,
-          {
-            aggregateType: 'payment',
-            aggregateId: payment.id,
-            payload: {
-              paymentId: payment.id,
-              orderId: payment.orderId,
-              provider: payment.provider,
-              excessReason,
-              failureReason: null,
-            },
-          },
-          tx,
-        );
       } else if (update.status === 'failed') {
         // A payment already failed never gets here (J4 ignores it above), so this is told once.
         await this.tellFailed([payment], update.failureReason, tx);
@@ -514,7 +501,7 @@ export class PaymentsService {
    * caller writes it with the payment's status.
    */
   private async settle(payment: PaymentRow, update: ProviderUpdate, tx: Transaction) {
-    let reason: 'duplicate' | 'order_not_payable' | null = 'order_not_payable';
+    let reason: ExcessReason | null = 'order_not_payable';
     if (update.amount === payment.amount && update.currency === payment.currency) {
       const result = await this.orders.applyEvent(
         payment.orderId,
@@ -553,6 +540,57 @@ export class PaymentsService {
       );
     }
     return reason;
+  }
+
+  /** The provider took the money, for the order or as excess: recorded once, and told. */
+  private async recordSuccess(
+    payment: PaymentRow,
+    update: ProviderUpdate,
+    excessReason: ExcessReason | null,
+    tx: Transaction,
+  ): Promise<void> {
+    await tx
+      .update(payments)
+      .set({
+        status: 'succeeded',
+        excessReason,
+        // What was really taken (#423 M15): it is what goes back, and what the provider's own
+        // lists show. The same as the order's for a payment that pays it.
+        amount: takenAmount(update) ?? payment.amount,
+        failureReason: null,
+        // The provider's time of the first success: when the money reached us (#185 J5). A
+        // later success report (LiqPay `wait_compensation` then `success`) keeps it.
+        settledAt: update.modifiedAt,
+        providerModifiedAt: update.modifiedAt,
+      })
+      .where(eq(payments.id, payment.id));
+    await this.outbox.write(
+      excessReason === null ? paymentSucceeded : paymentExcess,
+      {
+        aggregateType: 'payment',
+        aggregateId: payment.id,
+        payload: {
+          paymentId: payment.id,
+          orderId: payment.orderId,
+          provider: payment.provider,
+          excessReason,
+          failureReason: null,
+        },
+      },
+      tx,
+    );
+  }
+
+  private async tellPartlyRefunded(payment: PaymentRow, tx: Transaction): Promise<void> {
+    await this.outbox.write(
+      paymentPartlyRefunded,
+      {
+        aggregateType: 'payment',
+        aggregateId: payment.id,
+        payload: { paymentId: payment.id, orderId: payment.orderId, provider: payment.provider },
+      },
+      tx,
+    );
   }
 
   /** A COD order's payment record, in checkout's transaction: Nova Poshta collects (#169). */
@@ -1350,6 +1388,16 @@ function toAttempt(row: PaymentRow): PaymentAttempt {
     expiresAt: row.expiresAt.toISOString(),
     action: row.paymentAction,
   };
+}
+
+/**
+ * Kopiykas the provider says it took, or null when that is not a sum we can record: LiqPay's
+ * unreadable amount, or another currency.
+ */
+function takenAmount(update: ProviderUpdate): number | null {
+  return update.currency === CURRENCY && Number.isSafeInteger(update.amount) && update.amount > 0
+    ? update.amount
+    : null;
 }
 
 /**

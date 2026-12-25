@@ -24,6 +24,23 @@ describe('the payout check (#297)', () => {
     ]);
   });
 
+  it('reports a sum the provider sent unreadably, and a payment without a date (#423 M14)', () => {
+    const provider = [
+      { paymentId: 'known', amount: null, at: at('2026-12-19T10:00:00Z') },
+      { paymentId: 'undated', amount: 100, at: null },
+      { paymentId: 'undated-known', amount: 100, at: null },
+    ];
+    const ours = ['known', 'undated-known'].map((paymentId) => ({
+      paymentId,
+      amount: 100,
+      at: at('2026-12-19T10:00:00Z'),
+    }));
+    expect(comparePayouts(day, provider, ours)).toEqual([
+      { kind: 'amount', paymentId: 'known', providerAmount: null, ourAmount: 100 },
+      { kind: 'missing_here', paymentId: 'undated', providerAmount: 100, ourAmount: null },
+    ]);
+  });
+
   it('does not report a payment timed on the other side of midnight by the other side', () => {
     const provider = [{ paymentId: 'late', amount: 100, at: at('2026-12-19T21:58:00Z') }];
     // We recorded it at 00:02 Kyiv: the next day, but within the hour after this one.

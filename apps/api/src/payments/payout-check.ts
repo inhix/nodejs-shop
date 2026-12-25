@@ -1,9 +1,10 @@
 /** A payment as one side of the payout check sees it (#297). */
 export interface PayoutEntry {
   readonly paymentId: string;
-  /** Kopiykas. */
-  readonly amount: number;
-  readonly at: Date;
+  /** Kopiykas; null when the provider sent a sum we cannot read. */
+  readonly amount: number | null;
+  /** Null when the provider sent a date we cannot read. */
+  readonly at: Date | null;
 }
 
 export type PayoutMismatchKind = 'missing_here' | 'missing_there' | 'amount';
@@ -25,14 +26,16 @@ export interface PayoutMismatch {
  *   reached the provider).
  * - `missing_there`: we marked a payment paid that the provider does not list (money that never
  *   arrived, e.g. a test token in production).
- * - `amount`: both list it, with different amounts.
+ * - `amount`: both list it, with different amounts, or the provider's cannot be read.
+ *
+ * An entry without a readable date counts as this day's: the provider listed it for this day.
  */
 export function comparePayouts(
   day: { readonly from: Date; readonly to: Date },
   provider: readonly PayoutEntry[],
   ours: readonly PayoutEntry[],
 ): PayoutMismatch[] {
-  const inDay = (entry: PayoutEntry) => entry.at >= day.from && entry.at < day.to;
+  const inDay = ({ at }: PayoutEntry) => at === null || (at >= day.from && at < day.to);
   const theirs = new Map(provider.map((entry) => [entry.paymentId, entry]));
   const mine = new Map(ours.map((entry) => [entry.paymentId, entry]));
   const mismatches: PayoutMismatch[] = [];

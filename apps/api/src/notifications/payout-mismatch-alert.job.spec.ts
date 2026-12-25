@@ -47,6 +47,6 @@ describe('payout mismatch alert (#297)', () => {
     expect(text).toContain('Платіж foreign-1');
     expect(text).toContain('Замовлення №100123');
     expect(text).toContain('у магазині оплачено, у провайдера немає');
-    expect(text).toContain('ще 1 у логах');
+    expect(text).toContain('ще 1: повний список є у розробника');
   });
 });

@@ -195,7 +195,9 @@ export class RefundsService {
             eq(payments.status, 'succeeded'),
             isNull(payments.excessReason),
           ),
-        );
+        )
+        // Payment before refund, as `applyUpdate` locks them (#472 T16).
+        .for('update');
       if (payment === undefined) {
         this.logger.error({ orderId }, 'Order to refund has no succeeded payment');
         return false;
@@ -276,7 +278,9 @@ export class RefundsService {
             eq(payments.status, 'succeeded'),
             isNotNull(payments.excessReason),
           ),
-        );
+        )
+        // Payment before refund, as `applyUpdate` locks them (#472 T16).
+        .for('update');
       if (payment?.method !== 'card') {
         this.logger.error(
           { paymentId },
@@ -368,6 +372,12 @@ export class RefundsService {
   async switchToTransfer(refundId: string, tx: Transaction): Promise<string | undefined> {
     const [refused] = await tx.select().from(refunds).where(eq(refunds.id, refundId));
     if (refused === undefined) throw new Error(`No refund ${refundId}`);
+    // Payment before refund, as `applyUpdate` locks them (#472 T16).
+    await tx
+      .select({ id: payments.id })
+      .from(payments)
+      .where(eq(payments.id, refused.paymentId))
+      .for('update');
     const [transfer] = await tx
       .insert(refunds)
       .values({

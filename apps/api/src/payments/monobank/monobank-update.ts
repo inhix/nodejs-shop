@@ -43,7 +43,11 @@ const STORED_FIELDS = new Set([
 
 /** `cancelList` (docs/vendor/monobank/acquiring.md): the refund requests of an invoice. */
 const cancelListSchema = z.array(
-  z.looseObject({ status: z.string(), extRef: z.string().nullish() }),
+  z.looseObject({
+    status: z.string(),
+    extRef: z.string().nullish(),
+    amount: z.int().min(0).optional().catch(undefined),
+  }),
 );
 
 /** A status monobank adds later is not final as far as we know: `processing`. */
@@ -64,9 +68,19 @@ function refundRequests(body: MonobankWebhook): RefundRequestState[] {
  */
 const finalAmountSchema = z.object({ finalAmount: z.number() });
 
-function isPartlyReversed(body: MonobankWebhook): boolean {
+function isPartlyReversed(body: MonobankWebhook, returned: number): boolean {
+  // Which status a part leaves is not documented: it may stay `success` (#472 T13).
+  if (body.status === 'success') return returned > 0 && returned < body.amount;
   const left = finalAmountSchema.safeParse(body).data?.finalAmount;
   return body.status === 'reversed' && left !== undefined && left > 0 && left < body.amount;
+}
+
+/** Kopiykas in the refunds that are done. */
+function returnedAmount(body: MonobankWebhook): number {
+  const list = cancelListSchema.safeParse(body.cancelList).data ?? [];
+  return list
+    .filter((refund) => refund.status === 'success')
+    .reduce((sum, refund) => sum + (refund.amount ?? 0), 0);
 }
 
 const logger = new Logger('MonobankUpdate');
@@ -78,12 +92,14 @@ export function monobankUpdate(body: MonobankWebhook): ProviderUpdate {
   if (body.modifiedDate === undefined) {
     logger.warn({ status: body.status }, 'monobank update without modifiedDate; using a fallback');
   }
-  const partlyReversed = isPartlyReversed(body);
+  const returned = returnedAmount(body);
+  const partlyReversed = isPartlyReversed(body, returned);
   return {
     provider: 'monobank',
     providerRef: body.invoiceId,
     // A status monobank adds later is recorded, never acted on.
-    status: partlyReversed ? 'ignored' : (STATUS[body.status] ?? 'ignored'),
+    status:
+      partlyReversed && body.status === 'reversed' ? 'ignored' : (STATUS[body.status] ?? 'ignored'),
     partlyReversed,
     modifiedAt: changedAt === undefined ? new Date() : new Date(changedAt),
     amount: body.amount,
@@ -92,8 +108,9 @@ export function monobankUpdate(body: MonobankWebhook): ProviderUpdate {
     failureReason:
       body.status === 'failure' ? (body.errCode ?? body.failureReason ?? 'failure') : null,
     refundRequests: refundRequests(body),
-    // monobank sends no event ID; this triple identifies one update (ADR 0019).
-    dedupKey: `${body.invoiceId}:${body.status}:${changedAt ?? 'undated'}`,
+    // monobank sends no event ID; this triple identifies one update (ADR 0019). Another part
+    // returned is another update, even in the same second.
+    dedupKey: `${body.invoiceId}:${body.status}:${changedAt ?? 'undated'}${partlyReversed ? `:partly:${String(returned)}` : ''}`,
     payload: Object.fromEntries(Object.entries(body).filter(([key]) => STORED_FIELDS.has(key))),
   };
 }
