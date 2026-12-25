@@ -902,7 +902,8 @@ describe('checkout (real Postgres)', () => {
         'Order placed',
       );
       const logged = JSON.stringify(log.mock.calls);
-      expect(logged).not.toMatch(/olena|050|Олена/i);
+      // The whole number: a random order ID can hold "050".
+      expect(logged).not.toMatch(/olena|50 ?123 ?45 ?67|Олена/i);
     });
 
     it('needs an Idempotency-Key', async () => {
