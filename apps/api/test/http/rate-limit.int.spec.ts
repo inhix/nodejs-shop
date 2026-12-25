@@ -312,6 +312,22 @@ describe('rate limits (real Redis and Postgres)', () => {
     expectRateLimited(await action('switch-to-cod'));
   });
 
+  it('refuses the 21st discount code check from one IP within a minute (#293)', async () => {
+    const ip = nextIp();
+    const check = () =>
+      app.inject({
+        method: 'POST',
+        url: '/store/discount-codes/check',
+        remoteAddress: ip,
+        payload: { code: 'GUESS-1' },
+      });
+    // No cart: each is refused as `cart_empty`, after the limit counted it.
+    for (let attempt = 0; attempt < RATE_LIMITS.discountChecksPerIp.limit; attempt += 1) {
+      expect((await check()).statusCode).toBe(400);
+    }
+    expectRateLimited(await check());
+  });
+
   it('refuses the 121st request for search suggestions from one IP within a minute (#395)', async () => {
     const ip = nextIp();
     const ask = () =>
