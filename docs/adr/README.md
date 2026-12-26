@@ -59,5 +59,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0040](0040-ecs-fargate-environments.md) | AWS with ECS on Fargate: environments, sizes and cost | Accepted |
 | [0041](0041-aws-network.md) | The AWS network: private tasks, two load balancers, one NAT gateway | Accepted |
 | [0042](0042-releases-and-migrations.md) | Releases and database migrations on AWS | Accepted |
+| [0043](0043-real-shop-on-its-own-server.md) | The real shop runs on its own server, from a private copy | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

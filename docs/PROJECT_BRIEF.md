@@ -17,7 +17,8 @@ developers, so the process (planning, PRs, CI, documentation) matters as much as
 - A clear, defensible architecture with every major choice documented in an ADR.
 - Automated quality: linting, type checking, unit/integration/E2E tests, security scanning,
   and deployment through CI.
-- Production deployment on AWS, fully defined in Terraform.
+- A production-like deployment on AWS, fully defined in Terraform and proven on staging. The real
+  shop runs on its own server, from a private copy (ADR 0043).
 
 ### Non-goals (for now)
 
@@ -217,6 +218,8 @@ refund is confirmed. States, transitions and triggers are defined in
 
 ## 7. Infrastructure (AWS, eu-central-1)
 
+This is the AWS setup, for staging. The real shop does not run on it (ADR 0043).
+
 | Need | Service |
 |---|---|
 | Containers | ECS on Fargate: api, worker, storefront, admin as separate services |
@@ -294,7 +297,7 @@ inventory, fiscalization), not chased to 100% everywhere. They live in
   (unit and integration, with coverage limits) -> build -> Docker build + Trivy scan; static Terraform checks (fmt,
   validate, mock-provider tests, tflint, Trivy) without AWS credentials. Planned, not yet in
   place: `terraform plan` on PRs once the bootstrap stack is applied; releases to staging and
-  production (Phase 8, ADR 0042).
+  the real shop (Phase 8, ADR 0042 and 0043).
 - **Security scanning:** CodeQL, Renovate, Trivy.
 - **Local development:** Docker Compose with Postgres, Redis 7.x and SeaweedFS as local S3
   (ADR 0015); Cloudflare Tunnel for receiving real sandbox webhooks. Local SES emulation is
@@ -351,7 +354,7 @@ Status as of December 2026, from the merged PRs in `git log`.
 | 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility | Done (#307): catalog and product pages, cart, sign-in and password recovery, checkout (Nova Poshta pickup points, card or cash on delivery, discount codes), the order page (pay again, pay on delivery instead, cancel, buy again), the account (orders, password, devices), home page and SEO, legal and info pages (drafts to review before launch, #184), Playwright smoke tests with axe. Follow-ups, the design pass first: #344 |
 | 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | Done (#323): orders, waybills, categories, products, users, discount codes, searches, overview and reports, label printing, Playwright tests, and a helper for staff with Claude (#549) |
 | 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, second factor for staff, OWASP review, k6 load tests, index tuning, measured Redis caching | Done (#446): coverage thresholds, the second factor for staff, load tests and faster catalog queries, limits per IP, end-to-end tests of every way to buy, and the OWASP review ([security-review.md](security-review.md)) |
-| 8. Deployment | Production | Full Terraform stack, ECS services, WAF rules, IAM review, migration pipeline, staging and production, alarms, graceful shutdown, health checks | In progress (#589): plan and ADRs 0040–0042; the network and the data stores next, the rest after the Phase 7 security fixes. Production starts from the owner's private copy of this repository |
+| 8. Deployment | Production | Full Terraform stack, ECS services, WAF rules, IAM review, migration pipeline, staging and production, alarms, graceful shutdown, health checks | In progress (#589): plan and ADRs 0040–0042; the network and the data stores next, the rest after the Phase 7 security fixes. The real shop runs on its own server, from the owner's private copy (ADR 0043) |
 | 9. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations | Not started |
 | Bonus | Optional | Helm chart and local Kubernetes setup | Not started |
 
@@ -369,8 +372,8 @@ servers, storefront languages with next-intl, discount codes, storefront product
 storefront state (cookies, server actions, route handlers), the demo environment, the visual
 design, selling fabric by length, product details and colours, fabric samples, popular searches,
 popular fabrics, a second factor for staff, a helper for staff with Claude, requests to the
-developer, ECS on Fargate (no Kubernetes in production), the AWS network, and releases with
-migrations.
+developer, ECS on Fargate (no Kubernetes in production), the AWS network, releases with
+migrations, and the real shop's own server.
 
 Planned topic: local AWS emulation (beyond SeaweedFS and Mailpit).
 
@@ -380,4 +383,5 @@ Planned topic: local AWS emulation (beyond SeaweedFS and Mailpit).
   need our own receipt), see ADR 0021 "Accountant's answers".
 - Exact product categories and attributes for the seed catalog.
 - ~~Whether staging runs continuously or on demand~~: on demand (ADR 0040).
-- Final domain name (needed for SES verification and acquirer onboarding).
+- Final domain name (needed for sending email and acquirer onboarding).
+- Where the real shop's server is (ADR 0043).

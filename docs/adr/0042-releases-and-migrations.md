@@ -20,6 +20,8 @@ phase (ADR 0009, ADR 0010).
   ends without an error.
 - **Production** (in the private copy): a version tag, then the owner's approval in a protected
   GitHub environment.
+  *Amended by #623, 2026-12-26:* the real shop does not run on AWS. It keeps the order below and the
+  rules for migrations and for going back, on its own server (ADR 0043). The rest holds for staging.
 
 **What is released.** The images CI built, scanned and pushed for that commit, named by digest. An
 environment never builds its own.

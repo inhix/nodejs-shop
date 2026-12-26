@@ -7,7 +7,7 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 | ------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
 | `bootstrap/`  | State bucket, cost budget and anomaly alerts, GitHub OIDC provider, read-only CI plan role | The repository owner, from a laptop, rarely |
 | `staging/`    | Staging: on while something is tested, then destroyed (ADR 0040)                           | The repository owner                        |
-| `production/` | Production. Written and tested here, applied only from the owner's private copy            | The repository owner                        |
+| `production/` | An example of production, tested here. The real shop does not run on AWS (ADR 0043)        | Nobody                                      |
 | `dns/`        | The domain's DNS zone, used by every environment                                           | The repository owner, once                  |
 | `secrets/`    | Empty places for the providers' keys, filled in the AWS console                            | The repository owner, once per environment  |
 

@@ -18,7 +18,10 @@ correctness, clarity, and consistency over speed.
 - Contracts: Zod in `packages/contracts` -> OpenAPI -> generated client in `packages/api-client`
 - Frontends: Next.js App Router (storefront, admin), Tailwind, shadcn/ui, React Hook Form
 - Integrations: plata by mono + LiqPay (own clients), Checkbox (fiscal receipts), Nova Poshta
-- Infra: AWS (ECS Fargate, RDS, ElastiCache for Redis OSS, S3/CloudFront, SES), Terraform
+- Infra: AWS (ECS Fargate, RDS, ElastiCache for Redis OSS, S3/CloudFront, SES), Terraform; for
+  staging only. The real shop runs without AWS, from a private copy that takes releases from here
+  and only adds files (ADR 0043), so nothing may require an AWS service, and migrations and features
+  are made here, never there
 - Tests: Vitest, Fastify `inject()` for HTTP, Testcontainers, MSW/nock, Playwright, k6
 
 ## Repository layout
