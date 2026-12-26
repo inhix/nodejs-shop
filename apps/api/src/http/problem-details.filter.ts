@@ -102,6 +102,13 @@ export function toProblemDetails(
   return problem;
 }
 
+/** Answers that turn someone away: worth a reason in the log. */
+const REFUSALS: ReadonlySet<number> = new Set([
+  HttpStatus.UNAUTHORIZED,
+  HttpStatus.FORBIDDEN,
+  HttpStatus.TOO_MANY_REQUESTS,
+]);
+
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger(ProblemDetailsFilter.name);
@@ -125,6 +132,12 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
     if (problem.status >= 500 && !(exception instanceof ProblemException)) {
       this.logger.error({ err: exception }, 'Unhandled exception');
+    }
+
+    // The request line has the status only; the code says why: an ended session, a missing second
+    // factor, a limit (#588). Not the detail, which can repeat what was sent.
+    if (REFUSALS.has(problem.status)) {
+      this.logger.log({ status: problem.status, code: problem.code }, 'Request refused');
     }
 
     if (exception instanceof ProblemException) void reply.headers(exception.headers);

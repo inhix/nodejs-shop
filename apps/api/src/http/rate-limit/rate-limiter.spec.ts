@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { RedisClient } from '../../redis/redis.module.js';
 import { MemoryWindowCounter } from './memory-counter.js';
@@ -35,6 +36,20 @@ describe('RateLimiter while Redis is down', () => {
     await expect(limiter.consume(loginLike, 'victim')).rejects.toMatchObject({
       code: 'rate_limited',
     });
+  });
+
+  it('logs which limit was reached, once per window and never for whom (#588)', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const limiter = limiterWithRoomFor(10);
+    for (let attempt = 0; attempt < loginLike.limit; attempt += 1) {
+      await limiter.consume(loginLike, 'victim');
+    }
+    expect(log).not.toHaveBeenCalled();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await expect(limiter.consume(loginLike, 'victim')).rejects.toThrow();
+    }
+    expect(log.mock.calls).toEqual([[{ limit: 'test-login' }, 'Rate limit reached']]);
+    log.mockRestore();
   });
 
   it('refuses new clients when memory is full, instead of forgetting a counted one (#98)', async () => {

@@ -388,6 +388,17 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
       const set = answers[index]?.statusCode === 204;
       expect((await login(user.email, password)).statusCode).toBe(set ? 200 : 401);
     }
+    // One change, one email about it (#588).
+    const events = await database.db
+      .select({ payload: outboxEvents.payload })
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, user.id),
+          eq(outboxEvents.eventType, 'user.password_changed'),
+        ),
+      );
+    expect(events).toEqual([{ payload: { userId: user.id, change: 'reset' } }]);
   });
 
   it('spends no breach lookup on a dead link (#427 TO11)', async () => {

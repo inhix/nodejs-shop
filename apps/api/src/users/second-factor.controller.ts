@@ -55,10 +55,10 @@ export class SecondFactorController {
   confirm(
     @CurrentAuth() auth: RequestAuth,
     @ValidBody(secondFactorCodeRequestSchema) body: SecondFactorCodeRequest,
-    @Client() { userAgent }: ClientInfo,
+    @Client() client: ClientInfo,
     @RequestId() requestId: string,
   ): Promise<SecondFactorConfirmed> {
-    return this.secondFactor.confirm(auth, body.code, { requestId, userAgent });
+    return this.secondFactor.confirm(auth, body.code, { requestId, ...client });
   }
 
   @Post('verify')
@@ -67,10 +67,10 @@ export class SecondFactorController {
   verify(
     @CurrentAuth() auth: RequestAuth,
     @ValidBody(secondFactorCodeRequestSchema) body: SecondFactorCodeRequest,
-    @Client() { userAgent }: ClientInfo,
+    @Client() client: ClientInfo,
     @RequestId() requestId: string,
   ): Promise<Session> {
-    return this.secondFactor.verify(auth, body.code, { requestId, userAgent });
+    return this.secondFactor.verify(auth, body.code, { requestId, ...client });
   }
 
   @Post('recovery-codes')
@@ -79,9 +79,9 @@ export class SecondFactorController {
   recoveryCodes(
     @CurrentAuth() auth: RequestAuth,
     @ValidBody(secondFactorCodeRequestSchema) body: SecondFactorCodeRequest,
-    @Client() { userAgent }: ClientInfo,
+    @Client() client: ClientInfo,
     @RequestId() requestId: string,
   ): Promise<RecoveryCodes> {
-    return this.secondFactor.newRecoveryCodes(auth, body.code, { requestId, userAgent });
+    return this.secondFactor.newRecoveryCodes(auth, body.code, { requestId, ...client });
   }
 }

@@ -49,6 +49,7 @@ const APP_CODE = /^\d{6}$/;
 /** What a request did, for the audit log, and the browser its new session belongs to. */
 export interface SecondFactorRequest {
   readonly requestId: string;
+  readonly ip: string;
   readonly userAgent: string | undefined;
 }
 
@@ -145,7 +146,7 @@ export class SecondFactorService {
   ): Promise<SecondFactorConfirmed> {
     requireStaffPastSecondFactor(auth);
     const userId = auth.user.id;
-    return this.limitingWrongCodes(userId, () =>
+    return this.limitingWrongCodes(userId, request.ip, () =>
       this.db.transaction(async (tx) => {
         const { user } = await this.lockUser(userId, tx);
         await this.requireLiveSession(auth, tx);
@@ -180,7 +181,7 @@ export class SecondFactorService {
   /** Replaces the session with one staff routes accept (a new token when rights grow). */
   async verify(auth: RequestAuth, code: string, request: SecondFactorRequest): Promise<Session> {
     const userId = auth.user.id;
-    return this.limitingWrongCodes(userId, () =>
+    return this.limitingWrongCodes(userId, request.ip, () =>
       this.db.transaction(async (tx) => {
         const { user } = await this.lockUser(userId, tx);
         const { usedRecoveryCode } = await this.useCode(userId, code, tx, { recoveryCodes: true });
@@ -207,7 +208,7 @@ export class SecondFactorService {
   ): Promise<RecoveryCodes> {
     if (auth.secondFactor === 'required') throw secondFactorRequired();
     const userId = auth.user.id;
-    return this.limitingWrongCodes(userId, () =>
+    return this.limitingWrongCodes(userId, request.ip, () =>
       this.db.transaction(async (tx) => {
         await this.lockUser(userId, tx);
         await this.requireLiveSession(auth, tx);
@@ -228,7 +229,11 @@ export class SecondFactorService {
    * Takes a slot before the code is checked and gives it back unless the code was wrong (ADR
    * 0016). Given back, never reset: the person signing in does not give a guesser a new budget.
    */
-  private async limitingWrongCodes<T>(userId: string, attempt: () => Promise<T>): Promise<T> {
+  private async limitingWrongCodes<T>(
+    userId: string,
+    ip: string,
+    attempt: () => Promise<T>,
+  ): Promise<T> {
     const policy = RATE_LIMITS.secondFactorFailuresPerUser;
     const window = await this.rateLimiter.consume(policy, userId);
     let wrongCode = false;
@@ -236,10 +241,11 @@ export class SecondFactorService {
       return await attempt();
     } catch (error) {
       wrongCode = error instanceof ValidationProblemException;
+      if (wrongCode) this.logger.log({ userId, ip }, 'Second factor code refused');
       if (wrongCode && window?.count === policy.limit) {
         // Only someone who knows the password gets this far.
         this.logger.warn(
-          { event: 'second_factor_failures', userId, failures: policy.limit },
+          { event: 'second_factor_failures', userId, ip, failures: policy.limit },
           'Second factor limit reached: wrong codes on an account whose password was right',
         );
         // The last attempt before the limit refuses, so one alert per window (#477 V5). Not in the

@@ -274,4 +274,45 @@ describe('sign-in races (real Postgres)', () => {
     }
     expect(JSON.stringify(signIns)).not.toContain('@example.com');
   });
+
+  it('logs sign-ups, password changes and sign-outs the same way (#588)', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log');
+    const email = 'logged-steps@example.com';
+    const remoteAddress = '10.9.200.1';
+    const send = (url: string, payload: object, token?: string) =>
+      app.inject({
+        method: 'POST',
+        url,
+        remoteAddress,
+        payload,
+        ...(token !== undefined && { headers: { authorization: `Bearer ${token}` } }),
+      });
+
+    const signedUp = sessionSchema.parse(
+      (
+        await send('/auth/register', {
+          email,
+          password: PASSWORD,
+          firstName: 'Ірина',
+          lastName: 'Шевченко',
+        })
+      ).json(),
+    );
+    const newPassword = 'a different long passphrase';
+    const wrong = { currentPassword: 'not my password', newPassword };
+    expect((await send('/me/password', wrong, signedUp.token)).statusCode).toBe(400);
+    const right = { currentPassword: PASSWORD, newPassword };
+    const changed = sessionSchema.parse((await send('/me/password', right, signedUp.token)).json());
+    expect((await send('/auth/logout', {}, changed.token)).statusCode).toBe(204);
+
+    const calls = log.mock.calls as unknown as [unknown, unknown][];
+    const ours = calls.filter(([fields]) => (fields as { ip?: unknown }).ip === remoteAddress);
+    const fields = { userId: signedUp.user.id, ip: remoteAddress };
+    expect(ours.map(([logged, message]) => [message, logged])).toEqual([
+      ['Account created', fields],
+      ['Password change refused: wrong current password', fields],
+      ['Password changed', fields],
+      ['Signed out', fields],
+    ]);
+  });
 });

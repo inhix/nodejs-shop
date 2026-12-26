@@ -19,14 +19,7 @@ import type {
 } from '@shop/contracts';
 import { z } from 'zod';
 
-import {
-  Authenticated,
-  Client,
-  CurrentAuth,
-  CurrentSessionId,
-  Public,
-  IgnoresStaleSession,
-} from '../http/access.js';
+import { Authenticated, Client, CurrentAuth, Public, IgnoresStaleSession } from '../http/access.js';
 import type { ClientInfo, RequestAuth } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
@@ -100,8 +93,8 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @Authenticated()
   @ResponseSchema(z.undefined())
-  async logout(@CurrentSessionId() sessionId: string): Promise<void> {
-    await this.auth.logout(sessionId);
+  async logout(@CurrentAuth() auth: RequestAuth, @Client() client: ClientInfo): Promise<void> {
+    await this.auth.logout(auth, client);
   }
 
   /** The Next.js apps call it to keep their session cookie's Max-Age in step (ADR 0012). */

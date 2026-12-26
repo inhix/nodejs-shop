@@ -73,6 +73,10 @@ describe('error logs (real Postgres)', () => {
       .find((line) => line.req !== undefined)?.req;
     expect(request?.url).toBe('/admin/users');
     expect(request?.headers).toMatchObject({ 'user-agent': 'log-test-agent' });
+    // Why it was refused, beside the status (#588).
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toContainEqual(
+      expect.objectContaining({ msg: 'Request refused', status: 401, code: 'unauthenticated' }),
+    );
   });
 
   it('logs a failed query with its SQL and Postgres code, never the values it was sent', async () => {
