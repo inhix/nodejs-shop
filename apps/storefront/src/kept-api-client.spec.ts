@@ -55,6 +55,16 @@ describe('getKeptApiClient', () => {
     expect(asked).toHaveLength(2);
   });
 
+  it('keeps its answer while pages Next.js keeps ask for the same address (#579)', async () => {
+    await price();
+    const other = (await import('./public-api-client')).getPublicApiClient();
+    await other.GET('/store/categories', { params: { query: { locale: 'uk' } } });
+    expect(asked).toHaveLength(2);
+    api = { price: 900 };
+    expect(await price()).toBe(500);
+    expect(asked).toHaveLength(2);
+  });
+
   it('never shows the first visitor after a quiet night the old answer (#432, Q3)', async () => {
     await price();
     api = { price: 900 };

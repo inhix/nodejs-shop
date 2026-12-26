@@ -18,7 +18,7 @@ export function syncFilterFields(
     const value = state[field.name];
     const values = value === undefined ? [] : Array.isArray(value) ? value : [value];
     if (field.type === 'checkbox') field.checked = values.includes(field.value);
-    else if (field === focused) typing = dirty;
+    else if (dirty && field === focused) typing = true;
     else if (field.type !== 'hidden') field.value = values[0] ?? '';
   }
   return typing;

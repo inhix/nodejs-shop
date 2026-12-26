@@ -3,7 +3,7 @@ import { createApiClient } from '@shop/api-client';
 import type { ApiClient } from '@shop/api-client';
 
 import { getConfig } from './config';
-import { ask, isOutage, lastAnswer, toResponse } from './last-answers';
+import { isOutage, LastAnswers, toResponse } from './last-answers';
 
 /**
  * How long a public API answer is shown, in seconds. Five minutes: a new price or stock status
@@ -14,6 +14,8 @@ import { ask, isOutage, lastAnswer, toResponse } from './last-answers';
  * `export const revalidate` must repeat this number: Next.js reads that export as a literal.
  */
 export const PUBLIC_REVALIDATE_SECONDS = 300;
+
+const answers = new LastAnswers();
 
 /**
  * An API client for pages Next.js keeps (ISR: the product page), with public data that is the
@@ -35,9 +37,9 @@ export function getPublicApiClient(): ApiClient {
  * cannot do that itself: it skips its `fetch` cache while it remakes a page past `expireTime`.
  */
 async function cachedFetch(request: Request): Promise<Response> {
-  const last = lastAnswer(request);
+  const last = answers.last(request);
   try {
-    const answer = await ask(request, { next: { revalidate: PUBLIC_REVALIDATE_SECONDS } });
+    const answer = await answers.ask(request, { next: { revalidate: PUBLIC_REVALIDATE_SECONDS } });
     return toResponse(last !== undefined && isOutage(answer) ? last : answer);
   } catch (error) {
     if (last === undefined) throw error;

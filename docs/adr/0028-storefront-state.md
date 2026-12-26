@@ -244,8 +244,9 @@ letters for cities.
 - **"Купити знову"** adds the order's lines one by one into the same cart (a new guest cart's
   token is used for the following lines) and writes the cart cookies as the cart actions do.
   *Amended by #430 (P14) and #433 (R8), 2026-12-25:* the cart's address carries how many lines
-  were not added for each reason (`skipped`: off sale or short on stock, `length`: the fabric's
-  minimum or step changed, `busy`: no proper answer), and the page explains each.
+  were not added for each reason (`skipped`: off sale, `length`: the fabric's minimum or step
+  changed, `busy`: no proper answer; since #579 also `stock`: not that much in stock, and
+  `limit`: the cart cannot hold that much), and the page explains each.
 
 ### The header's categories (2026-12-22, #349)
 

@@ -46,7 +46,11 @@ describe('syncFilterFields', () => {
   it('has nothing to apply when the field is only focused, or the focus is elsewhere', () => {
     const form = fields();
     const all = Object.values(form);
-    expect(syncFilterFields(all, {}, { focused: form.min, dirty: false })).toBe(false);
+    const swapped = { priceMin: '100', priceMax: '900' };
+    form.max.value = '100';
+    expect(syncFilterFields(all, swapped, { focused: form.max, dirty: false })).toBe(false);
+    // Left as typed, the next filter would apply it again (#579).
+    expect([form.min.value, form.max.value]).toEqual(['100', '900']);
     expect(syncFilterFields(all, {}, { focused: null, dirty: true })).toBe(false);
   });
 });

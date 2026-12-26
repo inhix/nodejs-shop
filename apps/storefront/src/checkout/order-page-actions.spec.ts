@@ -390,18 +390,30 @@ describe('buyAgain', () => {
   it('counts the lines apart by why they were not added (#430 P14, #433 R8)', async () => {
     const bought = order('completed');
     const [first] = bought.items;
-    state.order = { ok: true, data: { ...bought, items: [first, first, first, first] } };
+    state.order = {
+      ok: true,
+      data: { ...bought, items: [first, first, first, first, first, first] },
+    };
     state.answers.set('POST /store/cart/items', [
       { status: 503, body: problem(503, 'database_busy') },
       { status: 400, body: problem(400, 'invalid_quantity') },
       { status: 409, body: problem(409, 'insufficient_stock') },
+      { status: 409, body: problem(409, 'variant_unavailable') },
+      { status: 400, body: problem(400, 'cart_limit') },
       { status: 200, body: cart(1) },
     ]);
 
     expect(await redirectOf(() => buyAgain(IDLE, form({})))).toEqual({
       href: {
         pathname: '/cart',
-        query: { from: 'reorder', skipped: '1', length: '1', busy: '1' },
+        query: {
+          from: 'reorder',
+          skipped: '1',
+          stock: '1',
+          length: '1',
+          limit: '1',
+          busy: '1',
+        },
       },
       locale: 'uk',
     });
@@ -411,6 +423,8 @@ describe('buyAgain', () => {
     ['an outage', [503, 'database_busy'], [404, 'not_found'], 'database_busy'],
     ['a rate limit', [404, 'not_found'], [429, 'rate_limited'], 'rate_limited'],
     ['a length', [404, 'not_found'], [400, 'invalid_quantity'], 'invalid_quantity'],
+    ['too little stock', [404, 'not_found'], [409, 'insufficient_stock'], 'insufficient_stock'],
+    ['a full cart', [409, 'insufficient_stock'], [400, 'cart_limit'], 'cart_limit'],
   ] as const)('names %s when the cart took nothing', async (_case, one, two, error) => {
     state.order = { ok: true, data: order('cancelled') };
     state.answers.set(

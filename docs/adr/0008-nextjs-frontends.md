@@ -113,12 +113,14 @@ held for each cached `fetch` on the home page and in the header's menu.
 - **What renders per request** (home page, header categories, the category list of catalog pages
   since #553, popular searches, sitemap) uses
   `getKeptApiClient()`: answers kept in this process for five minutes, then asked for again before
-  they are shown. Visitors who arrive together share one request.
+  they are shown. Visitors who arrive together share one request. *Amended by #579, 2026-12-26:* it
+  no longer shares its answers with `getPublicApiClient()`. Both ask for the category list, and each
+  product page made put its own answer in place of the kept one, which was then asked for again.
 - **Catalog pages** ask the API for a category that is not in the kept list before they answer 404,
   so a new one works at once. A renamed or deleted one can take five minutes to change there.
-- **When the API is down pages are still served.** Both clients remember the last good answer of the
-  1,000 addresses refreshed last (some megabytes) and use it on no answer, a 5xx or a 429, never on
-  a 404. An API that hangs counts as down after 5 seconds. The home page tries again after 30
+- **When the API is down pages are still served.** Each client remembers the last good answer of
+  the 1,000 addresses it refreshed last (some megabytes) and uses it on no answer, a 5xx or a 429,
+  never on a 404. An API that hangs counts as down after 5 seconds. The home page tries again after 30
   seconds; a product page remade from old answers stays for another five minutes. A product page
   first visited during the outage, or after a restart, still shows the error page.
 - **The sitemap** (#432, Q13) leaves out what cannot be loaded and logs it: a page missing from it

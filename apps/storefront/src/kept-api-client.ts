@@ -3,7 +3,7 @@ import { createApiClient } from '@shop/api-client';
 import type { ApiClient } from '@shop/api-client';
 
 import { getConfig } from './config';
-import { ask, isOutage, lastAnswer, toResponse } from './last-answers';
+import { isOutage, LastAnswers, toResponse } from './last-answers';
 import type { Answer } from './last-answers';
 import { PUBLIC_REVALIDATE_SECONDS } from './public-api-client';
 
@@ -11,6 +11,7 @@ const FRESH_MS = PUBLIC_REVALIDATE_SECONDS * 1000;
 /** After a failed refresh the old answer is shown this long before the next try. */
 const RETRY_MS = 30_000;
 
+const answers = new LastAnswers();
 /** When to replace an answer (`Date.now()`); forgotten with the answer. */
 const refreshAt = new WeakMap<Answer, number>();
 /** Refreshes under way, so visitors who arrive together cost the API one request. */
@@ -34,7 +35,7 @@ export function getKeptApiClient(): ApiClient {
 
 async function keptAnswer(request: Request): Promise<Answer> {
   const key = request.url;
-  const last = lastAnswer(request);
+  const last = answers.last(request);
   if (last !== undefined && Date.now() < (refreshAt.get(last) ?? 0)) return last;
 
   let pending = asking.get(key);
@@ -46,9 +47,9 @@ async function keptAnswer(request: Request): Promise<Answer> {
 }
 
 async function refresh(request: Request): Promise<Answer> {
-  const last = lastAnswer(request);
+  const last = answers.last(request);
   try {
-    const answer = await ask(request, { cache: 'no-store' });
+    const answer = await answers.ask(request, { cache: 'no-store' });
     if (answer.status === 200) refreshAt.set(answer, Date.now() + FRESH_MS);
     if (last === undefined || !isOutage(answer)) return answer;
   } catch (error) {
