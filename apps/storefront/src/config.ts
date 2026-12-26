@@ -85,6 +85,10 @@ export const configSchema = z
   })
   .superRefine((config, context) => {
     if (!config.STOREFRONT_INDEXABLE) return;
+    // The live shop: photos over http would not load on its https pages.
+    if (!config.ASSETS_BASE_URL.startsWith('https://')) {
+      context.addIssue({ code: 'custom', path: ['ASSETS_BASE_URL'], message: 'Needs https' });
+    }
     for (const name of SELLER_SETTINGS) {
       if (config[name] === undefined) {
         context.addIssue({ code: 'custom', path: [name], message: 'Required when indexable' });

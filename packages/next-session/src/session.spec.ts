@@ -52,7 +52,7 @@ describe('session cookie', () => {
       { name: '__Host-session-check', value: checkAt, options: { ...attributes, maxAge: 86_400 } },
       // Readable by the header's script (#314): only `1`, and gone with the session.
       {
-        name: 'signed-in',
+        name: '__Host-signed-in',
         value: '1',
         options: { ...attributes, httpOnly: false, maxAge: 86_400 },
       },
@@ -68,7 +68,11 @@ describe('session cookie', () => {
     expect(jar.sets).toEqual([
       { name: '__Host-session', value: '', options: { ...attributes, maxAge: 0 } },
       { name: '__Host-session-check', value: '', options: { ...attributes, maxAge: 0 } },
-      { name: 'signed-in', value: '', options: { ...attributes, httpOnly: false, maxAge: 0 } },
+      {
+        name: '__Host-signed-in',
+        value: '',
+        options: { ...attributes, httpOnly: false, maxAge: 0 },
+      },
     ]);
   });
 

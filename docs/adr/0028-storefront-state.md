@@ -110,7 +110,7 @@ The header shows how many items the cart holds on every page, cached ones includ
 `__Host-cart` while the shared layout renders would render every page per request and end the
 product pages' ISR (ADR 0008, Amendments), so:
 
-- **The cart actions also write a `cart-count` cookie** holding only the total quantity (2 + 1
+- **The cart actions also write a `__Host-cart-count` cookie** holding only the total quantity (2 + 1
   shows 3). Same attributes as `__Host-cart` except that it is not httpOnly, and the same 30
   days. A signed-in customer's actions write only this cookie: their cart follows the session.
 - **The header's cart link is a client component** that reads it from `document.cookie`
@@ -129,8 +129,8 @@ product pages' ISR (ADR 0008, Amendments), so:
 
 ### Signing in, and the header's signed-in hint (2026-12-20, #314)
 
-- **A readable `signed-in=1` cookie** tells the header to show "Мій кабінет" and "Вийти"
-  instead of "Увійти", by the same reasoning as `cart-count`. It holds no name or ID. It is
+- **A readable `__Host-signed-in=1` cookie** tells the header to show "Мій кабінет" and "Вийти"
+  instead of "Увійти", by the same reasoning as `__Host-cart-count`. It holds no name or ID. It is
   written and cleared with the session cookies (`sessionCookies()` / `clearedSessionCookies()`),
   so sign-in, the proxy's sliding refresh and an expired session all keep it in step. The name
   is shown only on `/account`, which renders per request. Without scripts, the header shows one

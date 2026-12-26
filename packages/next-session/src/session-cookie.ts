@@ -17,7 +17,7 @@ export const SESSION_CHECK_COOKIE = '__Host-session-check';
  * trusted: who is signed in is always the session cookie's business. Written and cleared with
  * the session cookies, so it ends when they do.
  */
-export const SIGNED_IN_COOKIE = 'signed-in';
+export const SIGNED_IN_COOKIE = '__Host-signed-in';
 
 // `__Host-`: Secure, Path=/ and no Domain, or browsers refuse the cookie. Deleting it needs the
 // same attributes, so `cookies().delete()` (which sends no `Secure`) would be refused too.
@@ -165,7 +165,7 @@ export function nextCheckAt(session: ReportedExpiry, now: Date): number {
 }
 
 /**
- * Whether a `document.cookie` string says this browser is signed in: `true` for `signed-in=1`,
+ * Whether a `document.cookie` string says this browser is signed in: `true` for `__Host-signed-in=1`,
  * otherwise `false`. A hint for the header only.
  */
 export function signedInFromCookieHeader(header: string): boolean {

@@ -28,7 +28,7 @@ export function RecoveryCodes({ codes, onSaved }: RecoveryCodesProps) {
         <AlertDescription>{t('warning')}</AlertDescription>
       </Alert>
       <p className="max-w-prose">{t('use')}</p>
-      <ul className="grid gap-x-8 gap-y-1 font-mono text-base sm:grid-cols-[max-content_max-content]">
+      <ul className="grid gap-x-8 gap-y-1 font-mono text-sm sm:grid-cols-[max-content_max-content]">
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}

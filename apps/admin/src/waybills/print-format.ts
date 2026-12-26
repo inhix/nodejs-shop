@@ -3,7 +3,7 @@ import { WAYBILL_PRINT_FORMATS, waybillPrintFormatSchema } from '@shop/contracts
 import type { WaybillPrintFormat } from '@shop/contracts';
 import { cookies } from 'next/headers';
 
-const COOKIE = 'waybill-print';
+const COOKIE = '__Host-waybill-print';
 
 /** What this browser printed last, so staff choose their printer once; A4 labels before that. */
 export async function lastPrintFormat(): Promise<WaybillPrintFormat> {
@@ -16,6 +16,7 @@ export async function rememberPrintFormat(format: WaybillPrintFormat): Promise<v
     httpOnly: true,
     secure: true,
     sameSite: 'lax',
+    path: '/',
     maxAge: 365 * 24 * 60 * 60,
   });
 }
