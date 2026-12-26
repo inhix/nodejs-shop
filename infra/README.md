@@ -9,11 +9,12 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 | `staging/`    | Staging: on while something is tested, then destroyed (ADR 0040)                           | The repository owner                        |
 | `production/` | Production. Written and tested here, applied only from the owner's private copy            | The repository owner                        |
 | `dns/`        | The domain's DNS zone, used by every environment                                           | The repository owner, once                  |
+| `secrets/`    | Empty places for the providers' keys, filled in the AWS console                            | The repository owner, once per environment  |
 
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
-groups, records of refused connections) and `load-balancers/` (both load balancers, certificate,
-host name rules, DNS records). Phase 8 (#589) adds the rest step by step; until it is complete
-there is no reason to apply `staging/`, and its NAT gateway and load balancers already cost money.
+groups, records of refused connections), `load-balancers/` (both load balancers, certificate, host
+name rules, DNS records) and `database/` (Postgres and its passwords). Phase 8 (#589) adds the rest
+step by step; until it is complete there is no reason to apply `staging/`: it already costs money.
 
 **Rules:** Claude Code and CI never run `terraform apply` or `destroy` (see CLAUDE.md). Changes
 are reviewed in a PR first; `terraform plan` output is part of that review.
@@ -115,6 +116,30 @@ The zone cannot be destroyed by Terraform: a new one would get other name server
 Staging needs two settings in its `terraform.tfvars`: `domain_name`, and `allowed_cidrs`, the one to
 four address ranges that may open it (`["203.0.113.7/32"]` is a single address). Everybody else gets
 a 404; only the payment webhooks are open. If your address changes, change the list and apply again.
+
+## The keys only you have, once per environment
+
+`infra/secrets` creates an empty secret for each provider. Apply it as you did `infra/dns` (it needs
+no `terraform.tfvars` for staging). Then, in the AWS console under **Secrets Manager**, open each
+secret, choose _Retrieve secret value → Set secret value → Plaintext_ and enter JSON with the names
+from its description, for example:
+
+```json
+{ "LIQPAY_PUBLIC_KEY": "...", "LIQPAY_PRIVATE_KEY": "..." }
+```
+
+- Staging gets the providers' **sandbox** keys, never the real ones.
+- `encryption-keys`: make each value with `openssl rand -base64 32`, and keep a copy in your password
+  manager. Without `SECOND_FACTOR_KEY` no staff member can sign in with their second factor.
+- Never put a value into a Terraform file: it would end up in the state.
+
+## The database's passwords
+
+Terraform makes them; nobody needs to know them. To replace them, raise `password_version` of the
+`database` module by one and apply. The shop cannot reach the database from then until its services
+are replaced and the setup command for the shop's own user has run (both come in later steps), so do
+it at a quiet hour. If the apply stops halfway, the database and the secrets may no longer match:
+raise the number again and apply.
 
 ## Notes
 
