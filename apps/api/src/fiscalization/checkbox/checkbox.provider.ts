@@ -392,6 +392,8 @@ export class CheckboxProvider implements FiscalProvider {
         method,
         headers,
         ...(body !== undefined && { body: JSON.stringify(body) }),
+        // A redirect would take our key along to wherever it points (#605).
+        redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {

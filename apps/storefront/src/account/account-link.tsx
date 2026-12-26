@@ -9,7 +9,7 @@ import { Link, usePathname } from '../i18n/navigation';
 import { readSignedIn, subscribeToCookieHints, unknownOnServer } from '../site/cookie-hints';
 
 /**
- * The header's account link (#314, decision 2), from the `signed-in` hint read in the browser so
+ * The header's account link (#314, decision 2), from the `__Host-signed-in` hint read in the browser so
  * cached pages stay cached. The server, and a browser without scripts, render a link to the
  * account page, which sends a guest on to sign in. Then guests get "Увійти", which returns them
  * to this page (`?next=`), and customers "Мій кабінет". Below 1024 px only the icon shows; the

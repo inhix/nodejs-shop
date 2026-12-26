@@ -192,7 +192,10 @@ describe('placeOrder', () => {
         },
       },
     ]);
-    expect(written()).toEqual({ 'cart-count': '0', '__Host-orders': `${ORDER}.${ORDER_TOKEN}` });
+    expect(written()).toEqual({
+      '__Host-cart-count': '0',
+      '__Host-orders': `${ORDER}.${ORDER_TOKEN}`,
+    });
   });
 
   it("keeps the browser's earlier guest orders beside the new one (TP7 of #430)", async () => {
@@ -278,7 +281,7 @@ describe('placeOrder', () => {
 
     await redirectOf(() => placeOrder(IDLE, form()));
 
-    expect(written()).toEqual({ 'cart-count': '0' });
+    expect(written()).toEqual({ '__Host-cart-count': '0' });
   });
 
   it('shows the new total when the price changed, refreshes the page, and makes a new key', async () => {
@@ -448,7 +451,7 @@ describe('placeOrder', () => {
         locale: 'uk',
       });
       expect(written()['__Host-orders']).toBe(`${ORDER}.${ORDER_TOKEN}`);
-      expect(written()['cart-count']).toBe('0');
+      expect(written()['__Host-cart-count']).toBe('0');
     });
 
     it.each<[string, Answer]>([

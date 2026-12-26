@@ -364,6 +364,8 @@ export class NovaPoshtaProvider implements ShippingProvider {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ apiKey: this.options.apiKey, ...request }),
+        // A redirect would take our key along to wherever it points (#605).
+        redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });
       text = await response.text();
