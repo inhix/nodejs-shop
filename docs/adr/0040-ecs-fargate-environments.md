@@ -90,3 +90,19 @@ here, which covers about a week of staging a month, and 400 USD in the private c
 - **Valkey with ElastiCache's durable mode:** no loss on failover with synchronous writes. In the
   price list only for `large` nodes and up, and it changes the engine chosen in ADR 0006. Step 8c
   looks at it again.
+
+## Amendments
+
+- **2026-12-26 (#602): how the database is kept** (owner's decisions).
+  - Backups for 14 days, restorable to any moment. Longer would keep the data of deleted customers
+    longer.
+  - Two users: the owner of the tables runs the migrations, the shop's own user only reads and writes
+    data. An attacker inside the API cannot drop or change tables.
+  - Small updates of Postgres and Redis install themselves on Tuesday night; a new major version is
+    our own change, together with `docker-compose.yml`.
+  - AWS's own encryption keys. Keys of our own would add rights to manage and about 1 USD a month
+    each.
+  - Staging is deleted with its data. Production leaves a final backup.
+  - Redis keeps a replica, not the durable mode, which costs about five times as much and needs
+    Valkey 9 in cluster mode. Events lost in a failover are queued again from the outbox, which keeps
+    them for 7 days, by a command that step 8d adds.
