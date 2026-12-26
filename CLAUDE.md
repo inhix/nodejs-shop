@@ -241,7 +241,7 @@ PR and push to `main`; `pr-title` runs commitlint on the PR title, because it be
 commit message. `docker-build` builds every app image in a matrix,
 waits for each health check, applies the API image's migrations to a real Postgres, then scans
 each image with Trivy. All three are required checks on `main`;
-so are CodeQL (`codeql.yml`) and `dependency-review`. `e2e` and `e2e-admin` (in `ci.yml`) run the storefront's and the admin's Playwright and axe tests; not required yet. `terraform` (`terraform.yml`) runs fmt, validate,
+so are CodeQL (`codeql.yml`) and `dependency-review`. `e2e` and `e2e-admin` (in `ci.yml`) run the storefront's and the admin's Playwright and axe tests, required as well. `terraform` (`terraform.yml`) runs fmt, validate,
 mock-provider tests, tflint and Trivy's misconfiguration scan on `infra/` without AWS credentials. Actions are pinned by commit SHA. Renovate
 (`renovate.json`) opens dependency update PRs weekly.
 
