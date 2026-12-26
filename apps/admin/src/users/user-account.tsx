@@ -9,6 +9,13 @@ export function UserAccount({ user }: { user: AdminUser }) {
   const t = useTranslations('Users');
   const tShell = useTranslations('Shell');
   const time = useOrderTime();
+  if (user.deletedAt !== null) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t('deletedOn', { time: time(user.deletedAt) })}
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-2 text-sm">
       <a

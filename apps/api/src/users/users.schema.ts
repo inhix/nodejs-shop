@@ -54,6 +54,11 @@ export const users = pgTable(
     passwordResetTokenHash: text(),
     /** The reset token works until then: an hour after it was emailed. */
     passwordResetExpiresAt: timestamp({ withTimezone: true }),
+    /**
+     * When an administrator deleted the account (#597): nothing in the row then names anyone. It
+     * stays because orders and the audit log refer to it.
+     */
+    deletedAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (table) => [

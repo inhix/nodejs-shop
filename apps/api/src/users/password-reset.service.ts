@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { Locale } from '@shop/contracts';
-import { and, eq, gt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
@@ -88,7 +88,7 @@ export class PasswordResetService {
     const [user] = await this.db
       .select({ email: users.email, locale: users.locale })
       .from(users)
-      .where(eq(users.id, userId));
+      .where(existing(userId));
     return user;
   }
 
@@ -101,7 +101,7 @@ export class PasswordResetService {
         passwordResetTokenHash: hashSecretToken(token),
         passwordResetExpiresAt: sql`now() + ${RESET_LINK_MS} * interval '1 millisecond'`,
       })
-      .where(eq(users.id, userId))
+      .where(existing(userId))
       .returning({
         email: users.email,
         firstName: users.firstName,
@@ -156,4 +156,9 @@ function liveToken(token: string) {
     eq(users.passwordResetTokenHash, hashSecretToken(token)),
     gt(users.passwordResetExpiresAt, sql`now()`),
   );
+}
+
+/** A deleted account has no email to write to and no password to set (#597). */
+function existing(userId: string) {
+  return and(eq(users.id, userId), isNull(users.deletedAt));
 }

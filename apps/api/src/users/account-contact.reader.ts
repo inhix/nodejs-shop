@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Locale } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -21,7 +21,7 @@ export interface AccountContact {
 export class AccountContactReader {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
-  /** `undefined` when the account is gone. */
+  /** `undefined` when the account is gone or deleted (#597). */
   async contactOf(userId: string): Promise<AccountContact | undefined> {
     const [user] = await this.db
       .select({
@@ -31,7 +31,7 @@ export class AccountContactReader {
         locale: users.locale,
       })
       .from(users)
-      .where(eq(users.id, userId));
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)));
     if (user === undefined) return undefined;
     const { email, firstName, verifiedAt, locale } = user;
     return { email, confirmedName: verifiedAt === null ? null : firstName, locale };

@@ -708,6 +708,19 @@ export class OrdersService {
     return rows.map((row) => row.id);
   }
 
+  /** This account's orders, and which have ended (`TERMINAL_ORDER_STATUSES`, #597). */
+  async ordersOfAccount(
+    userId: string,
+    tx: Transaction,
+  ): Promise<{ id: string; ended: boolean }[]> {
+    const rows = await tx
+      .select({ id: orders.id, status: orders.status })
+      .from(orders)
+      .where(eq(orders.userId, userId));
+    const terminal: readonly OrderStatus[] = TERMINAL_ORDER_STATUSES;
+    return rows.map(({ id, status }) => ({ id, ended: terminal.includes(status) }));
+  }
+
   /** Whether the order holds nothing but samples: it is paid by card only (ADR 0034). */
   async hasOnlySamples(orderId: string): Promise<boolean> {
     const kinds = await this.db

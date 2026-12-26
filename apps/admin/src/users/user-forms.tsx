@@ -2,7 +2,7 @@
 
 import { ROLES } from '@shop/contracts';
 import type { AdminUser } from '@shop/contracts';
-import { Alert, AlertDescription, Button, buttonVariants } from '@shop/ui';
+import { Alert, AlertDescription, Button, buttonVariants, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 import type { ReactNode } from 'react';
@@ -66,7 +66,9 @@ export function UserForms({ user, own }: UserFormsProps) {
           </Alert>
         )}
       </div>
-      {own ? (
+      {user.deletedAt !== null ? (
+        <p>{t('deleted')}</p>
+      ) : own ? (
         <p>{t('own')}</p>
       ) : canGetRole ? (
         // The key closes the form once the role has changed.
@@ -86,8 +88,23 @@ export function UserForms({ user, own }: UserFormsProps) {
       ) : (
         <p>{t('role.notYet')}</p>
       )}
-      {confirm('sessions', t(own ? 'sessions.ownQuestion' : 'sessions.question'))}
+      {user.deletedAt === null &&
+        confirm('sessions', t(own ? 'sessions.ownQuestion' : 'sessions.question'))}
       {!own && user.secondFactor && confirm('secondFactor', t('secondFactor.question'))}
+      {user.deletedAt === null &&
+        user.role === 'customer' &&
+        confirm(
+          'delete',
+          t('delete.question'),
+          <FormField
+            name="email"
+            type="email"
+            label={t('delete.field')}
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />,
+        )}
     </section>
   );
 }
