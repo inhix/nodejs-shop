@@ -1,9 +1,13 @@
 import { refreshSession } from '@shop/next-session/session-refresh';
+import type { Locale } from 'next-intl';
 import createMiddleware from 'next-intl/middleware';
-import type { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
 
 import { getConfig, mediaOrigin } from './config';
+import { MESSAGES } from './i18n/messages';
 import { routing } from './i18n/routing';
+import { NO_PRODUCT_SLUG, productGate } from './product/product-gate';
 import { contentSecurityPolicy } from './security/content-security-policy';
 
 const localeRouting = createMiddleware(routing);
@@ -25,20 +29,59 @@ export function pageContentSecurityPolicy(): string {
 
 /**
  * Locale routing (ADR 0025). `/catalog` renders `[locale]=uk` and `/en/catalog` renders English;
- * `/uk/catalog` redirects to `/catalog`, so each page has one URL per language. Then the
+ * `/uk/catalog` redirects to `/catalog`, so each page has one URL per language. Then a
+ * product address not seen before is looked up for the visitor who asks (#586). Then the
  * session cookie follows the API session's sliding expiry (ADR 0012): server components cannot
  * write cookies, the proxy can. Last, pages get their Content-Security-Policy, which replaces
  * the baseline from `next.config.ts` (ADR 0027), and `X-Robots-Tag: noindex` while the shop is
  * not indexable (#338).
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  const response = localeRouting(request);
+  let response = localeRouting(request);
+  // A redirect asks again under the address it leads to.
+  if (!response.headers.has('location')) {
+    const gate = await productGate(request.nextUrl.pathname, request.headers);
+    if ('retryAfter' in gate) return tooManyRequests(request, gate.retryAfter);
+    if (!gate.open) response = productNotFound(request, response);
+  }
   await refreshSession(request, response, getConfig().API_URL);
   response.headers.set('content-security-policy', pageContentSecurityPolicy());
   // Out of search results unless the shop is switched to indexable (#338, decision 5):
   // local development and the demo. `robots.txt` says the same to crawlers that read it.
   if (!getConfig().STOREFRONT_INDEXABLE) response.headers.set('x-robots-tag', 'noindex, nofollow');
   return response;
+}
+
+/** The language the address asks for, as in `routing`: Ukrainian has no prefix. */
+function pathLocale(request: NextRequest): Locale {
+  return /^\/en(\/|$)/.test(request.nextUrl.pathname) ? 'en' : 'uk';
+}
+
+/**
+ * The page of a product that cannot exist, which is the 404 (`getProduct`), with the address in the
+ * browser unchanged. Keeps what locale routing told the page.
+ */
+function productNotFound(request: NextRequest, routed: NextResponse): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = `/${pathLocale(request)}/product/${NO_PRODUCT_SLUG}`;
+  const headers = new Headers(routed.headers);
+  headers.delete('x-middleware-next');
+  return NextResponse.rewrite(url, { headers });
+}
+
+/** Plain text: rendering a page costs more than this visitor should get now. */
+async function tooManyRequests(request: NextRequest, retryAfter: string): Promise<NextResponse> {
+  const locale = pathLocale(request);
+  const messages = await MESSAGES[locale]();
+  return new NextResponse(messages.Catalog.errors.rateLimited, {
+    status: 429,
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'content-language': locale,
+      'retry-after': retryAfter,
+      'cache-control': 'no-store',
+    },
+  });
 }
 
 export const config = {
