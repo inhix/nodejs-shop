@@ -138,6 +138,7 @@ describe('confirmPasswordReset', () => {
       '__Host-session-check': '',
       '__Host-signed-in': '',
       '__Host-cart-count': '',
+      '__Host-orders': '',
     });
   });
 

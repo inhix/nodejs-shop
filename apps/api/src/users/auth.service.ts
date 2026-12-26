@@ -353,6 +353,8 @@ export class AuthService {
     // attempt is counted first; only a wrong current password keeps its slot (ADR 0016).
     await this.rateLimiter.consume(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
     let wrongPassword = false;
+    let slotTaken = false;
+    let done = false;
     try {
       const [account] = await this.db
         .select({ passwordHash: users.passwordHash })
@@ -369,6 +371,10 @@ export class AuthService {
       // Compared only once the current password is verified, so it reveals nothing.
       if (request.newPassword === request.currentPassword) throw unchangedPassword();
       await this.rejectIfBreached(request.newPassword, '/newPassword');
+      // Each change sends an email (#613). Taken before the change, so parallel ones cannot pass the
+      // limit, and given back below unless the password really changed.
+      await this.rateLimiter.consume(RATE_LIMITS.passwordChangesPerUser, user.id);
+      slotTaken = true;
 
       const passwordHash = await hashPassword(request.newPassword);
       const changed = await this.db.transaction(async (tx) => {
@@ -402,6 +408,7 @@ export class AuthService {
         wrongPassword = true;
         throw incorrectCurrentPassword();
       }
+      done = true;
       this.logger.log({ userId: user.id, ip: client.ip }, 'Password changed');
       return changed;
     } finally {
@@ -413,6 +420,9 @@ export class AuthService {
       }
       if (!wrongPassword) {
         await this.rateLimiter.release(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
+      }
+      if (slotTaken && !done) {
+        await this.rateLimiter.release(RATE_LIMITS.passwordChangesPerUser, user.id);
       }
     }
   }

@@ -212,6 +212,39 @@ describe('POST /admin/users/{id}/deletion (real Postgres, #597)', () => {
     );
   });
 
+  it('counts guest orders with the confirmed email, but not with an unconfirmed one (#613)', async () => {
+    const guestOrderOf = async (person: Account) => {
+      const orderId = await order(person.id);
+      await database.db
+        .update(orders)
+        .set({ userId: null, accessTokenHash: randomUUID(), customerEmail: person.email })
+        .where(eq(orders.id, orderId));
+    };
+    const confirmed = await account();
+    await guestOrderOf(confirmed);
+    expect(codeOf(await remove(confirmed))).toBe('orders_in_progress');
+
+    // Anyone can sign up with somebody else's address: that person's orders are not theirs.
+    const unconfirmed = await account();
+    await guestOrderOf(unconfirmed);
+    await database.db
+      .update(users)
+      .set({ emailVerifiedAt: null })
+      .where(eq(users.id, unconfirmed.id));
+    expect((await remove(unconfirmed)).statusCode).toBe(204);
+  });
+
+  it('ends a password reset link sent before', async () => {
+    const person = await account();
+    const issued = await app.get(PasswordResetService, { strict: false }).issueToken(person.id);
+    expect((await remove(person)).statusCode).toBe(204);
+    const used = await call('POST', '/auth/password-reset/confirm', undefined, {
+      token: issued?.token,
+      newPassword: 'another horse battery staple',
+    });
+    expect([used.statusCode, codeOf(used)]).toEqual([400, 'invalid_password_reset_token']);
+  });
+
   it('is refused until money paid twice is given back, a refused refund included', async () => {
     const person = await account();
     const orderId = await order(person.id);

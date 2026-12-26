@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
+import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashSessionToken, newSessionToken } from '../../src/users/session-policy.js';
 import { sessions } from '../../src/users/users.schema.js';
@@ -294,6 +295,33 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
       expect(await statusOfMe(second.token)).toBe(200);
       expect((await login(first.user.email, NEW_PASSWORD)).statusCode).toBe(401);
       expect((await login(first.user.email, PASSWORD)).statusCode).toBe(200);
+    });
+
+    it('allows five changes an hour, not counting refused ones, each with one email (#613)', async () => {
+      let { token, user } = await registered();
+      let current = PASSWORD;
+      const change = (newPassword: string) =>
+        changePassword(token, { currentPassword: current, newPassword });
+      // Fails after its slot was taken, so the slot must come back.
+      const undo = await failInsertsInto(database.pool, 'sessions', 'user_id', user.id);
+      try {
+        expect((await change(NEW_PASSWORD)).statusCode).toBe(500);
+      } finally {
+        await undo();
+      }
+      for (let made = 0; made < RATE_LIMITS.passwordChangesPerUser.limit; made += 1) {
+        const next = current === PASSWORD ? NEW_PASSWORD : PASSWORD;
+        const response = await change(next);
+        expect(response.statusCode).toBe(200);
+        ({ token, user } = sessionSchema.parse(response.json()));
+        current = next;
+      }
+      const refused = await change(current === PASSWORD ? NEW_PASSWORD : PASSWORD);
+      expect(refused.statusCode).toBe(429);
+      expect(Number(refused.headers['retry-after'])).toBeGreaterThan(3_000);
+      expect(await statusOfMe(token)).toBe(200);
+      expect((await login(user.email, current)).statusCode).toBe(200);
+      expect(await passwordEvents(user.id)).toHaveLength(RATE_LIMITS.passwordChangesPerUser.limit);
     });
 
     it('requires a session', async () => {

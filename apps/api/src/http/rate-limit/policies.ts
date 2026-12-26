@@ -149,6 +149,16 @@ export const RATE_LIMITS = {
     whenRedisIsDown: 'count-in-memory',
   },
   /**
+   * Passwords really changed on `POST /me/password`, per user (#613): each sends an email, perhaps to
+   * an address its owner never confirmed. In memory while Redis is down, as the emails wait.
+   */
+  passwordChangesPerUser: {
+    scope: 'password-changed-user',
+    limit: 5,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /**
    * Wrong second factor codes, per staff account (ADR 0037). Only someone who knows the password
    * gets to try, and a guess has 3 chances in a million (one per accepted 30-second step), so 5
    * per 15 minutes keep guessing hopeless. In memory while Redis is down, like failed logins.

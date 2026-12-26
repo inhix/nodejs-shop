@@ -10,6 +10,7 @@ import { clearSession } from '@shop/next-session/session';
 
 import { getApiClient } from '../api-client';
 import { clearedCartCountCookie } from '../cart/cart-cookie';
+import { clearedOrdersCookie } from '../checkout/order-cookie';
 import { redirect } from '../i18n/navigation';
 import type { AuthFormState } from './form-actions';
 import { invalid, localeOf, refill, refused, send, write } from './form-actions';
@@ -64,7 +65,8 @@ export async function confirmPasswordReset(
     return refused(toApiError(answer.error, answer.response), answer.response, {});
   }
   await clearSession();
-  await write([clearedCartCountCookie()]);
+  // As at sign-out: guest orders this browser could open too (#613).
+  await write([clearedCartCountCookie(), clearedOrdersCookie()]);
   return redirect({
     href: { pathname: '/login', query: { reset: '1' } },
     locale: localeOf(form),

@@ -623,7 +623,8 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   (`POST /admin/users/{id}/deletion`). The row stays with `deleted_at`, a placeholder name and an
   `@deleted.invalid` email; password, tokens, phone, sessions and cart go. Orders keep their own
   contacts, and discount uses and cash on delivery blocks stay. It is refused while an order has not
-  ended or excess money has not been given back. The audit entry says who and when, not what was
+  ended or excess money has not been given back, guest orders with the account's verified email
+  included (#613). The audit entry says who and when, not what was
   removed; `user.renamed` entries from a time as staff stay, because the log is append-only. Nothing
   is written to a deleted row or emailed to it.
 - **Carrier directories:** `delivery_cities` and `pickup_points` hold every carrier's cities
