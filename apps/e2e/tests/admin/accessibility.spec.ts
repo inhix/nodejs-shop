@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 
 import type { Page, TestInfo } from '@playwright/test';
 
-import { checkAccessibility, expect } from '../shop.js';
-import { create, idOf, test } from './admin.js';
+import { checkAccessibility, create, expect } from '../shop.js';
+import { idOf, test } from './admin.js';
 
 /** Opens each page, checks it is that page and not an error or a sign-in, then runs axe. */
 async function checkPages(

@@ -10,7 +10,9 @@ import {
   fillCheckout,
   hydrated,
   linkIn,
+  newCustomer,
   placeOrder,
+  signIn,
   stack,
   test,
   uniqueEmail,
@@ -201,4 +203,66 @@ test('a session ended during checkout asks to sign in again, and the cart is the
 
   await expect(page).toHaveURL(/\/checkout$/);
   await expect(page.getByRole('button', { name: 'Підтвердити замовлення' })).toBeVisible();
+});
+
+test("a guest's cart is still there after signing in, with what the account's had (#582)", async ({
+  page,
+  browser,
+}) => {
+  const customer = await newCustomer();
+  // The account's own cart, filled on another device.
+  const elsewhere = await browser.newContext();
+  try {
+    const other = await elsewhere.newPage();
+    await other.goto('/login');
+    await signIn(other, customer);
+    await expect(other).toHaveURL(/\/account$/);
+    await addToCart(other, stack().products.sneakers);
+  } finally {
+    await elsewhere.close();
+  }
+
+  await addToCart(page, stack().products.hat);
+  await page.goto('/login');
+  await signIn(page, customer);
+  await expect(page).toHaveURL(/\/account$/);
+
+  await page.goto('/cart');
+  const lines = page.getByRole('list', { name: 'Товари в кошику' });
+  await expect(lines.getByRole('link', { name: 'Шапка' }).first()).toBeVisible();
+  await expect(lines.getByRole('link', { name: 'Кеди' }).first()).toBeVisible();
+  await expect(page.getByText('1 599,00 ₴').first()).toBeVisible();
+});
+
+test('a forgotten password is changed through the emailed link, which works once (#582)', async ({
+  page,
+}) => {
+  const customer = await newCustomer();
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'Забули пароль?' }).click();
+  const send = page.getByRole('button', { name: 'Надіслати посилання' });
+  await hydrated(send);
+  await page.getByLabel('Електронна пошта').fill(customer.email);
+  await send.click();
+  await expect(page.getByText(/ми надіслали посилання/)).toBeVisible();
+
+  const link = linkIn(await emailText(customer.email, 'Відновлення пароля'), /^\/reset-password$/);
+  const setPassword = async (password: string) => {
+    await page.goto('about:blank');
+    await page.goto(link);
+    await page.getByLabel('Новий пароль', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Зберегти пароль' }).click();
+  };
+  const changed = { ...customer, password: randomBytes(12).toString('base64url') };
+  await setPassword(changed.password);
+  await expect(page.getByText('Пароль змінено. Увійдіть з новим паролем.')).toBeVisible();
+
+  await signIn(page, customer);
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole('main').getByRole('alert')).toBeVisible();
+  await signIn(page, changed);
+  await expect(page).toHaveURL(/\/account$/);
+
+  await setPassword(randomBytes(12).toString('base64url'));
+  await expect(page.getByRole('button', { name: 'Надіслати посилання' })).toBeVisible();
 });

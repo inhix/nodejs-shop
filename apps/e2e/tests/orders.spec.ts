@@ -1,8 +1,16 @@
+import { randomBytes } from 'node:crypto';
+
+import type { Page } from '@playwright/test';
+
+import { runSql } from '../stack/containers.js';
+import { CONTAINERS } from '../stack/stack-config.js';
 import {
   addToCart,
+  create,
   emailText,
   expect,
   fillCheckout,
+  hydrated,
   linkIn,
   placeOrder,
   stack,
@@ -124,4 +132,126 @@ test('a new city takes the old branch away, so no parcel goes to the wrong city 
   await placeOrder(page, /Оплата при отриманні/);
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
   await expect(page.getByText('Дослідне, Нова, 7')).toBeVisible();
+});
+
+/** Orders a hat by card, and the bank declines it: back on the order page, which says so. */
+async function declinedOrder(page: Page): Promise<void> {
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, phone: uniquePhone() });
+  await placeOrder(page, /Карткою онлайн — monobank/);
+  await expect(page).toHaveURL(/127\.0\.0\.1:4119\/monobank\/pay\//);
+  await page.getByRole('button', { name: 'failure' }).click();
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}\?from=bank$/);
+  await expect(
+    page.getByText('Банк відхилив оплату. Спробуйте ще раз або іншу картку.'),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Очікує оплати').first()).toBeVisible();
+}
+
+test('the bank declines the card, and the customer pays again (#582)', async ({ page }) => {
+  await declinedOrder(page);
+  const order = new URL(page.url()).pathname;
+
+  const pay = page.getByRole('button', { name: 'Оплатити', exact: true });
+  await hydrated(pay);
+  await page.getByRole('radio', { name: /Карткою онлайн — monobank/ }).check();
+  await pay.click();
+  await expect(page).toHaveURL(/127\.0\.0\.1:4119\/monobank\/pay\//);
+  await expect(page.getByText('300.00 UAH')).toBeVisible();
+  await page.getByRole('button', { name: 'success' }).click();
+
+  // The same order, not a second one.
+  await expect(page).toHaveURL(new RegExp(`${order}\\?from=bank$`));
+  await expect(page.getByText('Оплату отримано.')).toBeVisible({ timeout: 30_000 });
+  await expect(pay).toBeHidden();
+});
+
+test('the bank declines the card, and the customer switches to cash on delivery (#582)', async ({
+  page,
+}) => {
+  await declinedOrder(page);
+  const change = page.getByRole('button', { name: 'Оплатити при отриманні' });
+  await hydrated(change);
+  await change.click();
+  await expect(page.getByText('Прийнято, оплата при отриманні').first()).toBeVisible();
+  await expect(page.getByText('Оплата при отриманні у відділенні.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Оплатити', exact: true })).toBeHidden();
+});
+
+test('a customer cancels an order, and its last piece is on sale again (#582)', async ({
+  page,
+  browser,
+}) => {
+  const lastPiece = `
+    UPDATE stock_levels SET on_hand = reserved + 1, version = version + 1
+    WHERE variant_id = (SELECT id FROM product_variants WHERE sku = 'E2E-SNK-41');`;
+  runSql(CONTAINERS.postgres, lastPiece);
+  const openSize41 = async (visitor: Page) => {
+    await visitor.goto(`/product/${stack().products.sneakers}`);
+    const size = visitor
+      .getByRole('navigation', { name: 'Розмір' })
+      .getByRole('link', { name: '41' });
+    await hydrated(size);
+    await size.click();
+    await expect(visitor.getByText('Розмір: 41')).toBeVisible();
+    const add = visitor.getByRole('button', { name: 'Додати в кошик' });
+    await hydrated(add);
+    return add;
+  };
+  const elsewhere = await browser.newContext();
+  try {
+    // Someone else has the page open before the last piece is ordered.
+    const other = await elsewhere.newPage();
+    const otherAdd = await openSize41(other);
+
+    await (await openSize41(page)).click();
+    await expect(page.getByText('Додано в кошик')).toBeVisible();
+    await fillCheckout(page, { ...guest, phone: uniquePhone() });
+    await placeOrder(page, /Оплата при отриманні/);
+    await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+
+    await otherAdd.click();
+    await expect(other.getByText('Стільки немає в наявності.')).toBeVisible();
+
+    const cancel = page.getByRole('button', { name: 'Скасувати замовлення' });
+    await hydrated(cancel);
+    await cancel.click();
+    await page.getByRole('button', { name: 'Так, скасувати' }).click();
+    await expect(page.getByText('Скасовано').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Купити знову' })).toBeVisible();
+
+    await otherAdd.click();
+    await expect(other.getByText('Додано в кошик')).toBeVisible();
+  } finally {
+    await elsewhere.close();
+    runSql(CONTAINERS.postgres, lastPiece.replace('reserved + 1', 'reserved + 100'));
+  }
+});
+
+test('a discount code lowers the total, and the order shows it (#582)', async ({ page }) => {
+  // A new code each time: a retry must not find the first try's.
+  const code = `E2E-${randomBytes(4).toString('hex').toUpperCase()}`;
+  await create('/admin/discount-codes', { code, value: { kind: 'percent', percent: 10 } });
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { ...guest, phone: uniquePhone() });
+
+  // The page has two of these, one hidden: below the form on a phone, in the summary otherwise.
+  const field = page.getByLabel('Маєте промокод?').filter({ visible: true });
+  const apply = page.getByRole('button', { name: 'Застосувати' }).filter({ visible: true });
+  await field.fill('E2E-NONE');
+  await apply.click();
+  await expect(page.getByRole('main').getByRole('alert').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('270,00 ₴')).toHaveCount(0);
+
+  await field.fill(code.toLowerCase());
+  await apply.click();
+  await expect(
+    page.getByText(`Промокод ${code} застосовано`).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(page.getByText('270,00 ₴').filter({ visible: true }).first()).toBeVisible();
+
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  await expect(page.getByText('−30,00 ₴')).toBeVisible();
+  await expect(page.getByText('270,00 ₴')).toBeVisible();
 });
