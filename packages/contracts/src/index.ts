@@ -29,6 +29,7 @@ export * from './catalog/details.js';
 export * from './catalog/admin-categories.js';
 export * from './catalog/admin-products.js';
 export * from './catalog/admin-images.js';
+export * from './catalog/image-metadata.js';
 export * from './catalog/searches.js';
 export * from './catalog/store.js';
 export * from './cart/cart.js';

@@ -36,6 +36,10 @@ export interface ObjectStorage {
   presignUpload(key: string, policy: UploadPolicy): Promise<PresignedUpload>;
   /** The object's size and type, or undefined when there is none. */
   head(key: string): Promise<StoredObject | undefined>;
+  /** The whole object; undefined when there is none. */
+  read(key: string): Promise<Uint8Array | undefined>;
+  /** Writes an object, replacing any at this key. */
+  write(key: string, content: Uint8Array, contentType: string): Promise<void>;
   /** Up to the first `length` bytes of the object. */
   readStart(key: string, length: number): Promise<Uint8Array>;
   /**
