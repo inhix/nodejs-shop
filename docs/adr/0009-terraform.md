@@ -1,6 +1,6 @@
 # 0009. Terraform for AWS infrastructure
 
-- Status: Accepted
+- Status: Accepted (who applies: settled by 0042, no apply role in CI)
 - Date: 2026-11-26
 
 ## Context
