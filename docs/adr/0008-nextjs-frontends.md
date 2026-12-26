@@ -117,7 +117,8 @@ held for each cached `fetch` on the home page and in the header's menu.
 - **Product page:** `expireTime: 300` in `next.config.ts`, the same as `revalidate`. Past it Next.js
   makes the page first and then answers. Its documentation describes `expireTime` only as the
   `Cache-Control` value for CDNs (it no longer allows them `stale-while-revalidate` either); that
-  the server itself waits was read in the source of 16.4.6 and checked against a production build.
+  the server itself waits was read in the source of 16.4.6 and checked against a production build
+  (again with 16.5.3, #616).
   **Check it again when Next.js is upgraded:** a page left alone for longer than five minutes must
   answer `x-nextjs-cache: REVALIDATED`, not `STALE`.
 - **What renders per request** (home page, header categories, the category list of catalog pages
