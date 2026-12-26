@@ -1,6 +1,11 @@
 import { fileURLToPath } from 'node:url';
 
-import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { GenericContainer, Wait } from 'testcontainers';
 
 import { composeImage } from './images.js';
@@ -11,6 +16,7 @@ const S3_CONFIG = fileURLToPath(new URL('../../../../docker/seaweedfs/s3.json', 
 const BUCKET = 'shop-media';
 const ACCESS_KEY = 'test-access-key';
 const SECRET_KEY = 'test-secret-key';
+const WARM_UP_KEY = 'warm-up';
 
 export interface StorageSettings {
   readonly S3_BUCKET: string;
@@ -58,6 +64,11 @@ export async function startStorage(): Promise<TestStorage> {
     credentials: { accessKeyId: ACCESS_KEY, secretAccessKey: SECRET_KEY },
   });
   await client.send(new CreateBucketCommand({ Bucket: BUCKET }));
+  // A new SeaweedFS takes about 8 seconds over its first write. The app's client gives up after 5
+  // and tries again, but SeaweedFS still finishes the abandoned write later, over whatever a test
+  // has written since (#610). This client has no time limit, so nothing is abandoned.
+  await client.send(new PutObjectCommand({ Bucket: BUCKET, Key: WARM_UP_KEY, Body: 'ready' }));
+  await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: WARM_UP_KEY }));
   return {
     settings,
     client,
