@@ -47,6 +47,8 @@ COPY --from=builder /prod/api/node_modules ./node_modules
 COPY --from=builder /prod/api/dist ./dist
 # Applied by the deploy step `node dist/database/migrate.js`, never on startup.
 COPY --from=builder /repo/apps/api/migrations ./migrations
+# The database's certificate authorities on AWS, named by `sslrootcert` in DATABASE_URL.
+COPY --from=builder /repo/apps/api/certs ./certs
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \

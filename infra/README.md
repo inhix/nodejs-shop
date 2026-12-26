@@ -138,8 +138,8 @@ from its description, for example:
 
 Terraform makes them; nobody needs to know them. To replace them, raise `password_version` of the
 `database` module by one and apply. The shop cannot reach the database from then until its services
-are replaced and the setup command for the shop's own user has run (both come in later steps), so do
-it at a quiet hour. If the apply stops halfway, the database and the secrets may no longer match:
+are replaced and `setup-app-user` has run ([runbook](../docs/runbooks/database-user.md)), so do it at a
+quiet hour. If the apply stops halfway, the database and the secrets may no longer match:
 raise the number again and apply.
 
 Redis has a `password_version` of its own, in the `redis` module, and changing it does not interrupt

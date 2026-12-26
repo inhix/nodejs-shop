@@ -111,3 +111,8 @@ here, which covers about a week of staging a month, and 400 USD in the private c
     them for 7 days, by a command that step 8d adds.
 - **2026-12-26 (#607): deleted photos are kept 14 days**, as long as the database's backups. A restored
   database may name photos that were deleted since; without them it would show broken pictures.
+- **2026-12-26 (#589, step 8d): the shop's own database user.** `setup-app-user` creates it after the first
+  migration (`docs/runbooks/database-user.md`), on AWS and on any other server. In the audit log and the
+  orders' status history it can only read and add. The certificates of Amazon RDS are trusted for the
+  database connection only (`sslrootcert`), not for every connection the API makes
+  (`NODE_EXTRA_CA_CERTS`). All integration tests run the API as this user.

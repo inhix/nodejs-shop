@@ -6,6 +6,7 @@ import type { TestProject } from 'vitest/node';
 
 import { runMigrations } from '../../src/database/migrator.js';
 import { composeImage } from './images.js';
+import { createAppUser } from './postgres.js';
 
 const MIGRATIONS = fileURLToPath(new URL('../../migrations', import.meta.url));
 
@@ -46,6 +47,7 @@ export async function setup(project: TestProject): Promise<() => Promise<void>> 
     template.pathname = `/${TEMPLATE}`;
     // The migrator closes its connection when done: a template must have none while cloned.
     await runMigrations({ databaseUrl: template.toString(), migrationsFolder: MIGRATIONS });
+    await createAppUser(template.toString());
     // From now on nobody can connect to the template by mistake and block the clones.
     await query(
       adminUrl,
