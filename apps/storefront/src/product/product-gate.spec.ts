@@ -4,6 +4,8 @@ import type { productGate as ProductGate } from './product-gate';
 
 /** What the API answers, or no answer. */
 let api: number | 'down';
+/** The product's address now; the one asked for unless a test moves it. */
+let movedTo: string | undefined;
 let asked: Request[];
 let productGate: typeof ProductGate;
 
@@ -16,9 +18,13 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', (request: Request) => {
     asked.push(request);
     if (api === 'down') return Promise.reject(new TypeError('fetch failed'));
-    return Promise.resolve(Response.json({}, { status: api, headers: { 'retry-after': '17' } }));
+    const slug = movedTo ?? new URL(request.url).pathname.split('/').at(-1);
+    return Promise.resolve(
+      Response.json({ slug }, { status: api, headers: { 'retry-after': '17' } }),
+    );
   });
   api = 200;
+  movedTo = undefined;
   asked = [];
   // The known products live in the module.
   vi.resetModules();
@@ -26,6 +32,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -61,6 +68,39 @@ describe('productGate (#586)', () => {
     await productGate('/product/lon', visitor);
     api = 429;
     expect(await productGate('/product/shovk', visitor)).toEqual({ open: false, retryAfter: '17' });
+    expect(await productGate('/product/lon', visitor)).toEqual({ open: true });
+  });
+
+  it('sends a former address to the current one, in the same language (#626)', async () => {
+    movedTo = 'lon-novyi';
+    for (const [from, to] of [
+      ['/product/lon', '/product/lon-novyi'],
+      ['/en/product/lon/', '/en/product/lon-novyi'],
+      ['/%65n/product/lon', '/en/product/lon-novyi'],
+    ] as const) {
+      expect(await productGate(from, visitor)).toEqual({ open: false, movedTo: to });
+    }
+    expect(await productGate('/product/lon-novyi', visitor)).toEqual({ open: true });
+  });
+
+  it('notices within five minutes that a known product has moved (#626)', async () => {
+    vi.useFakeTimers({ now: 0, toFake: ['Date'] });
+    await productGate('/product/lon', visitor);
+    movedTo = 'lon-novyi';
+    vi.setSystemTime(299_999);
+    expect(await productGate('/product/lon', visitor)).toEqual({ open: true });
+    vi.setSystemTime(300_000);
+    expect(await productGate('/product/lon', visitor)).toEqual({
+      open: false,
+      movedTo: '/product/lon-novyi',
+    });
+  });
+
+  it('shows a product known for longer to a visitor past their limit', async () => {
+    vi.useFakeTimers({ now: 0, toFake: ['Date'] });
+    await productGate('/product/lon', visitor);
+    vi.setSystemTime(300_000);
+    api = 429;
     expect(await productGate('/product/lon', visitor)).toEqual({ open: true });
   });
 

@@ -145,6 +145,8 @@ erDiagram
     users ||--o{ addresses : has
     categories ||--o{ categories : parent_of
     categories ||--o{ products : contains
+    categories ||--o{ category_old_slugs : "was at"
+    products ||--o{ product_old_slugs : "was at"
     products ||--|{ product_variants : has
     products ||--o{ product_images : has
     products ||--o| product_details : described_by
@@ -215,6 +217,14 @@ erDiagram
         text status "draft | active | archived"
         int sample_price_amount "> 0, fabric only; null: no samples (ADR 0034)"
         timestamptz deleted_at
+    }
+    category_old_slugs {
+        text slug PK "a former address (#626)"
+        uuid category_id FK
+    }
+    product_old_slugs {
+        text slug PK "a former address (#626)"
+        uuid product_id FK
     }
     product_variants {
         uuid id PK
@@ -612,7 +622,9 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
   `POST /me/cart/merge` (#161): lines add up to at most 99 each, every line is kept even past
   50, and the guest cart is deleted.
 - **Catalog:** `sku` and slugs are unique among all rows, deleted ones included, so an old
-  order's SKU never points to a different product. An image's variant must belong to the same
+  order's SKU never points to a different product. A changed slug is kept in
+  `product_old_slugs` or `category_old_slugs`, so old links lead to the current address; whoever
+  takes a former slug takes it over, so one is never both current and former (#626). An image's variant must belong to the same
   product (a two-column foreign key to `product_variants (id, product_id)`). Translatable JSONB
   columns must be objects with a non-empty `uk`. Variant attributes are a flat object such as
   `{ "size": "42" }`; which keys a category uses is defined with admin catalog management.

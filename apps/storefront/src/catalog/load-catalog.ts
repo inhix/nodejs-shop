@@ -1,5 +1,10 @@
 import 'server-only';
-import { storeProductFacetsSchema, storeProductListSchema } from '@shop/contracts';
+import {
+  categorySchema,
+  slugSchema,
+  storeProductFacetsSchema,
+  storeProductListSchema,
+} from '@shop/contracts';
 import type { Category, Locale, StoreProductFacets, StoreProductList } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import type { Loaded } from '@shop/next-session/api-result';
@@ -25,6 +30,19 @@ export const getCategories = cache(
     return loadCategories(await getApiClient(), locale);
   },
 );
+
+/**
+ * The current address of a category that is not in the list: another than `slug` when it has moved
+ * (#626), `null` when there is none or nobody can say. Asked as the visitor, like the list.
+ */
+export async function currentCategorySlug(slug: string, locale: Locale): Promise<string | null> {
+  if (!slugSchema.safeParse(slug).success) return null;
+  const client = await getApiClient();
+  const loaded = await load(categorySchema, () =>
+    client.GET('/store/categories/{slug}', { params: { path: { slug }, query: { locale } } }),
+  );
+  return loaded.ok ? loaded.data.slug : null;
+}
 
 export async function getProducts(query: StoreProductsQuery): Promise<Loaded<StoreProductList>> {
   const client = await getApiClient();

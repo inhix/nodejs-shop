@@ -3,6 +3,7 @@ import {
   adminCategorySchema,
   adminProductSchema,
   adminVariantSchema,
+  categorySchema,
   problemDetailsSchema,
   validationProblemSchema,
   productDetailSchema,
@@ -422,6 +423,118 @@ describe('storefront catalog (real Postgres)', () => {
       url: `/store/products?category=${gone.slug}`,
     });
     expect(products.statusCode).toBe(404);
+  });
+
+  describe('former addresses (#626)', () => {
+    const productAt = async (slug: string) => {
+      const response = await app.inject({ method: 'GET', url: `/store/products/${slug}` });
+      return response.statusCode === 200
+        ? productDetailSchema.parse(response.json()).slug
+        : response.statusCode;
+    };
+    const categoryAt = async (slug: string) => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/store/categories/${slug}?locale=en`,
+      });
+      return response.statusCode === 200
+        ? categorySchema.parse(response.json()).slug
+        : response.statusCode;
+    };
+    const editProduct = async (id: string, change: Record<string, unknown>) => {
+      const current = await app.inject({
+        method: 'GET',
+        url: `/admin/products/${id}`,
+        headers: { authorization: `Bearer ${staffToken}` },
+      });
+      const { version } = adminProductSchema.parse(current.json());
+      return admin('PATCH', `/admin/products/${id}`, { version, ...change });
+    };
+
+    it('finds a product by every address it had, and says where it is now', async () => {
+      const { id, slug: first } = await newProduct(category.other.id, [100]);
+      const [second, third] = [unique('second'), unique('third')];
+      await editProduct(id, { slug: second });
+      await editProduct(id, { slug: third });
+      for (const slug of [first, second, third]) expect(await productAt(slug)).toBe(third);
+
+      // Back to the first: it is the address again, and the others lead to it.
+      await editProduct(id, { slug: first });
+      for (const slug of [first, second, third]) expect(await productAt(slug)).toBe(first);
+    });
+
+    it('leaves a former address to the product that takes it, hidden or not', async () => {
+      const moved = await newProduct(category.other.id, [100]);
+      await editProduct(moved.id, { slug: unique('moved') });
+      const other = await newProduct(category.other.id, [100]);
+      expect((await editProduct(other.id, { slug: moved.slug })).statusCode).toBe(200);
+      expect(await productAt(moved.slug)).toBe(moved.slug);
+
+      await editProduct(other.id, { status: 'archived' });
+      expect(await productAt(moved.slug)).toBe(404);
+      expect(await productAt(other.slug)).toBe(404);
+    });
+
+    it('leaves a former address to a new product and a new category', async () => {
+      const moved = await newProduct(category.other.id, [100]);
+      await editProduct(moved.id, { slug: unique('moved') });
+      const taken = await admin('POST', '/admin/products', {
+        categoryId: category.other.id,
+        name: { uk: 'Новий' },
+        slug: moved.slug,
+        status: 'draft',
+        variants: [{ sku: unique('SKU'), price: { amount: 100, currency: 'UAH' }, attributes: {} }],
+      });
+      expect(taken.statusCode).toBe(201);
+      expect(await productAt(moved.slug)).toBe(404);
+
+      const old = await newCategory('Стара', undefined, null);
+      await admin('PATCH', `/admin/categories/${old.id}`, { version: 1, slug: unique('moved') });
+      const fresh = await admin('POST', '/admin/categories', {
+        name: { uk: 'Нова' },
+        slug: old.slug,
+        parentId: null,
+      });
+      expect(fresh.statusCode).toBe(201);
+      expect(await categoryAt(old.slug)).toBe(old.slug);
+    });
+
+    it('answers 404 for a deleted product, under every address', async () => {
+      const { id, slug } = await newProduct(category.other.id, [100]);
+      const now = unique('moved');
+      await editProduct(id, { slug: now });
+      await admin('DELETE', `/admin/products/${id}?version=2`);
+      expect([await productAt(slug), await productAt(now)]).toEqual([404, 404]);
+    });
+
+    it('finds a category and its products by a former address, until it is deleted', async () => {
+      const { id, slug: old } = await newCategory('Льон', 'Linen', null);
+      const product = await newProduct(id, [100]);
+      const now = unique('moved');
+      await admin('PATCH', `/admin/categories/${id}`, { version: 1, slug: now });
+
+      expect([await categoryAt(old), await categoryAt(now)]).toEqual([now, now]);
+      expect((await list(`category=${old}`)).items.map((item) => item.id)).toEqual([product.id]);
+      expect(await categoryAt('nema-takoi')).toBe(404);
+
+      await admin('DELETE', `/admin/products/${product.id}?version=1`);
+      expect((await admin('DELETE', `/admin/categories/${id}?version=2`)).statusCode).toBe(204);
+      expect([await categoryAt(old), await categoryAt(now)]).toEqual([404, 404]);
+    });
+
+    it('keeps one owner when an address is left and taken at the same moment', async () => {
+      const leaving = await newProduct(category.other.id, [100]);
+      const taking = await newProduct(category.other.id, [100]);
+      const moved = unique('moved');
+      const [left, took] = await Promise.all([
+        editProduct(leaving.id, { slug: moved }),
+        editProduct(taking.id, { slug: leaving.slug }),
+      ]);
+      expect(left.statusCode).toBe(200);
+      // Refused when it came first; either way the address has one owner.
+      expect([200, 409]).toContain(took.statusCode);
+      expect(await productAt(leaving.slug)).toBe(took.statusCode === 200 ? leaving.slug : moved);
+    });
   });
 
   it('shows a product page in the requested language, with in-stock flags but no counts', async () => {

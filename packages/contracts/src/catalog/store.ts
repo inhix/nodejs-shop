@@ -212,6 +212,11 @@ export const storeSuggestionsSchema = z
 
 export type StoreSuggestions = z.infer<typeof storeSuggestionsSchema>;
 
+/** `GET /store/categories/{slug}`. */
+export const storeCategoryParamsSchema = z.strictObject({ slug: slugSchema });
+
+export type StoreCategoryParams = z.infer<typeof storeCategoryParamsSchema>;
+
 /** `GET /store/products/{slug}`. */
 export const storeProductParamsSchema = z.strictObject({ slug: slugSchema });
 

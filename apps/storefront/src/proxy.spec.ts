@@ -93,6 +93,16 @@ describe('proxy (product pages, #586)', () => {
     );
   });
 
+  it('sends a former address to the current one, unstored and with its query (#626)', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ slug: 'novyi' })));
+    const response = await proxy(request('/en/product/staryi?variant=1&utm_source=x'));
+    expect(response.status).toBe(308);
+    expect(getRedirectUrl(response)).toBe(
+      'http://shop.test/en/product/novyi?variant=1&utm_source=x',
+    );
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
   it("answers 429 in the page's language to a visitor past their limit", async () => {
     api(429);
     const response = await proxy(request('/en/product/shovk'));
@@ -102,6 +112,17 @@ describe('proxy (product pages, #586)', () => {
       'Too many requests. Please wait a moment and reload the page.',
     );
     expect(await (await proxy(request('/product/shovk'))).text()).toMatch(/Забагато запитів/);
+  });
+});
+
+describe('proxy (the query for layouts, #626)', () => {
+  it('passes the query on, never one the visitor made up', async () => {
+    const passed = async (path: string) =>
+      (await proxy(request(path, { 'x-page-query': '?made=up' }))).headers.get(
+        'x-middleware-request-x-page-query',
+      );
+    expect(await passed('/catalog/lon?color=blue')).toBe('?color=blue');
+    expect(await passed('/en/catalog/lon')).toBe('');
   });
 });
 
