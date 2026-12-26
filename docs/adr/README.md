@@ -25,8 +25,8 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0006](0006-redis-and-node-redis.md) | Redis 7.2 OSS with the node-redis client | Accepted |
 | [0007](0007-contracts-pipeline.md) | Contracts pipeline: Zod -> OpenAPI -> generated client | Accepted |
 | [0008](0008-nextjs-frontends.md) | Next.js App Router for the storefront and admin | Accepted (languages settled by 0025; cached public reads amended) |
-| [0009](0009-terraform.md) | Terraform for AWS infrastructure | Accepted |
-| [0010](0010-aws-access-model.md) | AWS access model: one account, short-lived credentials only | Accepted |
+| [0009](0009-terraform.md) | Terraform for AWS infrastructure | Accepted (who applies: 0042) |
+| [0010](0010-aws-access-model.md) | AWS access model: one account, short-lived credentials only | Accepted (deploy roles settled by 0042) |
 | [0011](0011-order-state-machine.md) | Order state machine | Accepted |
 | [0012](0012-session-authentication.md) | Session authentication with tokens stored in Postgres | Accepted |
 | [0013](0013-permission-based-authorization.md) | Permission-based authorization | Accepted |
@@ -56,5 +56,8 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0037](0037-staff-second-factor.md) | A second factor for staff, checked by the API on each session | Accepted |
 | [0038](0038-staff-helper-with-claude.md) | A helper for staff that answers from the guide, with Claude | Accepted |
 | [0039](0039-requests-to-the-developer.md) | Administrators send requests to the developer through the helper | Accepted |
+| [0040](0040-ecs-fargate-environments.md) | AWS with ECS on Fargate: environments, sizes and cost | Accepted |
+| [0041](0041-aws-network.md) | The AWS network: private tasks, two load balancers, one NAT gateway | Accepted |
+| [0042](0042-releases-and-migrations.md) | Releases and database migrations on AWS | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

@@ -1,6 +1,6 @@
 # 0010. AWS access model: one account, short-lived credentials only
 
-- Status: Accepted
+- Status: Accepted (deploy roles: settled by 0042)
 - Date: 2026-11-26
 
 ## Context

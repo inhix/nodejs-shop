@@ -1,0 +1,76 @@
+# 0042. Releases and database migrations on AWS
+
+- Status: Accepted
+- Date: 2026-12-26
+
+## Context
+
+A release changes four services and often the database. Two rules already hold everywhere: migrations
+are a separate step, never run on startup (CLAUDE.md), and the worker stops first, because an old
+worker marks events it does not know as published (#433 R5, `docs/runbooks/demo-environment.md`).
+
+GitHub Actions has a read-only role for planning; roles that change something were left to this
+phase (ADR 0009, ADR 0010).
+
+## Decision
+
+**What starts a release**
+
+- **Staging:** every merge to `main` whose CI passed. If staging is off, the workflow says so and
+  ends without an error.
+- **Production** (in the private copy): a version tag, then the owner's approval in a protected
+  GitHub environment.
+
+**What is released.** The images CI built, scanned and pushed for that commit, named by digest. An
+environment never builds its own.
+
+**The order.** Each step must succeed before the next one starts:
+
+1. Stop the worker. It has 120 seconds, Fargate's maximum, to finish its jobs.
+2. Run the migrations as a one-off ECS task from the new API image.
+3. Update the API and wait until it is healthy.
+4. Start the worker with the new version.
+5. Update the storefront and the admin.
+
+If the migrations fail they roll back together (except files marked `no-transaction`). The workflow
+starts the old worker again and stops there.
+
+**Migrations keep the running version working.** Between steps 2 and 3 the old API runs on the new
+tables. A change that removes or renames something is split over two releases: the first adds the new
+thing and uses it, the next removes the old one. Indexes on large tables use
+`CREATE INDEX CONCURRENTLY` in a `no-transaction` file (`src/database/migrator.ts`).
+
+**Going back.** With its deployment circuit breaker on, ECS returns a service to its last version by
+itself when new tasks do not become healthy. Going back by hand means releasing an earlier image
+again, at most one release back and never across a migration that says otherwise. The database is
+never migrated backwards; the fix is a new release.
+
+**Who may change what**
+
+- A **deploy role** per environment, assumed through OIDC only from that GitHub environment. It may
+  push images, register task definitions, run the migration task and update the four services. It
+  may pass only the roles of these tasks to ECS.
+- **Terraform is applied by the owner**, from a laptop, after reading the plan. CI gets no role for
+  it. Terraform creates the ECS services but ignores which task definition they run; that belongs to
+  the release workflow.
+- **Terraform plans in CI** use the read-only role. The public repository shows only how many
+  resources change; the owner reads the full plan locally.
+
+## Consequences
+
+- The shop stays open during a release. Emails and receipts are late by its length.
+- The release workflow, not Terraform, knows the running version. Settings and secrets of a task
+  are in Terraform, so changing one takes both: Terraform, then a release.
+- A new secret value reaches a task only when the task is replaced.
+- Splitting a rename over two releases is more work than one migration.
+
+## Alternatives considered
+
+- **Blue/green releases:** a second full set of tasks and an instant way back. It does not help with
+  the shared database, which is the hard part here, and it is more to run.
+- **Migrations when the API starts:** no extra step, but two tasks would start together and a failed
+  migration would look like a failed start.
+- **Terraform deploys the images:** one tool, but every release would need the owner's laptop or a
+  CI role that can change all infrastructure.
+- **CI applies Terraform behind an approval:** common in teams. Rejected because one person does both,
+  and such a role is the most valuable thing an attacker could find in a public repository.
