@@ -10,11 +10,12 @@ import {
 } from '@shop/contracts';
 import type { Session } from '@shop/contracts';
 import type { SetupServer } from 'msw/node';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashSessionToken, newSessionToken } from '../../src/users/session-policy.js';
 import { sessions } from '../../src/users/users.schema.js';
 import { hibpRange, startHibpMock } from '../support/hibp.js';
@@ -119,6 +120,20 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
     return app.inject({ method: 'DELETE', url: `/me/sessions/${id}`, headers: bearer(token) });
   }
 
+  /** The events behind the email about a changed password (#588). */
+  async function passwordEvents(userId: string): Promise<unknown[]> {
+    const events = await database.db
+      .select({ payload: outboxEvents.payload })
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateId, userId),
+          eq(outboxEvents.eventType, 'user.password_changed'),
+        ),
+      );
+    return events.map((event) => event.payload);
+  }
+
   async function sessionIdOf(token: string): Promise<string> {
     const [row] = await database.db
       .select({ id: sessions.id })
@@ -145,6 +160,9 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
       expect(await statusOfMe(renewed.token)).toBe(200);
       expect((await login(first.user.email, PASSWORD)).statusCode).toBe(401);
       expect((await login(first.user.email, NEW_PASSWORD)).statusCode).toBe(200);
+      expect(await passwordEvents(first.user.id)).toEqual([
+        { userId: first.user.id, change: 'changed' },
+      ]);
     });
 
     it('answers 400 incorrect_password for a wrong current password and changes nothing', async () => {
@@ -164,6 +182,7 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
       ]);
       expect(await statusOfMe(session.token)).toBe(200);
       expect((await login(session.user.email, PASSWORD)).statusCode).toBe(200);
+      expect(await passwordEvents(session.user.id)).toEqual([]);
     });
 
     it('answers 400 password_unchanged for the current password again and ends no session', async () => {

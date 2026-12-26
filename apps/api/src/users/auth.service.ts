@@ -13,7 +13,7 @@ import type {
 import { and, eq } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database } from '../database/drizzle.js';
+import type { Database, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import type { ClientInfo, RequestAuth } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
@@ -21,6 +21,7 @@ import { clientKey } from '../http/rate-limit/client-key.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { emailKey, loginAccountKey, RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { ValidationProblemException } from '../http/validation.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { BREACHED_PASSWORD_CHECKER } from './breached-passwords.js';
 import { EmailVerificationService } from './email-verification.service.js';
 import type { BreachedPasswordChecker } from './breached-passwords.js';
@@ -31,6 +32,8 @@ import { sessionEnded } from './session-ended.js';
 import { SESSION_STORE } from './session.store.js';
 import type { CreatedSession, SessionStore } from './session.store.js';
 import { USER_COLUMNS } from './user-columns.js';
+import { userPasswordChanged } from './users.events.js';
+import type { PasswordChange } from './users.events.js';
 import { users } from './users.schema.js';
 
 function toSession(created: CreatedSession, user: User): Session {
@@ -62,7 +65,7 @@ function unchangedPassword(): ValidationProblemException {
 
 @Injectable()
 export class AuthService {
-  /** Sign-ins are logged with the user ID and IP, never the email (#88, D3). */
+  /** Sign-ins and what changes them are logged with the user ID and IP, never the email (#88, D3). */
   private readonly logger = new Logger(AuthService.name);
 
   constructor(
@@ -72,6 +75,7 @@ export class AuthService {
     @Inject(RateLimiter) private readonly rateLimiter: RateLimiter,
     @Inject(EmailVerificationService) private readonly verification: EmailVerificationService,
     @Inject(PasswordResetService) private readonly passwordReset: PasswordResetService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
   /** Creates a customer account and its first session, in one transaction. */
@@ -83,7 +87,7 @@ export class AuthService {
     // Hashing takes tens of milliseconds; do it before the transaction opens.
     const passwordHash = await hashPassword(request.password);
     try {
-      return await this.db.transaction(async (tx) => {
+      const session = await this.db.transaction(async (tx) => {
         const [user] = await tx
           .insert(users)
           .values({
@@ -103,6 +107,8 @@ export class AuthService {
         await this.verification.request(user.id, tx);
         return toSession(created, user);
       });
+      this.logger.log({ userId: session.user.id, ip: client.ip }, 'Account created');
+      return session;
     } catch (error) {
       if (isUniqueViolation(error, 'users_email_unique')) {
         // Shops commonly say so; rate limits (2e) limit using this to find accounts.
@@ -161,7 +167,10 @@ export class AuthService {
     const passwordHash = await hashPassword(request.newPassword);
     const user = await this.db.transaction(async (tx) => {
       const consumed = await this.passwordReset.consume(request.token, passwordHash, tx);
-      if (consumed !== undefined) await this.sessions.revokeAllForUser(consumed.id, tx);
+      if (consumed !== undefined) {
+        await this.sessions.revokeAllForUser(consumed.id, tx);
+        await this.announcePasswordChange(consumed.id, 'reset', tx);
+      }
       return consumed;
     });
     // Used or expired while the password was being hashed.
@@ -170,7 +179,7 @@ export class AuthService {
       RATE_LIMITS.loginFailuresPerAccount,
       loginAccountKey(user.email, clientKey(client.ip)),
     );
-    this.logger.log({ userId: user.id }, 'Password reset');
+    this.logger.log({ userId: user.id, ip: client.ip }, 'Password reset');
   }
 
   /**
@@ -294,8 +303,9 @@ export class AuthService {
     });
   }
 
-  async logout(sessionId: string): Promise<void> {
+  async logout({ user, sessionId }: RequestAuth, client: ClientInfo): Promise<void> {
     await this.sessions.revoke(sessionId);
+    this.logger.log({ userId: user.id, ip: client.ip }, 'Signed out');
   }
 
   /**
@@ -306,7 +316,7 @@ export class AuthService {
   async changePassword(
     { user, secondFactor, sessionId, expiry }: RequestAuth,
     request: ChangePasswordRequest,
-    userAgent: string | undefined,
+    client: ClientInfo,
   ): Promise<Session> {
     // A stolen session must not be able to guess the current password without limit. The
     // attempt is counted first; only a wrong current password keeps its slot (ADR 0016).
@@ -344,11 +354,12 @@ export class AuthService {
         // Signed out everywhere while this ran: no new session, and no new password (#477 V6).
         if (!(await this.sessions.isLive(sessionId, tx))) throw sessionEnded();
         await this.sessions.revokeAllForUser(user.id, tx);
+        await this.announcePasswordChange(user.id, 'changed', tx);
         const created = await this.sessions.create(
           {
             userId: user.id,
             role: updated.role,
-            userAgent,
+            userAgent: client.userAgent,
             secondFactorPassed: secondFactor === 'verified',
             absoluteLimit: secondFactor === 'verified' ? expiry.absoluteExpiresAt : null,
           },
@@ -360,8 +371,15 @@ export class AuthService {
         wrongPassword = true;
         throw incorrectCurrentPassword();
       }
+      this.logger.log({ userId: user.id, ip: client.ip }, 'Password changed');
       return changed;
     } finally {
+      if (wrongPassword) {
+        this.logger.log(
+          { userId: user.id, ip: client.ip },
+          'Password change refused: wrong current password',
+        );
+      }
       if (!wrongPassword) {
         await this.rateLimiter.release(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
       }
@@ -392,6 +410,19 @@ export class AuthService {
     if (!(await this.sessions.revokeOwn(userId, sessionId))) {
       throw new ProblemException(HttpStatus.NOT_FOUND, { detail: 'No such session.' });
     }
+  }
+
+  /** The email that tells the account's owner (#588), sent by the worker after commit. */
+  private async announcePasswordChange(
+    userId: string,
+    change: PasswordChange,
+    tx: Transaction,
+  ): Promise<void> {
+    await this.outbox.write(
+      userPasswordChanged,
+      { aggregateType: 'user', aggregateId: userId, payload: { userId, change } },
+      tx,
+    );
   }
 
   private async rejectIfBreached(password: string, pointer: string): Promise<void> {

@@ -114,6 +114,11 @@ export class RateLimiter {
   async consume(policy: RateLimitPolicy, key: string): Promise<WindowCount | undefined> {
     const window = await this.count(policy, key);
     if (window !== undefined && window.count > policy.limit) {
+      // Which limit, once per window: a flood must not flood the log too. Never the key, which can
+      // be made from an email.
+      if (window.count === policy.limit + 1) {
+        this.logger.log({ limit: policy.scope }, 'Rate limit reached');
+      }
       throw rateLimited(window.remainingMs, policy.refusal);
     }
     return window;
