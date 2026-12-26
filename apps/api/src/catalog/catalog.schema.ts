@@ -140,6 +140,35 @@ export const products = pgTable(
   ],
 );
 
+/**
+ * Addresses a category had before (#626): the storefront sends their visitors to the current one.
+ * A slug is never here and in `categories` at once: whoever takes it takes it over (old-slugs.ts).
+ */
+export const categoryOldSlugs = pgTable(
+  'category_old_slugs',
+  {
+    slug: text().primaryKey(),
+    categoryId: uuid()
+      .notNull()
+      .references(() => categories.id, { onDelete: 'restrict' }),
+    ...timestamps(),
+  },
+  (table) => [index('category_old_slugs_category_id_idx').on(table.categoryId)],
+);
+
+/** The same for products. */
+export const productOldSlugs = pgTable(
+  'product_old_slugs',
+  {
+    slug: text().primaryKey(),
+    productId: uuid()
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    ...timestamps(),
+  },
+  (table) => [index('product_old_slugs_product_id_idx').on(table.productId)],
+);
+
 export const productVariants = pgTable(
   'product_variants',
   {

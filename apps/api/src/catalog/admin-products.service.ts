@@ -51,6 +51,7 @@ import {
 } from './editing.js';
 import { firstImages, imagesOf, toAdminImage } from './images.js';
 import { samplePriceOf } from './sample-price.js';
+import { rememberProductSlug } from './old-slugs.js';
 import { slugify } from './slug.js';
 
 const PRODUCT_COLUMNS = {
@@ -490,6 +491,7 @@ export class AdminProductsService {
           .returning(PRODUCT_COLUMNS),
       );
       if (product === undefined) throw new Error('Product insert returned no row');
+      await rememberProductSlug(tx, product.id, null, product.slug);
       await writeDetails(tx, product.id, details);
       const variants = await orConflict(
         tx
@@ -571,6 +573,7 @@ export class AdminProductsService {
           .returning(PRODUCT_COLUMNS),
       );
       if (updated === undefined) throw new Error('Product update returned no row');
+      await rememberProductSlug(tx, id, current.slug, updated.slug);
       if (details !== undefined && 'details' in changes) await writeDetails(tx, id, details);
       await this.audit.record(
         { action: 'product.updated', entityType: 'product', entityId: id, changes },

@@ -8,6 +8,7 @@ import { getConfig, mediaOrigin } from './config';
 import { MESSAGES } from './i18n/messages';
 import { routing } from './i18n/routing';
 import { NO_PRODUCT_SLUG, productGate } from './product/product-gate';
+import { withPageQuery } from './page-query';
 import { contentSecurityPolicy } from './security/content-security-policy';
 
 const localeRouting = createMiddleware(routing);
@@ -37,12 +38,13 @@ export function pageContentSecurityPolicy(): string {
  * not indexable (#338).
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  let response = localeRouting(request);
+  let response = localeRouting(withPageQuery(request));
   // A redirect asks again under the address it leads to.
   if (!response.headers.has('location')) {
     const gate = await productGate(request.nextUrl.pathname, request.headers);
     if ('retryAfter' in gate) return tooManyRequests(request, gate.retryAfter);
-    if (!gate.open) response = productNotFound(request, response);
+    if ('movedTo' in gate) response = productMoved(request, gate.movedTo);
+    else if (!gate.open) response = productNotFound(request, response);
   }
   await refreshSession(request, response, getConfig().API_URL);
   response.headers.set('content-security-policy', pageContentSecurityPolicy());
@@ -55,6 +57,16 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 /** The language the address asks for, as in `routing`: Ukrainian has no prefix. */
 function pathLocale(request: NextRequest): Locale {
   return /^\/en(\/|$)/.test(request.nextUrl.pathname) ? 'en' : 'uk';
+}
+
+/**
+ * A former address leads to the product's current one, its query kept (#626). Permanent for search
+ * engines, but never stored: a browser that kept it would loop once the address is changed back.
+ */
+function productMoved(request: NextRequest, path: string): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = path;
+  return NextResponse.redirect(url, { status: 308, headers: { 'cache-control': 'no-store' } });
 }
 
 /**

@@ -33,6 +33,7 @@ import {
 } from './editing.js';
 import { ImageUploadsService } from './image-uploads.service.js';
 import { SerialQueue } from '../database/serial-queue.js';
+import { rememberCategorySlug } from './old-slugs.js';
 import { slugify } from './slug.js';
 
 const COLUMNS = {
@@ -179,6 +180,7 @@ export class AdminCategoriesService {
         name: request.name,
         sortOrder: request.sortOrder,
       });
+      await rememberCategorySlug(tx, row.id, null, row.slug);
       await this.audit.record(
         {
           action: 'category.created',
@@ -242,6 +244,7 @@ export class AdminCategoriesService {
         ...(request.sortOrder !== undefined && { sortOrder: request.sortOrder }),
         version: current.version + 1,
       });
+      await rememberCategorySlug(tx, id, current.slug, updated.slug);
       await this.audit.record(
         {
           action: 'category.updated',

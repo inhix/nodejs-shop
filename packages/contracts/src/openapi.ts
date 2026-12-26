@@ -95,7 +95,7 @@ import {
   updateImageRequestSchema,
 } from './catalog/admin-images.js';
 import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
-import { moneySchema, productDetailSchema } from './catalog/catalog.js';
+import { categorySchema, moneySchema, productDetailSchema } from './catalog/catalog.js';
 import {
   adminHiddenSearchSchema,
   adminSearchesSchema,
@@ -104,6 +104,7 @@ import {
 } from './catalog/searches.js';
 import {
   storeCategoryListSchema,
+  storeCategoryParamsSchema,
   storePopularFabricsSchema,
   storeLocaleQuerySchema,
   storeProductFacetsQuerySchema,
@@ -654,6 +655,23 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       },
     },
   },
+  '/store/categories/{slug}': {
+    get: {
+      operationId: 'getStoreCategory',
+      tags: ['store'],
+      summary: 'A category, by its address now or before',
+      requestParams: { path: storeCategoryParamsSchema, query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description:
+            'The category in the requested language. `slug` is its current address: another than the one asked for means it has moved.',
+          content: { 'application/json': { schema: categorySchema } },
+        },
+        '400': invalidRequest,
+        '404': problem('No such category (`not_found`).'),
+      },
+    },
+  },
   '/store/products': {
     get: {
       operationId: 'listStoreProducts',
@@ -747,7 +765,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       requestParams: { path: storeProductParamsSchema, query: storeLocaleQuerySchema },
       responses: {
         '200': {
-          description: 'The product with its variants, in the requested language.',
+          description:
+            'The product with its variants, in the requested language. Found by a former address too: `slug` is its current one.',
           content: { 'application/json': { schema: productDetailSchema } },
         },
         '400': invalidRequest,

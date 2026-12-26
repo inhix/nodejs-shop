@@ -8,7 +8,7 @@ interface SlugFieldProps {
   error: string | undefined;
 }
 
-/** The product page's address, folded away: it is rarely typed, and changing it breaks links. */
+/** The product page's address, folded away: it is rarely typed or changed. */
 export function SlugField({ current, value, error }: SlugFieldProps) {
   const t = useTranslations('ProductForm');
   return (
