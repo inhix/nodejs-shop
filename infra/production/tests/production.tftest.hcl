@@ -22,3 +22,12 @@ run "is_on_the_domain_itself" {
     error_message = "The shop must be on the domain itself."
   }
 }
+
+run "the_database_cannot_be_deleted" {
+  command = plan
+
+  assert {
+    condition     = module.database.deletion_protection
+    error_message = "Production's database must never be disposable."
+  }
+}

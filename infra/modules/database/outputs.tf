@@ -7,3 +7,8 @@ output "instance_identifier" {
   description = "For alarms."
   value       = aws_db_instance.this.identifier
 }
+
+output "deletion_protection" {
+  description = "Whether AWS refuses to delete the database."
+  value       = aws_db_instance.this.deletion_protection
+}

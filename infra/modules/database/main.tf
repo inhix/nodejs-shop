@@ -24,6 +24,13 @@ resource "aws_db_parameter_group" "this" {
   }
 }
 
+# Two exceptions, accepted by the repository owner on 2026-12-26 (#602):
+# - AWS-0176, no logins through IAM: only our services get the generated passwords, and nothing
+#   outside the network reaches the database.
+# - AWS-0177, no deletion protection: only where `disposable` is set. Tests check that it is on by
+#   default and in production.
+#trivy:ignore:AWS-0176:exp:2027-06-26
+#trivy:ignore:AWS-0177:exp:2027-06-26
 resource "aws_db_instance" "this" {
   identifier = var.name
 
