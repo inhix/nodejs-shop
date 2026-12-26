@@ -6,7 +6,7 @@
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Europe/Kyiv",
-  "schedule": ["before 6am on monday"],
+  "schedule": ["* * * * 1"],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
   "prConcurrentLimit": 5,
@@ -17,7 +17,7 @@
   },
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["before 6am on the first day of the month"]
+    "schedule": ["* * 1 * *"]
   },
   "packageRules": [
     {
@@ -42,6 +42,40 @@
       "description": "TypeScript 7 is not supported by typescript-eslint yet.",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
+    },
+    {
+      "description": "NestJS pins an exact fastify: apart, the API would have two versions of it.",
+      "matchPackageNames": [
+        "@nestjs/common",
+        "@nestjs/core",
+        "@nestjs/platform-fastify",
+        "@nestjs/testing",
+        "fastify"
+      ],
+      "groupName": "NestJS and Fastify"
+    },
+    {
+      "description": "Next.js and its ESLint plugin are released together.",
+      "matchPackageNames": ["next", "@next/eslint-plugin-next"],
+      "groupName": "Next.js"
+    },
+    {
+      "description": "Security overrides in pnpm-workspace.yaml: changed and removed by hand, see there.",
+      "matchDepNames": ["archiver-utils>glob", "@esbuild-kit/core-utils>esbuild"],
+      "enabled": false
+    },
+    {
+      "description": "Terraform keeps its ~> range (ADR 0009); CI pins the exact image.",
+      "matchManagers": ["terraform"],
+      "matchDepTypes": ["required_version"],
+      "rangeStrategy": "replace"
+    },
+    {
+      "description": "The Redis client's majors need a plan: v6 changes the protocol and adds a command timeout.",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["redis"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
     }
   ]
 }
