@@ -11,7 +11,8 @@ day. One person operates everything. The region and the AWS services were chosen
 (section 7); nothing but the Terraform bootstrap stack exists (ADR 0009).
 
 This repository is public. The owner will run the real shop from a private copy of it, so
-production's settings and history stay private.
+production's settings and history stay private. *Amended by #623, 2026-12-26:* that copy runs on
+the owner's own server, not on AWS (ADR 0043).
 
 The API refuses to start with `NODE_ENV=production` unless every live provider is configured, so
 an environment with sandbox payments needs a mode of its own (ADR 0029 expected this).
@@ -27,6 +28,8 @@ repository, the domain or the account in code.
 - **Staging** is applied from this repository, with sandbox providers and made-up data. It is on
   only while something is tested, then destroyed.
 - **Production** is written, tested and planned here, but applied only from the private copy.
+  *Amended by #623, 2026-12-26:* it stays here as an example and is not applied; what follows about
+  production's sizes, cost and budget describes that example. Staging is unchanged.
 
 **Sizes.**
 
