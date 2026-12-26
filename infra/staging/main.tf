@@ -37,3 +37,14 @@ module "load_balancers" {
   allowed_cidrs          = var.allowed_cidrs
   deletion_protection    = false # destroyed after use
 }
+
+module "database" {
+  source = "../modules/database"
+
+  name              = "${var.project_name}-staging"
+  subnet_ids        = module.network.data_subnet_ids
+  security_group_id = module.network.security_group_ids["postgres"]
+  instance_class    = "db.t4g.micro"
+  standby           = false
+  disposable        = true # destroyed after use, data included
+}

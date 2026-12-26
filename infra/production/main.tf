@@ -36,3 +36,13 @@ module "load_balancers" {
   domain_name            = var.domain_name
   zone_id                = data.aws_route53_zone.this.zone_id
 }
+
+module "database" {
+  source = "../modules/database"
+
+  name              = "${var.project_name}-production"
+  subnet_ids        = module.network.data_subnet_ids
+  security_group_id = module.network.security_group_ids["postgres"]
+  instance_class    = "db.t4g.small"
+  standby           = true
+}
