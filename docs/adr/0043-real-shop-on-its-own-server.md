@@ -37,9 +37,9 @@ runs the real shop. It has two branches:
   push address.
 - Passwords and keys are in neither repository's files.
 
-**The `production` branch takes releases, not every commit;** `main` may follow every day. A release is a version tag here, with notes:
-new settings, and whether going back is safe. Security fixes are taken at once, everything else when
-it is worth an update.
+**The `production` branch takes releases, not every commit;** `main` may follow every day. A release
+is a version tag here, with notes: new settings, and whether going back is safe. Security fixes are
+taken at once, everything else when it is worth an update.
 
 **An update of the real shop** keeps the order of ADR 0042: back up the database, build the images,
 stop the worker, run the migrations from the new API image, start the API, then the worker, the
