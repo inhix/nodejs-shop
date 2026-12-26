@@ -9,7 +9,7 @@ export const CART_COOKIE = '__Host-cart';
  * scripts on purpose: it is only a number, and reading it in the browser keeps cached pages
  * cached. Never trusted for anything: the cart itself always comes from the API.
  */
-export const CART_COUNT_COOKIE = 'cart-count';
+export const CART_COUNT_COOKIE = '__Host-cart-count';
 
 /** The API keeps a guest cart this long after its last change (`GUEST_CART_LIFETIME_MS`). */
 export const CART_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
@@ -71,7 +71,7 @@ export function clearedCartCountCookie(): CookieWrite {
 }
 
 /**
- * The count from the `cart-count` cookie in a `document.cookie` string, or `null` when there is
+ * The count from the `__Host-cart-count` cookie in a `document.cookie` string, or `null` when there is
  * none or it is not a plain non-negative number.
  */
 export function countFromCookieHeader(header: string): number | null {

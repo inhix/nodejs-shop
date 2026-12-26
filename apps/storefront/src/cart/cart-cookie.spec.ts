@@ -59,15 +59,15 @@ describe('cartCookies', () => {
 
 describe('countFromCookieHeader', () => {
   it('reads the count among other cookies', () => {
-    expect(countFromCookieHeader('theme=dark; cart-count=3; other=1')).toBe(3);
-    expect(countFromCookieHeader('cart-count=0')).toBe(0);
+    expect(countFromCookieHeader('theme=dark; __Host-cart-count=3; other=1')).toBe(3);
+    expect(countFromCookieHeader('__Host-cart-count=0')).toBe(0);
   });
 
   it('answers null without the cookie or with a value that is not a plain number', () => {
     expect(countFromCookieHeader('')).toBeNull();
-    expect(countFromCookieHeader('my-cart-count=3')).toBeNull();
-    expect(countFromCookieHeader('cart-count=-1')).toBeNull();
-    expect(countFromCookieHeader('cart-count=3abc')).toBeNull();
-    expect(countFromCookieHeader('cart-count=9999999')).toBeNull();
+    expect(countFromCookieHeader('my-__Host-cart-count=3')).toBeNull();
+    expect(countFromCookieHeader('__Host-cart-count=-1')).toBeNull();
+    expect(countFromCookieHeader('__Host-cart-count=3abc')).toBeNull();
+    expect(countFromCookieHeader('__Host-cart-count=9999999')).toBeNull();
   });
 });

@@ -23,7 +23,7 @@ process prints the variable names (never the values) and exits with code 1.
 | Variable               | Required | Notes                                                                                             |
 | ---------------------- | -------- | ------------------------------------------------------------------------------------------------- |
 | `API_URL`              | yes      | `http(s)://` URL of the API, used on the server only                                              |
-| `ASSETS_BASE_URL`      | yes      | Same value as the API's; pages may load images from its origin (ADR 0027)                         |
+| `ASSETS_BASE_URL`      | yes      | Same value as the API's; pages may load images from its origin (ADR 0027); https once indexable   |
 | `STOREFRONT_URL`       | yes      | The shop's public address, same value as the API's; an origin without a path                      |
 | `STOREFRONT_INDEXABLE` | no       | `true` lets search engines index the shop; off by default                                         |
 | `SELLER_*`             | no       | The seller's details on the legal pages; all required once `STOREFRONT_INDEXABLE=true`            |
@@ -50,9 +50,9 @@ process prints the variable names (never the values) and exits with code 1.
   `{ status, code, requestId, fieldErrors }`; field paths name the form's fields.
   Codes only; the UI translates them.
 - `src/cart/`: the guest cart's token in the httpOnly `__Host-cart` cookie (30 days, renewed by
-  every change, sent as `X-Cart-Token`), and the item count in a readable `cart-count` cookie
+  every change, sent as `X-Cart-Token`), and the item count in a readable `__Host-cart-count` cookie
   that the header's cart link reads in the browser, so cached pages stay cached (ADR 0028).
-- `signed-in`: a readable `1`, written and cleared with the session cookies, so the header can
+- `__Host-signed-in`: a readable `1`, written and cleared with the session cookies, so the header can
   show the account links on cached pages (ADR 0028). Never trusted on the server.
 - Server actions cannot read the route's locale (`next/root-params`): forms send it in a hidden
   `locale` field.

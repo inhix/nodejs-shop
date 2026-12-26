@@ -125,7 +125,7 @@ describe('refreshSession (proxy)', () => {
       ...attributes,
       maxAge: 7200,
     });
-    expect(set['signed-in']).toMatchObject({ value: '1', httpOnly: false, maxAge: 7200 });
+    expect(set['__Host-signed-in']).toMatchObject({ value: '1', httpOnly: false, maxAge: 7200 });
   });
 
   it('writes only when to check next while the expiry has not moved (#427 O8)', async () => {
@@ -176,7 +176,7 @@ describe('refreshSession (proxy)', () => {
     expect(await at('2026-12-18T10:01:00.000Z')).toEqual({
       '__Host-session': '',
       '__Host-session-check': '',
-      'signed-in': '',
+      '__Host-signed-in': '',
     });
   });
 
@@ -220,7 +220,7 @@ describe('refreshSession (proxy)', () => {
     expect(set['__Host-session']).toMatchObject({ value: '', ...attributes, maxAge: 0 });
     expect(set['__Host-session-check']).toMatchObject({ value: '', ...attributes, maxAge: 0 });
     // The header must stop saying "signed in" with the session (#314).
-    expect(set['signed-in']).toMatchObject({ value: '', httpOnly: false, maxAge: 0 });
+    expect(set['__Host-signed-in']).toMatchObject({ value: '', httpOnly: false, maxAge: 0 });
   });
 
   it.each([

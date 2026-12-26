@@ -166,10 +166,10 @@ describe('auth actions', () => {
       expect({ ...written(), '__Host-session-check': 'checked above' }).toEqual({
         '__Host-session': SESSION,
         '__Host-session-check': 'checked above',
-        'signed-in': '1',
+        '__Host-signed-in': '1',
         // The API deleted the guest cart: forget its token.
         '__Host-cart': '',
-        'cart-count': '3',
+        '__Host-cart-count': '3',
       });
     });
 
@@ -182,7 +182,7 @@ describe('auth actions', () => {
         path: '/store/cart',
         sessionToken: SESSION,
       });
-      expect(written()['cart-count']).toBe('4');
+      expect(written()['__Host-cart-count']).toBe('4');
       expect(written()).not.toHaveProperty('__Host-cart');
     });
 
@@ -193,9 +193,9 @@ describe('auth actions', () => {
       const target = await redirectOf(() => signIn(IDLE, form(credentials)));
 
       expect(target).toEqual({ href: '/account', locale: 'uk' });
-      expect(written()['signed-in']).toBe('1');
+      expect(written()['__Host-signed-in']).toBe('1');
       expect(written()).not.toHaveProperty('__Host-cart');
-      expect(written()).not.toHaveProperty('cart-count');
+      expect(written()).not.toHaveProperty('__Host-cart-count');
     });
 
     it.each(['//evil.example/x', '/en//evil.example/x', '/en/en//evil.example/x'])(
@@ -276,7 +276,7 @@ describe('auth actions', () => {
         init: { body: { ...fields, locale: 'en' } },
       });
       expect(state.calls[1]).toMatchObject({ path: '/me/cart/merge', sessionToken: SESSION });
-      expect(written()['signed-in']).toBe('1');
+      expect(written()['__Host-signed-in']).toBe('1');
     });
 
     it('marks the email when it is already registered', async () => {
@@ -325,8 +325,8 @@ describe('auth actions', () => {
       expect(written()).toEqual({
         '__Host-session': '',
         '__Host-session-check': '',
-        'signed-in': '',
-        'cart-count': '',
+        '__Host-signed-in': '',
+        '__Host-cart-count': '',
         '__Host-orders': '',
       });
       expect(state.sets.every((set) => set.options.maxAge === 0)).toBe(true);
@@ -338,7 +338,7 @@ describe('auth actions', () => {
       await redirectOf(() => signOut(form({})));
 
       expect(written()['__Host-session']).toBe('');
-      expect(written()['signed-in']).toBe('');
+      expect(written()['__Host-signed-in']).toBe('');
     });
   });
 });

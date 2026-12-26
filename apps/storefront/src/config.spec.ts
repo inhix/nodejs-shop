@@ -10,6 +10,7 @@ const valid = {
 
 // #340: what an indexable (live) shop must have.
 const seller = {
+  ASSETS_BASE_URL: 'https://media.example.com',
   SELLER_NAME: 'ФОП Іваненко Іван Іванович',
   SELLER_TAX_ID: '1234567890',
   SELLER_ADDRESS: 'м. Київ, вул. Тестова, 1',
@@ -99,6 +100,13 @@ describe('seller details (#340)', () => {
   it('are kept trimmed', () => {
     expect(parseConfig({ ...valid, SELLER_PHONE: ' +380671234567 ' }).SELLER_PHONE).toBe(
       '+380671234567',
+    );
+  });
+
+  it('needs photos over https once the shop is indexable', () => {
+    const live = { ...valid, ...seller, STOREFRONT_INDEXABLE: 'true' };
+    expect(() => parseConfig({ ...live, ASSETS_BASE_URL: valid.ASSETS_BASE_URL })).toThrow(
+      'ASSETS_BASE_URL',
     );
   });
 

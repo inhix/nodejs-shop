@@ -67,6 +67,12 @@ default):
   first checks it, and decide there which roles get it.
 - Staff-only routes live under `/admin/...`.
 - A route without a marker answers 500, and `test/route-markers.spec.ts` fails on it.
+- **Fields that depend on who asks** (the contract leaves out what a role may not see, so the answer
+  cannot carry it by mistake):
+  - today's sales in the admin overview are `null` without `reports:read`; the reports need it as well;
+  - `AdminUser` has no phone and no patronymic: managing accounts does not need them. The contacts
+    of an order are in the order, for `orders:read`;
+  - nobody sets their own role, and an email cannot be changed. `PATCH /me` refuses unknown fields.
 - Ownership ("a customer reads only their own orders") is checked in the service with the
   current user's ID, not by a marker.
 

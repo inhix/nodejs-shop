@@ -81,7 +81,7 @@ is always beside it.
 *Amended by #477 (V7), 2026-12-25:* nothing showed whose secret still used the old key, so it could
 never be removed safely, and without it recovery codes failed with 500 too. Hence the command above.
 A recovery code no longer needs the secret, so it works with a lost key as well.
-- 10 recovery codes of 80 random bits, each used once. Only their SHA-256 is stored; with that much
+- 10 recovery codes of 140 random bits, each used once (80 before #605; those still work). Only their SHA-256 is stored; with that much
   randomness a slow hash adds nothing.
 
 **Limits:**
@@ -105,6 +105,10 @@ A recovery code no longer needs the secret, so it works with a lost key as well.
 **An email to the person** for each of these (#473), through the outbox (ADR 0018, ADR 0023): what
 changed, when, and to set a new password if it was not them. The entry and the event are written
 together in the transaction that makes the change (`SecondFactorChanges`). Never a code or key.
+
+**Customers have none** (*added by #585, 2026-12-26*). Few would use it in a shop, no card is stored,
+and a customer's account opens only their own orders. Their protection is the password rules, the limits
+on failed sign-ins (ADR 0014) and the email about every password change.
 
 **Rollout:** the API first, then the admin screens, then required for every staff and admin account
 (#446, 7d-1 to 7d-3).

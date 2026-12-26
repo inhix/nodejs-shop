@@ -333,7 +333,7 @@ describe('buyAgain', () => {
       [{ 'x-cart-token': NEW_CART_TOKEN }, { variantId: VARIANTS[1], quantity: 2 }],
     ]);
     expect(state.sets.find((write) => write.name === '__Host-cart')?.value).toBe(NEW_CART_TOKEN);
-    expect(state.sets.find((write) => write.name === 'cart-count')?.value).toBe('3');
+    expect(state.sets.find((write) => write.name === '__Host-cart-count')?.value).toBe('3');
   });
 
   it('orders a sample again as a sample, not as a length of the fabric (ADR 0034)', async () => {

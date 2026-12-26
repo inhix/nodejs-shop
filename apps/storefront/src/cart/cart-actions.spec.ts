@@ -149,7 +149,7 @@ describe('cart actions', () => {
         options: { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 2_592_000 },
       },
       {
-        name: 'cart-count',
+        name: '__Host-cart-count',
         value: '1',
         options: { httpOnly: false, secure: true, sameSite: 'lax', path: '/', maxAge: 2_592_000 },
       },
@@ -163,7 +163,7 @@ describe('cart actions', () => {
     await addToCart(IDLE, form({ variantId: VARIANT }));
 
     expect(state.calls[0]?.init.params).toEqual({ header: { 'x-cart-token': OLD_TOKEN } });
-    expect(written()).toEqual({ '__Host-cart': OLD_TOKEN, 'cart-count': '3' });
+    expect(written()).toEqual({ '__Host-cart': OLD_TOKEN, '__Host-cart-count': '3' });
   });
 
   it('replaces a token the API no longer knows with the new cart it made', async () => {
@@ -182,7 +182,7 @@ describe('cart actions', () => {
 
     await addToCart(IDLE, form({ variantId: VARIANT }));
 
-    expect(written()).toEqual({ 'cart-count': '5' });
+    expect(written()).toEqual({ '__Host-cart-count': '5' });
   });
 
   it('sets a quantity and removes a line by variant', async () => {
