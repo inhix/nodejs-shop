@@ -1,5 +1,10 @@
 import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
-import { PAYMENT_METHODS, pricePerMetre, TERMINAL_ORDER_STATUSES } from '@shop/contracts';
+import {
+  PAYMENT_METHODS,
+  pricePerMetre,
+  TERMINAL_ORDER_STATUSES,
+  isStorableTime,
+} from '@shop/contracts';
 import type {
   AdminOrder,
   AdminOrderList,
@@ -312,7 +317,10 @@ const cursorSchema = z.strictObject({ id: z.uuid() });
  * The last order of a page of staff's list: placed at, then id (#247). In microseconds, as Postgres
  * keeps it: cut to milliseconds, it would skip orders placed in the same one (#470 S17).
  */
-const adminCursorSchema = z.strictObject({ placedAt: z.iso.datetime(), id: z.uuid() });
+const adminCursorSchema = z.strictObject({
+  placedAt: z.iso.datetime().refine(isStorableTime),
+  id: z.uuid(),
+});
 
 const notFound = () =>
   new ProblemException(HttpStatus.NOT_FOUND, { code: 'not_found', detail: 'No such order.' });

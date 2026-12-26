@@ -36,7 +36,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | cart | `carts`, `cart_items` |
 | checkout | `discount_codes`, `discount_redemptions`, `cod_blocks` |
 | orders | `orders`, `order_items`, `order_status_history` |
-| payments | `payments`, `payment_events`, `refunds` |
+| payments | `payments`, `payment_events`, `refunds`, `payout_checks` |
 | shipping | `shipments`, `delivery_cities`, `pickup_points` |
 | fiscalization | `fiscal_receipts` |
 | notifications | `email_messages` |
@@ -431,6 +431,10 @@ erDiagram
         timestamptz last_checked_at "reconciliation of processing refunds"
         text reference "the bank's payment number, bank transfers only"
         uuid recorded_by FK "users; bank transfers recorded by staff"
+    }
+    payout_checks {
+        uuid id PK
+        date day UK "a Kyiv day the payout check finished"
     }
 ```
 

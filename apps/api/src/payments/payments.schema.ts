@@ -11,6 +11,7 @@ import type { PaymentAction, RefundMethod, RefundReason, RefundStatus } from '@s
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   index,
   jsonb,
   pgTable,
@@ -247,4 +248,14 @@ export const refunds = pgTable(
       sql`${table.recordedBy} IS NULL OR ${table.method} = 'bank_transfer'`,
     ),
   ],
+);
+
+/**
+ * The Kyiv days the payout check has finished (#581), so a run can make up for days without one
+ * (a worker or Redis that was down). Written with that day's alerts.
+ */
+export const payoutChecks = pgTable(
+  'payout_checks',
+  { id: id(), day: date({ mode: 'string' }).notNull(), ...timestamps() },
+  (table) => [uniqueIndex('payout_checks_day_unique').on(table.day)],
 );

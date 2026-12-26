@@ -21,6 +21,7 @@ export * from './shipping/shipping.js';
 export * from './fiscalization/fiscalization.js';
 export * from './common/localized-text.js';
 export * from './common/text.js';
+export * from './common/time.js';
 export * from './common/tokens.js';
 export * from './catalog/catalog.js';
 export * from './catalog/measure.js';

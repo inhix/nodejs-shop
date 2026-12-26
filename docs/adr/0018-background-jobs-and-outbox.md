@@ -43,6 +43,10 @@ Nothing queues jobs yet: there is no worker process and no scheduler.
   only schedules the next run when it fetches the current one (#183 I1). That check never removes a
   scheduler the running code does not declare: during a rolling deploy it belongs to the other
   version. Only the sync at start removes stale ones (#198 L1).
+  - *Amended by #581, 2026-12-26:* the sync at start leaves a scheduler alone when its time, time
+    zone and job options are the ones in the code and its next run is still in Redis. Updating it
+    would remove that run and plan the next one from now: a daily run overdue at that moment would
+    be lost. A deploy that changes a schedule still loses its overdue run.
 - **Worker health.** The health endpoints start before anything else, so a worker that cannot
   reach Redis still answers `/health/live`, logs why, and keeps trying (#183 I6).
   `/health/ready` answers 503 unless Postgres and Redis answer, every queue worker runs, every
@@ -153,7 +157,9 @@ where those jobs cannot get in each other's way.
   commands do not pile up in the client's offline queue (#183 I3).
 - Scheduled jobs do not fire during the outage. Each one is written as a catch-up: the expiry
   job handles every overdue reservation, not only the last minute's. A missed run is just
-  delayed.
+  delayed. *Amended by #581, 2026-12-26:* of several daily runs missed in a row only the first is
+  made up for, so a job about one certain day must find the others itself. The payout check does:
+  `payout_checks` holds the days it finished, and a run also checks the last week's missing ones.
 
 ## Consequences
 

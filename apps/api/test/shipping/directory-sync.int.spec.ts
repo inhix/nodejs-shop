@@ -55,6 +55,8 @@ class FakeCarrier implements ShippingProvider {
   failPointsOnPage: number | undefined;
   failure: Error = new ShippingProviderError('nova_poshta', 'down', { retryable: true });
   hold: Promise<void> | undefined;
+  /** `Ref`s of points it still lists, in rows the provider cannot read. */
+  unreadable: string[] = [];
   /** Rows the carrier counts in its total but never sends. */
   missing = 0;
   calls = 0;
@@ -65,7 +67,14 @@ class FakeCarrier implements ShippingProvider {
 
   async listPoints(page: number): Promise<DirectoryPage<DirectoryPoint>> {
     if (page === this.failPointsOnPage) throw this.failure;
-    return this.page(this.points, page);
+    const { items, total } = await this.page(this.points, page);
+    const refs = page === 1 ? this.unreadable : [];
+    return {
+      items,
+      total: total + this.unreadable.length,
+      skipped: refs.length,
+      skippedRefs: refs,
+    };
   }
 
   createRecipient(): Promise<CarrierRecipient> {
@@ -308,6 +317,47 @@ describe('directory sync (real Postgres, fake carrier)', () => {
       .from(pickupPoints)
       .where(eq(pickupPoints.providerRef, 'p1'));
     expect(p1?.shortAddress).toBe('Київ, Нова, 2');
+  });
+
+  describe('a point still listed whose row could not be stored (#581)', () => {
+    /** Ten active points, so two are the most a sync may close. */
+    const refs = ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9'];
+
+    beforeEach(async () => {
+      carrier.points = refs.map((ref) => point(ref, 'c1'));
+      await job.sync();
+    });
+
+    it('stays open, while one that is gone closes', async () => {
+      carrier.points = refs.slice(2).map((ref) => point(ref, 'c1'));
+      carrier.unreadable = ['a0', 'NUL \u0000'];
+      expect(await job.sync()).toMatchObject({ deactivated: 1, skipped: 2 });
+      expect(await activePoints()).toEqual(refs.filter((ref) => ref !== 'a1'));
+    });
+
+    it('stays open when Postgres refuses its row, unless it is closed', async () => {
+      const odd = { name: 'NUL \u0000' };
+      carrier.points = [
+        point('a0', 'c1', odd),
+        point('a1', 'c1', { ...odd, offered: false }),
+        ...refs.slice(2).map((ref) => point(ref, 'c1')),
+      ];
+      expect(await job.sync()).toMatchObject({ deactivated: 1, skipped: 2 });
+      expect(await activePoints()).toEqual(refs.filter((ref) => ref !== 'a1'));
+    });
+
+    it('stays open when it moved to a city we do not know', async () => {
+      carrier.points = refs.map((ref) => point(ref, ref === 'a0' ? 'unknown-city' : 'c1'));
+      expect(await job.sync()).toMatchObject({ deactivated: 0, unknownCity: 1 });
+      expect(await activePoints()).toEqual(refs);
+    });
+
+    it('still counts in the share that fails the job for staff', async () => {
+      carrier.points = refs.slice(3).map((ref) => point(ref, 'c1'));
+      carrier.unreadable = refs.slice(0, 3);
+      expect(await job.sync()).toMatchObject({ deactivated: 0, deactivationSkipped: true });
+      expect(await activePoints()).toEqual(refs);
+    });
   });
 
   it('does not take a lost database for an odd row', async () => {

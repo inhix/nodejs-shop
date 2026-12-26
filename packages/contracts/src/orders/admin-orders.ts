@@ -7,6 +7,7 @@ import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js'
 import { lineTextSchema } from '../common/text.js';
 import { FISCAL_RECEIPT_KINDS, FISCAL_RECEIPT_STATUSES } from '../fiscalization/fiscalization.js';
 import { localeSchema } from '../common/localized-text.js';
+import { timeInputSchema } from '../common/time.js';
 import { adminShipmentSchema } from '../shipping/shipping.js';
 import {
   EXCESS_REASONS,
@@ -100,9 +101,9 @@ export const adminOrderListQuerySchema = paginationQuerySchema.extend({
   status: statusListSchema.optional(),
   paymentMethod: paymentMethodSchema.optional(),
   /** Placed at or after this moment. */
-  placedFrom: z.iso.datetime({ offset: true }).optional(),
+  placedFrom: timeInputSchema.optional(),
   /** Placed before this moment. */
-  placedTo: z.iso.datetime({ offset: true }).optional(),
+  placedTo: timeInputSchema.optional(),
   /** An exact order number, a phone (any Ukrainian spelling), or an exact email. */
   q: z.string().trim().min(1).max(254).optional(),
   waybill: waybillFilterSchema.optional(),

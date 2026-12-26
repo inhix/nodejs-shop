@@ -128,8 +128,21 @@ describe('a NUL character (#425 N6)', () => {
     expect(errorsOf({ text: 'рядок\nдва\t', none: null, count: 0 })).toBeUndefined();
   });
 
+  it.each([
+    ['a text', { name: { uk: 'Льон \ud83d' } }, '/name/uk'],
+    ['a key', { attributes: { '\ude00': 'x' } }, '/attributes/\ude00'],
+  ])(
+    'half of an emoji is refused in %s too, a whole one is not (#581)',
+    (_where, value, pointer) => {
+      expect(errorsOf(value)).toEqual([
+        { in: 'body', pointer, code: 'broken_character', detail: ANY_TEXT },
+      ]);
+      expect(errorsOf({ name: 'Льон 😀' })).toBeUndefined();
+    },
+  );
+
   it('passes a signed webhook through', () => {
-    const pipe = new ZodValidationPipe(anything, 'body', { allowNul: true });
+    const pipe = new ZodValidationPipe(anything, 'body', { allowUnstorable: true });
     expect(pipe.transform({ comment: NUL })).toEqual({ comment: NUL });
   });
 });

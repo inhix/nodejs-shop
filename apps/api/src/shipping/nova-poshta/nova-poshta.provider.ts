@@ -471,6 +471,9 @@ function isoDate(value: string | undefined): string | null {
   return match === null ? null : `${match[3] ?? ''}-${match[2] ?? ''}-${match[1] ?? ''}`;
 }
 
+/** The one field read from a row that is otherwise unreadable. */
+const refSchema = z.object({ Ref: z.string().min(1) });
+
 function readPage<T>(
   method: string,
   answer: Answer,
@@ -480,11 +483,17 @@ function readPage<T>(
   const total = totalSchema.safeParse(answer.info).data?.totalCount;
   if (total === undefined) throw nonsense(method);
   const items: T[] = [];
+  const skippedRefs: string[] = [];
   for (const row of answer.data) {
     const item = read(row);
-    if (item !== undefined) items.push(item);
+    if (item !== undefined) {
+      items.push(item);
+      continue;
+    }
+    const ref = refSchema.safeParse(row).data?.Ref;
+    if (ref !== undefined) skippedRefs.push(ref);
   }
-  return { items, total, skipped: answer.data.length - items.length };
+  return { items, total, skipped: answer.data.length - items.length, skippedRefs };
 }
 
 /** "Try again after 0.5 seconds" in `info`, capped; the default when there is none. */

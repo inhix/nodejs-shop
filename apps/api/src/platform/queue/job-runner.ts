@@ -1,8 +1,16 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 
 import { Logger } from '@nestjs/common';
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
-import type { DefaultJobOptions, IRedisClient, Job, RepeatOptions } from 'bullmq';
+import type {
+  DefaultJobOptions,
+  IRedisClient,
+  Job,
+  JobSchedulerJson,
+  JobsOptions,
+  RepeatOptions,
+} from 'bullmq';
 
 import type { JobHandler, JobSchedule } from './job-handler.js';
 import { withoutQueryValues } from '../../logging/error-serializer.js';
@@ -359,8 +367,10 @@ export class JobRunner {
   }
 
   /**
-   * Adds or updates a scheduler for every handler with a schedule, and removes schedulers no
-   * handler declares any more (a renamed or deleted job), so stale schedules stop firing.
+   * Adds a scheduler for every handler with a schedule, updates one that changed, and removes
+   * schedulers no handler declares any more (a renamed or deleted job), so stale schedules stop
+   * firing. One already as declared is left alone: an upsert removes its waiting run and plans the
+   * next from now, so a daily run overdue at the start would be lost, not late (#581).
    * Safe with several workers: a scheduler with a given ID exists once. `missing`: the periodic
    * check, which only puts back what is missing. It never removes a schedule it does not know:
    * during a rolling deploy that schedule belongs to the other version (#198 L1).
@@ -379,28 +389,34 @@ export class JobRunner {
           this.logger.log({ queue: name, scheduler: scheduler.key }, 'Removed a stale schedule');
         }
       }
-      const present = new Set(existing.map((scheduler) => scheduler.key));
+      const present = new Map(existing.map((scheduler) => [scheduler.key, scheduler]));
       for (const handler of wanted) {
         // Checked by the filter above; TypeScript cannot carry that through.
         if (handler.schedule === undefined) continue;
-        if (mode === 'missing' && present.has(handler.name)) continue;
+        const current = present.get(handler.name);
+        if (mode === 'missing' && current !== undefined) continue;
+        const repeat = repeatOptions(handler.schedule);
+        const opts: JobsOptions = {
+          // The runner's job options, like any job it adds (#183 I12).
+          ...(this.options.defaultJobOptions ?? DEFAULT_JOB_OPTIONS),
+          // A handler's own attempts, as for the jobs the relay adds (#261).
+          ...(handler.attempts !== undefined && { attempts: handler.attempts }),
+        };
+        if (
+          current !== undefined &&
+          isAsDeclared(current, repeat, opts) &&
+          (await hasNextRun(queue, current))
+        ) {
+          continue;
+        }
         if (mode === 'missing') {
           this.logger.warn({ queue: name, scheduler: handler.name }, 'Restored a lost schedule');
         }
-        await queue.upsertJobScheduler(
-          handler.name,
-          repeatOptions(handler.schedule),
-          // The runner's job options, like any job it adds (#183 I12).
-          {
-            name: handler.name,
-            data: {},
-            opts: {
-              ...(this.options.defaultJobOptions ?? DEFAULT_JOB_OPTIONS),
-              // A handler's own attempts, as for the jobs the relay adds (#261).
-              ...(handler.attempts !== undefined && { attempts: handler.attempts }),
-            },
-          },
-        );
+        await queue.upsertJobScheduler(handler.name, repeat, {
+          name: handler.name,
+          data: {},
+          opts,
+        });
       }
     }
   }
@@ -411,6 +427,30 @@ export function repeatOptions(schedule: JobSchedule): RepeatOptions {
   return 'everyMs' in schedule
     ? { every: schedule.everyMs }
     : { pattern: schedule.pattern, tz: schedule.tz };
+}
+
+/** Whether a scheduler in Redis has the timing and job options the code declares. */
+function isAsDeclared(
+  scheduler: JobSchedulerJson,
+  repeat: RepeatOptions,
+  opts: JobsOptions,
+): boolean {
+  return (
+    scheduler.pattern === repeat.pattern &&
+    scheduler.tz === repeat.tz &&
+    scheduler.every === repeat.every &&
+    isDeepStrictEqual(scheduler.template?.opts, opts)
+  );
+}
+
+/**
+ * Whether the run a scheduler planned is still there to do. Each run plans the next one when it
+ * starts, so a scheduler whose run is gone or already finished would never fire again.
+ */
+async function hasNextRun(queue: Queue, { key, next }: JobSchedulerJson): Promise<boolean> {
+  if (next === undefined) return false;
+  const job: Job | undefined = await queue.getJob(`repeat:${key}:${String(next)}`);
+  return job !== undefined && job.finishedOn === undefined;
 }
 
 /**

@@ -19,7 +19,7 @@ export {
 } from '../catalog/catalog.schema.js';
 export { inventoryReservations, stockLevels } from '../inventory/inventory.schema.js';
 export { orderItems, orders, orderStatusHistory } from '../orders/orders.schema.js';
-export { paymentEvents, payments, refunds } from '../payments/payments.schema.js';
+export { paymentEvents, payments, payoutChecks, refunds } from '../payments/payments.schema.js';
 export { auditLog } from '../platform/audit/audit.schema.js';
 export { outboxEvents } from '../platform/outbox/outbox.schema.js';
 export { deliveryCities, pickupPoints, shipments } from '../shipping/shipping.schema.js';

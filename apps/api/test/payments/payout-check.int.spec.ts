@@ -15,7 +15,7 @@ import type {
   PaymentProviders,
   SettledPayment,
 } from '../../src/payments/payment-provider.js';
-import { payments, refunds } from '../../src/payments/payments.schema.js';
+import { payments, payoutChecks, refunds } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
 import { PayoutCheckJob } from '../../src/payments/payout-check.job.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
@@ -169,6 +169,72 @@ describe('the daily payout check (real Postgres, scripted provider)', () => {
       }),
     );
     await database.db.delete(outboxEvents);
+  });
+
+  describe('days without a run (#581)', () => {
+    const run = (day: number) =>
+      job().handle({}, { jobId: 'daily', attempt: 1, dueAt: december(day).now });
+    const checkedDays = async () =>
+      (await database.db.select({ day: payoutChecks.day }).from(payoutChecks))
+        .map(({ day }) => Number(day.slice(-2)))
+        .sort((a, b) => a - b);
+
+    beforeEach(async () => {
+      await database.db.delete(payoutChecks);
+    });
+
+    it('are checked by the next run, and alerted once', async () => {
+      await run(25);
+      const { paymentId } = await paid(45_000, december(26).inDay);
+      const before = (await mismatchEvents()).length;
+
+      await run(28);
+      await run(28);
+
+      expect(await checkedDays()).toEqual([25, 26, 27, 28]);
+      const alerts = (await mismatchEvents()).slice(before);
+      expect(alerts).toEqual([
+        expect.objectContaining({
+          day: december(26).label,
+          mismatches: [expect.objectContaining({ paymentId })],
+        }),
+      ]);
+    });
+
+    it('are left alone before the first check ever, and after a week', async () => {
+      await run(12);
+      expect(await checkedDays()).toEqual([12]);
+      await run(28);
+      expect(await checkedDays()).toEqual([12, 22, 23, 24, 25, 26, 27, 28]);
+    });
+
+    it('never hold up the newest day, and are tried again', async () => {
+      await run(25);
+      let asked = 0;
+      const liqpay = {
+        name: 'liqpay',
+        settledPayments: () => {
+          asked += 1;
+          return asked === 1
+            ? Promise.resolve([])
+            : Promise.reject(new PaymentProviderError('liqpay', 'too old', { retryable: true }));
+        },
+      } as unknown as PaymentProvider;
+      const failing = new PayoutCheckJob(
+        database.db,
+        app.get(PaymentsService),
+        app.get(OrdersService),
+        new Map([['liqpay', liqpay]]),
+        app.get(OutboxService),
+      );
+      await expect(
+        failing.handle({}, { jobId: 'daily', attempt: 1, dueAt: december(27).now }),
+      ).rejects.toBeInstanceOf(PaymentProviderError);
+      expect(await checkedDays()).toEqual([25, 27]);
+
+      await run(27);
+      expect(await checkedDays()).toEqual([25, 26, 27]);
+    });
   });
 
   it('alerts nothing when both sides agree, and leaves refunded payments out', async () => {

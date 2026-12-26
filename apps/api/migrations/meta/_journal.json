@@ -512,6 +512,13 @@
       "when": 1798198532177,
       "tag": "0072_tricky_beyonder",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798239913609,
+      "tag": "0073_aberrant_husk",
+      "breakpoints": true
     }
   ]
 }
