@@ -226,7 +226,7 @@ refund is confirmed. States, transitions and triggers are defined in
 | Product images | S3 + CloudFront, presigned uploads |
 | Email | SES (domain verification: SPF, DKIM, DMARC; production access request) |
 | Secrets | Secrets Manager, injected by ECS as environment variables (no AWS SDK in the app) |
-| Traffic and TLS | ALB, Route 53, ACM |
+| Traffic and TLS | Public and internal ALB, Route 53, ACM (ADR 0041) |
 | Protection | AWS WAF |
 | Observability | CloudWatch, OpenTelemetry via AWS Distro collector, Pino logs, Sentry |
 | Infrastructure as code | Terraform, state in S3 with native locking, modules per concern |
@@ -241,8 +241,8 @@ overhead; EC2 means patching servers.
 least-privilege IAM role per service; secrets injected at runtime; no long-lived AWS keys
 (GitHub Actions uses OIDC).
 
-**Cost control:** AWS Budgets alerts from day one; staging torn down when unused; NAT
-gateway strategy documented in an ADR. Single AWS account with separate environments;
+**Cost control:** AWS Budgets alerts from day one; staging torn down when unused; one NAT
+gateway (ADR 0041); monthly estimate in ADR 0040. Single AWS account with separate environments;
 multi-account via Organizations noted as the larger-scale approach.
 
 **Container images:** each app's Dockerfile is added in the PR that creates the app, so CI
@@ -293,8 +293,8 @@ inventory, fiscalization), not chased to 100% everywhere. They live in
 - **CI/CD (GitHub Actions):** in place: install -> format check -> lint -> typecheck -> tests
   (unit and integration, with coverage limits) -> build -> Docker build + Trivy scan; static Terraform checks (fmt,
   validate, mock-provider tests, tflint, Trivy) without AWS credentials. Planned, not yet in
-  place: `terraform plan` on PRs once the bootstrap stack is applied; on merge deploy to
-  staging with migrations as a one-off ECS task; production on tagged releases (Phase 8).
+  place: `terraform plan` on PRs once the bootstrap stack is applied; releases to staging and
+  production (Phase 8, ADR 0042).
 - **Security scanning:** CodeQL, Renovate, Trivy.
 - **Local development:** Docker Compose with Postgres, Redis 7.x and SeaweedFS as local S3
   (ADR 0015); Cloudflare Tunnel for receiving real sandbox webhooks. Local SES emulation is
@@ -351,7 +351,7 @@ Status as of December 2026, from the merged PRs in `git log`.
 | 5. Storefront | Customer UI | Catalog, product pages, cart, checkout with Nova Poshta picker and payment choice, account, i18n, SEO, accessibility | Done (#307): catalog and product pages, cart, sign-in and password recovery, checkout (Nova Poshta pickup points, card or cash on delivery, discount codes), the order page (pay again, pay on delivery instead, cancel, buy again), the account (orders, password, devices), home page and SEO, legal and info pages (drafts to review before launch, #184), Playwright smoke tests with axe. Follow-ups, the design pass first: #344 |
 | 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | Done (#323): orders, waybills, categories, products, users, discount codes, searches, overview and reports, label printing, Playwright tests, and a helper for staff with Claude (#549) |
 | 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, second factor for staff, OWASP review, k6 load tests, index tuning, measured Redis caching | In progress (#446), done: coverage thresholds, the second factor for staff, a first load test (#495); the final load test, limits per IP; next: the fixes from the code review, more end-to-end tests, and the OWASP review |
-| 8. Deployment | Production | Full Terraform stack, ECS services, WAF rules, IAM review, migration pipeline, staging and production, alarms, graceful shutdown, health checks | Not started (only the Terraform bootstrap stack exists) |
+| 8. Deployment | Production | Full Terraform stack, ECS services, WAF rules, IAM review, migration pipeline, staging and production, alarms, graceful shutdown, health checks | In progress (#589): plan and ADRs 0040–0042; the network and the data stores next, the rest after the Phase 7 security fixes. Production starts from the owner's private copy of this repository |
 | 9. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations | Not started |
 | Bonus | Optional | Helm chart and local Kubernetes setup | Not started |
 
@@ -368,15 +368,16 @@ refunds, email and notifications (SES, Mailpit locally), the client IP behind th
 servers, storefront languages with next-intl, discount codes, storefront product images,
 storefront state (cookies, server actions, route handlers), the demo environment, the visual
 design, selling fabric by length, product details and colours, fabric samples, popular searches,
-popular fabrics, and a second factor for staff.
+popular fabrics, a second factor for staff, a helper for staff with Claude, requests to the
+developer, ECS on Fargate (no Kubernetes in production), the AWS network, and releases with
+migrations.
 
-Planned topics (unordered): local AWS emulation (beyond SeaweedFS and Mailpit) ·
-AWS with ECS Fargate · no Kubernetes in production · NAT and networking strategy
+Planned topic: local AWS emulation (beyond SeaweedFS and Mailpit).
 
 ## 12. Open questions
 
 - ~~Legal entity and fiscal obligations; COD receipts~~: answered 2026-12-19 (a ФОП; COD orders
   need our own receipt), see ADR 0021 "Accountant's answers".
 - Exact product categories and attributes for the seed catalog.
-- Whether staging runs continuously or on demand.
+- ~~Whether staging runs continuously or on demand~~: on demand (ADR 0040).
 - Final domain name (needed for SES verification and acquirer onboarding).
