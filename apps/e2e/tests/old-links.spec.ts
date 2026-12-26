@@ -10,14 +10,15 @@ test('old links to a product and a category lead to their new addresses (#626)',
 }) => {
   const [oldCategory, newCategory] = [address('stara'), address('nova')];
   const [oldProduct, newProduct] = [address('staryi'), address('novyi')];
+  // Names no other test looks for: the shop is shared, and these stay in its menus.
   const category = await create('/admin/categories', {
-    name: { uk: 'Льняні тканини', en: 'Linen fabrics' },
+    name: { uk: 'Переїзд', en: 'Relocated' },
     slug: oldCategory,
     parentId: null,
   });
   const product = await create('/admin/products', {
     categoryId: category.id,
-    name: { uk: 'Льон переїхав', en: 'Linen moved' },
+    name: { uk: 'Мандрівник', en: 'Traveller' },
     slug: oldProduct,
     status: 'active',
     variants: [{ sku: address('E2E'), price: { amount: 10_000, currency: 'UAH' }, attributes: {} }],
@@ -43,10 +44,10 @@ test('old links to a product and a category lead to their new addresses (#626)',
 
   await page.goto(`/product/${oldProduct}`);
   await expect(page).toHaveURL(new RegExp(`/product/${newProduct}$`));
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Льон переїхав');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Мандрівник');
   await page.goto(`/catalog/${oldCategory}`);
   await expect(page).toHaveURL(new RegExp(`/catalog/${newCategory}$`));
-  await expect(page.getByRole('link', { name: /Льон переїхав/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Мандрівник/ }).first()).toBeVisible();
 
   // Changed back while visitors still have the redirects: no loop.
   await asStaff('PATCH', `/admin/products/${product.id}`, { version: 2, slug: oldProduct });
