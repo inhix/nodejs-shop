@@ -6,6 +6,9 @@
 # # Only reachable through feature X, which we do not use. Accepted 2026-11-25.
 # CVE-2026-12345 exp:2027-02-25
 
+# An exception for one Terraform resource stands beside it instead (`#trivy:ignore:` in infra/), so
+# the same finding elsewhere still fails the scan.
+
 # Terraform state bucket uses SSE-S3 (AWS-managed keys), not a customer-managed KMS key.
 # The bucket is private, HTTPS-only and versioned, and no secrets are stored in state; a KMS key
 # would add access control per key and a decryption audit trail for about $1/month. Accepted by

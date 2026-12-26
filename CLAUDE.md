@@ -233,7 +233,7 @@ docker build -f apps/api/Dockerfile -t shop-api .         # API image (from repo
 docker run ... shop-api node dist/worker.js               # the same image as the worker (ADR 0018)
 docker build -f apps/storefront/Dockerfile -t shop-storefront .   # storefront image
 docker build -f apps/admin/Dockerfile -t shop-admin .             # admin image
-docker run --rm -v "$PWD:/repo" -w /repo hashicorp/terraform:1.17.2 -chdir=infra/bootstrap test   # Terraform tests, no AWS needed
+docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh hashicorp/terraform:1.17.2 infra/check.sh   # Terraform tests, no AWS needed
 ```
 
 CI (`.github/workflows/`): `verify` runs format check, lint, typecheck, test, and build on every
