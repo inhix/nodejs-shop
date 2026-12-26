@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { moneySchema } from '../catalog/catalog.js';
 import { versionSchema } from '../catalog/admin-categories.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
+import { timeInputSchema } from '../common/time.js';
 
 /**
  * Discount codes (#236 decision 12, #271): a fixed amount or a percent off the subtotal, one per
@@ -48,8 +49,8 @@ const rulesShape = {
   /** Kopiykas the subtotal must reach; 0 for any order. */
   minOrderAmount: z.int().min(0).max(MAX_AMOUNT_OFF),
   /** When it starts and stops working; null for no limit on that side. */
-  startsAt: z.iso.datetime({ offset: true }).nullable(),
-  endsAt: z.iso.datetime({ offset: true }).nullable(),
+  startsAt: timeInputSchema.nullable(),
+  endsAt: timeInputSchema.nullable(),
   /** Uses in all; null for no limit. Each customer may use a code once (4l-2). */
   maxRedemptions: z.int().min(1).max(1_000_000).nullable(),
   /** An inactive code works for nobody; deactivating is how a used code is retired. */

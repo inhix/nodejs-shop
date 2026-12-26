@@ -11,8 +11,9 @@ import { JobRunner } from '../../src/platform/queue/job-runner.js';
 import type { JobRunnerOptions } from '../../src/platform/queue/job-runner.js';
 import { createQueueRedisClient, queueConnection } from '../../src/platform/queue/queue-redis.js';
 import type * as QueueRedis from '../../src/platform/queue/queue-redis.js';
-import { QUEUE_NAMES, QUEUE_PREFIX } from '../../src/platform/queue/queues.js';
+import { QUEUE_CONCURRENCY, QUEUE_NAMES, QUEUE_PREFIX } from '../../src/platform/queue/queues.js';
 import { composeImage } from '../support/images.js';
+import { gate } from '../support/locks.js';
 import { cuttableProxy } from '../support/tcp-proxy.js';
 import type { CuttableProxy } from '../support/tcp-proxy.js';
 
@@ -380,6 +381,93 @@ describe('JobRunner (real Redis)', () => {
       minute: '2-digit',
     }).format(new Date((next?.timestamp ?? 0) + (next?.opts.delay ?? 0)));
     expect(kyivHour).toBe('03:00');
+  });
+
+  describe('starting again with a schedule already in Redis (#581)', () => {
+    const DAILY = { pattern: '0 6 * * *', tz: 'Europe/Kyiv' };
+
+    /** The runs waiting for their time, with the options they will have. */
+    const planned = async (runner: JobRunner) =>
+      (await runner.queue('housekeeping').getDelayed()).map((job) => ({
+        id: job.id,
+        attempts: job.opts.attempts,
+      }));
+
+    it('keeps a run that is overdue, so it is late and not lost', async () => {
+      const seen: JobContext[] = [];
+      const clock: JobHandler = {
+        ...recordingHandler('test.overdue').handler,
+        schema: z.object({}).strict(),
+        schedule: { pattern: '*/2 * * * * *', tz: 'Europe/Kyiv' },
+        handle: (_data: unknown, context: JobContext) => {
+          seen.push(context);
+          return Promise.resolve();
+        },
+      };
+      const freed = gate();
+      const busy: JobHandler = {
+        ...recordingHandler('test.busy').handler,
+        schema: z.object({}).strict(),
+        handle: () => freed.opened,
+      };
+      // Down when the run falls due, and busy when back: the run is still waiting at the sync.
+      const before = await startRunner([clock]);
+      await before.close();
+      seen.length = 0;
+      const client = createQueueRedisClient(url);
+      const queue = new Queue('housekeeping', {
+        connection: queueConnection(client),
+        prefix: QUEUE_PREFIX,
+      });
+      for (let slot = 0; slot < QUEUE_CONCURRENCY.housekeeping; slot += 1) {
+        await queue.add('test.busy', {});
+      }
+      const next = (await queue.getJobSchedulers())[0]?.next ?? 0;
+      await expect.poll(() => Date.now(), { timeout: 5_000 }).toBeGreaterThan(next);
+
+      await startRunner([clock, busy]);
+      freed.open();
+
+      await expect.poll(() => seen[0]?.dueAt?.getTime(), { timeout: 10_000 }).toBe(next);
+      await queue.close();
+    });
+
+    it('takes over a changed time, time zone or number of attempts', async () => {
+      const { handler } = recordingHandler('test.daily');
+      let last = '';
+      for (const change of [
+        { schedule: DAILY },
+        { schedule: { ...DAILY, pattern: '0 7 * * *' } },
+        { schedule: { ...DAILY, tz: 'Asia/Tokyo' } },
+      ]) {
+        const runner = await startRunner([{ ...handler, ...change }]);
+        const runs = await planned(runner);
+        expect(runs).toEqual([{ id: expect.any(String) as string, attempts: 8 }]);
+        expect(runs[0]?.id).not.toBe(last);
+        last = runs[0]?.id ?? '';
+        await runner.close();
+      }
+      const runner = await startRunner([
+        { ...handler, schedule: { ...DAILY, tz: 'Asia/Tokyo' }, attempts: 3 },
+      ]);
+      expect(await planned(runner)).toEqual([{ id: last, attempts: 3 }]);
+    });
+
+    it('plans a run again when the schedule is there but its run is gone', async () => {
+      const daily = { ...recordingHandler('test.daily').handler, schedule: DAILY };
+      const before = await startRunner([daily]);
+      const [run] = await planned(before);
+      await before.close();
+      const client = createQueueRedisClient(url);
+      await client.connect();
+      await client.zRem(`${QUEUE_PREFIX}:housekeeping:delayed`, run?.id ?? '');
+      await client.del(`${QUEUE_PREFIX}:housekeeping:${run?.id ?? ''}`);
+      await client.close();
+
+      const after = await startRunner([daily]);
+
+      expect(await planned(after)).toEqual([run]);
+    });
   });
 
   it('puts back schedules Redis lost while running, and reports them missing until then (#183 I1)', async () => {

@@ -254,7 +254,9 @@ list (the log line "Payouts differ").
   sent a sum the shop cannot read. Look the payment up in the cabinet.
 
 If a provider does not answer, the check is retried; out of retries, a "Фонова задача не
-виконалася" alert names `payments.check_payouts`.
+виконалася" alert names `payments.check_payouts`. A day that was not checked, for this or because the
+worker was down, is checked again by the next daily runs, for a week. An alert can therefore be about
+an older day: it names the day.
 
 ## "Накладну не створено" (no waybill)
 

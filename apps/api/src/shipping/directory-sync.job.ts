@@ -62,6 +62,7 @@ export type DirectorySyncResult =
  *   An active point the carrier now calls closed is left as it is until the end.
  * - Only a complete sync deactivates points, gone or closed, in its last step, and only if they are
  *   at most `MAX_CLOSED_SHARE` of the active ones. Otherwise the job fails, which alerts staff.
+ *   A point still listed whose row could not be stored stays open, but counts in that share.
  *   A sync that fails halfway deactivates nothing; the job retries.
  * - Rows are never deleted: orders and shipments refer to them.
  * - A city is active while it has an active point.
@@ -173,8 +174,8 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
               },
             }),
         );
-        cities += stored;
-        skipped += page.skipped + rows.length - stored;
+        cities += stored.count;
+        skipped += page.skipped + rows.length - stored.count;
       },
     );
 
@@ -190,6 +191,8 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
     let points = 0;
     let offered = 0;
     let unknownCity = 0;
+    /** Points the carrier still lists, though their row could not be stored. */
+    const listed = new Set<string>();
     await this.eachPage(
       (page) => provider.listPoints(page),
       async (page) => {
@@ -197,6 +200,7 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
           const cityId = cityIds.get(point.cityRef);
           if (cityId === undefined) {
             unknownCity += 1;
+            if (point.offered) listed.add(point.providerRef);
             return [];
           }
           if (point.offered) offered += 1;
@@ -253,8 +257,10 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
               },
             }),
         );
-        points += stored;
-        skipped += page.skipped + rows.length - stored;
+        points += stored.count;
+        skipped += page.skipped + rows.length - stored.count;
+        for (const ref of page.skippedRefs ?? []) listed.add(ref);
+        for (const row of stored.refused) if (row.isActive) listed.add(row.providerRef);
       },
     );
 
@@ -262,6 +268,7 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
       carrier,
       startedAt,
       activeBefore,
+      listed,
     );
     const result = {
       outcome: 'synced',
@@ -281,40 +288,46 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
   }
 
   /**
-   * Stores a page's rows and says how many. One Postgres refuses (the same `Ref` twice on a page,
+   * Stores a page's rows; says how many, and which not. One Postgres refuses (the same `Ref` twice on a page,
    * a character it cannot keep) must not stop the sync every night (#470 S12): the page is then
    * stored row by row, without the odd ones.
    */
   private async storeRows<T extends { readonly providerRef: string }>(
     rows: readonly T[],
     store: (rows: T[]) => PromiseLike<unknown>,
-  ): Promise<number> {
-    if (rows.length === 0) return 0;
+  ): Promise<{ count: number; refused: readonly T[] }> {
+    if (rows.length === 0) return { count: 0, refused: [] };
     try {
       await store([...rows]);
-      return rows.length;
+      return { count: rows.length, refused: [] };
     } catch (error) {
       const code = badDataCode(error);
       if (code === undefined) throw error;
       if (rows.length === 1) {
         this.logger.warn({ providerRef: rows[0]?.providerRef, code }, 'Directory row not stored');
-        return 0;
+        return { count: 0, refused: rows };
       }
     }
-    let stored = 0;
-    for (const row of rows) stored += await this.storeRows([row], store);
-    return stored;
+    const refused: T[] = [];
+    for (const row of rows) refused.push(...(await this.storeRows([row], store)).refused);
+    return { count: rows.length - refused.length, refused };
   }
 
-  /** Closes points gone or closed (unless there are too many) and recomputes active cities. */
+  /**
+   * Closes points gone or closed (unless there are too many) and recomputes active cities. `listed`
+   * stay open: the carrier still has them (#581).
+   */
   private async finish(
     carrier: ShippingProvider['carrier'],
     startedAt: Date,
     activeBefore: number,
+    listed: ReadonlySet<string>,
   ): Promise<{ deactivated: number; deactivationSkipped: boolean }> {
     return this.db.transaction(async (tx) => {
       const gone = and(activeAt(carrier), lt(pickupPoints.lastSeenAt, startedAt));
+      // `listed` count here: were all rows unreadable, staff must hear of it.
       const closing = await tx.$count(pickupPoints, gone);
+      let deactivated = 0;
       const deactivationSkipped = closing > MAX_CLOSED_SHARE * activeBefore;
       if (deactivationSkipped) {
         this.logger.error(
@@ -322,7 +335,13 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
           'Directory sync would close too many points; closed none',
         );
       } else {
-        await tx.update(pickupPoints).set({ isActive: false }).where(gone);
+        // One array parameter, however many there are. No stored `Ref` holds a NUL.
+        const kept = sql.param([...listed].filter((ref) => !ref.includes('\0')));
+        const closed = await tx
+          .update(pickupPoints)
+          .set({ isActive: false })
+          .where(and(gone, sql`${pickupPoints.providerRef} <> ALL(${kept}::text[])`));
+        deactivated = closed.rowCount ?? 0;
       }
       await tx.execute(sql`
         UPDATE ${deliveryCities} AS c
@@ -336,7 +355,7 @@ export class DirectorySyncJob implements JobHandler<Record<string, never>> {
         ) AS w
         WHERE c.id = w.id AND c.is_active IS DISTINCT FROM w.has_points
       `);
-      return { deactivated: deactivationSkipped ? 0 : closing, deactivationSkipped };
+      return { deactivated, deactivationSkipped };
     });
   }
 

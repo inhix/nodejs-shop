@@ -143,6 +143,17 @@ describe('NovaPoshtaProvider (fake Nova Poshta)', () => {
     const page = await provider.listPoints(1);
     expect(page.items).toHaveLength(data.length - 1);
     expect(page.skipped).toBe(1);
+    expect(page.skippedRefs).toEqual([]);
+  });
+
+  it('names a row it cannot read, where it can (#581)', async () => {
+    const data = WAREHOUSES.data as Record<string, unknown>[];
+    answerWith({ ...WAREHOUSES, data: [{ ...data[0], Description: ' ' }, null] });
+    expect(await provider.listPoints(1)).toMatchObject({
+      items: [],
+      skipped: 2,
+      skippedRefs: [data[0]?.Ref],
+    });
   });
 
   it('does not take a page without a total for the whole directory (#470 S11)', async () => {

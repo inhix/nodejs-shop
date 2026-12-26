@@ -89,6 +89,8 @@ export interface DirectoryPage<T> {
   readonly total: number;
   /** Items the carrier returned that could not be read; logged, never stored. */
   readonly skipped: number;
+  /** Their `providerRef`s, where at least that could be read. */
+  readonly skippedRefs?: readonly string[];
 }
 
 export interface DirectoryCity {

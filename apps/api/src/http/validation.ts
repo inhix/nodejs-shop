@@ -44,21 +44,35 @@ interface InputNode {
   readonly parent?: InputNode;
 }
 
+const NUL = { code: 'nul_character', detail: 'Must not contain a NUL character.' };
+/** Half of a surrogate pair, e.g. an emoji cut in two: `jsonb` refuses it (#581). */
+const BROKEN = { code: 'broken_character', detail: 'Must not contain half of a character.' };
+
+function unstorable(text: string): typeof NUL | undefined {
+  if (text.includes('\0')) return NUL;
+  return text.isWellFormed() ? undefined : BROKEN;
+}
+
 /**
- * Where the first NUL character is, in a text or a key; `undefined` without one. A loop and not
+ * The first text or key Postgres cannot store, and why; `undefined` without one. A loop and not
  * recursion, with the path built only for a hit: a body may be nested thousands of levels deep.
  */
-export function findNul(input: unknown): string[] | undefined {
+export function findUnstorable(
+  input: unknown,
+): { path: string[]; code: string; detail: string } | undefined {
   const nodes: InputNode[] = [{ value: input }];
   // The list grows while it is read: an array's iterator also visits what is added.
   for (const node of nodes) {
     const { value, key } = node;
-    if (key?.includes('\0') === true || (typeof value === 'string' && value.includes('\0'))) {
+    const problem =
+      (key === undefined ? undefined : unstorable(key)) ??
+      (typeof value === 'string' ? unstorable(value) : undefined);
+    if (problem !== undefined) {
       const path: string[] = [];
       for (let at: InputNode | undefined = node; at?.key !== undefined; at = at.parent) {
         path.push(at.key);
       }
-      return path.reverse();
+      return { path: path.reverse(), ...problem };
     }
     if (typeof value === 'object' && value !== null) {
       for (const [name, child] of Object.entries(value)) {
@@ -71,26 +85,22 @@ export function findNul(input: unknown): string[] | undefined {
 
 /**
  * Every body, query and path argument goes through here (test/route-markers.spec.ts), so this is
- * where a NUL is refused: Postgres stores none in a text or `jsonb`, and each schema would have
- * to remember it (#425 N6, #470 S15).
+ * where text Postgres cannot store is refused (a NUL, half a character): each schema would have
+ * to remember it (#425 N6, #470 S15, #581).
  */
 export class ZodValidationPipe<T extends z.ZodType> implements PipeTransform<unknown, z.output<T>> {
   constructor(
     private readonly schema: T,
     private readonly location: RequestLocation,
-    private readonly options: { readonly allowNul?: boolean } = {},
+    private readonly options: { readonly allowUnstorable?: boolean } = {},
   ) {}
 
   transform(value: unknown): z.output<T> {
-    const nul = this.options.allowNul === true ? undefined : findNul(value);
-    if (nul !== undefined) {
+    const found = this.options.allowUnstorable === true ? undefined : findUnstorable(value);
+    if (found !== undefined) {
+      const { path, code, detail } = found;
       throw new ValidationProblemException([
-        {
-          in: this.location,
-          pointer: toPointer(nul),
-          code: 'nul_character',
-          detail: 'Must not contain a NUL character.',
-        },
+        { in: this.location, pointer: toPointer(path), code, detail },
       ]);
     }
     const result = this.schema.safeParse(value);
@@ -110,12 +120,12 @@ export function ValidBody(schema: z.ZodType): ParameterDecorator {
 }
 
 /**
- * The body of a provider's signed webhook. A NUL is let through: the handler checks the signature
+ * The body of a provider's signed webhook. Such text is let through: the handler checks the signature
  * first, and refusing a signed update for a field we do not even read could lose a payment
  * (ADR 0019, #181 G8).
  */
 export function SignedBody(schema: z.ZodType): ParameterDecorator {
-  return Body(new ZodValidationPipe(schema, 'body', { allowNul: true }));
+  return Body(new ZodValidationPipe(schema, 'body', { allowUnstorable: true }));
 }
 
 /** Validates and parses the query string; query schemas convert strings (`z.coerce`). */

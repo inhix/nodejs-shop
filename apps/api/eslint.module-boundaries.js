@@ -50,7 +50,7 @@ export const MODULE_TABLES = {
   inventory: ['inventory_reservations', 'stock_levels'],
   notifications: ['email_messages'],
   orders: ['order_items', 'order_status_history', 'orders'],
-  payments: ['payment_events', 'payments', 'refunds'],
+  payments: ['payment_events', 'payments', 'payout_checks', 'refunds'],
   platform: ['audit_log', 'outbox_events'],
   shipping: ['delivery_cities', 'pickup_points', 'shipments'],
   users: ['second_factor_recovery_codes', 'second_factors', 'sessions', 'users'],

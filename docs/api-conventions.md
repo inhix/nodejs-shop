@@ -135,9 +135,12 @@ filter in `src/http/problem-details.filter.ts`:
 - A first, last or paternal name with anything but letters, apostrophes, hyphens and spaces is
   `custom` at its field, at `POST /auth/register` and, when it changed, at `PATCH /me` (#476).
 - A NUL character anywhere in a body, a query or a path is refused before the schema, with the
-  field code `nul_character`: Postgres stores none, so it would be a 500 (#425 N6). The check is
+  field code `nul_character`: Postgres stores none, so it would be a 500 (#425 N6). Half of a
+  character (a lone UTF-16 surrogate, e.g. an emoji cut in two) is `broken_character` (#581). The check is
   in `ZodValidationPipe`, so every route has it; only a provider's signed webhook body
   (`@SignedBody`) is exempt.
+- A time a client sends uses `timeInputSchema`: Postgres has no year 0000, so it would be a 500
+  (#581).
 - A rule across fields is reported at the field to fix, with Zod's `custom` code: e.g.
   `minPrice` above `maxPrice` on `GET /store/products` (#128), or a fabric's `minQuantity` that is
   not a multiple of its `quantityStep` (#425 N9).

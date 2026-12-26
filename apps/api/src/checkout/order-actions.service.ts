@@ -82,16 +82,19 @@ export class OrderActionsService {
         await this.payments.lockOrderPayments(order.id, tx);
         // Their invoices are removed by a queued job after commit, not here (#228, V1).
         await this.payments.retireOpenAttempts(order.id, 'switched_to_cod', tx);
+        // Staff may change the phone until we hold the order's row: check the one it has now (#581).
+        const current = await this.orders.orderForShipment(order.id, tx);
+        const phone = current?.phone ?? order.customerPhone;
         // #299: the same block as checkout; card payment still works.
         if (
           await this.codBlocks.isBlocked(
-            { phone: order.customerPhone, userId: caller.userId, email: order.customerEmail },
+            { phone, userId: caller.userId, email: order.customerEmail },
             tx,
           )
         ) {
           throw codUnavailable();
         }
-        await this.checkCodLimit(order.customerPhone, tx);
+        await this.checkCodLimit(phone, tx);
         const result = await this.orders.applyEvent(
           order.id,
           { type: 'switched_to_cod', actor: 'customer' },

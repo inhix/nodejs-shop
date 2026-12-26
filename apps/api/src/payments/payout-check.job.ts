@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { CardPaymentProvider } from '@shop/contracts';
+import { gte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -15,9 +16,12 @@ import { comparePayouts, previousKyivDay } from './payout-check.js';
 import type { PayoutEntry, PayoutMismatch } from './payout-check.js';
 import { payoutMismatch } from './payments.events.js';
 import type { PayoutMismatchPayload } from './payments.events.js';
+import { payoutChecks } from './payments.schema.js';
 import { PaymentsService } from './payments.service.js';
 
 const HOUR_MS = 60 * 60 * 1000;
+/** How many days back a run looks for days nobody checked. */
+const CATCH_UP_DAYS = 7;
 /** Differences listed in one alert; `total` counts them all. */
 const MAX_LISTED = 50;
 
@@ -26,6 +30,7 @@ const MAX_LISTED = 50;
  * previous Kyiv day against the ones we marked paid. Differences go to staff as one alert per
  * provider. A provider that does not answer fails the run before anything is written, and all
  * alerts are written together, so the retry cannot alert twice; out of retries, the job-failure alert says so (#295).
+ * Days of the last week that no run checked are checked too (#581).
  */
 @Injectable()
 export class PayoutCheckJob implements JobHandler<Record<string, never>> {
@@ -47,7 +52,32 @@ export class PayoutCheckJob implements JobHandler<Record<string, never>> {
 
   /** The day before it was due: run again days later, it still checks that day. */
   async handle(_data: Record<string, never>, { dueAt }: JobContext): Promise<void> {
-    await this.check(dueAt ?? new Date());
+    for (const at of await this.unchecked(dueAt ?? new Date())) await this.check(at);
+  }
+
+  /**
+   * A time for `check` per day still to be checked: the one before `due` first, so an older one
+   * that keeps failing never holds it up. Days before the first check ever are not made up for.
+   */
+  private async unchecked(due: Date): Promise<Date[]> {
+    const times = Array.from(
+      { length: CATCH_UP_DAYS },
+      (_, days) => new Date(due.getTime() - days * 24 * HOUR_MS),
+    );
+    const oldest = previousKyivDay(times.at(-1) ?? due).label;
+    const [first] = await this.db
+      .select({ day: sql<string | null>`min(${payoutChecks.day})::text` })
+      .from(payoutChecks);
+    const rows = await this.db
+      .select({ day: payoutChecks.day })
+      .from(payoutChecks)
+      .where(gte(payoutChecks.day, oldest));
+    const done = new Set(rows.map((row) => row.day));
+    const since = first?.day ?? null;
+    return times.filter((at, index) => {
+      const { label } = previousKyivDay(at);
+      return !done.has(label) && (index === 0 || (since !== null && label > since));
+    });
   }
 
   /** Checks the Kyiv day before `now`; returns the differences found, per provider. */
@@ -108,6 +138,7 @@ export class PayoutCheckJob implements JobHandler<Record<string, never>> {
     }
     // All or none: a run that fails half-way is repeated, and would tell staff twice (#423 M14).
     await this.db.transaction(async (tx) => {
+      await tx.insert(payoutChecks).values({ day: day.label }).onConflictDoNothing();
       for (const payload of alerts) {
         await this.outbox.write(
           payoutMismatch,
