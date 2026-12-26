@@ -128,7 +128,8 @@ no second signature scheme, and a webhook that fails for a day is deleted by Che
 On start, the worker reads the register (`GET /cash-registers/info`). In production
 (`NODE_ENV=production`), `is_test: true` stops the fiscalization queue from processing and logs an
 error, so test receipts never reach customers. In other environments a test register is required
-instead, so development never reaches the tax service.
+instead, so development never reaches the tax service. Staging runs with `NODE_ENV=production` too,
+but with `SHOP_ENV=staging` it requires a test register (#625).
 
 ## Consequences
 

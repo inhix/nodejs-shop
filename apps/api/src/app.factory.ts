@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'node:http';
+import { randomUUID } from 'node:crypto';
 
 import fastifyHelmet from '@fastify/helmet';
 import { HttpStatus } from '@nestjs/common';
@@ -20,10 +20,11 @@ import {
 import { clientKey } from './http/rate-limit/client-key.js';
 import { RATE_LIMITS } from './http/rate-limit/policies.js';
 import { RateLimiter } from './http/rate-limit/rate-limiter.js';
-import { isTrustedProxy, REQUEST_ID_HEADER, resolveRequestId } from './http/request-id.js';
 import { ResponseSchemaInterceptor } from './http/response-schema.js';
 import { FRAMEWORK_ERROR_HEADERS, SECURITY_HEADERS } from './http/security-headers.js';
 import { TraceContextInterceptor } from './http/trace-context.interceptor.js';
+
+const REQUEST_ID_HEADER = 'x-request-id';
 
 /**
  * Fastify's `trustProxy` option. A hop count becomes "trust the nearest N hops", which is
@@ -48,10 +49,10 @@ export async function createApp(
   config: AppConfig,
   rootModule: DynamicModule = AppModule.forRoot(config),
 ): Promise<NestFastifyApplication> {
-  const fromProxy = isTrustedProxy(config.TRUST_PROXY);
   const adapter = new FastifyAdapter({
-    genReqId: (req: IncomingMessage) =>
-      resolveRequestId(req.headers[REQUEST_ID_HEADER], fromProxy(req.socket.remoteAddress)),
+    // Always the API's own (#625). A load balancer passes on whatever ID a client sends, and with
+    // it a client could reuse another request's and blur an audit trail (#100).
+    genReqId: () => randomUUID(),
     // ADR 0014: X-Forwarded-For is believed only from these hops; unset, request.ip is the peer.
     trustProxy: toTrustProxy(config.TRUST_PROXY),
     // Errors Fastify answers itself, before routing (a malformed URL), never reach Nest's
@@ -99,7 +100,7 @@ export async function createApp(
   });
   app.useGlobalFilters(new ProblemDetailsFilter());
   app.useGlobalInterceptors(
-    new TraceContextInterceptor(fromProxy),
+    new TraceContextInterceptor(),
     new ResponseSchemaInterceptor(app.get(Reflector)),
   );
   if (config.API_DOCS_ENABLED) await registerApiDocs(app);

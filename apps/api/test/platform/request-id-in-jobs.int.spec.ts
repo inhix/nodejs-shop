@@ -23,6 +23,7 @@ import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import type { JobHandler } from '../../src/platform/queue/job-handler.js';
 import { JobRunner } from '../../src/platform/queue/job-runner.js';
 import { userPasswordResetRequested } from '../../src/users/users.events.js';
+import { runWithTrace } from '../../src/platform/trace-context.js';
 import { UNUSED_STORAGE } from '../support/config.js';
 import { startHibpMock } from '../support/hibp.js';
 import { composeImage } from '../support/images.js';
@@ -146,20 +147,21 @@ describe('the request ID in outbox events and job logs (real Postgres and Redis)
       .orderBy(outboxEvents.createdAt);
   }
 
-  it('records the request ID and traceparent from a trusted proxy, and the job logs them', async () => {
+  it('records the ID the API gave the request, and the job logs it', async () => {
     const email = await register();
-    const requestId = `req-${randomUUID()}`;
 
     const response = await app.inject({
       method: 'POST',
       url: '/auth/password-reset/request',
       remoteAddress: PROXY,
-      headers: { 'x-request-id': requestId, traceparent: TRACEPARENT },
+      // Neither is believed, not even from a trusted proxy (#625).
+      headers: { 'x-request-id': 'chosen-by-the-client', traceparent: TRACEPARENT },
       payload: { email },
     });
 
     expect(response.statusCode).toBe(204);
-    expect(response.headers['x-request-id']).toBe(requestId);
+    const requestId = String(response.headers['x-request-id']);
+    expect(requestId).not.toBe('chosen-by-the-client');
     const [event] = await database.db
       .select()
       .from(outboxEvents)
@@ -169,7 +171,7 @@ describe('the request ID in outbox events and job logs (real Postgres and Redis)
           eq(outboxEvents.requestId, requestId),
         ),
       );
-    expect(event?.traceparent).toBe(TRACEPARENT);
+    expect(event).toMatchObject({ traceparent: null });
 
     await relay.publishBatch();
 
@@ -178,7 +180,6 @@ describe('the request ID in outbox events and job logs (real Postgres and Redis)
       .poll(() => lines.find((line) => line.msg === 'Reset job ran'), { timeout: 10_000 })
       .toMatchObject({
         requestId,
-        traceparent: TRACEPARENT,
         job: 'trace_test.on_reset',
         jobId: `${event?.id ?? ''}.trace_test.on_reset`,
       });
@@ -188,29 +189,33 @@ describe('the request ID in outbox events and job logs (real Postgres and Redis)
         timeout: 10_000,
       })
       .toEqual([requestId]);
-    const [next] = await eventsOf(followUp.type);
-    expect(next?.traceparent).toBe(TRACEPARENT);
   });
 
-  it('keeps the API its own ID and no traceparent for a request not from a trusted proxy', async () => {
-    const email = await register();
+  it('carries a traceparent from an event to its job and on to the next event', async () => {
+    const userId = randomUUID();
+    const trace = { requestId: randomUUID(), traceparent: TRACEPARENT };
+    await runWithTrace(trace, () =>
+      database.db.transaction((tx) =>
+        app
+          .get(OutboxService)
+          .write(
+            userPasswordResetRequested,
+            { aggregateType: 'user', aggregateId: userId, payload: { userId } },
+            tx,
+          ),
+      ),
+    );
 
-    const response = await app.inject({
-      method: 'POST',
-      url: '/auth/password-reset/request',
-      remoteAddress: '203.0.113.7',
-      headers: { 'x-request-id': 'chosen-by-the-client', traceparent: TRACEPARENT },
-      payload: { email },
-    });
+    await relay.publishBatch();
 
-    expect(response.statusCode).toBe(204);
-    const generated = response.headers['x-request-id'];
-    expect(generated).not.toBe('chosen-by-the-client');
-    const [event] = await database.db
-      .select()
-      .from(outboxEvents)
-      .where(eq(outboxEvents.requestId, String(generated)));
-    expect(event).toMatchObject({ eventType: userPasswordResetRequested.type, traceparent: null });
+    await expect
+      .poll(() => lines.find((line) => line.requestId === trace.requestId), { timeout: 10_000 })
+      .toMatchObject({ ...trace, msg: 'Reset job ran' });
+    await expect
+      .poll(async () => (await eventsOf(followUp.type)).find((row) => row.aggregateId === userId), {
+        timeout: 10_000,
+      })
+      .toMatchObject(trace);
   });
 
   it('writes events without a request ID outside a request, and a plain job logs none', async () => {

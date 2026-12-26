@@ -73,3 +73,11 @@ How to deploy, seed and reset it: `docs/runbooks/demo-environment.md`.
 - **Fake production credentials to pass the guards:** the worker would call Nova Poshta and
   Checkbox with keys that fail, filling the queues with failed jobs, and it hides what the demo
   lacks.
+
+## Amendment (2026-12-26, #625): a mode for staging
+
+`SHOP_ENV=staging`, next to `NODE_ENV=production`, is the proper mode this ADR expected. It takes
+LiqPay sandbox keys and a Checkbox test register only, and keeps every other production rule. A
+variable of its own, because libraries read `NODE_ENV` and know only `production`. Unset, the server
+is the real shop and refuses sandbox keys. A monobank test token cannot be recognised at startup.
+The demo keeps `NODE_ENV=test`, because it has no providers at all.

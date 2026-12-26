@@ -46,9 +46,6 @@ describe('stock levels (real Postgres)', () => {
         ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
-        // Requests come from a trusted proxy (inject's 127.0.0.1), as behind Next.js and the
-        // load balancer, so the request IDs these tests send are used (#100).
-        TRUST_PROXY: '127.0.0.1',
         DATABASE_URL: database.url,
         REDIS_URL: 'redis://127.0.0.1:1',
       }),
@@ -93,7 +90,7 @@ describe('stock levels (real Postgres)', () => {
     payload?: Record<string, unknown>,
     token = staffToken,
   ) {
-    const headers = { authorization: `Bearer ${token}`, 'x-request-id': 'req-stock' };
+    const headers = { authorization: `Bearer ${token}` };
     return payload === undefined
       ? app.inject({ method, url, headers })
       : app.inject({ method, url, headers, payload });
@@ -180,7 +177,7 @@ describe('stock levels (real Postgres)', () => {
       action: 'stock.received',
       entityType: 'stock_level',
       changes: { available: { from: 0, to: 20 }, onHand: { from: 0, to: 20 } },
-      requestId: 'req-stock',
+      requestId: response.headers['x-request-id'],
     });
     const reloaded = adminProductSchema.parse(
       (await call('GET', `/admin/products/${product.id}`)).json(),

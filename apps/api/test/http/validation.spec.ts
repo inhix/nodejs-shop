@@ -87,9 +87,6 @@ describe('request validation and response schemas (HTTP)', () => {
       ...UNUSED_STORAGE,
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
-      // Requests come from a trusted proxy (inject's 127.0.0.1), as behind Next.js and the
-      // load balancer, so the request IDs these tests send are used (#100).
-      TRUST_PROXY: '127.0.0.1',
       DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
       REDIS_URL: 'redis://127.0.0.1:1',
     });
@@ -126,7 +123,7 @@ describe('request validation and response schemas (HTTP)', () => {
     return app.inject({
       method: 'POST',
       url: '/test-things',
-      headers: { 'content-type': contentType, 'x-request-id': 'trace-1' },
+      headers: { 'content-type': contentType },
       payload,
     });
   }
@@ -151,7 +148,7 @@ describe('request validation and response schemas (HTTP)', () => {
     expect(problem).toMatchObject({
       code: 'validation_error',
       instance: '/test-things',
-      requestId: 'trace-1',
+      requestId: response.headers['x-request-id'],
     });
     expect(problem.errors.map(({ in: part, pointer, code }) => ({ part, pointer, code }))).toEqual([
       { part: 'body', pointer: '/name', code: 'too_small' },
@@ -191,7 +188,7 @@ describe('request validation and response schemas (HTTP)', () => {
       expect(problem).toMatchObject({
         status,
         code,
-        requestId: 'trace-1',
+        requestId: response.headers['x-request-id'],
         detail: ANY_TEXT,
       });
     },

@@ -70,9 +70,6 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
         ...storageSettings,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
-        // Requests come from a trusted proxy (inject's 127.0.0.1), as behind Next.js and the
-        // load balancer, so the request IDs these tests send are used (#100).
-        TRUST_PROXY: '127.0.0.1',
         DATABASE_URL: database.url,
         REDIS_URL: 'redis://127.0.0.1:1',
       }),
@@ -126,10 +123,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     token: string | null = staffToken,
     on = app,
   ) {
-    const headers = {
-      'x-request-id': 'req-images',
-      ...(token !== null && { authorization: `Bearer ${token}` }),
-    };
+    const headers = token === null ? {} : { authorization: `Bearer ${token}` };
     return payload === undefined
       ? on.inject({ method, url, headers })
       : on.inject({ method, url, headers, payload });
@@ -244,7 +238,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       .where(and(eq(auditLog.entityId, image.id), eq(auditLog.action, 'product_image.added')));
     expect(entry).toMatchObject({
       entityType: 'product_image',
-      requestId: 'req-images',
+      requestId: response.headers['x-request-id'],
       changes: { key: { from: null, to: image.key }, productId: { from: null, to: product.id } },
     });
   });

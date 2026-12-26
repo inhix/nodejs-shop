@@ -226,3 +226,9 @@ from the API's logs to the email or receipt job meant matching times by hand.
   refuse (as unrecoverable) a job whose envelope carries the new fields. Nothing runs in
   production yet, so this costs nothing today; it is the rule for any later envelope field:
   ship the reading side before the writing side.
+
+### Amendment (2026-12-26, #625): request IDs only from the API
+
+A load balancer passes on the `X-Request-Id` and `traceparent` a client sends, so "only from a
+trusted proxy" protected nothing behind one. The API now ignores both and always makes its own request
+ID. The `traceparent` column and field stay, empty, for when the API creates traces itself.

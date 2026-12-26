@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 
+import { isRealShop } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { REDIS_CLIENT } from '../redis/redis.module.js';
@@ -44,7 +45,7 @@ export function fiscalSettings(config: AppConfig): FiscalSettings {
   return {
     taxCodes: config.CHECKBOX_TAX_CODES ?? [],
     codReceipts: config.CHECKBOX_COD_RECEIPTS ?? false,
-    requireTestRegister: config.NODE_ENV !== 'production',
+    requireTestRegister: !isRealShop(config),
   };
 }
 

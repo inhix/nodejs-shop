@@ -47,9 +47,6 @@ describe('staff administration of users (real Postgres)', () => {
         ...UNUSED_STORAGE,
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
-        // Requests come from a trusted proxy (inject's 127.0.0.1), as behind Next.js and the
-        // load balancer, so the request IDs these tests send are used (#100).
-        TRUST_PROXY: '127.0.0.1',
         DATABASE_URL: database.url,
         REDIS_URL: 'redis://127.0.0.1:1',
       }),
@@ -113,17 +110,11 @@ describe('staff administration of users (real Postgres)', () => {
     return (await app.inject({ method: 'GET', url: '/me', headers: bearer(token) })).statusCode;
   }
 
-  async function changeRole(
-    token: string,
-    userId: string,
-    role: string,
-    requestId = 'req',
-    target = app,
-  ) {
+  async function changeRole(token: string, userId: string, role: string, target = app) {
     return target.inject({
       method: 'PUT',
       url: `/admin/users/${userId}/role`,
-      headers: { ...bearer(token), 'x-request-id': requestId },
+      headers: bearer(token),
       payload: { role },
     });
   }
@@ -340,7 +331,7 @@ describe('staff administration of users (real Postgres)', () => {
     it('changes the role, ends the user’s sessions and records who did it', async () => {
       const admin = await account('admin');
       const customer = await account('customer');
-      const response = await changeRole(admin.token, customer.id, 'staff', 'req-role-1');
+      const response = await changeRole(admin.token, customer.id, 'staff');
       expect(response.statusCode).toBe(200);
       expect(adminUserSchema.parse(response.json())).toMatchObject({
         id: customer.id,
@@ -352,7 +343,7 @@ describe('staff administration of users (real Postgres)', () => {
           actorId: admin.id,
           action: 'user.role_changed',
           changes: { role: { from: 'customer', to: 'staff' } },
-          requestId: 'req-role-1',
+          requestId: response.headers['x-request-id'],
         }),
       ]);
     });
@@ -436,13 +427,7 @@ describe('staff administration of users (real Postgres)', () => {
           // instances (only the row locks serialize those). No answer may be a 500 (#74).
           const responses = await Promise.all([
             changeRole(first.token, second.id, 'customer'),
-            changeRole(
-              second.token,
-              first.id,
-              'customer',
-              'req',
-              index % 2 === 0 ? app : otherInstance,
-            ),
+            changeRole(second.token, first.id, 'customer', index % 2 === 0 ? app : otherInstance),
           ]);
           const admins = await database.db
             .select({ id: users.id })
@@ -620,7 +605,7 @@ describe('staff administration of users (real Postgres)', () => {
       const response = await app.inject({
         method: 'DELETE',
         url: `/admin/users/${customer.id}/sessions`,
-        headers: { ...bearer(admin.token), 'x-request-id': 'req-signout' },
+        headers: bearer(admin.token),
       });
       expect(response.statusCode).toBe(204);
       expect(await statusOfMe(customer.token)).toBe(401);
@@ -628,7 +613,7 @@ describe('staff administration of users (real Postgres)', () => {
         expect.objectContaining({
           actorId: admin.id,
           action: 'user.sessions_revoked',
-          requestId: 'req-signout',
+          requestId: response.headers['x-request-id'],
         }),
       ]);
     });
