@@ -66,7 +66,7 @@ export default async function UserPage({ params }: PageProps<'/users/[id]'>) {
         <UserAccount user={user} />
       </div>
       <UserForms user={user} own={user.id === staff.id} />
-      <UserOrders email={user.email} loaded={orders} />
+      <UserOrders email={user.deletedAt === null ? user.email : null} loaded={orders} />
     </div>
   );
 }

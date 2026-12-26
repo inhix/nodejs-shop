@@ -10,7 +10,8 @@ import { OrderTable } from '../orders/order-table';
 export const LATEST_ORDERS = 5;
 
 interface UserOrdersProps {
-  email: AdminUser['email'];
+  /** `null` for a deleted account: its orders cannot be found by email. */
+  email: AdminUser['email'] | null;
   loaded: Loaded<AdminOrderList>;
 }
 
@@ -31,7 +32,7 @@ export function UserOrders({ email, loaded }: UserOrdersProps) {
       ) : (
         <>
           <OrderTable orders={loaded.data.items} />
-          {loaded.data.nextCursor !== null && (
+          {loaded.data.nextCursor !== null && email !== null && (
             <Link
               href={ordersHref({ view: 'all', q: email })}
               className="self-start text-sm text-primary underline underline-offset-4"

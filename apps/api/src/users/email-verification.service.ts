@@ -68,7 +68,7 @@ export class EmailVerificationService {
     const [user] = await this.db
       .select({ email: users.email, locale: users.locale })
       .from(users)
-      .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)));
+      .where(unverified(userId));
     return user;
   }
 
@@ -84,7 +84,7 @@ export class EmailVerificationService {
         emailVerificationTokenHash: hashSecretToken(token),
         emailVerificationExpiresAt: sql`now() + ${VERIFICATION_LINK_MS} * interval '1 millisecond'`,
       })
-      .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
+      .where(unverified(userId))
       .returning({ email: users.email, locale: users.locale });
     return user === undefined ? undefined : { token, ...user };
   }
@@ -134,4 +134,9 @@ export class EmailVerificationService {
     }
     this.logger.log({ userId: user.id }, 'Email verified');
   }
+}
+
+/** An account whose email is still to be confirmed. A deleted one has no email (#597). */
+function unverified(userId: string) {
+  return and(eq(users.id, userId), isNull(users.emailVerifiedAt), isNull(users.deletedAt));
 }

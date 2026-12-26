@@ -626,6 +626,27 @@ export class RefundsService {
     return rows.map((row) => row.orderId);
   }
 
+  /**
+   * Whether any of these orders has excess money the customer has not got back, a refused refund
+   * included (#597). An order's own refund shows in its status instead.
+   */
+  async owesExcess(orderIds: readonly string[], tx: Transaction): Promise<boolean> {
+    if (orderIds.length === 0) return false;
+    const other = alias(refunds, 'other');
+    const owed = await tx
+      .select({ id: payments.id })
+      .from(payments)
+      .where(
+        and(
+          inArray(payments.orderId, [...orderIds]),
+          isNotNull(payments.excessReason),
+          notExists(this.refundOf(other, payments.id, eq(other.status, 'succeeded'))),
+        ),
+      )
+      .limit(1);
+    return owed.length > 0;
+  }
+
   private refundOf(other: OtherRefund, paymentId: AnyPgColumn, condition: SQL) {
     return this.db
       .select({ found: sql`1` })

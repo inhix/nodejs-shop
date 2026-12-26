@@ -64,6 +64,7 @@ import {
   adminUserListSchema,
   adminUserSchema,
   changeRoleRequestSchema,
+  deleteUserRequestSchema,
 } from './users/admin-users.js';
 import {
   adminCategoryListSchema,
@@ -2414,6 +2415,30 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '401': unauthenticated,
         '403': forbidden,
         '404': problem('No such user (`not_found`).'),
+      },
+    },
+  },
+  '/admin/users/{id}/deletion': {
+    post: {
+      operationId: 'deleteUser',
+      tags: ['admin'],
+      summary: "Delete a customer's account for good (permission `users:manage`)",
+      description:
+        'Removes the name, email, phone, password, sessions and cart. Orders, with their contacts, receipts and payments stay, as tax law requires. The email can register again.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: deleteUserRequestSchema } } },
+      responses: {
+        '204': { description: 'The account is deleted.' },
+        '400': badRequest(
+          "The request is invalid (`validation_error`), with `email_mismatch` at `/email` when it is not the account's.",
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such user, or already deleted (`not_found`).'),
+        '409': problem(
+          'A staff account (`not_a_customer`), or an order that has not ended or money the customer has yet to get back (`orders_in_progress`).',
+        ),
       },
     },
   },

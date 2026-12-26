@@ -23,6 +23,7 @@ const PERSON: AdminUser = {
   emailVerified: true,
   secondFactor: true,
   createdAt: '2026-12-23T22:30:00.000Z',
+  deletedAt: null,
 };
 
 /** The rendered HTML, with every kind of space as a plain one. */

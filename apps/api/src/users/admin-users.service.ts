@@ -1,11 +1,11 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { AdminUser, AdminUserList, AdminUserListQuery, Role, User } from '@shop/contracts';
-import { and, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database, Transaction } from '../database/drizzle.js';
+import type { Database } from '../database/drizzle.js';
 import { SerialQueue } from '../database/serial-queue.js';
 import { decodeCursor, encodeCursor } from '../http/cursor.js';
 import { ProblemException } from '../http/problem-details.filter.js';
@@ -18,6 +18,7 @@ import { SecondFactorChanges } from './second-factor-changes.js';
 import { removeSecondFactor } from './second-factor-reset.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';
+import { lockBoth, mayManage } from './user-locks.js';
 import { fullName, secondFactors, users } from './users.schema.js';
 
 const ADMIN_USER_COLUMNS = {
@@ -31,13 +32,23 @@ const ADMIN_USER_COLUMNS = {
   // The inner `sql` keeps the table names: Drizzle drops them from a select's own fields.
   secondFactor: sql<boolean>`EXISTS (${sql`SELECT 1 FROM ${secondFactors} WHERE ${secondFactors.userId} = ${users.id} AND ${secondFactors.secretSealed} IS NOT NULL`})`,
   createdAt: users.createdAt,
+  deletedAt: users.deletedAt,
 };
 
 /** Users are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
 const cursorSchema = z.strictObject({ id: z.uuid() });
 
-function toAdminUser(row: Omit<AdminUser, 'createdAt'> & { createdAt: Date }): AdminUser {
-  return { ...row, createdAt: row.createdAt.toISOString() };
+type AdminUserRow = Omit<AdminUser, 'createdAt' | 'deletedAt'> & {
+  createdAt: Date;
+  deletedAt: Date | null;
+};
+
+function toAdminUser({ createdAt, deletedAt, ...user }: AdminUserRow): AdminUser {
+  return {
+    ...user,
+    createdAt: createdAt.toISOString(),
+    deletedAt: deletedAt?.toISOString() ?? null,
+  };
 }
 
 /** `%` and `_` in a search are literal characters, not wildcards. */
@@ -93,27 +104,6 @@ function refusalProblem(refusal: Refusal): ProblemException {
   }
 }
 
-interface LockedUser {
-  readonly id: string;
-  readonly role: Role;
-}
-
-/** The acting admin and the person, locked in ID order (no deadlocks). */
-function lockBoth(actorId: string, userId: string, tx: Transaction): Promise<LockedUser[]> {
-  return tx
-    .select({ id: users.id, role: users.role })
-    .from(users)
-    .where(inArray(users.id, [actorId, userId]))
-    .orderBy(users.id)
-    .for('update');
-}
-
-/** The actor's role may have changed since the request was authorized (#95). */
-function mayManage(locked: readonly LockedUser[], actorId: string): boolean {
-  const actor = locked.find((row) => row.id === actorId);
-  return actor !== undefined && hasPermission(actor.role, 'users:manage');
-}
-
 @Injectable()
 export class AdminUsersService {
   private readonly logger = new Logger(AdminUsersService.name);
@@ -135,6 +125,8 @@ export class AdminUsersService {
       .from(users)
       .where(
         and(
+          // A deleted account names nobody: only its own page still opens (#597).
+          isNull(users.deletedAt),
           query.role === undefined ? undefined : inArray(users.role, query.role),
           query.q === undefined ? undefined : matches(query.q),
           after === undefined ? undefined : lt(users.id, after),
@@ -187,7 +179,12 @@ export class AdminUsersService {
         const locked = await tx
           .select(ADMIN_USER_COLUMNS)
           .from(users)
-          .where(or(inArray(users.id, [actor.id, userId]), eq(users.role, 'admin')))
+          .where(
+            and(
+              isNull(users.deletedAt),
+              or(inArray(users.id, [actor.id, userId]), eq(users.role, 'admin')),
+            ),
+          )
           .orderBy(users.id)
           .for('update');
 
