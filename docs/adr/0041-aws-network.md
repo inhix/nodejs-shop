@@ -78,3 +78,8 @@ load balancer stripping them as #184 planned.
   and only a security group protects it.
 - **Private endpoints for ECR, logs and secrets:** less traffic through the NAT gateway, but about
   9 USD a month per service and zone, which is more than the traffic costs.
+
+## Amendments
+
+- **2026-12-26 (#594): migrations do not reach Redis.** The table above lists the migration task for
+  both stores, but it uses only Postgres, so only Postgres accepts it.

@@ -35,21 +35,12 @@ jobs:
         with:
           args: fmt -check -recursive -diff infra
 
-      - name: terraform init (no backend)
+      # Every folder under infra/. Mock providers: checks the logic without AWS credentials.
+      - name: terraform init, validate, test
         uses: docker://hashicorp/terraform:1.17.2@sha256:6e9c1e647c31a960dc9b59e13272f9111d90010c10b717f77ffb324767660475
         with:
-          args: -chdir=infra/bootstrap init -backend=false -input=false -lockfile=readonly
-
-      - name: terraform validate
-        uses: docker://hashicorp/terraform:1.17.2@sha256:6e9c1e647c31a960dc9b59e13272f9111d90010c10b717f77ffb324767660475
-        with:
-          args: -chdir=infra/bootstrap validate
-
-      # Mock providers: checks the stack's logic without AWS credentials.
-      - name: terraform test
-        uses: docker://hashicorp/terraform:1.17.2@sha256:6e9c1e647c31a960dc9b59e13272f9111d90010c10b717f77ffb324767660475
-        with:
-          args: -chdir=infra/bootstrap test
+          entrypoint: /bin/sh
+          args: infra/check.sh
 
       - name: tflint init
         uses: docker://ghcr.io/terraform-linters/tflint:v0.66.0@sha256:65b9944a9274c4989492c1d79998c2801664bf8a55fddb4bd3a9e6d73a006ddc

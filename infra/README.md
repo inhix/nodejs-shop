@@ -3,11 +3,15 @@
 AWS infrastructure as code, region `eu-central-1`. Decisions: ADR 0009 (Terraform) and
 ADR 0010 (AWS access model) in `docs/adr/`.
 
-| Stack        | Purpose                                                                                    | Applied by                                  |
-| ------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| `bootstrap/` | State bucket, cost budget and anomaly alerts, GitHub OIDC provider, read-only CI plan role | The repository owner, from a laptop, rarely |
+| Stack         | Purpose                                                                                    | Applied by                                  |
+| ------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `bootstrap/`  | State bucket, cost budget and anomaly alerts, GitHub OIDC provider, read-only CI plan role | The repository owner, from a laptop, rarely |
+| `staging/`    | Staging: on while something is tested, then destroyed (ADR 0040)                           | The repository owner                        |
+| `production/` | Production. Written and tested here, applied only from the owner's private copy            | The repository owner                        |
 
-Stacks for staging and production (network, ECS, RDS, ElastiCache, …) arrive in Phase 8.
+`modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
+groups, records of refused connections). Phase 8 (#589) adds the rest step by step; until it is
+complete there is no reason to apply `staging/`, and its NAT gateway already costs money.
 
 **Rules:** Claude Code and CI never run `terraform apply` or `destroy` (see CLAUDE.md). Changes
 are reviewed in a PR first; `terraform plan` output is part of that review.
@@ -18,13 +22,13 @@ From the repository root, with Docker running (the same pinned images as CI):
 
 ```sh
 docker run --rm -v "$PWD:/repo" -w /repo hashicorp/terraform:1.17.2 fmt -check -recursive infra
-docker run --rm -v "$PWD:/repo" -w /repo hashicorp/terraform:1.17.2 -chdir=infra/bootstrap init -backend=false
-docker run --rm -v "$PWD:/repo" -w /repo hashicorp/terraform:1.17.2 -chdir=infra/bootstrap test
+docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh hashicorp/terraform:1.17.2 infra/check.sh
 ```
 
-`terraform test` uses a mock AWS provider: it checks the stack's logic (private, versioned,
-encrypted state bucket; plan role trusted only by this repository; budget thresholds) without
-credentials. CI runs these plus tflint and a Trivy misconfiguration scan (`.github/workflows/terraform.yml`).
+`check.sh` runs `init`, `validate` and `test` in every folder. The tests use a mock AWS provider:
+they check the logic without credentials (private, versioned, encrypted state bucket; plan role
+trusted only by this repository; who may connect to whom in the network). A new folder needs its
+`.terraform.lock.hcl` committed; copy it from another folder, the provider version is the same. CI runs these plus tflint and a Trivy misconfiguration scan (`.github/workflows/terraform.yml`).
 
 ## One-time AWS account setup (owner, in the AWS console)
 
