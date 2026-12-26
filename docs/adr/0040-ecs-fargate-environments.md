@@ -106,3 +106,5 @@ here, which covers about a week of staging a month, and 400 USD in the private c
   - Redis keeps a replica, not the durable mode, which costs about five times as much and needs
     Valkey 9 in cluster mode. Events lost in a failover are queued again from the outbox, which keeps
     them for 7 days, by a command that step 8d adds.
+- **2026-12-26 (#607): deleted photos are kept 14 days**, as long as the database's backups. A restored
+  database may name photos that were deleted since; without them it would show broken pictures.
