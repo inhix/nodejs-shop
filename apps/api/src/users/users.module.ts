@@ -4,6 +4,9 @@ import { APP_GUARD } from '@nestjs/core';
 
 import type { AppConfig } from '../config/config.js';
 import { TokenSealer } from '../platform/sealed-token.js';
+import { CartModule } from '../cart/cart.module.js';
+import { OrdersModule } from '../orders/orders.module.js';
+import { AccountDeletionService } from './account-deletion.service.js';
 import { AccountIdReader } from './account-id.reader.js';
 import { AccountController } from './account.controller.js';
 import { AdminUsersController } from './admin-users.controller.js';
@@ -26,8 +29,11 @@ import { StaffNamesReader } from './staff-names.reader.js';
  * deny-by-default guard (ADR 0013).
  */
 @Module({
+  // Deleting an account empties its cart and asks about its orders (#597).
+  imports: [CartModule, OrdersModule],
   controllers: [AuthController, AccountController, SecondFactorController, AdminUsersController],
   providers: [
+    AccountDeletionService,
     AccountIdReader,
     AuthService,
     AdminUsersService,

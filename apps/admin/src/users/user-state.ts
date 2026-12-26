@@ -1,4 +1,4 @@
-export const USER_ACTIONS = ['role', 'sessions', 'secondFactor'] as const;
+export const USER_ACTIONS = ['role', 'sessions', 'secondFactor', 'delete'] as const;
 
 export type UserAction = (typeof USER_ACTIONS)[number];
 
@@ -8,6 +8,9 @@ const REFUSALS = [
   'own_second_factor',
   'last_admin',
   'email_not_verified',
+  'not_a_customer',
+  'orders_in_progress',
+  'email_mismatch',
   'forbidden',
   'not_found',
   'unavailable',

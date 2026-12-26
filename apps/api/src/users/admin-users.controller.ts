@@ -1,9 +1,10 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Put } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Post, Put } from '@nestjs/common';
 import {
   adminUserListQuerySchema,
   adminUserListSchema,
   adminUserSchema,
   changeRoleRequestSchema,
+  deleteUserRequestSchema,
   idParamsSchema,
 } from '@shop/contracts';
 import type {
@@ -11,6 +12,7 @@ import type {
   AdminUserList,
   AdminUserListQuery,
   ChangeRoleRequest,
+  DeleteUserRequest,
   IdParams,
   User,
 } from '@shop/contracts';
@@ -19,12 +21,16 @@ import { z } from 'zod';
 import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams, ValidQuery } from '../http/validation.js';
+import { AccountDeletionService } from './account-deletion.service.js';
 import { AdminUsersService } from './admin-users.service.js';
 
 /** Staff administration of users (permissions in src/users/permissions.ts). */
 @Controller('admin/users')
 export class AdminUsersController {
-  constructor(@Inject(AdminUsersService) private readonly adminUsers: AdminUsersService) {}
+  constructor(
+    @Inject(AdminUsersService) private readonly adminUsers: AdminUsersService,
+    @Inject(AccountDeletionService) private readonly deletion: AccountDeletionService,
+  ) {}
 
   @Get()
   @RequirePermission('users:read')
@@ -62,6 +68,20 @@ export class AdminUsersController {
     @RequestId() requestId: string,
   ): Promise<void> {
     await this.adminUsers.revokeSessions(actor, params.id, requestId);
+  }
+
+  /** For good, at the customer's request (#597). A POST: it needs the email typed to confirm. */
+  @Post(':id/deletion')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermission('users:manage')
+  @ResponseSchema(z.undefined())
+  async deleteAccount(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(deleteUserRequestSchema) body: DeleteUserRequest,
+    @RequestId() requestId: string,
+  ): Promise<void> {
+    await this.deletion.delete(actor, params.id, body.email, requestId);
   }
 
   @Delete(':id/second-factor')

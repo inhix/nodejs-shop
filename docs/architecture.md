@@ -164,6 +164,7 @@ erDiagram
         timestamptz email_verification_expires_at "24 h after the token was issued"
         text password_reset_token_hash UK "SHA-256 of the live reset token, nullable"
         timestamptz password_reset_expires_at "1 h after the reset email was sent"
+        timestamptz deleted_at "null; else the row names nobody (#597)"
     }
     sessions {
         uuid id PK
@@ -618,6 +619,13 @@ Rules that must always hold are enforced by the database, not only in code (ADR 
 - **Audit log:** append-only. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` on
   `audit_log` (migration `0005`); `action` matches `<entity>.<verb>`; an actor with entries
   cannot be deleted (users are anonymized instead).
+- **Deleted accounts (#597):** an administrator deletes a customer's account on request
+  (`POST /admin/users/{id}/deletion`). The row stays with `deleted_at`, a placeholder name and an
+  `@deleted.invalid` email; password, tokens, phone, sessions and cart go. Orders keep their own
+  contacts, and discount uses and cash on delivery blocks stay. It is refused while an order has not
+  ended or excess money has not been given back. The audit entry says who and when, not what was
+  removed; `user.renamed` entries from a time as staff stay, because the log is append-only. Nothing
+  is written to a deleted row or emailed to it.
 - **Carrier directories:** `delivery_cities` and `pickup_points` hold every carrier's cities
   and pickup points (staffed branches and parcel lockers), with `UNIQUE (carrier,
   provider_ref)`, so orders and addresses use one `pickup_point_id` whatever the carrier. The

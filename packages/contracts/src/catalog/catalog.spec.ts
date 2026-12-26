@@ -212,6 +212,7 @@ describe('what the storefront and the user endpoints expose', () => {
         'emailVerified',
         'secondFactor',
         'createdAt',
+        'deletedAt',
       ],
     ],
     ['Session', sessionSchema, ['token', 'expiresAt', 'user']],

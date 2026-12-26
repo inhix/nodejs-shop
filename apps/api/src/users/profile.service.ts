@@ -1,13 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { isPersonName } from '@shop/contracts';
 import type { UpdateProfileRequest, User } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database, Transaction } from '../database/drizzle.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import { ukrainianPhone } from '../platform/phone.js';
+import { sessionEnded } from './session-ended.js';
 import { USER_COLUMNS } from './user-columns.js';
 import { users } from './users.schema.js';
 
@@ -70,16 +71,16 @@ export class ProfileService {
       const [before] = await tx
         .select(USER_COLUMNS)
         .from(users)
-        .where(eq(users.id, user.id))
+        .where(and(eq(users.id, user.id), isNull(users.deletedAt)))
         .for('no key update');
+      // Deleted while this ran (#597): nothing may be written back.
+      if (before === undefined) throw sessionEnded();
       const [updated] = await tx
         .update(users)
         .set(changes)
         .where(eq(users.id, user.id))
         .returning(USER_COLUMNS);
-      if (before === undefined || updated === undefined) {
-        throw new Error('The signed-in user no longer exists');
-      }
+      if (updated === undefined) throw new Error('User update returned no row');
       await this.recordRename(before, updated, requestId, tx);
       return updated;
     });

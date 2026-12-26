@@ -298,6 +298,11 @@ export class CartService {
       .where(or(...lines.map((line) => lineOf(cartId, line.variantId, line.kind))));
   }
 
+  /** Deletes the customer's cart, with their account and in its transaction (#597). */
+  async deleteOf(userId: string, tx: Transaction): Promise<void> {
+    await tx.delete(carts).where(eq(carts.userId, userId));
+  }
+
   /**
    * Moves the guest's cart into the customer's, after sign-in (#161). Each guest line is added
    * to the customer's cart, the same variant adding up to at most 99; then the guest cart is

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
-import { ROLES, roleSchema, userSchema } from './users.js';
+import { emailSchema, ROLES, roleSchema, userSchema } from './users.js';
 
 /** A user as staff see it in the admin app. */
 export const adminUserSchema = userSchema
@@ -11,6 +11,8 @@ export const adminUserSchema = userSchema
     /** Whether a second factor is on (ADR 0037); customers never have one. */
     secondFactor: z.boolean(),
     createdAt: z.iso.datetime(),
+    /** When the account was deleted: what is left then names nobody (#597). */
+    deletedAt: z.iso.datetime().nullable(),
   })
   .meta({ id: 'AdminUser' });
 
@@ -50,3 +52,14 @@ export const changeRoleRequestSchema = z
   .meta({ id: 'ChangeRoleRequest', description: "Ends the user's sessions (ADR 0012)." });
 
 export type ChangeRoleRequest = z.infer<typeof changeRoleRequestSchema>;
+
+/** `POST /admin/users/{id}/deletion`: the customer's email, typed to confirm (#597). */
+export const deleteUserRequestSchema = z.strictObject({ email: emailSchema }).meta({
+  id: 'DeleteUserRequest',
+  description: "The customer's email, as a check that this is the right account.",
+});
+
+export type DeleteUserRequest = z.infer<typeof deleteUserRequestSchema>;
+
+/** At `/email` when it is not the account's. */
+export const EMAIL_MISMATCH = 'email_mismatch';

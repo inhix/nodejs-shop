@@ -1,6 +1,6 @@
 'use server';
 
-import { changeRoleRequestSchema, uuidInputSchema } from '@shop/contracts';
+import { changeRoleRequestSchema, deleteUserRequestSchema, uuidInputSchema } from '@shop/contracts';
 import { refresh } from 'next/cache';
 
 import { getApiClient } from '../api-client';
@@ -9,9 +9,10 @@ import { USER_ACTIONS, userRefusalOf } from './user-state';
 import type { UserState } from './user-state';
 
 /**
- * Changes the role, ends every session or removes the second factor (#482). The API decides who
- * may. The three forms share one action, so the page has one result to show, and the page is
- * loaded again after any answer: a colleague may have changed the account meanwhile.
+ * Changes the role, ends every session, removes the second factor (#482) or deletes a customer's
+ * account (#597). The API decides who may. The forms share one action, so the page has one result
+ * to show, and the page is loaded again after any answer: a colleague may have changed the account
+ * meanwhile.
  */
 export async function manageUser(_previous: UserState, form: FormData): Promise<UserState> {
   const action = USER_ACTIONS.find((known) => known === form.get('action'));
@@ -28,6 +29,14 @@ export async function manageUser(_previous: UserState, form: FormData): Promise<
     );
   } else if (action === 'sessions') {
     refusal = await refusalFrom(() => client.DELETE('/admin/users/{id}/sessions', { params }));
+  } else if (action === 'delete') {
+    const body = deleteUserRequestSchema.safeParse({ email: form.get('email') });
+    if (!body.success) return { action, result: 'email_mismatch' };
+    refusal = await refusalFrom(() =>
+      client.POST('/admin/users/{id}/deletion', { params, body: body.data }),
+    );
+    // The email is the only field: refused, it is another person's.
+    if (refusal === 'validation_error') refusal = 'email_mismatch';
   } else {
     refusal = await refusalFrom(() => client.DELETE('/admin/users/{id}/second-factor', { params }));
   }

@@ -29,6 +29,7 @@ const PERSON: AdminUser = {
   emailVerified: true,
   secondFactor: true,
   createdAt: '2026-12-23T22:30:00.000Z',
+  deletedAt: null,
 };
 const words = messages.User;
 
@@ -92,7 +93,7 @@ describe('manageUser', () => {
   it('sends nothing for an unknown action, person or role', async () => {
     const sent = stubApi(() => Response.json({}));
     const wrong: Record<string, string>[] = [
-      { id: ID, action: 'delete' },
+      { id: ID, action: 'promote' },
       { id: 'me', action: 'sessions' },
       { id: ID, action: 'role', role: 'owner' },
     ];
@@ -100,6 +101,23 @@ describe('manageUser', () => {
       expect(await run(fields)).toMatchObject({ result: 'generic' });
     }
     expect(sent).toEqual([]);
+  });
+
+  it('deletes an account only with an email typed, and says when it is another one (#597)', async () => {
+    const sent = stubApi(() => new Response(null, { status: 204 }));
+    const typed = { id: ID, action: 'delete', email: ' Olena@example.com ' };
+    expect(await run(typed)).toEqual({ action: 'delete', result: 'done' });
+    expect(await run({ ...typed, email: '' })).toEqual({
+      action: 'delete',
+      result: 'email_mismatch',
+    });
+    expect(sent).toEqual([
+      { call: `POST /admin/users/${ID}/deletion`, body: { email: 'olena@example.com' } },
+    ]);
+    const errors = [{ in: 'body', pointer: '/email', code: 'email_mismatch', detail: 'x' }];
+    const problem = { type: 'about:blank', title: 'x', status: 400, instance: '/x', errors };
+    stubApi(() => Response.json({ ...problem, code: 'validation_error' }, { status: 400 }));
+    expect(await run(typed)).toEqual({ action: 'delete', result: 'email_mismatch' });
   });
 
   it('says why the shop refused', async () => {
@@ -141,6 +159,20 @@ describe('UserForms', () => {
     expect(shown).toContain(words.sessions.ownQuestion);
     expect(shown).not.toContain(words.role.button);
     expect(shown).not.toContain(words.secondFactor.button);
+  });
+});
+
+describe('a deleted account (#597)', () => {
+  it('is offered for customers only, and has no actions afterwards', () => {
+    const forms = (user: AdminUser) => html(createElement(UserForms, { user, own: false }));
+    const customer: AdminUser = { ...PERSON, role: 'customer', secondFactor: false };
+    expect(forms(PERSON)).not.toContain(words.delete.button);
+    expect(forms(customer)).toContain(words.delete.button);
+    const gone = forms({ ...customer, deletedAt: '2026-12-26T10:00:00.000Z' });
+    expect(gone).toContain(words.deleted);
+    for (const { button } of [words.role, words.sessions, words.delete]) {
+      expect(gone).not.toContain(button);
+    }
   });
 });
 
