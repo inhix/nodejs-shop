@@ -20,9 +20,9 @@ The server is not chosen yet.
 **Two repositories with the same code.** This one is where the shop is developed. The private copy
 runs the real shop. It has two branches:
 
-- `main` is an exact copy of `main` here. Nothing is ever committed to it there, so bringing it up to
-  date is a plain push that cannot conflict (never `git push --mirror`, which would delete the other
-  branch).
+- `main` is an exact copy of `main` here. A workflow in this repository pushes every change to it at
+  once (step 8s in #589). Nothing is ever committed to it there, so the push cannot conflict. It is
+  never forced, and never `git push --mirror`, which would delete the other branch.
 - `production` is what the server runs: a release from here, plus files of its own.
 
 **Changes go one way, from here to the private copy.**
@@ -37,9 +37,9 @@ runs the real shop. It has two branches:
   push address.
 - Passwords and keys are in neither repository's files.
 
-**The `production` branch takes releases, not every commit;** `main` may follow every day. A release
-is a version tag here, with notes: new settings, and whether going back is safe. Security fixes are
-taken at once, everything else when it is worth an update.
+**The `production` branch takes releases, not every commit.** A release is a version tag here,
+with notes: new settings, and whether going back is safe. Security fixes are taken at once, everything
+else when it is worth an update. Merging a release and deploying it are both done by hand.
 
 **An update of the real shop** keeps the order of ADR 0042: back up the database, build the images,
 stop the worker, run the migrations from the new API image, start the API, then the worker, the
@@ -61,6 +61,8 @@ one-way rule ends with it.
 - What AWS would have managed becomes the owner's work: updates of the server, HTTPS, backups and
   trying to restore them, monitoring, free disk space. One server also means that the shop is down
   while it is.
+- This repository holds a key that can write to the private one. Whoever takes over this repository
+  could change the code there, but not the running shop, because nothing deploys by itself.
 - Every change is public before the real shop has it. Security problems are therefore fixed and taken
   over quickly, and are not described here before that.
 - A merge has no conflicts as long as the `production` branch only adds files. Each edit of a shared file
