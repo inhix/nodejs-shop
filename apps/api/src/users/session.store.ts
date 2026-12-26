@@ -53,7 +53,7 @@ export interface SessionStore {
    * and returns the expiry as it is after that.
    */
   authenticate(token: string): Promise<RequestAuth | undefined>;
-  revoke(sessionId: string): Promise<void>;
+  revoke(sessionId: string, executor?: DbExecutor): Promise<void>;
   /** Ends a session only if it belongs to the user; false when it does not or is unknown. */
   revokeOwn(userId: string, sessionId: string, executor?: DbExecutor): Promise<boolean>;
   /** Whether the session still exists and has not expired. */
@@ -141,8 +141,8 @@ export class PostgresSessionStore implements SessionStore {
     };
   }
 
-  async revoke(sessionId: string): Promise<void> {
-    await this.db.delete(sessions).where(eq(sessions.id, sessionId));
+  async revoke(sessionId: string, executor: DbExecutor = this.db): Promise<void> {
+    await executor.delete(sessions).where(eq(sessions.id, sessionId));
   }
 
   async isLive(sessionId: string, executor: DbExecutor = this.db): Promise<boolean> {

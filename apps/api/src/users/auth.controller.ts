@@ -19,7 +19,14 @@ import type {
 } from '@shop/contracts';
 import { z } from 'zod';
 
-import { Authenticated, Client, CurrentAuth, Public, IgnoresStaleSession } from '../http/access.js';
+import {
+  Authenticated,
+  Client,
+  CurrentAuth,
+  PreviousAuth,
+  Public,
+  IgnoresStaleSession,
+} from '../http/access.js';
 import type { ClientInfo, RequestAuth } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody } from '../http/validation.js';
@@ -36,8 +43,9 @@ export class AuthController {
   register(
     @ValidBody(registerRequestSchema) body: RegisterRequest,
     @Client() client: ClientInfo,
+    @PreviousAuth() previous: RequestAuth | undefined,
   ): Promise<Session> {
-    return this.auth.register(body, client);
+    return this.auth.register(body, client, previous?.sessionId);
   }
 
   @Post('auth/login')
@@ -48,8 +56,9 @@ export class AuthController {
   login(
     @ValidBody(loginRequestSchema) body: LoginRequest,
     @Client() client: ClientInfo,
+    @PreviousAuth() previous: RequestAuth | undefined,
   ): Promise<Session> {
-    return this.auth.login(body, client);
+    return this.auth.login(body, client, previous?.sessionId);
   }
 
   /** Only the signed-in account's own link (#476 U1). */

@@ -143,6 +143,52 @@ describe('password changes and sessions (real Postgres, HIBP mocked)', () => {
     return row.id;
   }
 
+  describe('signing in or up where somebody already is (#593)', () => {
+    const inject = (url: string, token: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: bearer(token), payload });
+
+    it('ends the session the browser had, and only that one', async () => {
+      const first = await registered();
+      const elsewhere = await signedInAgain(first);
+      const credentials = { email: first.user.email, password: PASSWORD };
+
+      const wrong = await inject('/auth/login', first.token, { ...credentials, password: 'wrong' });
+      expect(wrong.statusCode).toBe(401);
+      expect(await statusOfMe(first.token)).toBe(200);
+
+      const again = sessionSchema.parse(
+        (await inject('/auth/login', first.token, credentials)).json(),
+      );
+      expect(await statusOfMe(first.token)).toBe(401);
+      expect(await statusOfMe(elsewhere.token)).toBe(200);
+      expect(await statusOfMe(again.token)).toBe(200);
+    });
+
+    it('does so for another account, and at sign-up', async () => {
+      const someone = await registered();
+      const other = await registered();
+      const signedIn = sessionSchema.parse(
+        (
+          await inject('/auth/login', someone.token, {
+            email: other.user.email,
+            password: PASSWORD,
+          })
+        ).json(),
+      );
+      expect(await statusOfMe(someone.token)).toBe(401);
+      expect(await statusOfMe(other.token)).toBe(200);
+
+      const signedUp = await inject('/auth/register', signedIn.token, {
+        email: `after-${randomUUID()}@example.com`,
+        password: PASSWORD,
+        firstName: 'Ірина',
+        lastName: 'Шевченко',
+      });
+      expect(signedUp.statusCode).toBe(201);
+      expect(await statusOfMe(signedIn.token)).toBe(401);
+    });
+  });
+
   describe('POST /me/password', () => {
     it('changes the password, ends every session and returns a new one', async () => {
       const first = await registered();

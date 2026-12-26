@@ -117,10 +117,15 @@ together in the transaction that makes the change (`SecondFactorChanges`). Never
   new staff should set theirs up at once.
 - Failed logins on a staff account from many IPs only log a warning (ADR 0014).
 - Scripts that call staff routes, such as seeding, need a code too.
-- A session that has only the password can still act as a customer: see the person's own orders,
-  change the password, end their sessions.
+- A session that has only the password can still act as a customer: see the person's own orders
+  and list their sessions.
+  *Amended by #593, 2026-12-26:* it could also change the password and end sessions, and so shut the
+  person out. Both now answer 403 `second_factor_required`; the storefront's password and devices
+  pages ask for the code (`POST /me/second-factor/verify`), and that session then has the staff
+  lifetime. An account without a second factor has no code to give and is not asked.
 - Someone who knows the password can use up the 5 attempts and keep the person from passing for 15
-  minutes. The warning shows it, and changing the password stops it.
+  minutes. The warning shows it, and a new password stops it, set from a session that passed the code
+  or through an emailed reset link.
 - Guessing: 5 tries per 15 minutes with 3 valid codes in a million is about a 0.14% chance per day
   of trying without a pause, with a warning in the log the whole time.
 - TOTP does not stop a fake page that passes the code on at once. Passkeys would; see below.

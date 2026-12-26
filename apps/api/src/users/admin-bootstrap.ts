@@ -118,7 +118,7 @@ export async function createAdmin(
   }
   const breach = await deps.breachedPasswords.check(secret);
   if (breach === 'breached') {
-    io.error('This password has appeared in a data breach. Choose another one.');
+    io.error('This password is too common or has appeared in a data breach. Choose another one.');
     return 1;
   }
   // Unlike sign-up, this fails closed: an operator can retry, and this is the strongest account.

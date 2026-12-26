@@ -25,6 +25,7 @@ import { incorrectCurrentPassword } from './current-password.js';
 import { verifyPassword } from './password.js';
 import { hashRecoveryCode, newRecoveryCodes, normalizeCode } from './recovery-codes.js';
 import { SecondFactorChanges } from './second-factor-changes.js';
+import { secondFactorRequired } from './second-factor-problems.js';
 import { secretContext } from './second-factor-secret.js';
 import { sessionEnded } from './session-ended.js';
 import { SESSION_STORE } from './session.store.js';
@@ -63,20 +64,6 @@ function incorrectCode(): ValidationProblemException {
       detail: 'The code is wrong, expired or already used.',
     },
   ]);
-}
-
-export function secondFactorRequired(): ProblemException {
-  return new ProblemException(HttpStatus.FORBIDDEN, {
-    code: 'second_factor_required',
-    detail: 'Enter a code from your authenticator app to continue.',
-  });
-}
-
-export function secondFactorSetupRequired(): ProblemException {
-  return new ProblemException(HttpStatus.FORBIDDEN, {
-    code: 'second_factor_setup_required',
-    detail: 'Staff accounts need a second factor. Set yours up to continue.',
-  });
 }
 
 function secondFactorOff(): ProblemException {

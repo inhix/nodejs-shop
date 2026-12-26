@@ -53,6 +53,8 @@ Management Cheat Sheet and the Copenhagen Book.
 
 - Login always creates a new session (no session fixation). There is no anonymous session
   to upgrade; guest carts use their own identifier (Phase 3).
+- *Amended by #593, 2026-12-26:* signing in or up also ends the session the browser sent along, in the
+  same transaction; it stayed valid before, with nobody left to end it.
 - Logout deletes the session row.
 - A password change deletes all of the user's sessions and issues a new one to the current
   device, in one transaction.
@@ -97,6 +99,8 @@ cross-site `POST`. Rules:
   are rejected if they appear in the Have I Been Pwned range API. Only the first five
   characters of the SHA-1 hash are sent; if the service is unreachable, the check is
   skipped. Its docs go into `docs/vendor/` with the code.
+  *Amended by #593, 2026-12-26:* before that, a password is compared with the 5,000 most used ones
+  and with words of this shop (`weak-passwords.ts`), so these are refused during an outage too.
 - Emails are trimmed and lower-cased before storage and lookup. Dots and `+` tags are kept.
 - A login with an unknown email still verifies against a fixed dummy hash, so response time
   does not reveal which emails exist. Registration does report an email that is taken, as

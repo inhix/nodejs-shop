@@ -6,7 +6,8 @@ import { getLocale, getTranslations } from 'next-intl/server';
 
 import { deviceName } from '../../../../account/device-name';
 import { SignOutDeviceForm, SignOutOthersForm } from '../../../../account/device-forms';
-import { requireAccount } from '../../../../account/require-account';
+import { owesCode, requireAccount } from '../../../../account/require-account';
+import { StaffCodeForm } from '../../../../account/staff-code-form';
 import { getApiClient } from '../../../../api-client';
 import { orderTime } from '../../../../checkout/order-page-rules';
 import { redirect } from '../../../../i18n/navigation';
@@ -23,12 +24,13 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function AccountDevicesPage() {
   const locale = (await getLocale()) === 'en' ? 'en' : 'uk';
   const t = await getTranslations('Account');
-  await requireAccount(locale, '/account/devices');
+  const me = await requireAccount(locale, '/account/devices');
   const client = await getApiClient();
   const sessions = await load(activeSessionListSchema, () => client.GET('/me/sessions'));
   if (!sessions.ok && sessions.error.status === 401) {
     redirect({ href: { pathname: '/login', query: { next: '/account/devices' } }, locale });
   }
+  const needsCode = owesCode(me);
   const others = sessions.ok ? sessions.data.items.filter((session) => !session.current) : [];
   return (
     <div className="flex max-w-xl flex-col gap-6">
@@ -60,13 +62,15 @@ export default async function AccountDevicesPage() {
                       : t('lastSeen', { time: orderTime(session.lastSeenAt, locale) })}
                   </span>
                 </div>
-                {!session.current && <SignOutDeviceForm sessionId={session.id} label={label} />}
+                {!session.current && !needsCode && (
+                  <SignOutDeviceForm sessionId={session.id} label={label} />
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      {others.length > 0 && <SignOutOthersForm />}
+      {others.length > 0 && (needsCode ? <StaffCodeForm /> : <SignOutOthersForm />)}
     </div>
   );
 }

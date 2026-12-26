@@ -36,6 +36,7 @@ export type FieldErrorKey =
   | 'nameLong'
   | 'nameCharacters'
   | 'phoneInvalid'
+  | 'codeIncorrect'
   | 'checkField';
 
 /** The fields with messages of their own: field → error code → message key. */
@@ -60,6 +61,8 @@ const FIELD_MESSAGES: Readonly<Record<string, Readonly<Record<string, FieldError
     too_big: 'passwordIncorrect',
     incorrect_password: 'passwordIncorrect',
   },
+  // A staff member's second factor (#593).
+  code: { too_small: 'required', too_big: 'codeIncorrect', incorrect_code: 'codeIncorrect' },
   firstName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },
   lastName: { too_small: 'nameMissing', too_big: 'nameLong', custom: 'nameCharacters' },
   // "Особисті дані" (#400); an empty one is removed, so it is never too short.
