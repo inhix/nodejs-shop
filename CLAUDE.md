@@ -166,6 +166,15 @@ it on a BullMQ queue.
 - Authorization check on every resource access, not just authentication.
 - Secrets never go in code, commits, or logs. Add new variables to `.env.example` with
   placeholder values.
+- This repository is public. Nothing that identifies the real shop goes in code, tests, docs,
+  commits, issues, PRs or Docker images: its name, logo, domain, server addresses, seller details,
+  accounts, or data about customers and staff. Use made-up values (`shop.example`, "Магазин").
+  Where such things live instead:
+  - what staff change (products, photos, prices, links): Postgres and object storage, through the
+    admin; Redis holds only caches, limits and queues, never the only copy;
+  - what belongs to the installation (name, domain, seller details): settings read at start, never
+    at build time; secret ones from the environment's secret store.
+    A new feature that needs such a value gets a setting or an admin field, with a neutral default.
 - Session cookies: httpOnly, Secure, SameSite. Passwords hashed with Argon2.
 - Security tooling (see `SECURITY.md`): CodeQL, Trivy image scan, dependency review, Renovate.
   Do not disable a finding to pass CI; fix it, or add it to `.trivyignore` with a reason and
