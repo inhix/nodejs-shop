@@ -46,3 +46,19 @@ module "database" {
   instance_class    = "db.t4g.small"
   standby           = true
 }
+
+module "redis" {
+  source = "../modules/redis"
+
+  name              = "${var.project_name}-production"
+  subnet_ids        = module.network.data_subnet_ids
+  security_group_id = module.network.security_group_ids["redis"]
+  node_type         = "cache.t4g.small"
+}
+
+module "images" {
+  source = "../modules/images"
+
+  name         = "${var.project_name}-production"
+  admin_origin = module.load_balancers.urls.admin
+}

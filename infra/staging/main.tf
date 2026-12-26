@@ -48,3 +48,21 @@ module "database" {
   standby           = false
   disposable        = true # destroyed after use, data included
 }
+
+module "redis" {
+  source = "../modules/redis"
+
+  name              = "${var.project_name}-staging"
+  subnet_ids        = module.network.data_subnet_ids
+  security_group_id = module.network.security_group_ids["redis"]
+  node_type         = "cache.t4g.micro"
+  disposable        = true
+}
+
+module "images" {
+  source = "../modules/images"
+
+  name         = "${var.project_name}-staging"
+  admin_origin = module.load_balancers.urls.admin
+  disposable   = true
+}
