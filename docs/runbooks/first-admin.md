@@ -14,8 +14,9 @@ pnpm --filter @shop/api create-admin --email you@example.com --first-name Ім'�
 ```
 
 It builds the API, reads `DATABASE_URL` from the root `.env`, and asks for the password twice
-without echoing it. The password follows the normal rules: 8–128 characters, and not in Have
-I Been Pwned's breach list (the check is skipped if HIBP cannot be reached).
+without echoing it. The password follows the normal rules: 8–128 characters, not one
+of the most common ones, and not in Have I Been Pwned's breach list. If HIBP does not answer, the
+command stops without changing anything; try again later.
 
 ## Without a terminal (production, automation)
 
