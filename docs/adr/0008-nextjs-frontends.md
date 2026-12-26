@@ -98,6 +98,16 @@ bounded to uncached pages for a minute and the WAF rate rule planned for Phase 8
 client's requests to the storefront itself. If it shows up in practice: give the Next.js
 servers' subnets their own, higher limit for `GET /store/*` in the API.
 
+*Amended by #586, 2026-12-26:* no longer accepted, as nothing ended it after the minute. The proxy
+(`product-gate.ts`) asks the API about a product address this server has not seen yet as the
+visitor, with their `X-Forwarded-For`, so it counts towards the visitor's limit. Only an address
+with a product reaches the page and this server's own limit; for others the proxy renders the 404,
+and past the limit it answers 429 in plain text. A product is asked about once per server process
+(a restart starts again), which adds one API request to its first visit. Without an answer from the
+API in 2 seconds the page is rendered as before. *Alternatives:* a limit in the storefront itself,
+which would have to pick the visitor's address, a decision ADR 0024 leaves to the API alone; the
+higher limit above, which only moves the number.
+
 ### No page older than five minutes (#432 Q3, 2026-12-25)
 
 With `revalidate` alone Next.js serves a page past its time once more and refreshes it afterwards.

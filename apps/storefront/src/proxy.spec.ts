@@ -69,6 +69,42 @@ describe('proxy (locale routing)', () => {
   });
 });
 
+describe('proxy (product pages, #586)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const api = (status: number) => {
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(Response.json({}, { status, headers: { 'retry-after': '17' } })),
+    );
+  };
+
+  it('renders a product, and the 404 page for an address without one', async () => {
+    api(404);
+    expect(getRewrittenUrl(await proxy(request('/product/nema')))).toBe(
+      'http://shop.test/uk/product/-',
+    );
+    expect(getRewrittenUrl(await proxy(request('/en/product/nema')))).toBe(
+      'http://shop.test/en/product/-',
+    );
+    api(200);
+    expect(getRewrittenUrl(await proxy(request('/product/lon')))).toBe(
+      'http://shop.test/uk/product/lon',
+    );
+  });
+
+  it("answers 429 in the page's language to a visitor past their limit", async () => {
+    api(429);
+    const response = await proxy(request('/en/product/shovk'));
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('17');
+    expect(await response.text()).toBe(
+      'Too many requests. Please wait a moment and reload the page.',
+    );
+    expect(await (await proxy(request('/product/shovk'))).text()).toMatch(/Забагато запитів/);
+  });
+});
+
 describe('proxy (session cookie)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
