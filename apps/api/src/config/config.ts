@@ -435,6 +435,10 @@ export const appConfigSchema = configSchema
       isPublicHttpsUrl(config.STOREFRONT_URL),
     { path: ['STOREFRONT_URL'], message: 'Production needs a public https address' },
   )
+  .refine(
+    (config) => config.NODE_ENV !== 'production' || isPublicHttpsUrl(config.ASSETS_BASE_URL),
+    { path: ['ASSETS_BASE_URL'], message: 'Production needs a public https address' },
+  )
   .transform((config) => ({
     ...config,
     // Not a schema default: a shop that sends real email must name its own address.

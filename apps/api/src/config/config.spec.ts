@@ -178,6 +178,8 @@ describe('production guards (#185 J2)', () => {
     ['PUBLIC_API_URL', 'https://localhost'],
     ['STOREFRONT_URL', 'http://127.0.0.1:3001'],
     ['STOREFRONT_URL', 'https://[::1]:3001'],
+    ['ASSETS_BASE_URL', 'http://media.example.ua'],
+    ['ASSETS_BASE_URL', 'https://127.0.0.1:8333/shop-media'],
     ['STOREFRONT_URL', 'https://shop.localhost'],
     // #198 L16: other spellings of this machine.
     ['PUBLIC_API_URL', 'https://localhost.'],

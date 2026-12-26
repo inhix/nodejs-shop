@@ -109,6 +109,8 @@ export class MonobankProvider implements PaymentProvider {
     try {
       const response = await fetch(`${this.options.baseUrl}/api/merchant/pubkey`, {
         headers: { 'x-token': this.options.token },
+        // A redirect would take our key along to wherever it points (#605).
+        redirect: 'error',
         signal: AbortSignal.timeout(KEY_TIMEOUT_MS),
       });
       const body = publicKeySchema.safeParse(response.ok ? await response.json() : undefined);
@@ -239,6 +241,8 @@ export class MonobankProvider implements PaymentProvider {
           ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+        // A redirect would take our key along to wherever it points (#605).
+        redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {

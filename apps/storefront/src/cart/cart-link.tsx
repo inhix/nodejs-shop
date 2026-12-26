@@ -9,7 +9,7 @@ import { Link, usePathname } from '../i18n/navigation';
 import { readCartCount, subscribeToCookieHints, unknownOnServer } from '../site/cookie-hints';
 
 /**
- * The header's link to the cart with the number of items, read from the `cart-count` cookie in
+ * The header's link to the cart with the number of items, read from the `__Host-cart-count` cookie in
  * the browser (ADR 0028, Amendments): the server renders the link without a number, so pages
  * stay cached and the same for everyone. Its name is "Кошик" with the count after it.
  */

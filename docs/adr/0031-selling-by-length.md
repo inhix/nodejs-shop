@@ -10,7 +10,7 @@ layer counts whole units today: the contracts (`z.int()`, at most 99 per cart li
 database (`integer` quantities with `CHECK (quantity > 0)` and
 `CHECK (line_total_amount = unit_price_amount * quantity)`), stock reservation (it refuses 1.5),
 the Checkbox receipt (quantity × 1000), the order email ("× 2"), and the storefront's cart
-controls (−1 / +1) and its `cart-count` cookie.
+controls (−1 / +1) and its `__Host-cart-count` cookie.
 
 Money is an integer number of kopiykas and is computed only by the API (CLAUDE.md). A length
 times a price per metre can produce a fraction of a kopiyka, and a fiscal receipt must add up

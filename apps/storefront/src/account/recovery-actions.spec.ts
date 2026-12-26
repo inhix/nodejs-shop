@@ -136,8 +136,8 @@ describe('confirmPasswordReset', () => {
     expect(written()).toEqual({
       '__Host-session': '',
       '__Host-session-check': '',
-      'signed-in': '',
-      'cart-count': '',
+      '__Host-signed-in': '',
+      '__Host-cart-count': '',
     });
   });
 

@@ -277,6 +277,8 @@ export class LiqpayProvider implements PaymentProvider {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams(this.sign(params)).toString(),
+        // A redirect would take our key along to wherever it points (#605).
+        redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
