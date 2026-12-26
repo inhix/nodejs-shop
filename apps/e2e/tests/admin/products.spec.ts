@@ -48,8 +48,10 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
   await page.getByRole('button', { name: 'Зберегти залишок' }).click();
   await expect(page.getByText('Можна продати: 12,5 м')).toBeVisible();
 
-  // Any real photo will do: one of this page.
-  const photo = await page.screenshot({ type: 'jpeg' });
+  // Any real photo will do: one of this page, with a hidden comment as a phone would add (#601).
+  const picture = await page.screenshot({ type: 'jpeg' });
+  const comment = Buffer.from('\xff\xfe\x00\x0bgps-place', 'latin1');
+  const photo = Buffer.concat([picture.subarray(0, 2), comment, picture.subarray(2)]);
   await page
     .getByLabel('Додати фото')
     .setInputFiles({ name: 'oksamyt.jpg', mimeType: 'image/jpeg', buffer: photo });
@@ -73,6 +75,9 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
   await expect
     .poll(() => shown.evaluate((image) => (image as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0);
+  const published = await shop.request.get((await shown.getAttribute('src')) ?? '');
+  expect(published.ok()).toBe(true);
+  expect((await published.body()).includes('gps-place')).toBe(false);
   await expect(shop.getByRole('button', { name: 'Додати в кошик' })).toBeEnabled();
   await customer.close();
   await office.close();

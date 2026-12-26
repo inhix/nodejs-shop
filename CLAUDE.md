@@ -227,6 +227,7 @@ pnpm --filter @shop/api fake:payments   # fake monobank and LiqPay on :3009 (doc
 pnpm --filter @shop/api fake:nova-poshta   # fake Nova Poshta on :3010 (docs/runbooks/nova-poshta-sandbox.md)
 pnpm --filter @shop/api exec vitest run test/app.spec.ts   # a single test file
 pnpm --filter @shop/api exec vitest run test/health.int.spec.ts   # integration (needs Docker)
+pnpm --filter @shop/api clean-photos  # remove hidden data (place, phone) from photos already stored (ADR 0015)
 pnpm --filter @shop/api fake:claude   # fake Claude for the staff's helper on :3011 (docs/runbooks/staff-helper.md)
 pnpm --filter @shop/api fake:github   # fake GitHub for requests to the developer on :3012 (the same runbook)
 docker build -f apps/api/Dockerfile -t shop-api .         # API image (from repo root)

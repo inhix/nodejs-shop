@@ -5,7 +5,7 @@ import { FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
-import { fileProblem, sendFile } from '../images/upload-file';
+import { fileProblem, sendFile, withoutHiddenData } from '../images/upload-file';
 import { addPhoto, startPhotoUpload } from './photo-actions';
 import type { PhotoProblem, Upload } from './photo-state';
 
@@ -62,10 +62,12 @@ export function PhotoUpload({ productId }: { productId: string }) {
 async function upload(productId: string, file: File): Promise<PhotoProblem | null> {
   const refused = fileProblem(file);
   if (refused !== null) return refused;
+  const photo = await withoutHiddenData(file);
+  if (photo === null) return 'not_an_image';
   try {
-    const started = await startPhotoUpload(productId, file.type);
+    const started = await startPhotoUpload(productId, photo.type);
     if ('problem' in started) return started.problem;
-    if (!(await sendFile(started.upload, file))) return 'not_sent';
+    if (!(await sendFile(started.upload, photo))) return 'not_sent';
     return await addPhoto(productId, started.upload.key);
   } catch {
     // The admin itself was not reached: the other files still get their try.

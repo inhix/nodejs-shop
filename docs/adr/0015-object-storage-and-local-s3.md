@@ -114,3 +114,19 @@ another key, a tampered policy, and an expired form (`AccessDenied` or
 
 Category images use the same two steps and checks, with keys under `categories/{categoryId}/`
 (ADR 0027, Amendments). `ImageUploadsService` holds the storage side for both.
+
+### 2026-12-26: photos lose their hidden data (#601)
+
+A photo file can say where and when it was taken and with which phone, and hold a thumbnail of the
+uncropped original. Customers can download the file, so the admin removes all that in the browser
+before sending it (`withoutImageMetadata` in `packages/contracts`). It leaves out whole blocks of
+the file and copies the rest. The colour profile stays, and so does the orientation, alone in a new
+EXIF block. A damaged file is refused before it is sent.
+
+- **Not redrawn on a canvas**, the usual way: that compresses the picture again and converts its
+  colours, and customers choose fabric by colour. `sharp` in the API would do it too, but the API
+  handles no image bytes, and it is a new dependency.
+- The API does not check that a file is clean: only staff can upload, and only through the admin.
+- `pnpm --filter @shop/api clean-photos` cleans the photos added before this, under the same keys.
+  Run it once per environment that has any; a CDN in front must then forget its copies.
+- Resizing (ADR 0027) must drop this data too.

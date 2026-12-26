@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useActionState, useEffect, useState } from 'react';
 
 import { SmallImage } from '../images/small-image';
-import { fileProblem, sendFile } from '../images/upload-file';
+import { fileProblem, sendFile, withoutHiddenData } from '../images/upload-file';
 import { removePhoto, setPhoto, startPhotoUpload } from './category-photo-actions';
 import type { PhotoState } from './category-photo-state';
 
@@ -109,9 +109,11 @@ export function CategoryPhoto({ category }: { category: AdminCategoryListItem })
 
 /** The three steps of ADR 0015: ask for a form, send the file to storage, confirm it. */
 async function upload(id: string, version: number, file: File): Promise<PhotoState> {
-  const started = await startPhotoUpload(id, file.type);
+  const photo = await withoutHiddenData(file);
+  if (photo === null) return { problem: 'not_an_image' };
+  const started = await startPhotoUpload(id, photo.type);
   if ('problem' in started) return started;
-  if (!(await sendFile(started.upload, file))) return { problem: 'not_sent' };
+  if (!(await sendFile(started.upload, photo))) return { problem: 'not_sent' };
   return result('saved', await setPhoto(id, version, started.upload.key));
 }
 
