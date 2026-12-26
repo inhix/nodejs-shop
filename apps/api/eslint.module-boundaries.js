@@ -37,9 +37,11 @@ export const MODULE_TABLES = {
   cart: ['cart_items', 'carts'],
   catalog: [
     'categories',
+    'category_old_slugs',
     'hidden_searches',
     'product_details',
     'product_images',
+    'product_old_slugs',
     'product_popularity',
     'product_variants',
     'products',

@@ -355,7 +355,8 @@ Status as of December 2026, from the merged PRs in `git log`.
 | 6. Admin | Staff UI | Dashboard and reports, products, orders, waybills, customers, discounts | Done (#323): orders, waybills, categories, products, users, discount codes, searches, overview and reports, label printing, Playwright tests, and a helper for staff with Claude (#549) |
 | 7. Hardening | Quality and security | Playwright E2E, coverage thresholds, second factor for staff, OWASP review, k6 load tests, index tuning, measured Redis caching | Done (#446): coverage thresholds, the second factor for staff, load tests and faster catalog queries, limits per IP, end-to-end tests of every way to buy, and the OWASP review ([security-review.md](security-review.md)) |
 | 8. Deployment | Production | Full Terraform stack, ECS services, WAF rules, IAM review, migration pipeline, staging and production, alarms, graceful shutdown, health checks | In progress (#589): plan and ADRs 0040–0042; the network and the data stores next, the rest after the Phase 7 security fixes. The real shop runs on its own server, from the owner's private copy (ADR 0043) |
-| 9. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations | Not started |
+| 9. Growth | Features beyond the core shop | Search engine basics, the shop's own name and texts, a Russian version, customer support, reviews, sale prices and more, one at a time | In progress (#615) |
+| 10. Presentation | Polish | README with demo and test credentials, architecture diagrams, notable decisions, runbooks, known limitations | Not started |
 | Bonus | Optional | Helm chart and local Kubernetes setup | Not started |
 
 ## 11. Planned ADRs

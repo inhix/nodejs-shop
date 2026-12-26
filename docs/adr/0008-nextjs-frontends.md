@@ -108,6 +108,13 @@ API in 2 seconds the page is rendered as before. *Alternatives:* a limit in the 
 which would have to pick the visitor's address, a decision ADR 0024 leaves to the API alone; the
 higher limit above, which only moves the number.
 
+*Amended by #626, 2026-12-26:* a product is asked about again after five minutes, because its
+address may have changed. For a former address the API answers with the product and its current
+one, and the proxy redirects there (308). The page itself cannot: it is kept for everyone, and a
+kept redirect would loop with a new one once the address is changed back. For the same reason the
+redirect is sent with `no-store`. Categories render per request, so their layout redirects; the
+proxy gives it the query in a header, as layouts get none.
+
 ### No page older than five minutes (#432 Q3, 2026-12-25)
 
 With `revalidate` alone Next.js serves a page past its time once more and refreshes it afterwards.

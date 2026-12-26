@@ -55,6 +55,7 @@ import {
 } from './category-summaries.js';
 import { notFound } from './editing.js';
 import { firstImages, imagesOf } from './images.js';
+import { categoryHasOrHadSlug, productHasOrHadSlug } from './old-slugs.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
 import { samplePriceOf } from './sample-price.js';
 import { matchingCategories, searchTerms } from './search.js';
@@ -547,12 +548,28 @@ export class StoreCatalogService {
     `;
   }
 
+  /** A category by its address now or before (#626); the answer has the current one. */
+  async category(slug: string, locale: Locale): Promise<Category> {
+    const [row] = await this.db
+      .select({
+        id: categories.id,
+        parentId: categories.parentId,
+        slug: categories.slug,
+        name: categories.name,
+        sortOrder: categories.sortOrder,
+      })
+      .from(categories)
+      .where(and(categoryHasOrHadSlug(slug), isNull(categories.deletedAt)));
+    if (row === undefined) throw notFound('category');
+    return { ...row, name: resolveText(row.name, locale) };
+  }
+
   /** The category and every category below it (#80, decision 3); 404 when there is none. */
   private async categoryIds(slug: string): Promise<string[]> {
     const [category] = await this.db
       .select({ id: categories.id })
       .from(categories)
-      .where(and(eq(categories.slug, slug), isNull(categories.deletedAt)));
+      .where(and(categoryHasOrHadSlug(slug), isNull(categories.deletedAt)));
     if (category === undefined) throw notFound('category');
     const result = await this.db.execute(categoryScope(category.id));
     return z
@@ -561,6 +578,7 @@ export class StoreCatalogService {
       .map(({ id }) => id);
   }
 
+  /** A product by its address now or before (#626); the answer has the current one. */
   async product(slug: string, locale: Locale): Promise<ProductDetail> {
     const [row] = await this.db
       .select({
@@ -581,7 +599,7 @@ export class StoreCatalogService {
       .innerJoin(categories, eq(categories.id, products.categoryId))
       .where(
         and(
-          eq(products.slug, slug),
+          productHasOrHadSlug(slug),
           eq(products.status, 'active'),
           isNull(products.deletedAt),
           isNull(categories.deletedAt),

@@ -9,9 +9,11 @@
 export { cartItems, carts } from '../cart/cart.schema.js';
 export {
   categories,
+  categoryOldSlugs,
   hiddenSearches,
   productDetails,
   productImages,
+  productOldSlugs,
   productPopularity,
   productVariants,
   products,

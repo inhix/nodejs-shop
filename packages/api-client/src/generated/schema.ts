@@ -352,6 +352,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/categories/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A category, by its address now or before */
+        get: operations["getStoreCategory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/products": {
         parameters: {
             query?: never;
@@ -2400,6 +2417,14 @@ export interface components {
             priceFrom: components["schemas"]["Money"] | null;
             imageUrl: string | null;
         };
+        Category: {
+            /** Format: uuid */
+            id: string;
+            parentId: string | null;
+            slug: components["schemas"]["Slug"];
+            name: string;
+            sortOrder: number;
+        };
         StoreProductList: {
             items: components["schemas"]["ProductSummary"][];
             nextCursor: string | null;
@@ -2491,14 +2516,6 @@ export interface components {
             samplePrice: components["schemas"]["Money"] | null;
             variants: components["schemas"]["ProductVariant"][];
             images: components["schemas"]["ProductImage"][];
-        };
-        Category: {
-            /** Format: uuid */
-            id: string;
-            parentId: string | null;
-            slug: components["schemas"]["Slug"];
-            name: string;
-            sortOrder: number;
         };
         ProductDetails: {
             composition: components["schemas"]["CompositionPart"][];
@@ -4762,6 +4779,70 @@ export interface operations {
             };
         };
     };
+    getStoreCategory: {
+        parameters: {
+            query?: {
+                locale?: components["schemas"]["Locale"];
+            };
+            header?: never;
+            path: {
+                slug: components["schemas"]["Slug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The category in the requested language. `slug` is its current address: another than the one asked for means it has moved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No such category (`not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listStoreProducts: {
         parameters: {
             query?: {
@@ -5082,7 +5163,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The product with its variants, in the requested language. */
+            /** @description The product with its variants, in the requested language. Found by a former address too: `slug` is its current one. */
             200: {
                 headers: {
                     [name: string]: unknown;

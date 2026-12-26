@@ -97,16 +97,25 @@ export function uniqueEmail(): string {
 }
 
 /** Creates something through the API, as the setup does, for tests that only look at it. */
-export async function create(path: string, body: unknown): Promise<{ id: string }> {
+export function create(path: string, body: unknown): Promise<{ id: string }> {
+  return asStaff('POST', path, body);
+}
+
+/** A change staff would make in the admin, through the API. */
+export async function asStaff(
+  method: 'POST' | 'PATCH',
+  path: string,
+  body: unknown,
+): Promise<{ id: string }> {
   const response = await fetch(`${API}${path}`, {
-    method: 'POST',
+    method,
     headers: {
       authorization: `Bearer ${stack().adminToken}`,
       'content-type': 'application/json',
     },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`POST ${path}: ${String(response.status)}`);
+  if (!response.ok) throw new Error(`${method} ${path}: ${String(response.status)}`);
   return (await response.json()) as { id: string };
 }
 

@@ -526,6 +526,13 @@
       "when": 1798287536918,
       "tag": "0074_delete_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798319623440,
+      "tag": "0075_blushing_smasher",
+      "breakpoints": true
     }
   ]
 }
