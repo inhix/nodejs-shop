@@ -31,7 +31,11 @@ export function imageKey(
 
 /** The image type a key promises, if the key is in this folder. */
 export function keyContentType(key: string, folder: ImageFolder): ImageContentType | undefined {
-  if (!key.startsWith(`${folder}/`)) return undefined;
+  return key.startsWith(`${folder}/`) ? contentTypeOf(key) : undefined;
+}
+
+/** The image type a key promises. */
+export function contentTypeOf(key: string): ImageContentType | undefined {
   return TYPES_BY_EXTENSION.get(key.slice(key.lastIndexOf('.') + 1));
 }
 
