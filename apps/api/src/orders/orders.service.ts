@@ -708,15 +708,18 @@ export class OrdersService {
     return rows.map((row) => row.id);
   }
 
-  /** This account's orders, and which have ended (`TERMINAL_ORDER_STATUSES`, #597). */
+  /**
+   * This account's orders, guest orders with its verified email included (#613), and which have
+   * ended (`TERMINAL_ORDER_STATUSES`, #597).
+   */
   async ordersOfAccount(
-    userId: string,
+    owner: OrderOwner,
     tx: Transaction,
   ): Promise<{ id: string; ended: boolean }[]> {
     const rows = await tx
       .select({ id: orders.id, status: orders.status })
       .from(orders)
-      .where(eq(orders.userId, userId));
+      .where(ownedBy(owner));
     const terminal: readonly OrderStatus[] = TERMINAL_ORDER_STATUSES;
     return rows.map(({ id, status }) => ({ id, ended: terminal.includes(status) }));
   }

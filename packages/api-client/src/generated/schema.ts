@@ -165,7 +165,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change the password and sign out every other device */
+        /**
+         * Change the password and sign out every other device
+         * @description At most five changes an hour per user (429 with `Retry-After`).
+         */
         post: operations["changePassword"];
         delete?: never;
         options?: never;

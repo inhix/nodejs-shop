@@ -81,8 +81,11 @@ export class AccountDeletionService {
       }
       if (person.role !== 'customer') throw this.refused('not_a_customer', actor.id, userId);
       if (person.email !== email) throw emailMismatch();
-      // An order being placed holds the row locked above, so it is seen here.
-      const orders = await this.orders.ordersOfAccount(userId, tx);
+      // An order being placed from the account holds the row locked above, so it is seen here.
+      const orders = await this.orders.ordersOfAccount(
+        { userId, ...(person.emailVerified && { verifiedEmail: person.email }) },
+        tx,
+      );
       const unfinished = orders.some(({ ended }) => !ended);
       const ids = orders.map(({ id }) => id);
       if (unfinished || (await this.refunds.owesExcess(ids, tx))) {

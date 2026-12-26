@@ -50,6 +50,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 | New guest carts (an add without a valid `X-Cart-Token`, #198 L14) | client IP | 30 per minute |
 | Searches and filters (`GET /store/products` and `/store/facets` with `q` or a filter, #425 N4; 120 until #557) | client IP | 300 per minute |
 | Wrong current password (`POST /me/password`) | user | 10 per 15 minutes |
+| Password changes that succeed (`POST /me/password`, #613) | user | 5 per hour |
 | Wrong second factor codes (ADR 0037) | user | 5 per 15 minutes |
 | Verification emails (`POST /me/email-verification`, #267) | user | 1 per minute |
 | Verification emails (`POST /me/email-verification`, #267) | user | 5 per day |
@@ -59,7 +60,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Product texts (`POST /admin/assistant/product-texts`, ADR 0038) | user | 30 per hour |
 | Requests to the developer (`POST /admin/assistant/requests`, ADR 0039) | user | 10 per day |
 
-- Login and password limits count failures only: the API checks the window before the
+- Login limits and the one on wrong current passwords count failures only: the API checks the window before the
   attempt and counts it only if it fails. A successful login clears the email + IP window.
 - There is deliberately **no limit per email across IPs for customers**: anyone could then
   lock a customer out of their account by failing logins on their email (OWASP). Distributed
@@ -67,6 +68,8 @@ We limit requests in the API with our own fixed-window counters in Redis
   password reset limit per email is the exception: it limits only reset emails, never signing
   in, so the most it does to a customer is delay a reset by an hour, and it stops anyone
   flooding their inbox.
+- **Successful password changes have a limit of their own** (#613, 2026-12-26), since each sends an
+  email to the account's address, confirmed or not. A change that is refused does not count.
 - Password reset requests count every attempt, whether or not the email has an account, so
   the limits reveal nothing about which emails exist.
 - **Staff and admin accounts have a warning instead**, keyed by user ID: 50 failed logins in an hour

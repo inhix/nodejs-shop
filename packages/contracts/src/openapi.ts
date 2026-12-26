@@ -432,6 +432,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       operationId: 'changePassword',
       tags: ['auth'],
       summary: 'Change the password and sign out every other device',
+      description: 'At most five changes an hour per user (429 with `Retry-After`).',
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: changePasswordRequestSchema } } },
       responses: {
