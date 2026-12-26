@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "nest build && node --env-file-if-exists=../../.env dist/database/migrate.js",
     "db:check": "drizzle-kit check && vitest run test/database/migrations-in-sync.spec.ts",
+    "setup-app-user": "nest build && node --env-file-if-exists=../../.env dist/database/setup-app-user.js",
     "create-admin": "nest build && node --env-file-if-exists=../../.env dist/users/create-admin.js",
     "reset-second-factor": "nest build && node --env-file-if-exists=../../.env dist/users/reset-second-factor.js",
     "reseal-second-factors": "nest build && node --env-file-if-exists=../../.env dist/users/reseal-second-factors.js",

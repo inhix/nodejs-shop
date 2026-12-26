@@ -44,7 +44,7 @@ run "is_private_and_encrypted" {
   }
 
   assert {
-    condition     = local.address == "db.test:5432/shop?sslmode=verify-full"
+    condition     = local.address == "db.test:5432/shop?sslmode=verify-full&sslrootcert=/app/certs/aws-rds-eu-central-1.crt"
     error_message = "The shop must check that it talks to the real database."
   }
 }

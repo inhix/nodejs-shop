@@ -8,7 +8,9 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Client, Pool } from 'pg';
 import { inject } from 'vitest';
 
+import { setUpAppUser } from '../../src/database/app-user.js';
 import { DB_CASING } from '../../src/database/casing.js';
+import { createDatabase } from '../../src/database/drizzle.js';
 import { runMigrations } from '../../src/database/migrator.js';
 import * as schema from '../../src/database/schema.js';
 import { composeImage } from './images.js';
@@ -23,10 +25,17 @@ export const RESTRICT_VIOLATION = '23001';
 /** `FOR UPDATE NOWAIT` on a row another transaction holds. */
 export const LOCK_NOT_AVAILABLE = '55P03';
 
+/** The API's own user, as in production: a query it has no right to fails its test. */
+const APP_USER = { name: 'shop_app', password: 'integration-tests-only' };
+
 export interface MigratedDatabase {
+  /** Connected as the owner of the tables, to prepare and check data. */
   readonly db: NodePgDatabase<typeof schema>;
   readonly pool: Pool;
+  /** For the app under test: `shop_app`, which can only read and change rows. */
   readonly url: string;
+  /** For what only the owner may do, such as migrations. */
+  readonly ownerUrl: string;
   stop(): Promise<void>;
 }
 
@@ -66,6 +75,7 @@ export async function startMigratedDatabase(): Promise<
   const container = await new PostgreSqlContainer(composeImage('postgres')).start();
   const url = withLockTimeout(container.getConnectionUri());
   await runMigrations({ databaseUrl: url, migrationsFolder: MIGRATIONS });
+  await createAppUser(url);
   const connection = connect(url);
   return {
     ...connection,
@@ -85,13 +95,27 @@ function withLockTimeout(url: string): string {
   return `${url}?options=${encodeURIComponent('-c lock_timeout=10000')}`;
 }
 
-function connect(url: string): Omit<MigratedDatabase, 'stop'> {
+/** Makes `shop_app` with the real setup command's code. `url` is the owner's. */
+export async function createAppUser(url: string): Promise<void> {
   const pool = new Pool({ connectionString: url });
+  try {
+    await setUpAppUser(createDatabase(pool), APP_USER);
+  } finally {
+    await pool.end();
+  }
+}
+
+function connect(ownerUrl: string): Omit<MigratedDatabase, 'stop'> {
+  const pool = new Pool({ connectionString: ownerUrl });
   // An idle connection the server drops (e.g. FATAL 57P01 while a database is dropped) is
   // reported here. Without a listener it becomes an unhandled error that fails the run. A
   // failing query still rejects its own promise, so nothing a test checks is hidden.
   pool.on('error', () => undefined);
-  return { db: drizzle({ client: pool, schema, casing: DB_CASING }), pool, url };
+  const url = new URL(ownerUrl);
+  url.username = APP_USER.name;
+  url.password = APP_USER.password;
+  const db = drizzle({ client: pool, schema, casing: DB_CASING });
+  return { db, pool, url: url.toString(), ownerUrl };
 }
 
 async function adminQuery(url: string, sql: string): Promise<void> {

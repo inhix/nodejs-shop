@@ -19,7 +19,8 @@ describe('transactions give their connection back (#567)', () => {
   });
 
   beforeEach(() => {
-    pool = createPool(database.url, { max: 1 });
+    // The owner's: one test creates a table, to see it undone.
+    pool = createPool(database.ownerUrl, { max: 1 });
     db = createDatabase(pool);
   });
 

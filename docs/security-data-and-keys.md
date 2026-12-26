@@ -19,7 +19,7 @@ stored.
 
 | Variable | What it opens | How to replace it |
 |---|---|---|
-| `DATABASE_URL` | Everything the shop stores | New password for the database user, then the variable |
+| `DATABASE_URL` | Everything the shop stores; the owner's also the tables themselves | [`database-user.md`](runbooks/database-user.md) |
 | `REDIS_URL` | Queues, rate limits, Checkbox's cashier token for up to 7 days | New Redis password, then the variable |
 | `MONOBANK_TOKEN` | Creating and refunding monobank payments | New token at monobank; then one real payment and refund (#184) |
 | `LIQPAY_PUBLIC_KEY`, `LIQPAY_PRIVATE_KEY` | The same at LiqPay, and signing its callbacks | New pair in the LiqPay cabinet; change both together |
