@@ -13,6 +13,8 @@ export const MAX_REMEMBERED_ORDERS = 10;
 /** Kept this long after the last write. */
 export const ORDERS_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 
+const attributes = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** 43 base64url characters, as `secretTokenSchema` (kept free of Zod for the browser bundle). */
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -43,6 +45,11 @@ export function tokenFor(value: string | undefined, orderId: string): string | u
   return parseOrdersCookie(value).find((order) => order.orderId === orderId)?.token;
 }
 
+/** Forgets them all, at sign-out: the next person at this computer cannot open them (#593). */
+export function clearedOrdersCookie(): CookieWrite {
+  return { name: ORDERS_COOKIE, value: '', options: { ...attributes, maxAge: 0 } };
+}
+
 /** The cookie with this order added (or moved to the newest), keeping at most 10. */
 export function rememberOrder(value: string | undefined, order: RememberedOrder): CookieWrite {
   const kept = parseOrdersCookie(value).filter((known) => known.orderId !== order.orderId);
@@ -50,12 +57,6 @@ export function rememberOrder(value: string | undefined, order: RememberedOrder)
   return {
     name: ORDERS_COOKIE,
     value: orders.map(({ orderId, token }) => `${orderId}.${token}`).join(','),
-    options: {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: ORDERS_COOKIE_MAX_AGE,
-    },
+    options: { ...attributes, maxAge: ORDERS_COOKIE_MAX_AGE },
   };
 }

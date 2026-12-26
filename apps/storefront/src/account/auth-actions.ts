@@ -15,6 +15,7 @@ import { clearSession, setSession } from '@shop/next-session/session';
 import { getApiClient } from '../api-client';
 import { cartCookies, clearedCartCountCookie, clearedCartTokenCookie } from '../cart/cart-cookie';
 import { getCartToken } from '../cart/cart-token';
+import { clearedOrdersCookie } from '../checkout/order-cookie';
 import { redirect } from '../i18n/navigation';
 import type { ApiAnswer, AuthFormState } from './form-actions';
 import { invalid, localeOf, refill, refused, send, write } from './form-actions';
@@ -55,7 +56,8 @@ export async function register(_previous: AuthFormState, form: FormData): Promis
 /**
  * Ends the session (decision 5): the API's, then the cookies, even when the API cannot be
  * reached, so this device is signed out either way. The header's count goes too: the cart
- * stays with the account. A guest token left by a failed merge stays, with its guest cart.
+ * stays with the account. So do the guest orders this browser could open (#593): their emails still
+ * have the link. A guest token left by a failed merge stays, with its guest cart.
  */
 export async function signOut(form: FormData): Promise<void> {
   const client = await getApiClient();
@@ -65,7 +67,7 @@ export async function signOut(form: FormData): Promise<void> {
     // Unreachable: the cookies below still sign this device out; the session ends on its own.
   }
   await clearSession();
-  await write([clearedCartCountCookie()]);
+  await write([clearedCartCountCookie(), clearedOrdersCookie()]);
   redirect({ href: '/', locale: localeOf(form) });
 }
 

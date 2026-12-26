@@ -997,6 +997,16 @@
               }
             }
           },
+          "403": {
+            "description": "Staff only: this session has not passed the second factor (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "413": {
             "description": "The body is larger than the API accepts (`payload_too_large`).",
             "content": {
@@ -2068,6 +2078,16 @@
               }
             }
           },
+          "403": {
+            "description": "Staff only: this session has not passed the second factor (`second_factor_required`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
             "headers": {
@@ -2160,6 +2180,16 @@
           },
           "401": {
             "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Staff only: this session has not passed the second factor (`second_factor_required`).",
             "content": {
               "application/problem+json": {
                 "schema": {

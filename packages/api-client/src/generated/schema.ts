@@ -3855,6 +3855,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Staff only: this session has not passed the second factor (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description The body is larger than the API accepts (`payload_too_large`). */
             413: {
                 headers: {
@@ -4560,6 +4569,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Staff only: this session has not passed the second factor (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -4613,6 +4631,15 @@ export interface operations {
             };
             /** @description No valid session (`unauthenticated`). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Staff only: this session has not passed the second factor (`second_factor_required`). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

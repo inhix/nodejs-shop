@@ -191,7 +191,8 @@ letters for cities.
   guest (`id.token` pairs, comma-separated, the newest 10, 30 days from the last write); the
   order page sends it as `X-Order-Token`. Signed-in customers' orders are read through the
   session (`/me/orders/{id}`); a guest order placed before signing in still opens with the
-  cookie. Reading the fragment of the email's link came with the full order page (#334, below).
+  cookie, until they sign out, which clears it (#593): the link in the email still works. Reading
+  the fragment of the email's link came with the full order page (#334, below).
 - **LiqPay's checkout is a posted form** (docs/vendor/liqpay), so the action returns its fields
   and the page posts them at once. The pages' `form-action` allows the origins in the new
   storefront setting `PAYMENT_FORM_ORIGINS` (LiqPay's own by default; the fake providers' when

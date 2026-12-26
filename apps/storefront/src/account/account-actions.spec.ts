@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   changePassword,
+  enterStaffCode,
   signOutDevice,
   signOutOtherDevices,
   updateProfile,
@@ -96,6 +97,38 @@ afterEach(() => {
   state.answers = new Map();
   state.sessions = [];
   state.refreshed = 0;
+});
+
+describe('enterStaffCode (#593)', () => {
+  it('keeps the session that passed the second factor and shows the page again', async () => {
+    state.answers.set('POST /me/second-factor/verify', [{ status: 200, body: newSession }]);
+
+    expect(await enterStaffCode(IDLE, form({ code: '123456' }))).toMatchObject({ done: true });
+
+    expect(state.calls[0]?.init).toEqual({ body: { code: '123456' } });
+    expect(state.sessions).toEqual([{ ...newSession }]);
+    expect(state.refreshed).toBe(1);
+  });
+
+  it('shows a wrong code at its field and keeps no session', async () => {
+    const errors = [{ in: 'body', pointer: '/code', code: 'incorrect_code', detail: 'x' }];
+    state.answers.set('POST /me/second-factor/verify', [
+      { status: 400, body: problem(400, 'validation_error', { errors }) },
+    ]);
+
+    const result = await enterStaffCode(IDLE, form({ code: '000000' }));
+
+    expect(result.fieldErrors).toEqual({ code: 'incorrect_code' });
+    expect(state.sessions).toEqual([]);
+    expect(state.refreshed).toBe(0);
+  });
+
+  it('asks for a code before calling the API', async () => {
+    const result = await enterStaffCode(IDLE, form({ code: '' }));
+
+    expect(result.fieldErrors).toHaveProperty('code');
+    expect(state.calls).toEqual([]);
+  });
 });
 
 describe('changePassword', () => {

@@ -28,6 +28,7 @@ import type { BreachedPasswordChecker } from './breached-passwords.js';
 import { incorrectCurrentPassword } from './current-password.js';
 import { hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from './password.js';
 import { invalidPasswordResetToken, PasswordResetService } from './password-reset.service.js';
+import { secondFactorRequired } from './second-factor-problems.js';
 import { sessionEnded } from './session-ended.js';
 import { SESSION_STORE } from './session.store.js';
 import type { CreatedSession, SessionStore } from './session.store.js';
@@ -63,6 +64,15 @@ function unchangedPassword(): ValidationProblemException {
   ]);
 }
 
+/**
+ * Staff whose session has only the password, as after signing in to the storefront, enter their
+ * code before changing the password or ending sessions (ADR 0037, #593): a stolen password must not
+ * shut its owner out. Someone who has no second factor yet has no code to give.
+ */
+function requireCodeEntered({ secondFactor }: RequestAuth): void {
+  if (secondFactor === 'required') throw secondFactorRequired();
+}
+
 @Injectable()
 export class AuthService {
   /** Sign-ins and what changes them are logged with the user ID and IP, never the email (#88, D3). */
@@ -78,8 +88,15 @@ export class AuthService {
     @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
-  /** Creates a customer account and its first session, in one transaction. */
-  async register(request: RegisterRequest, client: ClientInfo): Promise<Session> {
+  /**
+   * Creates a customer account and its first session, in one transaction, which also ends the
+   * session this browser had (`previousSessionId`, #593).
+   */
+  async register(
+    request: RegisterRequest,
+    client: ClientInfo,
+    previousSessionId?: string,
+  ): Promise<Session> {
     // Counted before any work: also limits probing which emails are taken (ADR 0014).
     await this.rateLimiter.consume(RATE_LIMITS.registrationsPerIp, clientKey(client.ip));
     await this.rejectIfBreached(request.password, '/password');
@@ -103,6 +120,7 @@ export class AuthService {
           { userId: user.id, role: user.role, userAgent },
           tx,
         );
+        if (previousSessionId !== undefined) await this.sessions.revoke(previousSessionId, tx);
         // The verification email (#267), sent by the worker after commit.
         await this.verification.request(user.id, tx);
         return toSession(created, user);
@@ -186,8 +204,15 @@ export class AuthService {
    * Always creates a new session (no session fixation). Only failed attempts count toward the
    * limits (ADR 0014): each attempt takes a slot before the password is checked, so parallel
    * guesses cannot pass the limit, and a successful one gives its slot back (ADR 0016).
+   *
+   * The session this browser had (`previousSessionId`) ends with it, or it would stay valid with
+   * nobody left to end it (#593). A refused sign-in leaves it alone.
    */
-  async login(request: LoginRequest, client: ClientInfo): Promise<Session> {
+  async login(
+    request: LoginRequest,
+    client: ClientInfo,
+    previousSessionId?: string,
+  ): Promise<Session> {
     const ipKey = clientKey(client.ip);
     const accountKey = loginAccountKey(request.email, ipKey);
     // The IP first: an attempt the IP limit refuses creates no email + IP window, so refused
@@ -219,7 +244,9 @@ export class AuthService {
           ? await verifyAgainstDummy(request.password).then(() => false)
           : await verifyPassword(account.passwordHash, request.password);
       signedIn =
-        valid && account !== undefined ? await this.signIn(account, request, client) : undefined;
+        valid && account !== undefined
+          ? await this.signIn(account, request, client, previousSessionId)
+          : undefined;
     } catch (error) {
       // Not a wrong password (the database was busy): only failures count, so the slots go back,
       // as changePassword does (ADR 0016, #139).
@@ -278,6 +305,7 @@ export class AuthService {
     verified: User & { passwordHash: string },
     request: LoginRequest,
     client: ClientInfo,
+    previousSessionId: string | undefined,
   ): Promise<Session | undefined> {
     const upgradedHash = needsRehash(verified.passwordHash)
       ? await hashPassword(request.password)
@@ -299,6 +327,7 @@ export class AuthService {
         { userId: user.id, role: user.role, userAgent: client.userAgent },
         tx,
       );
+      if (previousSessionId !== undefined) await this.sessions.revoke(previousSessionId, tx);
       return toSession(created, user);
     });
   }
@@ -314,10 +343,12 @@ export class AuthService {
    * then ends when this one would have: only a new code starts another 12 hours (#575).
    */
   async changePassword(
-    { user, secondFactor, sessionId, expiry }: RequestAuth,
+    auth: RequestAuth,
     request: ChangePasswordRequest,
     client: ClientInfo,
   ): Promise<Session> {
+    requireCodeEntered(auth);
+    const { user, secondFactor, sessionId, expiry } = auth;
     // A stolen session must not be able to guess the current password without limit. The
     // attempt is counted first; only a wrong current password keeps its slot (ADR 0016).
     await this.rateLimiter.consume(RATE_LIMITS.passwordChangeFailuresPerUser, user.id);
@@ -394,20 +425,23 @@ export class AuthService {
    * "Вийти на всіх інших пристроях": all of them, listed or not (#484 Y3). The user's row is locked
    * first, so a sign-in under way finishes and its session ends too, as when staff do it.
    */
-  async revokeOtherSessions(userId: string, currentSessionId: string): Promise<void> {
+  async revokeOtherSessions(auth: RequestAuth): Promise<void> {
+    requireCodeEntered(auth);
+    const userId = auth.user.id;
     await this.db.transaction(async (tx) => {
       await tx
         .select({ id: users.id })
         .from(users)
         .where(eq(users.id, userId))
         .for('no key update');
-      await this.sessions.revokeOthers(userId, currentSessionId, tx);
+      await this.sessions.revokeOthers(userId, auth.sessionId, tx);
     });
   }
 
   /** Another user's session answers 404 like an unknown one, so IDs cannot be probed. */
-  async revokeSession(userId: string, sessionId: string): Promise<void> {
-    if (!(await this.sessions.revokeOwn(userId, sessionId))) {
+  async revokeSession(auth: RequestAuth, sessionId: string): Promise<void> {
+    requireCodeEntered(auth);
+    if (!(await this.sessions.revokeOwn(auth.user.id, sessionId))) {
       throw new ProblemException(HttpStatus.NOT_FOUND, { detail: 'No such session.' });
     }
   }

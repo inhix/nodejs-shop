@@ -74,6 +74,12 @@ export const CurrentAuth = createParamDecorator((_data: unknown, context: Execut
   requireAuth(context),
 );
 
+/** The session the caller already had, if any: signing in or up on a `@Public()` route ends it. */
+export const PreviousAuth = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<FastifyRequest>().auth,
+);
+
 /** The signed-in user. Use on `@Authenticated()` routes only. */
 export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext) => requireAuth(context).user,

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 
 import { normalize } from './password.js';
+import { isWeakPassword } from './weak-passwords.js';
 
 export const BREACHED_PASSWORD_CHECKER = Symbol('BREACHED_PASSWORD_CHECKER');
 
@@ -33,6 +34,8 @@ export class HibpPasswordChecker implements BreachedPasswordChecker {
   constructor(private readonly timeoutMs = HIBP_TIMEOUT_MS) {}
 
   async check(password: string): Promise<BreachCheck> {
+    // The most used passwords need no one else's list, which may be out of reach (#593).
+    if (isWeakPassword(password)) return 'breached';
     // SHA-1 here is not how passwords are stored (that is Argon2id, password.ts). It is only
     // used to check whether the password appears in known data breaches on Have I Been Pwned,
     // whose range API is keyed by SHA-1. Only the first 5 characters leave the server, and the

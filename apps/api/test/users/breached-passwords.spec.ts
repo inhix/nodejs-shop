@@ -33,6 +33,12 @@ describe('HibpPasswordChecker (HIBP mocked with MSW)', () => {
     expect(await checker.check('breached example phrase')).toBe('breached');
   });
 
+  it('knows the most used passwords without asking, so also while HIBP is down (#593)', async () => {
+    server.use(hibpUnreachable);
+    expect(await checker.check('Password123')).toBe('breached');
+    expect(await checker.check('a long unusual passphrase 42')).toBe('unavailable');
+  });
+
   it('reports other passwords as not breached', async () => {
     server.use(hibpRange(['breached example phrase']));
     expect(await checker.check('a long unusual passphrase 42')).toBe('not_breached');

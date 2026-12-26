@@ -218,7 +218,7 @@
     "password": "Password",
     "firstName": "First name",
     "lastName": "Last name",
-    "passwordRules": "{min} to {max} characters. Passwords that have appeared in data breaches are not accepted.",
+    "passwordRules": "{min} to {max} characters. Very common passwords and ones that have appeared in data breaches are not accepted.",
     "signIn": "Sign in",
     "signingIn": "Signing in…",
     "register": "Create account",
@@ -244,7 +244,7 @@
       "emailInvalid": "Check the email address.",
       "passwordShort": "The password is too short.",
       "passwordLong": "The password is too long.",
-      "passwordBreached": "This password appears in lists of breached passwords. Choose another one.",
+      "passwordBreached": "This password is too common or has appeared in a data breach. Choose another one.",
       "nameMissing": "Fill in this field.",
       "nameLong": "Too long.",
       "nameCharacters": "Only letters, apostrophes, hyphens and spaces.",
@@ -252,7 +252,8 @@
       "passwordIncorrect": "The current password is wrong.",
       "required": "Fill in this field.",
       "passwordUnchanged": "The new password is the same as the current one.",
-      "phoneInvalid": "A Ukrainian mobile number, e.g. 67 123 45 67."
+      "phoneInvalid": "A Ukrainian mobile number, e.g. 67 123 45 67.",
+      "codeIncorrect": "The code is wrong or no longer valid."
     },
     "forgotPassword": "Forgot your password?",
     "resetDone": "Your password has been changed. Sign in with the new password.",
@@ -311,7 +312,12 @@
     "emailFixed": "The email cannot be changed here.",
     "saveProfile": "Save",
     "savingProfile": "Saving…",
-    "profileSaved": "Details saved."
+    "profileSaved": "Details saved.",
+    "staffCodeIntro": "You are signed in as shop staff. To change your password or sign out other devices, enter your code first.",
+    "staffCode": "Confirmation code",
+    "staffCodeHint": "6 digits from your authenticator app, or a recovery code.",
+    "confirmStaffCode": "Confirm",
+    "checkingStaffCode": "Checking…"
   },
   "Recovery": {
     "title": "Reset your password",

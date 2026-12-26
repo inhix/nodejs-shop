@@ -327,6 +327,7 @@ describe('auth actions', () => {
         '__Host-session-check': '',
         'signed-in': '',
         'cart-count': '',
+        '__Host-orders': '',
       });
       expect(state.sets.every((set) => set.options.maxAge === 0)).toBe(true);
     });

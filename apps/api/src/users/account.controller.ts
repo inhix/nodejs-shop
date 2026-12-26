@@ -83,20 +83,17 @@ export class AccountController {
   @Delete('sessions')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ResponseSchema(z.undefined())
-  async revokeOtherSessions(
-    @CurrentUser() user: User,
-    @CurrentSessionId() sessionId: string,
-  ): Promise<void> {
-    await this.auth.revokeOtherSessions(user.id, sessionId);
+  async revokeOtherSessions(@CurrentAuth() auth: RequestAuth): Promise<void> {
+    await this.auth.revokeOtherSessions(auth);
   }
 
   @Delete('sessions/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ResponseSchema(z.undefined())
   async revokeSession(
-    @CurrentUser() user: User,
+    @CurrentAuth() auth: RequestAuth,
     @ValidParams(idParamsSchema) params: IdParams,
   ): Promise<void> {
-    await this.auth.revokeSession(user.id, params.id);
+    await this.auth.revokeSession(auth, params.id);
   }
 }

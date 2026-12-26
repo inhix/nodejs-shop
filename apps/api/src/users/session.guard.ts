@@ -7,7 +7,7 @@ import { ACCESS, IGNORES_STALE_SESSION } from '../http/access.js';
 import type { Access } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { hasPermission } from './permissions.js';
-import { secondFactorRequired, secondFactorSetupRequired } from './second-factor.service.js';
+import { secondFactorRequired, secondFactorSetupRequired } from './second-factor-problems.js';
 import { bearerToken } from './session-policy.js';
 import { SESSION_STORE } from './session.store.js';
 import type { SessionStore } from './session.store.js';

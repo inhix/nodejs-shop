@@ -442,6 +442,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Invalid body, wrong current password (`incorrect_password`), a breached new password (`password_breached`) or a new password that is the current one (`password_unchanged`).',
         ),
         '401': unauthenticated,
+        '403': problem(
+          'Staff only: this session has not passed the second factor (`second_factor_required`).',
+        ),
       },
     },
   },
@@ -609,6 +612,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '204': { description: 'No other session is left.' },
         '401': unauthenticated,
+        '403': problem(
+          'Staff only: this session has not passed the second factor (`second_factor_required`).',
+        ),
       },
     },
   },
@@ -623,6 +629,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '204': { description: 'The session is ended.' },
         '400': badRequest('The ID is not a UUID (`validation_error`).'),
         '401': unauthenticated,
+        '403': problem(
+          'Staff only: this session has not passed the second factor (`second_factor_required`).',
+        ),
         '404': problem("No such session among the user's own (`not_found`)."),
       },
     },
