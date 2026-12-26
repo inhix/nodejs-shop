@@ -2,6 +2,7 @@
 
 import {
   changePasswordRequestSchema,
+  secondFactorCodeRequestSchema,
   sessionSchema,
   updateProfileRequestSchema,
   userSchema,
@@ -49,6 +50,29 @@ export async function changePassword(
   // Changed, but the new session cannot be kept: this browser is signed out like the others.
   if (!session.success) return { at: Date.now(), formError: 'unauthenticated' };
   await setSession(session.data);
+  return { at: Date.now(), done: true };
+}
+
+/**
+ * The second factor of staff, before they change their password or end sessions here (#593). The API
+ * answers with a session that passed it, which this browser keeps; the page then shows its form.
+ */
+export async function enterStaffCode(
+  _previous: AuthFormState,
+  form: FormData,
+): Promise<AuthFormState> {
+  const body = secondFactorCodeRequestSchema.safeParse({ code: form.get('code') });
+  if (!body.success) return invalid(body.error, {});
+  const client = await getApiClient();
+  const answer = await send(() => client.POST('/me/second-factor/verify', { body: body.data }));
+  if (!('response' in answer)) return { at: Date.now(), formError: answer.code };
+  if (!answer.response.ok) {
+    return refused(toApiError(answer.error, answer.response), answer.response, {});
+  }
+  const session = sessionSchema.safeParse(answer.data);
+  if (!session.success) return { at: Date.now(), formError: 'unauthenticated' };
+  await setSession(session.data);
+  refresh();
   return { at: Date.now(), done: true };
 }
 

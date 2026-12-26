@@ -21,6 +21,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
+import { hashSessionToken } from '../../src/users/session-policy.js';
 import { totpCode, totpStep } from '../../src/users/totp.js';
 import {
   secondFactorRecoveryCodes,
@@ -551,28 +552,57 @@ describe('second factor of staff (real Postgres)', () => {
     });
   });
 
-  it.each([
-    ['verified', true],
-    ['required', false],
-  ] as const)('keeps a session %s when its password changes', async (state, passed) => {
+  it('keeps a session verified, and its end, when its password changes', async () => {
     const user = await enrolled();
-    const token = passed ? user.token : await signIn(user);
     const { db } = database;
     const ofUser = eq(sessions.userId, user.id);
     // Late in the day: an hour of the 12 is left.
     const limit = new Date(Date.now() + 3_600_000);
     await db.update(sessions).set({ expiresAt: limit, absoluteExpiresAt: limit }).where(ofUser);
-    const response = await post('/me/password', token, {
+    const response = await post('/me/password', user.token, {
       currentPassword: PASSWORD,
       newPassword: 'a completely new passphrase',
     });
     expect(response.statusCode).toBe(200);
-    expect(await stateOf(sessionSchema.parse(response.json()).token)).toBe(state);
+    expect(await stateOf(sessionSchema.parse(response.json()).token)).toBe('verified');
     // Only a code gives a verified session more time, never the password (#575).
     const [created] = await db.select().from(sessions).where(ofUser);
-    const absolute = created?.absoluteExpiresAt?.getTime() ?? 0;
-    if (passed) expect(absolute).toBe(limit.getTime());
-    else expect(absolute).toBeGreaterThan(limit.getTime());
+    expect(created?.absoluteExpiresAt?.getTime()).toBe(limit.getTime());
+  });
+
+  it('needs the code to change the password or end sessions (#593)', async () => {
+    const user = await enrolled();
+    const token = await signIn(user);
+    const end = (url: string, by: string) =>
+      app.inject({ method: 'DELETE', url, headers: { authorization: `Bearer ${by}` } });
+    const [other] = await database.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.tokenHash, hashSessionToken(user.token)));
+    const change = { currentPassword: PASSWORD, newPassword: 'a completely new passphrase' };
+
+    const refused = [
+      await post('/me/password', token, change),
+      await end('/me/sessions', token),
+      await end(`/me/sessions/${other?.id ?? ''}`, token),
+    ];
+    expect(refused.map((answer) => [answer.statusCode, codeOf(answer)])).toEqual(
+      refused.map(() => [403, 'second_factor_required']),
+    );
+    expect(await stateOf(user.token)).toBe('verified');
+
+    const verified = sessionSchema.parse(
+      (await post('/me/second-factor/verify', token, { code: codeNow(user.secret) })).json(),
+    ).token;
+    expect((await end('/me/sessions', verified)).statusCode).toBe(204);
+    expect((await get('/me', user.token)).statusCode).toBe(401);
+    expect((await post('/me/password', verified, change)).statusCode).toBe(200);
+  });
+
+  it('lets staff without a second factor yet change their password', async () => {
+    const token = await signIn(await account());
+    const change = { currentPassword: PASSWORD, newPassword: 'a completely new passphrase' };
+    expect((await post('/me/password', token, change)).statusCode).toBe(200);
   });
 
   it.each([

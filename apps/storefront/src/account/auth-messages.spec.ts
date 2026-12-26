@@ -24,6 +24,7 @@ describe('fieldErrorKey', () => {
     ['password', 'too_small', 'passwordShort'],
     ['password', 'too_big', 'passwordLong'],
     ['password', 'password_breached', 'passwordBreached'],
+    ['code', 'incorrect_code', 'codeIncorrect'],
     ['newPassword', 'password_breached', 'passwordBreached'],
     ['newPassword', 'too_small', 'passwordShort'],
     ['firstName', 'too_small', 'nameMissing'],
