@@ -18,12 +18,17 @@ The server is not chosen yet.
 ## Decision
 
 **Two repositories with the same code.** This one is where the shop is developed. The private copy
-runs the real shop: the same code, plus files of its own.
+runs the real shop. It has two branches:
+
+- `main` is an exact copy of `main` here. Nothing is ever committed to it there, so bringing it up to
+  date is a plain push that cannot conflict (never `git push --mirror`, which would delete the other
+  branch).
+- `production` is what the server runs: a release from here, plus files of its own.
 
 **Changes go one way, from here to the private copy.**
 
-- Features and fixes are made here, tested here, and merged into the private copy.
-- The private copy only adds files, in a folder of its own (`production/`): the server's setup, the
+- Features and fixes are made here, tested here, and merged into the `production` branch.
+- That branch only adds files, in a folder of its own (`production/`): the server's setup, the
   shop's logo and icons, the final legal texts. It does not edit files that exist here. What has to
   differ is a setting with a neutral default.
 - Migrations are created only here. Two histories would clash, and the migrator refuses a database
@@ -32,7 +37,7 @@ runs the real shop: the same code, plus files of its own.
   push address.
 - Passwords and keys are in neither repository's files.
 
-**The private copy takes releases, not every commit.** A release is a version tag here, with notes:
+**The `production` branch takes releases, not every commit;** `main` may follow every day. A release is a version tag here, with notes:
 new settings, and whether going back is safe. Security fixes are taken at once, everything else when
 it is worth an update.
 
@@ -58,7 +63,7 @@ one-way rule ends with it.
   while it is.
 - Every change is public before the real shop has it. Security problems are therefore fixed and taken
   over quickly, and are not described here before that.
-- A merge has no conflicts as long as the private copy only adds files. Each edit of a shared file
+- A merge has no conflicts as long as the `production` branch only adds files. Each edit of a shared file
   there costs work in later updates.
 - Checks that have passed here need not run again in the private copy, where CI minutes are limited.
 
