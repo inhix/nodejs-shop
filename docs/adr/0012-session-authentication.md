@@ -182,6 +182,13 @@ then is decided in the rate-limiting ADR.
 - **Not audited:** a reset is the customer's own action on their account, which
   `docs/api-conventions.md` (Auditing) leaves to structured logs. Request and reset are logged
   with the user ID (and the IP for a request), never the email or the token.
+- *Amended by #588, 2026-12-26:* **the owner gets an email whenever the password changes**, in the
+  account or by a reset link (`user.password_changed`, written in the same transaction): when it
+  happened, and how to set a new password if it was not them. Never the password or a link that
+  signs in. `create-admin` sends none: its operator tells the person the new password, and it is
+  audited.
+- *Amended by #588:* sign-ups, sign-outs, password changes, a wrong current password and wrong
+  second factor codes are logged as sign-ins are, with the user ID and IP.
 
 ### Storefront session (2026-12-18)
 

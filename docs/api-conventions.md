@@ -201,6 +201,8 @@ filter in `src/http/problem-details.filter.ts`:
 - Request log lines carry the path without its query string (which can hold an email or
   search terms) and only the headers `user-agent`, `content-type`, `content-length` and
   `host` (`src/logging/request-serializer.ts`).
+- A 401, 403 or 429 also logs `Request refused` with the problem's `code`, never its `detail`. The
+  first refusal of a rate limit's window logs which `limit` it was, never whose (#588).
 - Server errors (5xx) never include a `detail` or internal messages; the request ID links
   the response to the logs. Logged errors go through `src/logging/error-serializer.ts`
   (every pino logger in the app, and `create-admin`): a failed query keeps its SQL and the

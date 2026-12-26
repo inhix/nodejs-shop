@@ -476,6 +476,7 @@ describe('second factor of staff (real Postgres)', () => {
 
     it('stops after 5 wrong codes, also for the right one and from a new session', async () => {
       const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
       const user = await enrolled();
       const token = await signIn(user);
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -490,6 +491,12 @@ describe('second factor of staff (real Postgres)', () => {
         expect.objectContaining({ event: 'second_factor_failures', userId: user.id }),
         expect.any(String),
       );
+      // Each wrong code is in the log, never the code itself (#588).
+      const wrong = (log.mock.calls as unknown as [unknown, unknown][]).filter(
+        ([, message]) => message === 'Second factor code refused',
+      );
+      expect(wrong).toHaveLength(5);
+      expect(wrong[0]?.[0]).toEqual({ userId: user.id, ip: '127.0.0.1' });
       // One alert for the shop, whatever is tried until the window ends; the ID only (#477 V5).
       await post('/me/second-factor/verify', token, { code: WRONG_CODE });
       expect(await limitEvents(user.id)).toEqual([{ userId: user.id }]);

@@ -504,6 +504,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.alert_job_failed': 'job.failed',
       'notifications.alert_payout_mismatch': 'payment.payout_mismatch',
       'notifications.email_verification': 'user.verification_requested',
+      'notifications.password_changed': 'user.password_changed',
       'notifications.password_reset': 'user.password_reset_requested',
       'notifications.second_factor_changed': 'user.second_factor_changed',
       'notifications.alert_second_factor_limit': 'user.second_factor_limit_reached',

@@ -383,6 +383,7 @@ describe('staff administration of users (real Postgres)', () => {
         expect(calls).toContainEqual([
           {
             userId: staff.id,
+            ip: '127.0.0.1',
             role: 'staff',
             permission: 'users:manage',
             method: 'PUT',

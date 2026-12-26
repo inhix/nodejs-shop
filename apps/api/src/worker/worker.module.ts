@@ -55,6 +55,7 @@ import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.mod
 import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.js';
 import { NotificationsJobsModule } from '../notifications/notifications.module.js';
 import { EmailVerificationJob } from '../notifications/email-verification.job.js';
+import { PasswordChangedEmailJob } from '../notifications/password-changed-email.job.js';
 import { PasswordResetEmailJob } from '../notifications/password-reset-email.job.js';
 import { SecondFactorLimitAlertJob } from '../notifications/second-factor-alert.job.js';
 import { SecondFactorEmailJob } from '../notifications/second-factor-email.job.js';
@@ -203,6 +204,7 @@ export class WorkerModule {
             ShipmentFailedAlertJob,
             ShipmentNeedsCheckAlertJob,
             EmailVerificationJob,
+            PasswordChangedEmailJob,
             PasswordResetEmailJob,
             SecondFactorEmailJob,
             SecondFactorLimitAlertJob,

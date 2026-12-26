@@ -42,6 +42,17 @@ export const userSecondFactorLimitReached = defineEvent(
   z.object({ userId: z.uuid() }).strict(),
 );
 
+/** How a password was changed: in the account, or through an emailed reset link. */
+export const PASSWORD_CHANGES = ['changed', 'reset'] as const;
+
+export type PasswordChange = (typeof PASSWORD_CHANGES)[number];
+
+/** Someone's password was changed: they get an email, in case it was not them (#588). */
+export const userPasswordChanged = defineEvent(
+  'user.password_changed',
+  z.object({ userId: z.uuid(), change: z.enum(PASSWORD_CHANGES) }).strict(),
+);
+
 /** Someone's second factor changed or a recovery code was used: they get an email (#473). */
 export const userSecondFactorChanged = defineEvent(
   'user.second_factor_changed',

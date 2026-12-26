@@ -1,14 +1,4 @@
-import {
-  Controller,
-  Delete,
-  Get,
-  Headers,
-  HttpCode,
-  HttpStatus,
-  Inject,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
 import {
   activeSessionListSchema,
   changePasswordRequestSchema,
@@ -29,12 +19,13 @@ import { z } from 'zod';
 
 import {
   Authenticated,
+  Client,
   CurrentAuth,
   CurrentSessionId,
   CurrentUser,
   RequestId,
 } from '../http/access.js';
-import type { RequestAuth } from '../http/access.js';
+import type { ClientInfo, RequestAuth } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams } from '../http/validation.js';
 import { AuthService } from './auth.service.js';
@@ -66,9 +57,9 @@ export class AccountController {
   changePassword(
     @CurrentAuth() auth: RequestAuth,
     @ValidBody(changePasswordRequestSchema) body: ChangePasswordRequest,
-    @Headers('user-agent') userAgent: string | undefined,
+    @Client() client: ClientInfo,
   ): Promise<Session> {
-    return this.auth.changePassword(auth, body, userAgent);
+    return this.auth.changePassword(auth, body, client);
   }
 
   /** A new verification link (#267): one a minute, five a day. */

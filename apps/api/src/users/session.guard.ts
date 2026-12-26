@@ -71,6 +71,7 @@ export class SessionGuard implements CanActivate {
       this.logger.warn(
         {
           userId: auth.user.id,
+          ip: request.ip,
           role: auth.user.role,
           permission: access.permission,
           method: request.method,
@@ -87,6 +88,16 @@ export class SessionGuard implements CanActivate {
     // staff route, and not by the admin app (ADR 0037).
     // Anything but `verified` is refused, so a new state could only refuse too much.
     if (access !== 'authenticated' && auth.secondFactor !== 'verified') {
+      this.logger.log(
+        {
+          userId: auth.user.id,
+          ip: request.ip,
+          secondFactor: auth.secondFactor,
+          method: request.method,
+          route: request.routeOptions.url,
+        },
+        'Staff route refused: second factor missing',
+      );
       throw auth.secondFactor === 'setup_required'
         ? secondFactorSetupRequired()
         : secondFactorRequired();
