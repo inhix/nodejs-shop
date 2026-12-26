@@ -90,6 +90,9 @@ const encryptionKeySchema = z
 
 export const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // Which shop a server with NODE_ENV=production is (#625); without effect elsewhere. Staging takes
+  // test payments and test receipts only, and keeps every other production rule. Unset: the real shop.
+  SHOP_ENV: z.enum(['production', 'staging']).default('production'),
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -404,10 +407,15 @@ export const appConfigSchema = configSchema
   .refine(
     (config) =>
       config.NODE_ENV !== 'production' ||
-      ![config.LIQPAY_PUBLIC_KEY, config.LIQPAY_PRIVATE_KEY].some((key) =>
-        key?.startsWith(LIQPAY_SANDBOX_PREFIX),
+      [config.LIQPAY_PUBLIC_KEY, config.LIQPAY_PRIVATE_KEY].every(
+        (key) =>
+          key === undefined ||
+          key.startsWith(LIQPAY_SANDBOX_PREFIX) === (config.SHOP_ENV === 'staging'),
       ),
-    { path: ['LIQPAY_PUBLIC_KEY'], message: 'Production cannot use LiqPay sandbox keys' },
+    {
+      path: ['LIQPAY_PUBLIC_KEY'],
+      message: 'LiqPay needs sandbox keys on staging and real ones in production',
+    },
   )
   // Client IP (ADR 0024, #136): unset, every customer behind Next.js shares one rate limit. A hop
   // count trusts the ALB's hop for direct callers too (webhooks), so they could forge their IP. A
@@ -449,6 +457,11 @@ export const appConfigSchema = configSchema
   }));
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
+
+/** Whether this is the real shop, where payments and receipts are real. */
+export function isRealShop(config: Pick<AppConfig, 'NODE_ENV' | 'SHOP_ENV'>): boolean {
+  return config.NODE_ENV === 'production' && config.SHOP_ENV === 'production';
+}
 
 /** The migration runner talks to Postgres only, so it does not require the rest. */
 export const migrationConfigSchema = configSchema.pick({ DATABASE_URL: true, LOG_LEVEL: true });

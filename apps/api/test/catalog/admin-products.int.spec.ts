@@ -81,7 +81,7 @@ describe('admin products and variants (real Postgres)', () => {
   }
 
   function bearer(token = staffToken) {
-    return { authorization: `Bearer ${token}`, 'x-request-id': 'req-prod' };
+    return { authorization: `Bearer ${token}` };
   }
 
   async function call(

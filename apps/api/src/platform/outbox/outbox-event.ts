@@ -42,7 +42,7 @@ export interface EventEnvelope<P> {
    * it to the job's logs and to events the job writes; handlers need not read it.
    */
   readonly requestId?: string;
-  /** The W3C `traceparent` that request arrived with from a trusted proxy. */
+  /** That request's W3C `traceparent`; unset until the API creates traces itself (#625). */
   readonly traceparent?: string;
 }
 

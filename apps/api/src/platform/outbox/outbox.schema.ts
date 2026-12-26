@@ -36,7 +36,7 @@ export const outboxEvents = pgTable(
      * no request started (schedules, commands). Copied into the jobs' logs (ADR 0018).
      */
     requestId: text(),
-    /** The W3C `traceparent` that request arrived with from a trusted proxy; null otherwise. */
+    /** That request's W3C `traceparent`; null until the API creates traces itself (#625). */
     traceparent: text(),
     ...timestamps(),
   },

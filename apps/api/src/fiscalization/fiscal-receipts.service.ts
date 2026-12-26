@@ -314,7 +314,7 @@ export class FiscalReceiptsService {
     await withShiftLock(this.redis, () => provider.ensureShiftOpen());
   }
 
-  /** Test register outside production, real one in it; checked once per process. */
+  /** The real register in the real shop, a test one everywhere else; checked once per process. */
   async checkRegister(provider: FiscalProvider): Promise<void> {
     if (this.registerChecked) return;
     const register = await provider.registerInfo();

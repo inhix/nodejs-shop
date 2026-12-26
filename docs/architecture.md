@@ -531,7 +531,7 @@ erDiagram
         jsonb payload "IDs and small facts, no personal data"
         timestamptz published_at "null until the relay publishes it"
         text request_id "the request that caused it; null for scheduled work"
-        text traceparent "W3C, from a trusted proxy only; nullable"
+        text traceparent "W3C; null until the API creates traces itself"
     }
     audit_log {
         uuid id PK

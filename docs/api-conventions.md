@@ -201,9 +201,8 @@ filter in `src/http/problem-details.filter.ts`:
   are added in one place (`withSharedResponses`), so a new route cannot miss them (#128).
 - Extensions cannot set the standard members (`type`, `title`, `status`, `code`,
   `instance`, `detail`, `requestId`); the filter drops them.
-- Every response carries `X-Request-Id`. The API keeps an incoming one only from a trusted
-  proxy (`TRUST_PROXY`, ADR 0014), so a request keeps one ID from the load balancer onward;
-  from anyone else it generates its own (#100).
+- Every response carries `X-Request-Id`. The API always generates it and ignores one it is sent:
+  a load balancer passes on whatever a client chose (#100, #625).
 - Request log lines carry the path without its query string (which can hold an email or
   search terms) and only the headers `user-agent`, `content-type`, `content-length` and
   `host` (`src/logging/request-serializer.ts`).
