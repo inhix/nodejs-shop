@@ -19,6 +19,7 @@ import { categories, products, productVariants } from '../../src/catalog/catalog
 import { parseConfig } from '../../src/config/config.js';
 import { inventoryReservations, stockLevels } from '../../src/inventory/inventory.schema.js';
 import { InventoryService } from '../../src/inventory/inventory.service.js';
+import { encodeCursor } from '../../src/http/cursor.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
 import type { OrderEvent } from '../../src/orders/order-state-machine.js';
@@ -421,7 +422,12 @@ describe('staff orders (real Postgres)', () => {
       ['an unknown status', 'status=lost'],
       ['an empty status list', 'status=,'],
       ['a bad date', 'placedFrom=yesterday'],
+      ['a date in the year 0000 (#581)', 'placedFrom=0000-06-01T00:00:00Z'],
       ['an unknown parameter', 'sort=number'],
+      [
+        'a made-up cursor from the year 0000 (#581)',
+        `cursor=${encodeCursor({ placedAt: '0000-01-01T00:00:00Z', id: randomUUID() })}`,
+      ],
     ])('refuses %s with 400', async (_case, query) => {
       const response = await as(staff, 'GET', `/admin/orders?${query}`);
       expect(response.statusCode).toBe(400);

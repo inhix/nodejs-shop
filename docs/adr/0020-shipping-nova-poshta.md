@@ -81,6 +81,9 @@ returns only the fields we use.
   - A page without a total, or an empty page before the total is reached, fails the sync (retried).
   - A page Postgres refuses is stored row by row, without the odd row, which is logged and counted as
     skipped. The same `Ref` twice is no problem then: the later row wins.
+  - *Amended by #581, 2026-12-26:* a point the carrier still lists stays open when its row could not
+    be stored or read, as long as its `Ref` could and it is not marked closed. It still counts in
+    the 20%, so an answer in which most rows are unreadable still fails the job and alerts staff.
 - **Which points customers can pick:**
 
   | Nova Poshta type | Our `kind` |

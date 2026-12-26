@@ -503,6 +503,29 @@ describe('cancel and switch to COD (real Postgres, fake monobank)', () => {
       ]);
     });
 
+    it('goes by the phone staff are changing it to at that moment (#581)', async () => {
+      const full = '+380674444441';
+      await place('cod', { phone: full });
+      await place('cod', { phone: full });
+      const order = await place('card', { phone: '+380674444442' });
+      const held = gate();
+      const locked = gate();
+      const staff = database.db.transaction(async (tx) => {
+        await tx.update(orders).set({ customerPhone: full }).where(eq(orders.id, order.id));
+        locked.open();
+        await held.opened;
+      });
+      await locked.opened;
+
+      const switching = act('switch-to-cod', order.id, { orderToken: order.accessToken ?? '' });
+      await waitForLockWaiters(database.db, 1);
+      held.open();
+      await staff;
+      const response = await switching;
+
+      expect([response.statusCode, code(response)]).toEqual([409, 'cod_limit']);
+    });
+
     it('keeps to the COD limit per phone, as checkout does', async () => {
       const phone = '+380674444444';
       await place('cod', { phone });
