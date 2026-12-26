@@ -260,6 +260,8 @@ function bound(storage: ObjectStorage): ObjectStorage {
   return {
     presignUpload: storage.presignUpload.bind(storage),
     head: storage.head.bind(storage),
+    read: storage.read.bind(storage),
+    write: storage.write.bind(storage),
     readStart: storage.readStart.bind(storage),
     list: storage.list.bind(storage),
     copy: storage.copy.bind(storage),

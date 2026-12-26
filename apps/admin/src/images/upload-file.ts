@@ -1,4 +1,4 @@
-import { IMAGE_CONTENT_TYPES, MAX_IMAGE_BYTES } from '@shop/contracts';
+import { IMAGE_CONTENT_TYPES, MAX_IMAGE_BYTES, withoutImageMetadata } from '@shop/contracts';
 import type { ImageContentType, ImageUpload } from '@shop/contracts';
 
 export type FileProblem = 'wrong_type' | 'too_large' | 'empty';
@@ -12,6 +12,22 @@ export function fileProblem(file: Pick<File, 'type' | 'size'>): FileProblem | nu
 
 export function imageType(file: Pick<File, 'type'>): ImageContentType | undefined {
   return IMAGE_CONTENT_TYPES.find((type) => type === file.type);
+}
+
+/**
+ * The same photo without where it was taken and the other hidden data (#601): customers can
+ * download the file. `null` when it is damaged or not the type its name says.
+ */
+export async function withoutHiddenData(file: File): Promise<File | null> {
+  const type = imageType(file);
+  if (type === undefined) return null;
+  try {
+    const clean = withoutImageMetadata(new Uint8Array(await file.arrayBuffer()), type);
+    return clean === undefined ? null : new File([clean], file.name, { type });
+  } catch {
+    // Moved or deleted since it was chosen.
+    return null;
+  }
 }
 
 /**

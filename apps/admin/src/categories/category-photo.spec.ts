@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
-import { fileProblem, sendFile } from '../images/upload-file';
+import { fileProblem, sendFile, withoutHiddenData } from '../images/upload-file';
 import { CategoryPhoto } from './category-photo';
 import { removePhoto, setPhoto, startPhotoUpload } from './category-photo-actions';
 
@@ -58,6 +58,30 @@ describe('fileProblem', () => {
     // Browsers that do not know HEIC give no type at all.
     expect(fileProblem({ type: '', size: 10 })).toBe('wrong_type');
     expect(fileProblem({ type: 'image/jpeg', size: 0 })).toBe('empty');
+  });
+});
+
+describe('withoutHiddenData', () => {
+  const jpeg = (...bytes: number[]) =>
+    new File([Uint8Array.from(bytes)], 'IMG_1.jpg', { type: 'image/jpeg' });
+
+  it('removes it and keeps the photo, its name and its type', async () => {
+    const picture = [0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9];
+    const comment = [0xff, 0xfe, 0, 4, 7, 7];
+    const clean = await withoutHiddenData(jpeg(0xff, 0xd8, ...comment, ...picture));
+    expect(clean).toMatchObject({ name: 'IMG_1.jpg', type: 'image/jpeg' });
+    expect([...new Uint8Array((await clean?.arrayBuffer()) ?? [])]).toEqual([
+      0xff,
+      0xd8,
+      ...picture,
+    ]);
+  });
+
+  it('answers null for a damaged file and for one that cannot be read any more', async () => {
+    expect(await withoutHiddenData(jpeg(1, 2, 3))).toBeNull();
+    const gone = jpeg(0xff, 0xd8);
+    vi.spyOn(gone, 'arrayBuffer').mockRejectedValue(new DOMException('gone', 'NotFoundError'));
+    expect(await withoutHiddenData(gone)).toBeNull();
   });
 });
 
