@@ -6,6 +6,7 @@ import {
   DEV_SECOND_FACTOR_KEY,
   DEV_SUPPORT_EMAIL,
   isPublicHttpsUrl,
+  isRealShop,
   parseConfig,
   parseMigrationConfig,
 } from './config.js';
@@ -194,6 +195,54 @@ describe('production guards (#185 J2)', () => {
     const path = name === 'LIQPAY_PRIVATE_KEY' ? 'LIQPAY_PUBLIC_KEY' : name;
     expect(error.issues).toEqual([`${path}: custom`]);
     expect(error.message).not.toContain('secret');
+  });
+
+  describe('on staging (#625)', () => {
+    const STAGING = {
+      ...PRODUCTION,
+      SHOP_ENV: 'staging',
+      LIQPAY_PUBLIC_KEY: 'sandbox_i00000000000',
+      LIQPAY_PRIVATE_KEY: 'sandbox_private_secret',
+    };
+
+    it('starts with LiqPay sandbox keys, or without LiqPay', () => {
+      expect(parseConfig(STAGING)).toMatchObject({ SHOP_ENV: 'staging' });
+      expect(() =>
+        parseConfig({
+          ...STAGING,
+          CARD_PAYMENT_PROVIDERS: 'monobank',
+          LIQPAY_PUBLIC_KEY: undefined,
+          LIQPAY_PRIVATE_KEY: undefined,
+        }),
+      ).not.toThrow();
+    });
+
+    it.each(['LIQPAY_PUBLIC_KEY', 'LIQPAY_PRIVATE_KEY'] as const)('refuses a real %s', (name) => {
+      const error = validationErrorFor({ ...STAGING, [name]: PRODUCTION[name] });
+      expect(error.issues).toEqual(['LIQPAY_PUBLIC_KEY: custom']);
+    });
+
+    it.each([
+      ['MONOBANK_API_URL', 'https://monobank.example.com'],
+      ['STOREFRONT_URL', 'http://shop.example.ua'],
+      ['TRUST_PROXY', '1'],
+      ['EMAIL_SENDER', 'mailpit'],
+    ])('keeps the other production rules: refuses %s=%s', (name, value) => {
+      expect(validationErrorFor({ ...STAGING, [name]: value }).issues).toEqual([`${name}: custom`]);
+    });
+
+    it('is never assumed: unset means the real shop, and a typo stops the start', () => {
+      expect(parseConfig(PRODUCTION).SHOP_ENV).toBe('production');
+      expect(validationErrorFor({ ...STAGING, SHOP_ENV: 'stagin' }).issues).toEqual([
+        'SHOP_ENV: invalid_value',
+      ]);
+    });
+
+    it('is not the real shop, and neither is a development machine', () => {
+      expect(isRealShop(parseConfig(PRODUCTION))).toBe(true);
+      expect(isRealShop(parseConfig(STAGING))).toBe(false);
+      expect(isRealShop(parseConfig(REQUIRED))).toBe(false);
+    });
   });
 
   it('refuses to start in production without a Nova Poshta API key (#241, decision 7)', () => {
@@ -404,6 +453,7 @@ describe('parseConfig', () => {
   it('applies defaults when only the required variables are set', () => {
     expect(parseConfig(REQUIRED)).toEqual({
       NODE_ENV: 'development',
+      SHOP_ENV: 'production',
       HOST: '127.0.0.1',
       PORT: 3000,
       LOG_LEVEL: 'info',

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { z } from 'zod';
 
-/** What an `X-Request-Id` may hold; restricts what a proxy can inject into our logs. */
+/** What a request ID may hold: the API's UUIDs, and the names commands give themselves. */
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 
 /**
@@ -13,8 +13,8 @@ export const TRACEPARENT_PATTERN = /^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f
 
 /**
  * Where a piece of work came from (ADR 0018, amendment): the HTTP request that caused it, and
- * the W3C `traceparent` that request arrived with, if any. Kept in async-local storage for the
- * request (and for each job the request led to), so the outbox records it without every caller
+ * its W3C `traceparent`, which nothing sets until the API creates traces itself. Kept in
+ * async-local storage for the request (and for each job the request led to), so the outbox records it without every caller
  * passing it along.
  */
 export interface TraceContext {
@@ -39,7 +39,7 @@ export function currentTrace(): TraceContext | undefined {
   return storage.getStore();
 }
 
-/** A trace from untrusted data (job data, a header), or undefined when it is not well formed. */
+/** A trace from untrusted data (job data), or undefined when it is not well formed. */
 export function traceFrom(value: unknown): TraceContext | undefined {
   const parsed = traceContextSchema.safeParse(value);
   if (!parsed.success) return undefined;

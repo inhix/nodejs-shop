@@ -130,7 +130,7 @@ describe('second factor of staff (real Postgres)', () => {
     return target.inject({
       method: 'POST',
       url,
-      headers: { authorization: `Bearer ${token}`, 'x-request-id': 'req-factor' },
+      headers: { authorization: `Bearer ${token}` },
       payload,
     });
   }
@@ -713,13 +713,14 @@ describe('second factor of staff (real Postgres)', () => {
       return app.inject({
         method: 'DELETE',
         url: `/admin/users/${userId}/second-factor`,
-        headers: { authorization: `Bearer ${token}`, 'x-request-id': 'req-reset' },
+        headers: { authorization: `Bearer ${token}` },
       });
     }
 
     it('removes it, signs the person out and records who did it', async () => {
       const [admin, user] = [await enrolled('admin'), await enrolled()];
-      expect((await reset(admin.token, user.id)).statusCode).toBe(204);
+      const response = await reset(admin.token, user.id);
+      expect(response.statusCode).toBe(204);
       expect((await get('/me', user.token)).statusCode).toBe(401);
       // The old password is over, so nobody who knows it can set up a phone of their own (#575).
       const old = await app.inject({
@@ -735,7 +736,7 @@ describe('second factor of staff (real Postgres)', () => {
       expect(rows.at(-1)).toMatchObject({
         action: 'second_factor.reset',
         actorId: admin.id,
-        requestId: 'req-reset',
+        requestId: response.headers['x-request-id'],
       });
       const recorded = (await auditActions(user.id)).length;
       // Again: nothing left to remove, nothing recorded, nobody signed out.

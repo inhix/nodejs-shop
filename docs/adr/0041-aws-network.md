@@ -52,8 +52,8 @@ is the address ranges of the public and the application subnets:
 images and image layers do not pass through the NAT gateway.
 
 **Request IDs.** An ALB cannot remove a request header of our choice. So the API stops taking
-`x-request-id` and `traceparent` from requests that came in from outside (step 8d), instead of the
-load balancer stripping them as #184 planned.
+`x-request-id` and `traceparent` from requests (step 8d, #625), instead of the load balancer stripping
+them as #184 planned.
 
 ## Consequences
 

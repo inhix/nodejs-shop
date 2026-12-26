@@ -52,30 +52,19 @@ describe('API (HTTP)', () => {
     expect(response.headers['x-request-id']).toMatch(UUID);
   });
 
-  it('keeps the request ID a trusted proxy sends', async () => {
-    const response = await proxied.inject({
-      method: 'GET',
-      url: '/health/live',
-      headers: { 'x-request-id': 'lb-trace-42' },
-    });
-    expect(response.headers['x-request-id']).toBe('lb-trace-42');
-  });
-
-  it('ignores a request ID sent by anyone else, generating its own (#100)', async () => {
-    const response = await app.inject({
-      method: 'GET',
-      url: '/health/live',
-      headers: { 'x-request-id': 'chosen-by-a-client' },
-    });
-    expect(response.headers['x-request-id']).toMatch(UUID);
+  it('ignores a request ID it is sent, even through a trusted proxy (#100, #625)', async () => {
+    for (const target of [app, proxied]) {
+      const response = await target.inject({
+        method: 'GET',
+        url: '/health/live',
+        headers: { 'x-request-id': 'chosen-by-a-client' },
+      });
+      expect(response.headers['x-request-id']).toMatch(UUID);
+    }
   });
 
   it('answers unknown routes with an RFC 9457 problem', async () => {
-    const response = await proxied.inject({
-      method: 'GET',
-      url: '/does-not-exist',
-      headers: { 'x-request-id': 'trace-404' },
-    });
+    const response = await app.inject({ method: 'GET', url: '/does-not-exist' });
     expect(response.statusCode).toBe(404);
     expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(response.json()).toMatchObject({
@@ -84,7 +73,7 @@ describe('API (HTTP)', () => {
       status: 404,
       code: 'not_found',
       instance: '/does-not-exist',
-      requestId: 'trace-404',
+      requestId: response.headers['x-request-id'],
     });
   });
 
