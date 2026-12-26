@@ -106,6 +106,10 @@ A recovery code no longer needs the secret, so it works with a lost key as well.
 changed, when, and to set a new password if it was not them. The entry and the event are written
 together in the transaction that makes the change (`SecondFactorChanges`). Never a code or key.
 
+**Customers have none** (*added by #585, 2026-12-26*). Few would use it in a shop, no card is stored,
+and a customer's account opens only their own orders. Their protection is the password rules, the limits
+on failed sign-ins (ADR 0014) and the email about every password change.
+
 **Rollout:** the API first, then the admin screens, then required for every staff and admin account
 (#446, 7d-1 to 7d-3).
 

@@ -44,6 +44,14 @@ Management Cheat Sheet and the Copenhagen Book.
 | staff, admin | 2 hours | 12 hours (a long working day) |
 
 - The lifetime is fixed from the role when the session is created.
+- *Added by #585, 2026-12-26:* **customers have no absolute limit** (owner's decision). People expect a
+  shop to remember them, and a forced sign-in costs orders. What a stolen session could do is small:
+  no card is stored, and changing the password needs the current one. The customer ends sessions by a
+  password change, a reset, or on the devices page, and is emailed about every password change.
+- *Added by #585:* **the number of sessions at once is not limited**, for customers and staff alike. A
+  limit would sign somebody out of their phone because they opened the shop on a third computer. The
+  devices page lists the 50 most recently used (`MAX_LISTED_SESSIONS`), and "sign out everywhere else"
+  ends all others, listed or not.
 - `expires_at` is extended only when less than half of the idle window remains, so a
   session is written at most every 15 days (customers) or every hour (staff).
 - Expired rows are ignored by the lookup. A scheduled job deletes them once BullMQ arrives

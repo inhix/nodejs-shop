@@ -22,6 +22,29 @@ Only the `main` branch is supported. There are no released versions yet.
   dev tooling included.
 - Secret scanning with push protection is enabled; GitHub Actions are pinned by commit SHA.
 
+The security review of December 2026 against OWASP ASVS 5.0.0 is in
+[`docs/security-review.md`](docs/security-review.md); the shop's keys and the personal data it keeps
+are in [`docs/security-data-and-keys.md`](docs/security-data-and-keys.md).
+
+## How fast weaknesses are fixed
+
+Counted from the day the advisory is published, or a report reaches us, until the fix is on `main`
+(and in production, once there is one):
+
+| Severity                  | At most |
+| ------------------------- | ------- |
+| Critical                  | 2 days  |
+| High                      | 7 days  |
+| Moderate                  | 30 days |
+| Low, and ordinary updates | 90 days |
+
+- The severity is the advisory's. It may be lowered when the shop cannot reach the vulnerable code;
+  the reason is written in the pull request or next to the ignored entry, with an expiry date.
+- The owner checks once a week: Renovate's pull requests, the Dependabot and code scanning alerts,
+  and the weekly runs of the CI and CodeQL workflows.
+- If no fix exists in time, the affected part is switched off or the risk is written down and
+  checked again every week.
+
 ## Urgent security fixes
 
 pnpm installs only versions published at least 7 days ago (`minimumReleaseAge` in

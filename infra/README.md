@@ -13,8 +13,9 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
 groups, records of refused connections), `load-balancers/` (both load balancers, certificate, host
-name rules, DNS records) and `database/` (Postgres and its passwords). Phase 8 (#589) adds the rest
-step by step; until it is complete there is no reason to apply `staging/`: it already costs money.
+name rules, DNS records), `database/` (Postgres and its passwords), `redis/` and `images/` (the
+bucket for product photos). Phase 8 (#589) adds the rest step by step; until it is complete there is
+no reason to apply `staging/`: it already costs money.
 
 **Rules:** Claude Code and CI never run `terraform apply` or `destroy` (see CLAUDE.md). Changes
 are reviewed in a PR first; `terraform plan` output is part of that review.
@@ -140,6 +141,11 @@ Terraform makes them; nobody needs to know them. To replace them, raise `passwor
 are replaced and the setup command for the shop's own user has run (both come in later steps), so do
 it at a quiet hour. If the apply stops halfway, the database and the secrets may no longer match:
 raise the number again and apply.
+
+Redis has a `password_version` of its own, in the `redis` module, and changing it does not interrupt
+the shop: the old password goes on working until the next change. Replace the services afterwards, so
+that they use the new one. If the old one has leaked, raise the number a second time after that,
+and replace the services once more.
 
 ## Notes
 
