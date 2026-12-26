@@ -40,14 +40,19 @@ to `.stack/*.log`. The teardown stops them, waits for them to exit, then removes
 - `orders.spec.ts`: a guest's cash-on-delivery order from the home page (also on a phone-sized
   screen, `@phone`), and a card order through the fake monobank page whose order page turns
   "Оплачено" once the provider's webhook arrives; the same through LiqPay's form; a guest's order
-  opened in another browser from the link in the confirmation email.
+  opened in another browser from the link in the confirmation email; a declined card, then paid again
+  or switched to cash on delivery; an order cancelled, with its last piece on sale again; a discount
+  code.
 - `account.spec.ts`: saved personal details that checkout fills in (also `@phone`); register, sign out, sign in, order while signed in, find it in "Мої
-  замовлення"; a confirmation link opened signed out (#476).
+  замовлення"; a confirmation link opened signed out (#476); a guest's cart joined with the account's
+  at sign-in; a forgotten password changed through the emailed link.
 - `samples.spec.ts`: a fabric sample ordered alone (card only) and beside a length of the same
   fabric (cash on delivery works), and no sample button where there are none.
 - `accessibility.spec.ts` and the account test: axe (WCAG 2.1 A and AA) on the home page,
   catalog, category, product, cart, checkout, an order, sign-in, registration, the account
   pages and a legal page. Serious and critical violations fail; others are attached to the report.
+  Next.js takes the page's title away for 0.3 s when a server action refreshes the page, so the check
+  runs again while the title is missing (#582).
 
 The worker's work is checked by its emails (`emailText()` reads them from Mailpit): one arrives only
 if the outbox, the queue and the job all ran (#433 R4). Popular searches and fabrics are still

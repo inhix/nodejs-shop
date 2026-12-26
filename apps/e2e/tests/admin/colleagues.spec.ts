@@ -4,6 +4,7 @@ import { runSql } from '../../stack/containers.js';
 import { CONTAINERS, STOREFRONT } from '../../stack/stack-config.js';
 import {
   addToCart,
+  create,
   expect,
   fillCheckout,
   hydrated,
@@ -11,7 +12,7 @@ import {
   stack,
   uniquePhone,
 } from '../shop.js';
-import { create, test } from './admin.js';
+import { test } from './admin.js';
 
 /** What a colleague saves meanwhile, and what is saved in the end. */
 const sql = (statement: string) => runSql(CONTAINERS.postgres, statement).trim();

@@ -1,29 +1,18 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 
 import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
 
 import { runSql } from '../../stack/containers.js';
-import { ADMIN, API, CONTAINERS } from '../../stack/stack-config.js';
-import { expect, hydrated, stack, test as base, uniqueEmail } from '../shop.js';
+import { ADMIN, CONTAINERS } from '../../stack/stack-config.js';
+import { expect, hydrated, newCustomer, test as base } from '../shop.js';
+import type { Account } from '../shop.js';
 
 /** A browser's cookies: signed in, second factor passed. */
 export type SignedIn = Exclude<BrowserContextOptions['storageState'], string | undefined>;
 
-export interface Account {
-  readonly email: string;
-  readonly password: string;
-}
-
 /** A new account. Registration makes customers; the role is then given in the database. */
 export async function account(role: 'customer' | 'staff' | 'admin'): Promise<Account> {
-  const email = uniqueEmail();
-  const password = randomBytes(16).toString('base64url');
-  const response = await fetch(`${API}/auth/register`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password, firstName: 'Ольга', lastName: 'Мельник' }),
-  });
-  if (!response.ok) throw new Error(`Registration failed: ${String(response.status)}`);
+  const { email, password } = await newCustomer();
   runSql(CONTAINERS.postgres, `UPDATE users SET role = '${role}' WHERE email = '${email}';`);
   return { email, password };
 }
@@ -105,20 +94,6 @@ export const test = base.extend<object, { staff: SignedIn; administrator: Signed
     { scope: 'worker' },
   ],
 });
-
-/** Creates something through the API, as the setup does, for tests that only look at it. */
-export async function create(path: string, body: unknown): Promise<{ id: string }> {
-  const response = await fetch(`${API}${path}`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${stack().adminToken}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(`POST ${path}: ${String(response.status)}`);
-  return (await response.json()) as { id: string };
-}
 
 export function idOf(sql: string): string {
   const id = runSql(CONTAINERS.postgres, sql).trim();

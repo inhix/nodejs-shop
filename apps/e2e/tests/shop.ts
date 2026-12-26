@@ -6,7 +6,7 @@ import { expect, test as base } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 
 import { docker } from '../stack/processes.js';
-import { CONTAINERS, MAILPIT, STATE_FILE } from '../stack/stack-config.js';
+import { API, CONTAINERS, MAILPIT, STATE_FILE } from '../stack/stack-config.js';
 import type { StackState } from '../stack/stack-config.js';
 
 export { expect };
@@ -96,6 +96,47 @@ export function uniqueEmail(): string {
   return `e2e-${randomBytes(4).toString('hex')}@example.com`;
 }
 
+/** Creates something through the API, as the setup does, for tests that only look at it. */
+export async function create(path: string, body: unknown): Promise<{ id: string }> {
+  const response = await fetch(`${API}${path}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${stack().adminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`POST ${path}: ${String(response.status)}`);
+  return (await response.json()) as { id: string };
+}
+
+export interface Account {
+  readonly email: string;
+  readonly password: string;
+}
+
+/** A new customer's account, made through the API. */
+export async function newCustomer(): Promise<Account> {
+  const email = uniqueEmail();
+  const password = randomBytes(16).toString('base64url');
+  const response = await fetch(`${API}/auth/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password, firstName: 'Ольга', lastName: 'Мельник' }),
+  });
+  if (!response.ok) throw new Error(`Registration failed: ${String(response.status)}`);
+  return { email, password };
+}
+
+/** Fills the storefront's sign-in page, which must be open. */
+export async function signIn(page: Page, { email, password }: Account): Promise<void> {
+  const button = page.getByRole('main').getByRole('button', { name: 'Увійти' });
+  await hydrated(button);
+  await page.getByLabel('Електронна пошта').fill(email);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await button.click();
+}
+
 export interface Contacts {
   readonly lastName?: string;
   readonly firstName?: string;
@@ -141,9 +182,16 @@ export async function checkAccessibility(
   testInfo: TestInfo,
   name: string,
 ): Promise<void> {
-  // Next streams the title in after the page's content; a page with none still fails here.
-  await expect(page).toHaveTitle(/\S/);
-  const { violations } = await new AxeBuilder({ page }).withTags(STANDARDS).analyze();
+  let violations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations'] = [];
+  // Next streams the title in after the page's content, and takes it away for 0.3 s when a server
+  // action refreshes the page (#582): asked again while it is missing. A page with none still fails.
+  await expect(async () => {
+    ({ violations } = await new AxeBuilder({ page }).withTags(STANDARDS).analyze());
+    expect(
+      violations.map((v) => v.id),
+      `the page title on ${name}`,
+    ).not.toContain('document-title');
+  }).toPass({ timeout: 15_000 });
   const summary = violations.map((v) => ({
     impact: v.impact,
     rule: v.id,
