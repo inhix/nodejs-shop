@@ -31,7 +31,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | Module | Tables |
 |---|---|
 | users | `users`, `sessions`, `second_factors`, `second_factor_recovery_codes`, `addresses` |
-| catalog | `categories`, `products`, `product_variants`, `product_images`, `product_details`, `product_popularity`, `search_counts`, `hidden_searches` |
+| catalog | `categories`, `products`, `product_variants`, `product_images`, `product_details`, `product_popularity`, `search_counts`, `hidden_searches`, `category_old_slugs`, `product_old_slugs` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
 | checkout | `discount_codes`, `discount_redemptions`, `cod_blocks` |

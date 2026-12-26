@@ -319,6 +319,7 @@ describe('route markers', () => {
       'StoreCartController.removeSample': 'public',
       'StoreCartController.updateItem': 'public',
       'StoreCatalogController.categories': 'public',
+      'StoreCatalogController.category': 'public',
       // Counts for the catalog filters: public catalog data (ADR 0033).
       'StoreCatalogController.facets': 'public',
       'StoreCatalogController.suggestions': 'public',
