@@ -83,3 +83,13 @@ load balancer stripping them as #184 planned.
 
 - **2026-12-26 (#594): migrations do not reach Redis.** The table above lists the migration task for
   both stores, but it uses only Postgres, so only Postgres accepts it.
+- **2026-12-26 (#598): addresses, HTTPS and who may open staging** (owner's decisions).
+  - The shop is on the domain itself, with `admin.` and `api.` beside it; `www.` redirects to the
+    shop. Staging has the same under `staging.`. One Route 53 zone holds them all, in a Terraform
+    folder of its own, so destroying staging does not touch it.
+  - HTTPS ends at the public load balancer. Behind it requests are plain HTTP, inside the VPC and
+    between groups that accept only each other. HTTPS up to each task would need certificates in
+    every app.
+  - The storefront and the admin of staging answer only one to four listed address ranges; the
+    webhooks answer everybody, because the docs we have from the payment providers name no fixed
+    addresses. Their signatures are checked either way.

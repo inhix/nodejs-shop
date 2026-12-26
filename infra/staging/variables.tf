@@ -3,3 +3,21 @@ variable "project_name" {
   type        = string
   default     = "nodejs-shop"
 }
+
+variable "domain_name" {
+  description = "The domain of infra/dns. Staging is under staging.<domain>."
+  type        = string
+}
+
+# No default: staging must not become public by forgetting this. In terraform.tfvars, which is not
+# committed, because the list says where its users are.
+variable "allowed_cidrs" {
+  description = "Who may open staging, one to four IPv4 ranges, e.g. 203.0.113.7/32 for a single address."
+  type        = list(string)
+  nullable    = false
+
+  validation {
+    condition     = length(var.allowed_cidrs) >= 1 && alltrue([for cidr in var.allowed_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) >= 16, false)])
+    error_message = "List at least one IPv4 range, none wider than /16."
+  }
+}

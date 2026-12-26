@@ -4,6 +4,10 @@
 # by itself, and fails here until its .terraform.lock.hcl is committed.
 set -eu
 
+# The AWS provider is about 700 MB: download it once, not once per folder.
+export TF_PLUGIN_CACHE_DIR=/tmp/terraform-providers
+mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
 cd "$(dirname "$0")"
 
 for dir in */ modules/*/; do
