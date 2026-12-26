@@ -8,10 +8,12 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 | `bootstrap/`  | State bucket, cost budget and anomaly alerts, GitHub OIDC provider, read-only CI plan role | The repository owner, from a laptop, rarely |
 | `staging/`    | Staging: on while something is tested, then destroyed (ADR 0040)                           | The repository owner                        |
 | `production/` | Production. Written and tested here, applied only from the owner's private copy            | The repository owner                        |
+| `dns/`        | The domain's DNS zone, used by every environment                                           | The repository owner, once                  |
 
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
-groups, records of refused connections). Phase 8 (#589) adds the rest step by step; until it is
-complete there is no reason to apply `staging/`, and its NAT gateway already costs money.
+groups, records of refused connections) and `load-balancers/` (both load balancers, certificate,
+host name rules, DNS records). Phase 8 (#589) adds the rest step by step; until it is complete
+there is no reason to apply `staging/`, and its NAT gateway and load balancers already cost money.
 
 **Rules:** Claude Code and CI never run `terraform apply` or `destroy` (see CLAUDE.md). Changes
 are reviewed in a PR first; `terraform plan` output is part of that review.
@@ -94,6 +96,25 @@ Afterwards:
   them as GitHub repository variables so CI can run `terraform plan` through OIDC.
 
 Later changes: `terraform init -backend-config=backend.hcl`, then `plan`, review, `apply`.
+
+## The domain, once
+
+After the bootstrap stack, and before any environment:
+
+1. In `infra/dns`, put `domain_name = "shop.example"` (your domain) in `terraform.tfvars`. Create
+   `backend.hcl` as for the bootstrap stack, then `terraform init -backend-config=backend.hcl`,
+   `plan`, review, `apply`.
+2. Enter the four servers of the output `name_servers` at the registrar where the domain was bought.
+   **This replaces all DNS records the domain has there now**, email included: add the ones you still
+   need to the zone first.
+3. Wait until `dig NS shop.example +short` shows the four servers. This can take a day. Until
+   then AWS cannot check the certificate, and applying an environment waits for it and then fails.
+
+The zone cannot be destroyed by Terraform: a new one would get other name servers.
+
+Staging needs two settings in its `terraform.tfvars`: `domain_name`, and `allowed_cidrs`, the one to
+four address ranges that may open it (`["203.0.113.7/32"]` is a single address). Everybody else gets
+a 404; only the payment webhooks are open. If your address changes, change the list and apply again.
 
 ## Notes
 

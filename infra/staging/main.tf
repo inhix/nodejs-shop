@@ -18,3 +18,22 @@ module "network" {
   name       = "${var.project_name}-staging"
   cidr_block = "10.20.0.0/16"
 }
+
+# Made once by infra/dns.
+data "aws_route53_zone" "this" {
+  name = var.domain_name
+}
+
+module "load_balancers" {
+  source = "../modules/load-balancers"
+
+  name                   = "${var.project_name}-staging"
+  vpc_id                 = module.network.vpc_id
+  public_subnet_ids      = module.network.public_subnet_ids
+  application_subnet_ids = module.network.application_subnet_ids
+  security_group_ids     = module.network.security_group_ids
+  domain_name            = "staging.${var.domain_name}"
+  zone_id                = data.aws_route53_zone.this.zone_id
+  allowed_cidrs          = var.allowed_cidrs
+  deletion_protection    = false # destroyed after use
+}
