@@ -2435,6 +2435,12 @@ export interface components {
             measure: components["schemas"]["Measure"] | null;
             priceFrom: components["schemas"]["Money"] | null;
             imageUrl: string | null;
+            imageCopies: components["schemas"]["PhotoCopy"][];
+        };
+        PhotoCopy: {
+            width: number;
+            /** Format: uri */
+            url: string;
         };
         CategoryDetail: {
             /** Format: uuid */
@@ -2470,6 +2476,7 @@ export interface components {
         ProductImage: {
             /** Format: uri */
             url: string;
+            copies: components["schemas"]["PhotoCopy"][];
             alt: string | null;
             variantId: string | null;
         };
@@ -2716,6 +2723,7 @@ export interface components {
             seoDescription: components["schemas"]["LocalizedText"] | null;
             sortOrder: number;
             imageUrl: string | null;
+            imageCopies: components["schemas"]["PhotoCopy"][];
             version: components["schemas"]["Version"];
             /** Format: date-time */
             createdAt: string;
@@ -2739,6 +2747,7 @@ export interface components {
             seoDescription: components["schemas"]["LocalizedText"] | null;
             sortOrder: number;
             imageUrl: string | null;
+            imageCopies: components["schemas"]["PhotoCopy"][];
             version: components["schemas"]["Version"];
             /** Format: date-time */
             createdAt: string;
@@ -2835,6 +2844,7 @@ export interface components {
             updatedAt: string;
             variantCount: number;
             imageUrl: string | null;
+            imageCopies: components["schemas"]["PhotoCopy"][];
             measure: components["schemas"]["Measure"];
             price: {
                 from: components["schemas"]["Money"];
@@ -2915,6 +2925,7 @@ export interface components {
             key: components["schemas"]["ImageKey"];
             /** Format: uri */
             url: string;
+            copies: components["schemas"]["PhotoCopy"][];
             alt: components["schemas"]["LocalizedText"] | null;
             sortOrder: number;
             version: components["schemas"]["Version"];

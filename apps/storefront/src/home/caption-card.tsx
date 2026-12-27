@@ -1,13 +1,12 @@
 import type { ProductSummary } from '@shop/contracts';
-import { formatMoney, perMetre } from '@shop/ui';
+import { formatMoney, perMetre, Photo } from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
-import { ProductImage } from '../images/product-image';
 
 /** About a sixth of the page on wide screens, 40% of a phone's width in its strip. */
-const SIZES = '(min-width: 1280px) 160px, (min-width: 768px) 16vw, 40vw';
+const DRAWN_WIDTH = '(min-width: 1280px) 160px, (min-width: 768px) 16vw, 40vw';
 
 /**
  * A product in the home page's "Новинки" (#353): a square image with the name and the price
@@ -22,7 +21,12 @@ export function CaptionCard({ product }: { product: ProductSummary }) {
         {product.image === null ? (
           <ImageIcon aria-hidden className="size-8" />
         ) : (
-          <ProductImage src={product.image.url} alt="" sizes={SIZES} />
+          <Photo
+            url={product.image.url}
+            copies={product.image.copies}
+            alt=""
+            drawnWidth={DRAWN_WIDTH}
+          />
         )}
       </span>
       <span className="flex flex-col gap-0.5 text-sm leading-snug">

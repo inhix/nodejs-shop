@@ -392,7 +392,12 @@ function CategoryOption({ category }: { category: StoreCategory }) {
   const total = useCategoryTotal();
   return (
     <>
-      <SmallImage src={category.imageUrl} sizes="40px" className="size-10" />
+      <SmallImage
+        url={category.imageUrl}
+        copies={category.imageCopies}
+        drawnWidth="40px"
+        className="size-10"
+      />
       <span className="flex min-w-0 flex-col leading-snug">
         <span>{category.name}</span> <span className={optionNote}>{total(category)}</span>
       </span>
@@ -406,7 +411,12 @@ function ProductOption({ product }: { product: ProductSummary }) {
   const price = `${formatMoney(product.priceFrom, locale)}${product.measure === 'length' ? perMetre(locale) : ''}`;
   return (
     <>
-      <SmallImage src={product.image?.url ?? null} sizes="40px" className="size-10" />
+      <SmallImage
+        url={product.image?.url ?? null}
+        copies={product.image?.copies ?? []}
+        drawnWidth="40px"
+        className="size-10"
+      />
       <span className="flex min-w-0 flex-col leading-snug">
         <span className="[overflow-wrap:anywhere]">{product.name}</span>{' '}
         <span className={optionNote}>

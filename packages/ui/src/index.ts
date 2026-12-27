@@ -8,6 +8,7 @@ export * from './components/dropdown-menu.js';
 export * from './components/form-field.js';
 export * from './components/input.js';
 export * from './components/label.js';
+export * from './components/photo.js';
 export * from './components/skeleton.js';
 export * from './lib/combobox.js';
 export * from './lib/fetch-json.js';

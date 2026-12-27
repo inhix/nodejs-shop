@@ -103,7 +103,7 @@ interface CategoryRowProps {
 
 function CategoryRow({ node, pending, first, last, handle }: CategoryRowProps) {
   const t = useTranslations('Categories');
-  const { id, name, imageUrl } = node.category;
+  const { id, name, imageUrl, imageCopies } = node.category;
   const atEdge = { up: first, down: last };
   return (
     <div
@@ -111,7 +111,7 @@ function CategoryRow({ node, pending, first, last, handle }: CategoryRowProps) {
       {...handle}
     >
       <div className="flex min-w-0 items-center gap-3">
-        <SmallImage src={imageUrl} className="size-10" />
+        <SmallImage url={imageUrl} copies={imageCopies} drawnWidth="40px" className="size-10" />
         <div className="min-w-0 text-sm">
           <Link
             href={`/categories/${id}`}

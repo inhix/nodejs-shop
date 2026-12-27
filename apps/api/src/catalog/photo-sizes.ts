@@ -1,3 +1,4 @@
+import type { PhotoCopy } from '@shop/contracts';
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import type { DbExecutor } from '../database/drizzle.js';
@@ -138,4 +139,38 @@ export async function recordPhotoSizes(
   widths: number[],
 ): Promise<void> {
   await db.insert(photoSizes).values({ originalKey, widths }).onConflictDoNothing();
+}
+
+/** A photo as the API returns it: the original's address and its smaller copies. */
+export interface PhotoLink {
+  readonly url: string;
+  readonly copies: PhotoCopy[];
+}
+
+/** The links of these photos, by their originals' keys, with one query for all. */
+export async function photoLinks(
+  db: DbExecutor,
+  storage: ObjectStorage,
+  keys: readonly string[],
+): Promise<(key: string) => PhotoLink> {
+  const rows =
+    keys.length === 0
+      ? []
+      : await db
+          .select({ key: photoSizes.originalKey, widths: photoSizes.widths })
+          .from(photoSizes)
+          .where(inArray(photoSizes.originalKey, [...new Set(keys)]));
+  const widths = new Map(rows.map((row) => [row.key, row.widths]));
+  return (key) => ({
+    url: storage.publicUrl(key),
+    copies: (widths.get(key) ?? []).map((width) => ({
+      width,
+      url: storage.publicUrl(photoSizeKey(key, width)),
+    })),
+  });
+}
+
+/** `imageUrl` and `imageCopies` of something that may have no photo. */
+export function imageFields(link: PhotoLink | null) {
+  return { imageUrl: link?.url ?? null, imageCopies: link?.copies ?? [] };
 }

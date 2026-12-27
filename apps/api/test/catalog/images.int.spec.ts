@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+  adminCategoryListSchema,
   adminCategorySchema,
+  adminProductListSchema,
   adminProductImageListSchema,
   adminProductImageSchema,
   adminProductSchema,
@@ -12,6 +14,7 @@ import {
   problemDetailsSchema,
   productDetailSchema,
   sessionSchema,
+  storeCategoryListSchema,
   storeProductListSchema,
   validationProblemSchema,
 } from '@shop/contracts';
@@ -27,6 +30,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { MAX_UPLOAD_AGE_MS } from '../../src/catalog/image-uploads.service.js';
+import { CatalogService } from '../../src/catalog/catalog.service.js';
 import { categories, photoSizes, productImages } from '../../src/catalog/catalog.schema.js';
 import { photoSizeKey } from '../../src/catalog/photo-sizes.js';
 import { parseConfig } from '../../src/config/config.js';
@@ -231,12 +235,15 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     const page = productDetailSchema.parse(
       (await call('GET', `/store/products/${product.slug}?locale=en`, undefined, null)).json(),
     );
-    expect(page.images).toEqual([{ url: image.url, alt: 'Dress, front', variantId: null }]);
+    expect(page.images).toEqual([
+      { url: image.url, copies: [], alt: 'Dress, front', variantId: null },
+    ]);
     const list = storeProductListSchema.parse(
       (await call('GET', '/store/products?limit=100', undefined, null)).json(),
     );
     expect(list.items.find((item) => item.id === product.id)?.image).toEqual({
       url: image.url,
+      copies: [],
       alt: 'Сукня спереду',
       variantId: null,
     });
@@ -592,6 +599,60 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     return key;
   }
 
+  it('gives the smaller copies wherever a photo is shown (#651)', async () => {
+    const product = await newProduct();
+    const image = await addImage(product.id);
+    const copies = [
+      { width: 160, url: `${storage.settings.ASSETS_BASE_URL}/${await smallerCopy(image.key)}` },
+    ];
+    // Another photo without copies does not borrow them.
+    const other = await addImage(product.id);
+
+    const page = productDetailSchema.parse(
+      (await call('GET', `/store/products/${product.slug}`, undefined, null)).json(),
+    );
+    expect(page.images.map((it) => it.copies)).toEqual([copies, []]);
+    const list = storeProductListSchema.parse(
+      (await call('GET', '/store/products?limit=100', undefined, null)).json(),
+    );
+    expect(list.items.find((item) => item.id === product.id)?.image?.copies).toEqual(copies);
+    // The category has no photo of its own and shows its newest product's.
+    const shopCategories = storeCategoryListSchema.parse(
+      (await call('GET', '/store/categories', undefined, null)).json(),
+    );
+    expect(shopCategories.items.find((item) => item.id === product.categoryId)).toMatchObject({
+      imageUrl: image.url,
+      imageCopies: copies,
+    });
+    const variantId = product.variants[0]?.id ?? '';
+    const cart = await app.get(CatalogService).variantsForCart([variantId], 'uk');
+    expect(cart.get(variantId)?.image).toMatchObject({ url: image.url, copies });
+
+    const admin = adminProductSchema.parse(
+      (await call('GET', `/admin/products/${product.id}`)).json(),
+    );
+    expect(admin.images.map((it) => it.copies)).toEqual([copies, []]);
+    const rows = adminProductListSchema.parse(
+      (await call('GET', '/admin/products?limit=100')).json(),
+    );
+    expect(rows.items.find((item) => item.id === product.id)).toMatchObject({
+      imageUrl: image.url,
+      imageCopies: copies,
+    });
+    const edited = await call('PATCH', `/admin/product-images/${image.id}`, {
+      version: 1,
+      alt: { uk: 'Льон' },
+    });
+    expect(adminProductImageSchema.parse(edited.json()).copies).toEqual(copies);
+    const turned = await call('PUT', `/admin/products/${product.id}/images/order`, {
+      ids: [other.id, image.id],
+    });
+    expect(adminProductImageListSchema.parse(turned.json()).items.map((it) => it.copies)).toEqual([
+      [],
+      copies,
+    ]);
+  });
+
   it('deletes the row, the file and its smaller copies', async () => {
     const product = await newProduct();
     const image = await addImage(product.id);
@@ -793,6 +854,11 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       const second = await setImage(first);
       const secondKey = (await keyOf(category.id)) ?? '';
       const secondCopy = await smallerCopy(secondKey);
+      const listed = adminCategoryListSchema.parse((await call('GET', '/admin/categories')).json());
+      expect(listed.items.find((item) => item.id === category.id)?.imageCopies).toEqual([
+        { width: 160, url: `${storage.settings.ASSETS_BASE_URL}/${secondCopy}` },
+      ]);
+      expect(second.imageCopies).toEqual([]);
       expect(await stored(firstCopy)).toBe(false);
       expect(second).toMatchObject({ version: 3 });
       expect(await stored(firstKey)).toBe(false);

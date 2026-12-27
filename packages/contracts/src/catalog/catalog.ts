@@ -64,9 +64,21 @@ export const categoryDetailSchema = categorySchema
   })
   .meta({ id: 'CategoryDetail' });
 
+/**
+ * A smaller copy of a photo (ADR 0027), smallest first. A list of them is empty until the worker has
+ * made them, and stays empty for a photo it cannot read: then show the original.
+ */
+export const photoCopySchema = z
+  .object({ width: z.int().min(1), url: httpUrlSchema })
+  .meta({ id: 'PhotoCopy' });
+
+export type PhotoCopy = z.infer<typeof photoCopySchema>;
+
 export const productImageSchema = z
   .object({
+    /** The original, as staff uploaded it. */
     url: httpUrlSchema,
+    copies: z.array(photoCopySchema),
     alt: z.string().nullable(),
     variantId: z.uuid().nullable(),
   })

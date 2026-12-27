@@ -17694,6 +17694,12 @@
                 "type": "null"
               }
             ]
+          },
+          "imageCopies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoCopy"
+            }
           }
         },
         "required": [
@@ -17705,7 +17711,27 @@
           "productCount",
           "measure",
           "priceFrom",
-          "imageUrl"
+          "imageUrl",
+          "imageCopies"
+        ],
+        "additionalProperties": false
+      },
+      "PhotoCopy": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "width",
+          "url"
         ],
         "additionalProperties": false
       },
@@ -17884,6 +17910,12 @@
             "type": "string",
             "format": "uri"
           },
+          "copies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoCopy"
+            }
+          },
           "alt": {
             "type": [
               "string",
@@ -17905,6 +17937,7 @@
         },
         "required": [
           "url",
+          "copies",
           "alt",
           "variantId"
         ],
@@ -19047,6 +19080,12 @@
               }
             ]
           },
+          "imageCopies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoCopy"
+            }
+          },
           "version": {
             "$ref": "#/components/schemas/Version"
           },
@@ -19076,6 +19115,7 @@
           "seoDescription",
           "sortOrder",
           "imageUrl",
+          "imageCopies",
           "version",
           "createdAt",
           "updatedAt",
@@ -19173,6 +19213,12 @@
               }
             ]
           },
+          "imageCopies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoCopy"
+            }
+          },
           "version": {
             "$ref": "#/components/schemas/Version"
           },
@@ -19197,6 +19243,7 @@
           "seoDescription",
           "sortOrder",
           "imageUrl",
+          "imageCopies",
           "version",
           "createdAt",
           "updatedAt"
@@ -19643,6 +19690,12 @@
               }
             ]
           },
+          "imageCopies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoCopy"
+            }
+          },
           "measure": {
             "$ref": "#/components/schemas/Measure"
           },
@@ -19698,6 +19751,7 @@
           "updatedAt",
           "variantCount",
           "imageUrl",
+          "imageCopies",
           "measure",
           "price",
           "stock"
@@ -20072,6 +20126,12 @@
             "type": "string",
             "format": "uri"
           },
+          "copies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoCopy"
+            }
+          },
           "alt": {
             "anyOf": [
               {
@@ -20107,6 +20167,7 @@
           "variantId",
           "key",
           "url",
+          "copies",
           "alt",
           "sortOrder",
           "version",

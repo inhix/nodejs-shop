@@ -4,6 +4,7 @@ import { localizedTextInputSchema, localizedTextSchema } from '../common/localiz
 import { httpUrlSchema } from '../common/text.js';
 import { versionSchema } from './admin-categories.js';
 import { uuidInputSchema } from '../common/ids.js';
+import { photoCopySchema } from './catalog.js';
 
 /**
  * Product images (#84) and category images (#392). Staff upload a file straight to storage with a presigned form, then
@@ -98,6 +99,7 @@ export const adminProductImageSchema = z
     variantId: z.uuid().nullable(),
     key: imageKeySchema,
     url: httpUrlSchema,
+    copies: z.array(photoCopySchema),
     alt: localizedTextSchema.nullable(),
     sortOrder: z.int().min(0),
     version: versionSchema,
