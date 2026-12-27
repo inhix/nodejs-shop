@@ -7,3 +7,13 @@ output "log_group_names" {
   description = "For alarms, by service."
   value       = { for service, group in aws_cloudwatch_log_group.service : service => group.name }
 }
+
+output "shop_env" {
+  description = "Whether payments and receipts are real."
+  value       = var.shop_env
+}
+
+output "copies" {
+  description = "How many copies of each service a release starts."
+  value       = { for service, needs in local.services : service => needs.copies }
+}

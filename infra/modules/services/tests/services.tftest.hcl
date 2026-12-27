@@ -12,12 +12,39 @@ mock_provider "aws" {
   mock_resource "aws_cloudwatch_log_group" {
     defaults = { arn = "arn:logs" }
   }
+
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/mock" }
+  }
 }
 
 variables {
-  name             = "shop-test"
-  image_bucket_arn = "arn:photos"
-  repository_arns  = { api = "arn:repo-api", storefront = "arn:repo-storefront", admin = "arn:repo-admin" }
+  name     = "shop-test"
+  shop_env = "staging"
+  copies   = 2
+
+  image_bucket = { name = "photos", arn = "arn:photos", upload_url = "https://upload.example" }
+  images_url   = "https://images.shop.example"
+  urls = {
+    storefront = "https://shop.example"
+    admin      = "https://admin.shop.example"
+    api        = "https://api.shop.example"
+  }
+  internal_api_url    = "http://internal"
+  trusted_proxy_cidrs = ["10.0.0.0/24", "10.0.1.0/24"]
+  subnet_ids          = ["subnet-a", "subnet-b"]
+  security_group_ids  = { api = "sg-api", worker = "sg-worker", storefront = "sg-storefront", admin = "sg-admin" }
+  target_group_arns = {
+    storefront   = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/storefront"
+    admin        = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/admin"
+    api-webhooks = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/webhooks"
+    api-internal = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/internal"
+  }
+  repositories = {
+    api        = { arn = "arn:repo-api", url = "registry/api" }
+    storefront = { arn = "arn:repo-storefront", url = "registry/storefront" }
+    admin      = { arn = "arn:repo-admin", url = "registry/admin" }
+  }
   secret_arns = {
     database-owner  = "arn:database-owner"
     database-app    = "arn:database-app"
@@ -27,6 +54,18 @@ variables {
     nova-poshta     = "arn:nova-poshta"
     checkbox        = "arn:checkbox"
     anthropic       = "arn:anthropic"
+  }
+  api_settings = {
+    NOVA_POSHTA_SENDER_REF         = "sender"
+    NOVA_POSHTA_SENDER_CONTACT_REF = "contact"
+    NOVA_POSHTA_SENDER_CITY_REF    = "city"
+    NOVA_POSHTA_SENDER_ADDRESS_REF = "branch"
+    NOVA_POSHTA_SENDER_PHONE       = "+380500000000"
+    CHECKBOX_TAX_CODES             = ""
+    CHECKBOX_COD_RECEIPTS          = "false"
+    EMAIL_FROM                     = "no-reply@shop.example"
+    SUPPORT_EMAIL                  = "support@shop.example"
+    STAFF_ALERT_EMAIL              = "staff@shop.example"
   }
 }
 
@@ -139,4 +178,223 @@ run "refuses_to_start_without_a_needed_secret" {
   }
 
   expect_failures = [var.secret_arns]
+}
+
+run "each_program_gets_its_settings" {
+  command = apply
+
+  # Exactly these names: apps/api/src/config/config.ts and the sites' config.ts know what they mean.
+  assert {
+    condition = { for setting in one(jsondecode(aws_ecs_task_definition.service["api"].container_definitions)).environment : setting.name => setting.value } == merge(
+      var.api_settings,
+      {
+        SHOP_ENV               = "staging"
+        S3_BUCKET              = "photos"
+        S3_REGION              = "eu-central-1"
+        ASSETS_BASE_URL        = "https://images.shop.example"
+        STOREFRONT_URL         = "https://shop.example"
+        PUBLIC_API_URL         = "https://api.shop.example"
+        EMAIL_SENDER           = "ses"
+        SES_REGION             = "eu-central-1"
+        TRUST_PROXY            = "10.0.0.0/24,10.0.1.0/24"
+        CARD_PAYMENT_PROVIDERS = "monobank" # the only one with a secret here
+      },
+    )
+    error_message = "Unexpected settings of the API."
+  }
+
+  assert {
+    condition = (
+      one(jsondecode(aws_ecs_task_definition.service["worker"].container_definitions)).environment ==
+      one(jsondecode(aws_ecs_task_definition.service["api"].container_definitions)).environment
+    )
+    error_message = "The worker needs the API's settings."
+  }
+
+  assert {
+    condition = {
+      for app in ["storefront", "admin"] : app => {
+        for setting in one(jsondecode(aws_ecs_task_definition.service[app].container_definitions)).environment : setting.name => setting.value
+      }
+      } == {
+      storefront = {
+        API_URL         = "http://internal"
+        ASSETS_BASE_URL = "https://images.shop.example"
+        HOSTNAME        = "0.0.0.0"
+        STOREFRONT_URL  = "https://shop.example"
+      }
+      admin = {
+        API_URL          = "http://internal"
+        ASSETS_BASE_URL  = "https://images.shop.example"
+        HOSTNAME         = "0.0.0.0"
+        IMAGE_UPLOAD_URL = "https://upload.example"
+      }
+    }
+    error_message = "Unexpected settings of the sites."
+  }
+}
+
+run "secrets_are_named_never_shown" {
+  command = apply
+
+  assert {
+    condition = {
+      for service, definition in aws_ecs_task_definition.service : service => {
+        for secret in one(jsondecode(definition.container_definitions)).secrets : secret.name => secret.valueFrom
+      }
+      } == {
+      api = {
+        DATABASE_URL         = "arn:database-app:DATABASE_URL::"
+        REDIS_URL            = "arn:redis:REDIS_URL::"
+        ORDER_TOKEN_KEY      = "arn:encryption-keys:ORDER_TOKEN_KEY::"
+        SECOND_FACTOR_KEY    = "arn:encryption-keys:SECOND_FACTOR_KEY::"
+        MONOBANK_TOKEN       = "arn:monobank:MONOBANK_TOKEN::"
+        NOVA_POSHTA_API_KEY  = "arn:nova-poshta:NOVA_POSHTA_API_KEY::"
+        CHECKBOX_LICENSE_KEY = "arn:checkbox:CHECKBOX_LICENSE_KEY::"
+        CHECKBOX_CASHIER_PIN = "arn:checkbox:CHECKBOX_CASHIER_PIN::"
+        ANTHROPIC_API_KEY    = "arn:anthropic:ANTHROPIC_API_KEY::"
+      }
+      worker = {
+        DATABASE_URL         = "arn:database-app:DATABASE_URL::"
+        REDIS_URL            = "arn:redis:REDIS_URL::"
+        ORDER_TOKEN_KEY      = "arn:encryption-keys:ORDER_TOKEN_KEY::"
+        SECOND_FACTOR_KEY    = "arn:encryption-keys:SECOND_FACTOR_KEY::"
+        MONOBANK_TOKEN       = "arn:monobank:MONOBANK_TOKEN::"
+        NOVA_POSHTA_API_KEY  = "arn:nova-poshta:NOVA_POSHTA_API_KEY::"
+        CHECKBOX_LICENSE_KEY = "arn:checkbox:CHECKBOX_LICENSE_KEY::"
+        CHECKBOX_CASHIER_PIN = "arn:checkbox:CHECKBOX_CASHIER_PIN::"
+      }
+      storefront = {}
+      admin      = {}
+    }
+    error_message = "Unexpected secrets."
+  }
+}
+
+run "programs_are_locked_down" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.service :
+      one(jsondecode(definition.container_definitions)).readonlyRootFilesystem &&
+      one(jsondecode(definition.container_definitions)).linuxParameters.capabilities.drop == ["ALL"]
+    ])
+    error_message = "No program may write to its disk or have special rights."
+  }
+
+  assert {
+    condition = alltrue([
+      for service in aws_ecs_service.this :
+      !service.enable_execute_command && !service.network_configuration[0].assign_public_ip &&
+      toset(service.network_configuration[0].security_groups) == toset(["sg-${service.name}"])
+    ])
+    error_message = "No terminal, no public address, and each service in its own security group."
+  }
+
+  assert {
+    condition     = { for service, definition in aws_ecs_task_definition.service : service => definition.task_role_arn != null } == { api = true, worker = true, storefront = false, admin = false }
+    error_message = "Only the API and the worker have rights in AWS."
+  }
+}
+
+run "starts_and_stops_safely" {
+  command = apply
+
+  assert {
+    condition     = { for service, definition in aws_ecs_task_definition.service : service => one(jsondecode(definition.container_definitions)).stopTimeout } == { api = 30, worker = 120, storefront = 30, admin = 30 }
+    error_message = "The worker needs 120 seconds to finish its jobs."
+  }
+
+  assert {
+    condition     = alltrue([for service in aws_ecs_service.this : service.desired_count == 0])
+    error_message = "Nothing may start before the first release has made the database's tables."
+  }
+
+  assert {
+    condition     = { for name, service in aws_ecs_service.this : name => service.tags.Copies } == { api = "2", worker = "1", storefront = "2", admin = "2" }
+    error_message = "The release reads from the tag how many copies to start."
+  }
+
+  assert {
+    condition = {
+      for name, service in aws_ecs_service.this :
+      name => "${service.deployment_minimum_healthy_percent}-${service.deployment_maximum_percent}"
+    } == { api = "100-200", worker = "0-100", storefront = "100-200", admin = "100-200" }
+    error_message = "The shop stays open during a release, and two workers never run at once."
+  }
+
+  assert {
+    condition     = alltrue([for service in aws_ecs_service.this : service.deployment_circuit_breaker[0].enable && service.deployment_circuit_breaker[0].rollback])
+    error_message = "A version that does not start must be taken back."
+  }
+}
+
+run "load_balancers_reach_the_right_program" {
+  command = apply
+
+  assert {
+    condition = {
+      for name, service in aws_ecs_service.this :
+      name => toset([for entry in service.load_balancer : "${entry.target_group_arn} ${entry.container_name} ${entry.container_port}"])
+      } == {
+      api        = toset(["arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/webhooks api 3000", "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/internal api 3000"])
+      worker     = toset([])
+      storefront = toset(["arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/storefront storefront 3000"])
+      admin      = toset(["arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/admin admin 3000"])
+    }
+    error_message = "Unexpected targets."
+  }
+}
+
+run "refuses_a_key_among_the_settings" {
+  command = plan
+
+  variables {
+    api_settings = {
+      NOVA_POSHTA_SENDER_REF         = "sender"
+      NOVA_POSHTA_SENDER_CONTACT_REF = "contact"
+      NOVA_POSHTA_SENDER_CITY_REF    = "city"
+      NOVA_POSHTA_SENDER_ADDRESS_REF = "branch"
+      NOVA_POSHTA_SENDER_PHONE       = "+380500000000"
+      CHECKBOX_TAX_CODES             = ""
+      CHECKBOX_COD_RECEIPTS          = "false"
+      EMAIL_FROM                     = "no-reply@shop.example"
+      SUPPORT_EMAIL                  = "support@shop.example"
+      STAFF_ALERT_EMAIL              = "staff@shop.example"
+      MONOBANK_TOKEN                 = "x"
+    }
+  }
+
+  expect_failures = [var.api_settings]
+}
+
+run "refuses_a_requests_repository_without_its_secret" {
+  command = plan
+
+  variables {
+    requests_repository = "owner/name"
+  }
+
+  expect_failures = [var.requests_repository]
+}
+
+run "refuses_a_missing_setting" {
+  command = plan
+
+  variables {
+    api_settings = {
+      NOVA_POSHTA_SENDER_REF         = "sender"
+      NOVA_POSHTA_SENDER_CONTACT_REF = "contact"
+      NOVA_POSHTA_SENDER_CITY_REF    = "city"
+      NOVA_POSHTA_SENDER_ADDRESS_REF = "branch"
+      NOVA_POSHTA_SENDER_PHONE       = "+380500000000"
+      CHECKBOX_TAX_CODES             = ""
+      CHECKBOX_COD_RECEIPTS          = "false"
+      EMAIL_FROM                     = "no-reply@shop.example"
+      STAFF_ALERT_EMAIL              = "staff@shop.example"
+    }
+  }
+
+  expect_failures = [var.api_settings]
 }
