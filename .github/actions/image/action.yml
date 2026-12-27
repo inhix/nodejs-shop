@@ -1,0 +1,248 @@
+name: Build and check an image
+description: >-
+  Builds the image of one app as shop-<app>:ci, starts it as on ECS, and scans it. CI and the release to
+  staging use the same steps, so nothing is released with fewer checks. Leaves trivy.sarif behind.
+
+inputs:
+  app:
+    description: api, storefront or admin
+    required: true
+  form-actions-key:
+    description: The key for the sites' form actions (ADR 0042). Empty, a throwaway one.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    # The Dockerfile itself: non-root user, pinned base image, no `latest` and the like.
+    # Nothing checked these before; the image scan below only sees packages (#120).
+    - name: Trivy Dockerfile scan
+      uses: docker://aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      with:
+        args: >-
+          config --ignorefile .trivyignore --severity MEDIUM,HIGH,CRITICAL --exit-code 1
+          apps/${{ inputs.app }}/Dockerfile
+
+    # The image runs with NODE_ENV=production, which refuses the public development keys
+    # (#182 H3). Throwaway keys per run, never committed; `--env ORDER_TOKEN_KEY` passes one.
+    - name: Generate throwaway encryption keys
+      shell: bash
+      env:
+        IMAGE_APP: ${{ inputs.app }}
+        GIVEN_KEY: ${{ inputs.form-actions-key }}
+      run: |
+        for name in ORDER_TOKEN_KEY SECOND_FACTOR_KEY FORM_ACTIONS_KEY; do
+          key="$(openssl rand -base64 32)"
+          if [ "$name" = FORM_ACTIONS_KEY ] && [ -n "$GIVEN_KEY" ]; then key="$GIVEN_KEY"; fi
+          echo "::add-mask::$key"
+          echo "$name=$key" >> "$GITHUB_ENV"
+        done
+        echo "APP=$IMAGE_APP" >> "$GITHUB_ENV"
+
+    - name: Build image
+      shell: bash
+      run: |
+        args=()
+        if [ "$APP" != api ]; then
+          args=(--secret id=form_actions_key,env=FORM_ACTIONS_KEY --build-arg FORM_ACTIONS_KEY_NAME=ci)
+        fi
+        docker build --file "apps/$APP/Dockerfile" --tag "shop-$APP:ci" "${args[@]}" .
+
+    # Otherwise forms opened before a release would fail after it, and nobody would notice (ADR 0042).
+    - name: The sites use the key for form actions they were given
+      if: ${{ inputs.app != 'api' }}
+      shell: bash
+      run: |
+        docker run --rm --env FORM_ACTIONS_KEY --entrypoint node "shop-$APP:ci" -e \
+          "const { encryptionKey } = require('./apps/$APP/.next/server/server-reference-manifest.json');
+           process.exit(encryptionKey === process.env.FORM_ACTIONS_KEY ? 0 : 1)"
+
+    # Starts the image and waits for its HEALTHCHECK, so a broken runtime fails CI. Without a
+    # writable disk or special rights, as on ECS (infra/modules/services).
+    - name: Smoke test image
+      shell: bash
+      run: |
+        # Addresses that point nowhere: whether it is alive must not depend on them.
+        case "$APP" in
+          api)
+            settings=(
+              --env DATABASE_URL=postgres://ci:ci@127.0.0.1:1/ci
+              --env REDIS_URL=redis://127.0.0.1:1
+              --env S3_BUCKET=ci-media
+              --env S3_REGION=eu-central-1
+              --env ASSETS_BASE_URL=https://media.example.com
+              --env ORDER_TOKEN_KEY
+              --env SECOND_FACTOR_KEY
+              --env NOVA_POSHTA_API_KEY=ci-unused
+              --env NOVA_POSHTA_SENDER_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_CONTACT_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_CITY_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_ADDRESS_REF=ci-unused
+              --env NOVA_POSHTA_SENDER_PHONE=+380500000000
+              --env CHECKBOX_LICENSE_KEY=ci-unused
+              --env CHECKBOX_CASHIER_PIN=ci-unused
+              --env CHECKBOX_TAX_CODES=
+              --env CHECKBOX_COD_RECEIPTS=false
+              --env EMAIL_SENDER=ses
+              --env EMAIL_FROM=no-reply@example.com
+              --env SUPPORT_EMAIL=support@example.com
+              --env STOREFRONT_URL=https://shop.example.com
+              --env STAFF_ALERT_EMAIL=staff@example.com
+              --env TRUST_PROXY=10.0.0.0/16
+            );;
+          storefront)
+            settings=(
+              --env API_URL=http://127.0.0.1:1
+              --env ASSETS_BASE_URL=https://media.example.com
+              --env STOREFRONT_URL=https://shop.example.com
+            );;
+          admin)
+            settings=(
+              --env API_URL=http://127.0.0.1:1
+              --env ASSETS_BASE_URL=https://media.example.com
+            );;
+        esac
+        docker run --detach --name app --read-only --cap-drop ALL "${settings[@]}" "shop-$APP:ci"
+        for _ in $(seq 1 30); do
+          if [ "$(docker inspect --format '{{.State.Health.Status}}' app)" = healthy ]; then
+            exit 0
+          fi
+          sleep 1
+        done
+        docker logs app
+        exit 1
+
+    # Local-only code (the fake payment providers) must not ship in the image (#185 J14).
+    - name: No dev code in the image
+      if: ${{ inputs.app == 'api' }}
+      shell: bash
+      run: |
+        if docker run --rm --entrypoint node "shop-$APP:ci" -e \
+          "process.exit(require('node:fs').existsSync('dist/dev') ? 1 : 0)"; then
+          echo 'dist/dev is not in the image'
+        else
+          echo '::error::dist/dev (local-only code) is in the API image'
+          exit 1
+        fi
+
+    # The deploy step runs migrations from this image, so prove the image contains them and
+    # its runner works: apply them to a real Postgres twice (the second run applies nothing).
+    - name: Migrate a real database with the image
+      if: ${{ inputs.app == 'api' }}
+      shell: bash
+      run: |
+        # Same Postgres image as docker-compose.yml and Testcontainers.
+        POSTGRES_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' docker-compose.yml)"
+        # Internal: no route out, so nothing in these checks can call a real provider (#241).
+        docker network create --internal migrate
+        docker run --detach --name db --network migrate \
+          --env POSTGRES_USER=ci --env POSTGRES_PASSWORD=ci --env POSTGRES_DB=ci \
+          "$POSTGRES_IMAGE"
+        # TCP, not the socket: during init Postgres runs a temporary socket-only server.
+        for _ in $(seq 1 30); do
+          docker exec db pg_isready --host 127.0.0.1 --username ci --dbname ci && break
+          sleep 1
+        done
+        for run in first second; do
+          echo "Migration run: $run"
+          docker run --rm --network migrate \
+            --env DATABASE_URL=postgres://ci:ci@db:5432/ci \
+            shop-api:ci node dist/database/migrate.js
+        done
+        # A failure must fail the deploy step: the entry point has to pass the exit code on,
+        # or a deploy would report success against an old schema (#120).
+        echo "Migration run: wrong password, must fail"
+        if docker run --rm --network migrate \
+          --env DATABASE_URL=postgres://ci:wrong@db:5432/ci \
+          shop-api:ci node dist/database/migrate.js; then
+          echo "The migrate command exited 0 although it could not connect."
+          exit 1
+        fi
+
+    # The worker runs from the same image (ADR 0018). Start it against the database migrated
+    # above and a real Redis, wait for its HEALTHCHECK, require readiness (Postgres, Redis and
+    # every queue worker up), then stop it: it must exit on SIGTERM, not be killed (#155).
+    - name: Smoke test the worker with the image
+      if: ${{ inputs.app == 'api' }}
+      shell: bash
+      run: |
+        REDIS_IMAGE="$(sed -n 's/^ *image: \(redis:[^ ]*\)$/\1/p' docker-compose.yml)"
+        docker run --detach --name redis --network migrate "$REDIS_IMAGE"
+        docker run --detach --name worker --network migrate --read-only --cap-drop ALL \
+          --env DATABASE_URL=postgres://ci:ci@db:5432/ci \
+          --env REDIS_URL=redis://redis:6379 \
+          --env S3_BUCKET=ci-media \
+          --env S3_REGION=eu-central-1 \
+          --env ASSETS_BASE_URL=https://media.example.com \
+          --env NOVA_POSHTA_API_KEY=ci-unused \
+          --env NOVA_POSHTA_SENDER_REF=ci-unused \
+          --env NOVA_POSHTA_SENDER_CONTACT_REF=ci-unused \
+          --env NOVA_POSHTA_SENDER_CITY_REF=ci-unused \
+          --env NOVA_POSHTA_SENDER_ADDRESS_REF=ci-unused \
+          --env NOVA_POSHTA_SENDER_PHONE=+380500000000 \
+          --env CHECKBOX_LICENSE_KEY=ci-unused \
+          --env CHECKBOX_CASHIER_PIN=ci-unused \
+          --env CHECKBOX_TAX_CODES= \
+          --env CHECKBOX_COD_RECEIPTS=false \
+          --env EMAIL_SENDER=ses \
+          --env EMAIL_FROM=no-reply@example.com \
+          --env SUPPORT_EMAIL=support@example.com \
+          --env STOREFRONT_URL=https://shop.example.com \
+          --env STAFF_ALERT_EMAIL=staff@example.com \
+          --env TRUST_PROXY=10.0.0.0/16 \
+          --env ORDER_TOKEN_KEY \
+          --env SECOND_FACTOR_KEY \
+          shop-api:ci node dist/worker.js
+        healthy=false
+        for _ in $(seq 1 30); do
+          if [ "$(docker inspect --format '{{.State.Health.Status}}' worker)" = healthy ]; then
+            healthy=true
+            break
+          fi
+          sleep 1
+        done
+        if [ "$healthy" != true ]; then
+          docker logs worker
+          exit 1
+        fi
+        docker exec worker node -e "fetch('http://127.0.0.1:3000/health/ready').then(async (r) => { console.log(r.status, await r.text()); process.exit(r.status === 200 ? 0 : 1); }, () => process.exit(1))"
+        docker stop --time 20 worker
+        # 143: ended by SIGTERM after Nest's shutdown hooks ran. 137 would mean it was killed.
+        code="$(docker inspect --format '{{.State.ExitCode}}' worker)"
+        echo "Worker exit code: $code"
+        if [ "$code" != 0 ] && [ "$code" != 143 ]; then
+          docker logs worker
+          exit 1
+        fi
+
+    # Trivy runs from its official image pinned by digest, not from trivy-action, whose
+    # tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23). The image is scanned as a
+    # tarball, so the scanner needs no access to the Docker daemon.
+    - name: Export image
+      shell: bash
+      run: docker save --output image.tar "shop-$APP:ci"
+
+    # Only fixable findings go to the Security tab, so every alert there is actionable.
+    # Unfixed ones (mostly Debian base packages) are listed in the inventory log instead.
+    - name: Trivy report (fixable, all severities, for the Security tab)
+      uses: docker://aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      with:
+        args: >-
+          image --input image.tar --cache-dir .trivy-cache --ignore-unfixed
+          --format sarif --output trivy.sarif
+
+    - name: Trivy inventory (unfixed included, log only)
+      uses: docker://aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      with:
+        args: image --input image.tar --cache-dir .trivy-cache --skip-db-update --quiet
+
+    # Fails on HIGH/CRITICAL only when a fix exists: unfixable findings would block every
+    # PR with nothing to do. Accepted risks go in .trivyignore with a reason and expiry.
+    - name: Trivy gate (fixable HIGH and CRITICAL)
+      uses: docker://aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      with:
+        args: >-
+          image --input image.tar --cache-dir .trivy-cache --skip-db-update
+          --ignorefile .trivyignore --ignore-unfixed --severity HIGH,CRITICAL
+          --exit-code 1

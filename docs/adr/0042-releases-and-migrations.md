@@ -109,3 +109,16 @@ never migrated backwards; the fix is a new release.
     its own secrets, and the migration's include the database's owner. No rights can prevent that, because
     running new code is what a release is. So `main` is what has to be protected, and staging has only
     sandbox keys and made-up data.
+- **2026-12-27 (#661, step 8g): the release to staging** (`.github/workflows/release-staging.yml`,
+  `scripts/release-staging.mjs`). Four things differ from the decision above:
+  - **The release builds the images itself**, on ARM as the tasks on ECS; CI builds for Intel. Both use the
+    same checks (`.github/actions/image`), and only an image that passed them is uploaded. So staging's key
+    for form actions never reaches the normal CI.
+  - **An image is named by its commit**, not by digest. The registry refuses to change a tag, so it is as
+    exact, and the running commit can be read from it.
+  - **A new worker that does not start is not replaced by the old one.** Beside the new API, the old one
+    would mark events it does not know as sent. Without a worker they wait in the outbox.
+  - **Going back** starts the sites first and the API last, because a site needs an API at least as new as
+    itself. Whether it is safe is decided against all of `main`, as the database may already have it.
+  - The script calls the AWS command line, which GitHub's machines have, instead of an SDK. The only new
+    dependency is `aws-actions/configure-aws-credentials`, AWS's own action, for signing in.

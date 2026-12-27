@@ -347,7 +347,7 @@ run "starts_and_stops_safely" {
   }
 
   assert {
-    condition     = alltrue([for service in aws_ecs_service.this : service.deployment_circuit_breaker[0].enable && service.deployment_circuit_breaker[0].rollback])
+    condition     = alltrue([for name, service in aws_ecs_service.this : service.deployment_circuit_breaker[0].enable && service.deployment_circuit_breaker[0].rollback == (name != "worker")])
     error_message = "A version that does not start must be taken back."
   }
 }
