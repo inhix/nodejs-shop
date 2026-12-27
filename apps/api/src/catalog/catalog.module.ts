@@ -27,6 +27,8 @@ import { RefreshShopJob, RefreshShopStockJob } from './refresh-shop.job.js';
 import { SearchCleanupJob } from './search-cleanup.job.js';
 import { SHOP_REFRESH, ShopRefresher } from './shop-refresher.js';
 import type { ShopRefreshSettings } from './shop-refresher.js';
+import { TextImagesController } from './text-images.controller.js';
+import { TextImagesService } from './text-images.service.js';
 
 /**
  * The catalog: staff management of categories (#72), products and variants (#73), images (#84,
@@ -40,6 +42,7 @@ import type { ShopRefreshSettings } from './shop-refresher.js';
     AdminVariantsController,
     AdminImagesController,
     AdminSearchesController,
+    TextImagesController,
     StoreCatalogController,
   ],
   providers: [
@@ -47,6 +50,7 @@ import type { ShopRefreshSettings } from './shop-refresher.js';
     AdminProductsService,
     AdminImagesService,
     ImageUploadsService,
+    TextImagesService,
     StoreCatalogService,
     PopularSearchesService,
     CatalogService,

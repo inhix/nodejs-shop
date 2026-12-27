@@ -2,7 +2,6 @@
 
 import type { AdminCategoryListItem } from '@shop/contracts';
 import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
-import { RichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
@@ -17,6 +16,7 @@ import { CategoryOptions } from './category-options';
 import { CATEGORY_FIELDS, CATEGORY_TEXT_FIELDS, fieldsOf } from './category-form-state';
 import type { CategoryField, CategoryFormState, TypedCategory } from './category-form-state';
 import type { CategoryOption } from './category-tree';
+import { StaffRichText } from '../staff/rich-text/staff-rich-text';
 
 const send = keepingTyped<CategoryFormState>(saveCategory, (form) => ({
   problem: 'unavailable',
@@ -90,7 +90,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
                         {now[name] === '' ? (
                           t('nothing')
                         ) : name.startsWith('description') ? (
-                          <RichText text={now[name]} heading={3} />
+                          <StaffRichText text={now[name]} heading={3} />
                         ) : (
                           now[name]
                         )}

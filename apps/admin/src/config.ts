@@ -6,10 +6,10 @@ import { z } from 'zod';
 export const configSchema = z.object({
   API_URL: z.url({ protocol: /^https?$/ }),
   /**
-   * Where images are served from (ADR 0015): the same value the API has. Only its origin is
-   * used, to let pages load images from it (ADR 0027).
+   * Where images are served from (ADR 0015): the same value the API has. Pages may
+   * load images from its origin (ADR 0027), and find the images of texts under it (ADR 0044).
    */
-  ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }),
+  ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
   /**
    * Where the browser sends image files, when that is not where they are served from: in AWS the
    * bucket's own address, while CloudFront serves the images.

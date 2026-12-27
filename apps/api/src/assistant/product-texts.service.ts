@@ -5,7 +5,12 @@ import { ProblemException } from '../http/problem-details.filter.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
 import { assistantNotConfigured } from './assistant.service.js';
-import { PRODUCT_TEXT_RULES, productTextShape, productTextTask } from './product-text-prompt.js';
+import {
+  PRODUCT_TEXT_RULES,
+  productTextShape,
+  productTextTask,
+  withImagesOf,
+} from './product-text-prompt.js';
 import { TEXT_ASSISTANT } from './text-assistant.js';
 import type { TextAssistant } from './text-assistant.js';
 
@@ -25,7 +30,11 @@ export class ProductTextsService {
       task: productTextTask(request),
       schema: productTextShape(request),
     });
-    if (written.ok) return written.value;
+    if (written.ok) {
+      const { description } = written.value;
+      if (description === undefined || request.action === 'write') return written.value;
+      return { ...written.value, description: withImagesOf(request.description, description) };
+    }
     if (written.reason === 'unavailable') {
       throw new ProblemException(HttpStatus.SERVICE_UNAVAILABLE, {
         code: 'assistant_unavailable',

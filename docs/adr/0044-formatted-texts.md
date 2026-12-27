@@ -15,6 +15,14 @@ must stay as they are, and a text must never be able to run code on a page.
   italic, lists and links count; every other mark stays in the text as it was typed.
 - `@shop/ui/rich-text` holds those rules. The shop turns a text into React elements, never into
   HTML, and gives search engines its words without the marks.
+- An **image** in a text is a file staff uploaded here, named as `![Опис](texts/{id}-1200x800.jpg)`.
+  A page finds it under `ASSETS_BASE_URL` and keeps room for it by the size in its name. An image
+  from any other address is not shown. It needs a description, and a text has at most 10.
+- The admin makes an image at most 1200 px wide before it is uploaded; storage refuses more than
+  1 MiB. The upload works as for product photos (ADR 0015).
+- No table lists these files. The nightly image sweep reads the texts and removes the files that
+  none shows, after a day; a deleted product's or category's stay for 30 days. A save is refused
+  when a new image's file is gone.
 - The admin edits with **Tiptap** (MIT), which reads and writes with the same rules. A saved text is
   sent back unchanged until someone edits it.
 
@@ -25,10 +33,13 @@ must stay as they are, and a text must never be able to run code on a page.
 - A new kind of formatting has to be added in both places: the rules and the editor.
 - Tiptap's packages must be updated together, to one version. It brings its own `marked`, which the
   editor does not use: it gets ours, with the shared rules.
-- The product search indexes the stored text, so a link's address can match a search as well.
+- The product search indexes the stored text, so a link's address or an image's name can match a search
+  as well.
 
 ## Alternatives considered
 
+- **A table of the images in texts**: the sweep would be simpler, but every save would have to keep
+  the table in step with the text.
 - **HTML in the database**: every place that shows a text would have to clean it first.
 - **Tiptap's JSON**: exact, but it needs a migration, and search, the API and the staff's helper
   would each have to learn it.

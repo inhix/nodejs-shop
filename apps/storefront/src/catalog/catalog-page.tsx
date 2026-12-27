@@ -14,6 +14,7 @@ import { Breadcrumbs } from '../seo/breadcrumbs';
 import { publicPageMetadata } from '../seo/site-metadata';
 import { categoryTrail } from '../seo/structured-data';
 import type { CatalogErrorKey } from './catalog-error';
+import { getConfig } from '../config';
 import { catalogErrorKey } from './catalog-error';
 import { FiltersForm } from './catalog-forms';
 import type { CatalogFilters, CatalogQuery } from './catalog-params';
@@ -239,7 +240,11 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           {typeof detail?.description === 'string' && (
             <div className="mt-6">
               <ExpandableText>
-                <RichText text={detail.description} heading={2} />
+                <RichText
+                  text={detail.description}
+                  heading={2}
+                  imagesUrl={getConfig().ASSETS_BASE_URL}
+                />
               </ExpandableText>
             </div>
           )}

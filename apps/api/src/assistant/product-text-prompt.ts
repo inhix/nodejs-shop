@@ -1,5 +1,5 @@
 import type { ProductText, ProductTextRequest } from '@shop/contracts';
-import { productTextSchema } from '@shop/contracts';
+import { productTextSchema, textImages } from '@shop/contracts';
 import { ADMIN_NAMES } from '@shop/staff-guide';
 import type { z } from 'zod';
 
@@ -16,6 +16,7 @@ Style:
 - Write as a Ukrainian who sells fabric would talk to a customer: short, plain sentences, natural word order. It must not read like a translation.
 - No advertising phrases such as «ідеальний вибір», «не залишить байдужим», «найвища якість», no exclamation marks, no emoji, no headings, no lists, no Markdown.
 - The current description may be formatted in Markdown: headings, lists, bold, italic, links. Then your text keeps that formatting where the words stay, and every link's address exactly.
+- It may also have images, each on a line of its own: ![what it shows](texts/…). Keep every image, with its address exactly, by the words it belongs to. The words in its brackets describe it: translate them when you translate, and otherwise leave them.
 
 Tasks:
 - write: a description in Ukrainian, 2 to 4 sentences: what the fabric is like, and what to sew from it. For clothes: what it is like, and when to wear it. With few facts, one sentence is enough.
@@ -33,6 +34,13 @@ export function productTextShape(request: ProductTextRequest): z.ZodType<Product
   return request.description === undefined
     ? shape.omit({ description: true }).extend({ name: name.unwrap() })
     : shape.required();
+}
+
+/** The model may still drop an image: it goes to the end, where staff see it and can move it. */
+export function withImagesOf(before: string | undefined, written: string): string {
+  const kept = new Set(textImages(written).map(({ key }) => key));
+  const lost = textImages(before ?? '').filter(({ key }) => !kept.has(key));
+  return [written, ...lost.map(({ markdown }) => markdown)].join('\n\n');
 }
 
 /** The task and the product, in the words staff and customers see. The long text comes last. */
