@@ -107,6 +107,7 @@ the API's log drops query strings and the load balancer's must too (Phase 8).
 | Events waiting to be handled: IDs | Internal | `outbox_events`, Redis queues | 7 days after they are handled |
 | IP addresses and hashes of emails for rate limits | Personal | Redis | Until the limit's window ends (ADR 0014) |
 | Popular searches: text and day, without a person | Internal | `search_counts` | 90 days; the visitor's code in Redis at most 30 |
+| Visits and steps to an order: page, browser, approximate place, a code for the visitor that changes monthly; no IP address | Internal | Umami's own database (ADR 0047) | One year, by a job on the server (#676) |
 | Request log: time, path, status, IP, IDs | Personal | standard output | Decided with the log storage in Phase 8 |
 | Photos of products | Public | object storage | Hidden data such as the place is removed before upload (ADR 0015) |
 

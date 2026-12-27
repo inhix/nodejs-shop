@@ -128,6 +128,9 @@ async function main() {
       env: {
         // The worker tells the storefront what staff changed (#643): a secret for this run.
         STOREFRONT_REFRESH_SECRET: randomBytes(32).toString('base64url'),
+        // Every package's watcher takes one of turbo's places for as long as it runs. There are more
+        // than the default of 10, and turbo then refuses to start.
+        TURBO_CONCURRENCY: '30',
         ...process.env,
         // Real environment variables win over the root .env in both apps (see their dev scripts).
         ...devAppEnv(ports, { moved: slot > 0, shell: process.env }),

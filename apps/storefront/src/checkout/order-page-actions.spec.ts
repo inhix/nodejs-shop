@@ -19,6 +19,8 @@ interface MockState {
   cookies: Map<string, string>;
   sets: { name: string; value: string }[];
   calls: Call[];
+  /** What was counted for the reports (#676). */
+  steps: string[];
   /** Answers in order, per method and path; the last one repeats. */
   answers: Map<string, Answer[]>;
   session: string | undefined;
@@ -29,6 +31,7 @@ const state = vi.hoisted((): MockState => ({
   cookies: new Map(),
   sets: [],
   calls: [],
+  steps: [],
   answers: new Map(),
   session: undefined,
   order: null,
@@ -81,6 +84,13 @@ function answer(
     next.status < 400 ? { data: next.body, response } : { error: next.body, response },
   );
 }
+
+vi.mock('../analytics/count-step', () => ({
+  countStep: (step: string) => {
+    state.steps.push(step);
+    return Promise.resolve();
+  },
+}));
 
 vi.mock('../api-client', () => ({
   getApiClient: () =>
@@ -185,6 +195,7 @@ afterEach(() => {
   state.cookies = new Map();
   state.sets = [];
   state.calls = [];
+  state.steps = [];
   state.answers = new Map();
   state.session = undefined;
   state.order = null;
@@ -334,6 +345,7 @@ describe('buyAgain', () => {
     ]);
     expect(state.sets.find((write) => write.name === '__Host-cart')?.value).toBe(NEW_CART_TOKEN);
     expect(state.sets.find((write) => write.name === '__Host-cart-count')?.value).toBe('3');
+    expect(state.steps).toEqual(['cart']);
   });
 
   it('orders a sample again as a sample, not as a length of the fabric (ADR 0034)', async () => {

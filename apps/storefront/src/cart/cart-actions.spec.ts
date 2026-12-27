@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   calls: [] as { method: string; path: string; init: Record<string, unknown> }[],
   answer: undefined as unknown as { status: number; body: unknown },
   refreshed: 0,
+  steps: [] as string[],
 }));
 
 vi.mock('next/cache', () => ({
@@ -38,6 +39,13 @@ vi.mock('next/headers', () => ({
 
 vi.mock('@shop/next-session/session', () => ({
   getSessionToken: () => Promise.resolve(state.session),
+}));
+
+vi.mock('../analytics/count-step', () => ({
+  countStep: (step: string) => {
+    state.steps.push(step);
+    return Promise.resolve();
+  },
 }));
 
 vi.mock('../api-client', () => {
@@ -105,6 +113,20 @@ describe('cart actions', () => {
     state.session = undefined;
     state.calls = [];
     state.refreshed = 0;
+    state.steps = [];
+  });
+
+  // #676: the second step to an order in the reports.
+  it('counts what was added, a sample too, and nothing refused, changed or removed', async () => {
+    await addToCart(IDLE, form({ variantId: VARIANT }));
+    await addSample(IDLE, form({ variantId: VARIANT }));
+    expect(state.steps).toEqual(['cart', 'cart']);
+
+    await changeQuantity(IDLE, form({ variantId: VARIANT, quantity: '2' }));
+    await removeFromCart(IDLE, form({ variantId: VARIANT }));
+    state.answer = { status: 409, body: { code: 'insufficient_stock' } };
+    await addToCart(IDLE, form({ variantId: VARIANT }));
+    expect(state.steps).toEqual(['cart', 'cart']);
   });
 
   it('adds the typed length of a fabric in 10 cm steps (#374)', async () => {
