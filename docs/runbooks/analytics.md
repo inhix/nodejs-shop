@@ -5,8 +5,8 @@ Why and what is counted: [ADR 0047](../adr/0047-analytics.md). Off unless the st
 
 ## On your computer
 
-1. `pnpm infra:analytics` starts Umami on <http://127.0.0.1:3013>, with its own database `umami` in the
-   local Postgres. The first start takes about a minute.
+1. `pnpm infra:analytics` starts Umami on <http://127.0.0.1:3013>, with a Postgres of its
+   own. The first start takes about a minute.
 2. Sign in as `admin` with the password `umami`, and change it under the profile. The language is there too.
 3. Add a website: any name, the domain `127.0.0.1`. Copy its **Website ID**.
 4. Put both into `.env` and restart `pnpm dev`:

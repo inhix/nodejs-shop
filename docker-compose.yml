@@ -78,29 +78,31 @@ services:
 
   # Visits and the steps to an order (ADR 0047). Only with `pnpm infra:analytics`: the shop works
   # without it (docs/runbooks/analytics.md).
-  umami-database:
-    # Makes Umami's own database beside the shop's, then stops. Umami makes the tables itself.
+  umami-postgres:
+    # A database server of its own: Umami never gets access to the shop's data.
     image: postgres:18.7-trixie
     profiles: [analytics]
+    # Not a secret: without `ports`, only the containers of this file reach it.
     environment:
-      PGHOST: postgres
-      PGUSER: ${POSTGRES_USER:?Copy .env.example to .env first (see docs/getting-started.md)}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first (see docs/getting-started.md)}
-      PGDATABASE: ${POSTGRES_DB:?Copy .env.example to .env first (see docs/getting-started.md)}
-    command:
-      - sh
-      - -c
-      - psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'umami'" | grep -q 1 || createdb umami
-    depends_on:
-      postgres:
-        condition: service_healthy
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: umami
+    volumes:
+      - umami-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'umami', '-d', 'umami']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
 
   umami:
     # The version read in docs/vendor/umami/send-api.md.
     image: ghcr.io/umami-software/umami:3.5.1
     profiles: [analytics]
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/umami
+      DATABASE_URL: postgresql://umami:local-only@umami-postgres:5432/umami
       # Not a secret: this Umami answers only this computer.
       APP_SECRET: local-only-not-a-secret
       # Umami would otherwise tell its makers about this installation and ask for new versions.
@@ -115,10 +117,11 @@ services:
       retries: 12
       start_period: 30s
     depends_on:
-      umami-database:
-        condition: service_completed_successfully
+      umami-postgres:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   postgres-data:
   seaweedfs-data:
+  umami-data:
