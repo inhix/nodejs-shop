@@ -141,7 +141,7 @@ test('staff add photos to a text, describe them, and the shop shows them (#636)'
   await tool.click();
   await expect(choose).toBeFocused();
   await add.click();
-  await expect(page.getByText('Виберіть файл.')).toBeVisible();
+  await expect(page.getByText('Виберіть фото.')).toBeVisible();
   await expect(page.getByText('Опишіть фото кількома словами.')).toBeVisible();
   await checkAccessibility(page, testInfo, 'the photo box of a text');
   await describe.fill('Не фото');
@@ -211,7 +211,47 @@ test('staff add photos to a text, describe them, and the shop shows them (#636)'
   await page.reload();
   await expect(text.getByRole('img')).toHaveCount(2);
 
+  // The same photo in English: no second upload, only its own description.
+  const uploads: string[] = [];
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && !sent.url().includes(`/categories/${category.id}`)) {
+      uploads.push(sent.url());
+    }
+  });
+  await hydrated(save);
+  const english = page.getByRole('textbox', { name: 'Текст про категорію англійською' });
+  const englishTool = page
+    .getByRole('toolbar', { name: 'Оформлення: Текст про категорію англійською' })
+    .getByRole('button', { name: 'Фото', exact: true });
+  await english.fill('Linen.');
+  await englishTool.click();
+  const nearby = page.getByRole('group', { name: 'Фото з тексту іншою мовою' });
+  await expect(nearby.getByRole('button')).toHaveCount(2);
+  await nearby.getByRole('button', { name: 'Знак магазину' }).click();
+  await expect(page.getByText('В іншому тексті: «Знак магазину».')).toBeVisible();
+  await checkAccessibility(page, testInfo, 'the photo box with photos of the other language');
+  await describe.fill('The shop’s sign');
+  await page.keyboard.press('Enter');
+  const sign = english.getByRole('img', { name: 'The shop’s sign' });
+  await expect(sign).toBeVisible();
+  const source = await text.getByRole('img', { name: 'Знак магазину' }).getAttribute('src');
+  expect(source).not.toBeNull();
+  await expect(sign).toHaveAttribute('src', source ?? '');
+  await englishTool.click();
+  // Open again without that one: the text has it now.
+  await expect(describe).toHaveValue('');
+  await expect(nearby.getByRole('button')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  expect(uploads).toEqual([]);
+  await save.click();
+  await expect(page.getByText('Збережено.')).toBeVisible();
+  // Opened again, so that the next «Збережено.» is the next save's.
+  await page.reload();
+  await expect(english.getByRole('img')).toHaveCount(1);
+
   const shop = await browser.newPage();
+  await shop.goto(`${STOREFRONT}/en/catalog/${slug}`);
+  await expect(shop.getByRole('main').getByRole('img', { name: 'The shop’s sign' })).toBeAttached();
   const main = shop.getByRole('main');
   await shop.goto(`${STOREFRONT}/catalog/${slug}`);
   const more = shop.getByRole('button', { name: 'Читати повністю' });
@@ -236,5 +276,5 @@ test('staff add photos to a text, describe them, and the shop shows them (#636)'
   await expect(main.getByRole('img', { name: 'Льон [сувій]' })).toHaveCount(0);
   await shop.close();
   await context.close();
-  await removeAsStaff(`/admin/categories/${category.id}`, 3);
+  await removeAsStaff(`/admin/categories/${category.id}`, 4);
 });

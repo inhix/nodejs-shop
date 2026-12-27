@@ -1,5 +1,5 @@
 import { textImages, textImageSize } from '@shop/contracts';
-import { richTextMarkdown } from '@shop/ui/rich-text';
+import { parseRichText, richTextMarkdown } from '@shop/ui/rich-text';
 import { mergeAttributes, Node } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import { Image } from '@tiptap/extension-image';
@@ -83,6 +83,36 @@ export function withImagesApart(text: string): string {
     .replace(/\s*\n\n(?=!\[)/g, '\n\n')
     .replace(/(!\[.*\]\(texts\/[^\s)]+\))\n\s*\n/g, '$1\n\n')
     .trim();
+}
+
+/**
+ * The photos of a text in its other languages, saved or not, that this one does not show yet (owner,
+ * #636): the same file can be used in each, with a description of its own.
+ */
+export function photosToReuse(
+  text: string,
+  others: readonly string[],
+): { key: string; alt: string }[] {
+  const seen = new Set(textImages(text).map(({ key }) => key));
+  return others.flatMap((other) =>
+    parseRichText(withImagesApart(other)).flatMap((block) => {
+      if (block.type !== 'image' || seen.has(block.key)) return [];
+      seen.add(block.key);
+      return [{ key: block.key, alt: block.alt }];
+    }),
+  );
+}
+
+/** The same for an open editor: every language of a text is a field of the same form. */
+export function photosNearby(editor: Editor): { key: string; alt: string }[] {
+  const own = editor.view.dom.closest('[data-rich-text-field]');
+  const fields = own?.closest('form')?.querySelectorAll('[data-rich-text-field]') ?? [];
+  const textOf = (field: Element) =>
+    field.querySelector<HTMLInputElement>('input[type="hidden"]')?.value ?? '';
+  return photosToReuse(
+    own === null ? '' : textOf(own),
+    [...fields].filter((field) => field !== own).map(textOf),
+  );
 }
 
 /** How many images the text has now. */

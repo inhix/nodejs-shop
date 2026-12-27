@@ -104,7 +104,7 @@ export function RichTextField({
   }, [value]);
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div data-rich-text-field className="flex flex-col gap-1.5">
       <Label id={`${id}-label`} onClick={() => editor?.view.focus()}>
         {label}
       </Label>
