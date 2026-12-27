@@ -36,20 +36,27 @@ would stay wrong until the next build.
 - The storefront serves the pictures itself, at `/shop-files/...`, with a version in the address: they
   belong to the installation, not to what staff upload. An SVG may contain scripts, so these answers
   have a policy that lets nothing run.
-- The legal texts come from the same folder (the next step of #666).
+- The legal texts come from the same folder, `legal/{uk,en}/{page}.md`: all pages in every language, or
+  none. Beside the lawyer's contract, a general text from this repository could contradict it. A
+  missing page, a mistyped name or placeholder, HTML and a file that is not UTF-8 stop the start.
 
 ## Consequences
 
 - A new name needs a restart, not a build. All of the shop's processes need the same one.
 - Password reset and email confirmation are no longer finished during the build; they are made for each
   visit, like most pages.
-- A new picture needs a restart too. Browsers and messengers that kept the old one see a new address.
+- A new picture or legal text needs a restart too, and a mistake in it keeps the storefront from
+  starting: a change is tried in a second container first (`docs/runbooks/shop-files.md`).
+- A new language or legal page needs its files in the folder before that release can start.
+- Browsers and messengers that kept an old picture see a new address.
 - Sign-in codes set up before a change of name keep the old label in the app. They still work.
 
 ## Alternatives considered
 
 - **Edited in the admin:** no server access needed, but the API would have to answer before any page
   can show its header, for something that changes once in years.
+- **A missing legal page falls back to the general one:** the start never fails, but the shop could
+  publish terms nobody agreed to.
 - **Pictures in the object storage, beside the products':** they would need an upload step on a new
   server before the shop looks right, and a broken file would show only to customers.
 - **`NEXT_PUBLIC_*` variables or a build argument:** the name would be inside the images.

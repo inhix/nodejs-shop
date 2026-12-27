@@ -100,8 +100,8 @@ export const configSchema = z
     SHOP_DESCRIPTION_UK: sellerField,
     SHOP_DESCRIPTION_EN: sellerField,
     /**
-     * A folder on the server with the shop's own pictures (#666, ADR 0045): `logo`, `icon` and
-     * `share`. Read when the shop starts, see `shop-files.ts`. Unset: its name as text, no pictures.
+     * A folder on the server with the shop's own pictures and legal texts (#666, ADR 0045). Read
+     * when the shop starts, see `shop-files.ts`. Unset: its name as text, the general texts.
      */
     SHOP_FILES_DIR: z
       .string()

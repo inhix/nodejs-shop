@@ -93,3 +93,20 @@ test('a shared link shows the page’s own photo, else the shop’s picture (#66
     .toContain(`/categories/${category.id}/`);
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /^З фото/);
 });
+
+test('the legal pages show the shop’s own texts with the seller’s details (#666)', async ({
+  page,
+}) => {
+  for (const [path, title] of [
+    ['/offer', 'Договір прикладу'],
+    ['/privacy', 'Приватність прикладу'],
+    ['/delivery-payment', 'Доставка прикладу'],
+    ['/returns', 'Повернення прикладу'],
+    ['/contacts', 'Контакти прикладу'],
+    ['/en/returns', 'Example returns'],
+  ] as const) {
+    await page.goto(`${STOREFRONT}${path}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(page.getByRole('main')).toContainText('ФОП Приклад & Ко');
+  }
+});
