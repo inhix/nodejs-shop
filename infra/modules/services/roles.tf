@@ -118,6 +118,29 @@ resource "aws_iam_role_policy" "images" {
   })
 }
 
+# Only the worker sends emails, and only from the shop's address. The condition is the limit, not the
+# resource: in a new account SES can refuse because of the recipient's identity, which its documentation
+# does not mention (docs/vendor/aws/ses.md).
+resource "aws_iam_role_policy" "email" {
+  name = "email"
+  role = aws_iam_role.program["worker"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = ["ses:SendEmail"]
+        Resource = concat(
+          ["arn:aws:ses:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:identity/*"],
+          var.email_configuration_set == null ? [] : [var.email_configuration_set.arn],
+        )
+        Condition = { StringEquals = { "ses:FromAddress" = var.api_settings["EMAIL_FROM"] } }
+      },
+    ]
+  })
+}
+
 # Lets the owner open a terminal in this task. No service has it.
 resource "aws_iam_role_policy" "terminal" {
   name = "terminal"

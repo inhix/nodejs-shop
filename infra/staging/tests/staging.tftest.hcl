@@ -20,7 +20,7 @@ variables {
     NOVA_POSHTA_SENDER_PHONE       = "+380500000000"
     CHECKBOX_TAX_CODES             = ""
     CHECKBOX_COD_RECEIPTS          = "false"
-    EMAIL_FROM                     = "no-reply@shop.example"
+    EMAIL_FROM                     = "no-reply@staging.shop.example"
     SUPPORT_EMAIL                  = "support@shop.example"
     STAFF_ALERT_EMAIL              = "staff@shop.example"
   }
@@ -86,4 +86,14 @@ run "the_worker_can_refresh_the_storefront" {
     condition     = module.load_balancers.worker_can_refresh
     error_message = "Staging lets only listed visitors in, so staff's changes would show after five minutes."
   }
+}
+
+run "refuses_a_sender_that_may_not_send" {
+  command = plan
+
+  variables {
+    api_settings = { EMAIL_FROM = "no-reply@shop.example" }
+  }
+
+  expect_failures = [var.api_settings]
 }
