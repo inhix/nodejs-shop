@@ -49,6 +49,9 @@ export const FAKE_LIQPAY = `http://127.0.0.1:${String(PORTS.fakeLiqpay)}`;
 /** Every email the worker sends lands here. */
 export const MAILPIT = `http://127.0.0.1:${String(PORTS.mailpit)}`;
 
+/** Not a secret: this stack lives on this computer, for one run (#643). */
+const REFRESH_SECRET = 'e2e-storefront-refresh-not-a-secret';
+
 /** The ports the API and the worker reach; the load tests have their own (`load/`). */
 type ApiPorts = Readonly<Record<'postgres' | 'redis' | 'api' | 'fakePayments', number>>;
 
@@ -77,6 +80,7 @@ export function apiEnv(databasePassword: string, ports: ApiPorts = PORTS): Recor
     LIQPAY_PRIVATE_KEY: 'sandbox_e2e_private',
     PUBLIC_API_URL: `http://127.0.0.1:${String(ports.api)}`,
     STOREFRONT_URL: STOREFRONT,
+    STOREFRONT_REFRESH_SECRET: REFRESH_SECRET,
     FAKE_PAYMENTS_PORT: String(ports.fakePayments),
   };
 }
@@ -95,6 +99,7 @@ export const STOREFRONT_ENV: Record<string, string> = {
   API_URL: API,
   ASSETS_BASE_URL: 'http://127.0.0.1:1/e2e-media',
   STOREFRONT_URL: STOREFRONT,
+  STOREFRONT_REFRESH_SECRET: REFRESH_SECRET,
   PAYMENT_FORM_ORIGINS: FAKE_LIQPAY,
   HOSTNAME: 'localhost',
   PORT: String(PORTS.storefront),

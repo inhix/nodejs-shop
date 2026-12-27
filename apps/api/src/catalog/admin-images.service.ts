@@ -16,8 +16,10 @@ import { isUniqueViolation } from '../database/errors.js';
 import { ValidationProblemException } from '../http/validation.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { writeCatalogChanged } from './catalog.events.js';
 import { productImages, products, productVariants } from './catalog.schema.js';
 import { changedFields, conflict, notFound, staleVersion } from './editing.js';
 import { ImageUploadsService } from './image-uploads.service.js';
@@ -37,6 +39,7 @@ export class AdminImagesService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(ImageUploadsService) private readonly uploads: ImageUploadsService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
@@ -113,6 +116,7 @@ export class AdminImagesService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'product', productId, tx);
       return row;
     });
   }
@@ -151,6 +155,7 @@ export class AdminImagesService {
           tx,
         );
       }
+      await writeCatalogChanged(this.outbox, 'product', productId, tx);
       return imagesOf(tx, productId);
     });
     return { items: images.map((image) => toAdminImage(image, this.storage)) };
@@ -189,6 +194,7 @@ export class AdminImagesService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
       return updated;
     });
     return toAdminImage(image, this.storage);
@@ -213,6 +219,7 @@ export class AdminImagesService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
       return current.s3Key;
     });
     await this.uploads.deletePhoto(key);

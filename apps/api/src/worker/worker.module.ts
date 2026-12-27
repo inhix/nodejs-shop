@@ -10,6 +10,7 @@ import { CatalogJobsModule } from '../catalog/catalog.module.js';
 import { ImageSweepJob } from '../catalog/image-sweep.job.js';
 import { PhotoSizesJob } from '../catalog/photo-sizes.job.js';
 import { PopularFabricsJob } from '../catalog/popular-fabrics.job.js';
+import { RefreshShopJob } from '../catalog/refresh-shop.job.js';
 import { SearchCleanupJob } from '../catalog/search-cleanup.job.js';
 import { CheckoutJobsModule } from '../checkout/checkout.module.js';
 import { OrderExpiryJob } from '../checkout/order-expiry.job.js';
@@ -137,7 +138,7 @@ export class WorkerModule {
         // For its own jobs (sealed-token clean-up); other modules import it for OrdersService.
         OrdersJobsModule,
         StorageModule.forRoot(config),
-        CatalogJobsModule,
+        CatalogJobsModule.forRoot(config),
         InventoryJobsModule,
         ShippingJobsModule.forRoot(config),
         FiscalizationJobsModule.forRoot(config),
@@ -168,6 +169,7 @@ export class WorkerModule {
             PhotoSizesJob,
             SearchCleanupJob,
             PopularFabricsJob,
+            RefreshShopJob,
             ReservedCheckJob,
             DirectorySyncJob,
             CreateWaybillJob,

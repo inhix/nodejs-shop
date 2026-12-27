@@ -119,6 +119,15 @@ export async function asStaff(
   return (await response.json()) as { id: string };
 }
 
+/** For what a test adds to the menus and the home page, which other tests read (#643). */
+export async function removeAsStaff(path: string, version: number): Promise<void> {
+  const response = await fetch(`${API}${path}?version=${String(version)}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${stack().adminToken}` },
+  });
+  if (!response.ok) throw new Error(`DELETE ${path}: ${String(response.status)}`);
+}
+
 export interface Account {
   readonly email: string;
   readonly password: string;

@@ -53,6 +53,16 @@ describe('productGate (#586)', () => {
     expect(asked[0]?.headers.get('x-forwarded-for')).toBe('198.51.100.7');
   });
 
+  it('asks again about a known product once staff changed the catalog (#643)', async () => {
+    await productGate('/product/lon', visitor);
+    (await import('../catalog-changes')).countCatalogChange();
+    movedTo = 'lon-novyi';
+    expect(await productGate('/product/lon', visitor)).toEqual({
+      open: false,
+      movedTo: '/product/lon-novyi',
+    });
+  });
+
   it('sends an address without a product to the 404, and asks again next time', async () => {
     api = 404;
     const closed = { open: false };

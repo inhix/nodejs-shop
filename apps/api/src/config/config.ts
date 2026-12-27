@@ -259,6 +259,9 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .transform((url) => url.replace(/\/+$/, ''))
     .optional(),
+  // Lets the worker tell the storefront what staff changed (#643); the storefront has the same
+  // value. Unset, changes show within five minutes.
+  STOREFRONT_REFRESH_SECRET: z.string().min(32).optional(),
 });
 
 /** The validated environment, with defaults that depend on other variables resolved. */
@@ -392,6 +395,11 @@ export const appConfigSchema = configSchema
     path: ['SUPPORT_EMAIL'],
     message: 'Emails need SUPPORT_EMAIL as their reply address',
   })
+  .refine(
+    (config) =>
+      config.STOREFRONT_REFRESH_SECRET === undefined || config.STOREFRONT_URL !== undefined,
+    { path: ['STOREFRONT_URL'], message: 'Refreshing the storefront needs its STOREFRONT_URL' },
+  )
   .refine((config) => config.EMAIL_SENDER === undefined || config.STOREFRONT_URL !== undefined, {
     path: ['STOREFRONT_URL'],
     message: 'Emails need STOREFRONT_URL for their links',

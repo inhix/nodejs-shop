@@ -22,7 +22,7 @@ import type {
   ImageUpload,
   Role,
 } from '@shop/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -31,6 +31,7 @@ import { categories, photoSizes, productImages } from '../../src/catalog/catalog
 import { photoSizeKey } from '../../src/catalog/photo-sizes.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
@@ -163,6 +164,13 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       ...extra,
     });
     expect(response.statusCode).toBe(201);
+    // So that the shop shows it at once (#643).
+    const [change] = await database.db
+      .select({ type: outboxEvents.eventType, productId: outboxEvents.aggregateId })
+      .from(outboxEvents)
+      .orderBy(desc(outboxEvents.createdAt), desc(outboxEvents.id))
+      .limit(1);
+    expect(change).toEqual({ type: 'catalog.changed', productId });
     return adminProductImageSchema.parse(response.json());
   }
 

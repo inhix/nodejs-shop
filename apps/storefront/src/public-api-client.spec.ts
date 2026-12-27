@@ -46,7 +46,21 @@ describe('getPublicApiClient', () => {
     expect(calls[0]?.request.url).toBe('http://api.test/health/ready');
     expect(calls[0]?.request.headers.has('x-forwarded-for')).toBe(false);
     expect(calls[0]?.request.headers.has('authorization')).toBe(false);
-    expect(calls[0]?.init).toEqual({ next: { revalidate: PUBLIC_REVALIDATE_SECONDS } });
+    expect(calls[0]?.init).toEqual({
+      next: { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: ['catalog'] },
+    });
+  });
+
+  it('marks a product’s own answer with its address, so it can be dropped alone (#643)', async () => {
+    apiAnswers(ok('ok'));
+    const query = { locale: 'en' } as const;
+    await getPublicApiClient().GET('/store/products/{slug}', {
+      params: { path: { slug: 'lon-bilyi' }, query },
+    });
+    await getPublicApiClient().GET('/store/products', { params: { query } });
+
+    const tags = calls.map(({ init }) => (init as { next: { tags: string[] } }).next.tags);
+    expect(tags).toEqual([['catalog', 'product:lon-bilyi'], ['catalog']]);
   });
 
   it.each([
