@@ -65,5 +65,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0046](0046-error-reports.md) | Unexpected errors are reported to Sentry, without personal data | Accepted |
 | [0047](0047-analytics.md) | Visits are counted with our own Umami, through the shop's server | Accepted |
 | [0048](0048-settings-in-the-admin.md) | What an administrator sets for the whole shop is in one table | Accepted |
+| [0049](0049-support-messages.md) | Customers' messages are stored and sent to staff by email | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.
