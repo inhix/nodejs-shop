@@ -8,6 +8,7 @@ import { orders } from './articles/orders.js';
 import { products } from './articles/products.js';
 import { reports } from './articles/reports.js';
 import { searches } from './articles/searches.js';
+import { settings } from './articles/settings.js';
 import { start } from './articles/start.js';
 import { stock } from './articles/stock.js';
 import { users } from './articles/users.js';
@@ -28,4 +29,5 @@ export const STAFF_GUIDE: readonly GuideArticle[] = [
   account,
   reports,
   users,
+  settings,
 ];

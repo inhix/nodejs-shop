@@ -4,6 +4,8 @@ import { getTranslations } from 'next-intl/server';
 
 import { ProductCard } from '../../catalog/product-card';
 import { getConfig } from '../../config';
+import { getContactLinks } from '../../contact/contact-links';
+import { isMessenger } from '../../contact/networks';
 import { CategoryIndex } from '../../home/category-index';
 import { homeCategories } from '../../home/home-categories';
 import { HERO_NEWEST, HOME_GRID, homeFabrics } from '../../home/home-fabrics';
@@ -41,16 +43,24 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const name = await shopName(locale);
   const { STOREFRONT_URL: shopUrl } = getConfig();
   const { logo } = shopPictures();
-  const [categories, newest, popular] = await Promise.all([
+  const [categories, newest, popular, contactLinks] = await Promise.all([
     getPublicCategories(locale),
     getNewestProducts(locale, HERO_NEWEST + HOME_GRID),
     getPopularFabrics(locale),
+    getContactLinks(),
   ]);
   const listed = categories.ok ? homeCategories(categories.data) : [];
   const { hero, grid } = homeFabrics(newest.ok ? newest.data.items : [], popular);
   return (
     <div className="flex flex-col gap-14 max-md:gap-10">
-      <JsonLd data={organizationData(sellerDetails(), name, logo && `${shopUrl}${logo.path}`)} />
+      <JsonLd
+        data={organizationData(
+          sellerDetails(),
+          name,
+          logo && `${shopUrl}${logo.path}`,
+          contactLinks.filter((link) => !isMessenger(link)).map(({ url }) => url),
+        )}
+      />
       <JsonLd data={websiteData(name, shopUrl)} />
       <HomeHero newest={hero} />
       {listed.length > 0 && (

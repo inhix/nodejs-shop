@@ -22,9 +22,15 @@ so we send none.
 
 ## Logos (for the shop's pages)
 
-- Facebook (https://www.meta.com/brand/resources/facebook/logo/): "Do not recolor our logo to your own
-  brand colors."
-- TikTok (https://developers.tiktok.com/doc/getting-started-design-guidelines): "You must not use TikTok
-  logos, icons, symbols, or designs without prior written permission from TikTok." "Don't redraw, recolor,
-  or modify them."
-- Instagram, YouTube, Viber: no rule on this found on the pages that could be read.
+We show a network's own logo file, unchanged, or its name (`NETWORK_LOGOS` in
+`apps/storefront/src/contact/networks.ts`). To add one: the file in `apps/storefront/public/networks/` and a
+line there.
+
+| Network | Shown | Why |
+|---|---|---|
+| Telegram | logo | From https://telegram.org/press: "Please feel free to use these Telegram logos for article illustrations, graphs, 'forward to Telegram' buttons, etc. Just make sure people understand you're not representing Telegram officially." |
+| YouTube | logo | From https://developers.google.com/youtube/terms/branding-guidelines, small-use icons: "Use them as provided without changing their colors." An icon must be at least 12 px tall and link to YouTube, e.g. a channel page. The page is written for programs that use YouTube's API; no other rule could be read. |
+| Facebook | name, for now | The files at https://www.meta.com/brand/resources/facebook/logo/ need Meta's terms accepted first, which the shop's owner has to do. "Do not recolor our logo to your own brand colors." At least 16 px wide, with a quarter of its width kept clear. |
+| Instagram | name, for now | The same terms: https://www.meta.com/brand/resources/instagram/instagram-brand/ |
+| TikTok | name | https://developers.tiktok.com/doc/getting-started-design-guidelines: "You must not use TikTok logos, icons, symbols, or designs without prior written permission from TikTok." |
+| Viber | name | https://www.viber.com/en/terms/viber-terms-use/, section 5: its logos may not be used without permission. |
