@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { HeadObjectCommand } from '@aws-sdk/client-s3';
+import { HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminCategorySchema,
@@ -27,7 +27,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { MAX_UPLOAD_AGE_MS } from '../../src/catalog/image-uploads.service.js';
-import { categories, productImages } from '../../src/catalog/catalog.schema.js';
+import { categories, photoSizes, productImages } from '../../src/catalog/catalog.schema.js';
+import { photoSizeKey } from '../../src/catalog/photo-sizes.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
 import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
@@ -573,10 +574,22 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     expect(gone.statusCode).toBe(404);
   });
 
-  it('deletes the row and the file', async () => {
+  /** A smaller copy of the photo, as the worker leaves it (#648); its key. */
+  async function smallerCopy(originalKey: string): Promise<string> {
+    const key = photoSizeKey(originalKey, 160);
+    await storage.client.send(
+      new PutObjectCommand({ Bucket: storage.bucket, Key: key, Body: PNG }),
+    );
+    await database.db.insert(photoSizes).values({ originalKey, widths: [160] });
+    return key;
+  }
+
+  it('deletes the row, the file and its smaller copies', async () => {
     const product = await newProduct();
     const image = await addImage(product.id);
+    const copy = await smallerCopy(image.key);
     expect(await stored(image.key)).toBe(true);
+    expect(await stored(copy)).toBe(true);
 
     const stale = await call('DELETE', `/admin/product-images/${image.id}?version=2`);
     expect(stale.statusCode).toBe(409);
@@ -585,6 +598,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     const removed = await call('DELETE', `/admin/product-images/${image.id}?version=1`);
     expect(removed.statusCode).toBe(204);
     expect(await stored(image.key)).toBe(false);
+    expect(await stored(copy)).toBe(false);
     expect(
       (await call('PATCH', `/admin/product-images/${image.id}`, { version: 1 })).statusCode,
     ).toBe(404);
@@ -766,8 +780,12 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       expect(first.imageUrl?.endsWith(`/${firstKey}`)).toBe(true);
       expect((await fetch(first.imageUrl ?? '')).status).toBe(200);
 
+      const firstCopy = await smallerCopy(firstKey);
+
       const second = await setImage(first);
       const secondKey = (await keyOf(category.id)) ?? '';
+      const secondCopy = await smallerCopy(secondKey);
+      expect(await stored(firstCopy)).toBe(false);
       expect(second).toMatchObject({ version: 3 });
       expect(await stored(firstKey)).toBe(false);
       expect(await stored(secondKey)).toBe(true);
@@ -776,6 +794,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       expect(removed.statusCode).toBe(200);
       expect(removed.json()).toMatchObject({ version: 4, imageUrl: null });
       expect(await stored(secondKey)).toBe(false);
+      expect(await stored(secondCopy)).toBe(false);
       // Nothing left to remove: no new version.
       const again = await call('DELETE', `/admin/categories/${category.id}/image?version=4`);
       expect(again.json()).toMatchObject({ version: 4 });
@@ -836,7 +855,9 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     it('deletes the file with the category', async () => {
       const category = await setImage(await newCategory());
       const key = (await keyOf(category.id)) ?? '';
+      const copy = await smallerCopy(key);
       const response = await call('DELETE', `/admin/categories/${category.id}?version=2`);
+      expect(await stored(copy)).toBe(false);
       expect(response.statusCode).toBe(204);
       expect(await keyOf(category.id)).toBeNull();
       expect(await stored(key)).toBe(false);

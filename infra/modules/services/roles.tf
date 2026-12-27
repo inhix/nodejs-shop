@@ -29,8 +29,8 @@ locals {
   # delete old versions: a deleted photo can be brought back even if the API was broken into.
   image_actions = {
     api      = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    worker   = ["s3:DeleteObject"]              # the sweep of unused photos
-    operator = ["s3:GetObject", "s3:PutObject"] # clean-photos
+    worker   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] # smaller sizes, the sweep of unused photos
+    operator = ["s3:GetObject", "s3:PutObject"]                    # clean-photos
   }
 }
 

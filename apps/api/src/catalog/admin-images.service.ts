@@ -215,7 +215,7 @@ export class AdminImagesService {
       );
       return current.s3Key;
     });
-    await this.uploads.deleteFile(key);
+    await this.uploads.deletePhoto(key);
   }
 }
 

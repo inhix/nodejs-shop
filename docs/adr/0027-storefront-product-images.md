@@ -110,3 +110,24 @@ browsers also send image files straight to storage (ADR 0015), so `connect-src` 
 origin: `IMAGE_UPLOAD_URL`, or the media origin when it is not set. They differ in AWS, where files
 go to the bucket's own address and CloudFront serves them; the bucket then needs a CORS rule that
 allows `POST` from the admin's origin, which comes with the infrastructure work (Phase 8).
+
+### 2026-12-27: smaller copies (#648)
+
+The worker makes each photo in 160, 400, 800 and 1200 px, as WebP, with `sharp`. This replaces the plan
+of a media origin that resizes: the real shop runs without AWS (ADR 0043).
+
+- **When:** a job every minute takes photos without copies, newest first, at most 50 per run. The same
+  job covers new photos, older ones, and those an outage interrupted. Until then the original is shown.
+- **Where:** beside the original, `{uuid}-400.webp`. `photo_sizes` holds one row per original with its
+  widths, written after the files. The copies are deleted with their photo; the nightly sweep finds
+  what is left behind.
+- **Never enlarged:** a photo narrower than 1200 px gets its last copy in its own width.
+- **Colours:** quality 85, and the colour profile stays. Measured on 12 photos at 400 and 800 px, a whole
+  photo's average colour moves by at most 0.3 ΔE2000; under about 1 nobody can see it. No other hidden
+  data is kept (ADR 0015, #601).
+- **A photo that cannot be read** (damaged, or over 100 megapixels) gets a row without widths and stays as
+  it is. The job fails once, so staff get one alert, and the log names the file.
+- **The originals stay,** so other sizes can be made later: delete the rows, and the job makes them again.
+- **`sharp` runs in the worker only** and one photo at a time. 48 megapixels take 2.5 s and 260 MB there.
+
+The pages use the copies in the next PR of #589's step 8f.

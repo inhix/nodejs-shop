@@ -31,7 +31,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | Module | Tables |
 |---|---|
 | users | `users`, `sessions`, `second_factors`, `second_factor_recovery_codes`, `addresses` |
-| catalog | `categories`, `products`, `product_variants`, `product_images`, `product_details`, `product_popularity`, `search_counts`, `hidden_searches`, `category_old_slugs`, `product_old_slugs` |
+| catalog | `categories`, `products`, `product_variants`, `product_images`, `photo_sizes`, `product_details`, `product_popularity`, `search_counts`, `hidden_searches`, `category_old_slugs`, `product_old_slugs` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
 | checkout | `discount_codes`, `discount_redemptions`, `cod_blocks` |
@@ -276,6 +276,11 @@ erDiagram
         text s3_key UK "products/{product_id}/{uuid}.{ext}"
         jsonb alt "uk, en"
         int sort_order ">= 0, then id"
+    }
+    photo_sizes {
+        uuid id PK
+        text original_key UK "a product's or category's photo, no foreign key"
+        int_array widths "smaller copies; empty: unreadable"
     }
 ```
 

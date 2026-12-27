@@ -133,7 +133,7 @@ run "only_the_api_and_the_worker_reach_the_photos" {
       }
       } == {
       api      = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
-      worker   = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:DeleteObject" }
+      worker   = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
       operator = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject" }
     }
     error_message = "Unexpected rights to the photos."
