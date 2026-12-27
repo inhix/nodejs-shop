@@ -65,7 +65,7 @@ resource "aws_iam_role_policy" "start" {
             "ecr:BatchGetImage",
             "ecr:GetDownloadUrlForLayer",
           ]
-          Resource = [var.repository_arns[each.value.image]]
+          Resource = [var.repositories[each.value.image].arn]
         },
         {
           Sid      = "WriteLogs"
@@ -106,12 +106,12 @@ resource "aws_iam_role_policy" "images" {
       {
         Effect   = "Allow"
         Action   = ["s3:ListBucket"]
-        Resource = [var.image_bucket_arn]
+        Resource = [var.image_bucket.arn]
       },
       {
         Effect   = "Allow"
         Action   = each.value
-        Resource = ["${var.image_bucket_arn}/*"]
+        Resource = ["${var.image_bucket.arn}/*"]
       },
     ]
   })

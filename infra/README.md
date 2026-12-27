@@ -15,7 +15,7 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
 groups, records of refused connections), `load-balancers/` (both load balancers, certificate, host
 name rules, DNS records), `database/` (Postgres and its passwords), `redis/`, `images/` (the
-bucket for product photos) and `services/` (the ECS cluster, its logs, and what each program may do). Phase 8 (#589) adds the rest step by step; until it is complete there is
+bucket for product photos) and `services/` (the four programs on ECS, their settings, logs and rights). Phase 8 (#589) adds the rest step by step; until it is complete there is
 no reason to apply `staging/`: it already costs money.
 
 **Rules:** Claude Code and CI never run `terraform apply` or `destroy` (see CLAUDE.md). Changes
@@ -115,9 +115,32 @@ After the bootstrap stack, and before any environment:
 
 The zone cannot be destroyed by Terraform: a new one would get other name servers.
 
-Staging needs two settings in its `terraform.tfvars`: `domain_name`, and `allowed_cidrs`, the one to
+Staging needs these settings in its `terraform.tfvars`: `domain_name`, and `allowed_cidrs`, the one to
 four address ranges that may open it (`["203.0.113.7/32"]` is a single address). Everybody else gets
 a 404; only the payment webhooks are open. If your address changes, change the list and apply again.
+
+`api_settings` are what only you know about the shop:
+
+```hcl
+api_settings = {
+  NOVA_POSHTA_SENDER_REF         = "..." # these four: pnpm --filter @shop/api shipping:sender-refs
+  NOVA_POSHTA_SENDER_CONTACT_REF = "..."
+  NOVA_POSHTA_SENDER_CITY_REF    = "..."
+  NOVA_POSHTA_SENDER_ADDRESS_REF = "..."
+  NOVA_POSHTA_SENDER_PHONE       = "+380500000000"
+  CHECKBOX_TAX_CODES             = ""      # empty: not taxable
+  CHECKBOX_COD_RECEIPTS          = "false" # works on a real cash register only
+  EMAIL_FROM                     = "no-reply@staging.shop.example"
+  SUPPORT_EMAIL                  = "support@shop.example"
+  STAFF_ALERT_EMAIL              = "staff@shop.example"
+}
+```
+
+Customers can pay with the providers whose secrets are in `provider_secrets`. For the staff's requests to the
+developer, set `requests_repository = "owner/name"` and add `github-requests` there.
+
+Applying an environment starts nothing yet: its services have no copies until the first release
+(step 8g). A changed setting also reaches the shop only with the next release.
 
 ## The keys only you have, once per environment
 

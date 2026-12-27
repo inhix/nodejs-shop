@@ -27,3 +27,14 @@ variable "provider_secrets" {
   type        = list(string)
   default     = ["encryption-keys", "monobank", "liqpay", "nova-poshta", "checkbox"]
 }
+
+variable "api_settings" {
+  description = "Settings of the API and the worker that only the owner knows, with their names (infra/README.md)."
+  type        = map(string)
+}
+
+variable "requests_repository" {
+  description = "owner/name of the repository for the staff's requests. Together with the secret github-requests."
+  type        = string
+  default     = null
+}

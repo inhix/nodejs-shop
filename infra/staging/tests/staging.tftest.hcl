@@ -12,6 +12,18 @@ mock_provider "aws" {
 }
 
 variables {
+  api_settings = {
+    NOVA_POSHTA_SENDER_REF         = "x"
+    NOVA_POSHTA_SENDER_CONTACT_REF = "x"
+    NOVA_POSHTA_SENDER_CITY_REF    = "x"
+    NOVA_POSHTA_SENDER_ADDRESS_REF = "x"
+    NOVA_POSHTA_SENDER_PHONE       = "+380500000000"
+    CHECKBOX_TAX_CODES             = ""
+    CHECKBOX_COD_RECEIPTS          = "false"
+    EMAIL_FROM                     = "no-reply@shop.example"
+    SUPPORT_EMAIL                  = "support@shop.example"
+    STAFF_ALERT_EMAIL              = "staff@shop.example"
+  }
   domain_name   = "shop.example"
   allowed_cidrs = ["203.0.113.7/32"]
 }
@@ -47,4 +59,13 @@ run "refuses_an_empty_list" {
   }
 
   expect_failures = [var.allowed_cidrs]
+}
+
+run "runs_as_staging" {
+  command = plan
+
+  assert {
+    condition     = module.services.shop_env == "staging" && module.services.copies == { api = 1, worker = 1, storefront = 1, admin = 1 }
+    error_message = "Staging must take test payments only, with one copy of each program."
+  }
 }

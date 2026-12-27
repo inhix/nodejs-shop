@@ -1,0 +1,60 @@
+# What each program reads at start, with the names of .env.example. NODE_ENV, HOST and PORT are in the
+# images.
+
+locals {
+  # The names inside each secret; infra/secrets lists them for whoever fills them in.
+  secret_names = {
+    database-app    = ["DATABASE_URL"]
+    redis           = ["REDIS_URL"]
+    encryption-keys = ["ORDER_TOKEN_KEY", "SECOND_FACTOR_KEY"]
+    monobank        = ["MONOBANK_TOKEN"]
+    liqpay          = ["LIQPAY_PUBLIC_KEY", "LIQPAY_PRIVATE_KEY"]
+    nova-poshta     = ["NOVA_POSHTA_API_KEY"]
+    checkbox        = ["CHECKBOX_LICENSE_KEY", "CHECKBOX_CASHIER_PIN"]
+    anthropic       = ["ANTHROPIC_API_KEY"]
+    github-requests = ["REQUESTS_GITHUB_TOKEN"]
+  }
+
+  # ECS puts one value of the secret's JSON into each variable: "<secret>:<name>::".
+  secret_settings = {
+    for service, needs in local.services : service => merge([
+      for secret in needs.secrets : {
+        for name in local.secret_names[secret] : name => "${var.secret_arns[secret]}:${name}::"
+      } if contains(keys(var.secret_arns), secret)
+    ]...)
+  }
+
+  worker_environment = merge(var.api_settings, {
+    SHOP_ENV        = var.shop_env
+    S3_BUCKET       = var.image_bucket.name
+    S3_REGION       = data.aws_region.current.region
+    ASSETS_BASE_URL = var.images_url
+    STOREFRONT_URL  = var.urls.storefront
+    PUBLIC_API_URL  = var.urls.api
+    EMAIL_SENDER    = "ses"
+    SES_REGION      = data.aws_region.current.region
+    TRUST_PROXY     = join(",", var.trusted_proxy_cidrs)
+    # Customers may choose the providers whose keys are here.
+    CARD_PAYMENT_PROVIDERS = join(",", [
+      for provider in ["monobank", "liqpay"] : provider if contains(keys(var.secret_arns), provider)
+    ])
+  })
+
+  site_environment = {
+    API_URL         = var.internal_api_url
+    ASSETS_BASE_URL = var.images_url
+    # Fargate sets HOSTNAME to the task's own name. Next.js would then listen only there, and the
+    # health check inside the task would never reach it.
+    HOSTNAME = "0.0.0.0"
+  }
+
+  environment = {
+    api = merge(
+      local.worker_environment,
+      var.requests_repository == null ? {} : { REQUESTS_GITHUB_REPOSITORY = var.requests_repository },
+    )
+    worker     = local.worker_environment
+    storefront = merge(var.storefront_settings, local.site_environment, { STOREFRONT_URL = var.urls.storefront })
+    admin      = merge(local.site_environment, { IMAGE_UPLOAD_URL = var.image_bucket.upload_url })
+  }
+}

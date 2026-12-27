@@ -1,6 +1,9 @@
 output "target_group_arns" {
   description = "Where the services register their tasks: storefront, admin, api-webhooks, api-internal."
   value       = { for name, group in aws_lb_target_group.this : name => group.arn }
+
+  # ECS refuses a target group that no load balancer uses yet.
+  depends_on = [aws_lb_listener.internal, aws_lb_listener_rule.app, aws_lb_listener_rule.webhooks]
 }
 
 output "urls" {

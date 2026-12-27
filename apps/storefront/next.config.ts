@@ -53,6 +53,9 @@ export default function config(phase: string): NextConfig {
     // visited for longer is made again before it is shown, instead of showing yesterday's price
     // once more and refreshing afterwards (#432, Q3; ADR 0008 Amendments).
     expireTime: 300,
+    // Finished pages are kept in memory only (50 MB, the default), so the server needs no writable
+    // disk (#589, step 8e). A container's disk is gone after a release anyway.
+    experimental: { isrFlushToDisk: false },
     // Next's dev server trusts only `localhost` for its dev-only resources (the hot-reload
     // WebSocket); the documented dev URLs use 127.0.0.1, where pages would never hydrate (#319).
     // Development only: production builds have no such check.

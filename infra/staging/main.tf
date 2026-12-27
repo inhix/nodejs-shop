@@ -83,12 +83,35 @@ data "aws_secretsmanager_secret" "this" {
 module "services" {
   source = "../modules/services"
 
-  name             = "${var.project_name}-staging"
-  image_bucket_arn = module.images.bucket_arn
-  repository_arns  = { for app, repository in data.aws_ecr_repository.this : app => repository.arn }
+  name     = "${var.project_name}-staging"
+  shop_env = "staging"
+  copies   = 1
+
+  repositories = {
+    for app, repository in data.aws_ecr_repository.this :
+    app => { arn = repository.arn, url = repository.repository_url }
+  }
   secret_arns = merge(
     { for name, secret in data.aws_secretsmanager_secret.this : name => secret.arn },
     { for user, arn in module.database.secret_arns : "database-${user}" => arn },
     { redis = module.redis.secret_arn },
   )
+
+  image_bucket = {
+    name       = module.images.bucket
+    arn        = module.images.bucket_arn
+    upload_url = module.images.upload_url
+  }
+  images_url = "https://images.staging.${var.domain_name}" # step 8f creates it
+
+  urls                = module.load_balancers.urls
+  internal_api_url    = module.load_balancers.internal_api_url
+  target_group_arns   = module.load_balancers.target_group_arns
+  subnet_ids          = module.network.application_subnet_ids
+  security_group_ids  = module.network.security_group_ids
+  trusted_proxy_cidrs = module.network.trusted_proxy_cidrs
+
+  api_settings        = var.api_settings
+  storefront_settings = { STOREFRONT_INDEXABLE = "false" } # never in search results
+  requests_repository = var.requests_repository
 }
