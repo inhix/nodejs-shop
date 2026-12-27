@@ -109,6 +109,7 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
       expect(await widthsOf(key)).toEqual([160, 400, 800, 900]);
       const response = await fetch(objects.publicUrl(photoSizeKey(key, 400)));
       expect(response.headers.get('content-type')).toBe('image/webp');
+      expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
       const made = await sharp(await response.arrayBuffer()).metadata();
       expect([made.format, made.width, made.height]).toEqual(['webp', 400, 267]);
       expect(await objects.read(key)).toEqual(new Uint8Array(picture));
