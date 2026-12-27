@@ -41,6 +41,15 @@ run "is_on_the_domain_itself" {
   }
 }
 
+run "photos_are_on_the_domain_and_in_search_results" {
+  command = plan
+
+  assert {
+    condition     = module.images.url == "https://images.shop.example" && module.images.indexable
+    error_message = "The shop's photos must be on its domain, and search engines may list them."
+  }
+}
+
 run "the_data_cannot_be_deleted" {
   command = plan
 

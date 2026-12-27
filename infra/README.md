@@ -15,7 +15,7 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
 groups, records of refused connections), `load-balancers/` (both load balancers, certificate, host
 name rules, DNS records), `database/` (Postgres and its passwords), `redis/`, `images/` (the
-bucket for product photos) and `services/` (the four programs on ECS, their settings, logs and rights). Phase 8 (#589) adds the rest step by step; until it is complete there is
+bucket for product photos, and CloudFront in front of it) and `services/` (the four programs on ECS, their settings, logs and rights). Phase 8 (#589) adds the rest step by step; until it is complete there is
 no reason to apply `staging/`: it already costs money.
 
 **Rules:** Claude Code and CI never run `terraform apply` or `destroy` (see CLAUDE.md). Changes
@@ -117,7 +117,7 @@ The zone cannot be destroyed by Terraform: a new one would get other name server
 
 Staging needs these settings in its `terraform.tfvars`: `domain_name`, and `allowed_cidrs`, the one to
 four address ranges that may open it (`["203.0.113.7/32"]` is a single address). Everybody else gets
-a 404; only the payment webhooks are open. If your address changes, change the list and apply again.
+a 404. Only the payment webhooks are open, and photos for anyone who knows their exact address. If your address changes, change the list and apply again.
 
 `api_settings` are what only you know about the shop:
 

@@ -1,5 +1,5 @@
 # The bucket for product and category photos (ADR 0015). Private: customers get the photos through
-# CloudFront, which step 8f adds and lets in.
+# CloudFront (delivery.tf).
 
 data "aws_caller_identity" "current" {}
 
@@ -88,6 +88,14 @@ resource "aws_s3_bucket_policy" "this" {
         Action    = "s3:*"
         Resource  = [aws_s3_bucket.this.arn, "${aws_s3_bucket.this.arn}/*"]
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+      {
+        Sid       = "OurCloudFrontReadsPhotos"
+        Effect    = "Allow"
+        Principal = { Service = "cloudfront.amazonaws.com" }
+        Action    = "s3:GetObject"
+        Resource  = "${aws_s3_bucket.this.arn}/*"
+        Condition = { StringEquals = { "aws:SourceArn" = aws_cloudfront_distribution.this.arn } }
       },
     ]
   })

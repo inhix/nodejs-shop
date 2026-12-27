@@ -32,7 +32,7 @@ variable "image_bucket" {
 }
 
 variable "images_url" {
-  description = "Where customers load photos from, e.g. https://images.shop.example (step 8f)."
+  description = "Where customers load photos from, e.g. https://images.shop.example."
   type        = string
 }
 

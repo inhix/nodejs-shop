@@ -141,3 +141,15 @@ with the original as `src`: shown while there are no copies.
 - **Measured** on a catalog page with 24 photos of about 200 KB: 4.9 MB before; now 1.7 MB on a phone or a
   sharp screen, 0.6 MB on an ordinary one.
 - Search engines and link previews still get the original.
+
+**On AWS (#653)** CloudFront serves the photos at `images.<domain>`; only it may read the bucket
+(`infra/modules/images/delivery.tf`).
+
+- **Browsers keep a photo for a year,** with any storage: the API writes `Cache-Control` on the file.
+  CloudFront could add it too, but then browsers would also keep an error for a year.
+- **CloudFront asks the bucket again after a day,** so a deleted photo is offline within a day. Only
+  someone who has already opened it may still have it in their browser.
+- **Staging's photos are open** to anyone who knows the exact address, unlike the rest of staging: the
+  names are random, and search engines are told to ignore them.
+- **No firewall and no visitor logs:** only pictures the shop shows to everybody are here. Both would cost
+  money, and logs would collect IP addresses.

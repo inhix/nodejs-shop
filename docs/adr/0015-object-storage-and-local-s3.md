@@ -88,9 +88,8 @@ another key, a tampered policy, and an expired form (`AccessDenied` or
 - Adding uses an upload up: adding the same key again finds nothing (`upload_missing`), and
   an image's own key is refused as an upload (`image_exists`). Two adds of one upload racing
   each other can both succeed, making two images of the same valid file; staff delete one.
-- In AWS, CloudFront should send `X-Content-Type-Options: nosniff` with images, so a file
-  that only claims to be an image is never run as something else. To do with the bucket and
-  CloudFront Terraform, in the infrastructure phase.
+- In AWS, CloudFront sends `X-Content-Type-Options: nosniff` with images, so a file that only
+  claims to be an image is never run as something else (#653).
 - Revisit if SeaweedFS's S3 behaviour drifts from AWS in a way the tests notice, or if its
   releases stop. The interface and the tests make a switch a change of one container image.
 
