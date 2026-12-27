@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MAX_TEXT_IMAGES, textImages } from './text-images.js';
 import { lineTextSchema, longTextSchema } from './text.js';
 
 /** Supported languages. `uk` is the default and is always present. */
@@ -33,11 +34,22 @@ export const localizedTextInputSchema = z
   })
   .meta({ id: 'LocalizedTextInput', description: 'Ukrainian is required; English is optional.' });
 
-/** Longer text in request bodies, e.g. a product description. */
+/** A formatted text (ADR 0044), which may have images. */
+const formattedTextSchema = longTextSchema(10_000)
+  .refine(
+    (text) => textImages(text).length <= MAX_TEXT_IMAGES,
+    `At most ${String(MAX_TEXT_IMAGES)} images in a text.`,
+  )
+  .refine(
+    (text) => textImages(text).every(({ alt }) => alt.trim() !== ''),
+    'Every image needs a description.',
+  );
+
+/** The formatted text of a product or a category in request bodies. */
 export const localizedLongTextInputSchema = z
   .strictObject({
-    uk: longTextSchema(10_000),
-    en: longTextSchema(10_000).optional(),
+    uk: formattedTextSchema,
+    en: formattedTextSchema.optional(),
   })
   .meta({ id: 'LocalizedLongTextInput' });
 

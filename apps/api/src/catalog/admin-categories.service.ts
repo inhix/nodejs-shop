@@ -39,6 +39,7 @@ import { imageFields, photoLinks } from './photo-sizes.js';
 import type { PhotoLink } from './photo-sizes.js';
 import { SerialQueue } from '../database/serial-queue.js';
 import { rememberCategorySlug } from './old-slugs.js';
+import { TextImagesService } from './text-images.service.js';
 import { slugify } from './slug.js';
 
 const COLUMNS = {
@@ -85,6 +86,7 @@ export class AdminCategoriesService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(ImageUploadsService) private readonly uploads: ImageUploadsService,
+    @Inject(TextImagesService) private readonly textImages: TextImagesService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
@@ -176,6 +178,7 @@ export class AdminCategoriesService {
   async create(request: CreateCategoryRequest, context: AuditContext): Promise<AdminCategory> {
     const slug = request.slug ?? slugify(request.name.uk);
     if (slug === '') throw slugRequired();
+    await this.textImages.assertStored(request.description);
     return this.writeTree(async (tx) => {
       if (request.parentId !== null) {
         if (!(await isActive(tx, request.parentId))) throw unknownCategory('/parentId');
@@ -216,6 +219,7 @@ export class AdminCategoriesService {
     request: UpdateCategoryRequest,
     context: AuditContext,
   ): Promise<AdminCategory> {
+    await this.textImages.assertStored(request.description);
     return this.writeTree(async (tx) => {
       const current = await lockActive(tx, id);
       if (current.version !== request.version) throw staleVersion('category', current.version);

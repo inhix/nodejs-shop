@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
 import { localizedTextInputSchema, localizedTextSchema } from '../common/localized-text.js';
+import {
+  MAX_TEXT_IMAGE_HEIGHT,
+  MAX_TEXT_IMAGE_WIDTH,
+  textImageSize,
+} from '../common/text-images.js';
 import { httpUrlSchema } from '../common/text.js';
 import { versionSchema } from './admin-categories.js';
 import { uuidInputSchema } from '../common/ids.js';
@@ -36,7 +41,13 @@ export const imageKeySchema = z
       "Chosen by the server: an upload's `key` from `createImageUpload` or `createCategoryImageUpload`, or an added image's own copy.",
   });
 
-/** `POST /admin/{products/{id}/images,categories/{id}/image}/uploads`: the type of the file about to be sent. */
+/** An upload for a text (#636): a text may be written before its product exists, so it names none. */
+export const textImageUploadKeySchema = z
+  .string()
+  .regex(/^texts\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(jpg|png|webp)$/)
+  .meta({ id: 'TextImageUploadKey', description: 'From `createTextImageUpload`.' });
+
+/** `POST /admin/{products/{id}/images,categories/{id}/image,text-images}/uploads`: the type of the file about to be sent. */
 export const imageUploadRequestSchema = z
   .strictObject({ contentType: imageContentTypeSchema })
   .meta({ id: 'ImageUploadRequest' });
@@ -50,7 +61,7 @@ export type ImageUploadRequest = z.infer<typeof imageUploadRequestSchema>;
  */
 export const imageUploadSchema = z
   .object({
-    key: imageKeySchema,
+    key: z.union([imageKeySchema, textImageUploadKeySchema]),
     url: httpUrlSchema,
     fields: z.record(z.string(), z.string()),
     maxBytes: z.int().min(1),
@@ -78,6 +89,28 @@ export const setCategoryImageRequestSchema = z
   .meta({ id: 'SetCategoryImageRequest' });
 
 export type SetCategoryImageRequest = z.infer<typeof setCategoryImageRequestSchema>;
+
+/** `POST /admin/text-images`: confirms an uploaded file, so that a text can show it. */
+export const addTextImageRequestSchema = z
+  .strictObject({
+    key: textImageUploadKeySchema,
+    /** In pixels, as the browser made it: the page keeps this much room for it. */
+    width: z.int().min(1).max(MAX_TEXT_IMAGE_WIDTH),
+    height: z.int().min(1).max(MAX_TEXT_IMAGE_HEIGHT),
+  })
+  .meta({ id: 'AddTextImageRequest' });
+
+export type AddTextImageRequest = z.infer<typeof addTextImageRequestSchema>;
+
+export const textImageSchema = z
+  .object({
+    /** What the text names: `![Опис](key)`. */
+    key: z.string().refine((key) => textImageSize(key) !== undefined),
+    url: httpUrlSchema,
+  })
+  .meta({ id: 'TextImage' });
+
+export type TextImage = z.infer<typeof textImageSchema>;
 
 /** Only the fields to change, plus the version they are based on. */
 export const updateImageRequestSchema = z

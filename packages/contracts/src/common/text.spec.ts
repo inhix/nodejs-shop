@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { newPersonNameSchema, personNameSchema } from '../users/users.js';
+import { MAX_TEXT_IMAGES } from './text-images.js';
 import { localizedLongTextInputSchema, localizedTextInputSchema } from './localized-text.js';
 import { httpUrlSchema } from './text.js';
 
@@ -84,5 +85,24 @@ describe('httpUrlSchema', () => {
     for (const url of ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/a']) {
       expect(httpUrlSchema.safeParse(url).success, url).toBe(false);
     }
+  });
+});
+
+describe('images in texts (#636)', () => {
+  const image = (alt = 'Льон') =>
+    `![${alt}](texts/019b5e6a-1111-7222-8333-444455556666-1200x800.jpg)`;
+  const accepts = (uk: string, en?: string) =>
+    localizedLongTextInputSchema.safeParse({ uk, en }).success;
+
+  it('are up to ten in each language', () => {
+    const most = Array.from({ length: MAX_TEXT_IMAGES }, () => image()).join('\n\n');
+    expect(accepts(most, most)).toBe(true);
+    expect(accepts(`${most}\n\n${image()}`)).toBe(false);
+    expect(accepts('Опис', `${most}${image()}`)).toBe(false);
+  });
+
+  it('each have a description', () => {
+    expect(accepts(image(''))).toBe(false);
+    expect(accepts(`${image()}\n\n${image('  ')}`)).toBe(false);
   });
 });

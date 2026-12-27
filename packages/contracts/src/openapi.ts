@@ -86,12 +86,14 @@ import {
 } from './catalog/admin-products.js';
 import {
   addImageRequestSchema,
+  addTextImageRequestSchema,
   adminProductImageListSchema,
   adminProductImageSchema,
   orderImagesRequestSchema,
   imageUploadRequestSchema,
   setCategoryImageRequestSchema,
   imageUploadSchema,
+  textImageSchema,
   updateImageRequestSchema,
 } from './catalog/admin-images.js';
 import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
@@ -1708,6 +1710,50 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '403': forbidden,
         '404': problem('No such product (`not_found`).'),
         '409': problem('This upload was already added (`image_exists`).'),
+        '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/text-images/uploads': {
+    post: {
+      operationId: 'createTextImageUpload',
+      tags: ['admin'],
+      summary: 'Get a form to upload an image for a text (permission `catalog:write`)',
+      description:
+        'Step 1 of 2, as `createImageUpload`, for an image inside a category or product text. Files over 1 MiB are refused.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: imageUploadRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The upload form, valid until `expiresAt`.',
+          content: { 'application/json': { schema: imageUploadSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/text-images': {
+    post: {
+      operationId: 'addTextImage',
+      tags: ['admin'],
+      summary: 'Confirm an uploaded image for a text (permission `catalog:write`)',
+      description:
+        'Step 2 of 2. Checks the stored file and returns the key to write in a text as `![description](key)`. An image no saved text shows is removed after a day.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: addTextImageRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The image, ready to be shown.',
+          content: { 'application/json': { schema: textImageSchema } },
+        },
+        '400': badRequest(
+          'Invalid body, nothing uploaded (`upload_missing`), an upload over an hour old (`upload_expired`), or a file that is not the promised image (`not_an_image`, deleted).',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
         '503': storageUnavailable,
       },
     },

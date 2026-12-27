@@ -55,6 +55,7 @@ import { firstImages, imagesOf, toAdminImages } from './images.js';
 import { imageFields, photoLinks } from './photo-sizes.js';
 import { samplePriceOf } from './sample-price.js';
 import { rememberProductSlug } from './old-slugs.js';
+import { TextImagesService } from './text-images.service.js';
 import { slugify } from './slug.js';
 
 const PRODUCT_COLUMNS = {
@@ -369,6 +370,7 @@ export class AdminProductsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(TextImagesService) private readonly textImages: TextImagesService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
@@ -487,6 +489,7 @@ export class AdminProductsService {
     const measure = request.variants[0]?.measure ?? 'piece';
     assertDetailsFitMeasure(measure, details);
     assertSamplesFitMeasure(measure, request.samplePrice);
+    await this.textImages.assertStored(request.description);
 
     return this.db.transaction(async (tx) => {
       await lockActiveCategory(tx, request.categoryId, '/categoryId');
@@ -552,6 +555,7 @@ export class AdminProductsService {
     request: UpdateProductRequest,
     context: AuditContext,
   ): Promise<AdminProduct> {
+    await this.textImages.assertStored(request.description);
     return this.db.transaction(async (tx) => {
       const current = await lockActiveProduct(tx, id);
       if (current.version !== request.version) throw staleVersion('product', current.version);

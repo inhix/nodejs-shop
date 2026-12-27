@@ -4,7 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 const html = (text: string, heading: 2 | 3 = 2) =>
-  renderToStaticMarkup(createElement(RichText, { text, heading })).replace(/ class="[^"]*"/g, '');
+  renderToStaticMarkup(
+    createElement(RichText, { text, heading, imagesUrl: 'https://media.example/x' }),
+  ).replace(/ class="[^"]*"/g, '');
 
 describe('RichText (#636)', () => {
   it('shows headings under the page’s own ones', () => {
@@ -20,6 +22,14 @@ describe('RichText (#636)', () => {
     expect(html('**а** *б* [в](/catalog)\nг\n\n- один\n- два\n  1. три')).toBe(
       '<div><p><strong>а</strong> <em>б</em> <a href="/catalog">в</a><br/>г</p>' +
         '<ul><li>один</li><li>два<ol start="1"><li>три</li></ol></li></ul></div>',
+    );
+  });
+
+  it('shows an image with its description, and keeps room for it', () => {
+    const key = 'texts/019b5e6a-1111-7222-8333-444455556666-600x400.png';
+    expect(html(`![Сукня "Літо"](${key})`)).toBe(
+      `<div><img src="https://media.example/x/${key}" alt="Сукня &quot;Літо&quot;" ` +
+        'width="600" height="400" loading="lazy" decoding="async"/></div>',
     );
   });
 

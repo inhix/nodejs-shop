@@ -102,11 +102,11 @@ export function create(path: string, body: unknown): Promise<{ id: string }> {
 }
 
 /** A change staff would make in the admin, through the API. */
-export async function asStaff(
+export async function asStaff<T = { id: string }>(
   method: 'POST' | 'PATCH',
   path: string,
   body: unknown,
-): Promise<{ id: string }> {
+): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     method,
     headers: {
@@ -116,7 +116,7 @@ export async function asStaff(
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error(`${method} ${path}: ${String(response.status)}`);
-  return (await response.json()) as { id: string };
+  return (await response.json()) as T;
 }
 
 /** For what a test adds to the menus and the home page, which other tests read (#643). */

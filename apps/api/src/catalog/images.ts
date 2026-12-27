@@ -8,8 +8,8 @@ import { photoLinks } from './photo-sizes.js';
 
 /** Product images (#84) and category images (#392): keys, file checks, the staff read model. */
 
-/** Where the images of one product or category live. */
-export type ImageFolder = `products/${string}` | `categories/${string}`;
+/** Where the images of one product or category live, or those of all texts (#636). */
+export type ImageFolder = `products/${string}` | `categories/${string}` | 'texts';
 
 const EXTENSIONS: Readonly<Record<ImageContentType, string>> = {
   'image/jpeg': 'jpg',

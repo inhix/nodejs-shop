@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { productTextShape, productTextTask } from './product-text-prompt.js';
+import { productTextShape, productTextTask, withImagesOf } from './product-text-prompt.js';
 
 const NAME = { name: 'Льон м’який', colors: [] };
 
@@ -55,5 +55,22 @@ describe('what Claude gets for a product text', () => {
     const nameOnly = productTextShape({ action: 'translate', product: NAME });
     expect(fits(nameOnly, { name: 'Linen' })).toBe(true);
     expect(fits(nameOnly, { name: 'Linen', description })).toBe(false);
+  });
+});
+
+describe('withImagesOf (#636)', () => {
+  const image = (n: number) =>
+    `![Льон ${String(n)}](texts/019b5e6a-1111-7222-8333-44445555666${String(n)}-1200x800.jpg)`;
+
+  it('leaves a text that kept its images, even with other descriptions, as it is', () => {
+    const translated = `Linen\n\n${image(1).replace('Льон', 'Linen')}`;
+    expect(withImagesOf(`Льон\n\n${image(1)}`, translated)).toBe(translated);
+    expect(withImagesOf(undefined, 'Льон')).toBe('Льон');
+  });
+
+  it('puts the images the model dropped at the end', () => {
+    expect(withImagesOf(`${image(1)}\n\nЛьон\n\n${image(2)}`, `Льон\n\n${image(2)}`)).toBe(
+      `Льон\n\n${image(2)}\n\n${image(1)}`,
+    );
   });
 });

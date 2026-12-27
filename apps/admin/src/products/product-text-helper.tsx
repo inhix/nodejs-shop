@@ -3,7 +3,6 @@
 import { PRODUCT_TEXT_HINT_MAX } from '@shop/contracts';
 import type { AdminProduct, ProductText, ProductTextAction } from '@shop/contracts';
 import { Button, FormField } from '@shop/ui';
-import { RichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 
@@ -11,6 +10,7 @@ import type { CategoryOption } from '../categories/category-tree';
 import { setField } from '../staff/rich-text/set-field';
 import { HINT_FIELD, productTextRequest, suggestText } from './product-text-request';
 import type { ProductTextProblem } from './product-text-request';
+import { StaffRichText } from '../staff/rich-text/staff-rich-text';
 
 /** The form's fields a suggestion goes into: a translation into the English ones. */
 const TARGETS = {
@@ -147,7 +147,7 @@ function Suggestion({ text, english, onInsert, onCancel }: SuggestionProps) {
       <p className="font-medium">{t('suggestion')}</p>
       <div lang={english ? 'en' : undefined} className="flex flex-col gap-2 break-words">
         {text.name !== undefined && <p className="font-medium">{text.name}</p>}
-        {text.description !== undefined && <RichText text={text.description} heading={3} />}
+        {text.description !== undefined && <StaffRichText text={text.description} heading={3} />}
       </div>
       <p className="text-muted-foreground">{t('check')}</p>
       <div className="flex gap-2">

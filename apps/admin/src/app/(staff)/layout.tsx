@@ -2,7 +2,9 @@ import { Alert, AlertDescription } from '@shop/ui';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
+import { getConfig } from '../../config';
 import { requireStaff } from '../../staff/current-staff';
+import { ImagesUrlProvider } from '../../staff/rich-text/staff-rich-text';
 import { StaffShell } from '../../staff/staff-shell';
 
 /** Every page but `/login` and `/no-access`: a staff session only (#324). */
@@ -18,5 +20,9 @@ export default async function StaffLayout({ children }: { children: ReactNode })
       </main>
     );
   }
-  return <StaffShell user={user}>{children}</StaffShell>;
+  return (
+    <ImagesUrlProvider value={getConfig().ASSETS_BASE_URL}>
+      <StaffShell user={user}>{children}</StaffShell>
+    </ImagesUrlProvider>
+  );
 }

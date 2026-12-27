@@ -7,6 +7,7 @@ import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 
+import { getConfig } from '../../../../config';
 import { routing } from '../../../../i18n/routing';
 import { Breadcrumbs } from '../../../../seo/breadcrumbs';
 import { getCachedPageCategories, getSimilarProducts } from '../../../../seo/public-catalog';
@@ -145,7 +146,11 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
             {t('description.title')}
           </h2>
           <ExpandableText>
-            <RichText text={product.description} heading={3} />
+            <RichText
+              text={product.description}
+              heading={3}
+              imagesUrl={getConfig().ASSETS_BASE_URL}
+            />
           </ExpandableText>
         </section>
       )}

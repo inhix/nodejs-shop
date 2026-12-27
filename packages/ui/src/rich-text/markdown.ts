@@ -1,3 +1,4 @@
+import { startsWithTextImage, textImageSize } from '@shop/contracts';
 import { Marked } from 'marked';
 import type { Token, Tokens } from 'marked';
 
@@ -18,8 +19,8 @@ const AS_TYPED = [
 ] as const;
 
 /**
- * The Markdown of category and product texts (#636): headings, bold, italic, lists and links, and
- * every line break counts. The shop and the admin's editor both read texts with it, so neither
+ * The Markdown of category and product texts (#636): headings, bold, italic, lists, links and
+ * images uploaded here, and every line break counts. The shop and the admin's editor both read texts with it, so neither
  * shows less than the other, and the plain texts written before it stay whole.
  */
 export function richTextMarkdown(): Marked {
@@ -32,8 +33,9 @@ export function richTextMarkdown(): Marked {
       // A size keeps its stars: 100*150*2 is not italic.
       emStrong: (source, _masked, before) =>
         /^\*\d/.test(source) && /\d/.test(before ?? '') ? undefined : false,
-      // `![…](…)` is a picture, which a text cannot have: a link after a `!`. `false`: as marked does.
-      link: (source) => (source.startsWith('!') ? undefined : false),
+      // An image from anywhere else is a link after a `!`. `false`: as marked does.
+      link: (source) =>
+        source.startsWith('!') && !startsWithTextImage(source) ? undefined : false,
     },
   });
 }
@@ -63,6 +65,14 @@ export type RichInline =
 export type RichBlock =
   | { readonly type: 'heading'; readonly level: 1 | 2; readonly children: readonly RichInline[] }
   | { readonly type: 'paragraph'; readonly children: readonly RichInline[] }
+  | {
+      readonly type: 'image';
+      /** Its file, under the address the shop's photos are served from. */
+      readonly key: string;
+      readonly alt: string;
+      readonly width: number;
+      readonly height: number;
+    }
   | {
       readonly type: 'list';
       /** The first number; absent for a bulleted list. */
@@ -116,13 +126,31 @@ function blocks(tokens: readonly Token[]): RichBlock[] {
           },
         ];
       }
-      default: {
-        const children = inline(token.type === 'paragraph' ? (token.tokens ?? []) : [token]);
-        // An empty line in the editor is a paragraph of one space.
-        return plain(children).trim() === '' ? [] : [{ type: 'paragraph', children }];
-      }
+      default:
+        return paragraphs('tokens' in token ? (token.tokens ?? []) : [token]);
     }
   });
+}
+
+/** A paragraph, or the paragraphs around the images in it: an image has the width to itself. */
+function paragraphs(tokens: readonly Token[]): RichBlock[] {
+  const at = tokens.findIndex(({ type }) => type === 'image');
+  const image = tokens[at];
+  if (image === undefined) return paragraph(inline(tokens));
+  const { href: key, text } = image as Tokens.Image;
+  const size = textImageSize(key);
+  return [
+    ...paragraph(inline(tokens.slice(0, at))),
+    ...(size === undefined ? [] : [{ type: 'image' as const, key, alt: decoded(text), ...size }]),
+    ...paragraphs(tokens.slice(at + 1)),
+  ];
+}
+
+function paragraph(children: readonly RichInline[]): RichBlock[] {
+  const isWords = ({ type }: RichInline) => type !== 'break';
+  const words = children.slice(children.findIndex(isWords), children.findLastIndex(isWords) + 1);
+  // An empty line in the editor is a paragraph of one space.
+  return plain(words).trim() === '' ? [] : [{ type: 'paragraph', children: words }];
 }
 
 export function parseRichText(text: string): RichBlock[] {
@@ -139,9 +167,10 @@ function plain(children: readonly RichInline[]): string {
 }
 
 function plainBlocks(all: readonly RichBlock[]): string[] {
-  return all.flatMap((block) =>
-    block.type === 'list' ? block.items.flatMap(plainBlocks) : [plain(block.children)],
-  );
+  return all.flatMap((block) => {
+    if (block.type === 'image') return [];
+    return block.type === 'list' ? block.items.flatMap(plainBlocks) : [plain(block.children)];
+  });
 }
 
 /** The words without the marks, a line per paragraph or list item: for search engines. */

@@ -11,11 +11,13 @@ import {
   adminProductSchema,
   imageUploadSchema,
   MAX_IMAGE_BYTES,
+  MAX_TEXT_IMAGE_BYTES,
   problemDetailsSchema,
   productDetailSchema,
   sessionSchema,
   storeCategoryListSchema,
   storeProductListSchema,
+  textImageSchema,
   validationProblemSchema,
 } from '@shop/contracts';
 import type {
@@ -963,6 +965,112 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       );
       expect(down.statusCode).toBe(503);
       expect(await keyOf(category.id)).toBeNull();
+    });
+  });
+
+  describe('images in texts (#636)', () => {
+    const confirm = (key: string, size: Record<string, unknown> = {}) =>
+      call('POST', '/admin/text-images', { key, width: 1200, height: 800, ...size });
+
+    async function textUpload(bytes = PNG): Promise<ImageUpload> {
+      const response = await call('POST', '/admin/text-images/uploads', {
+        contentType: 'image/png',
+      });
+      expect(response.statusCode).toBe(200);
+      const form = imageUploadSchema.parse(response.json());
+      expect((await postUpload(form, bytes)).status).toBe(204);
+      return form;
+    }
+
+    async function textImage(): Promise<string> {
+      const response = await confirm((await textUpload()).key);
+      expect(response.statusCode).toBe(201);
+      return textImageSchema.parse(response.json()).key;
+    }
+
+    it('are uploaded, confirmed and named with their size', async () => {
+      const form = await textUpload();
+      const response = await confirm(form.key);
+      const { key, url } = textImageSchema.parse(response.json());
+      expect(key).toMatch(/^texts\/[0-9a-f-]{36}-1200x800\.png$/);
+      expect((await fetch(url)).status).toBe(200);
+      // The form can still write to the upload, so the text gets a copy (ADR 0015).
+      expect(await stored(form.key)).toBe(false);
+      expect(code(await confirm(form.key))).toBe('validation_error');
+    });
+
+    it('may be 1 MiB, which storage itself enforces', async () => {
+      const form = await textUpload(file([0x89, 0x50, 0x4e, 0x47], MAX_TEXT_IMAGE_BYTES));
+      expect(form.maxBytes).toBe(MAX_TEXT_IMAGE_BYTES);
+      expect(await postUpload(form, new Uint8Array(MAX_TEXT_IMAGE_BYTES + 1))).toEqual({
+        status: 400,
+        code: 'EntityTooLarge',
+      });
+    });
+
+    it('must be images, of a size a page can show, uploaded for a text', async () => {
+      const fake = await textUpload(HTML);
+      expect((await confirm(fake.key)).statusCode).toBe(400);
+      expect(await stored(fake.key)).toBe(false);
+      const { key } = await textUpload();
+      expect((await confirm(key, { width: 1201 })).statusCode).toBe(400);
+      expect((await confirm(key, { height: 0 })).statusCode).toBe(400);
+      const forProduct = await uploadForm((await newProduct()).id);
+      expect((await confirm(forProduct.key)).statusCode).toBe(400);
+    });
+
+    it('are for staff only', async () => {
+      const customer = await tokenFor('customer');
+      for (const [url, body] of [
+        ['/admin/text-images/uploads', { contentType: 'image/png' }],
+        ['/admin/text-images', { key: 'x' }],
+      ] as const) {
+        expect((await call('POST', url, body, null)).statusCode, url).toBe(401);
+        expect((await call('POST', url, body, customer)).statusCode, url).toBe(403);
+      }
+    });
+
+    it('are saved in a text only while their files are there', async () => {
+      const key = await textImage();
+      const gone = `texts/${randomUUID()}-10x10.png`;
+      const { id } = await newProduct();
+      const save = (version: number, uk: string, en?: string, on = app) =>
+        call(
+          'PATCH',
+          `/admin/products/${id}`,
+          { version, description: { uk, en } },
+          staffToken,
+          on,
+        );
+
+      const refused = await save(1, 'Опис', `![Льон](${gone})`);
+      expect(refused.statusCode).toBe(400);
+      expect(validationProblemSchema.parse(refused.json()).errors).toMatchObject([
+        { pointer: '/description/en', code: 'image_missing' },
+      ]);
+      expect((await save(1, `![Льон](${key})`)).statusCode).toBe(200);
+      // Storage is asked only about new images: its outage must not stop other changes.
+      expect((await save(2, `Новий опис\n\n![Льон](${key})`, undefined, offline)).statusCode).toBe(
+        200,
+      );
+      expect((await save(3, `![Льон](${gone})`, undefined, offline)).statusCode).toBe(503);
+
+      const added = { name: { uk: unique('Льон') }, description: { uk: `![Льон](${gone})` } };
+      expect((await call('POST', '/admin/categories', added)).statusCode).toBe(400);
+      expect(
+        (
+          await call('PATCH', `/admin/categories/${categoryId}`, {
+            version: 1,
+            description: added.description,
+          })
+        ).statusCode,
+      ).toBe(400);
+      const product = await call('POST', '/admin/products', {
+        ...added,
+        categoryId,
+        variants: [{ sku: unique('IMG'), price: { amount: 100, currency: 'UAH' }, attributes: {} }],
+      });
+      expect(product.statusCode).toBe(400);
     });
   });
 });
