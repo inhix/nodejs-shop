@@ -20,8 +20,10 @@ import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { writeCatalogChanged } from './catalog.events.js';
 import { categories, products } from './catalog.schema.js';
 import { categoryMoveRefusal } from './category-tree.js';
 import {
@@ -79,6 +81,7 @@ export class AdminCategoriesService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(ImageUploadsService) private readonly uploads: ImageUploadsService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
@@ -165,6 +168,7 @@ export class AdminCategoriesService {
           context,
           tx,
         );
+        await writeCatalogChanged(this.outbox, 'category', id, tx);
       }
     });
     return this.list();
@@ -203,6 +207,7 @@ export class AdminCategoriesService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'category', row.id, tx);
       return this.toAdminCategory(row);
     });
   }
@@ -269,6 +274,7 @@ export class AdminCategoriesService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'category', id, tx);
       return this.toAdminCategory(updated);
     });
   }
@@ -294,6 +300,7 @@ export class AdminCategoriesService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'category', id, tx);
       return current.imageKey;
     });
     if (imageKey !== null) await this.uploads.deleteFile(imageKey);
@@ -365,6 +372,7 @@ export class AdminCategoriesService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'category', id, tx);
       return { category: this.toAdminCategory(updated), replaced: current.imageKey };
     });
   }

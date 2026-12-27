@@ -72,6 +72,25 @@ describe('getKeptApiClient', () => {
     expect(await price()).toBe(900);
   });
 
+  it('asks again once staff changed the catalog, in both languages (#643)', async () => {
+    await price();
+    await price('en');
+    api = { price: 900 };
+    (await import('./catalog-changes')).countCatalogChange();
+    expect([await price(), await price('en')]).toEqual([900, 900]);
+    expect(await price()).toBe(900);
+    expect(asked).toHaveLength(4);
+  });
+
+  it('does not take an answer asked for before the change for the new one (#643)', async () => {
+    const before = price();
+    (await import('./catalog-changes')).countCatalogChange();
+    api = { price: 900 };
+    expect(await price()).toBe(900);
+    await before;
+    expect(await price()).toBe(900);
+  });
+
   it('asks the API once for visitors who arrive together', async () => {
     expect(await Promise.all([price(), price(), price()])).toEqual([500, 500, 500]);
     expect(asked).toHaveLength(1);

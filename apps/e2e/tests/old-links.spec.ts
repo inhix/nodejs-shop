@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { asStaff, create, expect, test } from './shop.js';
+import { asStaff, create, expect, removeAsStaff, test } from './shop.js';
 
 /** An address no other test uses. */
 const address = (name: string) => `${name}-${randomBytes(4).toString('hex')}`;
@@ -10,7 +10,7 @@ test('old links to a product and a category lead to their new addresses (#626)',
 }) => {
   const [oldCategory, newCategory] = [address('stara'), address('nova')];
   const [oldProduct, newProduct] = [address('staryi'), address('novyi')];
-  // Names no other test looks for: the shop is shared, and these stay in its menus.
+  // Names no other test looks for: the shop is shared, and these are in its menus meanwhile.
   const category = await create('/admin/categories', {
     name: { uk: 'Переїзд', en: 'Relocated' },
     slug: oldCategory,
@@ -24,7 +24,6 @@ test('old links to a product and a category lead to their new addresses (#626)',
     variants: [{ sku: address('E2E'), price: { amount: 10_000, currency: 'UAH' }, attributes: {} }],
   });
 
-  // Not opened before: a page the shop has already kept notices the change within five minutes.
   await asStaff('PATCH', `/admin/products/${product.id}`, { version: 1, slug: newProduct });
   await asStaff('PATCH', `/admin/categories/${category.id}`, { version: 1, slug: newCategory });
 
@@ -55,4 +54,7 @@ test('old links to a product and a category lead to their new addresses (#626)',
   await expect(page).toHaveURL(new RegExp(`/product/${oldProduct}$`));
 
   expect((await page.request.get(`/catalog/${address('nema')}`)).status()).toBe(404);
+
+  await removeAsStaff(`/admin/products/${product.id}`, 3);
+  await removeAsStaff(`/admin/categories/${category.id}`, 2);
 });

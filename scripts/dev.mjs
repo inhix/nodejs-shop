@@ -3,6 +3,7 @@
 // worker (its health checks) always share a slot, and both frontends get the matching API_URL.
 // Extra arguments go to turbo.
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -125,6 +126,8 @@ async function main() {
       // apps running when the launcher is stopped by anything other than Ctrl+C in a terminal.
       detached: true,
       env: {
+        // The worker tells the storefront what staff changed (#643): a secret for this run.
+        STOREFRONT_REFRESH_SECRET: randomBytes(32).toString('base64url'),
         ...process.env,
         // Real environment variables win over the root .env in both apps (see their dev scripts).
         ...devAppEnv(ports, { moved: slot > 0, shell: process.env }),

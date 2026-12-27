@@ -3,6 +3,7 @@ import { clientHeaders, createApiClient } from '@shop/api-client';
 import { slugSchema } from '@shop/contracts';
 import { z } from 'zod';
 
+import { catalogChanges } from '../catalog-changes';
 import { getConfig } from '../config';
 import { PUBLIC_REVALIDATE_SECONDS } from '../public-api-client';
 
@@ -17,8 +18,11 @@ const PRODUCT_PATH = /^((?:\/[a-z]{2})?\/product\/)([^/]+)\/?$/;
 /** No product's slug, and refused without asking the API: its page is the 404 (`getProduct`). */
 export const NO_PRODUCT_SLUG = '-';
 
-/** The slugs of products the API has answered with, in this process, and when (`Date.now()`). */
-const known = new Map<string, number>();
+/**
+ * The slugs of products the API has answered with, in this process: when (`Date.now()`), and at
+ * which `catalogChanges()`, as staff may have moved or deleted one since (#643).
+ */
+const known = new Map<string, { readonly askedAt: number; readonly changes: number }>();
 
 export type ProductGate =
   /** A product, another page, or nobody can say: go on. */
@@ -47,17 +51,18 @@ export async function productGate(
   const slug = slugSchema.safeParse(segment);
   // Refused by the page without a request.
   if (!slug.success) return { open: true };
-  const askedAt = known.get(slug.data);
-  if (askedAt !== undefined && Date.now() - askedAt < KNOWN_FOR_MS) return { open: true };
+  const changes = catalogChanges();
+  const seen = known.get(slug.data);
+  if (seen?.changes === changes && Date.now() - seen.askedAt < KNOWN_FOR_MS) return { open: true };
 
   const answer = await ask(slug.data, incoming);
   if (answer.kind === 'found') {
     if (answer.slug !== slug.data) return { open: false, movedTo: `${folder}${answer.slug}` };
-    remember(slug.data);
+    remember(slug.data, changes);
   }
   if (answer.kind === 'none') return { open: false };
   // A product seen before is still shown to a visitor past their limit: its page is kept.
-  if (answer.kind === 'limited' && askedAt === undefined) {
+  if (answer.kind === 'limited' && seen === undefined) {
     return { open: false, retryAfter: answer.retryAfter };
   }
   return { open: true };
@@ -102,10 +107,10 @@ function decoded(pathname: string): string {
   }
 }
 
-function remember(slug: string): void {
+function remember(slug: string, changes: number): void {
   // Set again, it moves to the end: the first ones are the oldest.
   known.delete(slug);
-  known.set(slug, Date.now());
+  known.set(slug, { askedAt: Date.now(), changes });
   for (const oldest of known.keys()) {
     if (known.size <= MAX_KNOWN) break;
     known.delete(oldest);
