@@ -27,7 +27,7 @@ provider lock file `.terraform.lock.hcl` is committed with hashes for Linux and 
   providers, tflint with the AWS ruleset, and Trivy's misconfiguration scan. Policies are
   written with `jsonencode` so their content can be asserted in tests.
 - **Who applies:** the repository owner, after reviewing `terraform plan`. CI gets a read-only
-  plan role (ADR 0010); an apply role comes with protected environments in Phase 8.
+  plan role (ADR 0010; removed by #678); an apply role comes with protected environments in Phase 8.
 - **No secrets in state:** secrets live in Secrets Manager and reach Terraform only through
   ephemeral or write-only arguments.
 

@@ -119,7 +119,7 @@ on failed sign-ins (ADR 0014) and the email about every password change.
 - While an account has none (new or promoted), whoever has its password can set up
   their own. The person notices (an email, and all their sessions end), and an admin resets it. So
   new staff should set theirs up at once.
-- Failed logins on a staff account from many IPs only log a warning (ADR 0014).
+- Failed logins on a staff account from many IPs only warn: in the log, and by email since #678 (ADR 0014).
 - Scripts that call staff routes, such as seeding, need a code too.
 - A session that has only the password can still act as a customer: see the person's own orders
   and list their sessions.

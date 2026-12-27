@@ -60,6 +60,7 @@ import { EmailVerificationJob } from '../notifications/email-verification.job.js
 import { PasswordChangedEmailJob } from '../notifications/password-changed-email.job.js';
 import { PasswordResetEmailJob } from '../notifications/password-reset-email.job.js';
 import { SecondFactorLimitAlertJob } from '../notifications/second-factor-alert.job.js';
+import { StaffPasswordAlertJob } from '../notifications/staff-password-alert.job.js';
 import { SecondFactorEmailJob } from '../notifications/second-factor-email.job.js';
 import { OrderPlacedEmailJob } from '../notifications/order-placed-email.job.js';
 import {
@@ -214,6 +215,7 @@ export class WorkerModule {
             PasswordResetEmailJob,
             SecondFactorEmailJob,
             SecondFactorLimitAlertJob,
+            StaffPasswordAlertJob,
             LateEmailsJob,
             EmailRetentionJob,
             JobFailedAlertJob,

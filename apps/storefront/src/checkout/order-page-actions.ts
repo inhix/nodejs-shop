@@ -13,6 +13,7 @@ import type { ApiError } from '@shop/next-session/api-error';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 
+import { countStep } from '../analytics/count-step';
 import { getApiClient } from '../api-client';
 import { load } from '@shop/next-session/api-result';
 import { cartCookies } from '../cart/cart-cookie';
@@ -166,6 +167,7 @@ export async function buyAgain(
   const jar = await cookies();
   for (const write of cartCookies(guestToken, cart))
     jar.set(write.name, write.value, write.options);
+  await countStep('cart');
   return redirect({
     href: { pathname: '/cart', query: { from: 'reorder', ...skippedQuery(skipped) } },
     locale,

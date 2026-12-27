@@ -231,6 +231,7 @@ pnpm generate                     # rebuild openapi.json and the api-client type
 pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @shop/config-eslint lint
 pnpm infra:up                     # start Postgres and Redis, wait until healthy
 pnpm infra:down                   # stop them (data kept)
+pnpm infra:analytics              # also start Umami, visits and steps to an order, on :3013 (docs/runbooks/analytics.md)
 pnpm infra:reset                  # stop them and DELETE local data volumes
 pnpm db:generate                  # generate a migration from schema changes (commit it)
 pnpm db:migrate                   # build the API and apply pending migrations to the .env database

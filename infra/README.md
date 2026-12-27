@@ -3,14 +3,14 @@
 AWS infrastructure as code, region `eu-central-1`. Decisions: ADR 0009 (Terraform) and
 ADR 0010 (AWS access model) in `docs/adr/`.
 
-| Stack         | Purpose                                                                                    | Applied by                                  |
-| ------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| `bootstrap/`  | State bucket, cost budget and anomaly alerts, GitHub OIDC provider, read-only CI plan role | The repository owner, from a laptop, rarely |
-| `staging/`    | Staging: on while something is tested, then destroyed (ADR 0040)                           | The repository owner                        |
-| `production/` | An example of production, tested here. The real shop does not run on AWS (ADR 0043)        | Nobody                                      |
-| `dns/`        | The domain's DNS zone, used by every environment, and staging's email                      | The repository owner, once                  |
-| `secrets/`    | Empty places for the providers' keys, filled in the AWS console                            | The repository owner, once per environment  |
-| `registry/`   | The apps' images, the last 10 releases of each, and the role that releases                 | The repository owner, once per environment  |
+| Stack         | Purpose                                                                             | Applied by                                  |
+| ------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| `bootstrap/`  | State bucket, cost budget and anomaly alerts, GitHub OIDC provider                  | The repository owner, from a laptop, rarely |
+| `staging/`    | Staging: on while something is tested, then destroyed (ADR 0040)                    | The repository owner                        |
+| `production/` | An example of production, tested here. The real shop does not run on AWS (ADR 0043) | Nobody                                      |
+| `dns/`        | The domain's DNS zone, used by every environment, and staging's email               | The repository owner, once                  |
+| `secrets/`    | Empty places for the providers' keys, filled in the AWS console                     | The repository owner, once per environment  |
+| `registry/`   | The apps' images, the last 10 releases of each, and the role that releases          | The repository owner, once per environment  |
 
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
 groups, records of refused connections), `load-balancers/` (both load balancers, certificate, host
@@ -31,8 +31,8 @@ docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh hashicorp/terraform:1.1
 ```
 
 `check.sh` runs `init`, `validate` and `test` in every folder. The tests use a mock AWS provider:
-they check the logic without credentials (private, versioned, encrypted state bucket; plan role
-trusted only by this repository; who may connect to whom in the network). A new folder needs its
+they check the logic without credentials (private, versioned, encrypted state bucket; release
+role trusted only by this repository; who may connect to whom in the network). A new folder needs its
 `.terraform.lock.hcl` committed; copy it from another folder, the provider version is the same. CI runs these plus tflint and a Trivy misconfiguration scan (`.github/workflows/terraform.yml`).
 
 ## One-time AWS account setup (owner, in the AWS console)
@@ -95,8 +95,6 @@ Afterwards:
 - **Confirm the alert emails.** AWS sends a subscription confirmation for Cost Anomaly
   Detection; budget alerts work without one.
 - Run `terraform plan` once more: it must report _No changes_.
-- Note the outputs `state_bucket` and `github_terraform_plan_role_arn`; the follow-up PR stores
-  them as GitHub repository variables so CI can run `terraform plan` through OIDC.
 
 Later changes: `terraform init -backend-config=backend.hcl`, then `plan`, review, `apply`.
 

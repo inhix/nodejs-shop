@@ -1,7 +1,6 @@
 name: Terraform
 
-# Static checks only: no AWS credentials are used here. `terraform plan` against AWS is added
-# once the bootstrap stack is applied (GitHub OIDC role, see infra/README.md).
+# Static checks only, without AWS credentials. The owner runs `terraform plan` (ADR 0010).
 on:
   pull_request:
     branches: [main]

@@ -7,7 +7,7 @@ import type { PaymentMethod } from '@shop/contracts';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import type { SetupServer } from 'msw/node';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createClient } from 'redis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +17,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { loginAccountKey, RateLimiter } from '../../src/http/rate-limit/rate-limiter.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
 import { hashPassword } from '../../src/users/password.js';
@@ -616,6 +617,19 @@ describe('rate limits (real Redis and Postgres)', () => {
     return email;
   }
 
+  /** The alerts waiting to be emailed about this account (#678). */
+  async function guessingAlerts(email: string): Promise<unknown[]> {
+    const rows = await database.db
+      .select({ payload: outboxEvents.payload, userId: users.id })
+      .from(outboxEvents)
+      .innerJoin(users, eq(users.id, outboxEvents.aggregateId))
+      .where(
+        and(eq(users.email, email), eq(outboxEvents.eventType, 'user.staff_password_guessed')),
+      );
+    for (const { payload, userId } of rows) expect(payload).toEqual({ userId });
+    return rows;
+  }
+
   it('warns once about 50 failed logins on a staff account from many IPs, and refuses nobody', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     try {
@@ -638,12 +652,13 @@ describe('rate limits (real Redis and Postgres)', () => {
       expect(alerts).toHaveLength(1);
       // IDs only: never the email (#88, D3).
       expect(JSON.stringify(alerts)).not.toContain(email);
+      expect(await guessingAlerts(email)).toHaveLength(1);
     } finally {
       warn.mockRestore();
     }
   }, 60_000);
 
-  it('warns about admins too, and a successful login neither counts nor clears the count', async () => {
+  it('warns about admins too, and a successful login neither warns, counts nor clears the count', async () => {
     const email = await userWithRole('admin');
     const limit = RATE_LIMITS.staffLoginFailuresPerAccount.limit;
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -653,16 +668,18 @@ describe('rate limits (real Redis and Postgres)', () => {
           ([fields]) =>
             (fields as { event?: string } | undefined)?.event === 'staff_login_failures_across_ips',
         ).length;
-      for (let attempt = 0; attempt < limit - 2; attempt += 1) {
+      for (let attempt = 0; attempt < limit - 1; attempt += 1) {
         expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
       }
       for (let attempt = 0; attempt < 3; attempt += 1) {
         expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
       }
-      expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+      // Each of them was the 50th for a moment.
       expect(alerts()).toBe(0);
+      expect(await guessingAlerts(email)).toHaveLength(0);
       expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
       expect(alerts()).toBe(1);
+      expect(await guessingAlerts(email)).toHaveLength(1);
     } finally {
       warn.mockRestore();
     }
@@ -678,6 +695,7 @@ describe('rate limits (real Redis and Postgres)', () => {
       expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
     }
     expect((await login(app, nextIp(), email, PASSWORD)).statusCode).toBe(200);
+    expect(await guessingAlerts(email)).toHaveLength(0);
     const client = createClient({ url: redis.getConnectionUrl() });
     await client.connect();
     try {

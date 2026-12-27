@@ -16,6 +16,7 @@ import { cookies } from 'next/headers';
 import { load } from '@shop/next-session/api-result';
 import { getSessionToken } from '@shop/next-session/session';
 
+import { countStep } from '../analytics/count-step';
 import { getApiClient } from '../api-client';
 import { parseLength } from '../product/length';
 import { cartCookies } from './cart-cookie';
@@ -57,7 +58,7 @@ export async function addToCart(
     quantity,
   });
   if (!body.success) return failed('validation_error');
-  return changeCart((client, header) =>
+  return addedToCart((client, header) =>
     client.POST('/store/cart/items', { params: { header }, body: body.data }),
   );
 }
@@ -69,7 +70,7 @@ export async function addSample(
 ): Promise<CartActionState> {
   const body = addCartSampleRequestSchema.safeParse({ variantId: form.get('variantId') });
   if (!body.success) return failed('validation_error');
-  return changeCart((client, header) =>
+  return addedToCart((client, header) =>
     client.POST('/store/cart/samples', { params: { header }, body: body.data }),
   );
 }
@@ -118,6 +119,12 @@ export async function removeFromCart(
   if (!isNotFound(removed)) return removed;
   refresh();
   return { result: 'done', at: Date.now() };
+}
+
+async function addedToCart(call: CartCall): Promise<CartActionState> {
+  const state = await changeCart(call);
+  if (state.result === 'done') await countStep('cart');
+  return state;
 }
 
 function isNotFound(state: CartActionState): boolean {
