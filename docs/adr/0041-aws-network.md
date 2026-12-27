@@ -93,3 +93,5 @@ them as #184 planned.
   - The storefront and the admin of staging answer only one to four listed address ranges; the
     webhooks answer everybody, because the docs we have from the payment providers name no fixed
     addresses. Their signatures are checked either way.
+- **2026-12-27 (#671): the status page is public too.** The API's host also forwards the one path
+  `/health/status`, so that an outside uptime service can read it. It says only what is up or down.
