@@ -3,8 +3,7 @@
 Staging costs about 7 USD a day (ADR 0040), so it is on only while something is tested. Only the owner
 runs the commands here. The real shop does not run on AWS (ADR 0043).
 
-**Not possible yet:** the release workflow (step 8g in #589) brings the images and starts the programs.
-Until it exists, staging would cost money and show nothing.
+**Not tried yet:** there is no AWS account. The first run of all this is step 8k in #589.
 
 ## Once, before the first time
 
@@ -13,6 +12,13 @@ Until it exists, staging would cost money and show nothing.
 2. Put the settings into `infra/staging/terraform.tfvars` (`infra/README.md`).
 3. For the terminal, install AWS's
    [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
+
+4. On GitHub, prepare the release:
+   - the environment `staging` with the secret `AWS_DEPLOY_ROLE` (`infra/README.md`, "The images");
+   - in the same environment the secret `FORM_ACTIONS_KEY`, made with `openssl rand -base64 32`. Keep it:
+     with a new one, forms opened before a release fail after it (ADR 0042);
+   - under **Settings → Secrets and variables → Actions → Variables**, the repository variable
+     `RELEASE_TO_STAGING` with the value `on`. Without it the workflow does nothing.
 
 ## Turn it on
 
@@ -25,10 +31,29 @@ terraform plan -out=staging.tfplan      # read it before the next line
 terraform apply staging.tfplan          # the database and Redis take 10 to 20 minutes
 ```
 
-Nothing runs yet. Now start a release. It brings the images, makes the tables and the database's limited
+Nothing runs yet. Now [start a release](#release). It brings the images, makes the tables and the database's limited
 user, and starts the four programs. Then [create the first admin](#create-the-first-admin).
 
 The database is new each time, so the products and staff of the last time are gone.
+
+## Release
+
+While staging is on, each merge to `main` is released by itself once all its checks have passed. By hand:
+**Actions → Release to staging → Run workflow**, with the branch `main`. Leave the version empty for the
+newest commit. If a merge comes at the same moment, GitHub may cancel your waiting run: start it again.
+
+The release stops the worker, updates the database, then starts the API, the worker and both sites.
+If it fails, the run's summary says at which step:
+
+- **Before the new API runs:** the old worker starts again and the shop stays as it was. What the database
+  got stays.
+- **The worker:** there is none until the next release. Emails, receipts and other jobs wait.
+- **The storefront or the admin:** that site stays on its old version.
+
+**To go back,** enter the version before, such as `v1.4.0`, or a commit. The workflow refuses if more than
+one version came since then or if it is not safe ([release.md](release.md)); it does not touch the database.
+The next merge brings the newest version again. To prevent that, set `RELEASE_TO_STAGING` to `off`
+afterwards.
 
 ## Open a terminal
 

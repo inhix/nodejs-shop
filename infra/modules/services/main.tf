@@ -199,10 +199,11 @@ resource "aws_ecs_service" "this" {
   deployment_maximum_percent         = each.key == "worker" ? 100 : 200
   availability_zone_rebalancing      = each.key == "worker" ? "DISABLED" : "ENABLED"
 
-  # New copies that do not become healthy: back to the version before.
+  # New copies that do not become healthy: back to the version before. Not the worker: beside a newer
+  # API, an old one would mark events it does not know as sent. Without a worker they wait.
   deployment_circuit_breaker {
     enable   = true
-    rollback = true
+    rollback = each.key != "worker"
   }
 
   network_configuration {

@@ -41,6 +41,68 @@ export function missingChecks(runs) {
 }
 
 /**
+ * Runs git and returns the lines it prints.
+ * @param {string} root
+ * @param {string[]} args
+ */
+export function gitLines(root, ...args) {
+  return readGit(root, ...args)
+    .split('\n')
+    .filter((line) => line !== '');
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} args
+ */
+function readGit(root, ...args) {
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+}
+
+/**
+ * What changed after `previous` up to `commit`; everything when there is no `previous`.
+ * @param {string} root
+ * @param {string | undefined} previous
+ * @param {string} commit
+ */
+export function readChanges(root, previous, commit) {
+  const range = previous === undefined ? commit : `${previous}..${commit}`;
+  const files =
+    previous === undefined
+      ? gitLines(root, 'ls-tree', '-r', '--name-only', commit, '--', MIGRATIONS).map((path) => [
+          'A',
+          path,
+        ])
+      : gitLines(
+          root,
+          ...['diff', '--no-renames', '--name-status', previous, commit, '--', MIGRATIONS],
+        ).map((line) => line.split('\t'));
+  const sqlFiles = files.flatMap(([status, path]) =>
+    path?.endsWith('.sql') === true ? [{ status, path, name: path.split('/').at(-1) ?? path }] : [],
+  );
+
+  /** @param {string} ref */
+  const eventsAt = (ref) =>
+    gitLines(root, 'ls-tree', '-r', '--name-only', ref, '--', EVENTS)
+      .filter((path) => path.endsWith('.events.ts'))
+      .flatMap((path) =>
+        [...readGit(root, 'show', `${ref}:${path}`).matchAll(/defineEvent\(\s*'([^']+)'/g)].map(
+          (match) => match[1] ?? '',
+        ),
+      );
+  const eventsBefore = previous === undefined ? [] : eventsAt(previous);
+
+  return {
+    changes: gitLines(root, 'log', '--first-parent', '--format=%s', range).map(parseChange),
+    migrations: sqlFiles
+      .filter(({ status }) => status === 'A')
+      .map(({ path, name }) => ({ name, sql: readGit(root, 'show', `${commit}:${path}`) })),
+    changedMigrations: sqlFiles.filter(({ status }) => status !== 'A').map(({ name }) => name),
+    newEvents: eventsAt(commit).filter((type) => !eventsBefore.includes(type)),
+  };
+}
+
+/**
  * Everything the notes need, read from git.
  * @param {string} root
  * @param {string} commit
@@ -48,62 +110,42 @@ export function missingChecks(runs) {
  * @param {string} repository owner/name
  */
 export function readRelease(root, commit, bump, repository) {
-  /** @param {string[]} args */
-  const git = (...args) =>
-    execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  /** @param {string} text */
-  const lines = (text) => text.split('\n').filter((line) => line !== '');
-
-  const previous = lines(git('tag', '--merged', commit, '--sort=-version:refname')).find(isVersion);
-  const range = previous === undefined ? commit : `${previous}..${commit}`;
-  const changes = lines(git('log', '--first-parent', '--format=%s', range)).map(parseChange);
-  if (changes.length === 0)
-    throw new Error(`Nothing has changed since ${previous ?? 'the start'}.`);
-
-  const files =
-    previous === undefined
-      ? lines(git('ls-tree', '-r', '--name-only', commit, '--', MIGRATIONS)).map((path) => [
-          'A',
-          path,
-        ])
-      : lines(git('diff', '--no-renames', '--name-status', previous, commit, '--', MIGRATIONS)).map(
-          (line) => line.split('\t'),
-        );
-  const sqlFiles = files.flatMap(([status, path]) =>
-    path?.endsWith('.sql') === true ? [{ status, path, name: path.split('/').at(-1) ?? path }] : [],
+  const previous = gitLines(root, 'tag', '--merged', commit, '--sort=-version:refname').find(
+    isVersion,
   );
-
-  /** @param {string} ref */
-  const eventsAt = (ref) => {
-    const sources = lines(git('ls-tree', '-r', '--name-only', ref, '--', EVENTS)).filter((path) =>
-      path.endsWith('.events.ts'),
-    );
-    return sources.flatMap((path) =>
-      [...git('show', `${ref}:${path}`).matchAll(/defineEvent\(\s*'([^']+)'/g)].map(
-        (match) => match[1] ?? '',
-      ),
-    );
-  };
-  const eventsBefore = previous === undefined ? [] : eventsAt(previous);
-
-  const version = nextVersion(previous, bump, changes);
+  const read = readChanges(root, previous, commit);
+  if (read.changes.length === 0) {
+    throw new Error(`Nothing has changed since ${previous ?? 'the start'}.`);
+  }
+  const version = nextVersion(previous, bump, read.changes);
   const url = `https://github.com/${repository}`;
   return {
+    ...read,
     version,
     previous,
-    changes,
-    settingsBefore: previous === undefined ? '' : git('show', `${previous}:.env.example`),
-    settingsNow: git('show', `${commit}:.env.example`),
-    migrations: sqlFiles
-      .filter(({ status }) => status === 'A')
-      .map(({ path, name }) => ({ name, sql: git('show', `${commit}:${path}`) })),
-    changedMigrations: sqlFiles.filter(({ status }) => status !== 'A').map(({ name }) => name),
-    newEvents: eventsAt(commit).filter((type) => !eventsBefore.includes(type)),
+    settingsBefore: previous === undefined ? '' : readGit(root, 'show', `${previous}:.env.example`),
+    settingsNow: readGit(root, 'show', `${commit}:.env.example`),
     compareUrl:
       previous === undefined
         ? `${url}/commits/${commit}`
         : `${url}/compare/${previous}...${version}`,
   };
+}
+
+/**
+ * The checks GitHub ran on a commit.
+ * @param {string} repository
+ * @param {string} commit
+ * @returns {CheckRun[]}
+ */
+export function checkRuns(repository, commit) {
+  return gh(
+    ...['api', '--paginate', `repos/${repository}/commits/${commit}/check-runs?per_page=100`],
+    ...['--jq', '.check_runs[] | [.name, .conclusion // ""] | @tsv'],
+  )
+    .split('\n')
+    .map((line) => line.split('\t'))
+    .map(([name = '', conclusion = '']) => ({ name, conclusion: conclusion || null }));
 }
 
 /** @param {string[]} args */
@@ -130,16 +172,7 @@ function main() {
   }
 
   if (process.env.GITHUB_REF !== 'refs/heads/main') throw new Error('Releases are made from main.');
-  const runs = gh(
-    ...['api', '--paginate', `repos/${repository}/commits/${commit}/check-runs?per_page=100`],
-    ...['--jq', '.check_runs[] | [.name, .conclusion // ""] | @tsv'],
-  );
-  const missing = missingChecks(
-    runs
-      .split('\n')
-      .map((line) => line.split('\t'))
-      .map(([name = '', conclusion = '']) => ({ name, conclusion: conclusion || null })),
-  );
+  const missing = missingChecks(checkRuns(repository, commit));
   if (missing.length > 0) {
     throw new Error(`This commit is not ready:\n- ${missing.join('\n- ')}`);
   }
