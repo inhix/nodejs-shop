@@ -131,7 +131,8 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const problem = toProblemDetails(exception, request.url, request.id);
 
     if (problem.status >= 500 && !(exception instanceof ProblemException)) {
-      this.logger.error({ err: exception }, 'Unhandled exception');
+      // The route's pattern (`/orders/:id`), never the address, for the error report.
+      this.logger.error({ err: exception, route: request.routeOptions.url }, 'Unhandled exception');
     }
 
     // The request line has the status only; the code says why: an ended session, a missing second

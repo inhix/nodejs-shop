@@ -33,6 +33,12 @@ variable "api_settings" {
   type        = map(string)
 }
 
+variable "error_reports_dsn" {
+  description = "The DSN of the Sentry project for staging's errors (docs/runbooks/errors.md)."
+  type        = string
+  default     = null
+}
+
 variable "requests_repository" {
   description = "owner/name of the repository for the staff's requests. Together with the secret github-requests."
   type        = string

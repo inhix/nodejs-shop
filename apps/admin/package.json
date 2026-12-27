@@ -16,6 +16,7 @@
     "@dnd-kit/sortable": "10.0.0",
     "@shop/api-client": "workspace:*",
     "@shop/contracts": "workspace:*",
+    "@shop/error-reports": "workspace:*",
     "@shop/next-session": "workspace:*",
     "@shop/staff-guide": "workspace:*",
     "@shop/ui": "workspace:*",

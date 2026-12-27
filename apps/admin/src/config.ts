@@ -2,6 +2,8 @@
 import 'server-only';
 import { z } from 'zod';
 
+import { errorReportSettings } from '@shop/error-reports';
+
 /** Server-only settings. Never prefix these with NEXT_PUBLIC_: they must not reach the browser. */
 export const configSchema = z.object({
   API_URL: z.url({ protocol: /^https?$/ }),
@@ -15,6 +17,7 @@ export const configSchema = z.object({
    * bucket's own address, while CloudFront serves the images.
    */
   IMAGE_UPLOAD_URL: z.url({ protocol: /^https?$/ }).optional(),
+  ...errorReportSettings,
 });
 
 export type AdminConfig = z.infer<typeof configSchema>;

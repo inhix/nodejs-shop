@@ -139,6 +139,12 @@ variable "disposable" {
   default     = false
 }
 
+variable "error_reports_dsn" {
+  description = "Where the programs report unexpected errors: SENTRY_DSN (ADR 0046). It can only send, so it is no secret."
+  type        = string
+  default     = null
+}
+
 variable "log_retention_days" {
   description = "How long the services' logs are kept: long enough for a customer's complaint."
   type        = number

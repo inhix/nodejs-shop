@@ -119,7 +119,7 @@ export interface WorkerModuleOptions {
 @Module({})
 export class WorkerModule {
   static forRoot(config: AppConfig, options: WorkerModuleOptions = {}): DynamicModule {
-    const logger = pinoOptions(config);
+    const logger = pinoOptions(config, 'worker');
     return {
       module: WorkerModule,
       imports: [

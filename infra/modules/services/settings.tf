@@ -31,7 +31,7 @@ locals {
     ]...)
   }
 
-  worker_environment = merge(var.api_settings, {
+  worker_environment = merge(var.api_settings, local.error_reports, {
     SHOP_ENV        = var.shop_env
     S3_BUCKET       = var.image_bucket.name
     S3_REGION       = data.aws_region.current.region
@@ -47,13 +47,16 @@ locals {
     ])
   })
 
-  site_environment = {
+  # For all four programs. The release adds SHOP_VERSION.
+  error_reports = var.error_reports_dsn == null ? {} : { SENTRY_DSN = var.error_reports_dsn }
+
+  site_environment = merge(local.error_reports, {
     API_URL         = var.internal_api_url
     ASSETS_BASE_URL = var.images_url
     # Fargate sets HOSTNAME to the task's own name. Next.js would then listen only there, and the
     # health check inside the task would never reach it.
     HOSTNAME = "0.0.0.0"
-  }
+  })
 
   environment = {
     api = merge(

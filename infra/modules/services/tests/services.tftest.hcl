@@ -29,6 +29,8 @@ variables {
 
   image_bucket = { name = "photos", arn = "arn:photos", upload_url = "https://upload.example" }
   images_url   = "https://images.shop.example"
+
+  error_reports_dsn = "https://key@errors.shop.example/1"
   urls = {
     storefront = "https://shop.example"
     admin      = "https://admin.shop.example"
@@ -200,6 +202,7 @@ run "each_program_gets_its_settings" {
       var.api_settings,
       {
         SHOP_ENV               = "staging"
+        SENTRY_DSN             = "https://key@errors.shop.example/1"
         S3_BUCKET              = "photos"
         S3_REGION              = "eu-central-1"
         ASSETS_BASE_URL        = "https://images.shop.example"
@@ -233,11 +236,13 @@ run "each_program_gets_its_settings" {
         ASSETS_BASE_URL = "https://images.shop.example"
         HOSTNAME        = "0.0.0.0"
         STOREFRONT_URL  = "https://shop.example"
+        SENTRY_DSN      = "https://key@errors.shop.example/1"
       }
       admin = {
         API_URL          = "http://internal"
         ASSETS_BASE_URL  = "https://images.shop.example"
         HOSTNAME         = "0.0.0.0"
+        SENTRY_DSN       = "https://key@errors.shop.example/1"
         IMAGE_UPLOAD_URL = "https://upload.example"
       }
     }
