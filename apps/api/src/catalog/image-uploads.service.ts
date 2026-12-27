@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import { MAX_IMAGE_BYTES } from '@shop/contracts';
+import { MAX_IMAGE_BYTES, MAX_TEXT_IMAGE_BYTES } from '@shop/contracts';
 import type { ImageContentType, ImageUpload } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 
@@ -21,6 +21,10 @@ const UPLOAD_EXPIRES_SECONDS = 10 * 60;
 /** An upload is added within this time of being written, or not at all (#183 I7). */
 export const MAX_UPLOAD_AGE_MS = 60 * 60 * 1000;
 
+function maxBytesOf(folder: ImageFolder): number {
+  return folder === 'texts' ? MAX_TEXT_IMAGE_BYTES : MAX_IMAGE_BYTES;
+}
+
 function invalidUpload(code: string, detail: string): ValidationProblemException {
   return new ValidationProblemException([{ in: 'body', pointer: '/key', code, detail }]);
 }
@@ -36,7 +40,8 @@ function storageUnavailable(): ProblemException {
 
 /**
  * The storage side of staff image uploads (ADR 0015), the same for product images (#84) and
- * category images (#392): the form the browser uploads with, then a checked copy of the upload.
+ * category images (#392) and images in texts (#636): the form the browser uploads with, then a
+ * checked copy of the upload.
  */
 @Injectable()
 export class ImageUploadsService {
@@ -53,11 +58,12 @@ export class ImageUploadsService {
     contentType: ImageContentType,
   ): Promise<ImageUpload> {
     const key = imageKey(folder, keyId, contentType);
+    const maxBytes = maxBytesOf(folder);
     const expiresAt = new Date(Date.now() + UPLOAD_EXPIRES_SECONDS * 1000);
     const form = await this.call(
       this.storage.presignUpload(key, {
         contentType,
-        maxBytes: MAX_IMAGE_BYTES,
+        maxBytes,
         expiresInSeconds: UPLOAD_EXPIRES_SECONDS,
       }),
     );
@@ -65,7 +71,7 @@ export class ImageUploadsService {
       key,
       url: form.url,
       fields: { ...form.fields },
-      maxBytes: MAX_IMAGE_BYTES,
+      maxBytes,
       expiresAt: expiresAt.toISOString(),
     };
   }
@@ -73,9 +79,10 @@ export class ImageUploadsService {
   /**
    * Copies an upload to a new key no form can write to, and checks the copy's bytes: the
    * upload's form stays valid for 10 minutes and could replace the upload after any check (ADR
-   * 0015). Returns the copy's key; once it is recorded, the caller deletes the upload.
+   * 0015). Returns the copy's key; once it is recorded, the caller deletes the upload. `suffix`
+   * ends the copy's name.
    */
-  async copyUpload(folder: ImageFolder, uploadKey: string): Promise<string> {
+  async copyUpload(folder: ImageFolder, uploadKey: string, suffix = ''): Promise<string> {
     const contentType = keyContentType(uploadKey, folder);
     if (contentType === undefined) {
       const owner = folder.startsWith('products/') ? 'product' : 'category';
@@ -83,14 +90,15 @@ export class ImageUploadsService {
     }
     const keyId = await this.freshImageKeyId(uploadKey);
     await this.checkUploadAge(uploadKey);
-    const key = imageKey(folder, keyId, contentType);
+    const key = imageKey(folder, `${keyId}${suffix}`, contentType);
+    const maxBytes = maxBytesOf(folder);
     await this.call(this.storage.copy(uploadKey, key));
-    if (!(await this.isImageFile(key, contentType))) {
+    if (!(await this.isImageFile(key, contentType, maxBytes))) {
       await this.deleteFile(key);
       await this.deleteFile(uploadKey);
       throw invalidUpload(
         'not_an_image',
-        `The file is not a ${contentType} image of at most ${String(MAX_IMAGE_BYTES)} bytes.`,
+        `The file is not a ${contentType} image of at most ${String(maxBytes)} bytes.`,
       );
     }
     return key;
@@ -135,17 +143,25 @@ export class ImageUploadsService {
    * starting with that type's signature. Storage already enforced the first two through the
    * form's policy; this also covers a misconfigured storage.
    */
-  private async isImageFile(key: string, contentType: ImageContentType): Promise<boolean> {
+  private async isImageFile(
+    key: string,
+    contentType: ImageContentType,
+    maxBytes: number,
+  ): Promise<boolean> {
     const object = await this.call(this.storage.head(key));
     const fits =
       object !== undefined &&
       object.size > 0 &&
-      object.size <= MAX_IMAGE_BYTES &&
+      object.size <= maxBytes &&
       object.contentType === contentType;
     return (
       fits &&
       hasImageSignature(await this.call(this.storage.readStart(key, SIGNATURE_LENGTH)), contentType)
     );
+  }
+
+  async exists(key: string): Promise<boolean> {
+    return (await this.call(this.storage.head(key))) !== undefined;
   }
 
   /** Deletes a photo that is no longer shown, with its smaller copies. Best effort, as below. */

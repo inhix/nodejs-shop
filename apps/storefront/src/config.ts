@@ -49,10 +49,10 @@ export const configSchema = z
      */
     STOREFRONT_REFRESH_SECRET: z.string().min(32).optional(),
     /**
-     * Where product images are served from (ADR 0015): the same value the API has. Only its
-     * origin is used, to let pages load images from it (ADR 0027).
+     * Where product images are served from (ADR 0015): the same value the API has. Pages may
+     * load images from its origin (ADR 0027), and find the images of texts under it (ADR 0044).
      */
-    ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }),
+    ASSETS_BASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
     /**
      * Origins a payment form may be posted to (#328): LiqPay's checkout takes a posted form, and
      * the pages' `form-action` must allow its origin. Comma-separated; LiqPay's own by default.

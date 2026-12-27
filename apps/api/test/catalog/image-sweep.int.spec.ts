@@ -124,6 +124,39 @@ describe('image sweep (real Postgres, real S3 emulator)', () => {
     expect(await rowsOf(live)).toEqual([{ key: used }]);
   });
 
+  it('looks for images inside texts, in every language, and removes the others (#636)', async () => {
+    const textImage = () => file(`texts/${randomUUID()}-1200x800.jpg`);
+    const shown = (key: string) => `Льон\n\n![Сукня](${key})\n\nБавовна`;
+    const [inCategory, inEnglish, twice, justDeleted, longDeleted, unused] = await Promise.all(
+      Array.from({ length: 6 }, textImage),
+    );
+    const upload = await file(`texts/${randomUUID()}.jpg`);
+    const write = (id: string, uk: string, en?: string) =>
+      database.db
+        .update(products)
+        .set({ description: { uk, ...(en !== undefined && { en }) } })
+        .where(eq(products.id, id));
+    await database.db
+      .update(categories)
+      .set({ description: { uk: `${shown(inCategory ?? '')}\n\n${shown(twice ?? '')}` } })
+      .where(eq(categories.id, categoryId));
+    await write(await product(), 'Без фото', shown(inEnglish ?? ''));
+    await write(await product(), shown(twice ?? ''));
+    await write(await product(5), shown(justDeleted ?? ''));
+    await write(await product(40), shown(longDeleted ?? ''));
+
+    await job.sweep(new Date());
+    expect(await exists(unused ?? '')).toBe(true);
+
+    await job.sweep(inTwoDays());
+    for (const key of [inCategory, inEnglish, twice, justDeleted]) {
+      expect(await exists(key ?? ''), key).toBe(true);
+    }
+    for (const key of [longDeleted, unused, upload]) {
+      expect(await exists(key ?? ''), key).toBe(false);
+    }
+  });
+
   it("keeps a category's image and removes its unused uploads (#392)", async () => {
     const used = await file(`categories/${categoryId}/${randomUUID()}.jpg`);
     const neverAdded = await file(`categories/${categoryId}/${randomUUID()}.jpg`);

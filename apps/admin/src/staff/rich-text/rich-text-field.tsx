@@ -2,13 +2,14 @@
 
 import { withoutInvisible } from '@shop/contracts';
 import { cn, Label } from '@shop/ui';
-import { RICH_TEXT_CLASS, RichText } from '@shop/ui/rich-text';
+import { RICH_TEXT_CLASS } from '@shop/ui/rich-text';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { Editor } from '@tiptap/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { richTextExtensions } from './extensions';
 import { Toolbar } from './toolbar';
+import { StaffRichText } from './staff-rich-text';
 
 interface RichTextFieldProps {
   name: string;
@@ -122,7 +123,7 @@ export function RichTextField({
         <div className="max-h-96 overflow-y-auto">
           {editor === null ? (
             <div lang={lang} className="min-h-28 px-2.5 py-1.5">
-              <RichText text={value} heading={2} />
+              <StaffRichText text={value} heading={2} />
             </div>
           ) : (
             <EditorContent editor={editor} />

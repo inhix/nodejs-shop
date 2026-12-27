@@ -3,7 +3,6 @@
 import { PRODUCT_STATUSES } from '@shop/contracts';
 import type { AdminProduct } from '@shop/contracts';
 import { Button, FormField } from '@shop/ui';
-import { RichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 import type { ReactNode } from 'react';
@@ -25,6 +24,7 @@ import type { ProductField, ProductFormState } from './product-form-state';
 import { ProductTextHelper } from './product-text-helper';
 import { SlugField } from './slug-field';
 import { useDetailsText } from './use-details-text';
+import { StaffRichText } from '../staff/rich-text/staff-rich-text';
 
 const send = keepingTyped<ProductFormState>(saveProduct, (form) => ({
   problem: 'unavailable',
@@ -60,7 +60,7 @@ export function ProductForm({ product, categories, canSuggest }: ProductFormProp
     }
     const text = name in details ? details[name as keyof typeof details] : now[name];
     if (text === '') return t('nothing');
-    return name.startsWith('description') ? <RichText text={text} heading={3} /> : text;
+    return name.startsWith('description') ? <StaffRichText text={text} heading={3} /> : text;
   };
   return (
     <form ref={form} action={run} className="flex max-w-xl flex-col gap-4" noValidate>

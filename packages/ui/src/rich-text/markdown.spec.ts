@@ -62,7 +62,48 @@ describe('parseRichText (#636)', () => {
     expect(parseRichText(typed)[0]?.type).toBe('paragraph');
   });
 
-  it('makes a picture a link with its words: texts have no pictures', () => {
+  describe('images uploaded here', () => {
+    const key = 'texts/019b5e6a-1111-7222-8333-444455556666-1200x800.jpg';
+    const image = { type: 'image', key, alt: 'Льон', width: 1200, height: 800 };
+    const paragraph = (words: string) => ({ type: 'paragraph', children: [text(words)] });
+
+    it('stand on their own between the paragraphs, with their size', () => {
+      expect(parseRichText(`До\n\n![Льон](${key})\n\nПісля`)).toEqual([
+        paragraph('До'),
+        image,
+        paragraph('Після'),
+      ]);
+      expect(parseRichText(`До\n![Льон](${key})\nПісля`)).toEqual([
+        paragraph('До'),
+        image,
+        paragraph('Після'),
+      ]);
+    });
+
+    it('may be in a list, and have brackets and quotes in the description', () => {
+      expect(parseRichText(`- ![Льон](${key})`)).toEqual([{ type: 'list', items: [[image]] }]);
+      expect(parseRichText(`![Льон \\[2\\] &quot;Літо&quot;](${key})`)).toEqual([
+        { ...image, alt: 'Льон [2] "Літо"' },
+      ]);
+    });
+
+    it.each([
+      `https://shop.example/${key}`,
+      `/${key}`,
+      key.replace('texts/', 'texts/../products/'),
+      key.replace('.jpg', '.svg'),
+      key.replace('-1200x800', ''),
+      `${key}?x`,
+    ])('are never read from %s', (address) => {
+      expect(JSON.stringify(parseRichText(`![Льон](${address})`))).not.toContain('"image"');
+    });
+
+    it('add nothing to the words for search engines', () => {
+      expect(plainRichText(`До\n\n![Льон](${key})\n\nПісля`)).toBe('До\nПісля');
+    });
+  });
+
+  it('makes a picture from elsewhere a link with its words', () => {
     expect(parseRichText('![фото](https://shop.example/a.png)')).toEqual([
       {
         type: 'paragraph',
