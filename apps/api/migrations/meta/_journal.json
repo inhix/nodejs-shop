@@ -547,6 +547,13 @@
       "when": 1798367070435,
       "tag": "0077_fancy_scarecrow",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798405277015,
+      "tag": "0078_photo_sizes_by_shorter_side",
+      "breakpoints": true
     }
   ]
 }

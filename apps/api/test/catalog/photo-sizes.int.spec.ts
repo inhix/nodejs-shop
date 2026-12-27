@@ -96,7 +96,7 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
     return row?.widths;
   }
 
-  const copies = (key: string) => [160, 400, 800, 900].map((width) => photoSizeKey(key, width));
+  const copies = (key: string) => [160, 400, 600].map((width) => photoSizeKey(key, width));
   const exist = (keys: string[]) =>
     Promise.all(keys.map(async (key) => (await objects.head(key)) !== undefined));
 
@@ -106,12 +106,12 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
     await job.handle();
 
     for (const key of keys) {
-      expect(await widthsOf(key)).toEqual([160, 400, 800, 900]);
+      expect(await widthsOf(key)).toEqual([160, 400, 600]);
       const response = await fetch(objects.publicUrl(photoSizeKey(key, 400)));
       expect(response.headers.get('content-type')).toBe('image/webp');
       expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
       const made = await sharp(await response.arrayBuffer()).metadata();
-      expect([made.format, made.width, made.height]).toEqual(['webp', 400, 267]);
+      expect([made.format, made.width, made.height]).toEqual(['webp', 600, 400]);
       expect(await objects.read(key)).toEqual(new Uint8Array(picture));
     }
   });
@@ -134,11 +134,77 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
     await expect(job.handle()).rejects.toThrow(UnrecoverableError);
     await expect(job.handle()).resolves.toBeUndefined();
 
-    expect(await widthsOf(good)).toEqual([160, 400, 800, 900]);
+    expect(await widthsOf(good)).toEqual([160, 400, 600]);
     expect(await widthsOf(damaged)).toEqual([]);
     expect(await widthsOf(missing)).toEqual([]);
     const named = error.mock.calls.map(([details]) => (details as { key: string }).key);
     expect(named.sort()).toEqual([damaged, missing].sort());
+  });
+
+  it('never opens a photo again that stopped the worker, and tells staff once (#686 B1)', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const [deadly, other] = [await productPhoto(), await productPhoto()];
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await database.db
+      .insert(photoSizes)
+      .values({ originalKey: deadly, widths: [], startedAt: minutesAgo(5) });
+
+    // Another worker may still be busy with it.
+    await job.handle();
+    expect(error).not.toHaveBeenCalled();
+    expect(await widthsOf(other)).toEqual([160, 400, 600]);
+
+    await database.db
+      .update(photoSizes)
+      .set({ startedAt: minutesAgo(11) })
+      .where(eq(photoSizes.originalKey, deadly));
+    await expect(job.handle()).rejects.toThrow(UnrecoverableError);
+    await expect(job.handle()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledExactlyOnceWith({ key: deadly }, expect.any(String));
+    expect(await widthsOf(deadly)).toEqual([]);
+  });
+
+  it('notes a photo before it opens it', async () => {
+    const key = await productPhoto();
+    const read = objects.read.bind(objects);
+    let noted: unknown;
+    vi.spyOn(objects, 'read').mockImplementation(async (asked) => {
+      [noted] = await database.db.select().from(photoSizes).where(eq(photoSizes.originalKey, key));
+      return read(asked);
+    });
+    await job.handle();
+    expect(noted).toMatchObject({ widths: [], startedAt: expect.any(Date) as Date });
+    const [done] = await database.db.select().from(photoSizes);
+    expect(done).toMatchObject({ widths: [160, 400, 600], startedAt: null });
+  });
+
+  it('says nothing about a photo deleted while the job ran (#686 B4)', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const key = await productPhoto();
+    const read = objects.read.bind(objects);
+    vi.spyOn(objects, 'read').mockImplementation(async (asked) => {
+      await database.db.delete(productImages).where(eq(productImages.s3Key, key));
+      await objects.delete(key);
+      return read(asked);
+    });
+    await job.handle();
+    expect(error).not.toHaveBeenCalled();
+    expect(await widthsOf(key)).toBeUndefined();
+  });
+
+  it('begins no photo after a minute, and leaves the rest to the next run', async () => {
+    const keys = [await productPhoto(), await productPhoto()];
+    const read = objects.read.bind(objects);
+    const now = Date.now();
+    vi.spyOn(objects, 'read').mockImplementationOnce((asked) => {
+      vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+      return read(asked);
+    });
+    await job.handle();
+    const made = async () => (await Promise.all(keys.map(widthsOf))).filter(Boolean).length;
+    expect(await made()).toBe(1);
+    await job.handle();
+    expect(await made()).toBe(2);
   });
 
   it('waits when storage is down: nothing is recorded, the next run makes them', async () => {
@@ -149,7 +215,7 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
 
     down.mockRestore();
     await job.handle();
-    expect(await widthsOf(key)).toEqual([160, 400, 800, 900]);
+    expect(await widthsOf(key)).toEqual([160, 400, 600]);
   });
 
   it('deletes the copies with their photo', async () => {
@@ -158,9 +224,9 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
 
     await new ImageUploadsService(database.db, objects).deletePhoto(gone);
 
-    expect(await exist([gone, ...copies(gone)])).toEqual([false, false, false, false, false]);
+    expect(await exist([gone, ...copies(gone)])).toEqual([false, false, false, false]);
     expect(await widthsOf(gone)).toBeUndefined();
-    expect(await exist([kept, ...copies(kept)])).toEqual([true, true, true, true, true]);
+    expect(await exist([kept, ...copies(kept)])).toEqual([true, true, true, true]);
   });
 
   it('the nightly sweep keeps the copies of photos in use and removes the others', async () => {
@@ -173,14 +239,14 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
     const sweep = new ImageSweepJob(database.db, objects satisfies ObjectStorage);
 
     await sweep.sweep(new Date());
-    expect(await widthsOf(gone)).toEqual([160, 400, 800, 900]);
+    expect(await widthsOf(gone)).toEqual([160, 400, 600]);
 
     await sweep.sweep(new Date(Date.now() + 2 * DAY_MS));
-    expect(await exist([gone, ...copies(gone)])).toEqual([false, false, false, false, false]);
+    expect(await exist([gone, ...copies(gone)])).toEqual([false, false, false, false]);
     expect(await widthsOf(gone)).toBeUndefined();
     for (const key of used) {
-      expect(await exist([key, ...copies(key)])).toEqual([true, true, true, true, true]);
-      expect(await widthsOf(key)).toEqual([160, 400, 800, 900]);
+      expect(await exist([key, ...copies(key)])).toEqual([true, true, true, true]);
+      expect(await widthsOf(key)).toEqual([160, 400, 600]);
     }
   });
 });
