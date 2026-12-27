@@ -24,3 +24,8 @@ output "public_load_balancer_arn" {
   description = "For the web application firewall and alarms."
   value       = aws_lb.public.arn
 }
+
+output "worker_can_refresh" {
+  description = "Whether the worker can tell the storefront what staff changed."
+  value       = var.allowed_cidrs == null || length(aws_lb_listener_rule.refresh) > 0
+}

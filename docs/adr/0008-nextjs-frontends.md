@@ -183,6 +183,9 @@ page in one language and the new one in the other, and save again.
 - **The five minutes stay** for everything else, and as the fallback: without the secret, or while
   the message cannot be delivered. The job stops trying after ten minutes, when the change shows
   anyway.
+- **On AWS** (#665) Terraform makes the secret, and staging's load balancer, which is closed to
+  strangers, lets the worker's address call this one path. With several copies of the storefront only
+  one of them gets the message, the others follow within five minutes. Staging has one.
 - **Not covered:** a changed product's card under "similar" on other products' pages (five
   minutes), and more than one storefront process: the message reaches one of them. Several would
   need a shared cache handler (Redis) or a message to each.

@@ -35,6 +35,7 @@ module "load_balancers" {
   domain_name            = "staging.${var.domain_name}"
   zone_id                = data.aws_route53_zone.this.zone_id
   allowed_cidrs          = var.allowed_cidrs
+  worker_cidrs           = [for ip in module.network.outgoing_ips : "${ip}/32"]
   deletion_protection    = false # destroyed after use
 }
 
@@ -89,6 +90,8 @@ module "services" {
   name     = "${var.project_name}-staging"
   shop_env = "staging"
   copies   = 1
+
+  disposable = true
 
   repositories = {
     for app, repository in data.aws_ecr_repository.this :
