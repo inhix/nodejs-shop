@@ -1,11 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pictureSize } from './picture-size';
-import { readShopPictures } from './shop-files';
+import { readShopFiles } from './shop-files';
+
+const readShopPictures = (folder: string) => readShopFiles(folder).pictures;
 
 /** The browser tests' made-up pictures. */
 const EXAMPLES = join(import.meta.dirname, '../../../e2e/shop-files');
@@ -91,7 +93,6 @@ describe('readShopPictures (#666)', () => {
   it('reads the pictures there are, each at an address that changes with it', () => {
     put('README.md', Buffer.from('notes'));
     put('.DS_Store', Buffer.from('x'));
-    mkdirSync(join(folder, 'legal'));
     expect(readShopPictures(folder)).toEqual({});
 
     put('logo.svg', example('logo.svg'));
@@ -137,7 +138,76 @@ describe('readShopPictures (#666)', () => {
   });
 
   it('refuses a folder that is not there', () => {
-    expect(() => readShopPictures(join(folder, 'none'))).toThrow('the folder cannot be read');
+    expect(() => readShopPictures(join(folder, 'none'))).toThrow('a folder cannot be read');
+  });
+});
+
+describe('the legal texts of the shop’s folder (#666)', () => {
+  let folder: string;
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), 'shop-legal-'));
+    cpSync(join(EXAMPLES, 'legal'), join(folder, 'legal'), { recursive: true });
+  });
+  afterEach(() => {
+    rmSync(folder, { recursive: true });
+  });
+  const put = (file: string, content: string | Buffer) => {
+    writeFileSync(join(folder, 'legal', file), content);
+  };
+  const read = () => readShopFiles(folder);
+
+  it('are read for every page and language; without the folder there are none', () => {
+    put('uk/offer.md', '\uFEFF\n# Договір\r\n\r\n{{sellerName}}, <https://shop.example>, 2 < 3\n');
+    put('uk/.DS_Store', 'x');
+    const texts = read().legalTexts;
+    expect(texts?.size).toBe(10);
+    expect(texts?.get('uk/offer')).toMatch(/^# Договір/);
+    rmSync(join(folder, 'legal'), { recursive: true });
+    expect(read().legalTexts).toBeUndefined();
+  });
+
+  it('are refused when a page, a language or all of them are missing', () => {
+    rmSync(join(folder, 'legal/en/returns.md'));
+    expect(read).toThrow('legal/en/returns.md: is missing');
+    rmSync(join(folder, 'legal/en'), { recursive: true });
+    expect(read).toThrow('legal/en/offer.md: is missing');
+    rmSync(join(folder, 'legal/uk'), { recursive: true });
+    expect(read).toThrow('legal/uk/offer.md: is missing');
+  });
+
+  it('are refused under a mistyped name, instead of showing the general ones', () => {
+    put('uk/oferta.md', '# x');
+    put('offer.md', '# x');
+    mkdirSync(join(folder, 'legal/ua'));
+    mkdirSync(join(folder, 'docs'));
+    expect(read).toThrow('legal/uk/oferta.md: expected offer.md');
+    expect(read).toThrow('legal/offer.md: expected only the folders uk, en');
+    expect(read).toThrow('legal/ua: expected only the folders uk, en');
+    expect(read).toThrow('docs/: the only folder expected here is legal/');
+  });
+
+  it.each([
+    [
+      'a mistyped placeholder',
+      '# Т\n{{selerName}}',
+      'unknown {{selerName}}, expected one of sellerN',
+    ],
+    ['a placeholder with spaces', '# Т\n{{ sellerName }}', 'not "{{ sellerName }}"'],
+    ['a placeholder left open', '# Т\n{{sellerName}', 'a placeholder is written as'],
+    ['a placeholder of other letters', '# Т\n{{продавець}}', 'a placeholder is written as'],
+    ['HTML', '# Т\n\nТекст <b>жирний</b>', 'contains HTML, "<b>"'],
+    ['no heading', 'Договір', 'must start with a heading'],
+    ['an empty file', '', 'must start with a heading'],
+  ])('are refused with %s', (_, text, problem) => {
+    put('uk/offer.md', text);
+    expect(read).toThrow('legal/uk/offer.md: ');
+    expect(read).toThrow(problem);
+  });
+
+  it('are refused in a Windows encoding', () => {
+    // "# Дог" in windows-1251.
+    put('uk/offer.md', Buffer.from([0x23, 0x20, 0xc4, 0xee, 0xe3]));
+    expect(read).toThrow('legal/uk/offer.md: cannot be read as UTF-8 text');
   });
 });
 

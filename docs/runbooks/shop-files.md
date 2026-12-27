@@ -1,0 +1,52 @@
+# The shop's own pictures and legal texts
+
+The real shop's logo and contracts are not in this repository (ADR 0045). They are files in one folder
+on its server, which the storefront reads when it starts. The name, the description and the seller's
+details are settings: `SHOP_NAME_*`, `SHOP_DESCRIPTION_*` and `SELLER_*` in `.env.example`.
+
+```
+shop-files/
+  logo.svg          or logo.png: in the header, up to 200 KB
+  icon.png          or icon.svg: in the browser tab, square, a PNG at least 180 x 180 px, up to 200 KB
+  share.jpg         or share.png: for shared links, best 1200 x 630 px, up to 600 KB
+  legal/
+    uk/             offer.md, privacy.md, delivery-payment.md, returns.md, contacts.md
+    en/             the same five
+```
+
+Each picture is optional. `legal/` is all or nothing: without it the general texts of this repository are
+shown, with it all ten files are needed. A `README.md` for your own notes may stand anywhere.
+
+## Writing the legal texts
+
+1. Copy `apps/storefront/content/legal/` as a start, and replace the text with the lawyer's.
+2. Save each file as UTF-8 text with the ending `.md`, not as a Word document.
+3. The first line is the page's title: `# Публічна оферта`. Sections start with `## `, list items with
+   `- ` or `1. `, and `**two stars**` make text bold. HTML is refused.
+4. Write the seller's details as placeholders, so a new phone number is changed in one place:
+   `{{sellerName}}`, `{{sellerTaxId}}`, `{{sellerAddress}}`, `{{sellerPhone}}`, `{{sellerEmail}}`,
+   `{{sellerHours}}` and `{{shopUrl}}`. No spaces inside the brackets.
+5. The privacy policy must name everybody who receives customers' data
+   (`docs/security-data-and-keys.md`).
+
+The page's name in the footer and in the browser tab does not change with the file's title.
+
+## Giving the folder to the storefront
+
+Mount it read-only and name it in `SHOP_FILES_DIR`, as an absolute path inside the container:
+
+```bash
+docker run ... -v /srv/shop-files:/shop-files:ro -e SHOP_FILES_DIR=/shop-files shop-storefront
+```
+
+A change shows after the storefront is started again. If something is wrong, it does not start, and its
+log lists every problem:
+
+```
+Invalid configuration:
+  - SHOP_FILES_DIR: Logo.svg: expected logo.svg, logo.png, icon.png, icon.svg, share.jpg, share.png
+  - SHOP_FILES_DIR: legal/en/returns.md: is missing, all pages are needed in every language
+```
+
+So try a change before the real shop is restarted with it: start a second container with the new folder,
+and read its log.
