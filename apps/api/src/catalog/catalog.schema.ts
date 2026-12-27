@@ -314,6 +314,23 @@ export const productImages = pgTable(
   ],
 );
 
+/**
+ * The smaller copies of a photo (ADR 0027, #648), one row per original once they are made. By the
+ * file's key, which never gets other content, and without a foreign key: the original belongs to a
+ * product image or a category. No widths: the original cannot be read and is shown as it is.
+ */
+export const photoSizes = pgTable(
+  'photo_sizes',
+  {
+    id: id(),
+    originalKey: text().notNull().unique('photo_sizes_original_key_unique'),
+    /** In pixels, smallest first. */
+    widths: integer().array().notNull(),
+    ...timestamps(),
+  },
+  (table) => [check('photo_sizes_widths_positive', sql`0 < ALL(${table.widths})`)],
+);
+
 /** The languages a search is counted in; same as `localeSchema` in @shop/contracts. */
 const SEARCH_LOCALES = ['uk', 'en'] as const;
 

@@ -222,7 +222,7 @@ export class AdminImagesService {
       await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
       return current.s3Key;
     });
-    await this.uploads.deleteFile(key);
+    await this.uploads.deletePhoto(key);
   }
 }
 

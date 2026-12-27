@@ -540,6 +540,13 @@
       "when": 1798323076316,
       "tag": "0076_goofy_slapstick",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798367070435,
+      "tag": "0077_fancy_scarecrow",
+      "breakpoints": true
     }
   ]
 }

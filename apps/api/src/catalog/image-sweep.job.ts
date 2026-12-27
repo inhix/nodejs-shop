@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt, notExists } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -7,7 +7,8 @@ import type { Database } from '../database/drizzle.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
-import { categories, productImages, products } from './catalog.schema.js';
+import { photoSizes, productImages, products } from './catalog.schema.js';
+import { originalKeysOf, photoKeys, usedPhotoKeys } from './photo-sizes.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -29,6 +30,7 @@ const BATCH = 500;
  * - images of products deleted more than 30 days ago: rows first, then files;
  * - files under `products/` and `categories/` older than a day that no product image and no
  *   category (#392) refers to: uploads never added, and files whose delete failed earlier (including in the step above).
+ *   The smaller copies (#648) stay and go with their photo.
  *
  * Idempotent: a second run finds nothing. A file that cannot be deleted is logged and found
  * again the next night. The product rows stay: orders refer to them.
@@ -57,6 +59,7 @@ export class ImageSweepJob implements JobHandler<Record<string, never>> {
     const removedRows = await this.removeImagesOfDeletedProducts(
       new Date(now - DELETED_PRODUCT_IMAGE_AGE_MS),
     );
+    await this.forgetCopiesOfRemovedPhotos(new Date(now - ORPHAN_AGE_MS));
     const orphans = await this.removeOrphanFiles(new Date(now - ORPHAN_AGE_MS));
     if (removedRows + orphans.deleted + orphans.failed > 0) {
       this.logger.log({ removedRows, ...orphans }, 'Swept unused images');
@@ -123,18 +126,29 @@ export class ImageSweepJob implements JobHandler<Record<string, never>> {
     return { deleted, failed };
   }
 
-  /** Which of these files are a product's or a category's image now. */
+  /** Which of these files are a product's or a category's photo now, or a smaller copy of one. */
   private async usedKeys(keys: string[]): Promise<Set<string>> {
-    const rows = await this.db
-      .select({ key: productImages.s3Key })
-      .from(productImages)
-      .where(inArray(productImages.s3Key, keys))
-      .unionAll(
-        this.db
-          .select({ key: sql<string>`${categories.imageKey}` })
-          .from(categories)
-          .where(inArray(categories.imageKey, keys)),
+    const used = await usedPhotoKeys(this.db, [...keys, ...keys.flatMap(originalKeysOf)]);
+    return new Set(
+      keys.filter((key) => used.has(key) || originalKeysOf(key).some((it) => used.has(it))),
+    );
+  }
+
+  /** The records of copies whose photo is gone: a photo deleted while its copies were made. */
+  private async forgetCopiesOfRemovedPhotos(olderThan: Date): Promise<void> {
+    const photos = photoKeys(this.db);
+    await this.db
+      .delete(photoSizes)
+      .where(
+        and(
+          lt(photoSizes.createdAt, olderThan),
+          notExists(
+            this.db
+              .select({ key: photos.key })
+              .from(photos)
+              .where(eq(photos.key, photoSizes.originalKey)),
+          ),
+        ),
       );
-    return new Set(rows.map((row) => row.key));
   }
 }

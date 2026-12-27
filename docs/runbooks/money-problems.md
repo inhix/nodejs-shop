@@ -284,6 +284,9 @@ together (a provider outage), one email stands for all of them.
 2. Most failures are a provider being down for hours. Once it is back, a developer can run the
    failed jobs again (kept for 30 days): see "Run a failed job again" below.
 3. Job names and what they affect:
+   - `catalog.make_photo_sizes`: a product's or category's photo cannot be read, or the photo storage
+     was down. An unreadable photo is still shown as it was uploaded; the log names its file. Save it
+     again as JPEG and replace it in the admin. After an outage the next run makes up for it.
    - `fiscalization.issue_missing_receipts`, `fiscalization.report_missing_receipts`: the hourly
      and the morning search for missing receipts failed itself. The next run tries again; if the
      alert comes back, ask a developer. The receipt jobs themselves (`issue_sale_receipt`,

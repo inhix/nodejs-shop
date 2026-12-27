@@ -303,7 +303,7 @@ export class AdminCategoriesService {
       await writeCatalogChanged(this.outbox, 'category', id, tx);
       return current.imageKey;
     });
-    if (imageKey !== null) await this.uploads.deleteFile(imageKey);
+    if (imageKey !== null) await this.uploads.deletePhoto(imageKey);
   }
 
   /** Step 1 of an image upload (#392): a form for a file under this category. */
@@ -334,14 +334,14 @@ export class AdminCategoriesService {
       throw error;
     }
     await this.uploads.deleteFile(request.key);
-    if (saved.replaced !== null) await this.uploads.deleteFile(saved.replaced);
+    if (saved.replaced !== null) await this.uploads.deletePhoto(saved.replaced);
     return saved.category;
   }
 
   /** Customers then see the newest product's image instead. */
   async removeImage(id: string, version: number, context: AuditContext): Promise<AdminCategory> {
     const { category, replaced } = await this.writeImage(id, version, null, context);
-    if (replaced !== null) await this.uploads.deleteFile(replaced);
+    if (replaced !== null) await this.uploads.deletePhoto(replaced);
     return category;
   }
 

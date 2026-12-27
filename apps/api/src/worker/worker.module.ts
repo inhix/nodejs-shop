@@ -8,6 +8,7 @@ import { CartCleanupJob } from '../cart/cart-cleanup.job.js';
 import { CartJobsModule } from '../cart/cart.module.js';
 import { CatalogJobsModule } from '../catalog/catalog.module.js';
 import { ImageSweepJob } from '../catalog/image-sweep.job.js';
+import { PhotoSizesJob } from '../catalog/photo-sizes.job.js';
 import { PopularFabricsJob } from '../catalog/popular-fabrics.job.js';
 import { RefreshShopJob } from '../catalog/refresh-shop.job.js';
 import { SearchCleanupJob } from '../catalog/search-cleanup.job.js';
@@ -165,6 +166,7 @@ export class WorkerModule {
             RefundExcessJob,
             SealedTokenCleanupJob,
             ImageSweepJob,
+            PhotoSizesJob,
             SearchCleanupJob,
             PopularFabricsJob,
             RefreshShopJob,
