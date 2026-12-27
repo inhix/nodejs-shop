@@ -12,6 +12,7 @@ export {
   categoryOldSlugs,
   hiddenSearches,
   productDetails,
+  photoSizes,
   productImages,
   productOldSlugs,
   productPopularity,

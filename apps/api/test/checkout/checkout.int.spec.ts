@@ -266,7 +266,8 @@ describe('checkout (real Postgres)', () => {
       const events = await database.db
         .select({ type: outboxEvents.eventType })
         .from(outboxEvents)
-        .where(eq(outboxEvents.aggregateId, placed.orderId));
+        .where(eq(outboxEvents.aggregateId, placed.orderId))
+        .orderBy(outboxEvents.eventType);
       expect(events.map((event) => event.type)).toEqual(['order.placed', 'stock.moved']);
       // A card order's attempts start when the customer pays (#169).
       expect(

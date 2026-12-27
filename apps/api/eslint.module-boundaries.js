@@ -39,6 +39,7 @@ export const MODULE_TABLES = {
     'categories',
     'category_old_slugs',
     'hidden_searches',
+    'photo_sizes',
     'product_details',
     'product_images',
     'product_old_slugs',

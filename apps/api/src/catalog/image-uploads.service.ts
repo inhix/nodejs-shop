@@ -13,6 +13,7 @@ import { productImages } from './catalog.schema.js';
 import { conflict } from './editing.js';
 import { hasImageSignature, imageKey, keyContentType, SIGNATURE_LENGTH } from './images.js';
 import type { ImageFolder } from './images.js';
+import { forgetPhotoSizes } from './photo-sizes.js';
 
 /** How long an upload form works. Long enough for a slow connection, short enough to leak little. */
 const UPLOAD_EXPIRES_SECONDS = 10 * 60;
@@ -145,6 +146,12 @@ export class ImageUploadsService {
       fits &&
       hasImageSignature(await this.call(this.storage.readStart(key, SIGNATURE_LENGTH)), contentType)
     );
+  }
+
+  /** Deletes a photo that is no longer shown, with its smaller copies. Best effort, as below. */
+  async deletePhoto(key: string): Promise<void> {
+    const copies = await forgetPhotoSizes(this.db, key);
+    await Promise.all([key, ...copies].map((file) => this.deleteFile(file)));
   }
 
   /** Best effort: a file left behind is removed by the orphan sweep. */

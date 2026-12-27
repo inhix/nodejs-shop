@@ -1,0 +1,88 @@
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+
+import {
+  makePhotoSizes,
+  originalKeysOf,
+  photoSizeKey,
+  UnreadablePhotoError,
+} from './photo-sizes.js';
+
+const ORIGINAL =
+  'products/01890a5d-ac96-774b-bcce-b302099a8057/01890a5d-ac96-774b-bcce-b302099a8058.jpg';
+
+function photo(width: number, height: number) {
+  return sharp({ create: { width, height, channels: 3, background: { r: 230, g: 20, b: 60 } } });
+}
+
+async function shapes(original: Uint8Array) {
+  const sizes = await makePhotoSizes(original);
+  return Promise.all(
+    sizes.map(async ({ width, content }) => {
+      const made = await sharp(content).metadata();
+      return { width, format: made.format, made: [made.width, made.height] };
+    }),
+  );
+}
+
+describe('photo size keys', () => {
+  it('stand beside the original and lead back to it', () => {
+    const key = photoSizeKey(ORIGINAL, 400);
+    expect(key).toBe(ORIGINAL.replace('.jpg', '-400.webp'));
+    expect(originalKeysOf(key)).toContain(ORIGINAL);
+  });
+
+  it('no original has a key like that, though its ID may end in digits only', () => {
+    const digits = ORIGINAL.replace('b302099a8058.jpg', '030209908058.webp');
+    expect(originalKeysOf(digits)).toEqual([]);
+    expect(originalKeysOf(ORIGINAL)).toEqual([]);
+  });
+});
+
+describe('makePhotoSizes', () => {
+  it('makes WebP copies in four widths, in proportion', async () => {
+    expect(await shapes(await photo(3000, 2000).jpeg().toBuffer())).toEqual([
+      { width: 160, format: 'webp', made: [160, 107] },
+      { width: 400, format: 'webp', made: [400, 267] },
+      { width: 800, format: 'webp', made: [800, 533] },
+      { width: 1200, format: 'webp', made: [1200, 800] },
+    ]);
+  });
+
+  it('never enlarges: the last copy of a small photo has its own width', async () => {
+    const widths = async (width: number) =>
+      (await shapes(await photo(width, 300).png().toBuffer())).map((size) => size.made[0]);
+    expect(await widths(500)).toEqual([160, 400, 500]);
+    expect(await widths(400)).toEqual([160, 400]);
+    expect(await widths(90)).toEqual([90]);
+  });
+
+  it('turns a photo the way it is shown', async () => {
+    const lying = await photo(900, 600).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    expect((await shapes(lying)).at(-1)?.made).toEqual([600, 900]);
+  });
+
+  it('keeps the colour profile and drops what else is hidden in the file (#601)', async () => {
+    const original = await photo(900, 600)
+      .withIccProfile('p3')
+      .withExif({ IFD0: { Make: 'Phone' }, IFD3: { GPSLatitudeRef: 'N' } })
+      .jpeg()
+      .toBuffer();
+    const before = await sharp(original).metadata();
+    expect(before.exif).toBeDefined();
+    for (const { content } of await makePhotoSizes(original)) {
+      const after = await sharp(content).metadata();
+      expect(after.icc?.equals(before.icc ?? Buffer.alloc(0))).toBe(true);
+      expect(after.exif).toBeUndefined();
+      expect(after.xmp).toBeUndefined();
+    }
+  });
+
+  it('refuses a damaged file, one that is no photo, and one too big to open', async () => {
+    const whole = await photo(900, 600).jpeg().toBuffer();
+    const huge = await photo(12_000, 12_000).png().toBuffer();
+    for (const file of [whole.subarray(0, 1000), Buffer.from('not a photo'), huge]) {
+      await expect(makePhotoSizes(file)).rejects.toThrow(UnreadablePhotoError);
+    }
+  });
+});

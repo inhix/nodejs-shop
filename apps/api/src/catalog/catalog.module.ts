@@ -22,6 +22,7 @@ import {
   searchVisitorKey,
 } from './popular-searches.service.js';
 import { PopularFabricsJob } from './popular-fabrics.job.js';
+import { PhotoSizesJob } from './photo-sizes.job.js';
 import { RefreshShopJob, RefreshShopStockJob } from './refresh-shop.job.js';
 import { SearchCleanupJob } from './search-cleanup.job.js';
 import { SHOP_REFRESH, ShopRefresher } from './shop-refresher.js';
@@ -72,14 +73,16 @@ export class CatalogKeysModule {
 
 /**
  * The catalog's jobs, for the worker process: the image sweep (#179) and the search counts'
- * clean-up (#395) daily, the popular fabrics (#408) hourly, and the storefront's refresh after
- * staff's changes and orders (#643). `OBJECT_STORAGE` comes from the global `StorageModule`.
+ * clean-up (#395) daily, the popular fabrics (#408) hourly, smaller photo sizes (#648) every
+ * minute, and the storefront's refresh after staff's changes and orders (#643). `OBJECT_STORAGE`
+ * comes from the global `StorageModule`.
  */
 @Module({})
 export class CatalogJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
     const jobs = [
       ImageSweepJob,
+      PhotoSizesJob,
       SearchCleanupJob,
       PopularFabricsJob,
       RefreshShopJob,
