@@ -1,16 +1,24 @@
 import 'server-only';
 import {
+  categoryDetailSchema,
   categorySchema,
   slugSchema,
   storeProductFacetsSchema,
   storeProductListSchema,
 } from '@shop/contracts';
-import type { Category, Locale, StoreProductFacets, StoreProductList } from '@shop/contracts';
+import type {
+  Category,
+  CategoryDetail,
+  Locale,
+  StoreProductFacets,
+  StoreProductList,
+} from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import type { Loaded } from '@shop/next-session/api-result';
 import { cache } from 'react';
 
 import { getApiClient } from '../api-client';
+import { getKeptApiClient } from '../kept-api-client';
 import { getPublicCategories, loadCategories } from '../seo/public-catalog';
 import type { StoreFacetsQuery, StoreProductsQuery } from './catalog-params';
 
@@ -43,6 +51,22 @@ export async function currentCategorySlug(slug: string, locale: Locale): Promise
   );
   return loaded.ok ? loaded.data.slug : null;
 }
+
+/**
+ * A category's text and search fields (#630), kept for five minutes like the list. Only for a
+ * category that is in the list: any address may be typed, and each answer takes up space. `null`
+ * without an answer: the page is whole without them.
+ */
+export const getCategoryDetail = cache(
+  async (slug: string, locale: Locale): Promise<CategoryDetail | null> => {
+    const loaded = await load(categoryDetailSchema, () =>
+      getKeptApiClient().GET('/store/categories/{slug}', {
+        params: { path: { slug }, query: { locale } },
+      }),
+    );
+    return loaded.ok ? loaded.data : null;
+  },
+);
 
 export async function getProducts(query: StoreProductsQuery): Promise<Loaded<StoreProductList>> {
   const client = await getApiClient();

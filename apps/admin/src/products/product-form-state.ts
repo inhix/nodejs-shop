@@ -1,6 +1,8 @@
 import type { AdminProduct } from '@shop/contracts';
 import { moneyToDecimal } from '@shop/ui';
 
+import { SEARCH_FIELDS, searchFieldsOf } from '../staff/search-texts';
+import type { SearchFieldProblem } from '../staff/search-texts';
 import { detailFieldsOf } from './product-details-input';
 
 /** The fields of the short form that starts a product. */
@@ -29,6 +31,7 @@ export const PRODUCT_FIELDS = [
   'careEn',
   'extra',
   'samplePrice',
+  ...SEARCH_FIELDS,
 ] as const;
 
 export type NewProductField = (typeof NEW_PRODUCT_FIELDS)[number];
@@ -60,7 +63,8 @@ export type FieldProblem =
   | 'care_uk_required'
   | 'care_invalid'
   | 'extra_invalid'
-  | 'sample_price';
+  | 'sample_price'
+  | SearchFieldProblem;
 
 /** The API's other refusals staff can do something about; any other is `generic`. */
 const PROBLEMS = ['stale_version', 'not_found', 'forbidden', 'unavailable'] as const;
@@ -112,6 +116,7 @@ export function fieldsOf(product: AdminProduct): Record<ProductField, string> {
     categoryId: product.categoryId,
     status: product.status,
     slug: product.slug,
+    ...searchFieldsOf(product),
     ...detailFieldsOf(product),
     samplePrice:
       product.samplePrice === null ? '' : moneyToDecimal(product.samplePrice).replace('.', ','),

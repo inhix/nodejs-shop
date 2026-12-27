@@ -10,6 +10,7 @@ import { CategoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
+import { SearchTextsFields } from '../staff/search-texts-fields';
 import { TextAreaField } from '../staff/text-area-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
@@ -107,6 +108,12 @@ export function ProductForm({ product, categories, canSuggest }: ProductFormProp
           ))}
         </SelectField>
         <SlugField current={product.slug} value={values.slug} error={field('slug').error} />
+        <SearchTextsFields
+          path={`/product/${product.slug}`}
+          saved={now}
+          values={values}
+          field={field}
+        />
         <DetailsFields
           byLength={product.variants[0]?.measure === 'length'}
           values={values}

@@ -14,6 +14,7 @@ import { redirect } from 'next/navigation';
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
 import { kopiykasOf } from '../staff/kopiykas';
+import { searchFieldAt, searchInput } from '../staff/search-texts';
 import { errorsOf, targetSchema, typedIn } from './form-input';
 import { detailsInput, localized, samplePriceInput } from './product-details-input';
 import {
@@ -82,7 +83,10 @@ export async function createProduct(
   redirect(`/products/${created.data.id}?done=created`);
 }
 
-/** Saves a product's texts, category, status, address (#455) and fabric details (#456). */
+/**
+ * Saves a product's texts, category, status, address (#455), fabric details (#456) and
+ * how its page looks in search results (#630).
+ */
 export async function saveProduct(
   _previous: ProductFormState,
   form: FormData,
@@ -107,6 +111,7 @@ export async function saveProduct(
     status: typed.status,
     details: detailsInput(typed),
     samplePrice: samplePriceInput(typed.samplePrice),
+    ...searchInput(typed),
   });
   if (!request.success) {
     const errors = errorsOf(request.error.issues, (path) => savedFieldAt(path, typed));
@@ -156,6 +161,8 @@ function savedFieldAt(
     return ['nameUk', typed.nameUk === '' ? 'name_required' : 'name_invalid'];
   }
   if (path === 'slug') return ['slug', typed.slug === '' ? 'slug_required' : 'slug_format'];
+  const search = searchFieldAt(path, typed);
+  if (search !== undefined) return search;
   // The whole composition is refused only when its shares do not add up.
   if (path === 'details.composition') return ['composition', 'composition_total'];
   const [, field, problem] =

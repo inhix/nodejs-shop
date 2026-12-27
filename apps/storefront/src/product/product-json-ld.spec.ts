@@ -114,6 +114,11 @@ describe('productJsonLd', () => {
     ]);
   });
 
+  it('describes the product without the marks of a formatted text (#636)', () => {
+    const ld = productJsonLd({ ...product, description: '## Льон\n\nДля **суконь**' });
+    expect(ld.description).toBe('Льон\nДля суконь');
+  });
+
   it('leaves out a missing description and images', () => {
     const ld = productJsonLd({ ...product, description: null, images: [] });
     expect(ld).not.toHaveProperty('description');

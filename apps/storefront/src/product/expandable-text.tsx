@@ -4,16 +4,17 @@ import { cn } from '@shop/ui';
 import { ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
 /** About four lines of the description (16 px at 1.6). */
 const COLLAPSED_HEIGHT_PX = 104;
 
 /**
- * A product's description (owner, #383): whole as the server sends it, so it reads without
+ * A product's or category's text (owner, #383): whole as the server sends it, so it reads without
  * scripts; in the browser a text longer than about four lines folds to them, faded, with
- * "Читати повністю" and "Згорнути". Paragraphs are the text's blank-line breaks.
+ * "Читати повністю" and "Згорнути". A link reached with the keyboard opens it.
  */
-export function ExpandableText({ text }: { text: string }) {
+export function ExpandableText({ children }: { children: ReactNode }) {
   const t = useTranslations('Product.description');
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -31,7 +32,7 @@ export function ExpandableText({ text }: { text: string }) {
     return () => {
       observer.disconnect();
     };
-  }, [text]);
+  }, [children]);
 
   const folded = long && !open;
   return (
@@ -40,12 +41,11 @@ export function ExpandableText({ text }: { text: string }) {
         id={id}
         ref={box}
         className={cn('relative w-full overflow-hidden', folded && 'max-h-[104px]')}
+        onFocus={(event) => {
+          if (folded && event.target.matches(':focus-visible')) setOpen(true);
+        }}
       >
-        {text.split(/\n\s*\n/).map((paragraph, index) => (
-          <p key={index} className="mb-3 whitespace-pre-line leading-relaxed last:mb-0">
-            {paragraph}
-          </p>
-        ))}
+        {children}
         {folded && (
           <div
             aria-hidden="true"

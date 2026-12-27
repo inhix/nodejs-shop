@@ -1,6 +1,7 @@
-import { STORE_PRODUCT_SORTS } from '@shop/contracts';
+import { searchDescriptionFrom, STORE_PRODUCT_SORTS } from '@shop/contracts';
 import type { Locale as SiteLocale, StoreProductList } from '@shop/contracts';
 import { Alert, AlertDescription, buttonVariants, cn } from '@shop/ui';
+import { plainRichText, RichText } from '@shop/ui/rich-text';
 import type { Metadata } from 'next';
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
@@ -8,6 +9,7 @@ import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { getPathname, Link } from '../i18n/navigation';
+import { ExpandableText } from '../product/expandable-text';
 import { Breadcrumbs } from '../seo/breadcrumbs';
 import { publicPageMetadata } from '../seo/site-metadata';
 import { categoryTrail } from '../seo/structured-data';
@@ -30,7 +32,7 @@ import {
 import { subcategories } from './category-tree';
 import { FilterChips } from './filter-chips';
 import { FilterSheet } from './filter-sheet';
-import { getCategories, getFacets, getProducts } from './load-catalog';
+import { getCategories, getCategoryDetail, getFacets, getProducts } from './load-catalog';
 import { ProductGrid } from './product-grid';
 import { SortMenu } from './sort-menu';
 
@@ -62,7 +64,19 @@ export async function catalogMetadata({
     const category = categories.ok
       ? categories.data.find((c) => c.slug === categorySlug)
       : undefined;
-    if (category !== undefined) return { title: category.name, ...seo };
+    if (category !== undefined) {
+      const detail = isPlainCatalog(filters)
+        ? await getCategoryDetail(categorySlug, siteLocale(locale))
+        : null;
+      const text = detail?.description ?? null;
+      return {
+        title: detail?.seoTitle ?? category.name,
+        description:
+          detail?.seoDescription ??
+          (text === null ? undefined : searchDescriptionFrom(plainRichText(text))),
+        ...seo,
+      };
+    }
   }
   return { title: t('title'), ...seo };
 }
@@ -89,6 +103,11 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const path = categorySlug === undefined ? '/catalog' : `/catalog/${categorySlug}`;
   const action = getPathname({ href: path, locale });
   const category = categories.ok ? categories.data.find((c) => c.slug === categorySlug) : undefined;
+  // Its text is about the whole category, so only the plain page has it (#630).
+  const detail =
+    category !== undefined && isPlainCatalog(filters)
+      ? await getCategoryDetail(category.slug, siteLocale(locale))
+      : null;
   const heading =
     filters.q === undefined ? (category?.name ?? t('title')) : t('searchTitle', { q: filters.q });
 
@@ -216,6 +235,13 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
               errorKey={catalogErrorKey(products.error)}
               firstPage={{ pathname: path, query: firstPageParams(filters) }}
             />
+          )}
+          {typeof detail?.description === 'string' && (
+            <div className="mt-6">
+              <ExpandableText>
+                <RichText text={detail.description} heading={2} />
+              </ExpandableText>
+            </div>
           )}
         </section>
       </div>

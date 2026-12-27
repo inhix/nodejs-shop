@@ -21,6 +21,7 @@
 
 /* Tailwind scans the components for their classes. The path is relative to this file. */
 @source './components';
+@source './rich-text';
 
 @theme inline {
   --font-sans: var(--font-onest, ui-sans-serif), ui-sans-serif, system-ui, sans-serif;
