@@ -73,6 +73,7 @@
           "inventory",
           "users",
           "shipping",
+          "settings",
           "fiscalization",
           "notifications",
           "platform",
