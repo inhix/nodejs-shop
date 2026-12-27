@@ -32,9 +32,10 @@ export async function createWorker(
 ): Promise<StartedWorker> {
   const app = await NestFactory.createApplicationContext(
     WorkerModule.forRoot(config, options),
+    // abortOnError: off, or Nest ends the process itself and nobody reports why (#686 C5).
     // Nest types these options as a class, so a plain object literal trips this rule.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- plain options object
-    { bufferLogs: true },
+    { bufferLogs: true, abortOnError: false },
   );
   app.useLogger(app.get(Logger));
   // On SIGTERM (ECS stopping the task), running jobs finish before the process exits.

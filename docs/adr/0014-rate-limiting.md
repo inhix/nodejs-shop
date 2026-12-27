@@ -42,6 +42,7 @@ We limit requests in the API with our own fixed-window counters in Redis
 | Failed logins | client IP | 100 per 15 minutes |
 | Failed logins | email + client IP (hashed) | 10 per 15 minutes |
 | Failed logins on a staff or admin account (only a warning and an email, see below) | user, all IPs together | 50 per hour |
+| The email about them | user | 1 per hour |
 | Sign-ups (10 until #557) | client IP | 30 per hour |
 | Checkouts (`POST /store/checkout`, #182 H4) | client IP | 10 per minute |
 | Orders placed by guests and accounts without a confirmed email, card and COD together (#423) | client IP | 30 per hour |
@@ -78,8 +79,9 @@ We limit requests in the API with our own fixed-window counters in Redis
   but never clears the window, so an attack under way stays counted. Until every staff account
   needed a second factor (ADR 0037) the 51st attempt was refused; that let anyone who knew a staff
   email keep the person from signing in (#423 M9), and a guessed password no longer opens anything.
-  *Amended by #678, 2026-12-27:* it also emails `STAFF_ALERT_EMAIL`, once per window, because nobody
-  reads the log. Only a failed attempt causes it, so the real person signing in never does.
+  *Amended by #678, 2026-12-27:* it also emails `STAFF_ALERT_EMAIL`, at most once an hour, because nobody
+  reads the log. The email has a limit of its own (#686): a sign-in under way holds a slot for a
+  moment, so the failed attempts' count alone could skip the 50th or reach it twice. Only a failed attempt causes it, so the real person signing in never does.
   Only accounts that exist and are staff get a window; unknown emails and customers never do.
 - **Sign-ups and catalog searches were raised for shared addresses** (#557, 2026-12-25; ADR 0024).
   Sign-ups have the same 30 an hour as orders below, for the same reason; each costs a password
