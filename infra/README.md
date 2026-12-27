@@ -139,8 +139,8 @@ api_settings = {
 Customers can pay with the providers whose secrets are in `provider_secrets`. For the staff's requests to the
 developer, set `requests_repository = "owner/name"` and add `github-requests` there.
 
-Applying an environment starts nothing yet: its services have no copies until the first release
-(step 8g). How to turn staging on and off: [docs/runbooks/staging.md](../docs/runbooks/staging.md). A changed setting also reaches the shop only with the next release.
+Applying an environment starts nothing yet: its services have no copies until the first release.
+How to turn staging on and off: [docs/runbooks/staging.md](../docs/runbooks/staging.md). A changed setting also reaches the shop only with the next release.
 
 ## The keys only you have, once per environment
 
@@ -173,6 +173,8 @@ It also makes the role the release workflow uses (`deploy-role.tf`). Then, once,
 2. Under **Deployment branches and tags**, choose _Selected branches_ and add `main`.
 3. Add the environment secret `AWS_DEPLOY_ROLE` with the output `deploy_role_arn`. It is no password, but it
    contains the account number, and as a secret it does not show in the public logs.
+
+The other settings of the release are in [docs/runbooks/staging.md](../docs/runbooks/staging.md).
 
 ## The database's passwords
 

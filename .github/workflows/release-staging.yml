@@ -1,0 +1,166 @@
+name: Release to staging
+
+# After a merge, once every check on main has passed, or by hand (ADR 0042, docs/runbooks/staging.md).
+# Does nothing until the repository variable RELEASE_TO_STAGING is `on`, and ends without an error
+# while staging is off.
+on:
+  # Whichever of them finishes last finds that all checks passed.
+  workflow_run:
+    workflows: [CI, CodeQL, Terraform]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'A version (v1.4.0) or a commit of main. Empty: the newest commit'
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  # One release at a time; of those waiting, the newest counts. A run that will do nothing gets a group
+  # of its own, or it would push a waiting release out.
+  group: release-staging-${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push') && 'main' || github.run_id }}
+
+jobs:
+  check:
+    name: check
+    # `push`: not for a pull request from a fork's own main.
+    if: >-
+      vars.RELEASE_TO_STAGING == 'on' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment:
+      name: staging
+      deployment: false # only looks
+    permissions:
+      contents: read
+      checks: read # whether the commit passed
+      id-token: write # sign in to AWS without a stored key
+    outputs:
+      commit: ${{ steps.choose.outputs.commit }}
+      on: ${{ steps.look.outputs.on }}
+      back: ${{ steps.look.outputs.back }}
+      missing: ${{ steps.look.outputs.missing }}
+    steps:
+      # Main as it is now, never a ref from the event.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Choose the commit
+        id: choose
+        env:
+          ASKED: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-staging.mjs choose
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: ${{ steps.choose.outputs.ready == 'true' }}
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE }}
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+
+      - name: Look at staging
+        id: look
+        if: ${{ steps.choose.outputs.ready == 'true' }}
+        env:
+          COMMIT: ${{ steps.choose.outputs.commit }}
+        run: node scripts/release-staging.mjs look
+
+  image:
+    name: image (${{ matrix.app }})
+    needs: check
+    if: ${{ needs.check.outputs.on == 'true' && needs.check.outputs.missing != '[]' }}
+    runs-on: ubuntu-26.04-arm # as the tasks on ECS
+    timeout-minutes: 20
+    environment:
+      name: staging
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        app: ${{ fromJSON(needs.check.outputs.missing) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.check.outputs.commit }}
+
+      - name: Staging's key for form actions is set
+        env:
+          KEY: ${{ secrets.FORM_ACTIONS_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo '::error::The environment secret FORM_ACTIONS_KEY is missing (docs/runbooks/staging.md)'
+            exit 1
+          fi
+
+      - uses: ./.github/actions/image
+        with:
+          app: ${{ matrix.app }}
+          form-actions-key: ${{ secrets.FORM_ACTIONS_KEY }}
+
+      # Only now: the build and the scanner never see this sign-in.
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE }}
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+
+      - name: Upload the image
+        env:
+          APP: ${{ matrix.app }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+        run: |
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.eu-central-1.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker tag "shop-$APP:ci" "$registry/nodejs-shop-staging/$APP:$COMMIT"
+          docker push --quiet "$registry/nodejs-shop-staging/$APP:$COMMIT"
+
+  release:
+    name: release
+    needs: [check, image]
+    # `skipped`: all images were there already, as when going back.
+    if: >-
+      !cancelled() && needs.check.outputs.on == 'true' &&
+      contains(fromJSON('["success", "skipped"]'), needs.image.result)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60 # as long as the sign-in lasts
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE }}
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+
+      - name: Release
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
+          BACK: ${{ needs.check.outputs.back }}
+        run: node scripts/release-staging.mjs release
