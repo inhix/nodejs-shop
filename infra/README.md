@@ -10,11 +10,12 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 | `production/` | An example of production, tested here. The real shop does not run on AWS (ADR 0043)        | Nobody                                      |
 | `dns/`        | The domain's DNS zone, used by every environment                                           | The repository owner, once                  |
 | `secrets/`    | Empty places for the providers' keys, filled in the AWS console                            | The repository owner, once per environment  |
+| `registry/`   | The apps' images, the last 10 releases of each                                             | The repository owner, once per environment  |
 
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
 groups, records of refused connections), `load-balancers/` (both load balancers, certificate, host
-name rules, DNS records), `database/` (Postgres and its passwords), `redis/` and `images/` (the
-bucket for product photos). Phase 8 (#589) adds the rest step by step; until it is complete there is
+name rules, DNS records), `database/` (Postgres and its passwords), `redis/`, `images/` (the
+bucket for product photos) and `services/` (the ECS cluster, its logs, and what each program may do). Phase 8 (#589) adds the rest step by step; until it is complete there is
 no reason to apply `staging/`: it already costs money.
 
 **Rules:** Claude Code and CI never run `terraform apply` or `destroy` (see CLAUDE.md). Changes
@@ -133,6 +134,14 @@ from its description, for example:
 - `encryption-keys`: make each value with `openssl rand -base64 32`, and keep a copy in your password
   manager. Without `SECOND_FACTOR_KEY` no staff member can sign in with their second factor.
 - Never put a value into a Terraform file: it would end up in the state.
+
+- An empty secret stops the services that need it from starting. So `anthropic` and `github-requests` are
+  not in use until you add them to `provider_secrets` in the environment's `terraform.tfvars`.
+
+## The images, once per environment
+
+Apply `infra/registry` like `infra/dns` (no `terraform.tfvars` needed for staging), before the
+environment that uses it. It keeps the images while staging is destroyed, for about 1 USD a month.
 
 ## The database's passwords
 
