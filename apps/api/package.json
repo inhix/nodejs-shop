@@ -42,6 +42,7 @@
     "@node-rs/argon2": "2.2.2",
     "@scalar/fastify-api-reference": "1.83.0",
     "@shop/contracts": "workspace:*",
+    "@shop/error-reports": "workspace:*",
     "@shop/staff-guide": "workspace:*",
     "bullmq": "6.7.10",
     "drizzle-orm": "0.45.4",

@@ -30,7 +30,7 @@ correctness, clarity, and consistency over speed.
 apps/api          NestJS API and BullMQ worker
 apps/storefront   Next.js customer app
 apps/admin        Next.js staff app
-packages/contracts, api-client, ui, next-session, staff-guide, config-eslint, config-ts
+packages/contracts, api-client, ui, next-session, staff-guide, error-reports, config-eslint, config-ts
 infra/            Terraform
 docs/             PROJECT_BRIEF.md, adr/, vendor/, runbooks/, architecture.md
 ```
@@ -113,6 +113,8 @@ it on a BullMQ queue.
 - Every route validates input with `@ValidBody`/`@ValidQuery`/`@ValidParams` and declares
   `@ResponseSchema`; see `docs/api-conventions.md` (errors, `code`, pagination).
 - Logging: Pino, structured, with request ID. Never log secrets, tokens, card data, or full PII.
+- `logger.error` also reports to Sentry when that is on (ADR 0046): use it only for what someone has to
+  look at, with details as an object first and a fixed text second, never a text made from data.
 - Named exports only, except where a framework requires default exports (Next.js pages).
 - Next.js changes quickly: before writing Next.js code, check the docs bundled with the installed
   version in `apps/<app>/node_modules/next/dist/docs/` instead of relying on memory.

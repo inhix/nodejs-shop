@@ -121,14 +121,17 @@ function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = 
       }
       case 'ecs register-task-definition': {
         const input =
-          /** @type {{ family: string, containerDefinitions: { image: string, environment: { value: string }[] }[] }} */ (
+          /** @type {{ family: string, containerDefinitions: { image: string, environment: { name: string, value: string }[] }[] }} */ (
             parse(option('--cli-input-json'))
           );
         assert.deepEqual(Object.keys(input).sort(), ['containerDefinitions', 'cpu', 'family']);
         const family = input.family.replace('nodejs-shop-staging-', '');
         const [container] = input.containerDefinitions;
         assert.ok(container);
-        assert.equal(container.environment[0]?.value, 'new settings');
+        assert.deepEqual(container.environment, [
+          { name: 'X', value: 'new settings' },
+          { name: 'SHOP_VERSION', value: NEW },
+        ]);
         assert.equal(container.image, `${IMAGE}/${APP_OF[family] ?? family}:${NEW}`);
         const version = `${family}:3`;
         families[family]?.push({ version, image: container.image, extra: 'new settings' });

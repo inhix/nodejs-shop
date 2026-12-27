@@ -48,7 +48,7 @@ const ADDED_BY_AWS = [
  * @property {Deployment[]} deployments
  * @property {{ key: string, value: string }[]} [tags]
  * @property {{ awsvpcConfiguration: { subnets: string[] } }} networkConfiguration
- * @typedef {{ image: string }} Container
+ * @typedef {{ image: string, environment?: { name: string, value: string }[] }} Container
  * @typedef {{ containerDefinitions: Container[] } & Record<string, unknown>} TaskDefinition
  */
 
@@ -215,6 +215,11 @@ function register(aws, family, app, commit) {
   input.containerDefinitions = containers.map((container) => ({
     ...container,
     image: `${repository}:${commit}`,
+    // Error reports say which version they come from (ADR 0046).
+    environment: [
+      ...(container.environment ?? []).filter(({ name }) => name !== 'SHOP_VERSION'),
+      { name: 'SHOP_VERSION', value: commit },
+    ],
   }));
   const answer = /** @type {{ taskDefinition: { taskDefinitionArn: string } }} */ (
     aws('ecs', 'register-task-definition', '--cli-input-json', JSON.stringify(input))

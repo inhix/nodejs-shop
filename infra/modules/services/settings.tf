@@ -48,16 +48,20 @@ locals {
         for provider in ["monobank", "liqpay"] : provider if contains(keys(var.secret_arns), provider)
       ])
     },
+    local.error_reports,
     var.email_configuration_set == null ? {} : { SES_CONFIGURATION_SET = var.email_configuration_set.name },
   )
 
-  site_environment = {
+  # For all four programs. The release adds SHOP_VERSION.
+  error_reports = var.error_reports_dsn == null ? {} : { SENTRY_DSN = var.error_reports_dsn }
+
+  site_environment = merge(local.error_reports, {
     API_URL         = var.internal_api_url
     ASSETS_BASE_URL = var.images_url
     # Fargate sets HOSTNAME to the task's own name. Next.js would then listen only there, and the
     # health check inside the task would never reach it.
     HOSTNAME = "0.0.0.0"
-  }
+  })
 
   environment = {
     api = merge(

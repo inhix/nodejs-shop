@@ -1,10 +1,12 @@
 import { EventEmitter } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 import { DrizzleQueryError } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfigValidationError } from '../config/config.js';
-import { createFatalLogger, exitOnFatal, handleFatalErrors } from './fatal.js';
+import { createFatalLogger, exitOnFatal, handleFatalErrors, runProcess } from './fatal.js';
 import type { FatalProcess } from './fatal.js';
 
 /** A logger whose JSON lines are collected, parsed. */
@@ -85,5 +87,38 @@ describe('handleFatalErrors', () => {
         err: expect.objectContaining({ type: 'TypeError', message: 'boom' }) as unknown,
       }),
     ]);
+  });
+});
+
+describe('runProcess', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('reports why the program could not start before it exits', async () => {
+    const received: string[] = [];
+    const server = createServer((request, response) => {
+      request.on('data', (chunk: Buffer) => received.push(chunk.toString()));
+      request.on('end', () => response.end('{}'));
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    vi.stubEnv('SENTRY_DSN', `http://key@127.0.0.1:${String(port)}/1`);
+    vi.spyOn(process, 'on').mockReturnThis(); // the test's own process keeps its handlers
+    const exit = vi.spyOn(process, 'exit');
+    const receivedAtExit = new Promise<string>((done) => {
+      exit.mockImplementation((() => {
+        done(received.join(''));
+      }) as never);
+    });
+
+    await runProcess('worker', () => Promise.reject(new Error('password "secret" is wrong')));
+    const report = await receivedAtExit;
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(report).toContain('Process is exiting after a fatal error');
+    expect(report).toContain('"app":"worker"');
+    expect(report).not.toContain('secret');
+    await new Promise((done) => server.close(done));
   });
 });

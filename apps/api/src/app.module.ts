@@ -26,7 +26,7 @@ export const APP_CONFIG = Symbol('APP_CONFIG');
 export class AppModule {
   /** `logDestination`: where logs go instead of stdout; tests use it to read them. */
   static forRoot(config: AppConfig, logDestination?: DestinationStream): DynamicModule {
-    const options = pinoOptions(config);
+    const options = pinoOptions(config, 'api');
     // One object: Nest makes a second instance of a dynamic module for a second one.
     const checkout = CheckoutModule.forRoot(config);
     return {
