@@ -102,10 +102,10 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
   const action = getPathname({ href: path, locale });
   const category = categories.ok ? categories.data.find((c) => c.slug === categorySlug) : undefined;
   // Its text is about the whole category, so only the plain page has it (#630).
-  const about =
+  const detail =
     category !== undefined && isPlainCatalog(filters)
-      ? (await getCategoryDetail(category.slug, siteLocale(locale)))?.description
-      : undefined;
+      ? await getCategoryDetail(category.slug, siteLocale(locale))
+      : null;
   const heading =
     filters.q === undefined ? (category?.name ?? t('title')) : t('searchTitle', { q: filters.q });
 
@@ -234,12 +234,13 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
               firstPage={{ pathname: path, query: firstPageParams(filters) }}
             />
           )}
-          {typeof about === 'string' && (
+          {typeof detail?.description === 'string' && (
             <section aria-labelledby="category-about" className="mt-6 flex flex-col gap-3">
+              {/* What the text is about, for search engines too: "Льон на метраж" (owner). */}
               <h2 id="category-about" className="text-2xl font-semibold">
-                {t('about')}
+                {detail.seoTitle ?? detail.name}
               </h2>
-              <ExpandableText text={about} />
+              <ExpandableText text={detail.description} />
             </section>
           )}
         </section>

@@ -46,7 +46,6 @@
   },
   "Catalog": {
     "title": "Catalog",
-    "about": "About this category",
     "searchTitle": "Search: {q}",
     "allProducts": "All products",
     "filters": {

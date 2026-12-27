@@ -74,11 +74,13 @@ test('staff write a category text and how pages look in Google, and the shop sho
     title: 'Мереживо на метраж',
     description: 'Мереживо для білизни. І для суконь.',
   });
-  const about = page.getByRole('region', { name: 'Про категорію' });
+  // Headed by its topic, not by the same words on every category (owner).
+  const about = page.getByRole('region', { name: 'Мереживо на метраж' });
   await expect(about).toContainText('І для суконь.');
   await checkAccessibility(page, testInfo, 'a category with its text');
   // No English title: the English name, not the Ukrainian title.
   expect((await searchTexts(page, `/en${catalog}`)).title).toBe('Lace');
+  await expect(page.getByRole('heading', { level: 2, name: 'Lace', exact: true })).toBeVisible();
   expect(await searchTexts(page, `${catalog}?sort=price_asc`)).toEqual({
     title: 'Мереживо',
     description: null,
