@@ -23,7 +23,16 @@ RUN npm install --global "$(node -p "require('./package.json').packageManager")"
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 COPY --from=pruner /repo/out/full/ ./
-RUN pnpm turbo run build --filter=@shop/storefront
+# The key keeps the IDs of form actions the same from one release to the next, so a form opened
+# before a release still works after it (ADR 0042). Without the secret, Next.js makes a new key.
+# Docker's cache does not see which secret a build had, so the key also has a name (not secret):
+# without it, two environments built from one commit could share a key. Give both or neither.
+ARG FORM_ACTIONS_KEY_NAME=""
+RUN --mount=type=secret,id=form_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
+    if [ "${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:+given}" != "${FORM_ACTIONS_KEY_NAME:+given}" ]; then \
+      echo "Give both the secret form_actions_key and FORM_ACTIONS_KEY_NAME, or neither."; exit 1; \
+    fi; \
+    pnpm turbo run build --filter=@shop/storefront
 
 # 3. Runtime: the standalone server and static assets only, running as non-root.
 FROM ${NODE_IMAGE} AS runtime

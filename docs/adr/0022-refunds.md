@@ -310,3 +310,9 @@ changed: staff decide whether the order should be cancelled.
   out: the order was completed and the return receipt issued while the customer had nothing.
 - **Money found back while staff switch to a transfer** is recorded the way a webhook does it, under
   the payment's lock, so a retry that has just started is settled instead of clashing with it.
+
+### A repeated event and a refused refund (#589; 2026-12-27)
+
+`requeue-events` can deliver `order.refund_pending` or `payment.excess` a second time. If the provider
+refused that refund within the last day, the event now changes nothing. The catch-up job tries again
+after a day, as before.

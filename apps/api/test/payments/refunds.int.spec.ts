@@ -19,8 +19,10 @@ import type {
 } from '../../src/payments/payment-provider.js';
 import { payments, refunds } from '../../src/payments/payments.schema.js';
 import { PaymentsService } from '../../src/payments/payments.service.js';
+import { RefundExcessJob } from '../../src/payments/refund-excess.job.js';
 import { RefundJob } from '../../src/payments/refund.job.js';
 import { refusedRefund, RefundsService } from '../../src/payments/refunds.service.js';
+import { RequestRefundJob } from '../../src/payments/request-refund.job.js';
 import type { Transaction } from '../../src/database/drizzle.js';
 import { users } from '../../src/users/users.schema.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
@@ -713,6 +715,55 @@ describe('refunds (real Postgres, fake provider)', () => {
     ]);
     // The order still waits for its own refund.
     expect(await orderStatus(order.orderId)).toBe('refund_pending');
+  });
+
+  it('does not ask a provider that refused today again when the event comes a second time', async () => {
+    const order = await waitingForRefund();
+    const { excessId } = await payTwice(order.orderId);
+    const envelope = { eventId: randomUUID(), occurredAt: new Date().toISOString() };
+    const refundPending = {
+      ...envelope,
+      type: 'order.refund_pending',
+      aggregateType: 'order',
+      aggregateId: order.orderId,
+      payload: {
+        orderId: order.orderId,
+        status: 'refund_pending' as const,
+        previousStatus: 'paid' as const,
+        paymentMethod: 'card' as const,
+      },
+    };
+    const excess = {
+      ...envelope,
+      type: 'payment.excess',
+      aggregateType: 'payment',
+      aggregateId: excessId,
+      payload: {
+        paymentId: excessId,
+        orderId: order.orderId,
+        provider: 'monobank' as const,
+        excessReason: 'duplicate' as const,
+        failureReason: null,
+      },
+    };
+    const events = [
+      [order.paymentId, () => new RequestRefundJob(service).handle(refundPending)],
+      [excessId, () => new RefundExcessJob(service).handle(excess)],
+    ] as const;
+    for (const [paymentId, handleEvent] of events) {
+      await handleEvent();
+      await refuse(paymentId, 23);
+      await handleEvent();
+      expect(await statusesOf(paymentId)).toEqual(['failed']);
+
+      // A day later it may, as the catch-up job does.
+      await database.db
+        .update(refunds)
+        .set({ updatedAt: sql`now() - interval '25 hours'` })
+        .where(eq(refunds.paymentId, paymentId));
+      await handleEvent();
+      expect(await statusesOf(paymentId)).toEqual(['failed', 'pending']);
+    }
   });
 
   it.each(['order', 'excess', 'transfer'] as const)(

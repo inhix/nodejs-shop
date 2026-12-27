@@ -184,14 +184,27 @@ jobs:
       # (#182 H3). Throwaway keys per run, never committed; `--env ORDER_TOKEN_KEY` passes one.
       - name: Generate throwaway encryption keys
         run: |
-          for name in ORDER_TOKEN_KEY SECOND_FACTOR_KEY; do
+          for name in ORDER_TOKEN_KEY SECOND_FACTOR_KEY FORM_ACTIONS_KEY; do
             key="$(openssl rand -base64 32)"
             echo "::add-mask::$key"
             echo "$name=$key" >> "$GITHUB_ENV"
           done
 
       - name: Build image
-        run: docker build --file "apps/$APP/Dockerfile" --tag "shop-$APP:ci" .
+        run: |
+          args=()
+          if [ "$APP" != api ]; then
+            args=(--secret id=form_actions_key,env=FORM_ACTIONS_KEY --build-arg FORM_ACTIONS_KEY_NAME=ci)
+          fi
+          docker build --file "apps/$APP/Dockerfile" --tag "shop-$APP:ci" "${args[@]}" .
+
+      # Otherwise forms opened before a release would fail after it, and nobody would notice (ADR 0042).
+      - name: The sites use the key for form actions they were given
+        if: ${{ matrix.app != 'api' }}
+        run: |
+          docker run --rm --env FORM_ACTIONS_KEY --entrypoint node "shop-$APP:ci" -e \
+            "const { encryptionKey } = require('./apps/$APP/.next/server/server-reference-manifest.json');
+             process.exit(encryptionKey === process.env.FORM_ACTIONS_KEY ? 0 : 1)"
 
       # Starts the image and waits for its HEALTHCHECK, so a broken runtime fails CI.
       - name: Smoke test image
