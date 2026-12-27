@@ -24,7 +24,11 @@ describe('nightly reserved-stock check (real Postgres)', () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    inventory = new InventoryService(database.db, new AuditService(database.db));
+    inventory = new InventoryService(
+      database.db,
+      new AuditService(database.db),
+      new OutboxService(database.db),
+    );
     job = new ReservedCheckJob(
       database.db,
       new OrdersService(database.db, new OutboxService(database.db)),

@@ -203,6 +203,20 @@ test('a customer cancels an order, and its last piece is on sale again (#582)', 
     // Someone else has the page open before the last piece is ordered.
     const other = await elsewhere.newPage();
     const otherAdd = await openSize41(other);
+    // The product page is kept for five minutes, but not past a sale or its end (#643).
+    const third = await elsewhere.newPage();
+    const size41Shows = (stock: string) =>
+      expect(async () => {
+        await third.goto(`/product/${stack().products.sneakers}`);
+        await third
+          .getByRole('navigation', { name: 'Розмір' })
+          .getByRole('link', { name: /^41/ })
+          .click();
+        await expect(third.getByText('Розмір: 41')).toBeVisible({ timeout: 1_000 });
+        await expect(third.getByRole('main').getByText(stock).first()).toBeVisible({
+          timeout: 500,
+        });
+      }).toPass({ timeout: 15_000 });
 
     await (await openSize41(page)).click();
     await expect(page.getByText('Додано в кошик')).toBeVisible();
@@ -212,6 +226,7 @@ test('a customer cancels an order, and its last piece is on sale again (#582)', 
 
     await otherAdd.click();
     await expect(other.getByText('Стільки немає в наявності.')).toBeVisible();
+    await size41Shows('Немає в наявності');
 
     const cancel = page.getByRole('button', { name: 'Скасувати замовлення' });
     await hydrated(cancel);
@@ -219,6 +234,7 @@ test('a customer cancels an order, and its last piece is on sale again (#582)', 
     await page.getByRole('button', { name: 'Так, скасувати' }).click();
     await expect(page.getByText('Скасовано').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Купити знову' })).toBeVisible();
+    await size41Shows('Є в наявності');
 
     await otherAdd.click();
     await expect(other.getByText('Додано в кошик')).toBeVisible();
