@@ -69,6 +69,7 @@ export const categoryDetailSchema = categorySchema
  * made them, and stays empty for a photo it cannot read: then show the original.
  */
 export const photoCopySchema = z
+  /** `width`: how wide a square the copy fills sharply, which is its shorter side. */
   .object({ width: z.int().min(1), url: httpUrlSchema })
   .meta({ id: 'PhotoCopy' });
 

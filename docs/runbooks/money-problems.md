@@ -284,9 +284,10 @@ together (a provider outage), one email stands for all of them.
 2. Most failures are a provider being down for hours. Once it is back, a developer can run the
    failed jobs again (kept for 30 days): see "Run a failed job again" below.
 3. Job names and what they affect:
-   - `catalog.make_photo_sizes`: a product's or category's photo cannot be read, or the photo storage
-     was down. An unreadable photo is still shown as it was uploaded; the log names its file. Save it
-     again as JPEG and replace it in the admin. After an outage the next run makes up for it.
+   - `catalog.make_photo_sizes`: a product's or category's photo cannot be read, is over 50
+     megapixels, or stopped the worker, or the photo storage was down. Such a photo is still shown as it
+     was uploaded; the log names its file. Save it again as an ordinary JPEG, smaller if it is huge, and
+     replace it in the admin. After an outage the next run makes up for it.
    - `fiscalization.issue_missing_receipts`, `fiscalization.report_missing_receipts`: the hourly
      and the morning search for missing receipts failed itself. The next run tries again; if the
      alert comes back, ask a developer. The receipt jobs themselves (`issue_sale_receipt`,
@@ -351,7 +352,8 @@ node dist/platform/outbox/requeue-events.main.js --since 2026-12-27T14:30:00+02:
 node dist/platform/outbox/requeue-events.main.js --since 2026-12-27T14:30:00+02:00 --yes  # queues them again
 ```
 
-- Take a time a few minutes before Redis failed, at most 24 hours ago.
+- Take a time **6 hours before Redis failed**, at most 24 hours ago. A job that keeps failing, such as a
+  receipt while Checkbox is down, waits up to 5 hours and 41 minutes for its last try, and it is lost too.
 - **First record receipts issued by hand** on their orders, as above.
 - Finished work is not repeated. While the events are queued, the worker's log may say once that
   events "are not being published".
