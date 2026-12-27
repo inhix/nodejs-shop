@@ -76,3 +76,20 @@ never migrated backwards; the fix is a new release.
   CI role that can change all infrastructure.
 - **CI applies Terraform behind an approval:** common in teams. Rejected because one person does both,
   and such a role is the most valuable thing an attacker could find in a public repository.
+
+## Amendments
+
+- **2026-12-27 (#589, step 8d): forms opened before a release keep working after it.** Next.js names each
+  form action with an ID made from a key, and makes a new key for every build. A customer who opened
+  the checkout before a release would then get an error on "Order". So both sites are built with a
+  fixed key: `docker build --secret id=form_actions_key,env=FORM_ACTIONS_KEY --build-arg
+  FORM_ACTIONS_KEY_NAME=staging-1`, made once per environment with `openssl rand -base64 32`. Tried with two builds: without the key none of the 23
+  IDs stayed the same, with it all did.
+  - Docker's cache ignores which secret a build had. Two environments built from one commit would
+    share the first one's key, so the key has a name that Docker does compare. A new key gets a new
+    name. A build with only one of the two stops, unless Docker has that step cached. So CI also
+    compares the key in the finished image, and the release does the same (step 8g).
+  - The key ends up inside the image, so the images stay in a private registry. It protects no
+    customer data: the shop's actions check the session and every input themselves.
+  - An action that a release removes or renames still fails in an open page. So the old name stays for
+    one release, as with the database.

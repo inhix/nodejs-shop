@@ -232,3 +232,13 @@ from the API's logs to the email or receipt job meant matching times by hand.
 A load balancer passes on the `X-Request-Id` and `traceparent` a client sends, so "only from a
 trusted proxy" protected nothing behind one. The API now ignores both and always makes its own request
 ID. The `traceparent` column and field stay, empty, for when the API creates traces itself.
+
+### Amendment (2026-12-27, #589): events queued again after Redis lost them
+
+Redis can lose its last moments in a failover, or everything on a server without a copy. The jobs of
+published events are then gone. `requeue-events --since <time>` marks those events as not published,
+and the relay queues them again. It goes back 24 hours at most: that long Redis keeps finished jobs,
+whose IDs stop a second run. Where Redis lost those too, the jobs run again and find their work done.
+That was checked for every consumer: emails are recorded under their event for 90 days, receipts,
+refunds, waybills and discounts look at their own row first. One gap was closed: a refund the
+provider had refused was asked for again at once (ADR 0022).
