@@ -35,6 +35,7 @@ export * from './catalog/image-metadata.js';
 export * from './catalog/searches.js';
 export * from './catalog/shop-refresh.js';
 export * from './catalog/store.js';
+export * from './settings/contact-links.js';
 export * from './cart/cart.js';
 export * from './inventory/stock.js';
 export * from './users/users.js';

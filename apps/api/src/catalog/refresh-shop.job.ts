@@ -8,6 +8,8 @@ import type { StockMoved } from '../inventory/inventory.events.js';
 import { envelopeSchema } from '../platform/outbox/outbox-event.js';
 import type { EventEnvelope } from '../platform/outbox/outbox-event.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
+import { settingsChanged } from '../settings/settings.events.js';
+import type { SettingsChanged } from '../settings/settings.events.js';
 import { catalogChanged } from './catalog.events.js';
 import type { CatalogChanged } from './catalog.events.js';
 import { productVariants } from './catalog.schema.js';
@@ -28,6 +30,21 @@ export class RefreshShopJob implements JobHandler<EventEnvelope<CatalogChanged>>
     // Every product page shows its category, and so do the menus.
     if (payload.kind === 'category') await this.shop.everything();
     else await this.shop.products([aggregateId]);
+  }
+}
+
+/** The same after an administrator changed the links, which stand on every page (#685). */
+@Injectable()
+export class RefreshShopSettingsJob implements JobHandler<EventEnvelope<SettingsChanged>> {
+  readonly queue = 'catalog';
+  readonly name = 'catalog.refresh_shop_settings';
+  readonly consumes = settingsChanged;
+  readonly schema = envelopeSchema(settingsChanged);
+
+  constructor(@Inject(ShopRefresher) private readonly shop: ShopRefresher) {}
+
+  async handle({ occurredAt }: EventEnvelope<SettingsChanged>): Promise<void> {
+    if (this.shop.isUseful(occurredAt)) await this.shop.everything();
   }
 }
 
