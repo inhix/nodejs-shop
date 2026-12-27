@@ -16,8 +16,14 @@ locals {
   }
 
   # ECS puts one value of the secret's JSON into each variable: "<secret>:<name>::".
-  secret_settings = {
-    for service, needs in local.services : service => merge([
+  secret_settings = merge(local.usual_secret_settings, {
+    migration = {
+      DATABASE_URL     = "${var.secret_arns["database-owner"]}:DATABASE_URL::"
+      APP_DATABASE_URL = "${var.secret_arns["database-app"]}:DATABASE_URL::" # for setup-app-user
+    }
+  })
+  usual_secret_settings = {
+    for service, needs in merge(local.services, { operator = local.one_off.operator }) : service => merge([
       for secret in needs.secrets : {
         for name in local.secret_names[secret] : name => "${var.secret_arns[secret]}:${name}::"
       } if contains(keys(var.secret_arns), secret)
@@ -54,6 +60,8 @@ locals {
       var.requests_repository == null ? {} : { REQUESTS_GITHUB_REPOSITORY = var.requests_repository },
     )
     worker     = local.worker_environment
+    operator   = local.worker_environment
+    migration  = {}
     storefront = merge(var.storefront_settings, local.site_environment, { STOREFRONT_URL = var.urls.storefront })
     admin      = merge(local.site_environment, { IMAGE_UPLOAD_URL = var.image_bucket.upload_url })
   }

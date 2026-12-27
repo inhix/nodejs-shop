@@ -140,7 +140,7 @@ Customers can pay with the providers whose secrets are in `provider_secrets`. Fo
 developer, set `requests_repository = "owner/name"` and add `github-requests` there.
 
 Applying an environment starts nothing yet: its services have no copies until the first release
-(step 8g). A changed setting also reaches the shop only with the next release.
+(step 8g). How to turn staging on and off: [docs/runbooks/staging.md](../docs/runbooks/staging.md). A changed setting also reaches the shop only with the next release.
 
 ## The keys only you have, once per environment
 

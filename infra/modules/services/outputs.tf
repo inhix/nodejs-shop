@@ -17,3 +17,11 @@ output "copies" {
   description = "How many copies of each service a release starts."
   value       = { for service, needs in local.services : service => needs.copies }
 }
+
+output "operator_network" {
+  description = "--network-configuration of the operator task. Like the worker, nothing can connect to it."
+  value = join("", [
+    "awsvpcConfiguration={subnets=[${join(",", var.subnet_ids)}],",
+    "securityGroups=[${var.security_group_ids["worker"]}],assignPublicIp=DISABLED}",
+  ])
+}

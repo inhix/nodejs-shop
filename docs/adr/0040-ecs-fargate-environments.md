@@ -133,3 +133,9 @@ here, which covers about a week of staging a month, and 400 USD in the private c
   - The worker's old copy stops before the new one starts; with the others it is the other way round.
   - Settings are in Terraform, keys in Secrets Manager. Terraform refuses a name it does not know, so a key
     pasted among the settings does not end up in its state.
+  - Two tasks run only when needed. The release starts the **migration**, the only one that knows the
+    database's owner; it also makes the limited user (`setup-app-user`). The owner starts the **operator**
+    task to use a terminal, for `create-admin` and the like (`docs/runbooks/staging.md`).
+  - The operator task has the worker's keys and network, and ends by itself after an hour. It is the only one
+    with a writable disk, because AWS's agent for terminals needs one. Its sessions are not recorded, as
+    they can show customers' data; AWS keeps who opened one.
