@@ -66,3 +66,29 @@ module "images" {
   admin_origin = module.load_balancers.urls.admin
   disposable   = true
 }
+
+# Made once by infra/registry and infra/secrets, which outlive this environment.
+data "aws_ecr_repository" "this" {
+  for_each = toset(["api", "storefront", "admin"])
+
+  name = "${var.project_name}-staging/${each.key}"
+}
+
+data "aws_secretsmanager_secret" "this" {
+  for_each = toset(var.provider_secrets)
+
+  name = "${var.project_name}-staging/${each.key}"
+}
+
+module "services" {
+  source = "../modules/services"
+
+  name             = "${var.project_name}-staging"
+  image_bucket_arn = module.images.bucket_arn
+  repository_arns  = { for app, repository in data.aws_ecr_repository.this : app => repository.arn }
+  secret_arns = merge(
+    { for name, secret in data.aws_secretsmanager_secret.this : name => secret.arn },
+    { for user, arn in module.database.secret_arns : "database-${user}" => arn },
+    { redis = module.redis.secret_arn },
+  )
+}
