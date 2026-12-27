@@ -204,7 +204,7 @@ erDiagram
         uuid parent_id FK "nullable"
         text slug UK
         jsonb name "uk, en"
-        jsonb description "uk, en, nullable: under its products (#630)"
+        jsonb description "uk, en, nullable: under its products (#630), Markdown (#636)"
         jsonb seo_title "uk, en, nullable: for search engines"
         jsonb seo_description "uk, en, nullable"
         int sort_order
@@ -216,7 +216,7 @@ erDiagram
         uuid category_id FK
         text slug UK
         jsonb name "uk, en"
-        jsonb description "uk, en"
+        jsonb description "uk, en, Markdown (#636)"
         jsonb seo_title "uk, en, nullable: for search engines (#630)"
         jsonb seo_description "uk, en, nullable"
         text status "draft | active | archived"

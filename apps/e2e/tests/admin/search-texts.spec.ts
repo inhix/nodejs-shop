@@ -32,7 +32,7 @@ test('staff write a category text and how pages look in Google, and the shop sho
   const product = await create('/admin/products', {
     categoryId: category.id,
     name: { uk: 'Мереживо біле', en: 'White lace' },
-    description: { uk: 'Тонке.\n\nНе колеться.' },
+    description: { uk: '### Яке воно\n\n**Тонке**.\n\n- не колеться' },
     slug: productSlug,
     status: 'active',
     variants: [{ sku: address('E2E'), price: { amount: 5_000, currency: 'UAH' }, attributes: {} }],
@@ -45,13 +45,11 @@ test('staff write a category text and how pages look in Google, and the shop sho
   await hydrated(save);
   await page
     .getByLabel('Текст про категорію українською')
-    .fill('Мереживо для білизни.\n\nІ для суконь.');
+    .fill('## Як вибрати\n\nМереживо для **білизни**.\n\n- [І для суконь](/catalog)');
   await page.getByText('Як сторінка виглядає в Google').click();
   await page.getByLabel('Заголовок для Google українською').fill('Мереживо на метраж');
   const preview = page.getByRole('figure', { name: 'Приблизно так у Google', exact: true });
   await expect(preview).toContainText('Мереживо на метраж');
-  // Typed above and not saved yet.
-  await expect(preview).toContainText('Мереживо для білизни. І для суконь.');
   await expect(page.getByText('18 символів, радимо до 60')).toBeVisible();
   await checkAccessibility(page, testInfo, 'the category form with its search texts');
   await save.click();
@@ -72,15 +70,18 @@ test('staff write a category text and how pages look in Google, and the shop sho
   const catalog = `/catalog/${categorySlug}`;
   expect(await searchTexts(page, catalog)).toEqual({
     title: 'Мереживо на метраж',
-    description: 'Мереживо для білизни. І для суконь.',
+    description: 'Як вибрати Мереживо для білизни. І для суконь',
   });
-  // Headed by its topic, not by the same words on every category (owner).
-  const about = page.getByRole('region', { name: 'Мереживо на метраж' });
-  await expect(about).toContainText('І для суконь.');
+  // Formatted as staff wrote it, under their own heading (#636).
+  const about = page.getByRole('heading', { level: 2, name: 'Як вибрати', exact: true });
+  await expect(about).toBeVisible();
+  await expect(page.getByRole('main').getByRole('strong')).toHaveText('білизни');
+  await expect(
+    page.getByRole('main').getByRole('listitem').getByRole('link', { name: 'І для суконь' }),
+  ).toHaveAttribute('href', '/catalog');
   await checkAccessibility(page, testInfo, 'a category with its text');
   // No English title: the English name, not the Ukrainian title.
   expect((await searchTexts(page, `/en${catalog}`)).title).toBe('Lace');
-  await expect(page.getByRole('heading', { level: 2, name: 'Lace', exact: true })).toBeVisible();
   expect(await searchTexts(page, `${catalog}?sort=price_asc`)).toEqual({
     title: 'Мереживо',
     description: null,
@@ -91,6 +92,10 @@ test('staff write a category text and how pages look in Google, and the shop sho
     title: 'Мереживо біле',
     description: 'М’яке мереживо',
   });
+  await expect(
+    page.getByRole('region', { name: 'Опис' }).getByRole('heading', { level: 3 }),
+  ).toHaveText('Яке воно');
+  await checkAccessibility(page, testInfo, 'a product with a formatted description');
   expect(await searchTexts(page, `/en/product/${productSlug}`)).toEqual({
     title: 'White lace',
     description: 'Lace',

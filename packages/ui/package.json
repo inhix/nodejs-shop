@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./rich-text": {
+      "types": "./dist/rich-text/index.d.ts",
+      "default": "./dist/rich-text/index.js"
+    },
     "./styles.css": "./src/styles.css"
   },
   "files": [
@@ -40,6 +44,7 @@
     "@shop/contracts": "workspace:*",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "marked": "catalog:",
     "radix-ui": "1.8.4",
     "tailwind-merge": "3.7.3"
   }
