@@ -98,6 +98,7 @@ import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { WorkerHealthServer } from './health-server.js';
+import { WorkerHeartbeat } from './heartbeat.js';
 import { WorkerLifecycle } from './worker-lifecycle.js';
 
 /** Every job handler the worker runs. Each module's jobs module exports its handlers. */
@@ -255,6 +256,12 @@ export class WorkerModule {
           inject: [PG_PROBE_POOL, REDIS_CLIENT, JobRunner, OutboxRelay],
           useFactory: (pool: Pool, redis: RedisClient, runner: JobRunner, relay: OutboxRelay) =>
             new WorkerHealthServer(pool, redis, runner, relay),
+        },
+        {
+          provide: WorkerHeartbeat,
+          inject: [WorkerHealthServer, REDIS_CLIENT],
+          useFactory: (health: WorkerHealthServer, redis: RedisClient) =>
+            new WorkerHeartbeat(health, redis),
         },
       ],
     };

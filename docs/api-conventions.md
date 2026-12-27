@@ -41,7 +41,8 @@ get(@ValidParams(idParamsSchema) params: IdParams): Promise<ProductDetail> { ...
 - `/webhooks/...`: payment providers only (`/webhooks/monobank`, `/webhooks/liqpay`). No
   session; each request is trusted only once its signature over the raw body verifies, and
   refused with 401 otherwise (ADR 0019).
-- `/health/...`: probes, no session.
+- `/health/...`: probes, no session. `/health/status` is for an outside uptime service: 503 when somebody
+  has to look (`docs/runbooks/status-page.md`).
 - `/auth/...`, `/me/...`: accounts and the signed-in user (ADR 0012).
 
 ## Access

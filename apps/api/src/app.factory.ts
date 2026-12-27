@@ -38,8 +38,8 @@ export function toTrustProxy(
   return setting;
 }
 
-/** The URLs the load balancer probes; exact, without a query string. */
-const HEALTH_PROBES = new Set(['/health/live', '/health/ready']);
+/** The URLs that probes and uptime services call; exact, without a query string. */
+const HEALTH_PROBES = new Set(['/health/live', '/health/ready', '/health/status']);
 
 /**
  * Builds a fully configured app without listening, so tests can use `inject()`.

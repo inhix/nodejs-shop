@@ -15179,6 +15179,38 @@
           }
         }
       }
+    },
+    "/health/status": {
+      "get": {
+        "operationId": "getSystemStatus",
+        "tags": [
+          "health"
+        ],
+        "summary": "Status page for an outside uptime service",
+        "description": "Unlike readiness, it also covers the worker and what waits for it. The result may be five seconds old.",
+        "responses": {
+          "200": {
+            "description": "Everything works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Somebody has to look.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatusProblem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -22130,6 +22162,90 @@
         ],
         "additionalProperties": {},
         "description": "Postgres is down; the instance cannot serve."
+      },
+      "SystemStatus": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/SystemStatusChecks"
+          }
+        },
+        "required": [
+          "status",
+          "checks"
+        ],
+        "additionalProperties": false,
+        "description": "Everything behind the shop works."
+      },
+      "SystemStatusChecks": {
+        "type": "object",
+        "properties": {
+          "postgres": {
+            "$ref": "#/components/schemas/CheckStatus"
+          },
+          "redis": {
+            "$ref": "#/components/schemas/CheckStatus"
+          },
+          "worker": {
+            "description": "A worker was well in the last three minutes.",
+            "$ref": "#/components/schemas/CheckStatus"
+          },
+          "events": {
+            "description": "`down`: an event has waited for five minutes.",
+            "$ref": "#/components/schemas/CheckStatus"
+          }
+        },
+        "required": [
+          "postgres",
+          "redis",
+          "worker",
+          "events"
+        ],
+        "additionalProperties": false
+      },
+      "SystemStatusProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number",
+            "const": 503
+          },
+          "code": {
+            "$ref": "#/components/schemas/ProblemCode"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/SystemStatusChecks"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "instance",
+          "checks"
+        ],
+        "additionalProperties": {},
+        "description": "Somebody has to look: a check is `down`."
       }
     },
     "securitySchemes": {
