@@ -17,7 +17,7 @@ Usage: pnpm --filter @shop/api requeue-events --since <time> [--yes]
                   e.g. 2026-12-27T14:30:00+02:00
   --yes           queue them again; without it, they are only counted
 
-Take a time a few minutes before Redis failed.
+Take a time 6 hours before Redis failed: a job may have been waiting that long to be tried again.
 `;
 
 const sinceSchema = z.iso.datetime({ offset: true });

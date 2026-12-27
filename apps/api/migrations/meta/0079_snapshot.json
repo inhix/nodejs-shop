@@ -1,5 +1,5 @@
 {
-  "id": "98154306-5fc9-417c-b01e-3f8637a90f96",
+  "id": "ab311190-d739-46db-aca1-2b78812f8321",
   "prevId": "a8832b39-4e49-4000-9cc3-25a362d9f82a",
   "version": "7",
   "dialect": "postgresql",
@@ -3528,6 +3528,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5855,79 +5861,6 @@
         "stock_levels_reserved_within_on_hand": {
           "name": "stock_levels_reserved_within_on_hand",
           "value": "\"stock_levels\".\"reserved\" <= \"stock_levels\".\"on_hand\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.support_messages": {
-      "name": "support_messages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "message": {
-          "name": "message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_number": {
-          "name": "order_number",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "locale": {
-          "name": "locale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "support_messages_locale_valid": {
-          "name": "support_messages_locale_valid",
-          "value": "\"support_messages\".\"locale\" IN ('uk', 'en')"
-        },
-        "support_messages_order_number_positive": {
-          "name": "support_messages_order_number_positive",
-          "value": "\"support_messages\".\"order_number\" > 0"
         }
       },
       "isRLSEnabled": false

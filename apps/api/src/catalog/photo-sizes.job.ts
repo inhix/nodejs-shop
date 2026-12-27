@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
-import { desc, notExists, eq } from 'drizzle-orm';
+import { desc, notExists, eq, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -10,14 +10,26 @@ import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { photoSizes } from './catalog.schema.js';
 import {
+  forgetPhotoSizes,
   photoKeys,
   recordPhotoSizes,
+  startPhotoSizes,
   storePhotoSizes,
   UnreadablePhotoError,
+  usedPhotoKeys,
 } from './photo-sizes.js';
 
 /** Photos per run, so the queue's other jobs get their turn while many are waiting. */
 const BATCH = 50;
+
+/**
+ * No new photo is begun after this long, so that a worker told to stop, which waits up to two
+ * minutes for its jobs, is not cut off in the middle of one.
+ */
+const RUN_MS = 60 * 1000;
+
+/** The biggest photos take under a minute, so one started this long ago stopped the worker. */
+const INTERRUPTED_AFTER = sql`now() - interval '10 minutes'`;
 
 /**
  * Makes the smaller copies of every photo that has none yet, newest first (ADR 0027, #648). One job
@@ -25,6 +37,8 @@ const BATCH = 50;
  * the shop shows the original.
  *
  * A photo that cannot be read fails the job once, so that staff hear of it, and is not tried again.
+ * The same goes for one the worker stopped on, perhaps for lack of memory: opened again every
+ * minute, it would hold up receipts, refunds and emails (#686 B1).
  */
 @Injectable()
 export class PhotoSizesJob implements JobHandler<Record<string, never>> {
@@ -41,25 +55,47 @@ export class PhotoSizesJob implements JobHandler<Record<string, never>> {
   ) {}
 
   async handle(): Promise<void> {
-    const waiting = await this.photosWithoutSizes();
-    let unreadable = 0;
-    for (const key of waiting) {
+    const until = Date.now() + RUN_MS;
+    let unreadable = await this.giveUpInterrupted();
+    let made = 0;
+    for (const key of await this.photosWithoutSizes()) {
+      if (Date.now() >= until) break;
+      if (!(await startPhotoSizes(this.db, key))) continue;
       try {
         await storePhotoSizes(this.db, this.storage, key);
+        made += 1;
       } catch (error) {
-        // Anything else, such as storage being down, may pass: the job is tried again.
-        if (!(error instanceof UnreadablePhotoError)) throw error;
-        await recordPhotoSizes(this.db, key, []);
-        this.logger.error({ err: error, key }, 'A photo cannot be read; it is shown as it is');
-        unreadable += 1;
+        const unreadablePhoto = error instanceof UnreadablePhotoError;
+        const inUse = (await usedPhotoKeys(this.db, [key])).has(key);
+        if (unreadablePhoto && inUse) {
+          await recordPhotoSizes(this.db, key, []);
+          this.logger.error({ err: error, key }, 'A photo cannot be read; it is shown as it is');
+          unreadable += 1;
+          continue;
+        }
+        await forgetPhotoSizes(this.db, key);
+        // Deleted while the job ran, so its file is gone: nothing is wrong (#686 B4). Anything else,
+        // such as storage being down, may pass: the job is tried again.
+        if (!unreadablePhoto) throw error;
       }
     }
-    if (waiting.length > unreadable) {
-      this.logger.log({ photos: waiting.length - unreadable }, 'Made smaller photo sizes');
-    }
+    if (made > 0) this.logger.log({ photos: made }, 'Made smaller photo sizes');
     if (unreadable > 0) {
       throw new UnrecoverableError(`${String(unreadable)} photos cannot be read, see the log`);
     }
+  }
+
+  /** Photos the worker stopped on: shown as they are from now on. Returns how many. */
+  private async giveUpInterrupted(): Promise<number> {
+    const interrupted = await this.db
+      .update(photoSizes)
+      .set({ startedAt: null })
+      .where(lt(photoSizes.startedAt, INTERRUPTED_AFTER))
+      .returning({ key: photoSizes.originalKey });
+    for (const { key } of interrupted) {
+      this.logger.error({ key }, 'The worker stopped while opening a photo; it is shown as it is');
+    }
+    return interrupted.length;
   }
 
   private async photosWithoutSizes(): Promise<string[]> {
