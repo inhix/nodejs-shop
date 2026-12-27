@@ -37,7 +37,7 @@ export function SiteFooter({
           </ul>
         </nav>
         {/* As tall as a finger, but on the line of the texts beside them. */}
-        <ContactIcons links={contactLinks} className="lg:-my-3" />
+        <ContactIcons links={contactLinks} className="lg:-my-3 lg:shrink-0 lg:flex-nowrap" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <LanguageSwitcher />
           <p>{t('copyright', { year: new Date().getFullYear(), shop: shopName })}</p>
