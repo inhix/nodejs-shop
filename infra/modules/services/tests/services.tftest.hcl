@@ -84,8 +84,10 @@ run "each_service_reads_only_its_own_secrets" {
       worker     = ["arn:database-app", "arn:redis", "arn:encryption-keys", "arn:monobank", "arn:nova-poshta", "arn:checkbox"]
       storefront = []
       admin      = []
+      migration  = ["arn:database-owner", "arn:database-app"]
+      operator   = ["arn:database-app", "arn:redis", "arn:encryption-keys", "arn:monobank", "arn:nova-poshta", "arn:checkbox"]
     }
-    error_message = "Unexpected access to secrets."
+    error_message = "Unexpected access to secrets. Only the migration may be the database's owner."
   }
 }
 
@@ -103,6 +105,8 @@ run "each_service_fetches_only_its_own_image" {
       worker     = ["arn:repo-api"]
       storefront = ["arn:repo-storefront"]
       admin      = ["arn:repo-admin"]
+      migration  = ["arn:repo-api"]
+      operator   = ["arn:repo-api"]
     }
     error_message = "Unexpected access to images."
   }
@@ -128,15 +132,16 @@ run "only_the_api_and_the_worker_reach_the_photos" {
         one(statement.Resource) => join(" ", statement.Action)
       }
       } == {
-      api    = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
-      worker = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:DeleteObject" }
+      api      = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject s3:DeleteObject" }
+      worker   = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:DeleteObject" }
+      operator = { "arn:photos" = "s3:ListBucket", "arn:photos/*" = "s3:GetObject s3:PutObject" }
     }
     error_message = "Unexpected rights to the photos."
   }
 
   assert {
-    condition     = toset(keys(aws_iam_role.program)) == toset(["api", "worker"])
-    error_message = "The storefront and the admin need no rights in AWS."
+    condition     = toset(keys(aws_iam_role.program)) == toset(["api", "worker", "operator"])
+    error_message = "The storefront, the admin and the migration need no rights in AWS."
   }
 }
 
@@ -165,6 +170,8 @@ run "keeps_logs_for_thirty_days" {
       "/shop-test/worker"     = 30
       "/shop-test/storefront" = 30
       "/shop-test/admin"      = 30
+      "/shop-test/migration"  = 30
+      "/shop-test/operator"   = 30
     }
     error_message = "Every service needs its own log, kept for 30 days."
   }
@@ -266,6 +273,20 @@ run "secrets_are_named_never_shown" {
       }
       storefront = {}
       admin      = {}
+      migration = {
+        DATABASE_URL     = "arn:database-owner:DATABASE_URL::"
+        APP_DATABASE_URL = "arn:database-app:DATABASE_URL::"
+      }
+      operator = {
+        DATABASE_URL         = "arn:database-app:DATABASE_URL::"
+        REDIS_URL            = "arn:redis:REDIS_URL::"
+        ORDER_TOKEN_KEY      = "arn:encryption-keys:ORDER_TOKEN_KEY::"
+        SECOND_FACTOR_KEY    = "arn:encryption-keys:SECOND_FACTOR_KEY::"
+        MONOBANK_TOKEN       = "arn:monobank:MONOBANK_TOKEN::"
+        NOVA_POSHTA_API_KEY  = "arn:nova-poshta:NOVA_POSHTA_API_KEY::"
+        CHECKBOX_LICENSE_KEY = "arn:checkbox:CHECKBOX_LICENSE_KEY::"
+        CHECKBOX_CASHIER_PIN = "arn:checkbox:CHECKBOX_CASHIER_PIN::"
+      }
     }
     error_message = "Unexpected secrets."
   }
@@ -275,12 +296,13 @@ run "programs_are_locked_down" {
   command = apply
 
   assert {
-    condition = alltrue([
-      for definition in aws_ecs_task_definition.service :
-      one(jsondecode(definition.container_definitions)).readonlyRootFilesystem &&
-      one(jsondecode(definition.container_definitions)).linuxParameters.capabilities.drop == ["ALL"]
-    ])
-    error_message = "No program may write to its disk or have special rights."
+    condition = {
+      for name, definition in aws_ecs_task_definition.service : name => (
+        one(jsondecode(definition.container_definitions)).readonlyRootFilesystem &&
+        try(one(jsondecode(definition.container_definitions)).linuxParameters.capabilities.drop == ["ALL"], false)
+      )
+    } == { api = true, worker = true, storefront = true, admin = true, migration = true, operator = false }
+    error_message = "Only the owner's terminal may write to its disk."
   }
 
   assert {
@@ -293,8 +315,8 @@ run "programs_are_locked_down" {
   }
 
   assert {
-    condition     = { for service, definition in aws_ecs_task_definition.service : service => definition.task_role_arn != null } == { api = true, worker = true, storefront = false, admin = false }
-    error_message = "Only the API and the worker have rights in AWS."
+    condition     = { for service, definition in aws_ecs_task_definition.service : service => definition.task_role_arn != null } == { api = true, worker = true, storefront = false, admin = false, migration = false, operator = true }
+    error_message = "Only the API, the worker and the terminal have rights in AWS."
   }
 }
 
@@ -302,7 +324,7 @@ run "starts_and_stops_safely" {
   command = apply
 
   assert {
-    condition     = { for service, definition in aws_ecs_task_definition.service : service => one(jsondecode(definition.container_definitions)).stopTimeout } == { api = 30, worker = 120, storefront = 30, admin = 30 }
+    condition     = { for service, definition in aws_ecs_task_definition.service : service => one(jsondecode(definition.container_definitions)).stopTimeout } == { api = 30, worker = 120, storefront = 30, admin = 30, migration = 120, operator = 30 }
     error_message = "The worker needs 120 seconds to finish its jobs."
   }
 
@@ -397,4 +419,45 @@ run "refuses_a_missing_setting" {
   }
 
   expect_failures = [var.api_settings]
+}
+
+run "only_the_operator_task_has_a_terminal" {
+  command = apply
+
+  assert {
+    condition     = aws_iam_role_policy.terminal.role == aws_iam_role.program["operator"].id && toset(keys(aws_ecs_service.this)) == toset(["api", "worker", "storefront", "admin"])
+    error_message = "The terminal belongs to a task of its own, which no service keeps running."
+  }
+
+  assert {
+    condition     = one(jsondecode(aws_ecs_task_definition.service["operator"].container_definitions)).command == ["sleep", "3600"]
+    error_message = "The terminal must end by itself after an hour."
+  }
+
+  assert {
+    condition     = !one(jsondecode(aws_ecs_task_definition.service["operator"].container_definitions)).readonlyRootFilesystem
+    error_message = "AWS's agent for terminals needs a writable disk."
+  }
+
+  assert {
+    condition     = one(one(aws_ecs_cluster.this.configuration).execute_command_configuration).logging == "NONE"
+    error_message = "What the owner sees can be customers' data and must not be recorded."
+  }
+
+  assert {
+    condition     = output.operator_network == "awsvpcConfiguration={subnets=[subnet-a,subnet-b],securityGroups=[sg-worker],assignPublicIp=DISABLED}"
+    error_message = "The terminal must be reachable by nobody."
+  }
+}
+
+run "one_off_tasks_are_not_restarted_by_a_health_check" {
+  command = apply
+
+  assert {
+    condition = {
+      for name, definition in aws_ecs_task_definition.service :
+      name => can(one(jsondecode(definition.container_definitions)).healthCheck.command)
+    } == { api = true, worker = true, storefront = true, admin = true, migration = false, operator = false }
+    error_message = "Only the services answer a health check; a migration would be killed halfway."
+  }
 }

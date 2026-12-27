@@ -28,8 +28,8 @@ printf '%s' "$PASSWORD" | node dist/users/create-admin.js \
   --email owner@example.com --first-name Ім'я --last-name Прізвище --password-stdin
 ```
 
-In AWS this runs as a one-off ECS task from the API image, with the password read from
-Secrets Manager into stdin (the task definition is added in Phase 8).
+On AWS there is a terminal for it, which asks for the password as above
+([staging.md](staging.md#open-a-terminal)).
 
 ## Promote an existing user
 

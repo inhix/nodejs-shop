@@ -19,10 +19,10 @@ variable "secret_arns" {
 
   validation {
     condition = alltrue([
-      for name in ["database-app", "redis", "encryption-keys", "nova-poshta", "checkbox"] :
+      for name in ["database-owner", "database-app", "redis", "encryption-keys", "nova-poshta", "checkbox"] :
       contains(keys(var.secret_arns), name)
     ])
-    error_message = "The API does not start without database-app, redis, encryption-keys, nova-poshta and checkbox."
+    error_message = "Nothing starts without database-owner, database-app, redis, encryption-keys, nova-poshta and checkbox."
   }
 }
 
