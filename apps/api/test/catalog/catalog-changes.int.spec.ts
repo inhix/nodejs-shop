@@ -13,8 +13,10 @@ import { createApp } from '../../src/app.factory.js';
 import { catalogChanged } from '../../src/catalog/catalog.events.js';
 import type { CatalogChanged } from '../../src/catalog/catalog.events.js';
 import { categories, productImages } from '../../src/catalog/catalog.schema.js';
-import { REFRESHED_BY_ITSELF_MS, RefreshShopJob } from '../../src/catalog/refresh-shop.job.js';
+import { RefreshShopJob, RefreshShopStockJob } from '../../src/catalog/refresh-shop.job.js';
+import { REFRESHED_BY_ITSELF_MS, ShopRefresher } from '../../src/catalog/shop-refresher.js';
 import { parseConfig } from '../../src/config/config.js';
+import type { StockMoved } from '../../src/inventory/inventory.events.js';
 import { envelopeOf, outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import type { EventEnvelope } from '../../src/platform/outbox/outbox-event.js';
 import { hashPassword } from '../../src/users/password.js';
@@ -245,7 +247,8 @@ describe('telling the storefront what staff changed (#643, real Postgres)', () =
       await new Promise((resolve) => storefront.close(resolve));
     });
 
-    const job = () => new RefreshShopJob(database.db, { storefrontUrl: url, secret: SECRET });
+    const refresher = () => new ShopRefresher(database.db, { storefrontUrl: url, secret: SECRET });
+    const job = () => new RefreshShopJob(refresher());
 
     async function lastEvent(): Promise<EventEnvelope<CatalogChanged>> {
       return job().schema.parse((await events()).at(-1));
@@ -289,10 +292,9 @@ describe('telling the storefront what staff changed (#643, real Postgres)', () =
 
     it('fails when the shop does not answer, until the change shows by itself', async () => {
       await newProduct();
-      const down = new RefreshShopJob(database.db, {
-        storefrontUrl: 'http://127.0.0.1:1',
-        secret: SECRET,
-      });
+      const down = new RefreshShopJob(
+        new ShopRefresher(database.db, { storefrontUrl: 'http://127.0.0.1:1', secret: SECRET }),
+      );
       const event = await lastEvent();
       await expect(down.handle(event)).rejects.toThrow();
       const occurredAt = new Date(Date.now() - REFRESHED_BY_ITSELF_MS - 1).toISOString();
@@ -301,8 +303,76 @@ describe('telling the storefront what staff changed (#643, real Postgres)', () =
 
     it('does nothing when no secret is set', async () => {
       await newProduct();
-      await new RefreshShopJob(database.db, undefined).handle(await lastEvent());
+      await new RefreshShopJob(new ShopRefresher(database.db, undefined)).handle(await lastEvent());
       expect(received).toEqual([]);
+    });
+
+    describe('after an order', () => {
+      const moved = (variants: StockMoved['variants'], occurredAt = new Date().toISOString()) =>
+        new RefreshShopStockJob(database.db, refresher()).handle({
+          eventId: randomUUID(),
+          type: 'stock.moved',
+          aggregateType: 'order',
+          aggregateId: randomUUID(),
+          occurredAt,
+          payload: { variants },
+        });
+
+      it.each([
+        ['sold out', 1, 0, true],
+        ['came back', 0, 1, true],
+        ['has some left', 5, 1, false],
+        ['stays sold out', 0, 0, false],
+      ])('refreshes a product when it turned: %s', async (_what, before, after, refreshed) => {
+        const product = await newProduct();
+        await moved([{ variantId: product.variants[0]?.id ?? '', before, after }]);
+        expect(received.map(({ body }) => body)).toEqual(
+          refreshed ? [{ products: [product.slug] }] : [],
+        );
+      });
+
+      it('counts a fabric as sold out below its minimum cut', async () => {
+        const response = await call('POST', '/admin/products', {
+          categoryId,
+          name: { uk: unique('Льон') },
+          slug: unique('lon'),
+          variants: [
+            {
+              sku: unique('CH'),
+              measure: 'length',
+              pricePerMetre: { amount: 50_000, currency: 'UAH' },
+              minQuantity: 5,
+              quantityStep: 1,
+              attributes: {},
+            },
+          ],
+        });
+        const fabric = adminProductSchema.parse(response.json());
+        const variantId = fabric.variants[0]?.id ?? '';
+        await moved([{ variantId, before: 20, after: 5 }]);
+        expect(received).toEqual([]);
+        await moved([{ variantId, before: 5, after: 4 }]);
+        expect(received.map(({ body }) => body)).toEqual([{ products: [fabric.slug] }]);
+      });
+
+      it('names each product of the order that turned once, and no other', async () => {
+        const [turned, other] = [await newProduct(), await newProduct()];
+        await moved([
+          ...turned.variants.map(({ id }) => ({ variantId: id, before: 1, after: 0 })),
+          ...other.variants.map(({ id }) => ({ variantId: id, before: 9, after: 8 })),
+        ]);
+        expect(received.map(({ body }) => body)).toEqual([{ products: [turned.slug] }]);
+      });
+
+      it('leaves out a variant deleted since, and an event too old to matter', async () => {
+        const product = await newProduct();
+        const variantId = product.variants[0]?.id ?? '';
+        const old = new Date(Date.now() - REFRESHED_BY_ITSELF_MS - 1).toISOString();
+        await moved([{ variantId, before: 1, after: 0 }], old);
+        await call('DELETE', `/admin/variants/${variantId}?version=1`);
+        await moved([{ variantId, before: 1, after: 0 }]);
+        expect(received).toEqual([]);
+      });
     });
   });
 });
