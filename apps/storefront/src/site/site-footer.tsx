@@ -21,24 +21,26 @@ export function SiteFooter({
   const tLegal = useTranslations('Legal');
   return (
     <footer className="bg-muted">
-      <div className="mx-auto flex max-w-310 flex-col gap-4 px-4 py-8 md:px-8 text-sm text-muted-foreground lg:flex-row lg:items-start lg:justify-between">
-        <nav aria-label={tLegal('footerLabel')}>
-          <ul className="flex flex-wrap gap-x-5 gap-y-2">
-            {LEGAL_PAGES.map((page) => (
-              <li key={page}>
-                <Link
-                  href={`/${page}`}
-                  className="underline underline-offset-4 hover:text-foreground"
-                >
-                  {tLegal(`titles.${page}`)}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        {/* As tall as a finger, but on the line of the texts beside them. */}
-        <ContactIcons links={contactLinks} className="lg:-my-3 lg:shrink-0 lg:flex-nowrap" />
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <div className="mx-auto max-w-310 px-4 py-8 text-sm text-muted-foreground md:px-8">
+        {/* Side by side only where the links fit in one line beside six icons, in both languages. */}
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <nav aria-label={tLegal('footerLabel')}>
+            <ul className="flex flex-wrap gap-x-5 gap-y-2">
+              {LEGAL_PAGES.map((page) => (
+                <li key={page}>
+                  <Link
+                    href={`/${page}`}
+                    className="underline underline-offset-4 hover:text-foreground"
+                  >
+                    {tLegal(`titles.${page}`)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <ContactIcons links={contactLinks} className="xl:shrink-0 xl:flex-nowrap" />
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t pt-4">
           <LanguageSwitcher />
           <p>{t('copyright', { year: new Date().getFullYear(), shop: shopName })}</p>
         </div>
