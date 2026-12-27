@@ -216,6 +216,25 @@ run "a_list_closes_both_apps_but_not_the_webhooks" {
   }
 }
 
+run "the_worker_may_only_refresh_the_storefront" {
+  command = apply
+
+  variables {
+    allowed_cidrs = ["203.0.113.7/32"]
+    worker_cidrs  = ["198.51.100.9/32"]
+  }
+
+  assert {
+    condition = (
+      flatten([for c in aws_lb_listener_rule.refresh[0].condition : [for h in c.host_header : h.values]]) == [var.domain_name] &&
+      flatten([for c in aws_lb_listener_rule.refresh[0].condition : [for p in c.path_pattern : p.values]]) == ["/api/refresh"] &&
+      flatten([for c in aws_lb_listener_rule.refresh[0].condition : [for s in c.source_ip : s.values]]) == ["198.51.100.9/32"] &&
+      aws_lb_listener_rule.refresh[0].action[0].target_group_arn == aws_lb_target_group.this["storefront"].arn
+    )
+    error_message = "The worker's address must open nothing but the storefront's /api/refresh."
+  }
+}
+
 run "refuses_more_ranges_than_a_rule_can_hold" {
   command = plan
 

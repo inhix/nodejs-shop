@@ -184,6 +184,38 @@ resource "aws_lb_listener_rule" "app" {
   }
 }
 
+# The worker tells the storefront at its public address what staff changed (#643). allowed_cidrs names
+# people, not our own network, so it gets this one path. The storefront checks a key as well.
+resource "aws_lb_listener_rule" "refresh" {
+  count = length(var.worker_cidrs) > 0 ? 1 : 0
+
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 50
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.this["storefront"].arn
+  }
+
+  condition {
+    host_header {
+      values = [local.hosts.storefront]
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/api/refresh"]
+    }
+  }
+
+  condition {
+    source_ip {
+      values = var.worker_cidrs
+    }
+  }
+}
+
 # HTTPS ends at the public load balancer. From here on requests stay inside the VPC, between groups
 # that accept only each other. Accepted by the repository owner on 2026-12-26 (#598).
 #trivy:ignore:AWS-0054:exp:2027-06-26

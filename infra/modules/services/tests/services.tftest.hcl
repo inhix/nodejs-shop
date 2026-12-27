@@ -13,6 +13,10 @@ mock_provider "aws" {
     defaults = { arn = "arn:logs" }
   }
 
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = { arn = "arn:storefront-refresh" }
+  }
+
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::123456789012:role/mock" }
   }
@@ -81,8 +85,8 @@ run "each_service_reads_only_its_own_secrets" {
       } == {
       # LiqPay and GitHub are not used here, so nobody may ask for them.
       api        = ["arn:database-app", "arn:redis", "arn:encryption-keys", "arn:monobank", "arn:nova-poshta", "arn:checkbox", "arn:anthropic"]
-      worker     = ["arn:database-app", "arn:redis", "arn:encryption-keys", "arn:monobank", "arn:nova-poshta", "arn:checkbox"]
-      storefront = []
+      worker     = ["arn:database-app", "arn:redis", "arn:encryption-keys", "arn:monobank", "arn:nova-poshta", "arn:checkbox", "arn:storefront-refresh"]
+      storefront = ["arn:storefront-refresh"]
       admin      = []
       migration  = ["arn:database-owner", "arn:database-app"]
       operator   = ["arn:database-app", "arn:redis", "arn:encryption-keys", "arn:monobank", "arn:nova-poshta", "arn:checkbox"]
@@ -262,17 +266,20 @@ run "secrets_are_named_never_shown" {
         ANTHROPIC_API_KEY    = "arn:anthropic:ANTHROPIC_API_KEY::"
       }
       worker = {
-        DATABASE_URL         = "arn:database-app:DATABASE_URL::"
-        REDIS_URL            = "arn:redis:REDIS_URL::"
-        ORDER_TOKEN_KEY      = "arn:encryption-keys:ORDER_TOKEN_KEY::"
-        SECOND_FACTOR_KEY    = "arn:encryption-keys:SECOND_FACTOR_KEY::"
-        MONOBANK_TOKEN       = "arn:monobank:MONOBANK_TOKEN::"
-        NOVA_POSHTA_API_KEY  = "arn:nova-poshta:NOVA_POSHTA_API_KEY::"
-        CHECKBOX_LICENSE_KEY = "arn:checkbox:CHECKBOX_LICENSE_KEY::"
-        CHECKBOX_CASHIER_PIN = "arn:checkbox:CHECKBOX_CASHIER_PIN::"
+        DATABASE_URL              = "arn:database-app:DATABASE_URL::"
+        REDIS_URL                 = "arn:redis:REDIS_URL::"
+        ORDER_TOKEN_KEY           = "arn:encryption-keys:ORDER_TOKEN_KEY::"
+        SECOND_FACTOR_KEY         = "arn:encryption-keys:SECOND_FACTOR_KEY::"
+        MONOBANK_TOKEN            = "arn:monobank:MONOBANK_TOKEN::"
+        NOVA_POSHTA_API_KEY       = "arn:nova-poshta:NOVA_POSHTA_API_KEY::"
+        CHECKBOX_LICENSE_KEY      = "arn:checkbox:CHECKBOX_LICENSE_KEY::"
+        CHECKBOX_CASHIER_PIN      = "arn:checkbox:CHECKBOX_CASHIER_PIN::"
+        STOREFRONT_REFRESH_SECRET = "arn:storefront-refresh:STOREFRONT_REFRESH_SECRET::"
       }
-      storefront = {}
-      admin      = {}
+      storefront = {
+        STOREFRONT_REFRESH_SECRET = "arn:storefront-refresh:STOREFRONT_REFRESH_SECRET::"
+      }
+      admin = {}
       migration = {
         DATABASE_URL     = "arn:database-owner:DATABASE_URL::"
         APP_DATABASE_URL = "arn:database-app:DATABASE_URL::"
@@ -289,6 +296,28 @@ run "secrets_are_named_never_shown" {
       }
     }
     error_message = "Unexpected secrets."
+  }
+}
+
+run "keeps_a_deleted_refresh_key_only_where_the_environment_stays" {
+  command = plan
+
+  assert {
+    condition     = aws_secretsmanager_secret.refresh.recovery_window_in_days == 30
+    error_message = "A deleted secret must be recoverable for 30 days."
+  }
+}
+
+run "a_disposable_environment_can_be_made_again_at_once" {
+  command = plan
+
+  variables {
+    disposable = true
+  }
+
+  assert {
+    condition     = aws_secretsmanager_secret.refresh.recovery_window_in_days == 0
+    error_message = "The name would stay reserved for 30 days."
   }
 }
 

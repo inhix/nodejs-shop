@@ -189,6 +189,9 @@ the shop: the old password goes on working until the next change. Replace the se
 that they use the new one. If the old one has leaked, raise the number a second time after that,
 and replace the services once more.
 
+The key with which the worker tells the storefront what staff changed is made by Terraform too. For a new
+one, raise `secret_string_wo_version` in `modules/services/refresh-key.tf`, apply and make a release.
+
 ## Notes
 
 - **State encryption** uses SSE-S3 (AWS-managed keys). A customer-managed KMS key is an

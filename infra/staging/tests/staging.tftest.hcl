@@ -78,3 +78,12 @@ run "runs_as_staging" {
     error_message = "Staging must take test payments only, with one copy of each program."
   }
 }
+
+run "the_worker_can_refresh_the_storefront" {
+  command = plan
+
+  assert {
+    condition     = module.load_balancers.worker_can_refresh
+    error_message = "Staging lets only listed visitors in, so staff's changes would show after five minutes."
+  }
+}
