@@ -70,7 +70,7 @@ Nothing queues jobs yet: there is no worker process and no scheduler.
 ### Queues
 
 One queue per consuming module: `notifications`, `fiscalization`, `payments`, `orders`,
-`inventory`, `shipping`, `housekeeping`. A slow or failing provider then fills only its own
+`inventory`, `shipping`, `catalog` (#643), `housekeeping`. A slow or failing provider then fills only its own
 queue: a Checkbox outage never delays order emails.
 
 Concurrency is set per queue, in `QUEUE_CONCURRENCY` next to the queue names in `queues.ts`: the
@@ -85,6 +85,7 @@ where those jobs cannot get in each other's way.
   lock covers only opening and closing the shift (ADR 0021).
 - `payments`: 1. Refunds are not yet safe to run side by side.
 - `shipping`: 1. Nova Poshta rate-limits its API (ADR 0020).
+- `catalog`: 5 (#643). Messages to the storefront, which may repeat or change order.
 - `orders`, `inventory`, `housekeeping`: 1. Scheduled catch-up jobs; parallelism gains nothing.
 
 ### Outbox

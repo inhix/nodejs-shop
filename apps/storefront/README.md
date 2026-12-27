@@ -20,15 +20,16 @@ a `.env` file.
 Validated with Zod when the server starts (`src/instrumentation.ts`). On invalid values the
 process prints the variable names (never the values) and exits with code 1.
 
-| Variable               | Required | Notes                                                                                             |
-| ---------------------- | -------- | ------------------------------------------------------------------------------------------------- |
-| `API_URL`              | yes      | `http(s)://` URL of the API, used on the server only                                              |
-| `ASSETS_BASE_URL`      | yes      | Same value as the API's; pages may load images from its origin (ADR 0027); https once indexable   |
-| `STOREFRONT_URL`       | yes      | The shop's public address, same value as the API's; an origin without a path                      |
-| `STOREFRONT_INDEXABLE` | no       | `true` lets search engines index the shop; off by default                                         |
-| `SELLER_*`             | no       | The seller's details on the legal pages; all required once `STOREFRONT_INDEXABLE=true`            |
-| `PAYMENT_FORM_ORIGINS` | no       | Comma-separated origins a payment form may be posted to (LiqPay); default `https://www.liqpay.ua` |
-| `STOREFRONT_PORT`      | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run                  |
+| Variable                    | Required | Notes                                                                                                       |
+| --------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `API_URL`                   | yes      | `http(s)://` URL of the API, used on the server only                                                        |
+| `ASSETS_BASE_URL`           | yes      | Same value as the API's; pages may load images from its origin (ADR 0027); https once indexable             |
+| `STOREFRONT_URL`            | yes      | The shop's public address, same value as the API's; an origin without a path                                |
+| `STOREFRONT_INDEXABLE`      | no       | `true` lets search engines index the shop; off by default                                                   |
+| `STOREFRONT_REFRESH_SECRET` | no       | Same value as the worker's, 32+ characters: staff's changes show at once (#643); unset, within five minutes |
+| `SELLER_*`                  | no       | The seller's details on the legal pages; all required once `STOREFRONT_INDEXABLE=true`                      |
+| `PAYMENT_FORM_ORIGINS`      | no       | Comma-separated origins a payment form may be posted to (LiqPay); default `https://www.liqpay.ua`           |
+| `STOREFRONT_PORT`           | no       | Dev server port, default `3001`. Root `pnpm dev` sets it (and `API_URL`) per run                            |
 
 ## Calling the API
 
@@ -44,6 +45,8 @@ process prints the variable names (never the values) and exits with code 1.
 - `getKeptApiClient()` (`src/kept-api-client.ts`): the same data on what renders per request (the
   home page, the header's categories and popular searches). It keeps answers itself for five
   minutes. Both go on with the last good answer while the API is down.
+- `POST /api/refresh` (`src/shop-refresh.ts`): the worker says which products or categories staff
+  changed, and both clients forget those answers before the five minutes are over (#643).
 - `src/session/`: the `__Host-session` cookie (httpOnly, Secure, SameSite=Lax, Max-Age from the
   API's `expiresAt`). Set and clear it only in server actions or route handlers.
 - `toApiError(error, response)` (`src/api-error/`): Problem Details to

@@ -136,7 +136,7 @@ held for each cached `fetch` on the home page and in the header's menu.
   product page made put its own answer in place of the kept one, which was then asked for again.
 - **Catalog pages** ask the API for a category that is not in the kept list before they answer 404,
   so a new one works at once. A renamed or deleted one can take five minutes to change there.
-  *Added by #636, 2026-12-27:* a category's text and search fields are not kept at all: staff look
+  *Amended by #643, 2026-12-27:* at once, see below. *Added by #636:* a category's text and search fields are not kept at all: staff look
   at the page right after they save, and the answer is a cheap one.
 - **When the API is down pages are still served.** Each client remembers the last good answer of
   the 1,000 addresses it refreshed last (some megabytes) and uses it on no answer, a 5xx or a 429,
@@ -159,3 +159,30 @@ held for each cached `fetch` on the home page and in the header's menu.
   minutes, but it needs an outbox event, a job, a secret and a shared cache once there are several
   servers, and it does not cover stock that customers buy. It can be added on top. *Price and stock
   read live on the product page:* one API request per view, and none to show while the API is down.
+
+### Staff's changes show at once (#643, 2026-12-27)
+
+Five minutes was fine for customers but not for staff: they save, look at the shop, see the old
+page in one language and the new one in the other, and save again.
+
+- A saved product (with its variants, photos and stock) or category writes `catalog.changed` in the
+  same transaction (ADR 0018). The worker's `catalog.refresh_shop` job sends the storefront
+  `POST /api/refresh` with `STOREFRONT_REFRESH_SECRET` as a bearer token. In practice this takes a
+  second or two.
+- **Product pages** are found by tag. Every answer Next.js keeps has the tag `catalog`, and a
+  product's own answer also `product:<slug>`. A changed product drops its page under all its
+  addresses, former ones too. A changed category drops every page, as each one shows its category.
+  `expire: 0` makes the next visitor wait for the new page instead of seeing the old one once more.
+- **Answers kept in memory** (`getKeptApiClient()`, the proxy's known products) carry the number of
+  changes at the time they were asked for; any change makes all of them out of date. The number is
+  on `globalThis`, because Next.js loads a module separately for pages, route handlers and the
+  proxy.
+- **The five minutes stay** for everything else, and as the fallback: without the secret, or while
+  the message cannot be delivered. The job stops trying after ten minutes, when the change shows
+  anyway.
+- **Not covered:** a changed product's card under "similar" on other products' pages (five
+  minutes), and more than one storefront process: the message reaches one of them. Several would
+  need a shared cache handler (Redis) or a message to each.
+- *Alternatives:* the admin calling the storefront after a save, which loses the message when
+  either is down and misses changes made any other way; no keeping at all, which makes every
+  product view cost the API several requests.

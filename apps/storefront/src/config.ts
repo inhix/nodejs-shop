@@ -44,6 +44,11 @@ export const configSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     /**
+     * What the worker proves itself with when it says that staff changed the catalog (#643): the
+     * same value there. Unset, changes show within five minutes.
+     */
+    STOREFRONT_REFRESH_SECRET: z.string().min(32).optional(),
+    /**
      * Where product images are served from (ADR 0015): the same value the API has. Only its
      * origin is used, to let pages load images from it (ADR 0027).
      */

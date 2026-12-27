@@ -29,8 +29,10 @@ import { ValidationProblemException } from '../http/validation.js';
 import { InventoryService, NO_STOCK } from '../inventory/inventory.service.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { writeCatalogChanged } from './catalog.events.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
 import { categoryScope } from './category-summaries.js';
 import {
@@ -364,6 +366,7 @@ export class AdminProductsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
@@ -531,6 +534,7 @@ export class AdminProductsService {
         await this.inventory.createStockLevel(variant.id, tx);
         await this.recordVariantCreated(variant, context, tx);
       }
+      await writeCatalogChanged(this.outbox, 'product', product.id, tx);
       return this.productResponse(product, variants, tx);
     });
   }
@@ -590,6 +594,7 @@ export class AdminProductsService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'product', id, tx);
       return this.productResponse(updated, variants, tx);
     });
   }
@@ -622,6 +627,7 @@ export class AdminProductsService {
           tx,
         );
       }
+      await writeCatalogChanged(this.outbox, 'product', id, tx);
     });
   }
 
@@ -650,6 +656,7 @@ export class AdminProductsService {
       if (variant === undefined) throw new Error('Variant insert returned no row');
       await this.inventory.createStockLevel(variant.id, tx);
       await this.recordVariantCreated(variant, context, tx);
+      await writeCatalogChanged(this.outbox, 'product', productId, tx);
       return this.variantResponse(variant, tx);
     });
   }
@@ -722,6 +729,7 @@ export class AdminProductsService {
         context,
         tx,
       );
+      await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
       return this.variantResponse(updated, tx);
     });
   }
@@ -775,6 +783,7 @@ export class AdminProductsService {
           tx,
         );
       }
+      await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
     });
   }
 
@@ -792,8 +801,10 @@ export class AdminProductsService {
     context: AuditContext,
   ): Promise<VariantStock> {
     return this.db.transaction(async (tx) => {
-      await shareActiveVariant(tx, variantId);
-      return this.inventory.setAvailable(variantId, request, context, tx);
+      const { productId } = await shareActiveVariant(tx, variantId);
+      const stock = await this.inventory.setAvailable(variantId, request, context, tx);
+      await writeCatalogChanged(this.outbox, 'product', productId, tx);
+      return stock;
     });
   }
 
@@ -870,7 +881,7 @@ async function lockActiveVariant(tx: Transaction, id: string): Promise<VariantRo
 /** A variant that is not deleted, of a product that is not deleted. */
 function activeVariantQuery(executor: DbExecutor, id: string) {
   return executor
-    .select({ id: productVariants.id })
+    .select({ id: productVariants.id, productId: productVariants.productId })
     .from(productVariants)
     .innerJoin(products, eq(products.id, productVariants.productId))
     .where(
@@ -889,9 +900,10 @@ async function findActiveVariant(executor: DbExecutor, id: string): Promise<void
 }
 
 /** An existing variant of an existing product, held `FOR SHARE` until the transaction ends. */
-async function shareActiveVariant(tx: Transaction, id: string): Promise<void> {
+async function shareActiveVariant(tx: Transaction, id: string): Promise<{ productId: string }> {
   const [variant] = await activeVariantQuery(tx, id).for('share', { of: productVariants });
   if (variant === undefined) throw notFound('variant');
+  return variant;
 }
 
 /** Holds the category `FOR SHARE`: a concurrent delete of it waits for this transaction. */
