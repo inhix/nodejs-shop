@@ -1,3 +1,4 @@
+import { SHOP_NAMES } from '../stack/stack-config.js';
 import { checkAccessibility, expect, hydrated, test } from './shop.js';
 
 test('the phone menu lists the categories and closes on the way to one @phone', async ({
@@ -207,4 +208,39 @@ test('the panel shows popular searches, and one picked becomes a recent one @pho
     panel.getByRole('group', { name: 'Нещодавно ви шукали' }).getByRole('option'),
   ).toHaveText(['шапка']);
   await expect(popular).toHaveCount(0);
+});
+
+// #666: a page made during the build would keep the neutral name. Password reset and email
+// confirmation once were, and a product's page is kept in memory, so they are here too.
+test('every page carries the shop’s own name @phone', async ({ page }) => {
+  const { SHOP_NAME_UK: uk, SHOP_NAME_EN: en, SHOP_DESCRIPTION_UK: about } = SHOP_NAMES;
+  const expectName = async (path: string, name: string) => {
+    await page.goto(path);
+    await expect(page.getByRole('banner').getByRole('link', { name, exact: true })).toBeVisible();
+    await expect(page.getByRole('contentinfo')).toContainText(name);
+    expect(await page.title()).toContain(name);
+    await expect(page.locator('body')).not.toContainText(/© \d+ (Магазин|Shop)/);
+  };
+
+  await expectName('/', uk);
+  expect(await page.title()).toBe(uk);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', about);
+  const data = await page.locator('script[type="application/ld+json"]').allTextContents();
+  const named = data.map((text) => JSON.parse(text) as { '@type': string; name?: string });
+  for (const type of ['Organization', 'WebSite']) {
+    expect(named.find((entry) => entry['@type'] === type)?.name).toBe(uk);
+  }
+
+  await page.goto('/catalog');
+  await page.getByRole('main').locator('a[href*="/product/"]').first().click();
+  await expect(page).toHaveURL(/\/product\//);
+  const product = new URL(page.url()).pathname;
+  for (const path of [product, '/reset-password', '/verify-email', '/no-such-page']) {
+    await expectName(path, uk);
+  }
+  await expectName('/en', en);
+  await expectName('/en/reset-password', en);
+  await page.goto('/en');
+  // Not set in English: the neutral text, not the Ukrainian one.
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /^An online/);
 });

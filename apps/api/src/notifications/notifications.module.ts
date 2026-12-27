@@ -2,6 +2,7 @@ import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 
+import { DEFAULT_SHOP_NAME } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { awsTimeouts } from '../platform/aws-timeouts.js';
@@ -71,7 +72,8 @@ export function emailSettings(config: AppConfig): EmailSettings | undefined {
     return undefined;
   }
   return {
-    from: { address: EMAIL_FROM, name: config.EMAIL_FROM_NAME ?? null },
+    from: { address: EMAIL_FROM, name: config.EMAIL_FROM_NAME ?? config.SHOP_NAME_UK ?? null },
+    shopName: config.SHOP_NAME_UK ?? DEFAULT_SHOP_NAME,
     replyTo: SUPPORT_EMAIL,
     storefrontUrl: STOREFRONT_URL,
     staffAlertEmail: config.STAFF_ALERT_EMAIL ?? null,

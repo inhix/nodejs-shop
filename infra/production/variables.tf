@@ -21,7 +21,7 @@ variable "api_settings" {
 }
 
 variable "storefront_settings" {
-  description = "STOREFRONT_INDEXABLE and the seller's details for the legal pages, SELLER_*."
+  description = "STOREFRONT_INDEXABLE, the shop's name and description, and the seller's details for the legal pages, SELLER_*."
   type        = map(string)
 }
 

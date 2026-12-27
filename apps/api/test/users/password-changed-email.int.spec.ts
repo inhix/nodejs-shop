@@ -35,6 +35,7 @@ describe('the email about a changed password (real Postgres)', () => {
     job = new PasswordChangedEmailJob(
       new EmailService(database.db, sender, {
         from: { address: 'no-reply@shop.example.ua', name: null },
+        shopName: 'Магазин',
         replyTo: 'help@shop.example.ua',
         storefrontUrl: 'https://shop.example.ua',
         staffAlertEmail: null,

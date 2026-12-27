@@ -39,17 +39,23 @@ export function breadcrumbList(items: readonly { name: string; url: string }[]) 
 }
 
 /**
- * schema.org Organization for the home page (#340): the seller's name (the shop's while it is
- * not set), the shop's address and whichever contacts are set.
+ * schema.org Organization for the home page (#340): the shop's name, the seller's as its legal
+ * name (#666), the shop's address and whichever contacts are set.
  */
 export function organizationData(seller: SellerDetails, shopName: string) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: seller.sellerName ?? shopName,
+    name: shopName,
+    ...(seller.sellerName === undefined ? {} : { legalName: seller.sellerName }),
     url: seller.shopUrl,
     ...(seller.sellerEmail === undefined ? {} : { email: seller.sellerEmail }),
     ...(seller.sellerPhone === undefined ? {} : { telephone: seller.sellerPhone }),
     ...(seller.sellerAddress === undefined ? {} : { address: seller.sellerAddress }),
   };
+}
+
+/** schema.org WebSite for the home page (#666): the name Google shows above the shop's results. */
+export function websiteData(shopName: string, shopUrl: string) {
+  return { '@context': 'https://schema.org', '@type': 'WebSite', name: shopName, url: shopUrl };
 }

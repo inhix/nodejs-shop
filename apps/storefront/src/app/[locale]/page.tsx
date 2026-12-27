@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 
 import { ProductCard } from '../../catalog/product-card';
+import { getConfig } from '../../config';
 import { CategoryIndex } from '../../home/category-index';
 import { homeCategories } from '../../home/home-categories';
 import { HERO_NEWEST, HOME_GRID, homeFabrics } from '../../home/home-fabrics';
@@ -17,15 +18,15 @@ import {
 } from '../../seo/public-catalog';
 import { JsonLd } from '../../seo/json-ld';
 import { publicPageMetadata } from '../../seo/site-metadata';
-import { organizationData } from '../../seo/structured-data';
+import { organizationData, websiteData } from '../../seo/structured-data';
+import { shopDescription, shopName } from '../../site/shop-name';
 
 // Rendered per request from the API's cached answers (5 minutes): the build has no API.
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: PageProps<'/[locale]'>): Promise<Metadata> {
   const locale: Locale = (await params).locale === 'en' ? 'en' : 'uk';
-  const t = await getTranslations({ locale, namespace: 'Home' });
-  return { description: t('description'), ...publicPageMetadata('/', locale) };
+  return { description: await shopDescription(locale), ...publicPageMetadata('/', locale) };
 }
 
 /**
@@ -36,7 +37,7 @@ export async function generateMetadata({ params }: PageProps<'/[locale]'>): Prom
 export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const locale: Locale = (await params).locale === 'en' ? 'en' : 'uk';
   const t = await getTranslations({ locale, namespace: 'Home' });
-  const tShop = await getTranslations({ locale, namespace: 'Shop' });
+  const name = await shopName(locale);
   const [categories, newest, popular] = await Promise.all([
     getPublicCategories(locale),
     getNewestProducts(locale, HERO_NEWEST + HOME_GRID),
@@ -46,7 +47,8 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const { hero, grid } = homeFabrics(newest.ok ? newest.data.items : [], popular);
   return (
     <div className="flex flex-col gap-14 max-md:gap-10">
-      <JsonLd data={organizationData(sellerDetails(), tShop('name'))} />
+      <JsonLd data={organizationData(sellerDetails(), name)} />
+      <JsonLd data={websiteData(name, getConfig().STOREFRONT_URL)} />
       <HomeHero newest={hero} />
       {listed.length > 0 && (
         <section aria-labelledby="home-categories" className="flex flex-col gap-4">

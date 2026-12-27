@@ -6,11 +6,20 @@ import { z } from 'zod';
 export const LIQPAY_CHECKOUT_ORIGIN = 'https://www.liqpay.ua';
 
 /** Server-only settings. Never prefix these with NEXT_PUBLIC_: they must not reach the browser. */
-/** A seller detail: trimmed text, at most a line or two; empty counts as unset. */
+/** A seller detail or the shop's description: trimmed text, at most a line or two; empty counts as unset. */
 const sellerField = z
   .string()
   .trim()
   .max(300)
+  .optional()
+  .transform((value) => (value === '' ? undefined : value));
+
+/** The shop's name: one short line (it stands in the header and in every page's title). */
+const shopNameField = z
+  .string()
+  .trim()
+  .max(40)
+  .regex(/^\P{Cc}*$/u)
   .optional()
   .transform((value) => (value === '' ? undefined : value));
 
@@ -77,6 +86,15 @@ export const configSchema = z
         return origins;
       }),
     /**
+     * The shop's own name, and what search engines show under its home page (#666): never
+     * committed. Unset, the neutral texts of `messages/` are used. The Ukrainian name also stands
+     * in for the English one; an unset description falls back in its own language.
+     */
+    SHOP_NAME_UK: shopNameField,
+    SHOP_NAME_EN: shopNameField,
+    SHOP_DESCRIPTION_UK: sellerField,
+    SHOP_DESCRIPTION_EN: sellerField,
+    /**
      * The seller's details on the legal pages and in the shop's structured data (#340): never
      * committed. Optional while the shop is not indexable (a placeholder shows instead), required
      * once it is, so the live shop cannot start without them.
@@ -89,6 +107,10 @@ export const configSchema = z
     SELLER_HOURS: sellerField,
   })
   .superRefine((config, context) => {
+    // Ukrainian is the default language: its pages must not keep the neutral name.
+    if (config.SHOP_NAME_EN !== undefined && config.SHOP_NAME_UK === undefined) {
+      context.addIssue({ code: 'custom', path: ['SHOP_NAME_UK'], message: 'Needed too' });
+    }
     if (!config.STOREFRONT_INDEXABLE) return;
     // The live shop: photos over http would not load on its https pages.
     if (!config.ASSETS_BASE_URL.startsWith('https://')) {

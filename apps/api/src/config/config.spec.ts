@@ -308,6 +308,14 @@ describe('production guards (#185 J2)', () => {
     ).toMatchObject({ MAILPIT_URL: 'http://127.0.0.1:8025', SES_REGION: 'eu-central-1' });
   });
 
+  it('takes the shop’s own name, one short line; empty counts as unset (#666)', () => {
+    expect(parseConfig({ ...REQUIRED, SHOP_NAME_UK: ' Льон ' }).SHOP_NAME_UK).toBe('Льон');
+    expect(parseConfig({ ...REQUIRED, SHOP_NAME_UK: '' }).SHOP_NAME_UK).toBeUndefined();
+    for (const name of ['Льон\nі шовк', 'Л'.repeat(41)]) {
+      expect(validationErrorFor({ ...REQUIRED, SHOP_NAME_UK: name }).issues).toHaveLength(1);
+    }
+  });
+
   it('needs SUPPORT_EMAIL with SES everywhere; Mailpit starts without it (#476 U3)', () => {
     const env = {
       ...REQUIRED,

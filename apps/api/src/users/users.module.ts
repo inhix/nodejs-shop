@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
+import { DEFAULT_SHOP_NAME } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { CartModule } from '../cart/cart.module.js';
@@ -19,7 +20,11 @@ import { PasswordResetService } from './password-reset.service.js';
 import { ProfileService } from './profile.service.js';
 import { SecondFactorChanges } from './second-factor-changes.js';
 import { SecondFactorController } from './second-factor.controller.js';
-import { SECOND_FACTOR_SEALER, SecondFactorService } from './second-factor.service.js';
+import {
+  SECOND_FACTOR_ISSUER,
+  SECOND_FACTOR_SEALER,
+  SecondFactorService,
+} from './second-factor.service.js';
 import { SessionGuard } from './session.guard.js';
 import { PostgresSessionStore, SESSION_STORE } from './session.store.js';
 import { StaffNamesReader } from './staff-names.reader.js';
@@ -51,7 +56,7 @@ import { StaffNamesReader } from './staff-names.reader.js';
 })
 export class UsersModule {}
 
-/** The users module's key, global so that `UsersModule` stays importable without a config. */
+/** The users module's key and the shop's name, global so that `UsersModule` stays importable without a config. */
 @Module({})
 export class UsersKeysModule {
   static forRoot(config: AppConfig): DynamicModule {
@@ -66,8 +71,9 @@ export class UsersKeysModule {
             config.SECOND_FACTOR_KEY_PREVIOUS,
           ),
         },
+        { provide: SECOND_FACTOR_ISSUER, useValue: config.SHOP_NAME_UK ?? DEFAULT_SHOP_NAME },
       ],
-      exports: [SECOND_FACTOR_SEALER],
+      exports: [SECOND_FACTOR_SEALER, SECOND_FACTOR_ISSUER],
     };
   }
 }

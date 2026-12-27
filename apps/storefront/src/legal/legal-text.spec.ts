@@ -93,7 +93,7 @@ describe('what the shop says about returning samples and cut fabric (#432 Q6)', 
 });
 
 describe('organizationData', () => {
-  it('names the seller and lists only the contacts that are set', () => {
+  it('names the shop and the seller, and lists only the contacts that are set', () => {
     expect(
       organizationData(
         { sellerName: 'ФОП Іваненко', sellerPhone: '+380671234567', shopUrl: SHOP },
@@ -102,10 +102,11 @@ describe('organizationData', () => {
     ).toEqual({
       '@context': 'https://schema.org',
       '@type': 'Organization',
-      name: 'ФОП Іваненко',
+      name: 'Магазин',
+      legalName: 'ФОП Іваненко',
       url: SHOP,
       telephone: '+380671234567',
     });
-    expect(organizationData({ shopUrl: SHOP }, 'Магазин').name).toBe('Магазин');
+    expect(organizationData({ shopUrl: SHOP }, 'Магазин')).not.toHaveProperty('legalName');
   });
 });
