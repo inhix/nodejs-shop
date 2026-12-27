@@ -4,6 +4,7 @@ import { localizedTextSchema, slugSchema } from '../common/localized-text.js';
 import { adminUserSchema } from '../users/admin-users.js';
 import { sessionSchema, userSchema } from '../users/users.js';
 import {
+  categoryDetailSchema,
   categorySchema,
   MAX_VARIANT_ATTRIBUTES,
   moneySchema,
@@ -82,6 +83,8 @@ describe('product detail', () => {
     slug: 'runner-2',
     name: 'Кросівки Runner 2',
     description: null,
+    seoTitle: null,
+    seoDescription: null,
     category: { id: ID, parentId: null, slug: 'shoes', name: 'Взуття', sortOrder: 0 },
     details: null,
     samplePrice: null,
@@ -159,6 +162,8 @@ describe('what the storefront and the user endpoints expose', () => {
         'slug',
         'name',
         'description',
+        'seoTitle',
+        'seoDescription',
         'category',
         'details',
         'samplePrice',
@@ -168,6 +173,11 @@ describe('what the storefront and the user endpoints expose', () => {
     ],
     ['ProductImage', productImageSchema, ['url', 'alt', 'variantId']],
     ['Category', categorySchema, ['id', 'parentId', 'slug', 'name', 'sortOrder']],
+    [
+      'CategoryDetail',
+      categoryDetailSchema,
+      ['id', 'parentId', 'slug', 'name', 'sortOrder', 'description', 'seoTitle', 'seoDescription'],
+    ],
     [
       'StoreCategory',
       storeCategorySchema,

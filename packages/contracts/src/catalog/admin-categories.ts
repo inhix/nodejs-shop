@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import {
+  localizedLongTextInputSchema,
+  localizedSearchDescriptionInputSchema,
   localizedTextInputSchema,
   localizedTextSchema,
   slugSchema,
@@ -22,6 +24,11 @@ export const adminCategorySchema = z
     parentId: z.uuid().nullable(),
     slug: slugSchema,
     name: localizedTextSchema,
+    /** Shown under its products (#630): paragraphs, no markup. */
+    description: localizedTextSchema.nullable(),
+    /** For search engines; `null`: made from the name and the description. */
+    seoTitle: localizedTextSchema.nullable(),
+    seoDescription: localizedTextSchema.nullable(),
     sortOrder: z.int(),
     /** The image staff uploaded; `null`: customers see its newest product's (#392). */
     imageUrl: httpUrlSchema.nullable(),
@@ -55,6 +62,9 @@ const sortOrderSchema = z.int().min(-1_000_000).max(1_000_000);
 export const createCategoryRequestSchema = z
   .strictObject({
     name: localizedTextInputSchema,
+    description: localizedLongTextInputSchema.nullable().default(null),
+    seoTitle: localizedTextInputSchema.nullable().default(null),
+    seoDescription: localizedSearchDescriptionInputSchema.nullable().default(null),
     /** Generated from the Ukrainian name when omitted. */
     slug: slugSchema.optional(),
     parentId: uuidInputSchema.nullable().default(null),
@@ -69,6 +79,10 @@ export const updateCategoryRequestSchema = z
   .strictObject({
     version: versionSchema,
     name: localizedTextInputSchema.optional(),
+    /** `null` removes it, as for the two below. */
+    description: localizedLongTextInputSchema.nullable().optional(),
+    seoTitle: localizedTextInputSchema.nullable().optional(),
+    seoDescription: localizedSearchDescriptionInputSchema.nullable().optional(),
     slug: slugSchema.optional(),
     parentId: uuidInputSchema.nullable().optional(),
     sortOrder: sortOrderSchema.optional(),

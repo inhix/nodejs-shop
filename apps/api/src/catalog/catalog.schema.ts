@@ -73,6 +73,11 @@ export const categories = pgTable(
     parentId: uuid().references((): AnyPgColumn => categories.id, { onDelete: 'restrict' }),
     slug: text().notNull().unique('categories_slug_unique'),
     name: localizedText().notNull(),
+    /** Shown under its products (#630). */
+    description: localizedText(),
+    /** For search engines; NULL: the page uses its name and description. */
+    seoTitle: localizedText(),
+    seoDescription: localizedText(),
     sortOrder: integer().notNull().default(0),
     /** The staff's image for it, in object storage (#392); shown beside its name, so no alt text. */
     imageKey: text().unique('categories_image_key_unique'),
@@ -86,6 +91,9 @@ export const categories = pgTable(
     check('categories_not_own_parent', sql`${table.parentId} <> ${table.id}`),
     positive('categories_version_positive', table.version),
     localizedTextCheck('categories_name_localized', table.name),
+    localizedTextCheck('categories_description_localized', table.description),
+    localizedTextCheck('categories_seo_title_localized', table.seoTitle),
+    localizedTextCheck('categories_seo_description_localized', table.seoDescription),
   ],
 );
 
@@ -99,6 +107,9 @@ export const products = pgTable(
     slug: text().notNull().unique('products_slug_unique'),
     name: localizedText().notNull(),
     description: localizedText(),
+    /** For search engines (#630); NULL: the page uses its name and description. */
+    seoTitle: localizedText(),
+    seoDescription: localizedText(),
     status: text({ enum: PRODUCT_STATUSES }).notNull().default('draft'),
     /** Fabric only: what a 10×10 cm sample costs, in kopiykas (ADR 0034). NULL: no samples. */
     samplePriceAmount: integer(),
@@ -137,6 +148,8 @@ export const products = pgTable(
     positive('products_sample_price_amount_positive', table.samplePriceAmount),
     localizedTextCheck('products_name_localized', table.name),
     localizedTextCheck('products_description_localized', table.description),
+    localizedTextCheck('products_seo_title_localized', table.seoTitle),
+    localizedTextCheck('products_seo_description_localized', table.seoDescription),
   ],
 );
 

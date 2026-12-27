@@ -3,7 +3,7 @@ import {
   adminCategorySchema,
   adminProductSchema,
   adminVariantSchema,
-  categorySchema,
+  categoryDetailSchema,
   problemDetailsSchema,
   validationProblemSchema,
   productDetailSchema,
@@ -438,7 +438,7 @@ describe('storefront catalog (real Postgres)', () => {
         url: `/store/categories/${slug}?locale=en`,
       });
       return response.statusCode === 200
-        ? categorySchema.parse(response.json()).slug
+        ? categoryDetailSchema.parse(response.json()).slug
         : response.statusCode;
     };
     const editProduct = async (id: string, change: Record<string, unknown>) => {
@@ -534,6 +534,46 @@ describe('storefront catalog (real Postgres)', () => {
       // Refused when it came first; either way the address has one owner.
       expect([200, 409]).toContain(took.statusCode);
       expect(await productAt(leaving.slug)).toBe(took.statusCode === 200 ? leaving.slug : moved);
+    });
+  });
+
+  it('gives search fields in their own language only, and the text in either (#630)', async () => {
+    const texts = {
+      seoTitle: { uk: 'Льон на метраж' },
+      seoDescription: { uk: 'Відріз від 0,5 м.', en: 'Cut from 0.5 m.' },
+    };
+    const { id, slug } = await newCategory('Льон', 'Linen', null);
+    await admin('PATCH', `/admin/categories/${id}`, {
+      version: 1,
+      description: { uk: 'Льон дихає.' },
+      ...texts,
+    });
+    const product = await newProduct(id, [100]);
+    await admin('PATCH', `/admin/products/${product.id}`, { version: 1, ...texts });
+
+    const read = async (locale: string) => {
+      const get = async (path: string): Promise<unknown> => {
+        const response = await app.inject({
+          method: 'GET',
+          url: `/store/${path}?locale=${locale}`,
+        });
+        return response.json();
+      };
+      return {
+        category: categoryDetailSchema.parse(await get(`categories/${slug}`)),
+        product: productDetailSchema.parse(await get(`products/${product.slug}`)),
+      };
+    };
+    const uk = { seoTitle: 'Льон на метраж', seoDescription: 'Відріз від 0,5 м.' };
+    // An English page keeps its English name rather than take a Ukrainian title.
+    const en = { seoTitle: null, seoDescription: 'Cut from 0.5 m.' };
+    expect(await read('uk')).toMatchObject({
+      category: { ...uk, description: 'Льон дихає.' },
+      product: uk,
+    });
+    expect(await read('en')).toMatchObject({
+      category: { ...en, description: 'Льон дихає.' },
+      product: en,
     });
   });
 

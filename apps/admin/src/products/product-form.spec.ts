@@ -54,6 +54,8 @@ const PRODUCT: AdminProduct = {
   slug: 'lon',
   name: { uk: 'Льон', en: 'Linen' },
   description: null,
+  seoTitle: null,
+  seoDescription: null,
   status: 'draft',
   samplePrice: null,
   version: 3,
