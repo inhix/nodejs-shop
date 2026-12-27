@@ -123,7 +123,11 @@ describe('admin products and variants (real Postgres)', () => {
   }
 
   async function auditActions(entityId: string): Promise<string[]> {
-    const rows = await database.db.select().from(auditLog).where(eq(auditLog.entityId, entityId));
+    const rows = await database.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, entityId))
+      .orderBy(auditLog.createdAt, auditLog.id);
     return rows.map((row) => row.action);
   }
 
