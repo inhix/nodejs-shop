@@ -12,7 +12,20 @@ mock_provider "aws" {
 }
 
 variables {
-  domain_name = "shop.example"
+  api_settings = {
+    NOVA_POSHTA_SENDER_REF         = "x"
+    NOVA_POSHTA_SENDER_CONTACT_REF = "x"
+    NOVA_POSHTA_SENDER_CITY_REF    = "x"
+    NOVA_POSHTA_SENDER_ADDRESS_REF = "x"
+    NOVA_POSHTA_SENDER_PHONE       = "+380500000000"
+    CHECKBOX_TAX_CODES             = ""
+    CHECKBOX_COD_RECEIPTS          = "false"
+    EMAIL_FROM                     = "no-reply@shop.example"
+    SUPPORT_EMAIL                  = "support@shop.example"
+    STAFF_ALERT_EMAIL              = "staff@shop.example"
+  }
+  storefront_settings = { STOREFRONT_INDEXABLE = "true" }
+  domain_name         = "shop.example"
 }
 
 run "is_on_the_domain_itself" {
@@ -39,5 +52,14 @@ run "the_data_cannot_be_deleted" {
   assert {
     condition     = !module.images.disposable
     error_message = "Production's photos must never be disposable."
+  }
+}
+
+run "runs_as_production" {
+  command = plan
+
+  assert {
+    condition     = module.services.shop_env == "production" && module.services.copies == { api = 2, worker = 1, storefront = 2, admin = 2 }
+    error_message = "Production needs real payments, and two copies of what customers and staff use."
   }
 }

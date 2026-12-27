@@ -127,3 +127,9 @@ here, which covers about a week of staging a month, and 400 USD in the private c
     Poshta keys. Only the API gets those of the staff's helper and of GitHub.
   - A fixed number of copies, no automatic scaling: costs stay known, and step 8k shows whether it is enough.
   - Logs are kept for 30 days: enough for a customer's complaint.
+  - No program may write to its disk or has special rights, so someone who breaks in can leave nothing behind.
+    The storefront therefore keeps finished pages in memory only. CI starts the images the same way.
+  - Nobody gets a terminal in a running service.
+  - The worker's old copy stops before the new one starts; with the others it is the other way round.
+  - Settings are in Terraform, keys in Secrets Manager. Terraform refuses a name it does not know, so a key
+    pasted among the settings does not end up in its state.

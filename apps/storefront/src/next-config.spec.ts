@@ -27,6 +27,11 @@ describe('next.config', () => {
     expect(page).toContain(`export const revalidate = ${String(PUBLIC_REVALIDATE_SECONDS)};`);
   });
 
+  // Its container has no writable disk (#589, step 8e): each kept page would log an error.
+  it('keeps finished pages in memory, not on the disk', () => {
+    expect(config(PHASE_PRODUCTION_SERVER).experimental?.isrFlushToDisk).toBe(false);
+  });
+
   // #128, F4: nothing may frame the storefront, and scripts come from this origin only.
   it('sends the security headers on every path', async () => {
     const rules = await config(PHASE_PRODUCTION_SERVER).headers?.();

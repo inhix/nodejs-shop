@@ -206,11 +206,12 @@ jobs:
             "const { encryptionKey } = require('./apps/$APP/.next/server/server-reference-manifest.json');
              process.exit(encryptionKey === process.env.FORM_ACTIONS_KEY ? 0 : 1)"
 
-      # Starts the image and waits for its HEALTHCHECK, so a broken runtime fails CI.
+      # Starts the image and waits for its HEALTHCHECK, so a broken runtime fails CI. Without a
+      # writable disk or special rights, as on ECS (infra/modules/services).
       - name: Smoke test image
         run: |
           # shellcheck disable=SC2086 # RUN_ENV holds several --env flags on purpose.
-          docker run --detach --name app $RUN_ENV "shop-$APP:ci"
+          docker run --detach --name app --read-only --cap-drop ALL $RUN_ENV "shop-$APP:ci"
           for _ in $(seq 1 30); do
             if [ "$(docker inspect --format '{{.State.Health.Status}}' app)" = healthy ]; then
               exit 0
@@ -273,7 +274,7 @@ jobs:
         run: |
           REDIS_IMAGE="$(sed -n 's/^ *image: \(redis:[^ ]*\)$/\1/p' docker-compose.yml)"
           docker run --detach --name redis --network migrate "$REDIS_IMAGE"
-          docker run --detach --name worker --network migrate \
+          docker run --detach --name worker --network migrate --read-only --cap-drop ALL \
             --env DATABASE_URL=postgres://ci:ci@db:5432/ci \
             --env REDIS_URL=redis://redis:6379 \
             --env S3_BUCKET=ci-media \
