@@ -73,12 +73,14 @@ describe('GET /health/status (real Postgres and Redis)', () => {
   }
 
   it('is red, for everyone to read, while no worker is well', async () => {
-    const response = await get();
-    expect(response.statusCode).toBe(503);
-    expect(systemStatusProblemSchema.parse(response.json()).checks).toEqual({
-      ...UP,
-      worker: 'down',
-    });
+    // Polled: the first check also opens the database connection, which can take longer than the
+    // check's one second while the whole suite starts its containers.
+    await expect
+      .poll(async () => systemStatusProblemSchema.parse((await get()).json()).checks, {
+        timeout: 4 * STATUS_CACHE_MS,
+      })
+      .toEqual({ ...UP, worker: 'down' });
+    expect((await get()).statusCode).toBe(503);
   });
 
   it('is green once a worker left its sign of life, and events wait only briefly', async () => {
