@@ -1,4 +1,12 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_resource "aws_sesv2_email_identity" {
+    defaults = { dkim_signing_attributes = { tokens = ["one", "two", "three"] } }
+  }
+}
+
+variables {
+  alert_email = "owner@shop.example"
+}
 
 run "one_zone_for_the_domain" {
   command = plan

@@ -19,6 +19,23 @@ runs the commands here. The real shop does not run on AWS (ADR 0043).
      with a new one, forms opened before a release fail after it (ADR 0042);
    - under **Settings → Secrets and variables → Actions → Variables**, the repository variable
      `RELEASE_TO_STAGING` with the value `on`. Without it the workflow does nothing.
+5. Confirm the addresses that staging may write to: yours, `STAFF_ALERT_EMAIL`, and those you order with. AWS
+   sends each one a link. Emails to all others are refused, so a stranger never gets a test email.
+
+   ```sh
+   aws sesv2 create-email-identity --email-identity you@shop.example
+   ```
+
+6. Check that you hear about bounced emails. This address of AWS always bounces, and within a few minutes
+   `alert_email` of `infra/dns` must get an email about it. If not, AWS lost the message without an error:
+   the key's policy in `infra/dns/email.tf` is the first thing to look at.
+
+   ```sh
+   aws sesv2 send-email --from-email-address no-reply@staging.shop.example \
+     --destination ToAddresses=bounce@simulator.amazonses.com \
+     --configuration-set-name nodejs-shop-staging \
+     --content 'Simple={Subject={Data=Test},Body={Text={Data=Test}}}'
+   ```
 
 ## Turn it on
 

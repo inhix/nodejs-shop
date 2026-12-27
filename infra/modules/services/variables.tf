@@ -46,6 +46,12 @@ variable "internal_api_url" {
   type        = string
 }
 
+variable "email_configuration_set" {
+  description = "The SES configuration set of infra/dns, through which AWS reports bounced emails."
+  type        = object({ name = string, arn = string })
+  default     = null
+}
+
 variable "target_group_arns" {
   description = "Of modules/load-balancers: storefront, admin, api-webhooks, api-internal."
   type        = map(string)

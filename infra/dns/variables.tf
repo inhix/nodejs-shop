@@ -13,3 +13,13 @@ variable "domain_name" {
     error_message = "Use a domain name in lowercase without https://, e.g. shop.example."
   }
 }
+
+variable "alert_email" {
+  description = "Who hears about bounced emails and spam reports. In terraform.tfvars, not in the repository."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "Use an email address, e.g. owner@shop.example."
+  }
+}
