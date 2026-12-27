@@ -131,7 +131,7 @@ function PhotoRow({
   const variant = variants.find(({ id }) => id === photo.variantId);
   return (
     <div className={`flex items-start gap-3 pb-1 ${HELD}`} {...handle}>
-      <SmallImage src={photo.url} className="size-24" />
+      <SmallImage url={photo.url} copies={photo.copies} drawnWidth="96px" className="size-24" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div>
           <div className="font-medium">

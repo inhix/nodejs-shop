@@ -20,6 +20,7 @@ const category = {
   measure: 'length',
   priceFrom: price,
   imageUrl: null,
+  imageCopies: [],
 };
 const product = (slug: string) => ({
   id,

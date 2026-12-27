@@ -23,7 +23,7 @@ import { writeCatalogChanged } from './catalog.events.js';
 import { productImages, products, productVariants } from './catalog.schema.js';
 import { changedFields, conflict, notFound, staleVersion } from './editing.js';
 import { ImageUploadsService } from './image-uploads.service.js';
-import { IMAGE_COLUMNS, imagesOf, toAdminImage } from './images.js';
+import { IMAGE_COLUMNS, imagesOf, toAdminImages } from './images.js';
 import type { ImageRow } from './images.js';
 
 /**
@@ -70,7 +70,13 @@ export class AdminImagesService {
     }
     // The upload is used up: its copy is the image.
     await this.uploads.deleteFile(request.key);
-    return toAdminImage(image, this.storage);
+    return this.response(image);
+  }
+
+  private async response(row: ImageRow): Promise<AdminProductImage> {
+    const [image] = await toAdminImages(this.db, this.storage, [row]);
+    if (image === undefined) throw new Error('One row gives one image');
+    return image;
   }
 
   private async insertImage(
@@ -158,7 +164,7 @@ export class AdminImagesService {
       await writeCatalogChanged(this.outbox, 'product', productId, tx);
       return imagesOf(tx, productId);
     });
-    return { items: images.map((image) => toAdminImage(image, this.storage)) };
+    return { items: await toAdminImages(this.db, this.storage, images) };
   }
 
   async update(
@@ -197,7 +203,7 @@ export class AdminImagesService {
       await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
       return updated;
     });
-    return toAdminImage(image, this.storage);
+    return this.response(image);
   }
 
   /**

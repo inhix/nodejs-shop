@@ -15,7 +15,7 @@ import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
-import type { Database, Transaction } from '../database/drizzle.js';
+import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { AuditService } from '../platform/audit/audit.service.js';
@@ -35,6 +35,8 @@ import {
   unknownCategory,
 } from './editing.js';
 import { ImageUploadsService } from './image-uploads.service.js';
+import { imageFields, photoLinks } from './photo-sizes.js';
+import type { PhotoLink } from './photo-sizes.js';
 import { SerialQueue } from '../database/serial-queue.js';
 import { rememberCategorySlug } from './old-slugs.js';
 import { slugify } from './slug.js';
@@ -54,7 +56,7 @@ const COLUMNS = {
   updatedAt: categories.updatedAt,
 };
 
-type CategoryRow = Omit<AdminCategory, 'imageUrl' | 'createdAt' | 'updatedAt'> & {
+type CategoryRow = Omit<AdminCategory, 'imageUrl' | 'imageCopies' | 'createdAt' | 'updatedAt'> & {
   imageKey: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -86,13 +88,9 @@ export class AdminCategoriesService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
-  private toAdminCategory({ imageKey, ...row }: CategoryRow): AdminCategory {
-    return {
-      ...row,
-      imageUrl: imageKey === null ? null : this.storage.publicUrl(imageKey),
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
+  private async toAdminCategory(row: CategoryRow, executor: DbExecutor): Promise<AdminCategory> {
+    const linkOf = await photoLinks(executor, this.storage, keysOf([row]));
+    return toAdminCategory(row, linkOf);
   }
 
   /** A tree write: queued in this instance, then locked across instances. */
@@ -113,9 +111,10 @@ export class AdminCategoriesService {
       .where(isNull(categories.deletedAt))
       .groupBy(categories.id)
       .orderBy(asc(categories.sortOrder), asc(categories.id));
+    const linkOf = await photoLinks(this.db, this.storage, keysOf(rows));
     return {
       items: rows.map(({ productCount, ...row }) => ({
-        ...this.toAdminCategory(row),
+        ...toAdminCategory(row, linkOf),
         productCount,
       })),
     };
@@ -208,7 +207,7 @@ export class AdminCategoriesService {
         tx,
       );
       await writeCatalogChanged(this.outbox, 'category', row.id, tx);
-      return this.toAdminCategory(row);
+      return this.toAdminCategory(row, tx);
     });
   }
 
@@ -235,7 +234,7 @@ export class AdminCategoriesService {
       track('slug', current.slug, request.slug);
       track('parentId', current.parentId, request.parentId);
       track('sortOrder', current.sortOrder, request.sortOrder);
-      if (Object.keys(changes).length === 0) return this.toAdminCategory(current);
+      if (Object.keys(changes).length === 0) return this.toAdminCategory(current, tx);
 
       if (request.parentId !== undefined && 'parentId' in changes) {
         if (request.parentId !== null && !(await isActive(tx, request.parentId))) {
@@ -275,7 +274,7 @@ export class AdminCategoriesService {
         tx,
       );
       await writeCatalogChanged(this.outbox, 'category', id, tx);
-      return this.toAdminCategory(updated);
+      return this.toAdminCategory(updated, tx);
     });
   }
 
@@ -356,7 +355,7 @@ export class AdminCategoriesService {
       const current = await lockActive(tx, id);
       if (current.version !== version) throw staleVersion('category', current.version);
       if (current.imageKey === key) {
-        return { category: this.toAdminCategory(current), replaced: null };
+        return { category: await this.toAdminCategory(current, tx), replaced: null };
       }
       const updated = await updateOrSlugTaken(tx, id, {
         imageKey: key,
@@ -373,9 +372,25 @@ export class AdminCategoriesService {
         tx,
       );
       await writeCatalogChanged(this.outbox, 'category', id, tx);
-      return { category: this.toAdminCategory(updated), replaced: current.imageKey };
+      return { category: await this.toAdminCategory(updated, tx), replaced: current.imageKey };
     });
   }
+}
+
+function keysOf(rows: readonly CategoryRow[]): string[] {
+  return rows.flatMap((row) => (row.imageKey === null ? [] : [row.imageKey]));
+}
+
+function toAdminCategory(
+  { imageKey, ...row }: CategoryRow,
+  linkOf: (key: string) => PhotoLink,
+): AdminCategory {
+  return {
+    ...row,
+    ...imageFields(imageKey === null ? null : linkOf(imageKey)),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
 }
 
 function tooDeep(): ProblemException {

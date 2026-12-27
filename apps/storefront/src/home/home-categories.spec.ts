@@ -20,6 +20,7 @@ function category(
     measure,
     priceFrom: measure === null ? null : { amount: 100, currency: 'UAH' },
     imageUrl: null,
+    imageCopies: [],
   };
 }
 

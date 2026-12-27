@@ -1,14 +1,16 @@
 import type { ProductSummary } from '@shop/contracts';
-import { formatMoney, perMetre } from '@shop/ui';
+import { formatMoney, perMetre, Photo } from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
-import { ProductImage } from '../images/product-image';
 import { cardDetails, MAX_CARD_SWATCHES } from '../fabric/fabric-text';
 
-/** How wide a card's image is drawn: the grids have 2, 3 (md) or 4 (xl) columns. */
-const CARD_IMAGE_SIZES = '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw';
+/**
+ * How wide a card's image is drawn: 2 or 3 (md) columns of the screen; from `xl` the page is 1240 px
+ * wide and grows no more (3 columns beside the filters, or 4).
+ */
+const DRAWN_WIDTH = '(min-width: 1280px) 290px, (min-width: 768px) 33vw, 50vw';
 
 /**
  * A product in a grid (catalog, home), from the list's summary only, in E1 (#353): a square
@@ -40,7 +42,12 @@ export function ProductCard({
         {product.image === null ? (
           <ImageIcon aria-hidden className="size-10" />
         ) : (
-          <ProductImage src={product.image.url} alt="" sizes={CARD_IMAGE_SIZES} />
+          <Photo
+            url={product.image.url}
+            copies={product.image.copies}
+            alt=""
+            drawnWidth={DRAWN_WIDTH}
+          />
         )}
       </span>
       <span className="flex flex-1 flex-col gap-2 p-4 max-md:p-2.5">

@@ -72,6 +72,7 @@ const PHOTO: AdminProduct['images'][number] = {
   variantId: null,
   key: 'products/a.webp',
   url: 'https://media.shop.test/products/a.webp',
+  copies: [],
   alt: null,
   sortOrder: 0,
   version: 1,

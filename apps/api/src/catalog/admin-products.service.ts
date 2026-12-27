@@ -51,7 +51,8 @@ import {
   staleVersion,
   unknownCategory,
 } from './editing.js';
-import { firstImages, imagesOf, toAdminImage } from './images.js';
+import { firstImages, imagesOf, toAdminImages } from './images.js';
+import { imageFields, photoLinks } from './photo-sizes.js';
 import { samplePriceOf } from './sample-price.js';
 import { rememberProductSlug } from './old-slugs.js';
 import { slugify } from './slug.js';
@@ -387,7 +388,7 @@ export class AdminProductsService {
       await adminDetailsOf(executor, product.id),
       variants,
       stock,
-      images.map((image) => toAdminImage(image, this.storage)),
+      await toAdminImages(executor, this.storage, images),
     );
   }
 
@@ -447,14 +448,21 @@ export class AdminProductsService {
         .where(and(inArray(productVariants.productId, ids), isNull(productVariants.deletedAt))),
       firstImages(this.db, ids),
     ]);
-    const stock = await this.inventory.stockFor(variants.map((variant) => variant.id));
+    const [stock, linkOf] = await Promise.all([
+      this.inventory.stockFor(variants.map((variant) => variant.id)),
+      photoLinks(
+        this.db,
+        this.storage,
+        [...images.values()].map((image) => image.s3Key),
+      ),
+    ]);
     const byProduct = Map.groupBy(variants, (variant) => variant.productId);
     return page.map((product) => {
       const image = images.get(product.id);
       return {
         ...toProductFields(product),
         ...variantTotals(byProduct.get(product.id) ?? [], stock),
-        imageUrl: image === undefined ? null : this.storage.publicUrl(image.s3Key),
+        ...imageFields(image === undefined ? null : linkOf(image.s3Key)),
       };
     });
   }

@@ -37,6 +37,7 @@ function category(n: number, parent: number | null, sortOrder = 0): AdminCategor
     seoDescription: null,
     sortOrder,
     imageUrl: null,
+    imageCopies: [],
     version: 3,
     productCount: 0,
     createdAt: '2026-12-24T10:00:00.000Z',

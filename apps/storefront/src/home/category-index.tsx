@@ -17,7 +17,12 @@ export function CategoryIndex({ categories }: { categories: StoreCategory[] }) {
       {categories.map((category) => (
         <li key={category.id} className="border-b">
           <Link href={`/catalog/${category.slug}`} className="group flex items-center gap-4 py-3">
-            <SmallImage src={category.imageUrl} sizes="64px" className="size-16" />
+            <SmallImage
+              url={category.imageUrl}
+              copies={category.imageCopies}
+              drawnWidth="64px"
+              className="size-16"
+            />
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-lg leading-snug font-semibold group-hover:underline group-hover:underline-offset-4">
                 {category.name}

@@ -56,6 +56,8 @@ import {
 } from './category-summaries.js';
 import { notFound } from './editing.js';
 import { firstImages, imagesOf } from './images.js';
+import { imageFields, photoLinks } from './photo-sizes.js';
+import type { PhotoLink } from './photo-sizes.js';
 import { categoryHasOrHadSlug, productHasOrHadSlug } from './old-slugs.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
 import { samplePriceOf } from './sample-price.js';
@@ -64,6 +66,25 @@ import { matchingCategories, searchTerms } from './search.js';
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
   return text[locale] ?? text.uk;
+}
+
+interface StoredImage {
+  readonly s3Key: string;
+  readonly alt: LocalizedText | null;
+  readonly variantId: string | null;
+}
+
+/** A product's image as customers get it; `linkOf` comes from `photoLinks`. */
+export function toStoreImage(
+  image: StoredImage,
+  linkOf: (key: string) => PhotoLink,
+  locale: Locale,
+): ProductImage {
+  return {
+    ...linkOf(image.s3Key),
+    alt: image.alt === null ? null : resolveText(image.alt, locale),
+    variantId: image.variantId,
+  };
 }
 
 /**
@@ -239,15 +260,16 @@ export class StoreCatalogService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
-  private toImage(
-    image: { s3Key: string; alt: LocalizedText | null; variantId: string | null },
+  private async imagesWithLinks(
+    images: readonly StoredImage[],
     locale: Locale,
-  ): ProductImage {
-    return {
-      url: this.storage.publicUrl(image.s3Key),
-      alt: image.alt === null ? null : resolveText(image.alt, locale),
-      variantId: image.variantId,
-    };
+  ): Promise<ProductImage[]> {
+    const linkOf = await photoLinks(
+      this.db,
+      this.storage,
+      images.map((image) => image.s3Key),
+    );
+    return images.map((image) => toStoreImage(image, linkOf, locale));
   }
 
   async categories(locale: Locale): Promise<StoreCategoryList> {
@@ -260,6 +282,11 @@ export class StoreCatalogService {
       categorySummaries(this.inventory.availableQuantities(), ids),
     );
     const rows = z.array(categorySummaryRowSchema).parse(result.rows);
+    const linkOf = await photoLinks(
+      this.db,
+      this.storage,
+      rows.flatMap((row) => (row.image_key === null ? [] : [row.image_key])),
+    );
     return rows.map((row) => {
       // One measure, or there is no price to compare: a metre is not a piece.
       const measure = row.measures === 1 ? row.measure : null;
@@ -275,7 +302,7 @@ export class StoreCatalogService {
           measure === null || row.price_amount === null || row.currency === null
             ? null
             : { amount: row.price_amount, currency: row.currency },
-        imageUrl: row.image_key === null ? null : this.storage.publicUrl(row.image_key),
+        ...imageFields(row.image_key === null ? null : linkOf(row.image_key)),
       };
     });
   }
@@ -382,6 +409,11 @@ export class StoreCatalogService {
       this.db,
       rows.map((row) => row.id),
     );
+    const linkOf = await photoLinks(
+      this.db,
+      this.storage,
+      [...images.values()].map((image) => image.s3Key),
+    );
     return rows.map((row) => {
       const image = images.get(row.id);
       return {
@@ -391,7 +423,7 @@ export class StoreCatalogService {
         categoryId: row.category_id,
         measure: row.measure,
         priceFrom: { amount: row.price_amount, currency: row.currency },
-        image: image === undefined ? null : this.toImage(image, locale),
+        image: image === undefined ? null : toStoreImage(image, linkOf, locale),
         inStock: row.in_stock,
         composition: row.composition,
         widthCm: row.width_cm,
@@ -678,7 +710,7 @@ export class StoreCatalogService {
         // One quantity of a piece, one minimum cut of fabric (ADR 0032).
         inStock: (stock.get(variant.id)?.available ?? 0) >= variant.minQuantity,
       })),
-      images: (await imagesOf(this.db, row.id)).map((image) => this.toImage(image, locale)),
+      images: await this.imagesWithLinks(await imagesOf(this.db, row.id), locale),
     };
   }
 }

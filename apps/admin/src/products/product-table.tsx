@@ -43,7 +43,12 @@ export function ProductTable({ products, categories }: ProductTableProps) {
             <tr key={product.id} className={WHOLE_ROW.row}>
               <th scope="row" className="py-2 pr-4 font-normal">
                 <div className="flex items-center gap-3">
-                  <SmallImage src={product.imageUrl} className="size-12" />
+                  <SmallImage
+                    url={product.imageUrl}
+                    copies={product.imageCopies}
+                    drawnWidth="48px"
+                    className="size-12"
+                  />
                   <div className="min-w-0">
                     <ProductLink product={product} />
                     <div className="text-muted-foreground">
@@ -69,7 +74,12 @@ export function ProductTable({ products, categories }: ProductTableProps) {
       <ul className="flex flex-col divide-y border-y lg:hidden">
         {products.map((product) => (
           <li key={product.id} className={`flex gap-3 py-3 text-sm ${WHOLE_ROW.row}`}>
-            <SmallImage src={product.imageUrl} className="size-16" />
+            <SmallImage
+              url={product.imageUrl}
+              copies={product.imageCopies}
+              drawnWidth="64px"
+              className="size-16"
+            />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <ProductLink product={product} />
               <div className="text-muted-foreground">
