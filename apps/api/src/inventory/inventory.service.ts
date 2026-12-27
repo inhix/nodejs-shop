@@ -8,6 +8,9 @@ import type { Database, DbExecutor, Transaction } from '../database/drizzle.js';
 import { ProblemException } from '../http/problem-details.filter.js';
 import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
+import { OutboxService } from '../platform/outbox/outbox.service.js';
+import { stockMoved } from './inventory.events.js';
+import type { StockMoved } from './inventory.events.js';
 import { inventoryReservations, stockLevels } from './inventory.schema.js';
 
 /** The audit action per reason, so the history reads "stock.received" rather than numbers. */
@@ -60,6 +63,7 @@ export class InventoryService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
   /**
@@ -156,6 +160,11 @@ export class InventoryService {
         .set({ reserved: sql`${stockLevels.reserved} + ${wanted.get(variantId) ?? 0}` })
         .where(eq(stockLevels.variantId, variantId));
     }
+    const taken = variantIds.map((variantId) => ({
+      variantId,
+      quantity: -(wanted.get(variantId) ?? 0),
+    }));
+    await this.writeMoved(orderId, taken, stock, tx);
   }
 
   /**
@@ -196,7 +205,7 @@ export class InventoryService {
       .for('update');
     if (active.length === 0) return 0;
 
-    await this.lockStock(
+    const stock = await this.lockStock(
       active.map((reservation) => reservation.variantId),
       tx,
     );
@@ -222,7 +231,28 @@ export class InventoryService {
         )
         .where(eq(stockLevels.variantId, variantId));
     }
+    // Consumed goods could not be ordered before either.
+    if (outcome === 'released') await this.writeMoved(orderId, active, stock, tx);
     return active.length;
+  }
+
+  /** `stock` is what was read under the lock, before the change. */
+  private async writeMoved(
+    orderId: string,
+    changes: readonly ReservationLine[],
+    stock: ReadonlyMap<string, Pick<Stock, 'onHand' | 'reserved'>>,
+    tx: Transaction,
+  ): Promise<void> {
+    const variants: StockMoved['variants'] = changes.map(({ variantId, quantity }) => {
+      const { onHand, reserved } = stock.get(variantId) ?? NO_STOCK;
+      const before = onHand - reserved;
+      return { variantId, before, after: before + quantity };
+    });
+    await this.outbox.write(
+      stockMoved,
+      { aggregateType: 'order', aggregateId: orderId, payload: { variants } },
+      tx,
+    );
   }
 
   /** Locks the stock rows in variant-ID order (the one order every caller uses: no deadlocks). */

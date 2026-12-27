@@ -22,9 +22,10 @@ import {
   searchVisitorKey,
 } from './popular-searches.service.js';
 import { PopularFabricsJob } from './popular-fabrics.job.js';
-import { RefreshShopJob, SHOP_REFRESH } from './refresh-shop.job.js';
-import type { ShopRefreshSettings } from './refresh-shop.job.js';
+import { RefreshShopJob, RefreshShopStockJob } from './refresh-shop.job.js';
 import { SearchCleanupJob } from './search-cleanup.job.js';
+import { SHOP_REFRESH, ShopRefresher } from './shop-refresher.js';
+import type { ShopRefreshSettings } from './shop-refresher.js';
 
 /**
  * The catalog: staff management of categories (#72), products and variants (#73), images (#84,
@@ -71,17 +72,27 @@ export class CatalogKeysModule {
 
 /**
  * The catalog's jobs, for the worker process: the image sweep (#179) and the search counts'
- * clean-up (#395) daily, the popular fabrics (#408) hourly, and the storefront's refresh after a
- * change (#643). `OBJECT_STORAGE` comes from the global `StorageModule`.
+ * clean-up (#395) daily, the popular fabrics (#408) hourly, and the storefront's refresh after
+ * staff's changes and orders (#643). `OBJECT_STORAGE` comes from the global `StorageModule`.
  */
 @Module({})
 export class CatalogJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
-    const jobs = [ImageSweepJob, SearchCleanupJob, PopularFabricsJob, RefreshShopJob];
+    const jobs = [
+      ImageSweepJob,
+      SearchCleanupJob,
+      PopularFabricsJob,
+      RefreshShopJob,
+      RefreshShopStockJob,
+    ];
     return {
       module: CatalogJobsModule,
       imports: [OrdersJobsModule],
-      providers: [...jobs, { provide: SHOP_REFRESH, useValue: shopRefreshSettings(config) }],
+      providers: [
+        ...jobs,
+        ShopRefresher,
+        { provide: SHOP_REFRESH, useValue: shopRefreshSettings(config) },
+      ],
       exports: jobs,
     };
   }

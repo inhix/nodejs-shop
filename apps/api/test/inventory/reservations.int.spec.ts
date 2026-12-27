@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Measure } from '@shop/contracts';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
 import type { Transaction } from '../../src/database/drizzle.js';
+import { stockMoved } from '../../src/inventory/inventory.events.js';
 import { InsufficientStockError, InventoryService } from '../../src/inventory/inventory.service.js';
 import type { ReservationLine } from '../../src/inventory/inventory.service.js';
 import { inventoryReservations, stockLevels } from '../../src/inventory/inventory.schema.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { AuditService } from '../../src/platform/audit/audit.service.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
+import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { gate, waitForLockWaiters } from '../support/locks.js';
 import {
   LOCK_NOT_AVAILABLE,
@@ -28,7 +31,11 @@ describe('stock reservations (real Postgres)', () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    inventory = new InventoryService(database.db, new AuditService(database.db));
+    inventory = new InventoryService(
+      database.db,
+      new AuditService(database.db),
+      new OutboxService(database.db),
+    );
   });
 
   afterAll(async () => {
@@ -151,6 +158,50 @@ describe('stock reservations (real Postgres)', () => {
         .from(inventoryReservations)
         .where(eq(inventoryReservations.orderId, orderId)),
     ).toEqual([]);
+  });
+
+  it('tells what an order took or gave back, for the shop to refresh (#643)', async () => {
+    const [a, b] = [await stocked(3), await stocked(1)];
+    const orderId = await order();
+    const told = async () => {
+      const rows = await database.db
+        .delete(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, orderId))
+        .returning({ type: outboxEvents.eventType, payload: outboxEvents.payload });
+      return rows.map(({ type, payload }) => ({
+        type,
+        variants: Object.fromEntries(
+          stockMoved.schema
+            .parse(payload)
+            .variants.map(({ variantId, before, after }) => [variantId, [before, after]]),
+        ),
+      }));
+    };
+
+    await reserve(orderId, [
+      { variantId: b, quantity: 1 },
+      { variantId: a, quantity: 1 },
+      { variantId: a, quantity: 1 },
+    ]);
+    expect(await told()).toEqual([{ type: 'stock.moved', variants: { [a]: [3, 1], [b]: [1, 0] } }]);
+    await release(orderId);
+    expect(await told()).toEqual([{ type: 'stock.moved', variants: { [a]: [1, 3], [b]: [0, 1] } }]);
+    // Nothing left to give back.
+    await release(orderId);
+    expect(await told()).toEqual([]);
+  });
+
+  it('tells nothing when an order is refused or its parcel leaves (#643)', async () => {
+    const variantId = await stocked(1);
+    const [refused, sent] = [await order(), await order()];
+    await expect(reserve(refused, [{ variantId, quantity: 2 }])).rejects.toThrow();
+    await reserve(sent, [{ variantId, quantity: 1 }]);
+    await consume(sent);
+    const rows = await database.db
+      .select({ orderId: outboxEvents.aggregateId })
+      .from(outboxEvents)
+      .where(inArray(outboxEvents.aggregateId, [refused, sent]));
+    expect(rows).toEqual([{ orderId: sent }]);
   });
 
   it('lets exactly one of ten concurrent checkouts take the last unit', async () => {

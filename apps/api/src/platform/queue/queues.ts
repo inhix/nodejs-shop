@@ -37,7 +37,7 @@ export const QUEUE_CONCURRENCY = {
   inventory: 1,
   // Nova Poshta rate-limits its API (ADR 0020); bulk waybills and tracking stay sequential.
   shipping: 1,
-  // Tells the storefront what staff changed (#643): someone is about to look, and repeating or
+  // Tells the storefront what staff or orders changed (#643): someone is about to look, and repeating or
   // reordering these messages is harmless.
   catalog: 5,
   // Infrequent scheduled cleanups; nothing to gain.

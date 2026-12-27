@@ -177,6 +177,9 @@ page in one language and the new one in the other, and save again.
   changes at the time they were asked for; any change makes all of them out of date. The number is
   on `globalThis`, because Next.js loads a module separately for pages, route handlers and the
   proxy.
+- **Stock** (second PR): placing, cancelling or expiring an order writes `stock.moved` with what
+  could be ordered before and after. The catalog compares both with each variant's minimum and
+  refreshes a product only when "in stock" turned: most orders change nothing customers see.
 - **The five minutes stay** for everything else, and as the fallback: without the secret, or while
   the message cannot be delivered. The job stops trying after ten minutes, when the change shows
   anyway.
