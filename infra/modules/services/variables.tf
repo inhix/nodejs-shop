@@ -62,7 +62,7 @@ variable "subnet_ids" {
 }
 
 variable "security_group_ids" {
-  description = "Security groups by name: api, worker, storefront, admin."
+  description = "Security groups by name: api, worker, storefront, admin, migration."
   type        = map(string)
 }
 

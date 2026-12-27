@@ -10,7 +10,7 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 | `production/` | An example of production, tested here. The real shop does not run on AWS (ADR 0043)        | Nobody                                      |
 | `dns/`        | The domain's DNS zone, used by every environment                                           | The repository owner, once                  |
 | `secrets/`    | Empty places for the providers' keys, filled in the AWS console                            | The repository owner, once per environment  |
-| `registry/`   | The apps' images, the last 10 releases of each                                             | The repository owner, once per environment  |
+| `registry/`   | The apps' images, the last 10 releases of each, and the role that releases                 | The repository owner, once per environment  |
 
 `modules/` holds what both environments share: `network/` (ADR 0041: subnets, NAT gateway, security
 groups, records of refused connections), `load-balancers/` (both load balancers, certificate, host
@@ -165,6 +165,14 @@ from its description, for example:
 
 Apply `infra/registry` like `infra/dns` (no `terraform.tfvars` needed for staging), before the
 environment that uses it. It keeps the images while staging is destroyed, for about 1 USD a month.
+
+It also makes the role the release workflow uses (`deploy-role.tf`). Then, once, on GitHub under
+**Settings → Environments**:
+
+1. Create the environment `staging`.
+2. Under **Deployment branches and tags**, choose _Selected branches_ and add `main`.
+3. Add the environment secret `AWS_DEPLOY_ROLE` with the output `deploy_role_arn`. It is no password, but it
+   contains the account number, and as a secret it does not show in the public logs.
 
 ## The database's passwords
 
