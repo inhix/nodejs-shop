@@ -1,0 +1,10 @@
+ALTER TABLE "categories" ADD COLUMN "description" jsonb;--> statement-breakpoint
+ALTER TABLE "categories" ADD COLUMN "seo_title" jsonb;--> statement-breakpoint
+ALTER TABLE "categories" ADD COLUMN "seo_description" jsonb;--> statement-breakpoint
+ALTER TABLE "products" ADD COLUMN "seo_title" jsonb;--> statement-breakpoint
+ALTER TABLE "products" ADD COLUMN "seo_description" jsonb;--> statement-breakpoint
+ALTER TABLE "categories" ADD CONSTRAINT "categories_description_localized" CHECK ("categories"."description" IS NULL OR coalesce(jsonb_typeof("categories"."description") = 'object' AND jsonb_typeof("categories"."description" -> 'uk') = 'string' AND btrim("categories"."description" ->> 'uk') <> '', false));--> statement-breakpoint
+ALTER TABLE "categories" ADD CONSTRAINT "categories_seo_title_localized" CHECK ("categories"."seo_title" IS NULL OR coalesce(jsonb_typeof("categories"."seo_title") = 'object' AND jsonb_typeof("categories"."seo_title" -> 'uk') = 'string' AND btrim("categories"."seo_title" ->> 'uk') <> '', false));--> statement-breakpoint
+ALTER TABLE "categories" ADD CONSTRAINT "categories_seo_description_localized" CHECK ("categories"."seo_description" IS NULL OR coalesce(jsonb_typeof("categories"."seo_description") = 'object' AND jsonb_typeof("categories"."seo_description" -> 'uk') = 'string' AND btrim("categories"."seo_description" ->> 'uk') <> '', false));--> statement-breakpoint
+ALTER TABLE "products" ADD CONSTRAINT "products_seo_title_localized" CHECK ("products"."seo_title" IS NULL OR coalesce(jsonb_typeof("products"."seo_title") = 'object' AND jsonb_typeof("products"."seo_title" -> 'uk') = 'string' AND btrim("products"."seo_title" ->> 'uk') <> '', false));--> statement-breakpoint
+ALTER TABLE "products" ADD CONSTRAINT "products_seo_description_localized" CHECK ("products"."seo_description" IS NULL OR coalesce(jsonb_typeof("products"."seo_description") = 'object' AND jsonb_typeof("products"."seo_description" -> 'uk') = 'string' AND btrim("products"."seo_description" ->> 'uk') <> '', false));

@@ -204,6 +204,9 @@ erDiagram
         uuid parent_id FK "nullable"
         text slug UK
         jsonb name "uk, en"
+        jsonb description "uk, en, nullable: under its products (#630)"
+        jsonb seo_title "uk, en, nullable: for search engines"
+        jsonb seo_description "uk, en, nullable"
         int sort_order
         text image_key UK "nullable: its newest product's image is shown"
         timestamptz deleted_at
@@ -214,6 +217,8 @@ erDiagram
         text slug UK
         jsonb name "uk, en"
         jsonb description "uk, en"
+        jsonb seo_title "uk, en, nullable: for search engines (#630)"
+        jsonb seo_description "uk, en, nullable"
         text status "draft | active | archived"
         int sample_price_amount "> 0, fabric only; null: no samples (ADR 0034)"
         timestamptz deleted_at

@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Req } from '@nestjs/common';
 import {
-  categorySchema,
+  categoryDetailSchema,
   productDetailSchema,
   storeCategoryListSchema,
   storeCategoryParamsSchema,
@@ -16,7 +16,7 @@ import {
   storeSuggestionsSchema,
 } from '@shop/contracts';
 import type {
-  Category,
+  CategoryDetail,
   ProductDetail,
   StoreCategoryList,
   StoreCategoryParams,
@@ -61,11 +61,11 @@ export class StoreCatalogController {
   }
 
   @Get('categories/:slug')
-  @ResponseSchema(categorySchema)
+  @ResponseSchema(categoryDetailSchema)
   category(
     @ValidParams(storeCategoryParamsSchema) params: StoreCategoryParams,
     @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
-  ): Promise<Category> {
+  ): Promise<CategoryDetail> {
     return this.service.category(params.slug, query.locale);
   }
 

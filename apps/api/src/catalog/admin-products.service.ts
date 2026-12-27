@@ -60,6 +60,8 @@ const PRODUCT_COLUMNS = {
   slug: products.slug,
   name: products.name,
   description: products.description,
+  seoTitle: products.seoTitle,
+  seoDescription: products.seoDescription,
   status: products.status,
   samplePriceAmount: products.samplePriceAmount,
   version: products.version,
@@ -485,6 +487,8 @@ export class AdminProductsService {
             slug,
             name: request.name,
             description: request.description,
+            seoTitle: request.seoTitle,
+            seoDescription: request.seoDescription,
             status: request.status,
             samplePriceAmount: request.samplePrice?.amount ?? null,
           })
@@ -510,6 +514,10 @@ export class AdminProductsService {
             slug: { from: null, to: product.slug },
             categoryId: { from: null, to: product.categoryId },
             status: { from: null, to: product.status },
+            ...(product.seoTitle !== null && { seoTitle: { from: null, to: product.seoTitle } }),
+            ...(product.seoDescription !== null && {
+              seoDescription: { from: null, to: product.seoDescription },
+            }),
             ...(details !== null && { details: { from: null, to: details } }),
             ...(request.samplePrice !== null && {
               samplePrice: { from: null, to: request.samplePrice },
@@ -562,6 +570,8 @@ export class AdminProductsService {
             ...(request.categoryId !== undefined && { categoryId: request.categoryId }),
             ...(request.name !== undefined && { name: request.name }),
             ...(request.description !== undefined && { description: request.description }),
+            ...(request.seoTitle !== undefined && { seoTitle: request.seoTitle }),
+            ...(request.seoDescription !== undefined && { seoDescription: request.seoDescription }),
             ...(request.slug !== undefined && { slug: request.slug }),
             ...(request.status !== undefined && { status: request.status }),
             ...(request.samplePrice !== undefined && {

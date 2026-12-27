@@ -51,6 +51,8 @@ const PRODUCT = {
   slug: 'lon',
   name: { uk: 'Льон' },
   description: null,
+  seoTitle: null,
+  seoDescription: null,
   status: 'draft',
   samplePrice: null,
   version: 3,

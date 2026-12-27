@@ -95,7 +95,7 @@ import {
   updateImageRequestSchema,
 } from './catalog/admin-images.js';
 import { setStockRequestSchema, variantStockSchema } from './inventory/stock.js';
-import { categorySchema, moneySchema, productDetailSchema } from './catalog/catalog.js';
+import { categoryDetailSchema, moneySchema, productDetailSchema } from './catalog/catalog.js';
 import {
   adminHiddenSearchSchema,
   adminSearchesSchema,
@@ -664,8 +664,8 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       responses: {
         '200': {
           description:
-            'The category in the requested language. `slug` is its current address: another than the one asked for means it has moved.',
-          content: { 'application/json': { schema: categorySchema } },
+            'The category in the requested language, with its text and search fields. `slug` is its current address: another than the one asked for means it has moved.',
+          content: { 'application/json': { schema: categoryDetailSchema } },
         },
         '400': invalidRequest,
         '404': problem('No such category (`not_found`).'),

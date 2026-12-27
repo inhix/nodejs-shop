@@ -46,6 +46,24 @@ export const categorySchema = z
   })
   .meta({ id: 'Category' });
 
+/**
+ * What staff wrote for search engines (#630), in the requested language only: `null` when it has
+ * none, and the page then uses its name and description.
+ */
+const searchFields = {
+  seoTitle: z.string().nullable(),
+  seoDescription: z.string().nullable(),
+};
+
+/** A category page: what the lists of categories leave out. */
+export const categoryDetailSchema = categorySchema
+  .extend({
+    /** Shown under its products: paragraphs, no markup. */
+    description: z.string().nullable(),
+    ...searchFields,
+  })
+  .meta({ id: 'CategoryDetail' });
+
 export const productImageSchema = z
   .object({
     url: httpUrlSchema,
@@ -107,6 +125,7 @@ export const productDetailSchema = z
     slug: slugSchema,
     name: z.string(),
     description: z.string().nullable(),
+    ...searchFields,
     category: categorySchema,
     /** Composition, width, density, pattern and care (ADR 0033); `null` when none are set. */
     details: productDetailsSchema.nullable(),
@@ -118,6 +137,7 @@ export const productDetailSchema = z
   .meta({ id: 'ProductDetail' });
 
 export type Category = z.infer<typeof categorySchema>;
+export type CategoryDetail = z.infer<typeof categoryDetailSchema>;
 export type ProductImage = z.infer<typeof productImageSchema>;
 export type ProductVariant = z.infer<typeof productVariantSchema>;
 export type ProductSummary = z.infer<typeof productSummarySchema>;

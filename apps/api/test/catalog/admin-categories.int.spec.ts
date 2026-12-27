@@ -228,6 +228,48 @@ describe('admin categories (real Postgres)', () => {
       expect(Object.keys(updated?.changes ?? {})).toEqual(['name']);
     });
 
+    it('saves, changes and clears the text and search fields, and audits each (#630)', async () => {
+      const texts = {
+        description: { uk: 'Льон дихає.\n\nПідходить на літо.', en: 'Linen breathes.' },
+        seoTitle: { uk: 'Льон на метраж' },
+        seoDescription: { uk: 'Льняні тканини з відрізом від 0,5 м.', en: 'Linen by the metre.' },
+      };
+      const category = await created(texts);
+      expect(category).toMatchObject(texts);
+      const seoTitle = { uk: 'Льняні тканини', en: 'Linen' };
+      const response = await patch(category.id, {
+        version: 1,
+        description: null,
+        seoTitle,
+        seoDescription: texts.seoDescription,
+      });
+      expect(adminCategorySchema.parse(response.json())).toMatchObject({
+        description: null,
+        seoTitle,
+        seoDescription: texts.seoDescription,
+      });
+      const [first, second] = await auditFor(category.id);
+      expect(first?.changes).toMatchObject({ seoTitle: { from: null, to: texts.seoTitle } });
+      expect(second?.changes).toEqual({
+        description: { from: texts.description, to: null },
+        seoTitle: { from: texts.seoTitle, to: seoTitle },
+      });
+    });
+
+    it('refuses texts without Ukrainian, empty, too long or on several lines (#630)', async () => {
+      const category = await created();
+      for (const change of [
+        { description: { en: 'Linen' } },
+        { description: { uk: ' ' } },
+        { description: { uk: 'я'.repeat(10_001) } },
+        { seoTitle: { uk: 'я'.repeat(201) } },
+        { seoDescription: { uk: 'я'.repeat(501) } },
+        { seoDescription: { uk: 'два\nрядки' } },
+      ]) {
+        expect((await patch(category.id, { version: 1, ...change })).statusCode).toBe(400);
+      }
+    });
+
     it('answers 409 stale_version for an edit based on an old version', async () => {
       const category = await created();
       expect((await patch(category.id, { version: 1, sortOrder: 5 })).statusCode).toBe(200);

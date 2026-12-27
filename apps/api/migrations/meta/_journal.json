@@ -533,6 +533,13 @@
       "when": 1798319623440,
       "tag": "0075_blushing_smasher",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798323076316,
+      "tag": "0076_goofy_slapstick",
+      "breakpoints": true
     }
   ]
 }

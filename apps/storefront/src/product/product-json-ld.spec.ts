@@ -8,6 +8,8 @@ const product: ProductDetail = {
   slug: 'hoodie',
   name: 'Худі',
   description: 'Тепле худі',
+  seoTitle: null,
+  seoDescription: null,
   category: {
     id: '01930000-0000-7000-8000-000000000002',
     parentId: null,

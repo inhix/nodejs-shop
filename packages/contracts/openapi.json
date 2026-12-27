@@ -2371,11 +2371,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The category in the requested language. `slug` is its current address: another than the one asked for means it has moved.",
+            "description": "The category in the requested language, with its text and search fields. `slug` is its current address: another than the one asked for means it has moved.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Category"
+                  "$ref": "#/components/schemas/CategoryDetail"
                 }
               }
             }
@@ -15409,6 +15409,39 @@
           "name": {
             "$ref": "#/components/schemas/LocalizedTextInput"
           },
+          "description": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedLongTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoTitle": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedSearchDescriptionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "slug": {
             "$ref": "#/components/schemas/Slug"
           },
@@ -15457,6 +15490,44 @@
         "additionalProperties": false,
         "description": "Ukrainian is required; English is optional."
       },
+      "LocalizedLongTextInput": {
+        "type": "object",
+        "properties": {
+          "uk": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "uk"
+        ],
+        "additionalProperties": false
+      },
+      "LocalizedSearchDescriptionInput": {
+        "type": "object",
+        "properties": {
+          "uk": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "uk"
+        ],
+        "additionalProperties": false
+      },
       "OrderCategoriesRequest": {
         "type": "object",
         "properties": {
@@ -15497,6 +15568,36 @@
           },
           "name": {
             "$ref": "#/components/schemas/LocalizedTextInput"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedLongTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoTitle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedSearchDescriptionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "slug": {
             "$ref": "#/components/schemas/Slug"
@@ -15829,6 +15930,28 @@
               }
             ]
           },
+          "seoTitle": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedSearchDescriptionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "slug": {
             "$ref": "#/components/schemas/Slug"
           },
@@ -15871,25 +15994,6 @@
           "categoryId",
           "name",
           "variants"
-        ],
-        "additionalProperties": false
-      },
-      "LocalizedLongTextInput": {
-        "type": "object",
-        "properties": {
-          "uk": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 10000
-          },
-          "en": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 10000
-          }
-        },
-        "required": [
-          "uk"
         ],
         "additionalProperties": false
       },
@@ -16224,6 +16328,26 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/LocalizedLongTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoTitle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedTextInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedSearchDescriptionInput"
               },
               {
                 "type": "null"
@@ -17585,7 +17709,7 @@
         ],
         "additionalProperties": false
       },
-      "Category": {
+      "CategoryDetail": {
         "type": "object",
         "properties": {
           "id": {
@@ -17615,6 +17739,24 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seoTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seoDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -17622,7 +17764,10 @@
           "parentId",
           "slug",
           "name",
-          "sortOrder"
+          "sortOrder",
+          "description",
+          "seoTitle",
+          "seoDescription"
         ],
         "additionalProperties": false
       },
@@ -18037,6 +18182,18 @@
               "null"
             ]
           },
+          "seoTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seoDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "category": {
             "$ref": "#/components/schemas/Category"
           },
@@ -18079,11 +18236,54 @@
           "slug",
           "name",
           "description",
+          "seoTitle",
+          "seoDescription",
           "category",
           "details",
           "samplePrice",
           "variants",
           "images"
+        ],
+        "additionalProperties": false
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "parentId",
+          "slug",
+          "name",
+          "sortOrder"
         ],
         "additionalProperties": false
       },
@@ -18801,6 +19001,36 @@
           "name": {
             "$ref": "#/components/schemas/LocalizedText"
           },
+          "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoTitle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sortOrder": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -18841,6 +19071,9 @@
           "parentId",
           "slug",
           "name",
+          "description",
+          "seoTitle",
+          "seoDescription",
           "sortOrder",
           "imageUrl",
           "version",
@@ -18894,6 +19127,36 @@
           "name": {
             "$ref": "#/components/schemas/LocalizedText"
           },
+          "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoTitle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sortOrder": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -18929,6 +19192,9 @@
           "parentId",
           "slug",
           "name",
+          "description",
+          "seoTitle",
+          "seoDescription",
           "sortOrder",
           "imageUrl",
           "version",
@@ -19315,6 +19581,26 @@
               }
             ]
           },
+          "seoTitle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/ProductStatus"
           },
@@ -19403,6 +19689,8 @@
           "slug",
           "name",
           "description",
+          "seoTitle",
+          "seoDescription",
           "status",
           "samplePrice",
           "version",
@@ -19436,6 +19724,26 @@
             "$ref": "#/components/schemas/LocalizedText"
           },
           "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoTitle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalizedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seoDescription": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/LocalizedText"
@@ -19501,6 +19809,8 @@
           "slug",
           "name",
           "description",
+          "seoTitle",
+          "seoDescription",
           "status",
           "samplePrice",
           "version",
