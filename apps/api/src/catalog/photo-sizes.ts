@@ -7,13 +7,20 @@ import { categories, photoSizes, productImages } from './catalog.schema.js';
 
 /** Smaller copies of product and category photos (ADR 0027, #648): their files and rows. */
 
-/** Wide enough for a list, a card, a card on a sharp screen, and the product page. */
+/**
+ * The copies' shorter sides: enough for a list, a card, a card on a sharp screen, and the product
+ * page. The frames are square and the photo fills them, so its shorter side decides whether it is
+ * sharp there (#686 B5).
+ */
 export const PHOTO_WIDTHS = [160, 400, 800, 1200] as const;
 
 export const PHOTO_SIZE_TYPE = 'image/webp';
 
-/** More than any camera makes; a small file can claim to be far bigger and fill the memory. */
-const MAX_PIXELS = 100_000_000;
+/**
+ * As much as phones make. A progressive JPEG or an interlaced PNG is opened whole: at this size the
+ * worst of them took 765 MB, and at twice the size they stopped the worker, which has 1 GB (#686 B1).
+ */
+const MAX_PIXELS = 50_000_000;
 
 /** Fabric is chosen by colour, so better than the usual 80 (#648, decision 3). */
 const QUALITY = 85;
@@ -45,8 +52,8 @@ export class UnreadablePhotoError extends Error {
 }
 
 /**
- * The photo in every width up to its own, smallest first, and never enlarged: one narrower than
- * 1200 also gets a copy in its own width. The copies keep the colour profile and nothing else that
+ * The photo in every size up to its own, smallest first, and never enlarged: one whose shorter side
+ * is under 1200 also gets a copy in its own size. The copies keep the colour profile and nothing else that
  * is hidden in the file (#601), and are turned the way the photo is shown.
  */
 export async function makePhotoSizes(original: Uint8Array): Promise<PhotoSize[]> {
@@ -55,14 +62,15 @@ export async function makePhotoSizes(original: Uint8Array): Promise<PhotoSize[]>
   const { default: sharp } = await import('sharp');
   try {
     const photo = sharp(original, { limitInputPixels: MAX_PIXELS }).autoOrient();
-    const ownWidth = (await photo.metadata()).autoOrient.width;
-    const widths = [...new Set(PHOTO_WIDTHS.map((width) => Math.min(width, ownWidth)))];
+    const own = (await photo.metadata()).autoOrient;
+    const shorterSide = Math.min(own.width, own.height);
+    const widths = [...new Set(PHOTO_WIDTHS.map((width) => Math.min(width, shorterSide)))];
     const sizes: PhotoSize[] = [];
     // One after another: the worker has half a processor and other jobs.
     for (const width of widths) {
       const content = await photo
         .clone()
-        .resize({ width })
+        .resize({ width, height: width, fit: 'outside' })
         .keepIccProfile()
         .webp({ quality: QUALITY, smartSubsample: true })
         .toBuffer();
@@ -112,7 +120,17 @@ export async function forgetPhotoSizes(db: DbExecutor, originalKey: string): Pro
   return (row?.widths ?? []).map((width) => photoSizeKey(originalKey, width));
 }
 
-/** Makes, stores and records one photo's copies. Safe to repeat: the same files, the same row. */
+/** Notes that a photo is about to be opened. False when it has a row already. */
+export async function startPhotoSizes(db: DbExecutor, originalKey: string): Promise<boolean> {
+  const started = await db
+    .insert(photoSizes)
+    .values({ originalKey, widths: [], startedAt: sql`now()` })
+    .onConflictDoNothing()
+    .returning({ id: photoSizes.id });
+  return started.length > 0;
+}
+
+/** Makes, stores and records the copies of a photo that was started. */
 export async function storePhotoSizes(
   db: DbExecutor,
   storage: ObjectStorage,
@@ -132,13 +150,19 @@ export async function storePhotoSizes(
   );
 }
 
-/** No widths: the photo cannot be read, so it is shown as it is and not tried again. */
+/**
+ * No widths: the photo cannot be read, so it is shown as it is and not tried again. Records nothing
+ * when the photo was deleted meanwhile, and its row with it.
+ */
 export async function recordPhotoSizes(
   db: DbExecutor,
   originalKey: string,
   widths: number[],
 ): Promise<void> {
-  await db.insert(photoSizes).values({ originalKey, widths }).onConflictDoNothing();
+  await db
+    .update(photoSizes)
+    .set({ widths, startedAt: null })
+    .where(eq(photoSizes.originalKey, originalKey));
 }
 
 /** A photo as the API returns it: the original's address and its smaller copies. */

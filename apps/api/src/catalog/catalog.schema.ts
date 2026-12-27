@@ -29,6 +29,7 @@ import {
   text,
   unique,
   uuid,
+  timestamp,
 } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
@@ -324,8 +325,10 @@ export const photoSizes = pgTable(
   {
     id: id(),
     originalKey: text().notNull().unique('photo_sizes_original_key_unique'),
-    /** In pixels, smallest first. */
+    /** The copies' shorter sides in pixels, smallest first; none when they could not be made. */
     widths: integer().array().notNull(),
+    /** Set while the copies are being made. One left behind means the worker stopped on it (#686). */
+    startedAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (table) => [check('photo_sizes_widths_positive', sql`0 < ALL(${table.widths})`)],
