@@ -307,6 +307,7 @@ describe('route markers', () => {
       // Guests pay too: the order's customer or the holder of its token (#169).
       'OrderPaymentsController.create': 'public',
       'HealthController.ready': 'public',
+      'HealthController.status': 'public',
       // Guests have carts; each call reaches only the caller's own cart (#159).
       // What a session that has not passed the second factor needs (ADR 0037).
       'SecondFactorController.confirm': 'authenticated',

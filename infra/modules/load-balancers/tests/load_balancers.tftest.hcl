@@ -146,9 +146,9 @@ run "only_webhooks_of_the_api_are_public" {
     condition = (
       aws_lb_listener_rule.webhooks.action[0].target_group_arn == aws_lb_target_group.this["api-webhooks"].arn &&
       flatten([for c in aws_lb_listener_rule.webhooks.condition : [for h in c.host_header : h.values]]) == ["api.shop.example"] &&
-      flatten([for c in aws_lb_listener_rule.webhooks.condition : [for p in c.path_pattern : p.values]]) == ["/webhooks/*"]
+      flatten([for c in aws_lb_listener_rule.webhooks.condition : [for p in c.path_pattern : p.values]]) == ["/health/status", "/webhooks/*"]
     )
-    error_message = "On the API's address only /webhooks/* may reach the API."
+    error_message = "On the API's address only /webhooks/* and /health/status may reach the API."
   }
 
   assert {

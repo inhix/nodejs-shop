@@ -37,7 +37,13 @@ import {
 import { paginationQuerySchema } from './common/pagination.js';
 import { problemDetailsSchema } from './common/problem-details.js';
 import { validationProblemSchema } from './common/validation-problem.js';
-import { livenessSchema, readinessProblemSchema, readinessSchema } from './health.js';
+import {
+  livenessSchema,
+  readinessProblemSchema,
+  readinessSchema,
+  systemStatusProblemSchema,
+  systemStatusSchema,
+} from './health.js';
 import {
   activeSessionListSchema,
   changePasswordRequestSchema,
@@ -2554,6 +2560,25 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '503': {
           description: 'Postgres is unavailable.',
           content: { 'application/problem+json': { schema: readinessProblemSchema } },
+        },
+      },
+    },
+  },
+  '/health/status': {
+    get: {
+      operationId: 'getSystemStatus',
+      tags: ['health'],
+      summary: 'Status page for an outside uptime service',
+      description:
+        'Unlike readiness, it also covers the worker and what waits for it. The result may be five seconds old.',
+      responses: {
+        '200': {
+          description: 'Everything works.',
+          content: { 'application/json': { schema: systemStatusSchema } },
+        },
+        '503': {
+          description: 'Somebody has to look.',
+          content: { 'application/problem+json': { schema: systemStatusProblemSchema } },
         },
       },
     },

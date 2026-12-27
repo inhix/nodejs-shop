@@ -1,13 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Logger } from '@nestjs/common';
-import { and, asc, inArray, isNull, lte, min, or, sql } from 'drizzle-orm';
+import { and, asc, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { Database } from '../../database/drizzle.js';
 import type { JobHandler } from '../queue/job-handler.js';
 import type { JobRunner } from '../queue/job-runner.js';
 import type { QueueName } from '../queue/queues.js';
 import { isRedisTrouble } from '../queue/redis-errors.js';
+import { EVENTS_STUCK_AFTER_MS, oldestWaitingEventMs } from './outbox-backlog.js';
 import type { EventEnvelope } from './outbox-event.js';
 import { envelopeOf, outboxEvents } from './outbox.schema.js';
 import type { OutboxRow } from './outbox.schema.js';
@@ -29,7 +30,7 @@ export const OUTBOX_RELAY_DEFAULTS = {
   pollMs: 1_000,
   batchSize: 100,
   addTimeoutMs: 5_000,
-  stuckAfterMs: 5 * 60_000,
+  stuckAfterMs: EVENTS_STUCK_AFTER_MS,
   refusedRetryMs: 5 * 60_000,
 } as const;
 
@@ -213,12 +214,8 @@ export class OutboxRelay {
    * Returns the oldest unpublished event's age in ms, or undefined when there is none.
    */
   async checkBacklog(): Promise<number | undefined> {
-    const [row] = await this.db
-      .select({ oldest: min(outboxEvents.createdAt) })
-      .from(outboxEvents)
-      .where(isNull(outboxEvents.publishedAt));
-    if (row?.oldest == null) return undefined;
-    const age = Date.now() - row.oldest.getTime();
+    const age = await oldestWaitingEventMs(this.db);
+    if (age === undefined) return undefined;
     if (age >= this.options.stuckAfterMs) {
       const now = Date.now();
       if (now - this.lastStuckLog >= LOG_INTERVAL_MS) {

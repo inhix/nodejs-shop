@@ -114,6 +114,8 @@ resource "aws_lb_listener" "https" {
   }
 }
 
+# All of the API that outsiders reach: payment providers, and an uptime service (one exact path that
+# says only what is up or down).
 resource "aws_lb_listener_rule" "webhooks" {
   listener_arn = aws_lb_listener.https.arn
   priority     = 10
@@ -131,7 +133,7 @@ resource "aws_lb_listener_rule" "webhooks" {
 
   condition {
     path_pattern {
-      values = ["/webhooks/*"]
+      values = ["/webhooks/*", "/health/status"]
     }
   }
 }

@@ -1824,6 +1824,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status page for an outside uptime service
+         * @description Unlike readiness, it also covers the worker and what waits for it. The result may be five seconds old.
+         */
+        get: operations["getSystemStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3319,6 +3339,34 @@ export interface components {
             instance: string;
             requestId?: string;
             checks: components["schemas"]["ReadinessChecks"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description Everything behind the shop works. */
+        SystemStatus: {
+            /** @constant */
+            status: "ok";
+            checks: components["schemas"]["SystemStatusChecks"];
+        };
+        SystemStatusChecks: {
+            postgres: components["schemas"]["CheckStatus"];
+            redis: components["schemas"]["CheckStatus"];
+            /** @description A worker was well in the last three minutes. */
+            worker: components["schemas"]["CheckStatus"];
+            /** @description `down`: an event has waited for five minutes. */
+            events: components["schemas"]["CheckStatus"];
+        };
+        /** @description Somebody has to look: a check is `down`. */
+        SystemStatusProblem: {
+            type: string;
+            title: string;
+            /** @constant */
+            status: 503;
+            code: components["schemas"]["ProblemCode"];
+            detail?: string;
+            instance: string;
+            requestId?: string;
+            checks: components["schemas"]["SystemStatusChecks"];
         } & {
             [key: string]: unknown;
         };
@@ -12722,6 +12770,35 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ReadinessProblem"];
+                };
+            };
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everything works. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            /** @description Somebody has to look. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SystemStatusProblem"];
                 };
             };
         };
