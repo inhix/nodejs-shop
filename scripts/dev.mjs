@@ -118,7 +118,19 @@ async function main() {
   // variable set in the shell would not reach the apps, and could not win over .env (#120).
   const child = spawn(
     turbo,
-    ['run', 'dev', 'dev:worker', '--env-mode=loose', ...process.argv.slice(2)],
+    [
+      'run',
+      'dev',
+      'dev:worker',
+      '--env-mode=loose',
+      // The browser tests have nothing to run here, and depend on both sites: turbo would build
+      // those for production first, at every start.
+      '--filter=!@shop/e2e',
+      // Reads the build cache, never fills it: a package's watcher rewrites `dist` while turbo saves
+      // it, and every checkout would then get the damaged copy.
+      '--cache=local:r',
+      ...process.argv.slice(2),
+    ],
     {
       stdio: 'inherit',
       // Own process group, so one signal reaches turbo and every app. turbo's Node wrapper does not
