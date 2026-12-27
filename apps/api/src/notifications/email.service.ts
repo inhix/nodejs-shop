@@ -15,6 +15,8 @@ import type { RenderedEmail } from './templates/format.js';
 /** Who the shop's emails come from (ADR 0023). */
 export interface EmailSettings {
   readonly from: { readonly address: string; readonly name: string | null };
+  /** The shop's name, for alerts to its staff (#666). */
+  readonly shopName: string;
   /** The shop's support address: customers are told to answer the email (#476 U3). */
   readonly replyTo: string;
   /** The storefront's public address, for links. */
@@ -129,6 +131,11 @@ export class EmailService {
   /** Where staff alerts go; undefined when email or alerts are off. */
   get staffAlertEmail(): string | undefined {
     return this.settings?.staffAlertEmail ?? undefined;
+  }
+
+  /** The shop's name; undefined when email is off. */
+  get shopName(): string | undefined {
+    return this.settings?.shopName;
   }
 
   async sendOnce(email: EmailToSend): Promise<SendOutcome> {

@@ -14,7 +14,7 @@ import { SiteMenu } from './site-menu';
  * - 768–1023 px: the menu button, the name, search, and account and cart icons;
  * - below 768 px: the same, with search on its own row, so the page never widens (#342).
  */
-export function SiteHeader() {
+export function SiteHeader({ shopName }: { shopName: string }) {
   const t = useTranslations();
   return (
     <header className="border-b border-foreground">
@@ -22,9 +22,9 @@ export function SiteHeader() {
         <SiteMenu />
         <Link
           href="/"
-          className="font-heading text-2xl font-semibold max-md:mr-auto lg:text-[1.75rem]"
+          className="font-heading text-2xl font-semibold max-md:min-w-0 max-md:flex-1 max-md:wrap-anywhere lg:text-[1.75rem]"
         >
-          {t('Shop.name')}
+          {shopName}
         </Link>
         <nav aria-label={t('Header.nav')} className="hidden lg:block">
           <ul className="flex gap-5 text-[0.9375rem] font-medium">

@@ -35,6 +35,7 @@ describe('the email about a second factor change (real Postgres)', () => {
     job = new SecondFactorEmailJob(
       new EmailService(database.db, sender, {
         from: { address: 'no-reply@shop.example.ua', name: null },
+        shopName: 'Магазин',
         replyTo: 'help@shop.example.ua',
         storefrontUrl: 'https://shop.example.ua',
         staffAlertEmail: null,

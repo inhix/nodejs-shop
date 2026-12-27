@@ -47,6 +47,9 @@ export const DEV_SECOND_FACTOR_KEY = Buffer.from('dev-only-second-factor-key-32b
   'base64',
 );
 
+/** What the shop is called when SHOP_NAME_UK is unset. */
+export const DEFAULT_SHOP_NAME = 'Магазин';
+
 /** The reply address with Mailpit when SUPPORT_EMAIL is unset: nothing sent there leaves it. */
 export const DEV_SUPPORT_EMAIL = 'support@shop.localhost';
 
@@ -215,6 +218,15 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .default(OFFICIAL_PROVIDER_URLS.GITHUB_API_URL)
     .transform((url) => url.replace(/\/+$/, '')),
+  // The shop's own name (#666), as in the storefront: in alerts to staff, in their sign-in code app,
+  // and as the sender of emails unless EMAIL_FROM_NAME says otherwise. Empty counts as unset.
+  SHOP_NAME_UK: z
+    .string()
+    .trim()
+    .max(40)
+    .regex(/^\P{Cc}*$/u)
+    .optional()
+    .transform((value) => (value === '' ? undefined : value)),
   // Email (ADR 0023): `ses` in production and staging, `mailpit` in development (Docker Compose),
   // unset for none (tests). The From address must be verified in SES; links go to STOREFRONT_URL.
   EMAIL_SENDER: z.enum(['ses', 'mailpit']).optional(),

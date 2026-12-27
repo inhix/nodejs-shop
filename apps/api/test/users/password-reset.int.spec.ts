@@ -76,6 +76,7 @@ describe('password reset (real Postgres and Redis, HIBP mocked)', () => {
     job = new PasswordResetEmailJob(
       new EmailService(database.db, sender, {
         from: { address: 'no-reply@shop.example.ua', name: null },
+        shopName: 'Магазин',
         replyTo: 'help@shop.example.ua',
         storefrontUrl: STOREFRONT,
         staffAlertEmail: null,

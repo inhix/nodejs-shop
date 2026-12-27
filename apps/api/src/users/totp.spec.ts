@@ -61,5 +61,8 @@ describe('TOTP (RFC 6238)', () => {
       digits: '6',
       period: '30',
     });
+    expect(totpUri(SECRET, 'Льон:шовк', 'a')).toContain(
+      `totp/${encodeURIComponent('Льон шовк')}:a?`,
+    );
   });
 });

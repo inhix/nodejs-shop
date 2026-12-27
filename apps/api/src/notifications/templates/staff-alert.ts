@@ -11,9 +11,9 @@ export interface StaffAlert {
   readonly action: string;
 }
 
-/** An alert to the shop's staff (#265), in Ukrainian. */
-export function renderStaffAlert(alert: StaffAlert): RenderedEmail {
-  const subject = `[Магазин] ${alert.title}${alert.orderNumber === null ? '' : `: замовлення №${String(alert.orderNumber)}`}`;
+/** An alert to the shop's staff (#265), in Ukrainian. The subject starts with the shop's name. */
+export function renderStaffAlert(alert: StaffAlert, shopName: string): RenderedEmail {
+  const subject = `[${shopName}] ${alert.title}${alert.orderNumber === null ? '' : `: замовлення №${String(alert.orderNumber)}`}`;
   const text = [
     alert.title,
     '',

@@ -111,20 +111,20 @@ variable "api_settings" {
   validation {
     condition = alltrue([
       for name in keys(var.api_settings) :
-      can(regex("^(NOVA_POSHTA_SENDER_[A-Z_]+|CHECKBOX_(TAX_CODES|COD_RECEIPTS)|EMAIL_FROM(_NAME)?|SUPPORT_EMAIL|STAFF_ALERT_EMAIL|LOG_LEVEL|API_DOCS_ENABLED)$", name))
+      can(regex("^(NOVA_POSHTA_SENDER_[A-Z_]+|CHECKBOX_(TAX_CODES|COD_RECEIPTS)|SHOP_NAME_UK|EMAIL_FROM(_NAME)?|SUPPORT_EMAIL|STAFF_ALERT_EMAIL|LOG_LEVEL|API_DOCS_ENABLED)$", name))
     ])
     error_message = "Unknown setting. Keys and passwords belong in infra/secrets, never here."
   }
 }
 
 variable "storefront_settings" {
-  description = "STOREFRONT_INDEXABLE and the seller's details, SELLER_*."
+  description = "STOREFRONT_INDEXABLE, the shop's name and description, and the seller's details, SELLER_*."
   type        = map(string)
   default     = {}
 
   validation {
-    condition     = alltrue([for name in keys(var.storefront_settings) : can(regex("^(STOREFRONT_INDEXABLE|SELLER_[A-Z_]+)$", name))])
-    error_message = "Only STOREFRONT_INDEXABLE and SELLER_* are set here."
+    condition     = alltrue([for name in keys(var.storefront_settings) : can(regex("^(STOREFRONT_INDEXABLE|SHOP_(NAME|DESCRIPTION)_(UK|EN)|SELLER_[A-Z_]+)$", name))])
+    error_message = "Only STOREFRONT_INDEXABLE, SHOP_NAME_*, SHOP_DESCRIPTION_* and SELLER_* are set here."
   }
 }
 

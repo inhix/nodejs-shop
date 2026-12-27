@@ -202,22 +202,26 @@ describe('order update emails (#265)', () => {
 
 describe('staff alert email (#265)', () => {
   it('names the problem and the order, lists the facts, says what to do', () => {
-    const email = renderStaffAlert({
-      title: 'Зайва оплата',
-      orderNumber: 100123,
-      facts: [
-        ['Сума', '900,00 ₴'],
-        ['Причина', '<двічі>'],
-      ],
-      action: 'Перевірте повернення.',
-    });
-    expect(email.subject).toBe('[Магазин] Зайва оплата: замовлення №100123');
+    const email = renderStaffAlert(
+      {
+        title: 'Зайва оплата',
+        orderNumber: 100123,
+        facts: [
+          ['Сума', '900,00 ₴'],
+          ['Причина', '<двічі>'],
+        ],
+        action: 'Перевірте повернення.',
+      },
+      'Льон',
+    );
+    expect(email.subject).toBe('[Льон] Зайва оплата: замовлення №100123');
     expect(email.text).toBe(
       'Зайва оплата\n\nЗамовлення: №100123\nСума: 900,00 ₴\nПричина: <двічі>\n\nПеревірте повернення.',
     );
     expect(email.html).toContain('&lt;двічі&gt;');
     expect(
-      renderStaffAlert({ title: 'Тест', orderNumber: null, facts: [], action: 'x' }).subject,
-    ).toBe('[Магазин] Тест');
+      renderStaffAlert({ title: 'Тест', orderNumber: null, facts: [], action: 'x' }, 'Льон')
+        .subject,
+    ).toBe('[Льон] Тест');
   });
 });

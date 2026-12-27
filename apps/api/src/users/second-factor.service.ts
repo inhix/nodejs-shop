@@ -41,8 +41,8 @@ export const SECOND_FACTOR_SEALER = Symbol('SECOND_FACTOR_SEALER');
 /** 160 bits, as RFC 4226 recommends. */
 const SECRET_BYTES = 20;
 
-/** The name authenticator apps show beside the email. */
-const ISSUER = 'Магазин';
+/** Injection token: the shop's name, which authenticator apps show beside the email (#666). */
+export const SECOND_FACTOR_ISSUER = Symbol('SECOND_FACTOR_ISSUER');
 
 /** A code from the app, unlike a recovery code. */
 const APP_CODE = /^\d{6}$/;
@@ -89,6 +89,7 @@ export class SecondFactorService {
     @Inject(SecondFactorChanges) private readonly changes: SecondFactorChanges,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(SECOND_FACTOR_SEALER) private readonly sealer: TokenSealer,
+    @Inject(SECOND_FACTOR_ISSUER) private readonly issuer: string,
   ) {}
 
   /** How many recovery codes still work: lost ones cannot be shown again, only replaced. */
@@ -119,7 +120,7 @@ export class SecondFactorService {
         .values({ userId: user.id, pendingSecretSealed })
         .onConflictDoUpdate({ target: secondFactors.userId, set: { pendingSecretSealed } });
     });
-    return { secret: base32(secret), uri: totpUri(secret, ISSUER, user.email) };
+    return { secret: base32(secret), uri: totpUri(secret, this.issuer, user.email) };
   }
 
   /**

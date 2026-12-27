@@ -8,7 +8,7 @@ import { LanguageSwitcher } from './language-switcher';
  * The site footer (#340), on E1's cream (#349): the information and legal pages, the language
  * (decision 3) and the copyright line.
  */
-export function SiteFooter() {
+export function SiteFooter({ shopName }: { shopName: string }) {
   const t = useTranslations('Footer');
   const tLegal = useTranslations('Legal');
   return (
@@ -30,7 +30,7 @@ export function SiteFooter() {
         </nav>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <LanguageSwitcher />
-          <p>{t('copyright', { year: new Date().getFullYear() })}</p>
+          <p>{t('copyright', { year: new Date().getFullYear(), shop: shopName })}</p>
         </div>
       </div>
     </footer>

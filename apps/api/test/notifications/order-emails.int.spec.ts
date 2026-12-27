@@ -125,6 +125,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
         configured
           ? {
               from: { address: 'no-reply@shop.example.ua', name: 'Магазин' },
+              shopName: 'Магазин',
               replyTo: 'help@shop.example.ua',
               storefrontUrl: STOREFRONT,
               staffAlertEmail: 'staff@shop.example.ua',
@@ -812,6 +813,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       new StaffAlerts(
         new EmailService(database.db, sender, {
           from: { address: 'no-reply@shop.example.ua', name: 'Магазин' },
+          shopName: 'Магазин',
           replyTo: 'help@shop.example.ua',
           storefrontUrl: STOREFRONT,
           staffAlertEmail: 'staff@shop.example.ua',
@@ -1132,6 +1134,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
       const quiet = new StaffAlerts(
         new EmailService(database.db, sender, {
           from: { address: 'no-reply@shop.example.ua', name: null },
+          shopName: 'Магазин',
           replyTo: 'help@shop.example.ua',
           storefrontUrl: STOREFRONT,
           staffAlertEmail: null,

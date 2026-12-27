@@ -200,6 +200,16 @@ export async function checkAccessibility(
   testInfo: TestInfo,
   name: string,
 ): Promise<void> {
+  // Colours halfway through a fade are nobody's: a button enabled again takes 0.15 s to look it.
+  await page.evaluate(async () => {
+    const ending = document
+      .getAnimations()
+      .filter(
+        ({ playState, effect }) =>
+          playState === 'running' && effect?.getComputedTiming().endTime !== Infinity,
+      );
+    await Promise.allSettled(ending.map(({ finished }) => finished));
+  });
   let violations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations'] = [];
   // Next streams the title in after the page's content, and takes it away for 0.3 s when a server
   // action refreshes the page (#582): asked again while it is missing. A page with none still fails.

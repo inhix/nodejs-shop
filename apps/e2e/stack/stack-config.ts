@@ -93,6 +93,13 @@ export const E2E_API_ENV: Record<string, string> = {
   LIQPAY_API_URL: `${FAKE_LIQPAY}/liqpay`,
 };
 
+/** A name of its own (#666), with characters that HTML, addresses and message formats treat apart. */
+export const SHOP_NAMES = {
+  SHOP_NAME_UK: 'Сім’я & {льон}',
+  SHOP_NAME_EN: "Family's & {linen}",
+  SHOP_DESCRIPTION_UK: 'Льон на метри з доставкою по Україні.',
+} as const;
+
 /** The storefront's settings: the API above, only LiqPay's form origin (monobank redirects). */
 export const STOREFRONT_ENV: Record<string, string> = {
   NODE_ENV: 'production',
@@ -101,6 +108,7 @@ export const STOREFRONT_ENV: Record<string, string> = {
   STOREFRONT_URL: STOREFRONT,
   STOREFRONT_REFRESH_SECRET: REFRESH_SECRET,
   PAYMENT_FORM_ORIGINS: FAKE_LIQPAY,
+  ...SHOP_NAMES,
   HOSTNAME: 'localhost',
   PORT: String(PORTS.storefront),
 };
