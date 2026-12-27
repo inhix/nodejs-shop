@@ -17,7 +17,10 @@ import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
-import { categoryProblemOf } from './category-form-state';
+import { typedIn } from '../products/form-input';
+import { localized } from '../products/product-details-input';
+import { searchFieldAt, searchInput } from '../staff/search-texts';
+import { CATEGORY_FIELDS, categoryProblemOf } from './category-form-state';
 import type {
   CategoryDeleteState,
   CategoryField,
@@ -39,14 +42,13 @@ export async function saveCategory(
   _previous: CategoryFormState,
   form: FormData,
 ): Promise<CategoryFormState> {
-  const typed: TypedCategory = {
-    nameUk: text(form, 'nameUk'),
-    nameEn: text(form, 'nameEn'),
-    parentId: text(form, 'parentId'),
-    slug: text(form, 'slug'),
-  };
+  const typed: TypedCategory = typedIn(form, CATEGORY_FIELDS);
+  const { descriptionUk, descriptionEn } = typed;
   const request = createCategoryRequestSchema.safeParse({
-    name: { uk: typed.nameUk, ...(typed.nameEn !== '' && { en: typed.nameEn }) },
+    name: localized(typed.nameUk, typed.nameEn),
+    description:
+      descriptionUk === '' && descriptionEn === '' ? null : localized(descriptionUk, descriptionEn),
+    ...searchInput(typed),
     parentId: typed.parentId === '' ? null : typed.parentId,
     ...(typed.slug !== '' && { slug: typed.slug }),
   });
@@ -99,7 +101,7 @@ async function create(
 async function update(
   client: ApiClient,
   { id, version }: z.infer<typeof targetSchema>,
-  { name, slug, parentId }: CreateCategoryRequest,
+  { name, description, seoTitle, seoDescription, slug, parentId }: CreateCategoryRequest,
 ): Promise<Loaded<AdminCategory>> {
   const list = await load(adminCategoryListSchema, () => client.GET('/admin/categories'));
   if (!list.ok) return list;
@@ -111,6 +113,9 @@ async function update(
       body: {
         version,
         name,
+        description,
+        seoTitle,
+        seoDescription,
         slug,
         parentId,
         ...(moved && { sortOrder: lastPlace(items, parentId) }),
@@ -145,15 +150,18 @@ function refused({ code, fieldErrors }: ApiError): CategoryFormState {
 function errorsOf(issues: readonly z.core.$ZodIssue[], typed: TypedCategory) {
   const errors: Partial<Record<CategoryField, FieldProblem>> = {};
   for (const { path } of issues) {
-    if (path[0] === 'slug') errors.slug = 'slug_format';
+    const search = searchFieldAt(path.join('.'), typed);
+    if (search !== undefined) errors[search[0]] = search[1];
+    else if (path[0] === 'slug') errors.slug = 'slug_format';
     else if (path[0] === 'parentId') errors.parentId = 'unknown_category';
-    else if (path[1] === 'en') errors.nameEn = 'name_too_long';
+    else if (path[0] === 'description') {
+      if (path[1] === 'en') errors.descriptionEn = 'description_invalid';
+      else {
+        errors.descriptionUk =
+          typed.descriptionUk === '' ? 'description_uk_required' : 'description_invalid';
+      }
+    } else if (path[1] === 'en') errors.nameEn = 'name_too_long';
     else errors.nameUk = typed.nameUk === '' ? 'name_required' : 'name_too_long';
   }
   return errors;
-}
-
-function text(form: FormData, name: CategoryField): string {
-  const value = form.get(name);
-  return typeof value === 'string' ? value.trim().slice(0, 1000) : '';
 }

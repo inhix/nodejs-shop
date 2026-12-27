@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { searchDescriptionFrom } from '@shop/contracts';
 import { cn } from '@shop/ui';
 import { hasLocale } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
@@ -34,9 +35,6 @@ export function generateStaticParams() {
 /** "Схожі тканини": this many other products of the category (#383). */
 const SIMILAR_COUNT = 4;
 
-/** At most this many characters of the description go into the meta description. */
-const META_DESCRIPTION_LENGTH = 160;
-
 export async function generateMetadata({
   params,
 }: PageProps<'/[locale]/product/[slug]'>): Promise<Metadata> {
@@ -44,18 +42,19 @@ export async function generateMetadata({
   if (!hasLocale(routing.locales, locale)) return {};
   const product = await getProduct(slug, locale);
   if (product === null) return {};
+  // What staff wrote for search engines, else the product's own texts (#630).
+  const title = product.seoTitle ?? product.name;
   const description =
-    product.description === null
-      ? undefined
-      : Array.from(product.description).slice(0, META_DESCRIPTION_LENGTH).join('');
+    product.seoDescription ??
+    (product.description === null ? undefined : searchDescriptionFrom(product.description));
   const image = product.images[0];
   return {
-    title: product.name,
+    title,
     description,
     ...publicPageMetadata(`/product/${product.slug}`, locale),
     openGraph: {
       type: 'website',
-      title: product.name,
+      title,
       description,
       ...(image === undefined
         ? {}

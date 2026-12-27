@@ -7,11 +7,13 @@ import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
+import { SearchTextsFields } from '../staff/search-texts-fields';
 import { SelectField } from '../staff/select-field';
+import { TextAreaField } from '../staff/text-area-field';
 import { useSeen } from '../staff/use-seen';
 import { saveCategory } from './category-form-actions';
 import { CategoryOptions } from './category-options';
-import { CATEGORY_FIELDS } from './category-form-state';
+import { CATEGORY_FIELDS, CATEGORY_TEXT_FIELDS, fieldsOf } from './category-form-state';
 import type { CategoryField, CategoryFormState, TypedCategory } from './category-form-state';
 import type { CategoryOption } from './category-tree';
 
@@ -19,6 +21,11 @@ const send = keepingTyped<CategoryFormState>(saveCategory, (form) => ({
   problem: 'unavailable',
   typed: typedIn(form, CATEGORY_FIELDS),
 }));
+
+const EMPTY = Object.fromEntries(CATEGORY_FIELDS.map((name) => [name, ''])) as Record<
+  CategoryField,
+  string
+>;
 
 interface CategoryFormProps {
   /** The category to change; a new one without it. */
@@ -28,17 +35,13 @@ interface CategoryFormProps {
   parentId?: string;
 }
 
-/** Both names, the parent and the page's address (#443). */
+/** Both names, the parent, the page's address (#443) and, once saved, its texts (#630). */
 export function CategoryForm({ category, parents, parentId = '' }: CategoryFormProps) {
   const t = useTranslations('CategoryForm');
   const [state, run, pending] = useActionState(send, {});
   const version = useSeen(category?.version, state, pending);
-  const values: TypedCategory = state.typed ?? {
-    nameUk: category?.name.uk ?? '',
-    nameEn: category?.name.en ?? '',
-    parentId: category === undefined ? parentId : (category.parentId ?? ''),
-    slug: category?.slug ?? '',
-  };
+  const now = category === undefined ? { ...EMPTY, parentId } : fieldsOf(category);
+  const values: TypedCategory = state.typed ?? now;
   const field = (name: CategoryField) => {
     const error = state.errors?.[name];
     return { name, label: t(name), error: error === undefined ? undefined : t(`errors.${error}`) };
@@ -76,6 +79,18 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
                     slug: category.slug,
                   })}
                 </p>
+              )}
+              {state.problem === 'stale_version' && (
+                <dl className="flex flex-col gap-2 text-foreground empty:hidden">
+                  {CATEGORY_TEXT_FIELDS.filter((name) => now[name] !== values[name]).map((name) => (
+                    <div key={name}>
+                      <dt className="font-medium">{t(name)}</dt>
+                      <dd className="break-words whitespace-pre-line">
+                        {now[name] === '' ? t('nothing') : now[name]}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               )}
             </AlertDescription>
           </Alert>
@@ -122,6 +137,28 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
             {slug}
           </div>
         </details>
+      )}
+      {category !== undefined && (
+        <>
+          <TextAreaField
+            {...field('descriptionUk')}
+            defaultValue={values.descriptionUk}
+            maxLength={10_000}
+            hint={t('descriptionHint')}
+          />
+          <TextAreaField
+            {...field('descriptionEn')}
+            defaultValue={values.descriptionEn}
+            maxLength={10_000}
+            lang="en"
+          />
+          <SearchTextsFields
+            path={`/catalog/${category.slug}`}
+            saved={now}
+            values={values}
+            field={field}
+          />
+        </>
       )}
       <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
         {pending ? t('working') : category === undefined ? t('create') : t('save')}

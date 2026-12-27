@@ -2,6 +2,7 @@ export * from './common/ids.js';
 export * from './common/pagination.js';
 export * from './common/query.js';
 export * from './common/problem-details.js';
+export * from './common/search-texts.js';
 export * from './common/validation-problem.js';
 export * from './health.js';
 export * from './orders/order-problems.js';

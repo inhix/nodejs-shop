@@ -46,6 +46,7 @@
   },
   "Catalog": {
     "title": "Каталог",
+    "about": "Про категорію",
     "searchTitle": "Пошук: {q}",
     "allProducts": "Усі товари",
     "filters": {

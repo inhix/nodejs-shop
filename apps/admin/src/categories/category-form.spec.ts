@@ -86,6 +86,24 @@ describe('the category form', () => {
     expect(fresh).toContain(`<option value="${id(5)}" selected="">`);
   });
 
+  it('offers the text and the search fields once a category is saved (#630)', () => {
+    const parents = parentOptions(ITEMS);
+    const saved = {
+      ...category(5, null),
+      description: { uk: 'Льон дихає.' },
+      seoTitle: { uk: 'Л'.repeat(61) },
+    };
+    const existing = show(createElement(CategoryForm, { category: saved, parents }));
+    expect(existing).toContain('Льон дихає.</textarea>');
+    // Longer than Google shows: said, and cut in the preview.
+    expect(existing).toContain('61 символ. Google показує приблизно 60');
+    expect(existing).toContain(`${'Л'.repeat(60)}…`);
+    // English has no texts of its own: its name, and the Ukrainian text.
+    expect(existing).toContain('Name 5</p>');
+    expect(existing).toContain('/en/catalog/c-5');
+    expect(show(createElement(CategoryForm, { parents }))).not.toContain(words.descriptionUk);
+  });
+
   it('offers to delete only an empty category', () => {
     const empty = createElement(CategoryDelete, { category: category(4, 3), subcategories: 0 });
     expect(show(empty)).toContain(words.delete.confirm);
@@ -166,10 +184,35 @@ describe('category actions', () => {
     expect(sent).toEqual([
       {
         call: `PATCH /admin/categories/${id(6)}`,
-        body: { version: 3, name: { uk: 'Льон', en: 'Linen' }, slug: 'linen', parentId: id(5) },
+        body: {
+          version: 3,
+          name: { uk: 'Льон', en: 'Linen' },
+          description: null,
+          seoTitle: null,
+          seoDescription: null,
+          slug: 'linen',
+          parentId: id(5),
+        },
       },
     ]);
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('saves the text with its paragraphs and the search fields on one line (#630)', async () => {
+    const sent = stubApi(() => Response.json(category(6, 5)));
+    const texts = {
+      descriptionUk: 'Льон дихає.\r\n\r\nНа літо.',
+      descriptionEn: 'Linen breathes.',
+      seoTitleUk: 'Льон на метраж',
+      seoDescriptionUk: 'Відріз\r\nвід 0,5 м',
+      seoDescriptionEn: 'Cut from 0.5 m',
+    };
+    await saveCategory({}, form({ ...OLD, parentId: id(5), ...texts }));
+    expect(sent[0]?.body).toMatchObject({
+      description: { uk: 'Льон дихає.\n\nНа літо.', en: 'Linen breathes.' },
+      seoTitle: { uk: 'Льон на метраж' },
+      seoDescription: { uk: 'Відріз від 0,5 м', en: 'Cut from 0.5 m' },
+    });
   });
 
   it('puts a moved category last under its new parent', async () => {
@@ -184,6 +227,29 @@ describe('category actions', () => {
     ['no name', { nameUk: ' ' }, { nameUk: 'name_required' }],
     ['a long name', { nameEn: 'x'.repeat(201) }, { nameEn: 'name_too_long' }],
     ['an address with capitals', { slug: 'Linen' }, { slug: 'slug_format' }],
+    [
+      'an English text alone',
+      { descriptionEn: 'Linen', seoTitleEn: 'Linen', seoDescriptionEn: 'Linen' },
+      {
+        descriptionUk: 'description_uk_required',
+        seoTitleUk: 'seo_uk_required',
+        seoDescriptionUk: 'seo_uk_required',
+      },
+    ],
+    [
+      'texts that are too long',
+      {
+        descriptionUk: 'x'.repeat(10_001),
+        seoTitleUk: 'x'.repeat(201),
+        seoDescriptionUk: 'x',
+        seoDescriptionEn: 'x'.repeat(501),
+      },
+      {
+        descriptionUk: 'description_invalid',
+        seoTitleUk: 'seo_invalid',
+        seoDescriptionEn: 'seo_invalid',
+      },
+    ],
     ['a parent that is not an ID', { parentId: 'x' }, { parentId: 'unknown_category' }],
   ])('sends nothing with %s, and keeps what was typed', async (_case, fields, errors) => {
     const sent = stubApi(() => Response.json({}));

@@ -216,6 +216,10 @@ describe('product actions', () => {
     careEn: '',
     extra: '[]',
     samplePrice: '',
+    seoTitleUk: '',
+    seoTitleEn: '',
+    seoDescriptionUk: '',
+    seoDescriptionEn: '',
   };
 
   it('creates a draft with its first variant, then opens it', async () => {
@@ -301,6 +305,8 @@ describe('product actions', () => {
             extra: [],
           },
           samplePrice: null,
+          seoTitle: null,
+          seoDescription: null,
         },
       },
       expect.objectContaining({
@@ -327,7 +333,20 @@ describe('product actions', () => {
     expect(await errors({ descriptionUk: 'x'.repeat(10_001) })).toEqual({
       descriptionUk: 'description_invalid',
     });
+    expect(await errors({ seoTitleEn: 'Linen', seoDescriptionUk: 'x'.repeat(501) })).toEqual({
+      seoTitleUk: 'seo_uk_required',
+      seoDescriptionUk: 'seo_invalid',
+    });
     expect(sent).toEqual([]);
+  });
+
+  it('saves how the page looks in Google (#630)', async () => {
+    const sent = stubApi(saved);
+    await saveProduct({}, form({ ...OLD, seoTitleUk: 'Льон для сукні', seoTitleEn: 'Linen' }));
+    expect(sent[0]?.body).toMatchObject({
+      seoTitle: { uk: 'Льон для сукні', en: 'Linen' },
+      seoDescription: null,
+    });
   });
 
   const ROW = { labelUk: 'Плетіння', valueUk: 'полотняне', labelEn: '', valueEn: '' };
