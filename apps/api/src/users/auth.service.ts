@@ -6,7 +6,6 @@ import type {
   LoginRequest,
   PasswordResetConfirmRequest,
   RegisterRequest,
-  Role,
   Session,
   User,
 } from '@shop/contracts';
@@ -33,7 +32,7 @@ import { sessionEnded } from './session-ended.js';
 import { SESSION_STORE } from './session.store.js';
 import type { CreatedSession, SessionStore } from './session.store.js';
 import { USER_COLUMNS } from './user-columns.js';
-import { userPasswordChanged } from './users.events.js';
+import { userPasswordChanged, userStaffPasswordGuessed } from './users.events.js';
 import type { PasswordChange } from './users.events.js';
 import { users } from './users.schema.js';
 
@@ -229,6 +228,7 @@ export class AuthService {
     let signedIn: Session | undefined;
     /** The staff account whose cross-IP window this attempt took a slot in, if any. */
     let staffKey: string | undefined;
+    let staffAttempts: number | undefined;
     try {
       [account] = await this.db
         .select({ ...USER_COLUMNS, passwordHash: users.passwordHash })
@@ -236,8 +236,11 @@ export class AuthService {
         .where(eq(users.email, request.email))
         .limit(1);
       if (account !== undefined && account.role !== 'customer') {
-        await this.countStaffAttempt(account.id, account.role, client);
+        // Before the password is checked (ADR 0016). Never refuses (#423 M9). Customers have none.
         staffKey = account.id;
+        staffAttempts = (
+          await this.rateLimiter.count(RATE_LIMITS.staffLoginFailuresPerAccount, staffKey)
+        )?.count;
       }
       const valid =
         account === undefined
@@ -259,6 +262,12 @@ export class AuthService {
     }
     if (signedIn === undefined) {
       this.logger.log({ userId: account?.id ?? null, ip: client.ip }, 'Sign-in failed');
+      if (
+        account !== undefined &&
+        staffAttempts === RATE_LIMITS.staffLoginFailuresPerAccount.limit
+      ) {
+        await this.alertAboutGuessing(account, client);
+      }
       throw invalidCredentials();
     }
     await this.rateLimiter.release(RATE_LIMITS.loginFailuresPerIp, ipKey);
@@ -272,27 +281,28 @@ export class AuthService {
   }
 
   /**
-   * Counts an attempt in a staff or admin account's window of failed logins from all IPs, before
-   * the password is checked (ADR 0016). It never refuses (#423 M9); reaching the limit is logged as
-   * a warning (about once per window) for staff to look at: it means guessing on the account from
-   * many IPs. Customers have no such window.
+   * Somebody keeps trying passwords on a staff account, from many addresses. Called for the failed
+   * attempt that reaches the limit. Successes give their slot back, so that is once per window, and
+   * the real person signing in never causes it (#678).
    */
-  private async countStaffAttempt(userId: string, role: Role, client: ClientInfo): Promise<void> {
+  private async alertAboutGuessing(account: User, client: ClientInfo): Promise<void> {
     const policy = RATE_LIMITS.staffLoginFailuresPerAccount;
-    const window = await this.rateLimiter.count(policy, userId);
-    if (window?.count === policy.limit) {
-      this.logger.warn(
-        {
-          event: 'staff_login_failures_across_ips',
-          userId,
-          role,
-          failures: policy.limit,
-          windowMinutes: policy.windowMs / 60_000,
-          ip: client.ip,
-        },
-        'Many failed logins on one staff account from many IPs',
-      );
-    }
+    this.logger.warn(
+      {
+        event: 'staff_login_failures_across_ips',
+        userId: account.id,
+        role: account.role,
+        failures: policy.limit,
+        windowMinutes: policy.windowMs / 60_000,
+        ip: client.ip,
+      },
+      'Many failed logins on one staff account from many IPs',
+    );
+    await this.outbox.write(
+      userStaffPasswordGuessed,
+      { aggregateType: 'user', aggregateId: account.id, payload: { userId: account.id } },
+      this.db,
+    );
   }
 
   /**

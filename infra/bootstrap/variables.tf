@@ -22,17 +22,6 @@ variable "aws_region" {
   }
 }
 
-variable "github_repository" {
-  description = "Whose workflows may assume the plan role: owner@id/name@id, as GitHub names it when it signs in (gh api repos/OWNER/NAME/actions/oidc/customization/sub)."
-  type        = string
-  default     = "inhix@80061057/nodejs-shop@1468941740"
-
-  validation {
-    condition     = can(regex("^[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+$", var.github_repository))
-    error_message = "Use owner@id/name@id."
-  }
-}
-
 variable "monthly_budget_usd" {
   description = "Monthly cost budget in USD. Alerts at 50%, 80% and 100% of actual spend and 100% of forecast."
   type        = number

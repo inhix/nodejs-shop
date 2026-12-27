@@ -110,6 +110,7 @@ sending. Logs carry the template, the row ID and the hashed recipient, never the
 | `payment.excess`, unrequested `reversed`, receipts or refunds failed for good, `shipment.needs_check` (ADR 0020) | Staff alert to `STAFF_ALERT_EMAIL` |
 | `user.password_changed` (#588) | Your password was changed: when, and how to set a new one if it was not you |
 | `user.second_factor_limit_reached` (#477 V5) | Staff alert: 5 wrong second-factor codes on a colleague's account, named by its email address (ADR 0037) |
+| `user.staff_password_guessed` (#678) | Staff alert: 50 wrong passwords in an hour on a colleague's account, named by its email address (ADR 0014) |
 | `user.verification_requested` (4k) | Verification link. The event carries the user ID only; the job asks `UsersService` for a fresh token when it sends, so no raw token is ever stored in the outbox or Redis |
 
 ### Bounces and complaints

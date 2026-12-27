@@ -38,7 +38,7 @@ export const RATE_LIMITS = {
   },
   /**
    * Failed logins on one staff or admin account from all IPs together (ADR 0014). Reaching it
-   * only logs a warning and refuses nothing: a guessed password does not get past the second
+   * only warns staff (the log and an email, #678) and refuses nothing: a guessed password does not get past the second
    * factor (ADR 0037), and a refusal would let anyone keep a staff member out (#423 M9). A success
    * gives its own slot back but never clears the window, so an attack under way stays counted.
    */
