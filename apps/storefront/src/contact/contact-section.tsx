@@ -1,12 +1,22 @@
 import { buttonVariants, cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 
 import { ContactIcons } from './contact-icons';
 import type { ContactLink } from './contact-links';
 import { isMessenger, linkTarget, NETWORK_NAMES } from './networks';
 
-/** On the contacts page (#685): where to write to the shop, and where to follow it. */
-export function ContactSection({ links }: { links: readonly ContactLink[] }) {
+/**
+ * On the contacts page (#685): where to write to the shop, and where to follow it. `children`, the
+ * form, comes between the two.
+ */
+export function ContactSection({
+  links,
+  children,
+}: {
+  links: readonly ContactLink[];
+  children?: ReactNode;
+}) {
   const t = useTranslations('Contact');
   const messengers = links.filter(isMessenger);
   const social = links.filter((link) => !isMessenger(link));
@@ -32,6 +42,7 @@ export function ContactSection({ links }: { links: readonly ContactLink[] }) {
           </ul>
         </section>
       )}
+      {children}
       {social.length > 0 && (
         <section aria-labelledby="follow-us" className="flex flex-col gap-1">
           <h2 id="follow-us" className="text-xl font-semibold">
