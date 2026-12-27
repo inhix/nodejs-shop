@@ -65,7 +65,9 @@ export function matchingStep(
 
 /** The Key URI authenticator apps read from a QR code. */
 export function totpUri(secret: Buffer, issuer: string, account: string): string {
-  const label = `${encodeURIComponent(issuer)}:${encodeURIComponent(account)}`;
+  // The format has no colon in a name: it parts the issuer from the account.
+  const name = issuer.replaceAll(':', ' ');
+  const label = `${encodeURIComponent(name)}:${encodeURIComponent(account)}`;
   // Not URLSearchParams: it writes a space as `+`, which some apps show as is.
-  return `otpauth://totp/${label}?secret=${base32(secret)}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${String(DIGITS)}&period=${String(STEP_MS / 1000)}`;
+  return `otpauth://totp/${label}?secret=${base32(secret)}&issuer=${encodeURIComponent(name)}&algorithm=SHA1&digits=${String(DIGITS)}&period=${String(STEP_MS / 1000)}`;
 }

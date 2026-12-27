@@ -23,15 +23,16 @@ export class StaffAlerts {
     orderId: string | null,
     alert: Omit<StaffAlert, 'orderNumber'>,
   ): Promise<SendOutcome> {
-    const to = this.emails.staffAlertEmail;
-    if (to === undefined) return 'not_configured';
+    const { staffAlertEmail: to, shopName } = this.emails;
+    if (to === undefined || shopName === undefined) return 'not_configured';
     const order = orderId === null ? undefined : await this.orders.orderForEmail(orderId);
     return this.emails.sendOnce({
       dedupKey: `${eventId}.staff_alert`,
       template: 'staff_alert',
       locale: 'uk',
       to,
-      render: () => renderStaffAlert({ ...alert, orderNumber: order?.order.number ?? null }),
+      render: () =>
+        renderStaffAlert({ ...alert, orderNumber: order?.order.number ?? null }, shopName),
     });
   }
 }

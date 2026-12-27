@@ -61,5 +61,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0042](0042-releases-and-migrations.md) | Releases and database migrations on AWS | Accepted |
 | [0043](0043-real-shop-on-its-own-server.md) | The real shop runs on its own server, from a private copy | Accepted |
 | [0044](0044-formatted-texts.md) | Formatted texts as Markdown, written with Tiptap | Accepted |
+| [0045](0045-shop-identity-at-start.md) | The shop's name, pictures and legal texts are supplied when it starts | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

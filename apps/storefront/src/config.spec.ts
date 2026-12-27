@@ -130,3 +130,25 @@ describe('mediaOrigin', () => {
     expect(mediaOrigin({ ASSETS_BASE_URL: url })).toBe(origin);
   });
 });
+
+// #666: the shop's own name and description, which no committed file knows.
+describe('the shop’s name and description', () => {
+  it('are optional, kept trimmed, and empty counts as unset', () => {
+    const config = parseConfig({
+      ...valid,
+      SHOP_NAME_UK: ' Сім’я й {льон} ',
+      SHOP_NAME_EN: '',
+      SHOP_DESCRIPTION_UK: ' Льон на метри. ',
+    });
+    expect(config.SHOP_NAME_UK).toBe('Сім’я й {льон}');
+    expect(config.SHOP_NAME_EN).toBeUndefined();
+    expect(config.SHOP_DESCRIPTION_UK).toBe('Льон на метри.');
+    expect(config.SHOP_DESCRIPTION_EN).toBeUndefined();
+  });
+
+  it('refuses an English name alone, a name of several lines and one too long', () => {
+    expect(() => parseConfig({ ...valid, SHOP_NAME_EN: 'Linen' })).toThrow('SHOP_NAME_UK');
+    expect(() => parseConfig({ ...valid, SHOP_NAME_UK: 'Льон\nі шовк' })).toThrow('SHOP_NAME_UK');
+    expect(() => parseConfig({ ...valid, SHOP_NAME_UK: 'Л'.repeat(41) })).toThrow('SHOP_NAME_UK');
+  });
+});

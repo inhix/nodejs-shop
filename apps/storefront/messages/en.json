@@ -32,7 +32,7 @@
     "openCatalog": "Open the catalog"
   },
   "Footer": {
-    "copyright": "© {year} Shop"
+    "copyright": "© {year} {shop}"
   },
   "NotFound": {
     "title": "Page not found",

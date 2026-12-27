@@ -64,6 +64,7 @@ describe('email verification (real Postgres and Redis)', () => {
     job = new EmailVerificationJob(
       new EmailService(database.db, sender, {
         from: { address: 'no-reply@shop.example.ua', name: null },
+        shopName: 'Магазин',
         replyTo: 'help@shop.example.ua',
         storefrontUrl: STOREFRONT,
         staffAlertEmail: null,

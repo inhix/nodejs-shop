@@ -32,7 +32,7 @@
     "openCatalog": "Відкрити каталог"
   },
   "Footer": {
-    "copyright": "© {year} Магазин"
+    "copyright": "© {year} {shop}"
   },
   "NotFound": {
     "title": "Сторінку не знайдено",
