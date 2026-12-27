@@ -45,6 +45,22 @@ describe('pictureSize', () => {
     });
   });
 
+  it('finds the drawing behind a declaration, comments and a DOCTYPE with entities', () => {
+    const drawing = '<svg viewBox="0 0 8 4">';
+    for (const before of [
+      '\uFEFF<?xml version="1.0"?>\n',
+      '<!-- one <svg viewBox="0 0 1 1"> --><!---->\n<!-- two -->',
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/svg11.dtd">\n',
+      '<?xml version="1.0"?><!DOCTYPE svg [\n<!ENTITY ns "http://www.w3.org/2000/svg">\n]>\n',
+    ]) {
+      expect(pictureSize(Buffer.from(before + drawing), 'svg'), before).toEqual({
+        width: 8,
+        height: 4,
+      });
+    }
+    expect(pictureSize(Buffer.from(`<!-- never closed ${drawing}`), 'svg')).toBeUndefined();
+  });
+
   it.each([
     ['another format', png(1, 1), 'jpg'],
     ['a JPEG called PNG', jpg(1, 1), 'png'],

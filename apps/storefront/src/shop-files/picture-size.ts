@@ -33,12 +33,33 @@ function jpgSize(file: Buffer): PictureSize | undefined {
   return undefined;
 }
 
+/** What may stand before the drawing, and how each ends: a declaration, comments, a DOCTYPE. */
+const BEFORE_SVG = [
+  { start: /^<\?/, end: '?>' },
+  { start: /^<!--/, end: '-->' },
+  // Illustrator lists entities in brackets.
+  { start: /^<!DOCTYPE[^>[]*\[/i, end: ']>' },
+  { start: /^<!DOCTYPE/i, end: '>' },
+];
+
+/** The opening `<svg …>`; undefined when the file starts with anything else. */
+function svgRoot(file: Buffer): string | undefined {
+  let rest = file
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .trimStart();
+  for (;;) {
+    const skipped = BEFORE_SVG.find(({ start }) => start.test(rest));
+    if (skipped === undefined) return /^<svg\b[^>]*>/i.exec(rest)?.[0];
+    const end = rest.indexOf(skipped.end);
+    if (end === -1) return undefined;
+    rest = rest.slice(end + skipped.end.length).trimStart();
+  }
+}
+
 /** From `viewBox`, else from `width` and `height` in pixels: browsers need one to draw to scale. */
 function svgSize(file: Buffer): PictureSize | undefined {
-  const text = file.toString('utf8').replace(/<!--[\s\S]*?-->/g, '');
-  const root = /^\uFEFF?\s*(?:<\?xml[^>]*>\s*)?(?:<!DOCTYPE[^>]*>\s*)?(<svg\b[^>]*>)/i.exec(
-    text,
-  )?.[1];
+  const root = svgRoot(file);
   if (root === undefined) return undefined;
   const attribute = (name: string) =>
     new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`).exec(root)?.[1]?.trim();
