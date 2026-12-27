@@ -23,13 +23,13 @@ variable "aws_region" {
 }
 
 variable "github_repository" {
-  description = "GitHub repository (owner/name) whose workflows may assume the plan role."
+  description = "Whose workflows may assume the plan role: owner@id/name@id, as GitHub names it when it signs in (gh api repos/OWNER/NAME/actions/oidc/customization/sub)."
   type        = string
-  default     = "inhix/nodejs-shop"
+  default     = "inhix@80061057/nodejs-shop@1468941740"
 
   validation {
-    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
-    error_message = "Use the owner/name form, e.g. inhix/nodejs-shop."
+    condition     = can(regex("^[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+$", var.github_repository))
+    error_message = "Use owner@id/name@id."
   }
 }
 

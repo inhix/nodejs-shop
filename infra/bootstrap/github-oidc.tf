@@ -4,7 +4,8 @@
 locals {
   github_oidc_host = "token.actions.githubusercontent.com"
 
-  # Exact subjects only (no wildcards): this repository's pull requests and its main branch.
+  # Exact subjects only (no wildcards): this repository's pull requests and its main branch. GitHub
+  # adds the ID numbers since 2026, so nobody can take over the name after a rename.
   plan_role_subjects = [
     "repo:${var.github_repository}:pull_request",
     "repo:${var.github_repository}:ref:refs/heads/main",
@@ -17,8 +18,8 @@ resource "aws_iam_openid_connect_provider" "github" {
   # No thumbprint_list: AWS validates GitHub's certificate against its own trusted CAs.
 }
 
-# Read-only role for `terraform plan` in CI. There is no apply role yet: deploy roles arrive in
-# Phase 8 together with protected GitHub environments.
+# Read-only role for `terraform plan` in CI. The role that releases is in
+# infra/registry; nothing in CI may apply Terraform (ADR 0042).
 resource "aws_iam_role" "github_terraform_plan" {
   name                 = "github-terraform-plan"
   description          = "terraform plan from GitHub Actions (${var.github_repository}); read-only"

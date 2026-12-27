@@ -25,3 +25,15 @@ variable "keep_images" {
     error_message = "Keep at least the running release and the one before it."
   }
 }
+
+variable "github_repository" {
+  description = "Whose workflow may release: owner@id/name@id, as GitHub names it when it signs in (gh api repos/OWNER/NAME/actions/oidc/customization/sub)."
+  type        = string
+  default     = "inhix@80061057/nodejs-shop@1468941740"
+
+  # With the numbers, nobody can take over the name after a rename.
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+$", var.github_repository))
+    error_message = "Use owner@id/name@id."
+  }
+}

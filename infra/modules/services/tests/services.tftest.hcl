@@ -33,7 +33,7 @@ variables {
   internal_api_url    = "http://internal"
   trusted_proxy_cidrs = ["10.0.0.0/24", "10.0.1.0/24"]
   subnet_ids          = ["subnet-a", "subnet-b"]
-  security_group_ids  = { api = "sg-api", worker = "sg-worker", storefront = "sg-storefront", admin = "sg-admin" }
+  security_group_ids  = { api = "sg-api", worker = "sg-worker", storefront = "sg-storefront", admin = "sg-admin", migration = "sg-migration" }
   target_group_arns = {
     storefront   = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/storefront"
     admin        = "arn:aws:elasticloadbalancing:eu-central-1:123456789012:targetgroup/admin"
@@ -459,5 +459,14 @@ run "one_off_tasks_are_not_restarted_by_a_health_check" {
       name => can(one(jsondecode(definition.container_definitions)).healthCheck.command)
     } == { api = true, worker = true, storefront = true, admin = true, migration = false, operator = false }
     error_message = "Only the services answer a health check; a migration would be killed halfway."
+  }
+}
+
+run "the_release_finds_the_migrations_network" {
+  command = plan
+
+  assert {
+    condition     = aws_ecs_cluster.this.tags["MigrationSecurityGroup"] == "sg-migration"
+    error_message = "Only the migration's own security group reaches the database without being the API or the worker."
   }
 }

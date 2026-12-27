@@ -102,3 +102,10 @@ never migrated backwards; the fix is a new release.
     whoever changes an event's payload or the meaning of a value marks the PR title with `!`.
   - Considered: a library such as semantic-release or release-please. They number and list changes, but
     know nothing about settings, migrations and going back, which are the reason for these notes.
+- **2026-12-27 (#658, step 8g): the deploy role** (`infra/registry/deploy-role.tf`). It can be used only by a
+  job on `main` in the GitHub environment `staging`; AWS checks both. It has no right to delete, to read
+  secrets directly, to read logs, or to open a terminal.
+  - What remains: whoever controls a release controls staging. They could release a program that prints
+    its own secrets, and the migration's include the database's owner. No rights can prevent that, because
+    running new code is what a release is. So `main` is what has to be protected, and staging has only
+    sandbox keys and made-up data.

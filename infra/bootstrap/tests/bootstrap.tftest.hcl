@@ -95,8 +95,8 @@ run "plan_role_trusts_only_this_repository" {
 
   assert {
     condition = jsondecode(aws_iam_role.github_terraform_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:inhix/nodejs-shop:pull_request",
-      "repo:inhix/nodejs-shop:ref:refs/heads/main",
+      "repo:inhix@80061057/nodejs-shop@1468941740:pull_request",
+      "repo:inhix@80061057/nodejs-shop@1468941740:ref:refs/heads/main",
     ]
     error_message = "Only this repository's pull requests and main may assume the plan role."
   }
@@ -189,7 +189,7 @@ run "rejects_wrong_repository_format" {
   command = plan
 
   variables {
-    github_repository = "nodejs-shop"
+    github_repository = "inhix/nodejs-shop"
   }
 
   expect_failures = [var.github_repository]
