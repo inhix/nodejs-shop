@@ -6,6 +6,7 @@ import type {
   CreateCategoryRequest,
   ImageUpload,
   ImageUploadRequest,
+  LocalizedText,
   OrderCategoriesRequest,
   SetCategoryImageRequest,
   UpdateCategoryRequest,
@@ -41,6 +42,9 @@ const COLUMNS = {
   parentId: categories.parentId,
   slug: categories.slug,
   name: categories.name,
+  description: categories.description,
+  seoTitle: categories.seoTitle,
+  seoDescription: categories.seoDescription,
   sortOrder: categories.sortOrder,
   imageKey: categories.imageKey,
   version: categories.version,
@@ -178,6 +182,9 @@ export class AdminCategoriesService {
         parentId: request.parentId,
         slug,
         name: request.name,
+        description: request.description,
+        seoTitle: request.seoTitle,
+        seoDescription: request.seoDescription,
         sortOrder: request.sortOrder,
       });
       await rememberCategorySlug(tx, row.id, null, row.slug);
@@ -189,6 +196,7 @@ export class AdminCategoriesService {
           changes: {
             name: { from: null, to: row.name },
             slug: { from: null, to: row.slug },
+            ...addedTexts(row),
             parentId: { from: null, to: row.parentId },
           },
         },
@@ -216,6 +224,9 @@ export class AdminCategoriesService {
         }
       };
       track('name', current.name, request.name);
+      track('description', current.description, request.description);
+      track('seoTitle', current.seoTitle, request.seoTitle);
+      track('seoDescription', current.seoDescription, request.seoDescription);
       track('slug', current.slug, request.slug);
       track('parentId', current.parentId, request.parentId);
       track('sortOrder', current.sortOrder, request.sortOrder);
@@ -239,6 +250,9 @@ export class AdminCategoriesService {
 
       const updated = await updateOrSlugTaken(tx, id, {
         ...(request.name !== undefined && { name: request.name }),
+        ...(request.description !== undefined && { description: request.description }),
+        ...(request.seoTitle !== undefined && { seoTitle: request.seoTitle }),
+        ...(request.seoDescription !== undefined && { seoDescription: request.seoDescription }),
         ...(request.slug !== undefined && { slug: request.slug }),
         ...(request.parentId !== undefined && { parentId: request.parentId }),
         ...(request.sortOrder !== undefined && { sortOrder: request.sortOrder }),
@@ -440,6 +454,16 @@ async function hasContents(tx: Transaction, id: string): Promise<boolean> {
     .where(and(eq(products.categoryId, id), isNull(products.deletedAt)))
     .limit(1);
   return product !== undefined;
+}
+
+/** The optional texts a new category starts with, for the audit log. */
+function addedTexts(row: CategoryRow): Record<string, { from: null; to: LocalizedText }> {
+  const { description, seoTitle, seoDescription } = row;
+  return {
+    ...(description !== null && { description: { from: null, to: description } }),
+    ...(seoTitle !== null && { seoTitle: { from: null, to: seoTitle } }),
+    ...(seoDescription !== null && { seoDescription: { from: null, to: seoDescription } }),
+  };
 }
 
 function slugTaken(): ProblemException {

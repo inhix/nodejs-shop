@@ -41,6 +41,17 @@ export const localizedLongTextInputSchema = z
   })
   .meta({ id: 'LocalizedLongTextInput' });
 
+/**
+ * A page's description for search engines (#630). They show about 160 characters; the admin warns
+ * above that, and this only keeps out what is not a description at all.
+ */
+export const localizedSearchDescriptionInputSchema = z
+  .strictObject({
+    uk: lineTextSchema(500),
+    en: lineTextSchema(500).optional(),
+  })
+  .meta({ id: 'LocalizedSearchDescriptionInput' });
+
 /** URL-safe identifier: lowercase letters, digits and single hyphens (`womens-shoes`). */
 export const slugSchema = z
   .string()

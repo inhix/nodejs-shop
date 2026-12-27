@@ -407,6 +407,31 @@ describe('admin products and variants (real Postgres)', () => {
       expect(code(stale)).toBe('stale_version');
     });
 
+    it('saves and clears the search fields, and audits only what changed (#630)', async () => {
+      const texts = {
+        seoTitle: { uk: 'Льон для сукні', en: 'Linen for a dress' },
+        seoDescription: { uk: 'М’який льон.' },
+      };
+      const product = await created(texts);
+      expect(product).toMatchObject(texts);
+      const response = await call('PATCH', `/admin/products/${product.id}`, {
+        version: 1,
+        ...texts,
+        seoTitle: null,
+      });
+      expect(adminProductSchema.parse(response.json())).toMatchObject({ ...texts, seoTitle: null });
+      const entries = await database.db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.entityId, product.id));
+      expect(entries.find((entry) => entry.action === 'product.created')?.changes).toMatchObject({
+        seoTitle: { from: null, to: texts.seoTitle },
+      });
+      expect(entries.find((entry) => entry.action === 'product.updated')?.changes).toEqual({
+        seoTitle: { from: texts.seoTitle, to: null },
+      });
+    });
+
     it('treats an edit that changes nothing as a no-op, writing no audit entry', async () => {
       const product = await created();
       const before = await auditActions(product.id);

@@ -1910,6 +1910,12 @@ export interface components {
         PaymentMethod: "card" | "cod";
         CreateCategoryRequest: {
             name: components["schemas"]["LocalizedTextInput"];
+            /** @default null */
+            description?: components["schemas"]["LocalizedLongTextInput"] | null;
+            /** @default null */
+            seoTitle?: components["schemas"]["LocalizedTextInput"] | null;
+            /** @default null */
+            seoDescription?: components["schemas"]["LocalizedSearchDescriptionInput"] | null;
             slug?: components["schemas"]["Slug"];
             /** @default null */
             parentId?: string | null;
@@ -1921,6 +1927,14 @@ export interface components {
             uk: string;
             en?: string;
         };
+        LocalizedLongTextInput: {
+            uk: string;
+            en?: string;
+        };
+        LocalizedSearchDescriptionInput: {
+            uk: string;
+            en?: string;
+        };
         OrderCategoriesRequest: {
             parentId: string | null;
             ids: string[];
@@ -1928,6 +1942,9 @@ export interface components {
         UpdateCategoryRequest: {
             version: components["schemas"]["Version"];
             name?: components["schemas"]["LocalizedTextInput"];
+            description?: components["schemas"]["LocalizedLongTextInput"] | null;
+            seoTitle?: components["schemas"]["LocalizedTextInput"] | null;
+            seoDescription?: components["schemas"]["LocalizedSearchDescriptionInput"] | null;
             slug?: components["schemas"]["Slug"];
             parentId?: string | null;
             sortOrder?: number;
@@ -1996,6 +2013,10 @@ export interface components {
             name: components["schemas"]["LocalizedTextInput"];
             /** @default null */
             description?: components["schemas"]["LocalizedLongTextInput"] | null;
+            /** @default null */
+            seoTitle?: components["schemas"]["LocalizedTextInput"] | null;
+            /** @default null */
+            seoDescription?: components["schemas"]["LocalizedSearchDescriptionInput"] | null;
             slug?: components["schemas"]["Slug"];
             /** @default draft */
             status?: components["schemas"]["ProductStatus"];
@@ -2004,10 +2025,6 @@ export interface components {
             /** @default null */
             samplePrice?: components["schemas"]["SamplePriceInput"] | null;
             variants: components["schemas"]["VariantInput"][];
-        };
-        LocalizedLongTextInput: {
-            uk: string;
-            en?: string;
         };
         ProductDetailsInput: {
             /** @default null */
@@ -2094,6 +2111,8 @@ export interface components {
             categoryId?: string;
             name?: components["schemas"]["LocalizedTextInput"];
             description?: components["schemas"]["LocalizedLongTextInput"] | null;
+            seoTitle?: components["schemas"]["LocalizedTextInput"] | null;
+            seoDescription?: components["schemas"]["LocalizedSearchDescriptionInput"] | null;
             slug?: components["schemas"]["Slug"];
             status?: components["schemas"]["ProductStatus"];
             details?: components["schemas"]["ProductDetailsInput"] | null;
@@ -2417,13 +2436,16 @@ export interface components {
             priceFrom: components["schemas"]["Money"] | null;
             imageUrl: string | null;
         };
-        Category: {
+        CategoryDetail: {
             /** Format: uuid */
             id: string;
             parentId: string | null;
             slug: components["schemas"]["Slug"];
             name: string;
             sortOrder: number;
+            description: string | null;
+            seoTitle: string | null;
+            seoDescription: string | null;
         };
         StoreProductList: {
             items: components["schemas"]["ProductSummary"][];
@@ -2511,11 +2533,21 @@ export interface components {
             slug: components["schemas"]["Slug"];
             name: string;
             description: string | null;
+            seoTitle: string | null;
+            seoDescription: string | null;
             category: components["schemas"]["Category"];
             details: components["schemas"]["ProductDetails"] | null;
             samplePrice: components["schemas"]["Money"] | null;
             variants: components["schemas"]["ProductVariant"][];
             images: components["schemas"]["ProductImage"][];
+        };
+        Category: {
+            /** Format: uuid */
+            id: string;
+            parentId: string | null;
+            slug: components["schemas"]["Slug"];
+            name: string;
+            sortOrder: number;
         };
         ProductDetails: {
             composition: components["schemas"]["CompositionPart"][];
@@ -2679,6 +2711,9 @@ export interface components {
             parentId: string | null;
             slug: components["schemas"]["Slug"];
             name: components["schemas"]["LocalizedText"];
+            description: components["schemas"]["LocalizedText"] | null;
+            seoTitle: components["schemas"]["LocalizedText"] | null;
+            seoDescription: components["schemas"]["LocalizedText"] | null;
             sortOrder: number;
             imageUrl: string | null;
             version: components["schemas"]["Version"];
@@ -2699,6 +2734,9 @@ export interface components {
             parentId: string | null;
             slug: components["schemas"]["Slug"];
             name: components["schemas"]["LocalizedText"];
+            description: components["schemas"]["LocalizedText"] | null;
+            seoTitle: components["schemas"]["LocalizedText"] | null;
+            seoDescription: components["schemas"]["LocalizedText"] | null;
             sortOrder: number;
             imageUrl: string | null;
             version: components["schemas"]["Version"];
@@ -2786,6 +2824,8 @@ export interface components {
             slug: components["schemas"]["Slug"];
             name: components["schemas"]["LocalizedText"];
             description: components["schemas"]["LocalizedText"] | null;
+            seoTitle: components["schemas"]["LocalizedText"] | null;
+            seoDescription: components["schemas"]["LocalizedText"] | null;
             status: components["schemas"]["ProductStatus"];
             samplePrice: components["schemas"]["Money"] | null;
             version: components["schemas"]["Version"];
@@ -2813,6 +2853,8 @@ export interface components {
             slug: components["schemas"]["Slug"];
             name: components["schemas"]["LocalizedText"];
             description: components["schemas"]["LocalizedText"] | null;
+            seoTitle: components["schemas"]["LocalizedText"] | null;
+            seoDescription: components["schemas"]["LocalizedText"] | null;
             status: components["schemas"]["ProductStatus"];
             samplePrice: components["schemas"]["Money"] | null;
             version: components["schemas"]["Version"];
@@ -4792,13 +4834,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The category in the requested language. `slug` is its current address: another than the one asked for means it has moved. */
+            /** @description The category in the requested language, with its text and search fields. `slug` is its current address: another than the one asked for means it has moved. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Category"];
+                    "application/json": components["schemas"]["CategoryDetail"];
                 };
             };
             /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */

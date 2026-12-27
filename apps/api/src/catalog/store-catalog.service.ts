@@ -20,6 +20,7 @@ import {
 } from '@shop/contracts';
 import type {
   Category,
+  CategoryDetail,
   Locale,
   LocalizedText,
   ProductDetail,
@@ -63,6 +64,20 @@ import { matchingCategories, searchTerms } from './search.js';
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
   return text[locale] ?? text.uk;
+}
+
+/**
+ * What staff wrote for search engines, in this language only: an English page is better off with
+ * its English name than with a Ukrainian title (#630).
+ */
+function searchFields(
+  row: { seoTitle: LocalizedText | null; seoDescription: LocalizedText | null },
+  locale: Locale,
+) {
+  return {
+    seoTitle: row.seoTitle?.[locale] ?? null,
+    seoDescription: row.seoDescription?.[locale] ?? null,
+  };
 }
 
 /** ADR 0036: with fewer buyers a fabric is not called popular. */
@@ -549,19 +564,27 @@ export class StoreCatalogService {
   }
 
   /** A category by its address now or before (#626); the answer has the current one. */
-  async category(slug: string, locale: Locale): Promise<Category> {
+  async category(slug: string, locale: Locale): Promise<CategoryDetail> {
     const [row] = await this.db
       .select({
         id: categories.id,
         parentId: categories.parentId,
         slug: categories.slug,
         name: categories.name,
+        description: categories.description,
+        seoTitle: categories.seoTitle,
+        seoDescription: categories.seoDescription,
         sortOrder: categories.sortOrder,
       })
       .from(categories)
       .where(and(categoryHasOrHadSlug(slug), isNull(categories.deletedAt)));
     if (row === undefined) throw notFound('category');
-    return { ...row, name: resolveText(row.name, locale) };
+    return {
+      ...row,
+      name: resolveText(row.name, locale),
+      description: row.description === null ? null : resolveText(row.description, locale),
+      ...searchFields(row, locale),
+    };
   }
 
   /** The category and every category below it (#80, decision 3); 404 when there is none. */
@@ -586,6 +609,8 @@ export class StoreCatalogService {
         slug: products.slug,
         name: products.name,
         description: products.description,
+        seoTitle: products.seoTitle,
+        seoDescription: products.seoDescription,
         samplePriceAmount: products.samplePriceAmount,
         category: {
           id: categories.id,
@@ -632,6 +657,7 @@ export class StoreCatalogService {
       slug: row.slug,
       name: resolveText(row.name, locale),
       description: row.description === null ? null : resolveText(row.description, locale),
+      ...searchFields(row, locale),
       category,
       details: details === null ? null : toStoreDetails(details, locale),
       samplePrice: samplePriceOf(row.samplePriceAmount),

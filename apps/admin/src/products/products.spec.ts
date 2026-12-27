@@ -22,6 +22,8 @@ const FABRIC: AdminProductSummary = {
   slug: 'lon',
   name: { uk: 'Льон пом’якшений' },
   description: null,
+  seoTitle: null,
+  seoDescription: null,
   status: 'active',
   samplePrice: null,
   version: 1,

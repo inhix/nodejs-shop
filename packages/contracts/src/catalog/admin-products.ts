@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   localizedLongTextInputSchema,
+  localizedSearchDescriptionInputSchema,
   localizedTextInputSchema,
   localizedTextSchema,
   slugSchema,
@@ -116,6 +117,9 @@ const adminProductFields = {
   slug: slugSchema,
   name: localizedTextSchema,
   description: localizedTextSchema.nullable(),
+  /** For search engines (#630); `null`: made from the name and the description. */
+  seoTitle: localizedTextSchema.nullable(),
+  seoDescription: localizedTextSchema.nullable(),
   status: productStatusSchema,
   /** What a sample costs (ADR 0034); `null` when the product has none. */
   samplePrice: moneySchema.nullable(),
@@ -231,6 +235,8 @@ export const createProductRequestSchema = z
     categoryId: uuidInputSchema,
     name: localizedTextInputSchema,
     description: localizedLongTextInputSchema.nullable().default(null),
+    seoTitle: localizedTextInputSchema.nullable().default(null),
+    seoDescription: localizedSearchDescriptionInputSchema.nullable().default(null),
     /** Generated from the Ukrainian name when omitted. */
     slug: slugSchema.optional(),
     status: productStatusSchema.default('draft'),
@@ -251,6 +257,9 @@ export const updateProductRequestSchema = z
     categoryId: uuidInputSchema.optional(),
     name: localizedTextInputSchema.optional(),
     description: localizedLongTextInputSchema.nullable().optional(),
+    /** `null` removes it, as for the one below. */
+    seoTitle: localizedTextInputSchema.nullable().optional(),
+    seoDescription: localizedSearchDescriptionInputSchema.nullable().optional(),
     slug: slugSchema.optional(),
     status: productStatusSchema.optional(),
     /** Replaces the details whole; `null` removes them. */

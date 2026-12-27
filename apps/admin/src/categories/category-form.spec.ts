@@ -32,6 +32,9 @@ function category(n: number, parent: number | null, sortOrder = 0): AdminCategor
     parentId: parent === null ? null : id(parent),
     slug: `c-${String(n)}`,
     name: { uk: `Назва ${String(n)}`, en: `Name ${String(n)}` },
+    description: null,
+    seoTitle: null,
+    seoDescription: null,
     sortOrder,
     imageUrl: null,
     version: 3,
@@ -143,7 +146,14 @@ describe('category actions', () => {
     expect(sent).toEqual([
       {
         call: 'POST /admin/categories',
-        body: { name: { uk: 'Льон' }, parentId: null, sortOrder: 8 },
+        body: {
+          name: { uk: 'Льон' },
+          description: null,
+          seoTitle: null,
+          seoDescription: null,
+          parentId: null,
+          sortOrder: 8,
+        },
       },
     ]);
   });
