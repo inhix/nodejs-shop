@@ -6,7 +6,13 @@ import { describe, expect, it } from 'vitest';
 import en from '../../messages/en.json';
 import uk from '../../messages/uk.json';
 import { organizationData } from '../seo/structured-data';
-import { LEGAL_PAGES, legalTextProblem, renderLegalText, unknownPlaceholders } from './legal-text';
+import {
+  forAnalytics,
+  LEGAL_PAGES,
+  legalTextProblem,
+  renderLegalText,
+  unknownPlaceholders,
+} from './legal-text';
 
 const SHOP = 'https://shop.example.com';
 
@@ -41,6 +47,33 @@ describe('renderLegalText', () => {
     );
     expect(html).toContain('<mark>[буде додано]</mark>');
     expect(html).toContain('{{sellerFax}}');
+  });
+});
+
+describe('a part that is only true while visits are counted (#676)', () => {
+  const source =
+    '# A\n\n{{#analytics}}\n## Visits\n\n{{/analytics}}\n- one\n{{#analytics}}\n- two\n{{/analytics}}';
+
+  it('is shown or left out, without its marks', () => {
+    expect(forAnalytics(source, true)).toBe('# A\n\n## Visits\n\n- one\n- two\n');
+    expect(forAnalytics(source, false)).toBe('# A\n\n- one\n');
+    expect(forAnalytics(source.replaceAll('\n', '\r\n'), false)).toBe('# A\n\n- one\n');
+  });
+
+  it("is fine in the shop's own text, half of it is not", () => {
+    expect(legalTextProblem(source)).toBeUndefined();
+    expect(legalTextProblem('# A\n\n{{#analytics}}\ntext')).toContain('{{/analytics}}');
+    expect(legalTextProblem('# A\n\ntext {{#analytics}}x{{/analytics}}')).toContain('own');
+  });
+
+  it.each(['uk', 'en'])('stands in the %s privacy policy, about visits and how long', (locale) => {
+    const path = join(import.meta.dirname, '../../content/legal', locale, 'privacy.md');
+    const policy = readFileSync(path, 'utf8');
+    const [on, off] = [forAnalytics(policy, true), forAnalytics(policy, false)];
+    expect(on.match(/Umami/g)).toHaveLength(1);
+    expect(on.length - off.length).toBeGreaterThan(400);
+    expect(off).not.toMatch(/Umami|\{\{[#/]/);
+    expect(on).not.toMatch(/\{\{[#/]/);
   });
 });
 

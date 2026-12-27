@@ -25,6 +25,7 @@
     "format:check": "prettier --check .",
     "infra:up": "docker compose up -d --wait",
     "infra:analytics": "docker compose --profile analytics up -d --wait umami",
+    "analytics:setup": "node scripts/analytics-setup.mjs",
     "infra:down": "docker compose --profile analytics down",
     "infra:reset": "docker compose --profile analytics down --volumes",
     "db:generate": "pnpm --filter @shop/api db:generate",

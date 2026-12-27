@@ -232,6 +232,7 @@ pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @
 pnpm infra:up                     # start Postgres and Redis, wait until healthy
 pnpm infra:down                   # stop them (data kept)
 pnpm infra:analytics              # also start Umami, visits and steps to an order, on :3013 (docs/runbooks/analytics.md)
+pnpm analytics:setup              # make the shop's site and the step report in Umami (the same runbook)
 pnpm infra:reset                  # stop them and DELETE local data volumes
 pnpm db:generate                  # generate a migration from schema changes (commit it)
 pnpm db:migrate                   # build the API and apply pending migrations to the .env database

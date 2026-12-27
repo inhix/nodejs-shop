@@ -94,6 +94,13 @@ test('an order is counted step by step, without anything about the customer (#67
   ).toEqual([]);
 });
 
+test('the privacy policy says what is counted (#676)', async ({ page }) => {
+  await page.goto('/privacy');
+  await expect(page.getByRole('heading', { name: 'Статистика відвідувань' })).toBeVisible();
+  await expect(page.getByText('статистика відвідувань — один рік')).toBeVisible();
+  await expect(page.getByText('analytics}}')).toHaveCount(0);
+});
+
 test('a page opened from another page of the shop is counted once (#676)', async ({ page }) => {
   await page.goto('/en');
   await expect.poll(counted).toEqual(['/en']);

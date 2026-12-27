@@ -2,19 +2,16 @@ import 'server-only';
 import { isIP } from 'node:net';
 
 import { getConfig } from '../config';
+import stepNames from './step-names.json';
 import { countedPage, referringSite } from './visit';
 import type { VisitReport } from './visit';
 
 /**
  * The steps to an order as Umami's reports show them (#676), so in the staff's language. A report
- * finds a step by this name: renaming one starts it from zero.
+ * finds a step by this name: renaming one starts it from zero. `pnpm analytics:setup` makes the
+ * report from the same file.
  */
-export const STEP_NAMES = {
-  product: 'Відкрили товар',
-  cart: 'Додали в кошик',
-  checkout: 'Почали оформлення',
-  order: 'Замовили',
-} as const;
+export const STEP_NAMES = stepNames;
 
 export type Step = keyof typeof STEP_NAMES;
 
