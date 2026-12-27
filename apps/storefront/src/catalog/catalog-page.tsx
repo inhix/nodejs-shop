@@ -1,6 +1,7 @@
 import { searchDescriptionFrom, STORE_PRODUCT_SORTS } from '@shop/contracts';
 import type { Locale as SiteLocale, StoreProductList } from '@shop/contracts';
 import { Alert, AlertDescription, buttonVariants, cn } from '@shop/ui';
+import { plainRichText, RichText } from '@shop/ui/rich-text';
 import type { Metadata } from 'next';
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
@@ -71,7 +72,8 @@ export async function catalogMetadata({
       return {
         title: detail?.seoTitle ?? category.name,
         description:
-          detail?.seoDescription ?? (text === null ? undefined : searchDescriptionFrom(text)),
+          detail?.seoDescription ??
+          (text === null ? undefined : searchDescriptionFrom(plainRichText(text))),
         ...seo,
       };
     }
@@ -235,13 +237,11 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
             />
           )}
           {typeof detail?.description === 'string' && (
-            <section aria-labelledby="category-about" className="mt-6 flex flex-col gap-3">
-              {/* What the text is about, for search engines too: "Льон на метраж" (owner). */}
-              <h2 id="category-about" className="text-2xl font-semibold">
-                {detail.seoTitle ?? detail.name}
-              </h2>
-              <ExpandableText text={detail.description} />
-            </section>
+            <div className="mt-6">
+              <ExpandableText>
+                <RichText text={detail.description} heading={2} />
+              </ExpandableText>
+            </div>
           )}
         </section>
       </div>

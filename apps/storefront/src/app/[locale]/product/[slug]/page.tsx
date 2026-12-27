@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { searchDescriptionFrom } from '@shop/contracts';
 import { cn } from '@shop/ui';
+import { plainRichText, RichText } from '@shop/ui/rich-text';
 import { hasLocale } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
@@ -46,7 +47,9 @@ export async function generateMetadata({
   const title = product.seoTitle ?? product.name;
   const description =
     product.seoDescription ??
-    (product.description === null ? undefined : searchDescriptionFrom(product.description));
+    (product.description === null
+      ? undefined
+      : searchDescriptionFrom(plainRichText(product.description)));
   const image = product.images[0];
   return {
     title,
@@ -141,7 +144,9 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
           <h2 id="product-description" className="text-2xl font-semibold">
             {t('description.title')}
           </h2>
-          <ExpandableText text={product.description} />
+          <ExpandableText>
+            <RichText text={product.description} heading={3} />
+          </ExpandableText>
         </section>
       )}
       {similar.length > 0 && (

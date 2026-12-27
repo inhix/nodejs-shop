@@ -1,5 +1,6 @@
 import type { ProductDetail, ProductVariant } from '@shop/contracts';
 import { moneyToDecimal } from '@shop/ui';
+import { plainRichText } from '@shop/ui/rich-text';
 
 /**
  * An offer's price: a piece's price, or a fabric's price per metre, said to be for one metre
@@ -32,7 +33,7 @@ export function productJsonLd(product: ProductDetail): Record<string, unknown> {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.name,
-    ...(product.description === null ? {} : { description: product.description }),
+    ...(product.description === null ? {} : { description: plainRichText(product.description) }),
     ...(product.images.length === 0 ? {} : { image: product.images.map((image) => image.url) }),
     offers: product.variants.map((variant) => ({
       '@type': 'Offer',

@@ -1,0 +1,33 @@
+import { RichText } from '@shop/ui/rich-text';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+const html = (text: string, heading: 2 | 3 = 2) =>
+  renderToStaticMarkup(createElement(RichText, { text, heading })).replace(/ class="[^"]*"/g, '');
+
+describe('RichText (#636)', () => {
+  it('shows headings under the page’s own ones', () => {
+    expect(html('## Льон\n\n### Догляд')).toBe('<div><h2>Льон</h2><h3>Догляд</h3></div>');
+    expect(html('## Льон\n\n### Догляд', 3)).toBe('<div><h3>Льон</h3><h4>Догляд</h4></div>');
+  });
+
+  it('skips no level in a text with subheadings only', () => {
+    expect(html('### Догляд', 3)).toBe('<div><h3>Догляд</h3></div>');
+  });
+
+  it('shows bold, italic, links, line breaks and lists', () => {
+    expect(html('**а** *б* [в](/catalog)\nг\n\n- один\n- два\n  1. три')).toBe(
+      '<div><p><strong>а</strong> <em>б</em> <a href="/catalog">в</a><br/>г</p>' +
+        '<ul><li>один</li><li>два<ol start="1"><li>три</li></ol></li></ul></div>',
+    );
+  });
+
+  it('never makes a text part of the page’s code', () => {
+    const shown = html(
+      '<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[а](javascript:alert(1)) [б](/x"onclick="y)',
+    );
+    expect(shown).not.toMatch(/<(?:script|img)|href="javascript|"onclick/);
+    expect(shown).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+});

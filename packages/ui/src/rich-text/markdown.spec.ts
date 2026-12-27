@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+
+import { isSafeHref, parseRichText, plainRichText } from './markdown.js';
+
+const text = (value: string) => ({ type: 'text', text: value });
+const paragraph = (value: string) => ({ type: 'paragraph', children: [text(value)] });
+
+describe('parseRichText (#636)', () => {
+  it('reads headings, bold, italic, links and lists', () => {
+    expect(
+      parseRichText(
+        '## Як вибрати\n\n**Льон** і *бавовна*: [усі](/catalog/lon)\n\n### Далі\n\n- один\n- два\n  - у ньому\n\n3. три',
+      ),
+    ).toEqual([
+      { type: 'heading', level: 1, children: [text('Як вибрати')] },
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'strong', children: [text('Льон')] },
+          text(' і '),
+          { type: 'em', children: [text('бавовна')] },
+          text(': '),
+          { type: 'link', href: '/catalog/lon', children: [text('усі')] },
+        ],
+      },
+      { type: 'heading', level: 2, children: [text('Далі')] },
+      {
+        type: 'list',
+        items: [
+          [paragraph('один')],
+          [paragraph('два'), { type: 'list', items: [[paragraph('у ньому')]] }],
+        ],
+      },
+      { type: 'list', start: 3, items: [[paragraph('три')]] },
+    ]);
+  });
+
+  it('keeps the paragraphs and line breaks of a plain text', () => {
+    expect(parseRichText('Тонке.\nНе колеться.\n\nДля суконь.')).toEqual([
+      {
+        type: 'paragraph',
+        children: [text('Тонке.'), { type: 'break' }, text('Не колеться.')],
+      },
+      paragraph('Для суконь.'),
+    ]);
+  });
+
+  it.each([
+    '> цитата',
+    '`код`',
+    '~~старе~~ ~20~',
+    '---',
+    '<b>тег</b>',
+    '<script>alert(1)</script>',
+    '| a | b |',
+    '```',
+    '[a]: https://shop.example',
+    'R&D &copy;',
+  ])('leaves %s as it was typed', (typed) => {
+    expect(plainRichText(typed)).toBe(typed);
+    expect(parseRichText(typed)[0]?.type).toBe('paragraph');
+  });
+
+  it('makes a picture a link with its words: texts have no pictures', () => {
+    expect(parseRichText('![фото](https://shop.example/a.png)')).toEqual([
+      {
+        type: 'paragraph',
+        children: [
+          text('!'),
+          { type: 'link', href: 'https://shop.example/a.png', children: [text('фото')] },
+        ],
+      },
+    ]);
+  });
+
+  it('loses nothing of an indented line or a table', () => {
+    expect(plainRichText('    відступ\n\nдалі')).toMatch(/^\s*відступ\nдалі$/);
+    const table = plainRichText('| a | b |\n|---|---|\n| 1 | 2 |');
+    for (const cell of ['a', 'b', '1', '2']) expect(table).toContain(cell);
+  });
+
+  it('shows what the editor escaped as it was typed', () => {
+    expect(plainRichText('5 \\* 3 &lt;b&gt; &amp; \\[x\\] 1989\\. Рік')).toBe(
+      '5 * 3 <b> & [x] 1989. Рік',
+    );
+  });
+
+  it('leaves out the editor’s empty lines', () => {
+    expect(parseRichText('а\n\n&nbsp;\n\nб')).toEqual([paragraph('а'), paragraph('б')]);
+  });
+
+  it('keeps the words of an unsafe link without the link', () => {
+    expect(parseRichText('[натисни](javascript:alert(1))')).toEqual([paragraph('натисни')]);
+  });
+});
+
+it('allows links to pages, mail and phones only', () => {
+  for (const href of [
+    '/catalog/lon',
+    'https://shop.example',
+    'mailto:a@shop.example',
+    'tel:+380501234567',
+    '#a',
+  ]) {
+    expect(isSafeHref(href), href).toBe(true);
+  }
+  for (const href of [
+    'javascript:alert(1)',
+    'data:text/html,x',
+    '//other.example',
+    '/\\other.example',
+    'JaVaScRiPt:1',
+    ' javascript:1',
+    '',
+  ]) {
+    expect(isSafeHref(href), href).toBe(false);
+  }
+});
+
+it('gives the words without the marks, a line each', () => {
+  expect(plainRichText('## Льон\n\nДля **суконь**.\n\n- білий\n- сірий')).toBe(
+    'Льон\nДля суконь.\nбілий\nсірий',
+  );
+});
