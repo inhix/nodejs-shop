@@ -94,7 +94,9 @@ describe('the category form', () => {
       seoTitle: { uk: 'Л'.repeat(61) },
     };
     const existing = show(createElement(CategoryForm, { category: saved, parents }));
-    expect(existing).toContain('Льон дихає.</textarea>');
+    expect(existing).toContain('name="descriptionUk" value="Льон дихає."');
+    // Readable before the editor starts.
+    expect(existing).toContain('<p>Льон дихає.</p>');
     // Longer than Google shows: said, and cut in the preview.
     expect(existing).toContain('61 символ. Google показує приблизно 60');
     expect(existing).toContain(`${'Л'.repeat(60)}…`);

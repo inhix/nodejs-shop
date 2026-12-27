@@ -43,17 +43,62 @@ test('staff write a category text and how pages look in Google, and the shop sho
   await page.goto(`/categories/${category.id}`);
   const save = page.getByRole('button', { name: 'Зберегти', exact: true }).first();
   await hydrated(save);
-  await page
-    .getByLabel('Текст про категорію українською')
-    .fill('## Як вибрати\n\nМереживо для **білизни**.\n\n- [І для суконь](/catalog)');
+  const text = page.getByRole('textbox', { name: 'Текст про категорію українською' });
+  const tools = page.getByRole('toolbar', { name: 'Оформлення: Текст про категорію українською' });
+  const tool = (name: string) => tools.getByRole('button', { name, exact: true });
+  // The buttons work before the text was touched, and take the cursor into it.
+  await expect(tool('Заголовок')).toHaveAttribute('aria-disabled', 'false');
+  await expect(tool('Посилання')).toHaveAttribute('aria-disabled', 'true');
+  await tool('Заголовок').click();
+  await page.keyboard.type('Як вибрати');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Мереживо для ');
+  await tool('Жирний').click();
+  await expect(tool('Жирний')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type('білизни');
+  await tool('Жирний').click();
+  await page.keyboard.type('.');
+  await page.keyboard.press('Enter');
+  await tool('Список').click();
+  await page.keyboard.type('І для суконь');
+  for (let left = 'І для суконь'.length; left > 0; left--) {
+    await page.keyboard.press('Shift+ArrowLeft');
+  }
+  await tool('Посилання').click();
+  await page.getByLabel('Адреса посилання').fill('не адреса');
+  // Enter adds the link; in another field it would save the form.
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Перевірте адресу/)).toBeVisible();
+  await page.getByLabel('Адреса посилання').fill('/catalog');
+  await checkAccessibility(page, testInfo, 'the link box of a text');
+  await page.keyboard.press('Enter');
+  await expect(text.getByRole('link', { name: 'І для суконь' })).toHaveAttribute(
+    'href',
+    '/catalog',
+  );
+  await expect(text).toBeFocused();
   await page.getByText('Як сторінка виглядає в Google').click();
   await page.getByLabel('Заголовок для Google українською').fill('Мереживо на метраж');
   const preview = page.getByRole('figure', { name: 'Приблизно так у Google', exact: true });
   await expect(preview).toContainText('Мереживо на метраж');
   await expect(page.getByText('18 символів, радимо до 60')).toBeVisible();
+  // Typed above and not saved yet, without the formatting.
+  await expect(preview).toContainText('Як вибрати Мереживо для білизни. І для суконь');
   await checkAccessibility(page, testInfo, 'the category form with its search texts');
   await save.click();
   await expect(page.getByText('Збережено.')).toBeVisible();
+
+  // Opened again with its formatting.
+  await page.reload();
+  await expect(text.getByRole('heading', { name: 'Як вибрати' })).toBeVisible();
+  await expect(text.getByRole('strong')).toHaveText('білизни');
+  await expect(text.getByRole('link')).toHaveText('І для суконь');
+  // One stop for Tab, then the arrow keys.
+  await tool('Заголовок').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tool('Підзаголовок')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(text).toBeFocused();
 
   await page.goto(`/products/${product.id}`);
   const saveProduct = page.getByRole('button', { name: 'Зберегти', exact: true }).first();

@@ -15,6 +15,7 @@ Facts:
 Style:
 - Write as a Ukrainian who sells fabric would talk to a customer: short, plain sentences, natural word order. It must not read like a translation.
 - No advertising phrases such as «ідеальний вибір», «не залишить байдужим», «найвища якість», no exclamation marks, no emoji, no headings, no lists, no Markdown.
+- The current description may be formatted in Markdown: headings, lists, bold, italic, links. Then your text keeps that formatting where the words stay, and every link's address exactly.
 
 Tasks:
 - write: a description in Ukrainian, 2 to 4 sentences: what the fabric is like, and what to sew from it. For clothes: what it is like, and when to wear it. With few facts, one sentence is enough.

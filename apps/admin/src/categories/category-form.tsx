@@ -2,14 +2,15 @@
 
 import type { AdminCategoryListItem } from '@shop/contracts';
 import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
+import { RichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { keepingTyped } from '../staff/lost-answer';
+import { RichTextField } from '../staff/rich-text/rich-text-field';
 import { SearchTextsFields } from '../staff/search-texts-fields';
 import { SelectField } from '../staff/select-field';
-import { TextAreaField } from '../staff/text-area-field';
 import { useSeen } from '../staff/use-seen';
 import { saveCategory } from './category-form-actions';
 import { CategoryOptions } from './category-options';
@@ -86,7 +87,13 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
                     <div key={name}>
                       <dt className="font-medium">{t(name)}</dt>
                       <dd className="break-words whitespace-pre-line">
-                        {now[name] === '' ? t('nothing') : now[name]}
+                        {now[name] === '' ? (
+                          t('nothing')
+                        ) : name.startsWith('description') ? (
+                          <RichText text={now[name]} heading={3} />
+                        ) : (
+                          now[name]
+                        )}
                       </dd>
                     </div>
                   ))}
@@ -140,16 +147,16 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
       )}
       {category !== undefined && (
         <>
-          <TextAreaField
+          <RichTextField
             {...field('descriptionUk')}
             defaultValue={values.descriptionUk}
-            maxLength={10_000}
+            disabled={pending}
             hint={t('descriptionHint')}
           />
-          <TextAreaField
+          <RichTextField
             {...field('descriptionEn')}
             defaultValue={values.descriptionEn}
-            maxLength={10_000}
+            disabled={pending}
             lang="en"
           />
           <SearchTextsFields

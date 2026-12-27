@@ -20,6 +20,7 @@
     "@shop/staff-guide": "workspace:*",
     "@shop/ui": "workspace:*",
     "@tiptap/core": "3.35.3",
+    "@tiptap/extension-paragraph": "3.35.3",
     "@tiptap/markdown": "3.35.3",
     "@tiptap/pm": "3.35.3",
     "@tiptap/react": "3.35.3",
