@@ -1,11 +1,12 @@
 import { IMAGE_CONTENT_TYPES, MAX_TEXT_IMAGES } from '@shop/contracts';
-import { Button, FormField } from '@shop/ui';
+import { Button, cn, FormField, Photo } from '@shop/ui';
 import type { Editor } from '@tiptap/react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 
 import { FloatingBox } from './floating-box';
-import { imageCount, insertImage, selectedImage } from './text-image';
+import { useImagesUrl } from './staff-rich-text';
+import { imageCount, insertImage, photosNearby, selectedImage } from './text-image';
 import type { TextImageProblem } from './text-image-problem';
 import { uploadTextImage } from './upload-text-image';
 
@@ -21,6 +22,9 @@ interface ImageBoxProps {
 export function ImageBox({ editor, controls, onClose }: ImageBoxProps) {
   const t = useTranslations('RichText');
   const [chosen] = useState(() => selectedImage(editor));
+  const [nearby] = useState(() => (chosen === undefined ? photosNearby(editor) : []));
+  const [reused, setReused] = useState<(typeof nearby)[number] | null>(null);
+  const imagesUrl = useImagesUrl();
   const [alt, setAlt] = useState(chosen?.alt ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [checked, setChecked] = useState(false);
@@ -46,11 +50,17 @@ export function ImageBox({ editor, controls, onClose }: ImageBoxProps) {
       onClose();
       return;
     }
-    if (file === null) return;
+    if (file === null && reused === null) return;
     if (imageCount(editor) >= MAX_TEXT_IMAGES) {
       setProblem('too_many');
       return;
     }
+    const add = (key: string) => {
+      insertImage(editor, { src: key, alt: words });
+      onClose();
+    };
+    if (reused !== null) add(reused.key);
+    if (file === null) return;
     setProblem(null);
     setSending(true);
     const added = await uploadTextImage(file);
@@ -61,26 +71,64 @@ export function ImageBox({ editor, controls, onClose }: ImageBoxProps) {
       setProblem(added.problem);
       return;
     }
-    insertImage(editor, { src: added.key, alt: words });
-    onClose();
+    add(added.key);
   };
 
   return (
-    <FloatingBox editor={editor} height={300} onEnter={() => void save()} onClose={onClose}>
+    <FloatingBox
+      editor={editor}
+      height={nearby.length === 0 ? 300 : 420}
+      onEnter={() => void save()}
+      onClose={onClose}
+    >
+      {nearby.length > 0 && (
+        <div role="group" aria-label={t('photosNearby')} className="flex flex-col gap-1.5">
+          <p className="text-sm font-medium">{t('photosNearby')}</p>
+          <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto p-1">
+            {nearby.map((photo) => (
+              <button
+                key={photo.key}
+                type="button"
+                aria-pressed={photo === reused}
+                title={photo.alt}
+                disabled={sending}
+                className={cn(
+                  'relative size-16 border outline-ring focus-visible:outline-3',
+                  photo === reused && 'border-foreground ring-2 ring-foreground',
+                )}
+                onClick={() => {
+                  setReused(photo === reused ? null : photo);
+                  setFile(null);
+                  setProblem(null);
+                  if (first.current !== null) first.current.value = '';
+                }}
+              >
+                <Photo
+                  url={`${imagesUrl}/${photo.key}`}
+                  copies={[]}
+                  drawnWidth="64px"
+                  alt={photo.alt}
+                />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {chosen === undefined && (
         <FormField
           name={`${controls}-image`}
           // Of no form: saving the text must not send the file along.
           form=""
           type="file"
-          label={t('photoFile')}
+          label={nearby.length === 0 ? t('photoFile') : t('photoFileNew')}
           hint={t('photoFileHint')}
-          error={checked && file === null ? t('photoFileMissing') : undefined}
+          error={checked && file === null && reused === null ? t('photoFileMissing') : undefined}
           accept={IMAGE_CONTENT_TYPES.join(',')}
           disabled={sending}
           ref={first}
           onChange={({ target }) => {
             setFile(target.files?.[0] ?? null);
+            setReused(null);
             setProblem(null);
           }}
         />
@@ -89,7 +137,7 @@ export function ImageBox({ editor, controls, onClose }: ImageBoxProps) {
         name={`${controls}-image-alt`}
         form=""
         label={t('photoAlt')}
-        hint={t('photoAltHint')}
+        hint={reused === null ? t('photoAltHint') : t('photoAltNearby', { alt: reused.alt })}
         error={checked && alt.trim() === '' ? t('photoAltMissing') : undefined}
         value={alt}
         maxLength={200}

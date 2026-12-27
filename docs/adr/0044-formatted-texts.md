@@ -21,6 +21,8 @@ must stay as they are, and a text must never be able to run code on a page.
 - The admin draws an image anew in the browser before it is uploaded: at most 1200 px wide, upright,
   as WebP (JPEG or PNG in Safari, which makes no WebP), without the file's hidden data. Storage
   refuses more than 1 MiB. The upload works as for product photos (ADR 0015).
+- The texts of a product or category may show the same file in every language, each with its own
+  description; the editor offers the photos the other languages have.
 - No table lists these files. The nightly image sweep reads the texts and removes the files that
   none shows, after a day; a deleted product's or category's stay for 30 days. A save is refused
   when a new image's file is gone.
