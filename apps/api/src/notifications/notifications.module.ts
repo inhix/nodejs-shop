@@ -17,6 +17,7 @@ import { PayoutMismatchAlertJob } from './payout-mismatch-alert.job.js';
 import { PasswordChangedEmailJob } from './password-changed-email.job.js';
 import { PasswordResetEmailJob } from './password-reset-email.job.js';
 import { SecondFactorLimitAlertJob } from './second-factor-alert.job.js';
+import { StaffPasswordAlertJob } from './staff-password-alert.job.js';
 import { SecondFactorEmailJob } from './second-factor-email.job.js';
 import { EMAIL_SENDER } from './email-sender.js';
 import type { EmailSender } from './email-sender.js';
@@ -112,6 +113,7 @@ const EVENT_EMAIL_JOBS = [
   PasswordResetEmailJob,
   SecondFactorEmailJob,
   SecondFactorLimitAlertJob,
+  StaffPasswordAlertJob,
 ];
 
 /** Email for the worker process (ADR 0023): the sender and the order emails. */

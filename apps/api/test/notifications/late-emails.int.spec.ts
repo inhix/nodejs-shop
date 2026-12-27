@@ -34,6 +34,7 @@ import { PasswordResetService } from '../../src/users/password-reset.service.js'
 import {
   userPasswordResetRequested,
   userSecondFactorLimitReached,
+  userStaffPasswordGuessed,
   userVerificationRequested,
 } from '../../src/users/users.events.js';
 import { users } from '../../src/users/users.schema.js';
@@ -231,7 +232,10 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
   }
 
   const requested = (
-    event: typeof userPasswordResetRequested | typeof userVerificationRequested,
+    event:
+      | typeof userPasswordResetRequested
+      | typeof userVerificationRequested
+      | typeof userStaffPasswordGuessed,
     userId: string,
   ) =>
     app
@@ -380,6 +384,24 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
     expect(sender.sent[0]?.text).toContain('https://shop.example.ua/reset-password');
   });
 
+  it('tells the shop whose password somebody is guessing (#678)', async () => {
+    const userId = await user();
+    const [{ email } = { email: '' }] = await database.db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, userId));
+    await ownJob(await requested(userStaffPasswordGuessed, userId));
+
+    expect(sender.sent).toHaveLength(1);
+    expect(sender.sent[0]).toMatchObject({
+      to: 'staff@shop.example.ua',
+      subject: '[Магазин] Хтось підбирає пароль працівника',
+    });
+    expect(sender.sent[0]?.text).toContain(`Працівник: ${email}`);
+    expect(sender.sent[0]?.text).toContain('Неправильних паролів за годину: 50');
+    expect(sender.sent[0]?.text).toContain('https://shop.example.ua/reset-password');
+  });
+
   it('sends a late password reset with a working link, stored only as a hash', async () => {
     const eventId = await unsent(await requested(userPasswordResetRequested, await user()));
 
@@ -508,6 +530,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.password_reset': 'user.password_reset_requested',
       'notifications.second_factor_changed': 'user.second_factor_changed',
       'notifications.alert_second_factor_limit': 'user.second_factor_limit_reached',
+      'notifications.alert_staff_password_guessing': 'user.staff_password_guessed',
     });
   });
 });

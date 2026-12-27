@@ -24,6 +24,9 @@ repository is public. Costs must be watched from day one.
 - **Roles now:** `github-terraform-plan` with `ReadOnlyAccess` plus write access to state lock
   files only. No apply or deploy role until Phase 8, when protected GitHub environments with
   required reviewers gate them.
+  *Amended by #678, 2026-12-27:* `github-terraform-plan` is gone. No workflow ever used it, and
+  `ReadOnlyAccess` reaches logs and photos from any branch with a pull request. The owner runs
+  `terraform plan`; the only role GitHub Actions can take is the one that releases (ADR 0042).
 - **Cost guards:** a monthly budget (default 20 USD) with alerts at 50, 80 and 100 percent of
   actual spend and 100 percent of forecast, and Cost Anomaly Detection per service.
 

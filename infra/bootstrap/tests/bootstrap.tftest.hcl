@@ -90,33 +90,6 @@ run "state_bucket_is_private_versioned_encrypted" {
   }
 }
 
-run "plan_role_trusts_only_this_repository" {
-  command = apply
-
-  assert {
-    condition = jsondecode(aws_iam_role.github_terraform_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:inhix@80061057/nodejs-shop@1468941740:pull_request",
-      "repo:inhix@80061057/nodejs-shop@1468941740:ref:refs/heads/main",
-    ]
-    error_message = "Only this repository's pull requests and main may assume the plan role."
-  }
-
-  assert {
-    condition     = jsondecode(aws_iam_role.github_terraform_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
-    error_message = "The token audience must be sts.amazonaws.com."
-  }
-
-  assert {
-    condition     = aws_iam_role_policy_attachment.github_terraform_plan_read_only.policy_arn == "arn:aws:iam::aws:policy/ReadOnlyAccess"
-    error_message = "The plan role must be read-only."
-  }
-
-  assert {
-    condition     = jsondecode(aws_iam_role_policy.github_terraform_plan_state_lock.policy).Statement[0].Resource == "arn:aws:s3:::nodejs-shop-tfstate-123456789012/*.tflock"
-    error_message = "Write access must be limited to state lock files."
-  }
-}
-
 run "budget_alerts_at_50_80_100_percent_and_forecast" {
   command = apply
 
@@ -183,14 +156,4 @@ run "rejects_invalid_alert_email" {
   }
 
   expect_failures = [var.alert_emails]
-}
-
-run "rejects_wrong_repository_format" {
-  command = plan
-
-  variables {
-    github_repository = "inhix/nodejs-shop"
-  }
-
-  expect_failures = [var.github_repository]
 }
