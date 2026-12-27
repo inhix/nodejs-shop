@@ -164,6 +164,8 @@ export const ADMIN_STOREFRONT_ENV: Record<string, string> = {
 };
 
 export const ADMIN_ENV: Record<string, string> = {
+  ANALYTICS_PUBLIC_URL: 'https://visits.shop.example',
+  ANALYTICS_SITE_ID,
   NODE_ENV: 'production',
   API_URL: API,
   ASSETS_BASE_URL: MEDIA,

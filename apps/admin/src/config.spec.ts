@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ConfigValidationError, imageOrigins, parseConfig } from './config';
+import { analyticsPages, ConfigValidationError, imageOrigins, parseConfig } from './config';
 
 const ASSETS_BASE_URL = 'https://media.example.com/shop';
 
@@ -25,6 +25,27 @@ describe('parseConfig', () => {
       expect(String(error)).toContain('API_URL');
       expect(String(error)).not.toContain('secret-host');
     }
+  });
+});
+
+describe('the links to Umami (#676)', () => {
+  const env = { API_URL: 'http://127.0.0.1:3000', ASSETS_BASE_URL };
+  const ANALYTICS_SITE_ID = '0193b6d0-0000-4000-8000-000000000001';
+
+  it("lead to the shop's site there", () => {
+    const ANALYTICS_PUBLIC_URL = 'https://visits.shop.example/';
+    const site = `https://visits.shop.example/websites/${ANALYTICS_SITE_ID}`;
+    expect(
+      analyticsPages(parseConfig({ ...env, ANALYTICS_PUBLIC_URL, ANALYTICS_SITE_ID })),
+    ).toEqual({ visits: site, steps: `${site}/funnels` });
+    expect(() => parseConfig({ ...env, ANALYTICS_PUBLIC_URL })).toThrow('ANALYTICS_SITE_ID');
+  });
+
+  it("are not there without its address, even with the storefront's site ID", () => {
+    expect(analyticsPages(parseConfig(env))).toBeUndefined();
+    expect(
+      analyticsPages(parseConfig({ ...env, ANALYTICS_PUBLIC_URL: '', ANALYTICS_SITE_ID })),
+    ).toBeUndefined();
   });
 });
 

@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 
 import { getApiClient } from '../../../api-client';
+import { analyticsPages, getConfig } from '../../../config';
 import { parsePeriod, reportsHref } from '../../../reports/period';
 import { SalesReport } from '../../../reports/sales-report';
 import { requireStaff } from '../../../staff/current-staff';
@@ -26,6 +27,7 @@ export default async function ReportsPage({ searchParams }: PageProps<'/reports'
   const loaded = await load(salesReportSchema, () =>
     client.GET('/admin/reports/sales', { params: { query: { days } } }),
   );
+  const visits = analyticsPages(getConfig());
   return (
     <div className="flex max-w-4xl flex-col gap-6">
       <h1 className="text-2xl font-semibold">{t('title')}</h1>
@@ -43,6 +45,24 @@ export default async function ReportsPage({ searchParams }: PageProps<'/reports'
         <Alert variant="destructive">
           <AlertDescription>{t('unavailable')}</AlertDescription>
         </Alert>
+      )}
+      {visits && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">{t('visits.title')}</h2>
+          <p className="text-muted-foreground text-sm">{t('visits.about')}</p>
+          <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            <li>
+              <a href={visits.visits} target="_blank" rel="noreferrer" className="underline">
+                {t('visits.open')}
+              </a>
+            </li>
+            <li>
+              <a href={visits.steps} target="_blank" rel="noreferrer" className="underline">
+                {t('visits.steps')}
+              </a>
+            </li>
+          </ul>
+        </section>
       )}
     </div>
   );

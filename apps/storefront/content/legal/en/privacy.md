@@ -42,11 +42,20 @@ Your last five searches are kept only in your browser (localStorage), to show th
 
 To show what people often look for in the shop, we count how many times a day the same text was searched. We do not store who searched with it: no account, IP address or exact time. Searches that look like an email, a phone or an order number are not counted. So that one visitor's same search counts only once in 30 days, we keep a code made from the IP address and the search text for up to 30 days; the address cannot be worked out from it without a key that is kept elsewhere.
 
+{{#analytics}}
+## Visit statistics
+
+We count which pages of the shop are opened and how many visitors add a product to the cart, start checkout and order. A program called Umami does this on our own server; these statistics go to no other company and need no cookies. It keeps the page, the time, the site you came from, the kind of browser and device, and an approximate place: country and city. Your name, contacts, order number, searches and IP address are not in the statistics. To tell one visitor from another, it makes a code from the IP address and the browser's name, which changes every month; the address cannot be worked out from it without a key that is kept elsewhere.
+
+{{/analytics}}
 ## How long
 
 - order data and fiscal documents: as long as tax law requires;
 - your account: while you use it, or until you ask us to delete it;
 - search counts: 90 days;
+{{#analytics}}
+- visit statistics: one year;
+{{/analytics}}
 - records of the emails we sent: 90 days. They hold the kind of email, the time and a code made from the email address, not the address itself or the text;
 - technical logs: for a limited time, as security needs.
 

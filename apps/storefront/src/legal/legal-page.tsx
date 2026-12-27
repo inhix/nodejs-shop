@@ -2,9 +2,10 @@ import type { Locale } from '@shop/contracts';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 
+import { analyticsOn } from '../analytics/umami';
 import { publicPageMetadata } from '../seo/site-metadata';
 import { loadLegalText } from './load-legal';
-import { renderLegalText } from './legal-text';
+import { forAnalytics, renderLegalText } from './legal-text';
 import type { LegalPage as Page } from './legal-text';
 import { sellerDetails } from './seller';
 
@@ -24,7 +25,8 @@ export async function legalMetadata(page: Page, locale: Locale): Promise<Metadat
  */
 export async function LegalPage({ page, locale }: { page: Page; locale: Locale }) {
   const t = await getTranslations({ locale, namespace: 'Legal' });
-  const html = renderLegalText(await loadLegalText(page, locale), sellerDetails(), t('missing'));
+  const text = forAnalytics(await loadLegalText(page, locale), analyticsOn());
+  const html = renderLegalText(text, sellerDetails(), t('missing'));
   return (
     <article className="flex max-w-3xl flex-col gap-4">
       {locale === 'en' && <p className="bg-muted p-4 text-sm">{t('ukrainianPrevails')}</p>}

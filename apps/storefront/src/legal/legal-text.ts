@@ -16,6 +16,16 @@ export interface SellerDetails {
   readonly shopUrl: string;
 }
 
+/** A part of a text that is only true while visits are counted (#676): between two lines of their own. */
+const ANALYTICS_PART = /^\{\{#analytics\}\}\n([\s\S]*?)^\{\{\/analytics\}\}(?:\n|$)/gm;
+
+/** The text as this shop shows it: with that part, or without it when nothing is counted. */
+export function forAnalytics(source: string, counted: boolean): string {
+  return source
+    .replaceAll('\r\n', '\n')
+    .replace(ANALYTICS_PART, (_whole, part: string) => (counted ? part : ''));
+}
+
 const PLACEHOLDER = /\{\{(\w+)\}\}/g;
 
 // Our own texts from the repository: no raw HTML in them is expected, but none is needed
@@ -53,13 +63,17 @@ export function unknownPlaceholders(source: string): string[] {
  * test of this repository's texts, because nobody reviews those: `{{ sellerName }}` with spaces is
  * no placeholder and would show as written.
  */
-export function legalTextProblem(source: string): string | undefined {
+export function legalTextProblem(written: string): string | undefined {
+  const source = forAnalytics(written, true);
   if (!source.startsWith('# ')) return 'must start with a heading, "# …"';
   const [unknown] = unknownPlaceholders(source);
   if (unknown !== undefined) {
     return `unknown {{${unknown}}}, expected one of ${[...FIELDS].join(', ')}`;
   }
   const left = /.{0,20}(?:\{\{|\}\}).{0,20}/.exec(source.replace(PLACEHOLDER, ''))?.[0];
+  if (left !== undefined && /\{\{[#/]/.test(left)) {
+    return `{{#analytics}} and {{/analytics}} each need a line of their own, near "${left}"`;
+  }
   if (left !== undefined) return `a placeholder is written as {{sellerName}}, not "${left}"`;
   const html: string[] = [];
   void markdown.walkTokens(markdown.lexer(source), (token) => {
