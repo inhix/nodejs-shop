@@ -19,6 +19,7 @@ import { PlatformModule } from './platform/platform.module.js';
 import { StorageModule } from './platform/storage/storage.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
+import { SupportModule } from './support/support.module.js';
 import { UsersKeysModule, UsersModule } from './users/users.module.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -57,6 +58,7 @@ export class AppModule {
         checkout,
         ShippingModule.forRoot(config),
         SettingsModule,
+        SupportModule,
         AssistantModule.forRoot(config, checkout),
       ],
       controllers: [HealthController],
