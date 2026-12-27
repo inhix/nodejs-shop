@@ -21,3 +21,9 @@ variable "allowed_cidrs" {
     error_message = "List at least one IPv4 range, none wider than /16."
   }
 }
+
+variable "provider_secrets" {
+  description = "Secrets of infra/secrets in use here. Add anthropic (the staff's helper) and github-requests once they have a value: a service does not start with an empty one."
+  type        = list(string)
+  default     = ["encryption-keys", "monobank", "liqpay", "nova-poshta", "checkbox"]
+}

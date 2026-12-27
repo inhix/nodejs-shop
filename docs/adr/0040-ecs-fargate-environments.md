@@ -116,3 +116,14 @@ here, which covers about a week of staging a month, and 400 USD in the private c
   orders' status history it can only read and add. The certificates of Amazon RDS are trusted for the
   database connection only (`sslrootcert`), not for every connection the API makes
   (`NODE_EXTRA_CA_CERTS`). All integration tests run the API as this user.
+- **2026-12-27 (#589, step 8e): how the services run** (owner's decisions).
+  - The images are in a Terraform folder of their own (`infra/registry`), which outlives staging. The last
+    10 releases of each app stay.
+  - Terraform creates the services without a running copy. The first release brings the images, migrates
+    the database and starts them, so there is one way to start the shop.
+  - Each program has its own rights. The storefront and the admin have none in AWS and read no secret.
+    The API and the worker reach the photos, but cannot delete old versions of them.
+  - The API and the worker check the same settings at start, so both get the payment, receipt and Nova
+    Poshta keys. Only the API gets those of the staff's helper and of GitHub.
+  - A fixed number of copies, no automatic scaling: costs stay known, and step 8k shows whether it is enough.
+  - Logs are kept for 30 days: enough for a customer's complaint.
