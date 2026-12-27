@@ -56,6 +56,7 @@ describe('parseRichText (#636)', () => {
     '```',
     '[a]: https://shop.example',
     'R&D &copy;',
+    'Відріз 100*150*2 см',
   ])('leaves %s as it was typed', (typed) => {
     expect(plainRichText(typed)).toBe(typed);
     expect(parseRichText(typed)[0]?.type).toBe('paragraph');

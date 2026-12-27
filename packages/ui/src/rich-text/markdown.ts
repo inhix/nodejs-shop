@@ -29,6 +29,9 @@ export function richTextMarkdown(): Marked {
     async: false,
     tokenizer: {
       ...Object.fromEntries(AS_TYPED.map((name) => [name, () => undefined])),
+      // A size keeps its stars: 100*150*2 is not italic.
+      emStrong: (source, _masked, before) =>
+        /^\*\d/.test(source) && /\d/.test(before ?? '') ? undefined : false,
       // `![…](…)` is a picture, which a text cannot have: a link after a `!`. `false`: as marked does.
       link: (source) => (source.startsWith('!') ? undefined : false),
     },
