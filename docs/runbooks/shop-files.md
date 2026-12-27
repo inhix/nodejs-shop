@@ -26,7 +26,9 @@ shown, with it all ten files are needed. A `README.md` for your own notes may st
 4. Write the seller's details as placeholders, so a new phone number is changed in one place:
    `{{sellerName}}`, `{{sellerTaxId}}`, `{{sellerAddress}}`, `{{sellerPhone}}`, `{{sellerEmail}}`,
    `{{sellerHours}}` and `{{shopUrl}}`. No spaces inside the brackets.
-5. The privacy policy must name everybody who receives customers' data
+5. Leave `{{#analytics}}` and `{{/analytics}}` in the privacy policy, each on a line of its own: what is
+   between them is shown only while visits are counted ([`analytics.md`](analytics.md)).
+6. The privacy policy must name everybody who receives customers' data
    (`docs/security-data-and-keys.md`).
 
 The page's name in the footer and in the browser tab does not change with the file's title.
