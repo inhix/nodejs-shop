@@ -1,5 +1,6 @@
 import { SEARCH_DESCRIPTION_LENGTH, SEARCH_TITLE_LENGTH } from '@shop/contracts';
 import { FormField } from '@shop/ui';
+import { plainRichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -10,6 +11,11 @@ import { TextAreaField } from './text-area-field';
 /** What the page shows, which search engines get while the fields are empty. */
 const PAGE_FIELDS = ['nameUk', 'nameEn', 'descriptionUk', 'descriptionEn'] as const;
 type Texts = Readonly<Record<SearchField | (typeof PAGE_FIELDS)[number], string>>;
+
+/** What a search engine gets of a field: a description without its formatting (#636). */
+function shownText(name: keyof Texts, value: string): string {
+  return (name.startsWith('description') ? plainRichText(value) : value).trim();
+}
 
 interface SearchTextsFieldsProps {
   /** The page's address without the language, e.g. `/product/lon`. */
@@ -28,7 +34,12 @@ interface SearchTextsFieldsProps {
 export function SearchTextsFields({ path, saved, values, field }: SearchTextsFieldsProps) {
   const t = useTranslations('SearchTexts');
   const box = useRef<HTMLDetailsElement>(null);
-  const [texts, setTexts] = useState(values);
+  const [texts, setTexts] = useState<Texts>(
+    () =>
+      Object.fromEntries(
+        [...PAGE_FIELDS, ...SEARCH_FIELDS].map((name) => [name, shownText(name, values[name])]),
+      ) as Texts,
+  );
   const read = useCallback(() => {
     const form = box.current?.closest('form');
     if (form == null) return;
@@ -37,7 +48,7 @@ export function SearchTextsFields({ path, saved, values, field }: SearchTextsFie
       const now = { ...before };
       for (const name of [...PAGE_FIELDS, ...SEARCH_FIELDS]) {
         const value = data.get(name);
-        if (typeof value === 'string') now[name] = value.trim();
+        if (typeof value === 'string') now[name] = shownText(name, value);
       }
       return now;
     });

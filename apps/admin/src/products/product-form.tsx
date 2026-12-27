@@ -3,15 +3,17 @@
 import { PRODUCT_STATUSES } from '@shop/contracts';
 import type { AdminProduct } from '@shop/contracts';
 import { Button, FormField } from '@shop/ui';
+import { RichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
+import type { ReactNode } from 'react';
 
 import { CategoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
+import { RichTextField } from '../staff/rich-text/rich-text-field';
 import { SearchTextsFields } from '../staff/search-texts-fields';
-import { TextAreaField } from '../staff/text-area-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
 import { DetailsFields } from './details-fields';
@@ -51,13 +53,14 @@ export function ProductForm({ product, categories, canSuggest }: ProductFormProp
     return { name, label: t(name), error: error === undefined ? undefined : t(`errors.${error}`) };
   };
   /** A saved value in words. */
-  const shown = (name: ProductField): string => {
+  const shown = (name: ProductField): ReactNode => {
     if (name === 'status') return tStatus(product.status);
     if (name === 'categoryId') {
       return categories.find(({ id }) => id === now.categoryId)?.name ?? '—';
     }
     const text = name in details ? details[name as keyof typeof details] : now[name];
-    return text === '' ? t('nothing') : text;
+    if (text === '') return t('nothing');
+    return name.startsWith('description') ? <RichText text={text} heading={3} /> : text;
   };
   return (
     <form ref={form} action={run} className="flex max-w-xl flex-col gap-4" noValidate>
@@ -80,18 +83,18 @@ export function ProductForm({ product, categories, canSuggest }: ProductFormProp
           lang="en"
           hint={t('englishHint')}
         />
-        <TextAreaField
+        <RichTextField
           {...field('descriptionUk')}
           defaultValue={values.descriptionUk}
-          maxLength={10_000}
+          disabled={pending}
         />
         {canSuggest && (
           <ProductTextHelper language="uk" product={product} categories={categories} />
         )}
-        <TextAreaField
+        <RichTextField
           {...field('descriptionEn')}
           defaultValue={values.descriptionEn}
-          maxLength={10_000}
+          disabled={pending}
           lang="en"
         />
         {canSuggest && (

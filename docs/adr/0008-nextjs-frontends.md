@@ -136,6 +136,8 @@ held for each cached `fetch` on the home page and in the header's menu.
   product page made put its own answer in place of the kept one, which was then asked for again.
 - **Catalog pages** ask the API for a category that is not in the kept list before they answer 404,
   so a new one works at once. A renamed or deleted one can take five minutes to change there.
+  *Added by #636, 2026-12-27:* a category's text and search fields are not kept at all: staff look
+  at the page right after they save, and the answer is a cheap one.
 - **When the API is down pages are still served.** Each client remembers the last good answer of
   the 1,000 addresses it refreshed last (some megabytes) and uses it on no answer, a 5xx or a 429,
   never on a 404. An API that hangs counts as down after 5 seconds. The home page tries again after 30

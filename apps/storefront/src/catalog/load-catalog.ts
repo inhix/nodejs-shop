@@ -18,7 +18,6 @@ import type { Loaded } from '@shop/next-session/api-result';
 import { cache } from 'react';
 
 import { getApiClient } from '../api-client';
-import { getKeptApiClient } from '../kept-api-client';
 import { getPublicCategories, loadCategories } from '../seo/public-catalog';
 import type { StoreFacetsQuery, StoreProductsQuery } from './catalog-params';
 
@@ -53,14 +52,15 @@ export async function currentCategorySlug(slug: string, locale: Locale): Promise
 }
 
 /**
- * A category's text and search fields (#630), kept for five minutes like the list. Only for a
- * category that is in the list: any address may be typed, and each answer takes up space. `null`
- * without an answer: the page is whole without them.
+ * A category's text and search fields (#630). Asked for on every visit, unlike the list: staff look
+ * at the page right after they save a text (#636), and this answer is a cheap one. `null` without
+ * an answer: the page is whole without them.
  */
 export const getCategoryDetail = cache(
   async (slug: string, locale: Locale): Promise<CategoryDetail | null> => {
+    const client = await getApiClient();
     const loaded = await load(categoryDetailSchema, () =>
-      getKeptApiClient().GET('/store/categories/{slug}', {
+      client.GET('/store/categories/{slug}', {
         params: { path: { slug }, query: { locale } },
       }),
     );
