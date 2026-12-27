@@ -207,5 +207,5 @@ function refused<Field extends string>(
       return { errors };
     }
   }
-  return { problem: productProblemOf(code) };
+  return { problem: productProblemOf(fieldErrors?.[0]?.code ?? code) };
 }

@@ -144,7 +144,7 @@ function refused({ code, fieldErrors }: ApiError): CategoryFormState {
     const field = REFUSED_FIELDS[reason];
     if (field !== undefined) return { errors: { [field[0]]: field[1] } };
   }
-  return { problem: categoryProblemOf(code) };
+  return { problem: categoryProblemOf(fieldErrors?.[0]?.code ?? code) };
 }
 
 function errorsOf(issues: readonly z.core.$ZodIssue[], typed: TypedCategory) {
