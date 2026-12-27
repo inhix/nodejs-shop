@@ -35,6 +35,18 @@ have; do not answer by email.
 
 There is one alert per lockout, so a second one 15 minutes later means that somebody is still trying.
 
+## The alert "Хтось підбирає пароль працівника"
+
+Somebody entered 50 or more wrong passwords on a colleague's account within an hour. Nobody is locked out,
+and the password alone does not open the admin.
+
+- **Has the colleague set up the second factor?** Until they have, whoever guesses the password can set
+  up their own. They should do it now.
+- **Is the password simple, or used elsewhere?** Then they set a new one (the link is in the alert).
+- **Otherwise there is nothing to do.** The alert comes at most once an hour per account. If it goes on
+  for days, block the addresses in front of the shop; the log lines with
+  `staff_login_failures_across_ips` and `Sign-in failed` name them.
+
 ## They have neither
 
 First make sure the request really comes from them, in person or by a call to a number you already

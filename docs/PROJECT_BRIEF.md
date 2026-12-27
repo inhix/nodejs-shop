@@ -295,9 +295,9 @@ inventory, fiscalization), not chased to 100% everywhere. They live in
 - **Quality tooling:** ESLint (flat config, typescript-eslint), Prettier, Husky + lint-staged.
 - **CI/CD (GitHub Actions):** in place: install -> format check -> lint -> typecheck -> tests
   (unit and integration, with coverage limits) -> build -> Docker build + Trivy scan; static Terraform checks (fmt,
-  validate, mock-provider tests, tflint, Trivy) without AWS credentials. Planned, not yet in
-  place: `terraform plan` on PRs once the bootstrap stack is applied; releases to staging and
-  the real shop (Phase 8, ADR 0042 and 0043).
+  validate, mock-provider tests, tflint, Trivy) without AWS credentials; releases to
+  staging, when that is on (ADR 0042). The owner runs `terraform plan` (ADR 0010). The real shop takes
+  releases by hand (ADR 0043).
 - **Security scanning:** CodeQL, Renovate, Trivy.
 - **Local development:** Docker Compose with Postgres, Redis 7.x and SeaweedFS as local S3
   (ADR 0015); Cloudflare Tunnel for receiving real sandbox webhooks. Local SES emulation is

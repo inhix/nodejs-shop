@@ -42,6 +42,15 @@ export const userSecondFactorLimitReached = defineEvent(
   z.object({ userId: z.uuid() }).strict(),
 );
 
+/**
+ * Many wrong passwords within an hour on one staff account, from all addresses together (#678): the
+ * shop gets an alert. The user ID only, never what was typed.
+ */
+export const userStaffPasswordGuessed = defineEvent(
+  'user.staff_password_guessed',
+  z.object({ userId: z.uuid() }).strict(),
+);
+
 /** How a password was changed: in the account, or through an emailed reset link. */
 export const PASSWORD_CHANGES = ['changed', 'reset'] as const;
 

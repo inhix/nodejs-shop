@@ -361,7 +361,8 @@ describe('worker starting while Redis is down (#183 I6)', () => {
           await expect(createWorker(config, { healthPort, drainDelaySeconds: 1 })).rejects.toThrow(
             /EADDRINUSE/,
           );
-          await expect.poll(connected, { timeout: 5_000 }).toBe(before);
+          // Not polled: a connection left behind opens only after a moment.
+          expect(await settled()).toBe(before);
           await clients.close();
         } finally {
           await app.close();
