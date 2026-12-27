@@ -4,6 +4,8 @@ import { Markdown } from '@tiptap/markdown';
 import type { MarkdownExtensionOptions } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
 
+import { TextDocument, textImage } from './text-image';
+
 /** A line that Markdown would read as a heading, a list item or its number: "1989. Рік". */
 const LINE_MARK = /^(\s*)(?:([-+#])|(\d+)([.)]))(?=\s|#|$)/gm;
 
@@ -23,8 +25,9 @@ const TextParagraph = Paragraph.extend({
  * What a category or product text may have (#636); the shop shows exactly this. New ones for each
  * editor: Tiptap adds to the parser it is given.
  */
-export const richTextExtensions = () => [
+export const richTextExtensions = (imagesUrl = '') => [
   StarterKit.configure({
+    document: false,
     heading: { levels: [2, 3] },
     link: {
       openOnClick: false,
@@ -42,7 +45,9 @@ export const richTextExtensions = () => [
     trailingNode: false,
     underline: false,
   }),
+  TextDocument,
   TextParagraph,
+  textImage(imagesUrl),
   // Tiptap's type names the module's default instance; any instance has what it uses.
   Markdown.configure({
     marked: richTextMarkdown() as unknown as NonNullable<MarkdownExtensionOptions['marked']>,

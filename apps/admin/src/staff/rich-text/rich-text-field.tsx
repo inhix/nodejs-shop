@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { richTextExtensions } from './extensions';
 import { Toolbar } from './toolbar';
-import { StaffRichText } from './staff-rich-text';
+import { StaffRichText, useImagesUrl } from './staff-rich-text';
+import { withImagesApart } from './text-image';
 
 interface RichTextFieldProps {
   name: string;
@@ -44,12 +45,13 @@ export function RichTextField({
 }: RichTextFieldProps) {
   const id = `field-${name}`;
   const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
+  const imagesUrl = useImagesUrl();
   const input = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(defaultValue);
-  const [extensions] = useState(richTextExtensions);
+  const [extensions] = useState(() => richTextExtensions(imagesUrl));
   const editor = useEditor({
     extensions,
-    content: defaultValue,
+    content: withImagesApart(defaultValue),
     contentType: 'markdown',
     editable: !disabled,
     // The server sends the text itself; the editor takes its place in the browser.
@@ -84,7 +86,10 @@ export function RichTextField({
     /** Shows a text that did not come from the editor; undo brings the old one back. */
     const show = () => {
       if (field.value === written(editor)) return;
-      editor.commands.setContent(field.value, { contentType: 'markdown', emitUpdate: false });
+      editor.commands.setContent(withImagesApart(field.value), {
+        contentType: 'markdown',
+        emitUpdate: false,
+      });
       setValue(field.value);
     };
     field.addEventListener('input', show);

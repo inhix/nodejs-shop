@@ -33,6 +33,7 @@ export type FieldProblem =
 /** The API's other refusals staff can do something about; any other is `generic`. */
 const PROBLEMS = [
   'stale_version',
+  'image_missing',
   'category_not_empty',
   'not_found',
   'forbidden',

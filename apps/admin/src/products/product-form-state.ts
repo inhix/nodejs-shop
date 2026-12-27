@@ -67,7 +67,13 @@ export type FieldProblem =
   | SearchFieldProblem;
 
 /** The API's other refusals staff can do something about; any other is `generic`. */
-const PROBLEMS = ['stale_version', 'not_found', 'forbidden', 'unavailable'] as const;
+const PROBLEMS = [
+  'stale_version',
+  'image_missing',
+  'not_found',
+  'forbidden',
+  'unavailable',
+] as const;
 
 export type ProductProblem = (typeof PROBLEMS)[number] | 'generic';
 
