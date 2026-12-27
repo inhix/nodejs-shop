@@ -1,9 +1,10 @@
 import { createServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
 
+import type { DynamicModule } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.factory.js';
 import { bootstrap } from '../src/bootstrap.js';
@@ -11,9 +12,34 @@ import { ConfigValidationError, parseConfig } from '../src/config/config.js';
 import { PG_POOL, PG_PROBE_POOL } from '../src/database/database.module.js';
 import { REDIS_CLIENT } from '../src/redis/redis.module.js';
 import type { RedisClient } from '../src/redis/redis.module.js';
+import { createWorker } from '../src/worker/worker-bootstrap.js';
+import { WorkerModule } from '../src/worker/worker.module.js';
 import { UNUSED_STORAGE } from './support/config.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+const CONFIG = parseConfig({
+  ...UNUSED_STORAGE,
+  NODE_ENV: 'test',
+  LOG_LEVEL: 'silent',
+  DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
+  REDIS_URL: 'redis://127.0.0.1:1',
+});
+
+// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- a Nest module needs a class
+class BrokenModule {}
+
+const BROKEN: DynamicModule = {
+  module: BrokenModule,
+  providers: [
+    {
+      provide: 'BROKEN',
+      useFactory: () => {
+        throw new Error('cannot be made');
+      },
+    },
+  ],
+};
 
 async function startApp(env: Record<string, string> = {}): Promise<NestFastifyApplication> {
   // No database or Redis needed: the pool connects lazily and Redis in the background.
@@ -31,6 +57,24 @@ async function startApp(env: Record<string, string> = {}): Promise<NestFastifyAp
   await instance.getHttpAdapter().getInstance().ready();
   return instance;
 }
+
+describe('a start that fails while the parts are put together (#686 C5)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['API', () => createApp(CONFIG, BROKEN)],
+    ['worker', () => createWorker(CONFIG)],
+  ])('%s: is left to runProcess, which reports it', async (_name, start) => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const exit = vi.spyOn(process, 'exit').mockReturnValue(undefined as never);
+    const abort = vi.spyOn(process, 'abort').mockReturnValue(undefined as never);
+    vi.spyOn(WorkerModule, 'forRoot').mockReturnValue(BROKEN);
+    await expect(start()).rejects.toThrow('cannot be made');
+    expect(exit).not.toHaveBeenCalled();
+    expect(abort).not.toHaveBeenCalled();
+  });
+});
 
 describe('API (HTTP)', () => {
   let app: NestFastifyApplication;
