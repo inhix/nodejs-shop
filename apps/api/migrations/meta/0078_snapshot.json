@@ -1,5 +1,5 @@
 {
-  "id": "cfb131dc-4ec3-45be-89d7-1155cdc3076e",
+  "id": "a8832b39-4e49-4000-9cc3-25a362d9f82a",
   "prevId": "ae6682de-ee4f-4c78-ae77-7d8e775f3377",
   "version": "7",
   "dialect": "postgresql",
@@ -3528,12 +3528,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5694,6 +5688,88 @@
         "shipments_error_codes_array": {
           "name": "shipments_error_codes_array",
           "value": "jsonb_typeof(\"shipments\".\"error_codes\") = 'array'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.shop_settings": {
+      "name": "shop_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "shop_settings_key_key": {
+          "name": "shop_settings_key_key",
+          "columns": [
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "shop_settings_key_valid": {
+          "name": "shop_settings_key_valid",
+          "value": "\"shop_settings\".\"key\" IN ('contact_links')"
+        },
+        "shop_settings_value_present": {
+          "name": "shop_settings_value_present",
+          "value": "jsonb_typeof(\"shop_settings\".\"value\") <> 'null'"
+        },
+        "shop_settings_version_positive": {
+          "name": "shop_settings_version_positive",
+          "value": "\"shop_settings\".\"version\" > 0"
         }
       },
       "isRLSEnabled": false

@@ -4,13 +4,14 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { systemStatusProblemSchema, systemStatusSchema } from '@shop/contracts';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
+import { sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.factory.js';
 import { parseConfig } from '../src/config/config.js';
-import { PG_PROBE_POOL } from '../src/database/database.module.js';
-import { STATUS_CACHE_MS } from '../src/health/health.controller.js';
+import { PG_PROBE_POOL, PG_STATUS_POOL } from '../src/database/database.module.js';
+import { READINESS_CACHE_MS, STATUS_CACHE_MS } from '../src/health/health.controller.js';
 import { EVENTS_STUCK_AFTER_MS } from '../src/platform/outbox/outbox-backlog.js';
 import { outboxEvents } from '../src/platform/outbox/outbox.schema.js';
 import { leaveHeartbeat } from '../src/platform/queue/worker-heartbeat.js';
@@ -103,14 +104,29 @@ describe('GET /health/status (real Postgres and Redis)', () => {
 
   it('asks the database once for many visitors', async () => {
     await new Promise((resolve) => setTimeout(resolve, STATUS_CACHE_MS + 50));
-    const query = vi.spyOn(app.get<Pool>(PG_PROBE_POOL), 'query');
+    const alive = vi.spyOn(app.get<Pool>(PG_PROBE_POOL), 'query');
+    const oldestEvent = vi.spyOn(app.get<Pool>(PG_STATUS_POOL), 'query');
     try {
       await Promise.all(Array.from({ length: 20 }, get));
-      expect(query).toHaveBeenCalledTimes(2); // Postgres itself, and the oldest event
+      expect(alive).toHaveBeenCalledOnce();
+      expect(oldestEvent).toHaveBeenCalledOnce();
     } finally {
-      query.mockRestore();
+      alive.mockRestore();
+      oldestEvent.mockRestore();
     }
   });
+
+  it('leaves the API ready while the events cannot be read (#686 C6)', async () => {
+    await database.db.transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE outbox_events IN ACCESS EXCLUSIVE MODE`);
+      const status = await fresh();
+      expect(status.json()).toMatchObject({ checks: { ...UP, events: 'down' } });
+      // Past the readiness answer's own reuse, so this one asks the database.
+      await new Promise((resolve) => setTimeout(resolve, READINESS_CACHE_MS + 50));
+      expect((await app.inject({ method: 'GET', url: '/health/ready' })).statusCode).toBe(200);
+    });
+    expect((await fresh()).statusCode).toBe(200);
+  }, 20_000);
 
   it('is red without Redis, although the API stays ready', async () => {
     await redis.stop();

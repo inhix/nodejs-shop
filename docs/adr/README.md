@@ -64,5 +64,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0045](0045-shop-identity-at-start.md) | The shop's name, pictures and legal texts are supplied when it starts | Accepted |
 | [0046](0046-error-reports.md) | Unexpected errors are reported to Sentry, without personal data | Accepted |
 | [0047](0047-analytics.md) | Visits are counted with our own Umami, through the shop's server | Accepted |
+| [0048](0048-settings-in-the-admin.md) | What an administrator sets for the whole shop is in one table | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

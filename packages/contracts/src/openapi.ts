@@ -172,6 +172,11 @@ import {
   monobankWebhookBodySchema,
   webhookAckSchema,
 } from './payments/webhooks.js';
+import {
+  adminContactLinksSchema,
+  saveContactLinksRequestSchema,
+  storeContactLinksSchema,
+} from './settings/contact-links.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
   assistantAnswerSchema,
@@ -644,6 +649,19 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           'Staff only: this session has not passed the second factor (`second_factor_required`).',
         ),
         '404': problem("No such session among the user's own (`not_found`)."),
+      },
+    },
+  },
+  '/store/contact-links': {
+    get: {
+      operationId: 'listStoreContactLinks',
+      tags: ['store'],
+      summary: 'The shop’s social media and messengers',
+      responses: {
+        '200': {
+          description: 'The links customers see, in order; none when nothing is set.',
+          content: { 'application/json': { schema: storeContactLinksSchema } },
+        },
       },
     },
   },
@@ -1452,6 +1470,43 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '401': unauthenticated,
         '403': forbidden,
         '404': problem('No such block (`not_found`).'),
+      },
+    },
+  },
+  '/admin/contact-links': {
+    get: {
+      operationId: 'getContactLinks',
+      tags: ['admin'],
+      summary: 'Social media and messenger links, hidden ones too (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'The list, in the order customers see.',
+          content: { 'application/json': { schema: adminContactLinksSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    put: {
+      operationId: 'saveContactLinks',
+      tags: ['admin'],
+      summary: 'Save the whole list of links (permission `settings:write`)',
+      description:
+        'Each network at most once. Social media: an `https` address on the network’s own site. Telegram: a username. Viber: a Ukrainian phone number. Values are stored in one form, e.g. a username without `@`.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: saveContactLinksRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'The list as stored. The same list again changes nothing.',
+          content: { 'application/json': { schema: adminContactLinksSchema } },
+        },
+        '400': badRequest(
+          'The request is invalid (`validation_error`); a value that is not of its network with `invalid_link`, `invalid_username` or `invalid_phone`.',
+        ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
       },
     },
   },

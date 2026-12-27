@@ -34,6 +34,16 @@
   "Footer": {
     "copyright": "© {year} {shop}"
   },
+  "Contact": {
+    "iconsLabel": "The shop on social media and messengers",
+    "write": "Message us",
+    "writeIn": "Message us on {name}",
+    "follow": "Follow us",
+    "questions": "Questions? Message us on",
+    "or": "or",
+    "aboutProduct": "Hello! I have a question about “{name}”.",
+    "aboutOrder": "Hello! I have a question about order №{number}."
+  },
   "NotFound": {
     "title": "Page not found",
     "description": "It may have been removed, or the address may contain a typo.",

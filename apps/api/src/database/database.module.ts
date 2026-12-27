@@ -17,12 +17,23 @@ export const DRIZZLE = Symbol('DRIZZLE');
  */
 export const PG_PROBE_POOL = Symbol('PG_PROBE_POOL');
 
+/**
+ * Injection token for the status page's own connection. Its query reads a table, which can be
+ * locked or slow; on the readiness probe's connection it would hold up `SELECT 1` and make a
+ * healthy instance look down (#686 C6).
+ */
+export const PG_STATUS_POOL = Symbol('PG_STATUS_POOL');
+
+/** Above the status check's own limit of 1 s, so a slow query is gone before the next check. */
+const STATUS_QUERY_TIMEOUT_MS = 2_000;
+
 const logger = new Logger('Database');
 
 export interface PoolOptions {
   readonly max?: number;
   /** Shown in `pg_stat_activity`. */
   readonly applicationName?: string;
+  readonly statementTimeoutMs?: number;
 }
 
 export function createPool(connectionString: string, options: PoolOptions = {}): Pool {
@@ -42,7 +53,7 @@ export function createPool(connectionString: string, options: PoolOptions = {}):
     // No query runs longer, and nothing waits for a lock longer, than this: a stuck holder or
     // a runaway query fails its request (503, see isDatabaseBusy) instead of holding a
     // connection forever (#105). Requests normally finish in milliseconds.
-    statement_timeout: 10_000,
+    statement_timeout: options.statementTimeoutMs ?? 10_000,
     lock_timeout: 5_000,
     // No JIT: Postgres would compile a catalog query again on every request, which took up to ten
     // times longer than running it (#425 N4). It pays off for reports of seconds, not for these.
@@ -65,14 +76,15 @@ export function createPool(connectionString: string, options: PoolOptions = {}):
 }
 
 /**
- * Provides `PG_POOL`, `DRIZZLE` and `PG_PROBE_POOL` app-wide. Connections open lazily, on the
- * first query. Drizzle uses `PG_POOL`, so the two pools are what to close on shutdown.
+ * Provides `PG_POOL`, `DRIZZLE`, `PG_PROBE_POOL` and `PG_STATUS_POOL` app-wide. Connections open
+ * lazily, on the first query. Drizzle uses `PG_POOL`, so the pools are what to close on shutdown.
  */
 @Module({})
 export class DatabaseModule implements OnApplicationShutdown {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(PG_PROBE_POOL) private readonly probePool: Pool,
+    @Inject(PG_STATUS_POOL) private readonly statusPool: Pool,
   ) {}
 
   static forRoot(databaseUrl: string): DynamicModule {
@@ -86,12 +98,21 @@ export class DatabaseModule implements OnApplicationShutdown {
           provide: PG_PROBE_POOL,
           useFactory: () => createPool(databaseUrl, { max: 1, applicationName: 'shop-api-probe' }),
         },
+        {
+          provide: PG_STATUS_POOL,
+          useFactory: () =>
+            createPool(databaseUrl, {
+              max: 1,
+              applicationName: 'shop-api-status',
+              statementTimeoutMs: STATUS_QUERY_TIMEOUT_MS,
+            }),
+        },
       ],
-      exports: [PG_POOL, DRIZZLE, PG_PROBE_POOL],
+      exports: [PG_POOL, DRIZZLE, PG_PROBE_POOL, PG_STATUS_POOL],
     };
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await Promise.all([this.pool.end(), this.probePool.end()]);
+    await Promise.all([this.pool.end(), this.probePool.end(), this.statusPool.end()]);
   }
 }

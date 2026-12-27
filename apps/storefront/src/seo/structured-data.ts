@@ -40,9 +40,15 @@ export function breadcrumbList(items: readonly { name: string; url: string }[]) 
 
 /**
  * schema.org Organization for the home page (#340): the shop's name, the seller's as its legal
- * name (#666), the shop's address and whichever contacts are set.
+ * name (#666), the shop's address, whichever contacts are set
+ * and its social media pages (#685).
  */
-export function organizationData(seller: SellerDetails, shopName: string, logoUrl?: string) {
+export function organizationData(
+  seller: SellerDetails,
+  shopName: string,
+  logoUrl?: string,
+  socialPages: readonly string[] = [],
+) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Organization',
@@ -53,6 +59,7 @@ export function organizationData(seller: SellerDetails, shopName: string, logoUr
     ...(seller.sellerEmail === undefined ? {} : { email: seller.sellerEmail }),
     ...(seller.sellerPhone === undefined ? {} : { telephone: seller.sellerPhone }),
     ...(seller.sellerAddress === undefined ? {} : { address: seller.sellerAddress }),
+    ...(socialPages.length === 0 ? {} : { sameAs: socialPages }),
   };
 }
 

@@ -48,6 +48,13 @@ export const RATE_LIMITS = {
     windowMs: 60 * MINUTE_MS,
     whenRedisIsDown: 'count-in-memory',
   },
+  /** The warning above, so that an attack that goes on is not one email per attempt (#686 C3). */
+  staffGuessingAlertsPerAccount: {
+    scope: 'staff-guessing-alert',
+    limit: 1,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
   /** Sign-ups from one IP. 30, as mobile operators put many customers behind one address (#557). */
   registrationsPerIp: {
     scope: 'register-ip',
