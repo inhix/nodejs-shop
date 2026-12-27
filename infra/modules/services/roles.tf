@@ -1,6 +1,6 @@
 # Two kinds of roles. The start role is used by ECS, before the program runs: it fetches the image and
 # the secrets. The program itself never has it. The program's own role is what someone who breaks into
-# it would hold, so the storefront and the admin have none.
+# it would hold, so the storefront, the admin and the migration have none.
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -28,13 +28,14 @@ locals {
   # Without ListBucket, S3 answers "forbidden" instead of "not found" for a missing photo. Nobody may
   # delete old versions: a deleted photo can be brought back even if the API was broken into.
   image_actions = {
-    api    = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    worker = ["s3:DeleteObject"] # the sweep of unused photos
+    api      = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    worker   = ["s3:DeleteObject"]              # the sweep of unused photos
+    operator = ["s3:GetObject", "s3:PutObject"] # clean-photos
   }
 }
 
 resource "aws_iam_role" "start" {
-  for_each = local.services
+  for_each = local.tasks
 
   name               = "${var.name}-${each.key}-start"
   description        = "ECS fetches the image and the secrets of ${each.key} with it"
@@ -42,7 +43,7 @@ resource "aws_iam_role" "start" {
 }
 
 resource "aws_iam_role_policy" "start" {
-  for_each = local.services
+  for_each = local.tasks
 
   name = "start"
   role = aws_iam_role.start[each.key].id
@@ -75,7 +76,7 @@ resource "aws_iam_role_policy" "start" {
         },
       ],
       [
-        for arns in [local.service_secret_arns[each.key]] : {
+        for arns in [local.secret_arns[each.key]] : {
           Sid      = "ReadSecrets"
           Effect   = "Allow"
           Action   = ["secretsmanager:GetSecretValue"]
@@ -112,6 +113,28 @@ resource "aws_iam_role_policy" "images" {
         Effect   = "Allow"
         Action   = each.value
         Resource = ["${var.image_bucket.arn}/*"]
+      },
+    ]
+  })
+}
+
+# Lets the owner open a terminal in this task. No service has it.
+resource "aws_iam_role_policy" "terminal" {
+  name = "terminal"
+  role = aws_iam_role.program["operator"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "ssmmessages:CreateControlChannel",
+          "ssmmessages:CreateDataChannel",
+          "ssmmessages:OpenControlChannel",
+          "ssmmessages:OpenDataChannel",
+        ]
+        Resource = ["*"] # AWS offers no narrower choice
       },
     ]
   })

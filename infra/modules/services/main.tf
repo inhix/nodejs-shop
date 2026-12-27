@@ -1,5 +1,5 @@
-# The shop's four programs on ECS (ADR 0040). Their settings are in
-# settings.tf, their rights in roles.tf.
+# The shop's four programs on ECS (ADR 0040), and two tasks that run only when needed. Their settings
+# are in settings.tf, their rights in roles.tf.
 
 locals {
   # The secrets of each program: of the database's two users always the limited one. The API and the
@@ -49,9 +49,35 @@ locals {
     }
   }
 
+  # Tasks that run once and end. Both use the API's image, which has the commands.
+  one_off = {
+    # The release starts it (ADR 0042). `node dist/database/setup-app-user.js` instead of the command
+    # makes the database's limited user. The only task that knows the database's owner.
+    migration = {
+      image        = "api"
+      command      = ["node", "dist/database/migrate.js"]
+      secrets      = ["database-owner", "database-app"]
+      cpu          = 256
+      memory       = 512
+      stop_timeout = 120
+    }
+    # The owner starts it to use a terminal, e.g. for create-admin (docs/runbooks/staging.md). It ends
+    # by itself after an hour.
+    operator = {
+      image        = "api"
+      command      = ["sleep", "3600"]
+      secrets      = local.worker_secrets
+      cpu          = 512
+      memory       = 1024
+      stop_timeout = 30
+    }
+  }
+
+  tasks = merge(local.services, local.one_off)
+
   # A provider the environment does not use has no secret.
-  service_secret_arns = {
-    for service, needs in local.services :
+  secret_arns = {
+    for service, needs in local.tasks :
     service => [for name in needs.secrets : var.secret_arns[name] if contains(keys(var.secret_arns), name)]
   }
 }
@@ -64,10 +90,18 @@ resource "aws_ecs_cluster" "this" {
     name  = "containerInsights"
     value = "disabled"
   }
+
+  # What the owner sees in a terminal can be customers' data, so it is not recorded. CloudTrail keeps
+  # who opened one and when.
+  configuration {
+    execute_command_configuration {
+      logging = "NONE"
+    }
+  }
 }
 
 resource "aws_cloudwatch_log_group" "service" {
-  for_each = local.services
+  for_each = local.tasks
 
   name              = "/${var.name}/${each.key}"
   retention_in_days = var.log_retention_days
@@ -75,7 +109,7 @@ resource "aws_cloudwatch_log_group" "service" {
 
 # Each release registers a new version with its own image (ADR 0042), made from the newest one here.
 resource "aws_ecs_task_definition" "service" {
-  for_each = local.services
+  for_each = local.tasks
 
   family                   = "${var.name}-${each.key}"
   requires_compatibilities = ["FARGATE"]
@@ -90,34 +124,25 @@ resource "aws_ecs_task_definition" "service" {
     cpu_architecture        = "ARM64"
   }
 
-  container_definitions = jsonencode([
+  container_definitions = jsonencode([merge(
     {
-      name         = each.key
-      image        = "${var.repositories[each.value.image].url}:set-by-the-release"
-      command      = each.value.command
-      essential    = true
-      portMappings = [{ containerPort = 3000, protocol = "tcp" }]
-      stopTimeout  = each.value.stop_timeout
+      name        = each.key
+      image       = "${var.repositories[each.value.image].url}:set-by-the-release"
+      command     = each.value.command
+      essential   = true
+      stopTimeout = each.value.stop_timeout
 
       environment = [for name, value in local.environment[each.key] : { name = name, value = value }]
       secrets     = [for name, from in local.secret_settings[each.key] : { name = name, valueFrom = from }]
 
       # Someone who breaks in can leave nothing on the disk and gets no special rights. The programs
-      # write nowhere, not even to /tmp; CI starts the images the same way.
-      readonlyRootFilesystem = true
-      linuxParameters        = { capabilities = { drop = ["ALL"] } }
-
-      # ECS ignores the image's own HEALTHCHECK, so this repeats it.
-      healthCheck = {
-        command = [
-          "CMD", "node", "-e",
-          "fetch('http://127.0.0.1:3000/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
-        ]
-        interval    = 10
-        timeout     = 5
-        retries     = 3
-        startPeriod = 60
-      }
+      # write nowhere, not even to /tmp; CI starts the images the same way. A terminal does not work
+      # without a disk: AWS's agent for it writes there.
+      readonlyRootFilesystem = each.key != "operator"
+      linuxParameters = merge(
+        { initProcessEnabled = each.key == "operator" }, # ends what a closed terminal leaves running
+        { for name, value in { capabilities = { drop = ["ALL"] } } : name => value if each.key != "operator" },
+      )
 
       logConfiguration = {
         logDriver = "awslogs"
@@ -131,7 +156,21 @@ resource "aws_ecs_task_definition" "service" {
         }
       }
     },
-  ])
+    # ECS ignores the image's own HEALTHCHECK, so this repeats it.
+    { for name, value in {
+      portMappings = [{ containerPort = 3000, protocol = "tcp" }]
+      healthCheck = {
+        command = [
+          "CMD", "node", "-e",
+          "fetch('http://127.0.0.1:3000/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+        interval    = 10
+        timeout     = 5
+        retries     = 3
+        startPeriod = 60
+      }
+    } : name => value if contains(keys(local.services), each.key) },
+  )])
 }
 
 resource "aws_ecs_service" "this" {
