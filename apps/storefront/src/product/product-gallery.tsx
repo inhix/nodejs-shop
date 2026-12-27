@@ -1,19 +1,21 @@
 'use client';
 
 import type { ProductImage as Image, ProductVariant } from '@shop/contracts';
-import { cn } from '@shop/ui';
+import { cn, Photo } from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
-import { ProductImage } from '../images/product-image';
 import { galleryImages } from './gallery-images';
 import { selectVariant, VARIANT_PARAM } from './select-variant';
 
-/** The main image is drawn half the page wide from `md`, full width below. */
-const MAIN_IMAGE_SIZES = '(min-width: 768px) 50vw, 100vw';
-const THUMBNAIL_SIZES = '5rem';
+/**
+ * How wide the main image is drawn: the screen, half of it from `md`, seven twelfths from `lg`, and
+ * no more than that of the page's 1240 px.
+ */
+const MAIN_DRAWN_WIDTH =
+  '(min-width: 1240px) 658px, (min-width: 1024px) 55vw, (min-width: 768px) 48vw, 100vw';
 
 interface ProductGalleryProps {
   images: readonly Image[];
@@ -49,10 +51,11 @@ export function ProductGallery({
         {shown === undefined ? (
           <ImageIcon aria-hidden className="size-12" />
         ) : (
-          <ProductImage
-            src={shown.url}
+          <Photo
+            url={shown.url}
+            copies={shown.copies}
             alt={shown.alt ?? productName}
-            sizes={MAIN_IMAGE_SIZES}
+            drawnWidth={MAIN_DRAWN_WIDTH}
             eager
           />
         )}
@@ -75,7 +78,7 @@ export function ProductGallery({
                     : 'opacity-80 hover:opacity-100',
                 )}
               >
-                <ProductImage src={image.url} alt="" sizes={THUMBNAIL_SIZES} />
+                <Photo url={image.url} copies={image.copies} alt="" drawnWidth="64px" />
               </button>
             </li>
           ))}

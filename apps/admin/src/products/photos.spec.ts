@@ -22,6 +22,7 @@ const photo = (of: string) => ({
   variantId: null,
   key: key(of),
   url: `https://media.test/${of}.jpg`,
+  copies: [],
   alt: null,
   sortOrder: 0,
   version: 1,

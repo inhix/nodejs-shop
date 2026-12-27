@@ -4,7 +4,13 @@ import { localeSchema, slugSchema } from '../common/localized-text.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
 import { queryInteger } from '../common/query.js';
 import { httpUrlSchema } from '../common/text.js';
-import { categorySchema, MAX_KOPIYKAS, moneySchema, productSummarySchema } from './catalog.js';
+import {
+  MAX_KOPIYKAS,
+  categorySchema,
+  moneySchema,
+  photoCopySchema,
+  productSummarySchema,
+} from './catalog.js';
 import { measureSchema } from './measure.js';
 import { MAX_SUGGESTED_SEARCHES } from './searches.js';
 import {
@@ -62,6 +68,8 @@ export const storeCategorySchema = categorySchema
     priceFrom: moneySchema.nullable(),
     /** The category's own image, else its newest product's first; `null` when there is none. */
     imageUrl: httpUrlSchema.nullable(),
+    /** Its smaller copies; empty without an image too. */
+    imageCopies: z.array(photoCopySchema),
   })
   .meta({ id: 'StoreCategory' });
 

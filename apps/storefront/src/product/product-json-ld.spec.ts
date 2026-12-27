@@ -48,7 +48,9 @@ const product: ProductDetail = {
       inStock: false,
     },
   ],
-  images: [{ url: 'https://media.example.com/products/1.webp', alt: null, variantId: null }],
+  images: [
+    { url: 'https://media.example.com/products/1.webp', copies: [], alt: null, variantId: null },
+  ],
 };
 
 describe('productJsonLd', () => {

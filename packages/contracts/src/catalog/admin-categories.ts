@@ -10,6 +10,7 @@ import {
 import { httpUrlSchema } from '../common/text.js';
 import { queryInteger } from '../common/query.js';
 import { uuidInputSchema } from '../common/ids.js';
+import { photoCopySchema } from './catalog.js';
 
 /** Categories nest at most this deep: Clothing → Women → Shoes → Boots (#72). */
 export const MAX_CATEGORY_DEPTH = 4;
@@ -32,6 +33,8 @@ export const adminCategorySchema = z
     sortOrder: z.int(),
     /** The image staff uploaded; `null`: customers see its newest product's (#392). */
     imageUrl: httpUrlSchema.nullable(),
+    /** Its smaller copies; empty without an image too. */
+    imageCopies: z.array(photoCopySchema),
     version: versionSchema,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

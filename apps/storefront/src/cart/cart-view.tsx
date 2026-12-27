@@ -6,12 +6,12 @@ import {
   buttonVariants,
   formatLength,
   formatMoney,
+  Photo,
 } from '@shop/ui';
 import { ImageIcon } from 'lucide-react';
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
 
-import { ProductImage } from '../images/product-image';
 import { Link } from '../i18n/navigation';
 import { CartLineControls } from './cart-line-controls';
 import { lineRules } from './cart-line-rules';
@@ -22,7 +22,6 @@ interface CartViewProps {
 }
 
 /** A line's picture is drawn 80 px wide, 96 px from 768 px. */
-const LINE_IMAGE_SIZES = '96px';
 
 /**
  * The cart as the API returned it: prices, line totals and the subtotal are the API's, never
@@ -61,7 +60,7 @@ export function CartView({ cart, locale }: CartViewProps) {
                     className="absolute inset-0 m-auto size-6 text-muted-foreground"
                   />
                 ) : (
-                  <ProductImage src={line.image.url} alt="" sizes={LINE_IMAGE_SIZES} />
+                  <Photo url={line.image.url} copies={line.image.copies} alt="" drawnWidth="96px" />
                 )}
               </div>
               <div className="flex flex-1 flex-col gap-2">

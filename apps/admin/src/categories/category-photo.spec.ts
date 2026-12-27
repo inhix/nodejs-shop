@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../messages/uk.json';
 import { fileProblem, sendFile, withoutHiddenData } from '../images/upload-file';
-import { CategoryPhoto } from './category-photo';
+import { CategoryPhoto, photoToShow } from './category-photo';
 import { removePhoto, setPhoto, startPhotoUpload } from './category-photo-actions';
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -36,6 +36,7 @@ const CATEGORY: AdminCategoryListItem = {
   seoDescription: null,
   sortOrder: 0,
   imageUrl: null,
+  imageCopies: [],
   version: 3,
   productCount: 0,
   createdAt: '2026-12-24T10:00:00.000Z',
@@ -187,6 +188,12 @@ describe('CategoryPhoto', () => {
     const imageUrl = 'https://media.test/m/photo.jpg';
     const shown = show({ ...CATEGORY, imageUrl });
     expect(shown).toContain(`src="${imageUrl}"`);
+    const copies = [{ width: 160, url: 'https://media.test/m/photo-160.webp' }];
+    expect(photoToShow({ imageUrl, imageCopies: copies }, 'blob:new')).toEqual({
+      url: 'blob:new',
+      copies: [],
+    });
+    expect(show({ ...CATEGORY, imageUrl, imageCopies: copies })).toContain('photo-160.webp 160w');
     expect(shown).toContain(words.own);
     expect(shown).toContain(words.remove);
   });

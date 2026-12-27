@@ -12,7 +12,7 @@ import { httpUrlSchema } from '../common/text.js';
 import { versionSchema } from './admin-categories.js';
 import { adminProductImageSchema } from './admin-images.js';
 import { stockSchema } from '../inventory/stock.js';
-import { MAX_KOPIYKAS, moneySchema, variantAttributesSchema } from './catalog.js';
+import { MAX_KOPIYKAS, moneySchema, photoCopySchema, variantAttributesSchema } from './catalog.js';
 import {
   DEFAULT_LENGTH_MIN_QUANTITY,
   DEFAULT_LENGTH_QUANTITY_STEP,
@@ -148,6 +148,8 @@ export const adminProductSummarySchema = z
     variantCount: z.int().min(1),
     /** Its first photo; `null` without photos. */
     imageUrl: httpUrlSchema.nullable(),
+    /** Its smaller copies; empty without an image too. */
+    imageCopies: z.array(photoCopySchema),
     /** What all its variants are sold by. */
     measure: measureSchema,
     /** Its variants' lowest and highest price, as staff enter it: per piece, or per metre. */

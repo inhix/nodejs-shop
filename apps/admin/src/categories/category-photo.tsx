@@ -1,7 +1,7 @@
 'use client';
 
 import { IMAGE_CONTENT_TYPES } from '@shop/contracts';
-import type { AdminCategoryListItem } from '@shop/contracts';
+import type { AdminCategoryListItem, PhotoCopy } from '@shop/contracts';
 import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState, useEffect, useState } from 'react';
@@ -15,6 +15,17 @@ interface Chosen {
   readonly file: File;
   /** A `blob:` address that shows the file before it is sent. */
   readonly preview: string;
+}
+
+/**
+ * The file just chosen, or the saved photo. Without the saved one's copies for the file: the browser
+ * prefers a copy, and would go on showing the old photo.
+ */
+export function photoToShow(
+  { imageUrl, imageCopies }: Pick<AdminCategoryListItem, 'imageUrl' | 'imageCopies'>,
+  preview: string | null,
+): { url: string | null; copies: readonly PhotoCopy[] } {
+  return preview === null ? { url: imageUrl, copies: imageCopies } : { url: preview, copies: [] };
 }
 
 /** The category's photo (#444): choose a file, see it, then save it; or remove the saved one. */
@@ -42,7 +53,7 @@ export function CategoryPhoto({ category }: { category: AdminCategoryListItem })
   );
   // About the file as soon as it is chosen, before anything is sent.
   const refused = chosen === null ? null : fileProblem(chosen.file);
-  const shown = chosen === null || refused !== null ? imageUrl : chosen.preview;
+  const shown = photoToShow(category, refused === null ? (chosen?.preview ?? null) : null);
   const problem = refused ?? state.problem;
   return (
     <section aria-label={t('title')} className="flex max-w-xl flex-col gap-3 border-t pt-6">
@@ -63,10 +74,10 @@ export function CategoryPhoto({ category }: { category: AdminCategoryListItem })
         )}
       </div>
       <form action={run} className="flex flex-col items-start gap-4 sm:flex-row">
-        <SmallImage src={shown} className="size-40" />
+        <SmallImage {...shown} drawnWidth="160px" className="size-40" />
         <div className="flex min-w-0 flex-col gap-3 self-stretch sm:flex-1">
           <p className="text-sm">
-            {shown !== imageUrl ? t('notSaved') : imageUrl === null ? t('none') : t('own')}
+            {shown.url !== imageUrl ? t('notSaved') : imageUrl === null ? t('none') : t('own')}
           </p>
           <FormField
             name="photo"

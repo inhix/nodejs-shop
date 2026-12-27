@@ -15,7 +15,8 @@ import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
 import { samplePriceOf } from './sample-price.js';
-import { resolveText } from './store-catalog.service.js';
+import { photoLinks } from './photo-sizes.js';
+import { resolveText, toStoreImage } from './store-catalog.service.js';
 
 /** A variant as other modules see it: enough to show it in a cart and to price it. */
 export interface CatalogVariant {
@@ -113,6 +114,11 @@ export class CatalogService {
       rows.map((row) => row.productId),
       executor,
     );
+    const linkOf = await photoLinks(
+      executor,
+      this.storage,
+      [...images.values()].flat().map((image) => image.s3Key),
+    );
 
     return new Map(
       rows.map((row) => {
@@ -132,14 +138,7 @@ export class CatalogService {
           minQuantity: row.minQuantity,
           quantityStep: row.quantityStep,
           samplePrice: samplePriceOf(row.samplePriceAmount),
-          image:
-            image === undefined
-              ? null
-              : {
-                  url: this.storage.publicUrl(image.s3Key),
-                  alt: image.alt === null ? null : resolveText(image.alt, locale),
-                  variantId: image.variantId,
-                },
+          image: image === undefined ? null : toStoreImage(image, linkOf, locale),
           buyable: isBuyable(row),
         };
         return [row.variantId, variant];

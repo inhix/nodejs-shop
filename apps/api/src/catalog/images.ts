@@ -4,6 +4,7 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import type { DbExecutor } from '../database/drizzle.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { productImages } from './catalog.schema.js';
+import { photoLinks } from './photo-sizes.js';
 
 /** Product images (#84) and category images (#392): keys, file checks, the staff read model. */
 
@@ -107,17 +108,26 @@ export async function firstImages(executor: DbExecutor, productIds: readonly str
   return new Map(rows.map((row) => [row.productId, row]));
 }
 
-export function toAdminImage(row: ImageRow, storage: ObjectStorage): AdminProductImage {
-  return {
+export async function toAdminImages(
+  executor: DbExecutor,
+  storage: ObjectStorage,
+  rows: readonly ImageRow[],
+): Promise<AdminProductImage[]> {
+  const linkOf = await photoLinks(
+    executor,
+    storage,
+    rows.map((row) => row.s3Key),
+  );
+  return rows.map((row) => ({
     id: row.id,
     productId: row.productId,
     variantId: row.variantId,
     key: row.s3Key,
-    url: storage.publicUrl(row.s3Key),
+    ...linkOf(row.s3Key),
     alt: row.alt,
     sortOrder: row.sortOrder,
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-  };
+  }));
 }

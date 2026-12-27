@@ -130,4 +130,14 @@ of a media origin that resizes: the real shop runs without AWS (ADR 0043).
 - **The originals stay,** so other sizes can be made later: delete the rows, and the job makes them again.
 - **`sharp` runs in the worker only** and one photo at a time. 48 megapixels take 2.5 s and 260 MB there.
 
-The pages use the copies in the next PR of #589's step 8f.
+**On the pages (#651).** The API gives every photo its `copies` (width and address), read with one query per
+list. `Photo` in `packages/ui`, used by the shop and the admin, offers them to the browser as `srcset`,
+with the original as `src`: shown while there are no copies.
+
+- **A plain `<img>` instead of `next/image`:** that asks for widths of its own choosing, and ours are files
+  with fixed ones. The rest of what it did here is a few attributes.
+- **`drawnWidth` must match the layout,** or the browser picks a copy that is too large or blurred. Check
+  it when a grid changes.
+- **Measured** on a catalog page with 24 photos of about 200 KB: 4.9 MB before; now 1.7 MB on a phone or a
+  sharp screen, 0.6 MB on an ordinary one.
+- Search engines and link previews still get the original.

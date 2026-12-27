@@ -30,6 +30,7 @@ function category(n: number, parent: number | null, uk: string, more = {}): Admi
     seoDescription: null,
     sortOrder: 0,
     imageUrl: null,
+    imageCopies: [],
     version: 1,
     productCount: 0,
     createdAt: '2026-12-24T10:00:00.000Z',

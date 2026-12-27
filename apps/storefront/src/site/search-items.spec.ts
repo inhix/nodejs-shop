@@ -20,6 +20,7 @@ function category(
     measure: 'length',
     priceFrom: { amount: 24_550, currency: 'UAH' },
     imageUrl: null,
+    imageCopies: [],
     ...options,
   };
 }
