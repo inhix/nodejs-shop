@@ -10,6 +10,8 @@ import { StepCounter } from '../../../../analytics/visit-counter';
 import { Suspense } from 'react';
 
 import { getConfig } from '../../../../config';
+import { getContactLinks } from '../../../../contact/contact-links';
+import { QuestionsLine } from '../../../../contact/questions-line';
 import { routing } from '../../../../i18n/routing';
 import { Breadcrumbs } from '../../../../seo/breadcrumbs';
 import { getCachedPageCategories, getSimilarProducts } from '../../../../seo/public-catalog';
@@ -72,9 +74,10 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
   const product = await getProduct(slug, locale);
   if (product === null) notFound();
 
-  const [categories, similar, t, tFabric] = await Promise.all([
+  const [categories, similar, contactLinks, t, tFabric] = await Promise.all([
     getCachedPageCategories(locale),
     getSimilarProducts(locale, product.category.slug, product.id, SIMILAR_COUNT),
+    getContactLinks(),
     getTranslations({ locale, namespace: 'Product' }),
     getTranslations({ locale, namespace: 'Fabric' }),
   ]);
@@ -135,6 +138,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
           <Suspense fallback={<PurchasePanel {...panel} requestedVariantId={null} />}>
             <SelectedVariantPanel {...panel} />
           </Suspense>
+          <QuestionsLine links={contactLinks} about={{ product: product.name }} />
         </div>
         <div className={cn('md:col-span-2', sideSpecs && 'lg:col-span-1 lg:col-start-2')}>
           <ProductSpecs details={product.details} />

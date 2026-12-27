@@ -13,6 +13,8 @@ import { OrderEmailLink } from '../../../../checkout/order-email-link';
 import { LineName } from '../../../../cart/line-name';
 import { BuyAgainForm, CancelOrderForm, SwitchToCodForm } from '../../../../checkout/order-forms';
 import { orderPageActions, orderTime, paymentLine } from '../../../../checkout/order-page-rules';
+import { getContactLinks } from '../../../../contact/contact-links';
+import { QuestionsLine } from '../../../../contact/questions-line';
 import { OrderPayForm } from '../../../../checkout/order-pay-form';
 import { PaymentWait } from '../../../../checkout/payment-wait';
 
@@ -65,7 +67,10 @@ export default async function OrderPage({
   const can = orderPageActions(order, query.from === 'bank');
   const canPay = can.pay;
   const payment = paymentLine(order);
-  const providers = canPay ? await cardProviders() : [];
+  const [providers, contactLinks] = await Promise.all([
+    canPay ? cardProviders() : [],
+    getContactLinks(),
+  ]);
   const time = (at: string) => orderTime(at, locale === 'en' ? 'en' : 'uk');
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -166,6 +171,7 @@ export default async function OrderPage({
           ))}
         </ol>
       </section>
+      <QuestionsLine links={contactLinks} about={{ order: order.number }} />
     </div>
   );
 }
