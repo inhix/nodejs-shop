@@ -17,6 +17,7 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { RateLimitModule } from './http/rate-limit/rate-limit.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { StorageModule } from './platform/storage/storage.module.js';
+import { SettingsModule } from './settings/settings.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import { UsersKeysModule, UsersModule } from './users/users.module.js';
 
@@ -55,6 +56,7 @@ export class AppModule {
         PaymentsModule.forRoot(config),
         checkout,
         ShippingModule.forRoot(config),
+        SettingsModule,
         AssistantModule.forRoot(config, checkout),
       ],
       controllers: [HealthController],

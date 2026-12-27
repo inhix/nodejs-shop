@@ -25,6 +25,8 @@ export const PERMISSIONS = [
   'discounts:write',
   /** See what the shop sells for: today's sales and the reports (#493). Administrators only. */
   'reports:read',
+  /** Change what the whole shop shows: social media and messenger links (#685). Administrators only. */
+  'settings:write',
   /** Ask the helper in the admin panel (#549). Each question costs money. */
   'assistant:use',
   /** Send requests to the developer through the helper (#549). Administrators only. */

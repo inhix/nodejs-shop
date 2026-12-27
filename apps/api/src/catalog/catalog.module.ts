@@ -23,7 +23,7 @@ import {
 } from './popular-searches.service.js';
 import { PopularFabricsJob } from './popular-fabrics.job.js';
 import { PhotoSizesJob } from './photo-sizes.job.js';
-import { RefreshShopJob, RefreshShopStockJob } from './refresh-shop.job.js';
+import { RefreshShopJob, RefreshShopSettingsJob, RefreshShopStockJob } from './refresh-shop.job.js';
 import { SearchCleanupJob } from './search-cleanup.job.js';
 import { SHOP_REFRESH, ShopRefresher } from './shop-refresher.js';
 import type { ShopRefreshSettings } from './shop-refresher.js';
@@ -78,7 +78,7 @@ export class CatalogKeysModule {
 /**
  * The catalog's jobs, for the worker process: the image sweep (#179) and the search counts'
  * clean-up (#395) daily, the popular fabrics (#408) hourly, smaller photo sizes (#648) every
- * minute, and the storefront's refresh after staff's changes and orders (#643). `OBJECT_STORAGE`
+ * minute, and the storefront's refresh after staff's changes and orders (#643, #685). `OBJECT_STORAGE`
  * comes from the global `StorageModule`.
  */
 @Module({})
@@ -91,6 +91,7 @@ export class CatalogJobsModule {
       PopularFabricsJob,
       RefreshShopJob,
       RefreshShopStockJob,
+      RefreshShopSettingsJob,
     ];
     return {
       module: CatalogJobsModule,
