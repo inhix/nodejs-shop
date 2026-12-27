@@ -337,6 +337,23 @@ issued by hand must first be **recorded on its order** ("Чек видано в�
 **Do not run a receipt job again while its hand-made receipt is not recorded:** the customer would get
 two. Never change the queues in Redis by hand.
 
+### Redis lost its data (developers)
+
+After a failover, a crash or an emptied Redis, jobs that were waiting may be gone: a receipt, a refund
+or an email does not come. The events behind them are still in Postgres. In the API image, or
+locally with `pnpm --filter @shop/api requeue-events`:
+
+```sh
+node dist/platform/outbox/requeue-events.main.js --since 2026-12-27T14:30:00+02:00        # only counts
+node dist/platform/outbox/requeue-events.main.js --since 2026-12-27T14:30:00+02:00 --yes  # queues them again
+```
+
+- Take a time a few minutes before Redis failed, at most 24 hours ago.
+- **First record receipts issued by hand** on their orders, as above.
+- Finished work is not repeated. While the events are queued, the worker's log may say once that
+  events "are not being published".
+- Scheduled jobs need nothing: the running worker puts missing schedules back within 5 minutes.
+
 A failed `notifications` job sends no alert: if email itself is failing, an alert email would fail
 too. The email is not lost. The shop tries again every hour for 3 days (`notifications.send_late_emails`),
 staff alerts included, so alerts may arrive hours late: check first whether the problem still

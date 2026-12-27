@@ -204,6 +204,32 @@ export class RefundsService {
   }
 
   /**
+   * `requestForOrder` for its event. An event can come again (`requeue-events`): a provider that
+   * refused within the last day is not asked again then, just as the catch-up job waits (#257, Q5).
+   */
+  async requestForOrderEvent(orderId: string, now: Date = new Date()): Promise<boolean> {
+    if (await this.failedRecently(orderId, now)) return false;
+    return this.requestForOrder(orderId);
+  }
+
+  /** `requestForExcess` for its event, under the same rule. */
+  async requestForExcessEvent(paymentId: string, now: Date = new Date()): Promise<boolean> {
+    const [refused] = await this.db
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.paymentId, paymentId),
+          eq(refunds.status, 'failed'),
+          gt(refunds.updatedAt, new Date(now.getTime() - AFTER_FAILURE_MS)),
+        ),
+      )
+      .limit(1);
+    if (refused !== undefined) return false;
+    return this.requestForExcess(paymentId);
+  }
+
+  /**
    * The refund of a completed order the shop takes back after its return period (#472 T9), in the
    * caller's transaction. Undefined when its payment has any refund, also a refused one: that is
    * tried again or replaced by a transfer. The caller checks the order's status.
