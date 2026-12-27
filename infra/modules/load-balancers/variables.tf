@@ -56,6 +56,18 @@ variable "allowed_cidrs" {
   }
 }
 
+variable "worker_cidrs" {
+  description = "Where the worker's calls come from, if allowed_cidrs closes the storefront to it. They may only refresh the storefront."
+  type        = list(string)
+  default     = []
+
+  # Five values per rule: the host name, the path and these.
+  validation {
+    condition     = length(var.worker_cidrs) <= 3
+    error_message = "List at most three address ranges."
+  }
+}
+
 variable "deletion_protection" {
   description = "Refuse to delete the load balancers. Off where the environment is destroyed after use."
   type        = bool

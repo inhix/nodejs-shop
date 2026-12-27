@@ -133,6 +133,12 @@ variable "requests_repository" {
   }
 }
 
+variable "disposable" {
+  description = "The environment is destroyed after use, and soon created again under the same names."
+  type        = bool
+  default     = false
+}
+
 variable "log_retention_days" {
   description = "How long the services' logs are kept: long enough for a customer's complaint."
   type        = number

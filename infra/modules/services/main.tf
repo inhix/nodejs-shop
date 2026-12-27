@@ -20,7 +20,7 @@ locals {
     worker = {
       image         = "api"
       command       = ["node", "dist/worker.js"]
-      secrets       = local.worker_secrets
+      secrets       = concat(local.worker_secrets, ["storefront-refresh"])
       cpu           = 512
       memory        = 1024
       copies        = 1   # ADR 0040
@@ -30,7 +30,7 @@ locals {
     storefront = {
       image         = "storefront"
       command       = ["node", "apps/storefront/server.js"]
-      secrets       = []
+      secrets       = ["storefront-refresh"]
       cpu           = 512
       memory        = 1024
       copies        = var.copies
@@ -78,7 +78,7 @@ locals {
   # A provider the environment does not use has no secret.
   secret_arns = {
     for service, needs in local.tasks :
-    service => [for name in needs.secrets : var.secret_arns[name] if contains(keys(var.secret_arns), name)]
+    service => [for name in needs.secrets : local.secrets[name] if contains(keys(local.secrets), name)]
   }
 }
 

@@ -4,15 +4,16 @@
 locals {
   # The names inside each secret; infra/secrets lists them for whoever fills them in.
   secret_names = {
-    database-app    = ["DATABASE_URL"]
-    redis           = ["REDIS_URL"]
-    encryption-keys = ["ORDER_TOKEN_KEY", "SECOND_FACTOR_KEY"]
-    monobank        = ["MONOBANK_TOKEN"]
-    liqpay          = ["LIQPAY_PUBLIC_KEY", "LIQPAY_PRIVATE_KEY"]
-    nova-poshta     = ["NOVA_POSHTA_API_KEY"]
-    checkbox        = ["CHECKBOX_LICENSE_KEY", "CHECKBOX_CASHIER_PIN"]
-    anthropic       = ["ANTHROPIC_API_KEY"]
-    github-requests = ["REQUESTS_GITHUB_TOKEN"]
+    database-app       = ["DATABASE_URL"]
+    redis              = ["REDIS_URL"]
+    encryption-keys    = ["ORDER_TOKEN_KEY", "SECOND_FACTOR_KEY"]
+    monobank           = ["MONOBANK_TOKEN"]
+    liqpay             = ["LIQPAY_PUBLIC_KEY", "LIQPAY_PRIVATE_KEY"]
+    nova-poshta        = ["NOVA_POSHTA_API_KEY"]
+    checkbox           = ["CHECKBOX_LICENSE_KEY", "CHECKBOX_CASHIER_PIN"]
+    anthropic          = ["ANTHROPIC_API_KEY"]
+    github-requests    = ["REQUESTS_GITHUB_TOKEN"]
+    storefront-refresh = ["STOREFRONT_REFRESH_SECRET"] # refresh-key.tf
   }
 
   # ECS puts one value of the secret's JSON into each variable: "<secret>:<name>::".
@@ -25,8 +26,8 @@ locals {
   usual_secret_settings = {
     for service, needs in merge(local.services, { operator = local.one_off.operator }) : service => merge([
       for secret in needs.secrets : {
-        for name in local.secret_names[secret] : name => "${var.secret_arns[secret]}:${name}::"
-      } if contains(keys(var.secret_arns), secret)
+        for name in local.secret_names[secret] : name => "${local.secrets[secret]}:${name}::"
+      } if contains(keys(local.secrets), secret)
     ]...)
   }
 
