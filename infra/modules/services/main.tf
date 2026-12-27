@@ -85,6 +85,9 @@ locals {
 resource "aws_ecs_cluster" "this" {
   name = var.name
 
+  # The release reads it here: it starts the migration, and cannot read Terraform's state.
+  tags = { MigrationSecurityGroup = var.security_group_ids["migration"] }
+
   # About 0.30 USD per value and month. Step 8i decides which numbers are worth it.
   setting {
     name  = "containerInsights"

@@ -35,6 +35,9 @@ repository is public. Costs must be watched from day one.
 - OIDC trust is tied to the repository name. If the repository is renamed or transferred, the
   roles stop working until the subjects are updated, and the old name must not be reused by
   someone else while the roles still trust it.
+  *Amended by #658, 2026-12-27:* GitHub now sends the ID numbers of the owner and the repository with the
+  names (`repo:inhix@80061057/nodejs-shop@1468941740:...`), and the roles trust exactly that. Someone who
+  takes over an old name has other numbers.
 - Environments share one account, so isolation between staging and production relies on IAM
   policies and resource naming, not on account boundaries.
 
