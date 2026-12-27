@@ -190,6 +190,7 @@ it on a BullMQ queue.
 - For any non-trivial task: propose a plan first and wait for approval before implementing.
 - Keep PRs small and reviewable (aim for under ~400 changed lines excluding generated files).
 - Commits follow Conventional Commits with a scope: `feat(cart): merge guest cart on login`.
+  A `!` before the colon means: after this, going back to the version before is not safe.
 - Before finishing a task: lint, typecheck, and relevant tests must pass.
 - Update docs when behavior changes. Significant technical decisions need a new ADR in
   `docs/adr/` (context, decision, consequences, alternatives considered).
@@ -222,6 +223,7 @@ pnpm test:ci                      # what CI runs: every test once, the API's wit
 pnpm e2e                          # Playwright smoke tests + axe on the storefront (needs Docker; apps/e2e/README.md)
 pnpm e2e:admin                    # the same for the admin (not at the same time as pnpm e2e)
 pnpm load                         # k6 load tests against a shop of their own (needs Docker and a quiet computer; docs/load-tests.md)
+pnpm release:notes                # print the notes a release of this commit would get (docs/runbooks/release.md)
 pnpm format / pnpm format:check   # Prettier write / check (docs/ is excluded)
 pnpm generate                     # rebuild openapi.json and the api-client types after a contract change
 pnpm --filter <package> <script>  # run a script in one package, e.g. --filter @shop/config-eslint lint
@@ -256,7 +258,7 @@ waits for each health check, applies the API image's migrations to a real Postgr
 each image with Trivy. All three are required checks on `main`;
 so are CodeQL (`codeql.yml`) and `dependency-review`. `e2e` and `e2e-admin` (in `ci.yml`) run the storefront's and the admin's Playwright and axe tests, required as well. `terraform` (`terraform.yml`) runs fmt, validate,
 mock-provider tests, tflint and Trivy's misconfiguration scan on `infra/` without AWS credentials. Actions are pinned by commit SHA. Renovate
-(`renovate.json`) opens dependency update PRs weekly.
+(`renovate.json`) opens dependency update PRs weekly. `release.yml`, started by hand, drafts a release.
 
 - Shared versions used by several packages live in the `catalog` in `pnpm-workspace.yaml`;
   reference them with `"catalog:"`.

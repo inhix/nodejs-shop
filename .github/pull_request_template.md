@@ -23,6 +23,7 @@ Closes #
 - [ ] No secrets, tokens, or full PII in code or logs; new env vars added to `.env.example`
 - [ ] New dependencies justified (why, alternatives, pinned version)
 - [ ] Docs / ADR updated if behavior or a decision changed
+- [ ] If the version before could not run on what this leaves behind, the title has a `!` (`docs/runbooks/release.md`)
 - [ ] PR is under ~400 changed lines (excluding generated files), or the reason is explained
 
 ## Notes for reviewers
