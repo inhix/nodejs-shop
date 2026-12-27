@@ -53,6 +53,7 @@ test('every page', async ({ browser, administrator }, testInfo) => {
     '/users': 'Користувачі',
     [`/users/${idOf("SELECT id FROM users WHERE email = 'e2e-admin@shop.example';")}`]:
       'Адмін Тест',
+    '/settings': 'Налаштування',
     '/security': 'Безпека',
     '/help': 'Довідка',
     '/help/orders': 'Замовлення',

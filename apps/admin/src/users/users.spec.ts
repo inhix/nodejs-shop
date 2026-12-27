@@ -117,9 +117,9 @@ describe('UserResults', () => {
 });
 
 describe('the sidebar', () => {
-  it('has users and reports for administrators only', () => {
+  it('has users, reports and settings for administrators only', () => {
     const keys = (role: AdminUser['role']) => sectionsFor(role).map(({ key }) => key);
-    for (const key of ['users', 'reports']) {
+    for (const key of ['users', 'reports', 'settings']) {
       expect(keys('admin')).toContain(key);
       expect(keys('staff')).not.toContain(key);
     }

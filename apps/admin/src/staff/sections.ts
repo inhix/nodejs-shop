@@ -12,6 +12,7 @@ const SECTIONS = [
   { key: 'searches', href: '/searches' },
   { key: 'reports', href: '/reports', adminOnly: true },
   { key: 'users', href: '/users', adminOnly: true },
+  { key: 'settings', href: '/settings', adminOnly: true },
   { key: 'help', href: '/help' },
 ] as const;
 
