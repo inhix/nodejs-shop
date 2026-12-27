@@ -11,7 +11,8 @@ import { notFound } from 'next/navigation';
 import { getPathname, Link } from '../i18n/navigation';
 import { ExpandableText } from '../product/expandable-text';
 import { Breadcrumbs } from '../seo/breadcrumbs';
-import { publicPageMetadata } from '../seo/site-metadata';
+import { getPublicCategories } from '../seo/public-catalog';
+import { publicPageMetadata, sharedLink } from '../seo/site-metadata';
 import { categoryTrail } from '../seo/structured-data';
 import type { CatalogErrorKey } from './catalog-error';
 import { getConfig } from '../config';
@@ -70,12 +71,18 @@ export async function catalogMetadata({
         ? await getCategoryDetail(categorySlug, siteLocale(locale))
         : null;
       const text = detail?.description ?? null;
+      // The photo the home page shows for it: its own, else its newest product's.
+      const shown = await getPublicCategories(siteLocale(locale));
+      const photo = shown.ok && shown.data.find((c) => c.slug === categorySlug)?.imageUrl;
       return {
         title: detail?.seoTitle ?? category.name,
         description:
           detail?.seoDescription ??
           (text === null ? undefined : searchDescriptionFrom(plainRichText(text))),
         ...seo,
+        ...(photo && {
+          openGraph: await sharedLink(siteLocale(locale), { url: photo, alt: category.name }),
+        }),
       };
     }
   }

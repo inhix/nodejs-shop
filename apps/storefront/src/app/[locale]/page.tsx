@@ -19,6 +19,7 @@ import {
 import { JsonLd } from '../../seo/json-ld';
 import { publicPageMetadata } from '../../seo/site-metadata';
 import { organizationData, websiteData } from '../../seo/structured-data';
+import { shopPictures } from '../../shop-files/shop-files';
 import { shopDescription, shopName } from '../../site/shop-name';
 
 // Rendered per request from the API's cached answers (5 minutes): the build has no API.
@@ -38,6 +39,8 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const locale: Locale = (await params).locale === 'en' ? 'en' : 'uk';
   const t = await getTranslations({ locale, namespace: 'Home' });
   const name = await shopName(locale);
+  const { STOREFRONT_URL: shopUrl } = getConfig();
+  const { logo } = shopPictures();
   const [categories, newest, popular] = await Promise.all([
     getPublicCategories(locale),
     getNewestProducts(locale, HERO_NEWEST + HOME_GRID),
@@ -47,8 +50,8 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const { hero, grid } = homeFabrics(newest.ok ? newest.data.items : [], popular);
   return (
     <div className="flex flex-col gap-14 max-md:gap-10">
-      <JsonLd data={organizationData(sellerDetails(), name)} />
-      <JsonLd data={websiteData(name, getConfig().STOREFRONT_URL)} />
+      <JsonLd data={organizationData(sellerDetails(), name, logo && `${shopUrl}${logo.path}`)} />
+      <JsonLd data={websiteData(name, shopUrl)} />
       <HomeHero newest={hero} />
       {listed.length > 0 && (
         <section aria-labelledby="home-categories" className="flex flex-col gap-4">

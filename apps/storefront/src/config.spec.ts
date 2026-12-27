@@ -152,3 +152,10 @@ describe('the shop’s name and description', () => {
     expect(() => parseConfig({ ...valid, SHOP_NAME_UK: 'Л'.repeat(41) })).toThrow('SHOP_NAME_UK');
   });
 });
+
+// #666: a relative path would depend on where the server was started.
+it('takes SHOP_FILES_DIR as an absolute path only', () => {
+  expect(parseConfig({ ...valid, SHOP_FILES_DIR: '/srv/shop' }).SHOP_FILES_DIR).toBe('/srv/shop');
+  expect(parseConfig({ ...valid, SHOP_FILES_DIR: '' }).SHOP_FILES_DIR).toBeUndefined();
+  expect(() => parseConfig({ ...valid, SHOP_FILES_DIR: 'shop' })).toThrow('SHOP_FILES_DIR');
+});

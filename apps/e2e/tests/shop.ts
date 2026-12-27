@@ -103,7 +103,7 @@ export function create(path: string, body: unknown): Promise<{ id: string }> {
 
 /** A change staff would make in the admin, through the API. */
 export async function asStaff<T = { id: string }>(
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH' | 'PUT',
   path: string,
   body: unknown,
 ): Promise<T> {
