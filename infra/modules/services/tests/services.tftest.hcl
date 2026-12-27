@@ -27,6 +27,8 @@ variables {
   shop_env = "staging"
   copies   = 2
 
+  email_configuration_set = { name = "emails", arn = "arn:emails" }
+
   image_bucket = { name = "photos", arn = "arn:photos", upload_url = "https://upload.example" }
   images_url   = "https://images.shop.example"
   urls = {
@@ -149,6 +151,25 @@ run "only_the_api_and_the_worker_reach_the_photos" {
   }
 }
 
+run "only_the_worker_sends_emails_and_only_from_the_shops_address" {
+  command = apply
+
+  assert {
+    condition     = aws_iam_role_policy.email.role == aws_iam_role.program["worker"].id
+    error_message = "Only the worker sends emails."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.email.policy).Statement == [{
+      Effect    = "Allow"
+      Action    = ["ses:SendEmail"]
+      Resource  = ["arn:aws:ses:eu-central-1:123456789012:identity/*", "arn:emails"]
+      Condition = { StringEquals = { "ses:FromAddress" = "no-reply@shop.example" } }
+    }]
+    error_message = "Nothing but sending, and only from EMAIL_FROM."
+  }
+}
+
 run "roles_are_for_tasks_of_this_account" {
   command = apply
 
@@ -207,6 +228,7 @@ run "each_program_gets_its_settings" {
         PUBLIC_API_URL         = "https://api.shop.example"
         EMAIL_SENDER           = "ses"
         SES_REGION             = "eu-central-1"
+        SES_CONFIGURATION_SET  = "emails"
         TRUST_PROXY            = "10.0.0.0/24,10.0.1.0/24"
         CARD_PAYMENT_PROVIDERS = "monobank" # the only one with a secret here
       },

@@ -126,7 +126,9 @@ API actions "throttled at one request per second".
 - Domain identity: "You must have access to the domain's DNS settings." Once verified, any
   address under the domain can send.
 - Easy DKIM (the default, 2048-bit): publish three CNAME records
-  `{token}._domainkey.<domain>` → `{token}.dkim.<region>.amazonses.com`. "It can take up to 72
+  `{token}._domainkey.<domain>` → `{token}.dkim.amazonses.com` in `eu-central-1` (corrected
+  2026-12-27; some other regions have their name in it:
+  https://docs.aws.amazon.com/general/latest/gr/ses.html, "DKIM domains"). "It can take up to 72
   hours for changes to DNS settings to propagate." The identity becomes verified when all DKIM
   records are found.
 - Custom MAIL FROM (for SPF alignment): a subdomain of the verified domain, not used for anything
@@ -199,8 +201,18 @@ entire account": pauses go to the AWS account email and AWS Health.
   `arn:aws:ses:<region>:<account>:identity/<domain>`) or `*`.
 - Condition keys include `ses:FromAddress` and `ses:Recipients`. "StringLike" matching is case
   sensitive.
-- The task role gets `ses:SendEmail` on our domain identity and configuration set, restricted
-  with `ses:FromAddress`.
+- The worker's task role gets `ses:SendEmail`, restricted with `ses:FromAddress`
+  (`infra/modules/services/roles.tf`).
+
+- **The recipient can matter too, in the sandbox.** AWS documents `Resource` as the sender's identity only,
+  but one user whose policy allowed everything reports a refusal for "resource
+  `arn:aws:ses:eu-central-1:...:identity/receiver.com`", the recipient's verified domain
+  (https://stackoverflow.com/questions/63725466, read 2026-12-27). So our resource is `identity/*` and
+  the limit is the sender's address. Check it on the first real email.
+- An encrypted SNS topic needs a key of our own whose policy lets `ses.amazonaws.com` use
+  `kms:GenerateDataKey*` and `kms:Decrypt`
+  (https://docs.aws.amazon.com/sns/latest/dg/sns-key-management.html, read 2026-12-27). That page advises
+  the condition `aws:SourceAccount`; SES's own page does not show it.
 
 ## Not used
 
@@ -209,8 +221,6 @@ inbound email, Virtual Deliverability Manager.
 
 ## Unclear in the docs
 
-- **Configuration set ARN format** for the IAM policy (not on the IAM page; read the
-  configuration-set pages in Phase 8).
 - The minimum volume and evaluation period behind the bounce and complaint rates.
 - **Best-practice bounce target:** the enforcement FAQ says below 2%, the reputation dashboard
   page says below 5%. The review threshold (5%) agrees on both.

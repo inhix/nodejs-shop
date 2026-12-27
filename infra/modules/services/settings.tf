@@ -31,21 +31,25 @@ locals {
     ]...)
   }
 
-  worker_environment = merge(var.api_settings, {
-    SHOP_ENV        = var.shop_env
-    S3_BUCKET       = var.image_bucket.name
-    S3_REGION       = data.aws_region.current.region
-    ASSETS_BASE_URL = var.images_url
-    STOREFRONT_URL  = var.urls.storefront
-    PUBLIC_API_URL  = var.urls.api
-    EMAIL_SENDER    = "ses"
-    SES_REGION      = data.aws_region.current.region
-    TRUST_PROXY     = join(",", var.trusted_proxy_cidrs)
-    # Customers may choose the providers whose keys are here.
-    CARD_PAYMENT_PROVIDERS = join(",", [
-      for provider in ["monobank", "liqpay"] : provider if contains(keys(var.secret_arns), provider)
-    ])
-  })
+  worker_environment = merge(
+    var.api_settings,
+    {
+      SHOP_ENV        = var.shop_env
+      S3_BUCKET       = var.image_bucket.name
+      S3_REGION       = data.aws_region.current.region
+      ASSETS_BASE_URL = var.images_url
+      STOREFRONT_URL  = var.urls.storefront
+      PUBLIC_API_URL  = var.urls.api
+      EMAIL_SENDER    = "ses"
+      SES_REGION      = data.aws_region.current.region
+      TRUST_PROXY     = join(",", var.trusted_proxy_cidrs)
+      # Customers may choose the providers whose keys are here.
+      CARD_PAYMENT_PROVIDERS = join(",", [
+        for provider in ["monobank", "liqpay"] : provider if contains(keys(var.secret_arns), provider)
+      ])
+    },
+    var.email_configuration_set == null ? {} : { SES_CONFIGURATION_SET = var.email_configuration_set.name },
+  )
 
   site_environment = {
     API_URL         = var.internal_api_url
