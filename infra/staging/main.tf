@@ -84,6 +84,11 @@ data "aws_secretsmanager_secret" "this" {
   name = "${var.project_name}-staging/${each.key}"
 }
 
+# Made once by infra/dns.
+data "aws_sesv2_configuration_set" "this" {
+  configuration_set_name = "${var.project_name}-staging"
+}
+
 module "services" {
   source = "../modules/services"
 
@@ -109,6 +114,10 @@ module "services" {
     upload_url = module.images.upload_url
   }
   images_url = module.images.url
+  email_configuration_set = {
+    name = data.aws_sesv2_configuration_set.this.configuration_set_name
+    arn  = data.aws_sesv2_configuration_set.this.arn
+  }
 
   urls                = module.load_balancers.urls
   internal_api_url    = module.load_balancers.internal_api_url

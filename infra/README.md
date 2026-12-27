@@ -8,7 +8,7 @@ ADR 0010 (AWS access model) in `docs/adr/`.
 | `bootstrap/`  | State bucket, cost budget and anomaly alerts, GitHub OIDC provider, read-only CI plan role | The repository owner, from a laptop, rarely |
 | `staging/`    | Staging: on while something is tested, then destroyed (ADR 0040)                           | The repository owner                        |
 | `production/` | An example of production, tested here. The real shop does not run on AWS (ADR 0043)        | Nobody                                      |
-| `dns/`        | The domain's DNS zone, used by every environment                                           | The repository owner, once                  |
+| `dns/`        | The domain's DNS zone, used by every environment, and staging's email                      | The repository owner, once                  |
 | `secrets/`    | Empty places for the providers' keys, filled in the AWS console                            | The repository owner, once per environment  |
 | `registry/`   | The apps' images, the last 10 releases of each, and the role that releases                 | The repository owner, once per environment  |
 
@@ -104,7 +104,7 @@ Later changes: `terraform init -backend-config=backend.hcl`, then `plan`, review
 
 After the bootstrap stack, and before any environment:
 
-1. In `infra/dns`, put `domain_name = "shop.example"` (your domain) in `terraform.tfvars`. Create
+1. In `infra/dns`, put `domain_name = "shop.example"` (your domain) and `alert_email` (yours) in `terraform.tfvars`. Create
    `backend.hcl` as for the bootstrap stack, then `terraform init -backend-config=backend.hcl`,
    `plan`, review, `apply`.
 2. Enter the four servers of the output `name_servers` at the registrar where the domain was bought.
@@ -112,6 +112,11 @@ After the bootstrap stack, and before any environment:
    need to the zone first.
 3. Wait until `dig NS shop.example +short` shows the four servers. This can take a day. Until
    then AWS cannot check the certificate, and applying an environment waits for it and then fails.
+4. AWS sends `alert_email` a message with the subject "AWS Notification - Subscription Confirmation". Open
+   its link, or you will not hear about bounced emails.
+5. Staging's email works once AWS has found the new records, which can take three days. Then this shows
+   `SUCCESS`:
+   `aws sesv2 get-email-identity --email-identity staging.shop.example --query DkimAttributes.Status`
 
 The zone cannot be destroyed by Terraform: a new one would get other name servers.
 

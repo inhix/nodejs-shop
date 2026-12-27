@@ -31,6 +31,11 @@ variable "provider_secrets" {
 variable "api_settings" {
   description = "Settings of the API and the worker that only the owner knows, with their names (infra/README.md)."
   type        = map(string)
+
+  validation {
+    condition     = endswith(lookup(var.api_settings, "EMAIL_FROM", ""), "@staging.${var.domain_name}")
+    error_message = "EMAIL_FROM must end with @staging.<domain_name>: only that name may send (infra/dns/email.tf)."
+  }
 }
 
 variable "error_reports_dsn" {

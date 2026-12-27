@@ -120,6 +120,7 @@ sending. Logs carry the template, the row ID and the hashed recipient, never the
 - **Phase 8:** with the infrastructure, Terraform creates the configuration set, its SNS event
   destination and a bounce/complaint consumer that marks addresses on our side, plus a CloudWatch
   alarm well below the 5% and 0.1% review thresholds. Added to the launch checklist (#184).
+  *Amended by #668, 2026-12-27:* no record on our side and no alarm, see "Email on AWS" below.
 
 ### Before launch (Phase 8, #184)
 
@@ -329,3 +330,19 @@ can be matched to an address one already knows.
 - The age is read from the UUIDv7 `id`, so the primary key serves the query and no index was added.
 - **Alternative considered:** a keyed hash that cannot be matched to an address. It would still need a
   period, and looking up an email after the key changes would fail.
+
+### Email on AWS, for staging only (#668, approved 2026-12-27)
+
+The real shop does not use AWS (ADR 0043) and will send over SMTP (#647). So this is smaller than planned
+above:
+
+- **The email domain is `staging.<domain>`, in `infra/dns`.** Confirming it can take three days, and staging is
+  destroyed after use. The domain itself gets no records: its email belongs to the real shop.
+- **DKIM, SPF and DMARC.** DMARC says `reject` from the start, not `none` first: that is for finding senders
+  one has forgotten, and nothing else ever sent from this name.
+- **Bounces and spam reports** go to the owner by email. The shop does not record them: that would work with
+  SES only. SES does not write to such an address again. An alarm on a percentage would go off at the
+  first bounce, with so few emails.
+- **Only the worker may send,** and only from `EMAIL_FROM`.
+- **The account stays in SES's sandbox:** 200 emails a day, to confirmed addresses only.
+- *Not tried on AWS yet:* step 8k (#589).
