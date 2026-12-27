@@ -9,7 +9,7 @@ import type {
 } from '@shop/contracts';
 import type { Pool } from 'pg';
 
-import { PG_PROBE_POOL } from '../database/database.module.js';
+import { PG_PROBE_POOL, PG_STATUS_POOL } from '../database/database.module.js';
 import { createDatabase } from '../database/drizzle.js';
 import { Public } from '../http/access.js';
 import { ProblemException } from '../http/problem-details.filter.js';
@@ -38,6 +38,7 @@ export class HealthController {
   constructor(
     // Its own connection: a full request pool is busy, not down (#120, E1).
     @Inject(PG_PROBE_POOL) private readonly pool: Pool,
+    @Inject(PG_STATUS_POOL) private readonly statusPool: Pool,
     @Inject(REDIS_CLIENT) private readonly redis: RedisClient,
   ) {}
 
@@ -58,7 +59,7 @@ export class HealthController {
           if (!(await hasHeartbeat(this.redis))) throw new Error('No worker is well');
         }, CHECK_TIMEOUT_MS),
         probe(async () => {
-          const waitedMs = await oldestWaitingEventMs(createDatabase(this.pool));
+          const waitedMs = await oldestWaitingEventMs(createDatabase(this.statusPool));
           if (waitedMs !== undefined && waitedMs >= EVENTS_STUCK_AFTER_MS) {
             throw new Error('Events are stuck');
           }

@@ -39,6 +39,7 @@ describe('rate limits and ADR 0014', () => {
       loginFailuresPerIp,
       loginFailuresPerAccount,
       RATE_LIMITS.staffLoginFailuresPerAccount,
+      RATE_LIMITS.staffGuessingAlertsPerAccount,
       registrationsPerIp,
       RATE_LIMITS.checkoutsPerIp,
       RATE_LIMITS.unconfirmedOrdersPerIp,

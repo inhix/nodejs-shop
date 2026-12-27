@@ -83,9 +83,10 @@ export async function createApp(
     rootModule,
     adapter,
     // rawBody: webhooks verify signatures over the exact bytes received (ADR 0019, #171).
+    // abortOnError: off, or Nest ends the process itself and nobody reports why (#686 C5).
     // Nest types these options as a class, so a plain object literal trips this rule.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- plain options object
-    { bufferLogs: true, rawBody: true },
+    { bufferLogs: true, rawBody: true, abortOnError: false },
   );
   app.useLogger(app.get(Logger));
   // Before the rate limiter's hook, so every answer carries the headers, 429s included.

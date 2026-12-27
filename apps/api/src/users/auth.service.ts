@@ -264,7 +264,8 @@ export class AuthService {
       this.logger.log({ userId: account?.id ?? null, ip: client.ip }, 'Sign-in failed');
       if (
         account !== undefined &&
-        staffAttempts === RATE_LIMITS.staffLoginFailuresPerAccount.limit
+        staffAttempts !== undefined &&
+        staffAttempts >= RATE_LIMITS.staffLoginFailuresPerAccount.limit
       ) {
         await this.alertAboutGuessing(account, client);
       }
@@ -281,11 +282,17 @@ export class AuthService {
   }
 
   /**
-   * Somebody keeps trying passwords on a staff account, from many addresses. Called for the failed
-   * attempt that reaches the limit. Successes give their slot back, so that is once per window, and
-   * the real person signing in never causes it (#678).
+   * Somebody keeps trying passwords on a staff account, from many addresses. Called for every failed
+   * attempt at or over the limit: the real person signing in never causes it (#678). The alert has
+   * its own limit, as the attempts' count is no safe sign of the first one: a sign-in under way
+   * holds a slot for a moment (#686 C3).
+   *
+   * Never throws: the answer must be the same as for any wrong password (ADR 0012).
    */
   private async alertAboutGuessing(account: User, client: ClientInfo): Promise<void> {
+    const once = RATE_LIMITS.staffGuessingAlertsPerAccount;
+    const alerts = await this.rateLimiter.count(once, account.id);
+    if (alerts !== undefined && alerts.count > once.limit) return;
     const policy = RATE_LIMITS.staffLoginFailuresPerAccount;
     this.logger.warn(
       {
@@ -298,11 +305,17 @@ export class AuthService {
       },
       'Many failed logins on one staff account from many IPs',
     );
-    await this.outbox.write(
-      userStaffPasswordGuessed,
-      { aggregateType: 'user', aggregateId: account.id, payload: { userId: account.id } },
-      this.db,
-    );
+    try {
+      await this.outbox.write(
+        userStaffPasswordGuessed,
+        { aggregateType: 'user', aggregateId: account.id, payload: { userId: account.id } },
+        this.db,
+      );
+    } catch (error) {
+      this.logger.error({ err: error, userId: account.id }, 'Could not send the guessing alert');
+      // The next wrong password tries again.
+      await this.rateLimiter.reset(once, account.id);
+    }
   }
 
   /**

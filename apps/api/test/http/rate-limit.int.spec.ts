@@ -17,6 +17,7 @@ import { parseConfig } from '../../src/config/config.js';
 import { RATE_LIMITS } from '../../src/http/rate-limit/policies.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { loginAccountKey, RateLimiter } from '../../src/http/rate-limit/rate-limiter.js';
+import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { REDIS_CLIENT } from '../../src/redis/redis.module.js';
 import type { RedisClient } from '../../src/redis/redis.module.js';
@@ -684,6 +685,52 @@ describe('rate limits (real Redis and Postgres)', () => {
       warn.mockRestore();
     }
   }, 60_000);
+
+  /** A staff account with this many failed logins, or sign-ins under way, already counted. */
+  async function staffWithAttempts(count: number): Promise<{ email: string; id: string }> {
+    const email = await userWithRole('staff');
+    const [row] = await database.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email));
+    if (row === undefined) throw new Error('No such user');
+    for (let attempt = 0; attempt < count; attempt += 1) {
+      await app.get(RateLimiter).count(RATE_LIMITS.staffLoginFailuresPerAccount, row.id);
+    }
+    return { email, id: row.id };
+  }
+
+  it('sends one alert, whatever slots sign-ins under way take and give back (#686 C3)', async () => {
+    const policy = RATE_LIMITS.staffLoginFailuresPerAccount;
+    // A sign-in under way is the 50th, so the wrong password is the 51st.
+    const { email, id } = await staffWithAttempts(policy.limit);
+    expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+    expect(await guessingAlerts(email)).toHaveLength(1);
+    // Sign-ins give their slots back, and a wrong password is the 50th again.
+    await app.get(RateLimiter).release(policy, id);
+    await app.get(RateLimiter).release(policy, id);
+    expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+    expect(await guessingAlerts(email)).toHaveLength(1);
+  });
+
+  it('answers the same when the alert cannot be saved, and tries it again (#686 C2)', async () => {
+    const { email } = await staffWithAttempts(RATE_LIMITS.staffLoginFailuresPerAccount.limit - 1);
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const write = vi.spyOn(app.get(OutboxService), 'write');
+    write.mockRejectedValueOnce(new Error('the database is busy'));
+    try {
+      const refused = await login(app, nextIp(), email, WRONG);
+      expect(refused.statusCode).toBe(401);
+      expect(refused.json()).toMatchObject({ code: 'invalid_credentials' });
+      expect(logged).toHaveBeenCalledOnce();
+      expect(await guessingAlerts(email)).toHaveLength(0);
+      expect((await login(app, nextIp(), email, WRONG)).statusCode).toBe(401);
+      expect(await guessingAlerts(email)).toHaveLength(1);
+    } finally {
+      write.mockRestore();
+      logged.mockRestore();
+    }
+  });
 
   it('never locks a customer out across IPs, however many logins failed', async () => {
     const email = await userWithRole('customer');
