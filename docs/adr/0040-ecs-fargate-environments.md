@@ -108,7 +108,7 @@ here, which covers about a week of staging a month, and 400 USD in the private c
   - Staging is deleted with its data. Production leaves a final backup.
   - Redis keeps a replica, not the durable mode, which costs about five times as much and needs
     Valkey 9 in cluster mode. Events lost in a failover are queued again from the outbox, which keeps
-    them for 7 days, by a command that step 8d adds.
+    them for 7 days: `requeue-events` (`docs/runbooks/money-problems.md`).
 - **2026-12-26 (#607): deleted photos are kept 14 days**, as long as the database's backups. A restored
   database may name photos that were deleted since; without them it would show broken pictures.
 - **2026-12-26 (#589, step 8d): the shop's own database user.** `setup-app-user` creates it after the first

@@ -16,6 +16,7 @@ import {
 } from '../../src/platform/outbox/outbox-retention.job.js';
 import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { OutboxService } from '../../src/platform/outbox/outbox.service.js';
+import { requeueEvents } from '../../src/platform/outbox/requeue-events.js';
 import type { JobHandler } from '../../src/platform/queue/job-handler.js';
 import { JobRunner } from '../../src/platform/queue/job-runner.js';
 import { users } from '../../src/users/users.schema.js';
@@ -163,6 +164,89 @@ describe('transactional outbox (real Postgres and Redis)', () => {
     };
     await expect.poll(pending, { timeout: 10_000 }).toBe(0);
   }
+
+  describe('requeue-events (#589)', () => {
+    const HOUR_MS = 60 * 60 * 1000;
+
+    async function requeue(...argv: string[]) {
+      const out: string[] = [];
+      const errors: string[] = [];
+      const io = {
+        out: (line: string) => out.push(line),
+        error: (line: string) => errors.push(line),
+      };
+      const code = await requeueEvents(argv, io, database.db);
+      return { code, out: out.join('\n'), errors: errors.join('\n') };
+    }
+
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+    /** An event whose jobs ran, queued `hoursAgo`. */
+    async function finished(hoursAgo: number): Promise<string> {
+      const eventId = await placeThing();
+      await relay.publishBatch();
+      await expect
+        .poll(() => receipt.runs.some((run) => run.eventId === eventId), { timeout: 10_000 })
+        .toBe(true);
+      await queuesIdle();
+      await database.db
+        .update(outboxEvents)
+        .set({ publishedAt: new Date(Date.now() - hoursAgo * HOUR_MS) })
+        .where(eq(outboxEvents.id, eventId));
+      return eventId;
+    }
+
+    it('brings back the jobs Redis lost, from that time on only', async () => {
+      const [old, recent] = [await finished(3), await finished(1)];
+      for (const { runs } of [email, sms, receipt]) runs.length = 0;
+      for (const queue of ['notifications', 'fiscalization'] as const) {
+        await runner.queue(queue).obliterate({ force: true });
+      }
+
+      expect(await requeue('--since', ago(2 * HOUR_MS), '--yes')).toMatchObject({
+        code: 0,
+        out: '1 events will be queued again. The worker must be running.',
+      });
+      expect(await publishedAt(recent)).toBeNull();
+      expect(await publishedAt(old)).toBeInstanceOf(Date);
+      expect(await relay.publishBatch()).toBe(1);
+
+      await expect
+        .poll(() => [email, sms, receipt].map(({ runs }) => idsOf(runs)), { timeout: 10_000 })
+        .toEqual([[recent], [recent], [recent]]);
+    });
+
+    it('does not run a job again that Redis still has', async () => {
+      const eventId = await finished(1);
+      expect((await requeue('--since', ago(2 * HOUR_MS), '--yes')).code).toBe(0);
+      expect(await relay.publishBatch()).toBe(1);
+      await queuesIdle();
+      expect(idsOf(email.runs)).toEqual([eventId]);
+      expect(idsOf(receipt.runs)).toEqual([eventId]);
+    });
+
+    it('only counts without --yes', async () => {
+      const eventId = await finished(1);
+      const { code, out } = await requeue('--since', ago(2 * HOUR_MS));
+      expect(code).toBe(0);
+      expect(out).toMatch(/^ +1 {2}thing\.placed\n1 events since .+ Nothing changed; add --yes\.$/);
+      expect(await publishedAt(eventId)).toBeInstanceOf(Date);
+    });
+
+    it.each([
+      ['no time', ['--yes']],
+      ['a time without its zone', ['--since', ago(12 * HOUR_MS).replace('Z', ''), '--yes']],
+      ['more than a day', ['--since', ago(25 * HOUR_MS), '--yes']],
+      ['the future', ['--since', ago(-HOUR_MS), '--yes']],
+      ['an unknown option', ['--since', ago(HOUR_MS), '--all']],
+    ])('refuses %s and changes nothing', async (_name, argv) => {
+      const eventId = await finished(1);
+      const { code, errors } = await requeue(...argv);
+      expect(code).toBe(2);
+      expect(errors).toContain('Usage:');
+      expect(await publishedAt(eventId)).toBeInstanceOf(Date);
+    });
+  });
 
   it('delivers a committed event to every consumer, with its envelope', async () => {
     const thingId = randomUUID();

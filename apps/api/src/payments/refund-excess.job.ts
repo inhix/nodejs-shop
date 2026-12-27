@@ -22,6 +22,6 @@ export class RefundExcessJob implements JobHandler<EventEnvelope<PaymentEventPay
   constructor(@Inject(RefundsService) private readonly refunds: RefundsService) {}
 
   async handle(data: EventEnvelope<PaymentEventPayload>): Promise<void> {
-    await this.refunds.requestForExcess(data.payload.paymentId);
+    await this.refunds.requestForExcessEvent(data.payload.paymentId);
   }
 }

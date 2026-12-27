@@ -21,6 +21,6 @@ export class RequestRefundJob implements JobHandler<EventEnvelope<OrderEventPayl
   constructor(@Inject(RefundsService) private readonly refunds: RefundsService) {}
 
   async handle(data: EventEnvelope<OrderEventPayload>): Promise<void> {
-    await this.refunds.requestForOrder(data.payload.orderId);
+    await this.refunds.requestForOrderEvent(data.payload.orderId);
   }
 }
