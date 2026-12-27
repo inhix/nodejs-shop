@@ -140,6 +140,18 @@ test('staff write a category text and how pages look in Google, and the shop sho
     page.getByRole('main').getByRole('listitem').getByRole('link', { name: 'І для суконь' }),
   ).toHaveAttribute('href', '/catalog');
   await checkAccessibility(page, testInfo, 'a category with its text');
+  // A changed text is there on the next visit, in both languages (owner).
+  await searchTexts(page, `/en${catalog}`);
+  await page.goto(`/categories/${category.id}`);
+  const english = page.getByRole('textbox', { name: 'Текст про категорію англійською' });
+  await hydrated(save);
+  await english.fill('For dresses.');
+  await text.fill('Для суконь.');
+  await save.click();
+  await expect(page.getByText('Збережено.')).toBeVisible();
+  expect((await searchTexts(page, catalog)).description).toBe('Для суконь.');
+  expect((await searchTexts(page, `/en${catalog}`)).description).toBe('For dresses.');
+
   // No English title: the English name, not the Ukrainian title.
   expect((await searchTexts(page, `/en${catalog}`)).title).toBe('Lace');
   expect(await searchTexts(page, `${catalog}?sort=price_asc`)).toEqual({
