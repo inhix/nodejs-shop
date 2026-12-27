@@ -80,7 +80,9 @@ describe('the links in the shop', () => {
     const line = (links: StoreContactLinks['links']) =>
       render(createElement(QuestionsLine, { links, about: { order: 1024 } }));
     const shown = line(LINKS);
-    expect(shown.replaceAll(/<[^>]*>/g, '')).toBe('Є питання? Напишіть нам у Telegram або Viber');
+    expect(shown).toMatch(
+      /Є питання\? Напишіть нам у <a [^>]*>Telegram<\/a> або <a [^>]*>Viber<\/a><\/p>$/,
+    );
     expect(shown).toContain(encodeURIComponent('замовлення №1024'));
     expect(shown).not.toContain('TikTok');
     expect(line(LINKS.filter(({ network }) => network === 'tiktok'))).toBe('');
