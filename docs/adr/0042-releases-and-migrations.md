@@ -93,3 +93,12 @@ never migrated backwards; the fix is a new release.
     customer data: the shop's actions check the session and every input themselves.
   - An action that a release removes or renames still fails in an open page. So the old name stays for
     one release, as with the database.
+- **2026-12-27 (#655, step 8g): what a version is.** `vMAJOR.MINOR.PATCH`: something new in the shop raises
+  the middle number, anything else the last one, and the owner alone the first. The owner chose this over
+  dates (`v2027.01.1`). A workflow started by hand drafts the release from the newest commit on `main`, only
+  if every check passed on it; the owner publishes it ([runbook](../runbooks/release.md)).
+  - A script writes the notes and decides whether going back is safe. It lets only database changes
+    pass that it knows as harmless, so what it has never seen counts as unsafe. It cannot see everything:
+    whoever changes an event's payload or the meaning of a value marks the PR title with `!`.
+  - Considered: a library such as semantic-release or release-please. They number and list changes, but
+    know nothing about settings, migrations and going back, which are the reason for these notes.

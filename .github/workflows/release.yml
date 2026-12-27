@@ -1,0 +1,44 @@
+name: Release
+
+# Prepares a release of the newest commit on main as a draft: its version and notes. The owner reads
+# it and publishes it, which sets the tag (ADR 0042, docs/runbooks/release.md). Deploys nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Which number goes up. auto: new features the middle one, otherwise the last one'
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  draft:
+    name: draft
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the draft
+      checks: read # whether the commit passed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the history and tags since the last release
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # Without `pnpm install`: the script needs no package, so none can touch the token.
+      - name: Prepare the draft
+        env:
+          BUMP: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prepare-release.mjs
