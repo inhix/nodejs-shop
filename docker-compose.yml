@@ -76,6 +76,49 @@ services:
       - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
     restart: unless-stopped
 
+  # Visits and the steps to an order (ADR 0047). Only with `pnpm infra:analytics`: the shop works
+  # without it (docs/runbooks/analytics.md).
+  umami-database:
+    # Makes Umami's own database beside the shop's, then stops. Umami makes the tables itself.
+    image: postgres:18.7-trixie
+    profiles: [analytics]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?Copy .env.example to .env first (see docs/getting-started.md)}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first (see docs/getting-started.md)}
+      PGDATABASE: ${POSTGRES_DB:?Copy .env.example to .env first (see docs/getting-started.md)}
+    command:
+      - sh
+      - -c
+      - psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'umami'" | grep -q 1 || createdb umami
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  umami:
+    # The version read in docs/vendor/umami/send-api.md.
+    image: ghcr.io/umami-software/umami:3.5.1
+    profiles: [analytics]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/umami
+      # Not a secret: this Umami answers only this computer.
+      APP_SECRET: local-only-not-a-secret
+      # Umami would otherwise tell its makers about this installation and ask for new versions.
+      DISABLE_TELEMETRY: '1'
+      DISABLE_UPDATES: '1'
+    ports:
+      - '127.0.0.1:${UMAMI_PORT:-3013}:3000'
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://127.0.0.1:3000/api/heartbeat']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    depends_on:
+      umami-database:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   seaweedfs-data:

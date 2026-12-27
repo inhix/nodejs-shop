@@ -7,6 +7,8 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { getLocale, getTranslations } from 'next-intl/server';
 
+import { analyticsOn } from '../../../analytics/umami';
+import { StepCounter } from '../../../analytics/visit-counter';
 import { getApiClient } from '../../../api-client';
 import { load } from '@shop/next-session/api-result';
 import { getCart } from '../../../cart/load-cart';
@@ -52,6 +54,7 @@ export default async function CheckoutPage() {
   const options = await checkoutOptions();
   return (
     <div className="flex flex-col gap-6">
+      {cart.ok && !blocked && analyticsOn() && <StepCounter step="checkout" />}
       <h1 className="text-[2.75rem] leading-tight font-semibold max-md:text-[2rem]">
         {t('title')}
       </h1>

@@ -233,7 +233,7 @@ Besides the points marked "phase 8" below:
 | V14.1.2 | Fixed | The same page, per level (#585) |
 | V14.2.1 | Accepted | Tokens travel in headers, cookies or the URL fragment. Staff search by phone or email in the address, and Nova Poshta's print address holds our key by their design; the API's log drops both, the load balancer's must too (phase 8) |
 | V14.2.2 | Met | The storefront's server cache is used by a client without session or cookies (`apps/storefront/src/public-api-client.ts`, `kept-api-client.ts`) |
-| V14.2.3 | Met | No analytics or third-party scripts; Claude gets hand-picked fields without customer data (docs/adr/0038, checked in assistant/); a request to the developer warns about phones and emails and is sent by a person (apps/admin/src/assistant/request-form.tsx). What staff type in the chat themselves does reach Anthropic |
+| V14.2.3 | Met | No third-party scripts. Visits are counted by the shop's own Umami, which gets page addresses without order IDs, searches or tokens (docs/adr/0047); Claude gets hand-picked fields without customer data (docs/adr/0038, checked in assistant/); a request to the developer warns about phones and emails and is sent by a person (apps/admin/src/assistant/request-form.tsx). What staff type in the chat themselves does reach Anthropic |
 | V14.2.4 | Fixed | An administrator can delete a customer's account (#599), besides the existing clean-up jobs. Contacts on old orders: once the legal period is known |
 | V14.3.1 | Fixed | Signing out also forgets the guest orders this browser could open (#595) |
 | V14.3.2 | Met | Pages that read cookies are rendered per request and sent as `private, no-store`; printed waybills and the helper set it themselves. Browsers never call the API directly |

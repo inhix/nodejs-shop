@@ -14,6 +14,8 @@ interface MockState {
   cookies: Map<string, string>;
   sets: { name: string; value: string; options: Record<string, unknown> }[];
   calls: Call[];
+  /** What was counted for the reports (#676). */
+  steps: string[];
   answers: Map<string, Answer>;
   session: string | undefined;
   refreshed: number;
@@ -25,6 +27,7 @@ const state = vi.hoisted((): MockState => ({
   cookies: new Map(),
   sets: [],
   calls: [],
+  steps: [],
   answers: new Map(),
   session: undefined,
   refreshed: 0,
@@ -68,6 +71,13 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@shop/next-session/session', () => ({
   getSessionToken: () => Promise.resolve(state.session),
+}));
+
+vi.mock('../analytics/count-step', () => ({
+  countStep: (step: string) => {
+    state.steps.push(step);
+    return Promise.resolve();
+  },
 }));
 
 vi.mock('../api-client', () => ({
@@ -165,6 +175,7 @@ describe('placeOrder', () => {
     state.session = undefined;
     state.refreshed = 0;
     state.next = [];
+    state.steps = [];
   });
 
   it("places a guest's cash-on-delivery order, keeps its token, and opens the order", async () => {
@@ -406,6 +417,7 @@ describe('placeOrder', () => {
     state.answers.set('/store/checkout', 'throw');
 
     expect(await placeOrder(IDLE, form())).toMatchObject({ formError: 'unavailable' });
+    expect(state.steps).toEqual([]);
   });
 
   it.each<[string, Answer]>([
@@ -426,6 +438,8 @@ describe('placeOrder', () => {
       expect(state.calls.map((call) => call.header['idempotency-key'])).toEqual([KEY, KEY]);
       expect(target).toEqual({ href: `/orders/${ORDER}`, locale: 'uk' });
       expect(written()['__Host-orders']).toBe(`${ORDER}.${ORDER_TOKEN}`);
+      // Two tries, one order in the reports (#676).
+      expect(state.steps).toEqual(['order']);
     },
   );
 

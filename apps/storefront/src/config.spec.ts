@@ -28,6 +28,21 @@ describe('parseConfig', () => {
     });
   });
 
+  // #676: Umami needs both; half of them is a mistake, not "off".
+  it('takes both analytics settings or neither', () => {
+    const ANALYTICS_SITE_ID = '0193b6d0-0000-4000-8000-000000000001';
+    expect(
+      parseConfig({ ...valid, ANALYTICS_URL: 'http://umami:3000/', ANALYTICS_SITE_ID }),
+    ).toMatchObject({ ANALYTICS_URL: 'http://umami:3000', ANALYTICS_SITE_ID });
+    expect(
+      parseConfig({ ...valid, ANALYTICS_URL: '', ANALYTICS_SITE_ID: '' }).ANALYTICS_URL,
+    ).toBeUndefined();
+    expect(() => parseConfig({ ...valid, ANALYTICS_URL: 'http://umami:3000' })).toThrow(
+      'ANALYTICS_SITE_ID',
+    );
+    expect(() => parseConfig({ ...valid, ANALYTICS_SITE_ID })).toThrow('ANALYTICS_URL');
+  });
+
   // #338: absolute addresses for canonical tags, the sitemap and robots.txt.
   it('keeps STOREFRONT_URL as an origin, and refuses one with a path', () => {
     expect(

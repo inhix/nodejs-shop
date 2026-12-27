@@ -23,6 +23,7 @@ import { cookies } from 'next/headers';
 import { redirect as redirectTo } from 'next/navigation';
 import { z } from 'zod';
 
+import { countStep } from '../analytics/count-step';
 import { getApiClient } from '../api-client';
 import type { ApiError } from '@shop/next-session/api-error';
 import { toApiError, UNKNOWN_ERROR_CODE } from '@shop/next-session/api-error';
@@ -249,6 +250,7 @@ async function earlierOrder(
 
 /** After an order: the API emptied the cart, and a guest's token opens the order here. */
 async function keepOrder({ orderId, accessToken }: PlacedOrderResponse): Promise<void> {
+  await countStep('order');
   const jar = await cookies();
   for (const write of cartCookies(undefined, { lines: [] }))
     jar.set(write.name, write.value, write.options);
