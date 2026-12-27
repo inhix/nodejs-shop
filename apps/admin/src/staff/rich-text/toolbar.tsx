@@ -5,6 +5,7 @@ import {
   Bold,
   Heading2,
   Heading3,
+  ImagePlus,
   Italic,
   Link,
   List,
@@ -16,8 +17,10 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 
+import { FloatingBox } from './floating-box';
+import { ImageBox } from './image-box';
 import { linkHref } from './link-href';
 
 const TOOLS = [
@@ -29,6 +32,7 @@ const TOOLS = [
   'numbers',
   'link',
   'unlink',
+  'image',
   'undo',
   'redo',
 ] as const;
@@ -43,6 +47,7 @@ const ICONS: Readonly<Record<Tool, LucideIcon>> = {
   numbers: ListOrdered,
   link: Link,
   unlink: Unlink,
+  image: ImagePlus,
   undo: Undo2,
   redo: Redo2,
 };
@@ -57,7 +62,7 @@ const PRESSED: Partial<Record<Tool, (editor: Editor) => boolean>> = {
   numbers: (editor) => editor.isActive('orderedList'),
 };
 
-const RUN: Readonly<Record<Exclude<Tool, 'link'>, (editor: Editor) => void>> = {
+const RUN: Readonly<Record<Exclude<Tool, 'link' | 'image'>, (editor: Editor) => void>> = {
   heading: (editor) => editor.chain().toggleHeading({ level: 2 }).run(),
   subheading: (editor) => editor.chain().toggleHeading({ level: 3 }).run(),
   bold: (editor) => editor.chain().toggleBold().run(),
@@ -83,7 +88,8 @@ interface ToolbarProps {
 export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
   const t = useTranslations('RichText');
   const [stop, setStop] = useState<Tool>('heading');
-  const [linking, setLinking] = useState(false);
+  /** The tool whose box is open. */
+  const [asking, setAsking] = useState<'link' | 'image' | null>(null);
   const state = useEditorState({
     editor,
     selector: ({ editor: now }) =>
@@ -101,21 +107,21 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
           },
   });
 
-  const closeLink = () => {
-    setLinking(false);
+  const closeBox = () => {
+    setAsking(null);
     editor?.view.focus();
   };
-  // Back in the text, the box would only cover it.
+  // Back in the text, the link's box would only cover it. A photo's stays: it may be on its way.
   useEffect(() => {
-    if (!linking || editor === null) return;
+    if (asking !== 'link' || editor === null) return;
     const close = () => {
-      setLinking(false);
+      setAsking(null);
     };
     editor.on('focus', close);
     return () => {
       editor.off('focus', close);
     };
-  }, [linking, editor]);
+  }, [asking, editor]);
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = TOOLS.indexOf(stop);
@@ -156,7 +162,7 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
               title={t(tool)}
               aria-label={t(tool)}
               aria-pressed={tool in PRESSED ? pressed : undefined}
-              aria-expanded={tool === 'link' ? linking : undefined}
+              aria-expanded={tool === 'link' || tool === 'image' ? asking === tool : undefined}
               aria-disabled={off}
               tabIndex={tool === stop ? 0 : -1}
               className={cn(
@@ -171,9 +177,10 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
               onClick={() => {
                 setStop(tool);
                 if (editor === null || off) return;
-                if (tool === 'link' && !linking) setLinking(true);
-                else if (tool === 'link') closeLink();
-                else {
+                if (tool === 'link' || tool === 'image') {
+                  if (asking === tool) closeBox();
+                  else setAsking(tool);
+                } else {
                   RUN[tool](editor);
                   // Tiptap's own `focus()` waits a frame, and the first letters would be lost.
                   editor.view.focus();
@@ -185,8 +192,11 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
           );
         })}
       </div>
-      {linking && !disabled && editor !== null && (
-        <LinkBox editor={editor} controls={controls} onClose={closeLink} />
+      {asking === 'link' && !disabled && editor !== null && (
+        <LinkBox editor={editor} controls={controls} onClose={closeBox} />
+      )}
+      {asking === 'image' && !disabled && editor !== null && (
+        <ImageBox editor={editor} controls={controls} onClose={closeBox} />
       )}
     </div>
   );
@@ -198,30 +208,12 @@ interface LinkBoxProps {
   onClose: () => void;
 }
 
-/** Room for the box with its hint and an error, in pixels. */
-const LINK_BOX_HEIGHT = 190;
-
-/**
- * Right under the selected words, or over them near the bottom of the window. It floats, so the
- * text and the page stay where they are (owner).
- */
-function besideSelection({ view, state }: Editor): CSSProperties {
-  const frame = view.dom.closest('[data-rich-text]')?.getBoundingClientRect();
-  if (frame === undefined) return {};
-  // Words scrolled out of a long text: at the text's edge.
-  const within = (y: number) => Math.min(Math.max(y, frame.top), frame.bottom);
-  const under = within(view.coordsAtPos(state.selection.to).bottom);
-  if (under + LINK_BOX_HEIGHT <= window.innerHeight) return { top: under - frame.top + 6 };
-  return { bottom: frame.bottom - within(view.coordsAtPos(state.selection.from).top) + 6 };
-}
-
-/** Where the selected words lead. Not a form of its own: it is inside one. */
+/** Where the selected words lead. */
 function LinkBox({ editor, controls, onClose }: LinkBoxProps) {
   const t = useTranslations('RichText');
   const { href } = editor.getAttributes('link');
   const [typed, setTyped] = useState(typeof href === 'string' ? href : '');
   const [wrong, setWrong] = useState(false);
-  const [place] = useState(() => besideSelection(editor));
   const address = useRef<HTMLInputElement>(null);
   useEffect(() => {
     address.current?.focus({ preventScroll: true });
@@ -236,17 +228,7 @@ function LinkBox({ editor, controls, onClose }: LinkBoxProps) {
     onClose();
   };
   return (
-    <div
-      style={place}
-      className="absolute inset-x-2 z-10 flex flex-col gap-2 border border-foreground bg-background p-2.5 shadow-md"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose();
-        // Enter in a field saves the whole form.
-        if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
-        event.preventDefault();
-        if (!event.nativeEvent.isComposing) save();
-      }}
-    >
+    <FloatingBox editor={editor} height={190} onEnter={save} onClose={onClose}>
       <FormField
         name={`${controls}-link`}
         label={t('address')}
@@ -268,6 +250,6 @@ function LinkBox({ editor, controls, onClose }: LinkBoxProps) {
           {t('cancel')}
         </Button>
       </div>
-    </div>
+    </FloatingBox>
   );
 }

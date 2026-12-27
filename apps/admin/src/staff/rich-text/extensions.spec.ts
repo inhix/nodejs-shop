@@ -1,10 +1,13 @@
-import { plainRichText, richTextMarkdown } from '@shop/ui/rich-text';
+import { textImages } from '@shop/contracts';
+import { parseRichText, plainRichText, richTextMarkdown } from '@shop/ui/rich-text';
+import { getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import type { MarkdownExtensionOptions } from '@tiptap/markdown';
 import type { JSONContent } from '@tiptap/react';
 import { describe, expect, it } from 'vitest';
 
 import { richTextExtensions } from './extensions';
+import { withImagesApart } from './text-image';
 
 /** The editor's reading and writing, without a browser. */
 const manager = new MarkdownManager({
@@ -61,5 +64,53 @@ describe('the editor of category and product texts (#636)', () => {
     ];
     const document = { type: 'doc', content: [{ type: 'paragraph', content: lines }] };
     expect(manager.parse(manager.serialize(document))).toEqual(document);
+  });
+
+  describe('images', () => {
+    const key = 'texts/019b5e6a-1111-7222-8333-444455556666-1200x800.jpg';
+    const other = key.replace('6666-', '7777-');
+    const schema = getSchema(richTextExtensions());
+    const opened = (markdown: string) => {
+      const document = manager.parse(withImagesApart(markdown));
+      // What the editor could not hold it would drop without a word.
+      schema.nodeFromJSON(document).check();
+      return document;
+    };
+
+    it('are written the way they are read, whatever the description says', () => {
+      const text = `До\n\n![Сукня \\[льон\\] "R&D" 5*3*2](${key})\n\n![Б](${other})\n\n- після`;
+      const document = opened(text);
+      expect(document.content?.[1]).toEqual({
+        type: 'image',
+        attrs: { src: key, alt: 'Сукня [льон] "R&D" 5*3*2' },
+      });
+      expect(manager.serialize(document)).toBe(text);
+      expect(parseRichText(text)[1]).toMatchObject({ key, alt: 'Сукня [льон] "R&D" 5*3*2' });
+    });
+
+    it.each([
+      [`До ![а](${key}) після`, ['paragraph', 'image', 'paragraph']],
+      [`До\n![а](${key})\n![б](${other})`, ['paragraph', 'image', 'image']],
+      [
+        `- один ![а](${key})\n- ![б](${other})\n- два\n\nдалі`,
+        ['bulletList', 'image', 'image', 'paragraph'],
+      ],
+      [`## Льон ![а](${key})\n\nдалі`, ['heading', 'image', 'paragraph']],
+    ])('stand between paragraphs, wherever they were: %j', (text, types) => {
+      const document = opened(text);
+      expect(document.content?.map(({ type }) => type)).toEqual(types);
+      const words = (markdown: string) =>
+        plainRichText(markdown.replace(/!\[.\]\([^)]+\)/g, ''))
+          .replace(/\s+/g, ' ')
+          .trim();
+      expect(words(manager.serialize(document))).toBe(words(text));
+      expect(textImages(manager.serialize(document))).toEqual(textImages(text));
+    });
+
+    it('from another address stay out', () => {
+      const text = '![а](https://shop.example/a.png)';
+      expect(JSON.stringify(opened(text))).not.toContain('"image"');
+      expect(withImagesApart(text)).toBe(text);
+    });
   });
 });
