@@ -1,5 +1,7 @@
 // A build error if a client component imports this file: its values must not reach the browser (#147).
 import 'server-only';
+import { isAbsolute } from 'node:path';
+
 import { z } from 'zod';
 
 /** LiqPay's checkout, where its payment form is posted (docs/vendor/liqpay). */
@@ -94,6 +96,16 @@ export const configSchema = z
     SHOP_NAME_EN: shopNameField,
     SHOP_DESCRIPTION_UK: sellerField,
     SHOP_DESCRIPTION_EN: sellerField,
+    /**
+     * A folder on the server with the shop's own pictures (#666, ADR 0045): `logo`, `icon` and
+     * `share`. Read when the shop starts, see `shop-files.ts`. Unset: its name as text, no pictures.
+     */
+    SHOP_FILES_DIR: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value === '' ? undefined : value))
+      .refine((value) => value === undefined || isAbsolute(value), 'Expected an absolute path'),
     /**
      * The seller's details on the legal pages and in the shop's structured data (#340): never
      * committed. Optional while the shop is not indexable (a placeholder shows instead), required

@@ -65,6 +65,17 @@ export default function config(phase: string): NextConfig {
     headers: () =>
       Promise.resolve([
         { source: '/:path*', headers: securityHeaders(phase === PHASE_DEVELOPMENT_SERVER) },
+        // The shop's own pictures (#666). An SVG opened by itself is a page of this origin: it may
+        // draw, and nothing else. Here, because these headers replace a route's own; the last wins.
+        {
+          source: '/shop-files/:file',
+          headers: [
+            {
+              key: 'Content-Security-Policy',
+              value: "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            },
+          ],
+        },
       ]),
   });
 }

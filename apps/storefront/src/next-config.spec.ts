@@ -35,7 +35,12 @@ describe('next.config', () => {
   // #128, F4: nothing may frame the storefront, and scripts come from this origin only.
   it('sends the security headers on every path', async () => {
     const rules = await config(PHASE_PRODUCTION_SERVER).headers?.();
-    expect(rules).toEqual([{ source: '/:path*', headers: securityHeaders(false) }]);
+    expect(rules?.[0]).toEqual({ source: '/:path*', headers: securityHeaders(false) });
+    // The only exception is stricter: a logo opened by itself may run nothing (#666).
+    expect(rules?.slice(1).map(({ source }) => source)).toEqual(['/shop-files/:file']);
+    expect(header(rules?.[1]?.headers ?? [], 'Content-Security-Policy')).toMatch(
+      /^default-src 'none';.* sandbox$/,
+    );
     const headers = securityHeaders(false);
     expect(header(headers, 'Content-Security-Policy')).toBe(
       "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +

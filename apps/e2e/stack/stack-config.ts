@@ -149,7 +149,11 @@ export function adminApiEnv(keys: StorageKeys): Record<string, string> {
 }
 
 /** The storefront's extra setting then: photos come from the storage. */
-export const ADMIN_STOREFRONT_ENV: Record<string, string> = { ASSETS_BASE_URL: MEDIA };
+export const ADMIN_STOREFRONT_ENV: Record<string, string> = {
+  ASSETS_BASE_URL: MEDIA,
+  // The shop's own pictures (#666); the other stack shows its name as text.
+  SHOP_FILES_DIR: join(import.meta.dirname, '..', 'shop-files'),
+};
 
 export const ADMIN_ENV: Record<string, string> = {
   NODE_ENV: 'production',

@@ -1,20 +1,28 @@
 import { useTranslations } from 'next-intl';
+import Image from 'next/image';
 
 import { AccountLink } from '../account/account-link';
 import { CartLink } from '../cart/cart-link';
 import { Link } from '../i18n/navigation';
+import type { ShopPicture } from '../shop-files/shop-files';
 import { CatalogNavMenu } from './catalog-nav-menu';
 import { HeaderSearch } from './header-search';
 import { NAV_ITEMS } from './nav-items';
 import { SiteMenu } from './site-menu';
 
 /**
- * The site header in design E1 (#349, ADR 0030):
+ * The site header in design E1 (#349, ADR 0030), with the shop's logo if it has one (#666):
  * - from 1024 px: the shop's name, the main sections, search, "Увійти" and "Кошик · 2";
  * - 768–1023 px: the menu button, the name, search, and account and cart icons;
  * - below 768 px: the same, with search on its own row, so the page never widens (#342).
  */
-export function SiteHeader({ shopName }: { shopName: string }) {
+export function SiteHeader({
+  shopName,
+  logo,
+}: {
+  shopName: string;
+  logo: Pick<ShopPicture, 'path' | 'width' | 'height'> | undefined;
+}) {
   const t = useTranslations();
   return (
     <header className="border-b border-foreground">
@@ -24,7 +32,19 @@ export function SiteHeader({ shopName }: { shopName: string }) {
           href="/"
           className="font-heading text-2xl font-semibold max-md:min-w-0 max-md:flex-1 max-md:wrap-anywhere lg:text-[1.75rem]"
         >
-          {shopName}
+          {logo === undefined ? (
+            shopName
+          ) : (
+            <Image
+              unoptimized
+              preload
+              src={logo.path}
+              alt={shopName}
+              width={logo.width}
+              height={logo.height}
+              className="h-10 w-auto max-w-full object-contain object-left lg:max-w-60"
+            />
+          )}
         </Link>
         <nav aria-label={t('Header.nav')} className="hidden lg:block">
           <ul className="flex gap-5 text-[0.9375rem] font-medium">

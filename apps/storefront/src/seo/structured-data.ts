@@ -42,13 +42,14 @@ export function breadcrumbList(items: readonly { name: string; url: string }[]) 
  * schema.org Organization for the home page (#340): the shop's name, the seller's as its legal
  * name (#666), the shop's address and whichever contacts are set.
  */
-export function organizationData(seller: SellerDetails, shopName: string) {
+export function organizationData(seller: SellerDetails, shopName: string, logoUrl?: string) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     name: shopName,
     ...(seller.sellerName === undefined ? {} : { legalName: seller.sellerName }),
     url: seller.shopUrl,
+    ...(logoUrl === undefined ? {} : { logo: logoUrl }),
     ...(seller.sellerEmail === undefined ? {} : { email: seller.sellerEmail }),
     ...(seller.sellerPhone === undefined ? {} : { telephone: seller.sellerPhone }),
     ...(seller.sellerAddress === undefined ? {} : { address: seller.sellerAddress }),
