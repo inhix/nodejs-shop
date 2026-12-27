@@ -1,14 +1,22 @@
 import { useTranslations } from 'next-intl';
 
+import { ContactIcons } from '../contact/contact-icons';
+import type { ContactLink } from '../contact/contact-links';
 import { Link } from '../i18n/navigation';
 import { LEGAL_PAGES } from '../legal/legal-text';
 import { LanguageSwitcher } from './language-switcher';
 
 /**
- * The site footer (#340), on E1's cream (#349): the information and legal pages, the language
- * (decision 3) and the copyright line.
+ * The site footer (#340), on E1's cream (#349): the information and legal pages, the shop's social
+ * media and messengers (#685), the language (decision 3) and the copyright line.
  */
-export function SiteFooter({ shopName }: { shopName: string }) {
+export function SiteFooter({
+  shopName,
+  contactLinks,
+}: {
+  shopName: string;
+  contactLinks: readonly ContactLink[];
+}) {
   const t = useTranslations('Footer');
   const tLegal = useTranslations('Legal');
   return (
@@ -28,6 +36,8 @@ export function SiteFooter({ shopName }: { shopName: string }) {
             ))}
           </ul>
         </nav>
+        {/* As tall as a finger, but on the line of the texts beside them. */}
+        <ContactIcons links={contactLinks} className="lg:-my-3" />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <LanguageSwitcher />
           <p>{t('copyright', { year: new Date().getFullYear(), shop: shopName })}</p>

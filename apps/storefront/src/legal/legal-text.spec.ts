@@ -143,5 +143,9 @@ describe('organizationData', () => {
       telephone: '+380671234567',
     });
     expect(organizationData({ shopUrl: SHOP }, 'Магазин')).not.toHaveProperty('legalName');
+    const page = 'https://www.instagram.com/shop';
+    expect(organizationData({ shopUrl: SHOP }, 'Магазин', undefined, [page])).toMatchObject({
+      sameAs: [page],
+    });
   });
 });
