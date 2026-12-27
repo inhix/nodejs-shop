@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+
 import { Inject, Logger, Module } from '@nestjs/common';
 import type { DynamicModule, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { createClient } from 'redis';
@@ -43,7 +45,14 @@ export type RedisClient = ReturnType<typeof createRedisClient>;
 /** Provides `REDIS_CLIENT` app-wide. Connects in the background: Redis being down never blocks boot. */
 @Module({})
 export class RedisModule implements OnModuleInit, OnApplicationShutdown {
-  constructor(@Inject(REDIS_CLIENT) private readonly client: RedisClient) {}
+  /** A connection is being opened right now: not while waiting for the next try, nor once open. */
+  private opening = false;
+
+  constructor(@Inject(REDIS_CLIENT) private readonly client: RedisClient) {
+    client.on('reconnecting', () => (this.opening = true));
+    client.on('connect', () => (this.opening = false));
+    client.on('error', () => (this.opening = false));
+  }
 
   static forRoot(redisUrl: string): DynamicModule {
     return {
@@ -55,6 +64,7 @@ export class RedisModule implements OnModuleInit, OnApplicationShutdown {
   }
 
   onModuleInit(): void {
+    this.opening = true;
     // Not awaited on purpose. It resolves once connected and retries forever until then;
     // it rejects only if the client is closed while still connecting.
     this.client.connect().catch((error: unknown) => {
@@ -62,7 +72,12 @@ export class RedisModule implements OnModuleInit, OnApplicationShutdown {
     });
   }
 
-  onApplicationShutdown(): void {
+  async onApplicationShutdown(): Promise<void> {
+    // destroy() does not stop a connection that is just being opened: it would open and stay. Both
+    // events come within `connectTimeout`; `once` rejects on `error`.
+    if (this.opening && this.client.isOpen) {
+      await once(this.client, 'connect').catch(() => undefined);
+    }
     // destroy() also stops a reconnect loop that is still running.
     if (this.client.isOpen) {
       this.client.destroy();
