@@ -64,7 +64,21 @@ test('staff write a category text and how pages look in Google, and the shop sho
   for (let left = 'І для суконь'.length; left > 0; left--) {
     await page.keyboard.press('Shift+ArrowLeft');
   }
+  // The link box opens over the page: neither the text nor the page moves (owner).
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await text.evaluate((element) => {
+    element.scrollIntoView({ block: 'end' });
+  });
+  const place = () =>
+    text.evaluate((element) => [
+      Math.round(window.scrollY),
+      Math.round(element.getBoundingClientRect().top),
+      document.documentElement.scrollHeight,
+    ]);
+  const before = await place();
   await tool('Посилання').click();
+  await expect(page.getByLabel('Адреса посилання')).toBeFocused();
+  expect(await place()).toEqual(before);
   await page.getByLabel('Адреса посилання').fill('не адреса');
   // Enter adds the link; in another field it would save the form.
   await page.keyboard.press('Enter');
@@ -77,6 +91,7 @@ test('staff write a category text and how pages look in Google, and the shop sho
     '/catalog',
   );
   await expect(text).toBeFocused();
+  expect(await place()).toEqual(before);
   await page.getByText('Як сторінка виглядає в Google').click();
   await page.getByLabel('Заголовок для Google українською').fill('Мереживо на метраж');
   const preview = page.getByRole('figure', { name: 'Приблизно так у Google', exact: true });

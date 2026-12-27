@@ -15,8 +15,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 
 import { linkHref } from './link-href';
 
@@ -101,6 +101,22 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
           },
   });
 
+  const closeLink = () => {
+    setLinking(false);
+    editor?.view.focus();
+  };
+  // Back in the text, the box would only cover it.
+  useEffect(() => {
+    if (!linking || editor === null) return;
+    const close = () => {
+      setLinking(false);
+    };
+    editor.on('focus', close);
+    return () => {
+      editor.off('focus', close);
+    };
+  }, [linking, editor]);
+
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = TOOLS.indexOf(stop);
     const next = {
@@ -155,7 +171,8 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
               onClick={() => {
                 setStop(tool);
                 if (editor === null || off) return;
-                if (tool === 'link') setLinking(!linking);
+                if (tool === 'link' && !linking) setLinking(true);
+                else if (tool === 'link') closeLink();
                 else {
                   RUN[tool](editor);
                   // Tiptap's own `focus()` waits a frame, and the first letters would be lost.
@@ -169,14 +186,7 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
         })}
       </div>
       {linking && !disabled && editor !== null && (
-        <LinkBox
-          editor={editor}
-          controls={controls}
-          onClose={() => {
-            setLinking(false);
-            editor.view.focus();
-          }}
-        />
+        <LinkBox editor={editor} controls={controls} onClose={closeLink} />
       )}
     </div>
   );
@@ -188,12 +198,34 @@ interface LinkBoxProps {
   onClose: () => void;
 }
 
+/** Room for the box with its hint and an error, in pixels. */
+const LINK_BOX_HEIGHT = 190;
+
+/**
+ * Right under the selected words, or over them near the bottom of the window. It floats, so the
+ * text and the page stay where they are (owner).
+ */
+function besideSelection({ view, state }: Editor): CSSProperties {
+  const frame = view.dom.closest('[data-rich-text]')?.getBoundingClientRect();
+  if (frame === undefined) return {};
+  // Words scrolled out of a long text: at the text's edge.
+  const within = (y: number) => Math.min(Math.max(y, frame.top), frame.bottom);
+  const under = within(view.coordsAtPos(state.selection.to).bottom);
+  if (under + LINK_BOX_HEIGHT <= window.innerHeight) return { top: under - frame.top + 6 };
+  return { bottom: frame.bottom - within(view.coordsAtPos(state.selection.from).top) + 6 };
+}
+
 /** Where the selected words lead. Not a form of its own: it is inside one. */
 function LinkBox({ editor, controls, onClose }: LinkBoxProps) {
   const t = useTranslations('RichText');
   const { href } = editor.getAttributes('link');
   const [typed, setTyped] = useState(typeof href === 'string' ? href : '');
   const [wrong, setWrong] = useState(false);
+  const [place] = useState(() => besideSelection(editor));
+  const address = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    address.current?.focus({ preventScroll: true });
+  }, []);
   const save = () => {
     const to = linkHref(typed);
     if (to === undefined) {
@@ -205,7 +237,8 @@ function LinkBox({ editor, controls, onClose }: LinkBoxProps) {
   };
   return (
     <div
-      className="flex flex-col gap-2 border-t border-input p-2.5"
+      style={place}
+      className="absolute inset-x-2 z-10 flex flex-col gap-2 border border-foreground bg-background p-2.5 shadow-md"
       onKeyDown={(event) => {
         if (event.key === 'Escape') onClose();
         // Enter in a field saves the whole form.
@@ -221,7 +254,7 @@ function LinkBox({ editor, controls, onClose }: LinkBoxProps) {
         error={wrong ? t('addressWrong') : undefined}
         value={typed}
         autoComplete="off"
-        autoFocus
+        ref={address}
         onChange={(event) => {
           setTyped(event.target.value);
           setWrong(false);

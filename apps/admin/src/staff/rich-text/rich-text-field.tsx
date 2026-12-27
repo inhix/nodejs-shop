@@ -104,8 +104,9 @@ export function RichTextField({
       </Label>
       <input ref={input} type="hidden" name={name} value={value} />
       <div
+        data-rich-text
         className={cn(
-          'border border-input focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50',
+          'relative border border-input focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50',
           error !== undefined && 'border-destructive',
           disabled && 'opacity-50',
         )}
