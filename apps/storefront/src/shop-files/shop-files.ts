@@ -1,9 +1,12 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ConfigValidationError, getConfig } from '../config';
+import { readLegalTexts } from '../legal/own-legal-texts';
+import type { LegalTexts } from '../legal/own-legal-texts';
+import { entriesIn } from './folder';
 import { pictureSize } from './picture-size';
 import type { PictureFormat, PictureSize } from './picture-size';
 
@@ -47,15 +50,38 @@ const RULES: Record<ShopPictureName, Rule> = {
 
 const MIN_PNG_ICON = 180;
 
+const LEGAL_FOLDER = 'legal';
+
+export interface ShopFiles {
+  readonly pictures: ShopPictures;
+  /** Undefined without a `legal` folder: the general texts of this repository are shown. */
+  readonly legalTexts: LegalTexts | undefined;
+}
+
 /**
- * The shop's own pictures from a folder on its server (#666, ADR 0045). Every problem is found when
- * the shop starts, a mistyped file name too: a logo that silently does not show is found by a
- * customer. Folders, hidden files and `README.md` are left alone.
+ * The shop's own pictures and legal texts from a folder on its server (#666, ADR 0045). Every
+ * problem is found when the shop starts, a mistyped name too: a logo or a contract that silently
+ * does not show is found by a customer. Hidden files and `README.md` are left alone.
  */
-export function readShopPictures(directory: string): ShopPictures {
+export function readShopFiles(directory: string): ShopFiles {
   const issues: string[] = [];
+  const { files, folders } = entriesIn(directory);
+  const pictures = readPictures(directory, files, issues);
+  const legalTexts = folders.includes(LEGAL_FOLDER)
+    ? readLegalTexts(join(directory, LEGAL_FOLDER), issues)
+    : undefined;
+  for (const folder of folders.filter((name) => name !== LEGAL_FOLDER)) {
+    issues.push(`${folder}/: the only folder expected here is ${LEGAL_FOLDER}/`);
+  }
+  if (issues.length > 0) {
+    throw new ConfigValidationError(issues.map((issue) => `SHOP_FILES_DIR: ${issue}`));
+  }
+  return { pictures, legalTexts };
+}
+
+function readPictures(directory: string, files: readonly string[], issues: string[]): ShopPictures {
   const pictures: ShopPictures = {};
-  for (const file of filesIn(directory)) {
+  for (const file of files) {
     const [, name, format] = /^(logo|icon|share)\.(svg|png|jpg)$/.exec(file) ?? [];
     const rule = RULES[name as ShopPictureName] as Rule | undefined;
     if (!rule?.formats.includes(format as PictureFormat)) {
@@ -68,9 +94,6 @@ export function readShopPictures(directory: string): ShopPictures {
       else pictures[name as ShopPictureName] = picture;
     }
   }
-  if (issues.length > 0) {
-    throw new ConfigValidationError(issues.map((issue) => `SHOP_FILES_DIR: ${issue}`));
-  }
   return pictures;
 }
 
@@ -78,18 +101,6 @@ function expectedNames(): string {
   return Object.entries(RULES)
     .flatMap(([name, { formats }]) => formats.map((format) => `${name}.${format}`))
     .join(', ');
-}
-
-function filesIn(directory: string): string[] {
-  try {
-    return readdirSync(/* turbopackIgnore: true */ directory, { withFileTypes: true })
-      .filter((entry) => !entry.isDirectory())
-      .map(({ name }) => name)
-      .filter((name) => !name.startsWith('.') && name !== 'README.md')
-      .toSorted();
-  } catch {
-    throw new ConfigValidationError(['SHOP_FILES_DIR: the folder cannot be read']);
-  }
 }
 
 /** The picture, or what is wrong with it. */
@@ -121,11 +132,16 @@ function readPicture(
   return { ...size, path: `/shop-files/${file}?v=${version}`, format, version, content };
 }
 
-let kept: ShopPictures | undefined;
+let kept: ShopFiles | undefined;
 
-/** The pictures, read once per server process; none without `SHOP_FILES_DIR`. */
-export function shopPictures(): ShopPictures {
+/** The shop's own files, read once per server process; none without `SHOP_FILES_DIR`. */
+export function shopFiles(): ShopFiles {
   const directory = getConfig().SHOP_FILES_DIR;
-  kept ??= directory === undefined ? {} : readShopPictures(directory);
+  kept ??=
+    directory === undefined ? { pictures: {}, legalTexts: undefined } : readShopFiles(directory);
   return kept;
+}
+
+export function shopPictures(): ShopPictures {
+  return shopFiles().pictures;
 }

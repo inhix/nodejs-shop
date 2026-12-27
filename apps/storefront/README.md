@@ -173,7 +173,8 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   per request (`src/legal/`). `{{sellerName}}` and the other placeholders are filled in, escaped,
   from the `SELLER_*` settings (optional locally, required once `STOREFRONT_INDEXABLE=true`);
   a missing one shows "[буде додано]". The Ukrainian texts are binding; English pages say so. The
-  texts are **drafts** to be reviewed by the owner or a lawyer before launch (#184). The
+  texts are **drafts** to be reviewed by the owner or a lawyer before launch (#184); the real shop's own ones come
+  from its server (`docs/runbooks/shop-files.md`). The
   standalone build ships the folder through `outputFileTracingIncludes`. A test keeps each
   English text's sections and placeholders in step with the Ukrainian one.
 - `GET /api/delivery/cities?q=` and `GET /api/delivery/points?cityId=` (`src/checkout/`): the

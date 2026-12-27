@@ -49,6 +49,26 @@ export function unknownPlaceholders(source: string): string[] {
 }
 
 /**
+ * What is wrong with a legal text from the shop's own folder (#666), if anything. Stricter than the
+ * test of this repository's texts, because nobody reviews those: `{{ sellerName }}` with spaces is
+ * no placeholder and would show as written.
+ */
+export function legalTextProblem(source: string): string | undefined {
+  if (!source.startsWith('# ')) return 'must start with a heading, "# …"';
+  const [unknown] = unknownPlaceholders(source);
+  if (unknown !== undefined) {
+    return `unknown {{${unknown}}}, expected one of ${[...FIELDS].join(', ')}`;
+  }
+  const left = /.{0,20}(?:\{\{|\}\}).{0,20}/.exec(source.replace(PLACEHOLDER, ''))?.[0];
+  if (left !== undefined) return `a placeholder is written as {{sellerName}}, not "${left}"`;
+  const html: string[] = [];
+  void markdown.walkTokens(markdown.lexer(source), (token) => {
+    if (token.type === 'html') html.push(token.raw.trim());
+  });
+  return html[0] === undefined ? undefined : `contains HTML, "${html[0].slice(0, 40)}"`;
+}
+
+/**
  * A legal text as HTML (#340). The Markdown is rendered first and the seller's details are put
  * in afterwards, escaped, so a value can neither change the formatting nor add markup. A detail
  * that is not set shows `missing` (e.g. "[буде додано]"), marked so it stands out; an unknown

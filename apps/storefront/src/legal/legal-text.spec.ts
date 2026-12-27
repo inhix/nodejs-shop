@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../messages/en.json';
 import uk from '../../messages/uk.json';
 import { organizationData } from '../seo/structured-data';
-import { LEGAL_PAGES, renderLegalText, unknownPlaceholders } from './legal-text';
+import { LEGAL_PAGES, legalTextProblem, renderLegalText, unknownPlaceholders } from './legal-text';
 
 const SHOP = 'https://shop.example.com';
 
@@ -57,6 +57,8 @@ describe('the legal texts (content/legal)', () => {
       const source = text(locale, page);
       expect(source.startsWith('# ')).toBe(true);
       expect(unknownPlaceholders(source)).toEqual([]);
+      // They are what a shop's own texts start from (#666).
+      expect(legalTextProblem(source)).toBeUndefined();
     }
   });
 
