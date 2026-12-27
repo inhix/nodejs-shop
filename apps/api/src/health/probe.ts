@@ -36,3 +36,13 @@ export function readinessStatus(checks: ReadinessChecks): ReadinessStatus {
   if (checks.redis === 'down') return 'degraded';
   return 'ok';
 }
+
+/** Runs `check` at most once per `ms`; whoever asks in between gets the same result. */
+export function reuseFor<T>(ms: number, check: () => Promise<T>): () => Promise<T> {
+  let recent: { readonly until: number; readonly result: Promise<T> } | undefined;
+  return () => {
+    const now = Date.now();
+    if (recent === undefined || recent.until <= now) recent = { until: now + ms, result: check() };
+    return recent.result;
+  };
+}

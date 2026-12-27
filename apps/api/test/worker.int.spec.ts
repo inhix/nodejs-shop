@@ -4,13 +4,17 @@ import { pathToFileURL } from 'node:url';
 import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ConfigValidationError, parseConfig } from '../src/config/config.js';
 import { outboxEvents } from '../src/platform/outbox/outbox.schema.js';
 import { JobRunner } from '../src/platform/queue/job-runner.js';
 import { createQueueRedisClient } from '../src/platform/queue/queue-redis.js';
+import { HEARTBEAT_TTL_S, hasHeartbeat } from '../src/platform/queue/worker-heartbeat.js';
+import { REDIS_CLIENT } from '../src/redis/redis.module.js';
+import type { RedisClient } from '../src/redis/redis.module.js';
 import { sessions, users } from '../src/users/users.schema.js';
+import { WorkerHeartbeat } from '../src/worker/heartbeat.js';
 import { JOB_HANDLERS } from '../src/worker/worker.module.js';
 import { bootstrapWorker, createWorker } from '../src/worker/worker-bootstrap.js';
 import type { StartedWorker } from '../src/worker/worker-bootstrap.js';
@@ -60,6 +64,14 @@ describe('worker process (real Postgres and Redis)', () => {
       status: 'ok',
       checks: { postgres: 'up', redis: 'up', workers: 'up', schedules: 'up', relay: 'up' },
     });
+  });
+
+  it('leaves its sign of life once it is ready (#671)', async () => {
+    const client = worker.app.get<RedisClient>(REDIS_CLIENT);
+    await client.del('worker:heartbeat'); // the timer may have left one already
+    await worker.app.get(WorkerHeartbeat).beat();
+    expect(await hasHeartbeat(client)).toBe(true);
+    expect(await client.ttl('worker:heartbeat')).toBeGreaterThan(HEARTBEAT_TTL_S - 10);
   });
 
   it('answers 404 for other paths and 405 for other methods', async () => {
@@ -266,6 +278,7 @@ describe('worker shutdown', () => {
       createTestDatabase(),
       new RedisContainer(composeImage('redis')).start(),
     ]);
+    const heartbeat = vi.spyOn(WorkerHeartbeat.prototype, 'start');
     const { app, healthPort } = await createWorker(
       parseConfig({
         ...UNUSED_STORAGE,
@@ -277,6 +290,10 @@ describe('worker shutdown', () => {
       { healthPort: 0, drainDelaySeconds: 1 },
     );
     expect((await fetch(`http://127.0.0.1:${String(healthPort)}/health/live`)).status).toBe(200);
+
+    // Without it the status page would stay red (#671).
+    expect(heartbeat).toHaveBeenCalledOnce();
+    heartbeat.mockRestore();
 
     await app.close();
 

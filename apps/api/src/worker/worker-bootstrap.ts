@@ -6,6 +6,7 @@ import { parseConfig } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
 import { WorkerLifecycle } from './worker-lifecycle.js';
 import { WorkerHealthServer } from './health-server.js';
+import { WorkerHeartbeat } from './heartbeat.js';
 import { WorkerModule } from './worker.module.js';
 import type { WorkerModuleOptions } from './worker.module.js';
 
@@ -43,6 +44,7 @@ export async function createWorker(
       .get(WorkerHealthServer)
       .listen(config.HOST, options.healthPort ?? config.PORT);
     await app.get(WorkerLifecycle).start();
+    app.get(WorkerHeartbeat).start();
     return { app, healthPort };
   } catch (error) {
     // E.g. the port is taken: close what started, so no job is cut off and no client leaks.

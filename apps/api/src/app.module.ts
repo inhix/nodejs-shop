@@ -37,6 +37,7 @@ export class AppModule {
           exclude: [
             { method: RequestMethod.GET, path: 'health/live' },
             { method: RequestMethod.GET, path: 'health/ready' },
+            { method: RequestMethod.GET, path: 'health/status' },
           ],
           pinoHttp: logDestination === undefined ? options : [options, logDestination],
         }),
