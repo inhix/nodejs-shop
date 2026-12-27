@@ -18,6 +18,8 @@ const sellerField = z
   .optional()
   .transform((value) => (value === '' ? undefined : value));
 
+const blankAsUnset = (value: unknown) => (value === '' ? undefined : value);
+
 /** The shop's name: one short line (it stands in the header and in every page's title). */
 const shopNameField = z
   .string()
@@ -100,6 +102,14 @@ export const configSchema = z
     SHOP_DESCRIPTION_UK: sellerField,
     SHOP_DESCRIPTION_EN: sellerField,
     /**
+     * Umami, which counts visits and the steps to an order (#676, ADR 0047): its address as this
+     * server reaches it, and the site's ID there. Both or neither; unset, nothing is counted.
+     */
+    ANALYTICS_URL: z
+      .preprocess(blankAsUnset, z.url({ protocol: /^https?$/ }).optional())
+      .transform((url) => url?.replace(/\/+$/, '')),
+    ANALYTICS_SITE_ID: z.preprocess(blankAsUnset, z.uuid().optional()),
+    /**
      * A folder on the server with the shop's own pictures and legal texts (#666, ADR 0045). Read
      * when the shop starts, see `shop-files.ts`. Unset: its name as text, the general texts.
      */
@@ -125,6 +135,10 @@ export const configSchema = z
     // Ukrainian is the default language: its pages must not keep the neutral name.
     if (config.SHOP_NAME_EN !== undefined && config.SHOP_NAME_UK === undefined) {
       context.addIssue({ code: 'custom', path: ['SHOP_NAME_UK'], message: 'Needed too' });
+    }
+    if ((config.ANALYTICS_URL === undefined) !== (config.ANALYTICS_SITE_ID === undefined)) {
+      const missing = config.ANALYTICS_URL === undefined ? 'ANALYTICS_URL' : 'ANALYTICS_SITE_ID';
+      context.addIssue({ code: 'custom', path: [missing], message: 'Needed too' });
     }
     if (!config.STOREFRONT_INDEXABLE) return;
     // The live shop: photos over http would not load on its https pages.

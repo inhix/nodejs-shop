@@ -132,8 +132,9 @@ runs:
       if: ${{ inputs.app == 'api' }}
       shell: bash
       run: |
-        # Same Postgres image as docker-compose.yml and Testcontainers.
-        POSTGRES_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' docker-compose.yml)"
+        # Same Postgres image as docker-compose.yml and Testcontainers. Two services there use it:
+        # one line as long as they have the same version.
+        POSTGRES_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*\)$/\1/p' docker-compose.yml | sort -u)"
         # Internal: no route out, so nothing in these checks can call a real provider (#241).
         docker network create --internal migrate
         docker run --detach --name db --network migrate \

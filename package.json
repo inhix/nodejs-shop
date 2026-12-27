@@ -24,8 +24,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "infra:up": "docker compose up -d --wait",
-    "infra:down": "docker compose down",
-    "infra:reset": "docker compose down --volumes",
+    "infra:analytics": "docker compose --profile analytics up -d --wait umami",
+    "infra:down": "docker compose --profile analytics down",
+    "infra:reset": "docker compose --profile analytics down --volumes",
     "db:generate": "pnpm --filter @shop/api db:generate",
     "db:migrate": "pnpm --filter @shop/api db:migrate",
     "db:check": "pnpm --filter @shop/api db:check"

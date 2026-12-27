@@ -20,6 +20,8 @@ export const PORTS = {
   fakeNovaPoshta: 4110,
   fakeClaude: 4111,
   fakeGithub: 4112,
+  // Only while tests/analytics.spec.ts runs: the shop must work without Umami.
+  fakeUmami: 4113,
   storage: 54533,
 } as const;
 
@@ -100,6 +102,9 @@ export const SHOP_NAMES = {
   SHOP_DESCRIPTION_UK: 'Льон на метри з доставкою по Україні.',
 } as const;
 
+/** The shop's site in Umami (#676), made up. */
+export const ANALYTICS_SITE_ID = '0193b6d0-0000-4000-8000-000000000676';
+
 /** The storefront's settings: the API above, only LiqPay's form origin (monobank redirects). */
 export const STOREFRONT_ENV: Record<string, string> = {
   NODE_ENV: 'production',
@@ -108,6 +113,8 @@ export const STOREFRONT_ENV: Record<string, string> = {
   STOREFRONT_URL: STOREFRONT,
   STOREFRONT_REFRESH_SECRET: REFRESH_SECRET,
   PAYMENT_FORM_ORIGINS: FAKE_LIQPAY,
+  ANALYTICS_URL: `http://127.0.0.1:${String(PORTS.fakeUmami)}`,
+  ANALYTICS_SITE_ID,
   ...SHOP_NAMES,
   HOSTNAME: 'localhost',
   PORT: String(PORTS.storefront),

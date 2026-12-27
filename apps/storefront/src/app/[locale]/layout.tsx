@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { hasLocale, NextIntlClientProvider } from 'next-intl';
 import { notFound } from 'next/navigation';
 
+import { analyticsOn } from '../../analytics/umami';
+import { VisitCounter } from '../../analytics/visit-counter';
 import { routing } from '../../i18n/routing';
 import { sharedLink } from '../../seo/site-metadata';
 import { shopPictures } from '../../shop-files/shop-files';
@@ -49,6 +51,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
             {children}
           </main>
           <SiteFooter shopName={name} />
+          {analyticsOn() && <VisitCounter />}
         </NextIntlClientProvider>
       </body>
     </html>

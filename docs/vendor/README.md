@@ -20,3 +20,4 @@ in the docs" and checked against the vendor's sandbox, not guessed.
 | Anthropic | [anthropic/messages-api.md](anthropic/messages-api.md) | The staff's helper: streamed answers from Claude (ADR 0038) | 2026-12-25 |
 | GitHub | [github/issues-api.md](github/issues-api.md) | Requests from administrators become issues (ADR 0039) | 2026-12-25 |
 | Mailpit | [mailpit/send-api.md](mailpit/send-api.md) | Local email catcher (development only) | 2026-12-15 |
+| Umami | [umami/send-api.md](umami/send-api.md) | Visits and the steps to an order (ADR 0047) | 2026-12-27 |

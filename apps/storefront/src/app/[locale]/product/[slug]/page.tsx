@@ -5,6 +5,8 @@ import { plainRichText, RichText } from '@shop/ui/rich-text';
 import { hasLocale } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
+import { analyticsOn } from '../../../../analytics/umami';
+import { StepCounter } from '../../../../analytics/visit-counter';
 import { Suspense } from 'react';
 
 import { getConfig } from '../../../../config';
@@ -96,6 +98,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
   const fabric = product.variants.some((variant) => variant.measure === 'length');
   return (
     <div className="flex flex-col gap-6">
+      {analyticsOn() && <StepCounter step="product" of={product.id} />}
       {/* The route to the product; its name is the heading beside the gallery (#383). */}
       <Breadcrumbs
         locale={locale}
