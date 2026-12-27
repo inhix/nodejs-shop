@@ -11,7 +11,7 @@ import { getConfig } from '../../../../config';
 import { routing } from '../../../../i18n/routing';
 import { Breadcrumbs } from '../../../../seo/breadcrumbs';
 import { getCachedPageCategories, getSimilarProducts } from '../../../../seo/public-catalog';
-import { publicPageMetadata } from '../../../../seo/site-metadata';
+import { publicPageMetadata, sharedLink } from '../../../../seo/site-metadata';
 import { categoryTrail } from '../../../../seo/structured-data';
 import { getProduct } from '../../../../product/get-product';
 import { ProductGallery, SelectedVariantGallery } from '../../../../product/product-gallery';
@@ -57,12 +57,9 @@ export async function generateMetadata({
     description,
     ...publicPageMetadata(`/product/${product.slug}`, locale),
     openGraph: {
-      type: 'website',
+      ...(await sharedLink(locale, image && { url: image.url, alt: image.alt ?? product.name })),
       title,
       description,
-      ...(image === undefined
-        ? {}
-        : { images: [{ url: image.url, alt: image.alt ?? product.name }] }),
     },
   };
 }

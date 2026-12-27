@@ -25,19 +25,32 @@ would stay wrong until the next build.
 - During the build, asking for the name makes a page wait for a request, so no page is finished with the
   neutral name. The root layout asks for it, which covers every page. While the shop runs, this does
   not happen, so product pages keep their cache.
-- The logo, the tab icon, the picture for shared links and the legal texts come from a folder on the
-  server (the next steps of #666).
+- The logo, the tab icon and the picture for shared links come from one folder on the server,
+  `SHOP_FILES_DIR`, each optional: `logo` (SVG or PNG), `icon` (PNG or SVG, square) and `share` (JPG or
+  PNG). The storefront reads them into memory when it starts. A wrong, too large or unknown file stops
+  the start and is named, so a mistyped file name is found by whoever installs the shop.
+- The logo replaces the name in the header; its text for screen readers is the name. The footer keeps
+  the name as text.
+- A shared link shows the product's or category's photo, else the shop's picture. A category without a
+  photo of its own shows its newest product's, as on the home page.
+- The storefront serves the pictures itself, at `/shop-files/...`, with a version in the address: they
+  belong to the installation, not to what staff upload. An SVG may contain scripts, so these answers
+  have a policy that lets nothing run.
+- The legal texts come from the same folder (the next step of #666).
 
 ## Consequences
 
 - A new name needs a restart, not a build. All of the shop's processes need the same one.
 - Password reset and email confirmation are no longer finished during the build; they are made for each
   visit, like most pages.
+- A new picture needs a restart too. Browsers and messengers that kept the old one see a new address.
 - Sign-in codes set up before a change of name keep the old label in the app. They still work.
 
 ## Alternatives considered
 
 - **Edited in the admin:** no server access needed, but the API would have to answer before any page
   can show its header, for something that changes once in years.
+- **Pictures in the object storage, beside the products':** they would need an upload step on a new
+  server before the shop looks right, and a broken file would show only to customers.
 - **`NEXT_PUBLIC_*` variables or a build argument:** the name would be inside the images.
 - **Marking each page as rendered per request:** easy to forget on the next page.

@@ -2,6 +2,7 @@ import { createErrorReporter } from '@shop/error-reports';
 import type { ErrorReporter } from '@shop/error-reports';
 
 import { ConfigValidationError, getConfig } from './config';
+import { shopPictures } from './shop-files/shop-files';
 
 /**
  * Next.js only logs errors thrown during startup and keeps serving 500s. Invalid config must
@@ -10,6 +11,7 @@ import { ConfigValidationError, getConfig } from './config';
 export function validateConfigOrExit(): void {
   try {
     getConfig();
+    shopPictures();
   } catch (error) {
     if (error instanceof ConfigValidationError) {
       process.stderr.write(`${error.message}\n`);

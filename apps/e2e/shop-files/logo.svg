@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up logo for the browser tests. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 40">
+  <circle cx="20" cy="20" r="18" fill="#a43028" />
+  <path d="M10 20h20M20 10v20" stroke="#f7f1eb" stroke-width="4" />
+  <rect x="50" y="10" width="110" height="20" fill="#1f1d1a" />
+</svg>

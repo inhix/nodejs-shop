@@ -3,6 +3,8 @@ import { hasLocale, NextIntlClientProvider } from 'next-intl';
 import { notFound } from 'next/navigation';
 
 import { routing } from '../../i18n/routing';
+import { sharedLink } from '../../seo/site-metadata';
+import { shopPictures } from '../../shop-files/shop-files';
 import { fontVariables } from '../../site/fonts';
 import { SiteFooter } from '../../site/site-footer';
 import { SiteHeader } from '../../site/site-header';
@@ -20,7 +22,15 @@ export async function generateMetadata({ params }: LayoutProps<'/[locale]'>): Pr
     return {};
   }
   const name = await shopName(locale);
-  return { title: { default: name, template: `%s | ${name}` } };
+  const { icon } = shopPictures();
+  return {
+    title: { default: name, template: `%s | ${name}` },
+    openGraph: await sharedLink(locale),
+    // A phone's home screen takes no SVG.
+    ...(icon && {
+      icons: { icon: icon.path, ...(icon.format === 'png' && { apple: icon.path }) },
+    }),
+  };
 }
 
 /** The root layout: every page is under `[locale]` (ADR 0025). */
@@ -34,7 +44,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
     <html lang={locale} className={fontVariables}>
       <body className="flex min-h-screen flex-col antialiased">
         <NextIntlClientProvider>
-          <SiteHeader shopName={name} />
+          <SiteHeader shopName={name} logo={shopPictures().logo} />
           <main className="mx-auto w-full max-w-310 flex-1 px-4 py-8 md:px-8 md:py-10">
             {children}
           </main>
