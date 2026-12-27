@@ -13,22 +13,6 @@ export const NETWORK_NAMES: Readonly<Record<ContactNetwork, string>> = {
   telegram: 'Telegram',
 };
 
-interface Logo {
-  readonly src: string;
-  readonly width: number;
-  readonly height: number;
-}
-
-/**
- * The networks' own logo files, unchanged, as their rules ask; a network without one is shown by
- * its name (docs/vendor/messengers/links.md, "Logos"). A new logo: a file in `public/networks`
- * and a line here.
- */
-export const NETWORK_LOGOS: Readonly<Partial<Record<ContactNetwork, Logo>>> = {
-  youtube: { src: '/networks/youtube.svg', width: 34, height: 24 },
-  telegram: { src: '/networks/telegram.svg', width: 24, height: 24 },
-};
-
 export function isMessenger({ network }: ContactLink): boolean {
   return MESSENGERS.some((name) => name === network);
 }
