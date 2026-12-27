@@ -1,5 +1,6 @@
 import { CARD_PAYMENT_PROVIDERS } from '@shop/contracts';
 import type { CardPaymentProvider } from '@shop/contracts';
+import { errorReportSettings } from '@shop/error-reports';
 import { z } from 'zod';
 
 const proxyAddressSchema = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
@@ -271,6 +272,8 @@ export const configSchema = z.object({
     .url({ protocol: /^https?$/ })
     .transform((url) => url.replace(/\/+$/, ''))
     .optional(),
+  // Unexpected errors go there (ADR 0046).
+  ...errorReportSettings,
   // Lets the worker tell the storefront what staff changed (#643); the storefront has the same
   // value. Unset, changes show within five minutes.
   STOREFRONT_REFRESH_SECRET: z.string().min(32).optional(),

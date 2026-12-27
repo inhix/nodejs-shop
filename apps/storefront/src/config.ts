@@ -4,6 +4,8 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
+import { errorReportSettings } from '@shop/error-reports';
+
 /** LiqPay's checkout, where its payment form is posted (docs/vendor/liqpay). */
 export const LIQPAY_CHECKOUT_ORIGIN = 'https://www.liqpay.ua';
 
@@ -59,6 +61,7 @@ export const configSchema = z
      * same value there. Unset, changes show within five minutes.
      */
     STOREFRONT_REFRESH_SECRET: z.string().min(32).optional(),
+    ...errorReportSettings,
     /**
      * Where product images are served from (ADR 0015): the same value the API has. Pages may
      * load images from its origin (ADR 0027), and find the images of texts under it (ADR 0044).

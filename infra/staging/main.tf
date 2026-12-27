@@ -129,4 +129,5 @@ module "services" {
   api_settings        = var.api_settings
   storefront_settings = { STOREFRONT_INDEXABLE = "false" } # never in search results
   requests_repository = var.requests_repository
+  error_reports_dsn   = var.error_reports_dsn
 }

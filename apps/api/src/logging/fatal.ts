@@ -1,7 +1,11 @@
 import { pino } from 'pino';
 import type { DestinationStream, Logger } from 'pino';
 
+import { createErrorReporter, readErrorReportSettings } from '@shop/error-reports';
+import type { ErrorReporter } from '@shop/error-reports';
+
 import { serializeError } from './error-serializer.js';
+import { reportLoggedErrors } from './report-errors.js';
 
 /** What ended the process: a failed start, or an error nothing else caught. */
 export type FatalEvent = 'bootstrap_failed' | 'uncaught_exception' | 'unhandled_rejection';
@@ -21,8 +25,36 @@ export interface FatalProcess {
  */
 export function createFatalLogger(
   destination: DestinationStream = pino.destination({ dest: 1, sync: true }),
+  reporter?: ErrorReporter,
 ): Logger {
-  return pino({ serializers: { err: serializeError } }, destination);
+  return pino(
+    {
+      serializers: { err: serializeError },
+      ...(reporter && { hooks: { logMethod: reportLoggedErrors(reporter) } }),
+    },
+    destination,
+  );
+}
+
+/** How long the last report may hold up the exit. */
+const LAST_REPORT_MS = 2000;
+
+/**
+ * Runs a program until something ends it: logs and reports why (ADR 0046), then exits with 1.
+ * Invalid config included: its message lists variable names and reasons, never values.
+ */
+export async function runProcess(app: 'api' | 'worker', start: () => Promise<unknown>) {
+  const reporter = createErrorReporter({ ...readErrorReportSettings(process.env), app });
+  const logger = createFatalLogger(undefined, reporter);
+  const exit = (code: number) => {
+    void reporter.flush(LAST_REPORT_MS).finally(() => process.exit(code));
+  };
+  handleFatalErrors(logger, process, exit);
+  try {
+    await start();
+  } catch (error) {
+    exitOnFatal(logger, 'bootstrap_failed', error, exit);
+  }
 }
 
 /**
@@ -48,10 +80,13 @@ export function exitOnFatal(
  * Without these, Node prints a plain-text stack trace to stderr and exits: not JSON, so the log
  * pipeline cannot parse it, and not passed through the serializer that strips query values.
  */
-export function handleFatalErrors(logger: Logger, target: FatalProcess = process): void {
-  const exit = (code: number) => {
+export function handleFatalErrors(
+  logger: Logger,
+  target: FatalProcess = process,
+  exit: (code: number) => void = (code) => {
     target.exit(code);
-  };
+  },
+): void {
   target.on('uncaughtException', (error) => {
     exitOnFatal(logger, 'uncaught_exception', error, exit);
   });
