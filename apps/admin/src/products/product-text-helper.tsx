@@ -3,10 +3,12 @@
 import { PRODUCT_TEXT_HINT_MAX } from '@shop/contracts';
 import type { AdminProduct, ProductText, ProductTextAction } from '@shop/contracts';
 import { Button, FormField } from '@shop/ui';
+import { RichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 
 import type { CategoryOption } from '../categories/category-tree';
+import { setField } from '../staff/rich-text/set-field';
 import { HINT_FIELD, productTextRequest, suggestText } from './product-text-request';
 import type { ProductTextProblem } from './product-text-request';
 
@@ -57,20 +59,19 @@ export function ProductTextHelper({ language, product, categories }: ProductText
     );
   };
 
-  const field = (part: keyof ProductText) => {
-    const found = box.current?.closest('form')?.elements.namedItem(TARGETS[language][part]);
-    return found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement
-      ? found
-      : undefined;
+  /** The formatted text's own element: the form's field is hidden (#636). */
+  const focusDescription = () => {
+    document.getElementById(`field-${TARGETS[language].description}`)?.focus();
   };
   const insert = (text: ProductText) => {
+    const form = box.current?.closest('form');
+    if (form == null) return;
     for (const part of ['name', 'description'] as const) {
-      const target = field(part);
       const value = text[part];
-      if (target !== undefined && value !== undefined) target.value = value;
+      if (value !== undefined) setField(form, TARGETS[language][part], value);
     }
     setState({ at: 'inserted' });
-    field('description')?.focus();
+    focusDescription();
   };
 
   return (
@@ -119,7 +120,7 @@ export function ProductTextHelper({ language, product, categories }: ProductText
             onInsert={insert}
             onCancel={() => {
               setState({ at: 'rest' });
-              field('description')?.focus();
+              focusDescription();
             }}
           />
         )}
@@ -146,9 +147,7 @@ function Suggestion({ text, english, onInsert, onCancel }: SuggestionProps) {
       <p className="font-medium">{t('suggestion')}</p>
       <div lang={english ? 'en' : undefined} className="flex flex-col gap-2 break-words">
         {text.name !== undefined && <p className="font-medium">{text.name}</p>}
-        {text.description !== undefined && (
-          <p className="whitespace-pre-line">{text.description}</p>
-        )}
+        {text.description !== undefined && <RichText text={text.description} heading={3} />}
       </div>
       <p className="text-muted-foreground">{t('check')}</p>
       <div className="flex gap-2">
