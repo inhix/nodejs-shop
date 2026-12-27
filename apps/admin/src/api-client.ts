@@ -6,6 +6,7 @@ import { sessionFetch } from '@shop/next-session/session-fetch';
 import { headers } from 'next/headers';
 
 import { getConfig } from './config';
+import { reportingNoAnswer } from './report-error';
 
 /**
  * The API client for the request being rendered. It sends the browser's IP on in
@@ -17,10 +18,11 @@ export async function getApiClient(options: ApiClientOptions = {}): Promise<ApiC
   // First: it marks the page as rendered per request, so the build never reads the config.
   const incoming = await headers();
   const token = options.sessionToken ?? (await getSessionToken());
+  const send = sessionFetch(token, dropExpiredSession);
   return createApiClient({
     baseUrl: getConfig().API_URL,
     headers: clientHeaders(incoming),
-    fetch: sessionFetch(token, dropExpiredSession),
+    fetch: (request) => reportingNoAnswer(() => send(request)),
   });
 }
 

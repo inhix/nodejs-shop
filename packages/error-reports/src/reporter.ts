@@ -26,15 +26,18 @@ export interface ErrorReporterOptions extends ErrorReportSettings {
   readonly now?: () => number;
 }
 
+/** A name of ours. Eight digits in a row are not one, but could be a phone number. */
+const NAME = /^(?!.*\d{8})[\w.-]{1,100}$/;
+
 /** All the tags a report may have, and what each may look like: names and IDs, never a sentence. */
 const TAGS: Readonly<Record<string, RegExp>> = {
   app: /^[a-z]{1,20}$/,
   route: /^[\w/:.[\]()@*-]{1,200}$/,
   kind: /^[a-z-]{1,40}$/,
   requestId: /^[\w-]{1,64}$/,
-  queue: /^[\w.-]{1,60}$/,
-  job: /^[\w.-]{1,100}$/,
-  code: /^\w{1,60}$/,
+  queue: NAME,
+  job: NAME,
+  code: NAME,
   digest: /^[\w@-]{1,80}$/,
 };
 
@@ -93,16 +96,19 @@ export function createErrorReporter(options: ErrorReporterOptions): ErrorReporte
       try {
         const values = exceptions(report);
         const top = values.at(-1);
-        const place = top?.stacktrace?.frames.at(-1);
         const { route, job } = report.tags ?? {};
-        const key = JSON.stringify([
-          ...[top?.type, top?.value, place?.filename, place?.lineno, route, job],
+        const code = codeOf(report.error);
+        // Two places: every failed query ends in the same line of the database library (#686 C4).
+        const frames = top?.stacktrace?.frames ?? [];
+        const places = [frames.at(-1), frames.findLast((frame) => frame.in_app)].map((frame) => [
+          ...[frame?.filename, frame?.lineno, frame?.colno],
         ]);
+        const key = JSON.stringify([top?.type, top?.value, code, places, route, job]);
         if (isRepeat(key)) return;
         client.captureEvent({
           level: report.fatal === true ? 'fatal' : 'error',
           exception: { values },
-          tags: allowedTags({ code: codeOf(report.error), ...report.tags, app: options.app }),
+          tags: allowedTags({ code, ...report.tags, app: options.app }),
         });
       } catch {
         // The error itself is in the log; only its report is missing.
@@ -127,26 +133,51 @@ interface ReportedError {
 /** The error after its causes, as Sentry wants it. Our text stands where the message would be. */
 function exceptions({ error, text = '' }: ErrorReport): ReportedError[] {
   const found: ReportedError[] = [];
-  let current = error;
-  while (current instanceof Error && found.length <= MAX_CAUSES) {
+  for (const current of withCauses(error)) {
     found.unshift({
       type: typeName(current),
       value: found.length === 0 ? text : '',
       stacktrace: { frames: framesOf(current) },
     });
-    current = current.cause;
   }
   return found.length > 0 ? found : [{ type: 'Error', value: text }];
 }
 
-function typeName(error: Error): string {
-  return /^[\w.$]{1,80}$/.test(error.name) ? error.name : 'Error';
+/** The error, then what caused it, and so on. */
+function withCauses(error: unknown): Error[] {
+  const found: Error[] = [];
+  let current = error;
+  while (current instanceof Error && found.length <= MAX_CAUSES) {
+    found.push(current);
+    current = current.cause;
+  }
+  return found;
 }
 
-/** Without the message, whose lines could look like places in the code. */
+function typeName(error: Error): string {
+  return /^(?!.*\d{8})[\w.$]{1,80}$/.test(error.name) ? error.name : 'Error';
+}
+
+/** `    at name (/app/file.js:1:2)`, or without a name. */
+const PLACE = /^\s+at (?:.+ \()?(?:\/|file:|node:|webpack|\[|[A-Z]:)[^()]*:\d+:\d+\)?$/;
+
+/**
+ * Only the lines that are places in the code. An error's message comes before them and could look
+ * like one, also an old message, when the error was given another after its stack was made (#686 C7):
+ * so without the message, and from the end up to the first line that is no place at all.
+ */
+function placesOf(error: Error): string {
+  const lines = (error.stack ?? '').replace(error.message, () => '').split('\n');
+  const start = lines.findLastIndex((line) => !/^\s+at /.test(line)) + 1;
+  return lines
+    .slice(start)
+    .filter((line) => PLACE.test(line))
+    .join('\n');
+}
+
 function framesOf(error: Error): StackFrame[] {
   const root = `${process.cwd()}/`;
-  return parseStack((error.stack ?? '').replace(error.message, () => '')).map((frame) => ({
+  return parseStack(placesOf(error)).map((frame) => ({
     filename: frame.filename?.replace(root, ''),
     function: frame.function,
     lineno: frame.lineno,
@@ -155,8 +186,11 @@ function framesOf(error: Error): StackFrame[] {
   }));
 }
 
+/** The first code from the error down: a failed query or `fetch` has it on its cause. */
 function codeOf(error: unknown): unknown {
-  return error instanceof Error && 'code' in error ? error.code : undefined;
+  return withCauses(error)
+    .map((current) => ('code' in current ? current.code : undefined))
+    .find((code) => typeof code === 'string');
 }
 
 function allowedTags(tags: Readonly<Record<string, unknown>>): Record<string, string> {
