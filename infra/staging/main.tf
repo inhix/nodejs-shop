@@ -64,6 +64,9 @@ module "images" {
 
   name         = "${var.project_name}-staging"
   admin_origin = module.load_balancers.urls.admin
+  host         = "images.staging.${var.domain_name}"
+  zone_id      = data.aws_route53_zone.this.zone_id
+  indexable    = false
   disposable   = true
 }
 
@@ -102,7 +105,7 @@ module "services" {
     arn        = module.images.bucket_arn
     upload_url = module.images.upload_url
   }
-  images_url = "https://images.staging.${var.domain_name}" # step 8f creates it
+  images_url = module.images.url
 
   urls                = module.load_balancers.urls
   internal_api_url    = module.load_balancers.internal_api_url

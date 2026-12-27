@@ -20,6 +20,12 @@ import type {
   UploadPolicy,
 } from './object-storage.js';
 
+/**
+ * Browsers keep a photo for a year instead of loading it again: a key's picture never changes,
+ * and a new photo gets a new key. Stored with the file, so an error answer is not kept too.
+ */
+const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
 export type StorageConfig = Pick<
   AppConfig,
   | 'S3_BUCKET'
@@ -69,7 +75,7 @@ export class S3ObjectStorage implements ObjectStorage {
       // Only a POST policy can limit the size; a presigned PUT URL cannot.
       Conditions: [['content-length-range', 1, policy.maxBytes]],
       // The SDK signs every field as an exact-match condition, so the type cannot be changed.
-      Fields: { 'Content-Type': policy.contentType },
+      Fields: { 'Content-Type': policy.contentType, 'Cache-Control': CACHE_CONTROL },
       Expires: policy.expiresInSeconds,
     });
     return { url, fields };
@@ -111,6 +117,7 @@ export class S3ObjectStorage implements ObjectStorage {
         Key: key,
         Body: content,
         ContentType: contentType,
+        CacheControl: CACHE_CONTROL,
       }),
     );
   }
@@ -149,7 +156,7 @@ export class S3ObjectStorage implements ObjectStorage {
         Key: targetKey,
         // `bucket/key`, URL-encoded per segment as S3 expects.
         CopySource: [this.bucket, ...sourceKey.split('/')].map(encodeURIComponent).join('/'),
-        // The source's Content-Type and metadata come along.
+        // The source's Content-Type, Cache-Control and metadata come along.
         MetadataDirective: 'COPY',
       }),
     );

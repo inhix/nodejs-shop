@@ -41,6 +41,15 @@ run "is_under_the_staging_name" {
   }
 }
 
+run "photos_are_under_the_staging_name_and_not_in_search_results" {
+  command = plan
+
+  assert {
+    condition     = module.images.url == "https://images.staging.shop.example" && !module.images.indexable
+    error_message = "Staging's photos must have staging's address, and stay out of search results."
+  }
+}
+
 run "refuses_to_be_open_to_everybody" {
   command = plan
 

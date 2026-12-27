@@ -227,6 +227,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     const served = await fetch(image.url);
     expect(served.status).toBe(200);
     expect(served.headers.get('content-type')).toBe('image/png');
+    expect(served.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);
 
     const admin = adminProductSchema.parse(
