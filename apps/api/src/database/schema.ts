@@ -8,6 +8,7 @@
  */
 export { cartItems, carts } from '../cart/cart.schema.js';
 export {
+  backInStockRequests,
   categories,
   categoryOldSlugs,
   hiddenSearches,

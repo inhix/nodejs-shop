@@ -38,6 +38,7 @@ export const MODULES = [
 export const MODULE_TABLES = {
   cart: ['cart_items', 'carts'],
   catalog: [
+    'back_in_stock_requests',
     'categories',
     'category_old_slugs',
     'details_templates',

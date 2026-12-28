@@ -12,6 +12,7 @@ import type {
   CompositionPart,
   FibreGroup,
   Measure,
+  Locale,
   LocalizedText,
   Pattern,
   VariantAttributes,
@@ -44,6 +45,7 @@ const tsvector = customType<{ data: string }>({
 
 import {
   currency,
+  emailCheck,
   id,
   localizedText,
   localizedTextCheck,
@@ -403,3 +405,31 @@ export const hiddenSearches = pgTable('hidden_searches', {
   query: text().notNull().unique('hidden_searches_query_unique'),
   ...timestamps(),
 });
+
+/**
+ * Who wants an email when a sold-out variant is back (#751, ADR 0055). Deleted once it is sent,
+ * and after six months at the latest.
+ */
+export const backInStockRequests = pgTable(
+  'back_in_stock_requests',
+  {
+    id: id(),
+    variantId: uuid()
+      .notNull()
+      .references(() => productVariants.id, { onDelete: 'cascade' }),
+    email: text().notNull(),
+    locale: text().$type<Locale>().notNull(),
+    /** Since when the variant is available again, as the job saw it; `null` while it is not. */
+    backSince: timestamp({ withTimezone: true }),
+    /** When the email was handed to the queue. */
+    notifiedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (table) => [
+    // Also the foreign key's index.
+    unique('back_in_stock_requests_variant_id_email_unique').on(table.variantId, table.email),
+    index('back_in_stock_requests_email_idx').on(table.email),
+    emailCheck('back_in_stock_requests_email_normalised', table.email),
+    oneOf('back_in_stock_requests_locale_valid', table.locale, LOCALES),
+  ],
+);

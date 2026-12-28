@@ -14,6 +14,12 @@ export type CatalogChanged = z.infer<typeof payloadSchema>;
  */
 export const catalogChanged = defineEvent('catalog.changed', payloadSchema);
 
+/** Somebody who waits for a variant can be told that it is back (#751). No address: only the ID. */
+export const backInStock = defineEvent(
+  'catalog.back_in_stock',
+  z.strictObject({ requestId: z.uuid() }),
+);
+
 /** Call in the transaction that makes the change. */
 export async function writeCatalogChanged(
   outbox: OutboxService,

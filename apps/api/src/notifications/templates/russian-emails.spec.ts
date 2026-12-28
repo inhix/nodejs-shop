@@ -3,6 +3,7 @@ import type { Locale, Order } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { OrderEmailContext } from '../order-emails.service.js';
+import { renderBackInStock } from './back-in-stock.js';
 import { renderEmailVerification } from './email-verification.js';
 import { formatKyivTime, formatLineQuantity, formatMoney } from './format.js';
 import type { RenderedEmail } from './format.js';
@@ -99,6 +100,13 @@ function everyEmail(locale: Locale): RenderedEmail[] {
       ),
     ),
     renderExcessPayment(context, { amount: 6_900, reason: null }),
+    renderBackInStock({
+      locale,
+      productName: 'Linen',
+      attributes: { color: 'blue' },
+      productUrl: PASSWORD_URL,
+      stopUrl: PASSWORD_URL,
+    }),
     renderEmailVerification({ locale, verifyUrl: PASSWORD_URL }),
     renderPasswordReset({ locale, firstName: null, resetUrl: PASSWORD_URL }),
     renderPasswordReset({

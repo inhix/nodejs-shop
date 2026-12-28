@@ -29,6 +29,7 @@ const LINEN: OverviewVariant = {
   attributes: { Колір: 'Синій' },
   measure: 'length',
   available: 12,
+  waiting: 0,
 };
 
 /** The page's text, with spaces between its parts, and where its links go. */

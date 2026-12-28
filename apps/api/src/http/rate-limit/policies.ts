@@ -223,6 +223,23 @@ export const RATE_LIMITS = {
     whenRedisIsDown: 'count-in-memory',
   },
   /**
+   * "Tell me when it's back" from one IP (#751): room for a few colours of several fabrics, and
+   * for a mobile operator's customers who share one.
+   */
+  backInStockPerIp: {
+    scope: 'back-in-stock-ip',
+    limit: 30,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /** The same for one address, from any IP: nobody confirmed it, so it may be a stranger's. */
+  backInStockPerEmail: {
+    scope: 'back-in-stock-email',
+    limit: 20,
+    windowMs: 24 * 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /**
    * Questions to the staff's helper (#549, decision 3): each one costs money. In memory while
    * Redis is down, so an outage does not lift the limit.
    */

@@ -41,6 +41,7 @@ const VARIANT: AdminVariant = {
   colorFamilies: [],
   swatchHex: null,
   stock: stock(0),
+  waiting: 0,
   version: 1,
   createdAt: AT,
   updatedAt: AT,
