@@ -230,6 +230,7 @@
       "none": "Всего хватает: каждой ткани в продаже не меньше 3 метров.",
       "low": "Меньше 3 метров: {count, number}",
       "soldOut": "Закончились: {count, number}",
+      "waiting": "{count, plural, one {Ждёт # человек} few {Ждут # человека} many {Ждут # человек} other {Ждут # человека}}",
       "more": "И ещё {count, number}."
     }
   },
@@ -1090,6 +1091,7 @@
     "onlyVariant": "Один вариант",
     "available": "Можно продать: {amount}",
     "reserved": "В заказах: {amount}",
+    "waiting": "{count, plural, one {Ждёт # человек} few {Ждут # человека} many {Ждут # человек} other {Ждут # человека}}",
     "addVariant": "Добавить вариант",
     "panels": {
       "edit": "Изменить",

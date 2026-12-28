@@ -84,14 +84,16 @@ describe('Overview', () => {
         low: { count: 1, items: [LINEN] },
         soldOut: {
           count: 5,
-          items: [{ ...LINEN, sku: 'BTN', measure: 'piece', available: 0, attributes: {} }],
+          items: [
+            { ...LINEN, sku: 'BTN', measure: 'piece', available: 0, attributes: {}, waiting: 3 },
+          ],
         },
       },
     });
     expect(text).toContain('Менше 3 метрів: 1');
     expect(text).toContain('Льон, Синій LEN-1 1,2 м');
     expect(text).toContain('Закінчилися: 5');
-    expect(text).toContain('Льон BTN 0 шт.');
+    expect(text).toContain('Льон BTN 0 шт. Чекають 3 людини');
     expect(text).toContain('І ще 4.');
     expect(links).toContain(`/products/${LINEN.productId}`);
   });

@@ -7,6 +7,7 @@ This policy explains what personal data the online shop {{shopUrl}} processes, w
 - **For an order:** surname, first name, patronymic (if given), phone, email, the chosen Nova Poshta pickup point, the order's items and total, your note to it (if any).
 - **For an account:** email, name, surname, patronymic and phone (if given), password (stored only as a one-way hash), order history.
 - **For a message from the form on the contacts page:** name, email, the message and the order number (if given).
+- **For an email when a product is back in stock:** email, the product and the language of the page.
 - **Technical data:** IP address (to protect against abuse and limit request rates), browser and system details for the device list in your account.
 
 We never receive or store card details: you enter them on the payment provider's page.
@@ -16,6 +17,7 @@ We never receive or store card details: you enter them on the payment provider's
 - to place, pay for, deliver and update you on your order;
 - to issue a fiscal receipt;
 - to answer your message;
+- to write to you when a product you are waiting for is back;
 - to let you sign in and keep your account safe;
 - to meet legal requirements, including tax law.
 
@@ -59,6 +61,7 @@ We count which pages of the shop are opened and how many visitors add a product 
 - visit statistics: one year;
 {{/analytics}}
 - messages from the form on the contacts page: 90 days in the shop's database; in the shop's mailbox, as long as it takes to answer you and settle the matter;
+- the email address for a back-in-stock email: until we send it, but no longer than six months; the link in such an email stops it sooner;
 - records of the emails we sent: 90 days. They hold the kind of email, the time and a code made from the email address, not the address itself or the text;
 - technical logs: for a limited time, as security needs.
 

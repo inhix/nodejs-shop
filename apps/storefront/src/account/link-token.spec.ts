@@ -15,6 +15,12 @@ describe('tokenFromHash', () => {
     expect(tokenFromHash(`token=${encodeURIComponent(TOKEN)}`)).toBe(TOKEN);
   });
 
+  it('takes a longer token where the page says so: a sealed address (#751)', () => {
+    const token = `v2.${'a'.repeat(400)}`;
+    expect(tokenFromHash(`#token=${token}`)).toBeNull();
+    expect(tokenFromHash(`#token=${token}`, 1_000)).toBe(token);
+  });
+
   it.each([
     ['no fragment', ''],
     ['another key', `#code=${TOKEN}`],
