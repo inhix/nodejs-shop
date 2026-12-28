@@ -83,9 +83,9 @@ terraform plan -out=bootstrap.tfplan                # read it before applying
 terraform apply bootstrap.tfplan
 
 # 2. Move the state into the new bucket.
+terraform output state_bucket                       # before the next line: it needs the local state
 rm backend_override.tf
-cp backend.hcl.example backend.hcl                  # put the bucket name from the output in it
-terraform output state_bucket
+cp backend.hcl.example backend.hcl                  # put the bucket name in it
 terraform init -backend-config=backend.hcl -migrate-state   # answer "yes"
 rm terraform.tfstate terraform.tfstate.backup       # now only in S3
 ```
