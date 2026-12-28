@@ -1,6 +1,7 @@
 import { FAKE_NOVA_POSHTA, STOREFRONT } from '../../stack/stack-config.js';
 import {
   addToCart,
+  checkAccessibility,
   expect,
   fillCheckout,
   hydrated,
@@ -13,7 +14,7 @@ import { test } from './admin.js';
 test('a cash on delivery order is packed, gets a printed waybill and is shipped', async ({
   browser,
   staff,
-}) => {
+}, testInfo) => {
   // A browser of their own for each: the shop and the admin share `localhost`, so its cookies.
   const customer = await browser.newContext({ baseURL: STOREFRONT });
   const shop = await customer.newPage();
@@ -42,6 +43,25 @@ test('a cash on delivery order is packed, gets a printed waybill and is shipped'
     'Запакуйте як подарунок.',
   );
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Замовлення №${number}`);
+
+  // A note for colleagues: written, marked in the list, deleted again (#705).
+  const notes = page.getByRole('region', { name: 'Нотатки працівників' });
+  await notes.getByText('Додати нотатку').click();
+  await notes.getByLabel('Нотатка для колег').fill('Телефонували, не відповідає.');
+  await checkAccessibility(page, testInfo, 'an order with the note form open');
+  await notes.getByRole('button', { name: 'Зберегти нотатку' }).click();
+  await expect(notes.getByRole('listitem')).toContainText('Телефонували, не відповідає.');
+  await expect(notes.getByLabel('Нотатка для колег')).toBeHidden();
+  await page.goto('/orders');
+  await expect(row.getByText('Є нотатка працівника')).toBeVisible();
+  await page.getByRole('link', { name: `№${number}` }).click();
+  await notes.getByText('Видалити', { exact: true }).click();
+  await notes.getByRole('button', { name: 'Так, видалити' }).click();
+  await expect(notes.getByRole('listitem')).toContainText('Нотатку видалено');
+  await expect(notes.getByText('Телефонували, не відповідає.')).toHaveCount(0);
+  await shop.reload();
+  await expect(shop.getByText(/нотатк/i)).toHaveCount(0);
+
   await expect(page.getByText('Прийнято', { exact: true }).first()).toBeVisible();
 
   const pack = page.getByRole('button', { name: 'Почати збирання' });

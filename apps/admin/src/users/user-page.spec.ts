@@ -188,6 +188,7 @@ describe('UserOrders', () => {
     total: { amount: 50_000, currency: 'UAH' },
     itemCount: 1,
     hasCustomerNote: false,
+    hasStaffNote: false,
     customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380501234567' },
     city: null,
     shipment: null,

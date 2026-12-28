@@ -309,6 +309,35 @@ export const orderItems = pgTable(
   ],
 );
 
+/** What staff write to each other about an order (#705); a deleted one keeps no text. */
+export const orderStaffNotes = pgTable(
+  'order_staff_notes',
+  {
+    id: id(),
+    orderId: uuid()
+      .notNull()
+      .references(() => orders.id, { onDelete: 'restrict' }),
+    authorId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    text: text(),
+    deletedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (table) => [
+    index('order_staff_notes_order_id_created_at_idx').on(table.orderId, table.createdAt),
+    index('order_staff_notes_author_id_idx').on(table.authorId),
+    check(
+      'order_staff_notes_text_present',
+      sql`${table.text} IS NULL OR btrim(${table.text}) <> ''`,
+    ),
+    check(
+      'order_staff_notes_deleted_without_text',
+      sql`(${table.text} IS NULL) = (${table.deletedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
 export const orderStatusHistory = pgTable(
   'order_status_history',
   {

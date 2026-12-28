@@ -162,6 +162,7 @@ export type AdminOrderView = Omit<
   | 'discountCode'
   | 'codBlocked'
   | 'codBlocks'
+  | 'staffNotes'
   | 'timeline'
 > & {
   /** Without staff's names: the users module knows them (#420). */
@@ -1039,6 +1040,9 @@ export class OrdersService {
         firstName: orders.customerFirstName,
         phone: orders.customerPhone,
         hasCustomerNote: sql<boolean>`${orders.customerNote} IS NOT NULL`,
+        hasStaffNote: sql<boolean>`EXISTS (
+          SELECT 1 FROM order_staff_notes n WHERE n.order_id = "orders"."id" AND n.deleted_at IS NULL
+        )`,
         city: sql<string | null>`${orders.deliverySnapshot} ->> 'city'`,
         itemCount: sql<number>`(
           SELECT COALESCE(SUM(CASE oi.measure WHEN 'length' THEN 1 ELSE oi.quantity END), 0)::int
@@ -1062,6 +1066,7 @@ export class OrdersService {
         itemCount: row.itemCount,
         customer: { lastName: row.lastName, firstName: row.firstName, phone: row.phone },
         hasCustomerNote: row.hasCustomerNote,
+        hasStaffNote: row.hasStaffNote,
         city: row.city,
       })),
       nextCursor:

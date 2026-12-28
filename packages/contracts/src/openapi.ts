@@ -8,6 +8,8 @@ import type {
 
 import { idParamsSchema } from './common/ids.js';
 import {
+  addStaffNoteRequestSchema,
+  staffNoteParamsSchema,
   adminOrderListQuerySchema,
   adminOrderListSchema,
   adminOrderSchema,
@@ -2206,6 +2208,51 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           'The order has a waybill (`shipment_exists`), was sent, cancelled or refunded (`delivery_not_changeable`), or the pickup point is closed or unknown (`pickup_point_unavailable`).',
         ),
+      },
+    },
+  },
+  '/admin/orders/{id}/notes': {
+    post: {
+      operationId: 'addOrderStaffNote',
+      tags: ['admin'],
+      summary: 'Write a note for colleagues about an order (permission `orders:write`)',
+      description:
+        'Customers never see it. It cannot be changed, only deleted by its author. Each request adds a note.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: { content: { 'application/json': { schema: addStaffNoteRequestSchema } } },
+      responses: {
+        '201': {
+          description: 'The order with the note.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such order (`not_found`).'),
+      },
+    },
+  },
+  '/admin/orders/{id}/notes/{noteId}': {
+    delete: {
+      operationId: 'deleteOrderStaffNote',
+      tags: ['admin'],
+      summary: 'Delete a note of your own (permission `orders:write`)',
+      description:
+        'The text is gone for good; who wrote it and when stays. Deleting it again changes nothing.',
+      security: SESSION_SECURITY,
+      requestParams: { path: staffNoteParamsSchema },
+      responses: {
+        '200': {
+          description: 'The order, the note without its text.',
+          content: { 'application/json': { schema: adminOrderSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': problem(
+          'You may not work on orders (`forbidden`), or a colleague wrote the note (`staff_note_not_yours`).',
+        ),
+        '404': problem('No such order or note (`not_found`).'),
       },
     },
   },

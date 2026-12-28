@@ -11,6 +11,7 @@ import { DiscountForm } from '../discounts/discount-form';
 import { CodBlockForms } from '../orders/cod-block-forms';
 import { DeliveryForm } from '../orders/delivery-form';
 import { OrderActionForms } from '../orders/order-action-forms';
+import { OrderStaffNotes } from '../orders/order-staff-notes';
 import { WaybillForms } from '../orders/waybill-forms';
 import { NewProductForm } from '../products/new-product-form';
 import { ProductForm } from '../products/product-form';
@@ -37,6 +38,7 @@ const noAnswer = vi.hoisted(() => () => Promise.reject(new TypeError('Failed to 
 vi.mock('../orders/order-actions', () => ({ runOrderAction: noAnswer }));
 vi.mock('../orders/cod-block-actions', () => ({ changeCodBlock: noAnswer }));
 vi.mock('../orders/delivery-actions', () => ({ changeDelivery: noAnswer, findPoints: noAnswer }));
+vi.mock('../orders/staff-note-actions', () => ({ changeStaffNotes: noAnswer }));
 vi.mock('../orders/waybill-actions', () => ({ changeWaybill: noAnswer }));
 vi.mock('../waybills/bulk-actions', () => ({ createWaybills: noAnswer }));
 vi.mock('../products/product-form-actions', () => ({
@@ -109,6 +111,12 @@ describe('an answer lost between the browser and the admin app', () => {
       createElement(CodBlockForms, { phone: '+380671234567', userId: null, blocks: [] }),
       { target: 'account', blockReason: 'Не забирає посилки' },
       { action: 'block', target: 'account', result: 'unavailable', typed: 'Не забирає посилки' },
+    ],
+    [
+      'a note for colleagues',
+      createElement(OrderStaffNotes, { orderId, notes: [], staffId: null }),
+      { orderId, staffNote: 'Не відповідає' },
+      { action: 'add', result: 'unavailable', typed: 'Не відповідає' },
     ],
     [
       'the delivery',

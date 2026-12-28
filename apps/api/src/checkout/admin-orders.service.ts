@@ -19,6 +19,7 @@ import { InventoryService } from '../inventory/inventory.service.js';
 import { staffMay } from '../orders/order-state-machine.js';
 import { OrdersService } from '../orders/orders.service.js';
 import type { AdminOrderFilter } from '../orders/orders.service.js';
+import { StaffNotesService } from '../orders/staff-notes.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { FiscalReceiptsReader } from '../fiscalization/fiscal-receipts.reader.js';
 import { HandReceiptsService } from '../fiscalization/hand-receipts.service.js';
@@ -126,6 +127,7 @@ export class AdminOrdersService {
     @Inject(DiscountsService) private readonly discounts: DiscountsService,
     @Inject(CodBlocksService) private readonly codBlocks: CodBlocksService,
     @Inject(StaffNamesReader) private readonly staffNames: StaffNamesReader,
+    @Inject(StaffNotesService) private readonly staffNotes: StaffNotesService,
   ) {}
 
   async list(query: AdminOrderListQuery): Promise<AdminOrderList> {
@@ -205,7 +207,7 @@ export class AdminOrdersService {
   async get(orderId: string): Promise<AdminOrder> {
     const order = await this.orders.adminView(orderId);
     if (order === undefined) throw notFound();
-    const [payments, refunds, receipts, shipment, options, discountCode, blocks] =
+    const [payments, refunds, receipts, shipment, options, discountCode, blocks, notes] =
       await Promise.all([
         this.payments.paymentsForOrder(orderId),
         this.refunds.refundsForOrder(orderId),
@@ -214,6 +216,7 @@ export class AdminOrdersService {
         this.shipments.staffOptions(orderId),
         this.discounts.codeForOrder(orderId),
         this.codBlocks.activeBlocks(order.customer),
+        this.staffNotes.forOrder(orderId),
       ]);
     // Customers are named on the order itself; only staff need looking up.
     const staffIdOf = (step: (typeof order.timeline)[number]) =>
@@ -224,6 +227,7 @@ export class AdminOrdersService {
         ...refunds.map((refund) => refund.recordedBy),
         ...receipts.map((receipt) => receipt.recordedBy),
         ...blocks.map((block) => block.createdBy),
+        ...notes.map((note) => note.authorId),
       ].filter((id) => id !== null),
     );
     const nameOf = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
@@ -249,6 +253,7 @@ export class AdminOrdersService {
         receipts,
         shipment: options,
       }),
+      staffNotes: notes.map((note) => ({ ...note, authorName: nameOf(note.authorId) })),
       discountCode,
       codBlocked: blocks.length > 0,
       codBlocks: blocks.map((block) => ({

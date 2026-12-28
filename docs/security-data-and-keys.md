@@ -97,6 +97,7 @@ the API's log drops query strings and the load balancer's must too (Phase 8).
 | Sessions, with the browser's name, without an IP address | Personal | `sessions` | Until sign-out or expiry (ADR 0012), then deleted hourly |
 | Cart | Personal | `carts` | Guests: 30 days after the last change. Customers: as long as the account |
 | Order: name, phone, email, items, pickup point | Personal | `orders` and its tables | As long as tax law requires; clearing old contacts waits for the accountant's answer (#597) |
+| Notes on an order: the customer's and staff's (ADR 0050) | Personal | `orders`, `order_staff_notes` | With the order; a staff note's text until its author deletes it |
 | Guest order token, sealed | Secret | `orders` | 24 hours sealed, then only its hash |
 | Payments, refunds, receipts: amounts and the providers' numbers | Personal | payments and fiscalization modules | With the order |
 | Discount code uses: phone and email | Personal | `discount_redemptions` | With the order, so that a code works once per person |

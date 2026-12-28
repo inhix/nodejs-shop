@@ -91,10 +91,15 @@ export function OrderTable({ orders, list }: OrderTableProps) {
   );
 }
 
-/** The customer wrote something: read it before packing (#705). */
+/** The customer wrote something, to read before packing, or a colleague did (#705). */
 function NoteMark({ order }: { order: AdminOrderSummary }) {
   const t = useTranslations('Orders');
-  return order.hasCustomerNote ? <div className="font-medium">{t('hasCustomerNote')}</div> : null;
+  return (
+    <>
+      {order.hasCustomerNote && <div className="font-medium">{t('hasCustomerNote')}</div>}
+      {order.hasStaffNote && <div className="text-muted-foreground">{t('hasStaffNote')}</div>}
+    </>
+  );
 }
 
 const NUMERIC: ReadonlySet<(typeof HEADINGS)[number]> = new Set(['items', 'total']);

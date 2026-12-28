@@ -22,6 +22,7 @@ const ORDER: AdminOrderSummary = {
   total: { amount: 125_050, currency: 'UAH' },
   itemCount: 3,
   hasCustomerNote: false,
+  hasStaffNote: false,
   customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380501234567' },
   city: 'Київ',
   shipment: null,

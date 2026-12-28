@@ -256,6 +256,8 @@ describe('route markers', () => {
       'AdminDiscountCodesController.list': 'discounts:write',
       'AdminDiscountCodesController.remove': 'discounts:write',
       'AdminDiscountCodesController.update': 'discounts:write',
+      'AdminOrdersController.addNote': 'orders:write',
+      'AdminOrdersController.removeNote': 'orders:write',
       'AdminOrdersController.cancel': 'orders:write',
       'AdminOrdersController.changeDelivery': 'orders:write',
       'AdminOrdersController.closeParcel': 'orders:write',

@@ -1,5 +1,6 @@
-import { Controller, Get, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Inject, Patch, Post } from '@nestjs/common';
 import {
+  addStaffNoteRequestSchema,
   adminOrderListQuerySchema,
   adminOrderListSchema,
   adminOrderSchema,
@@ -10,8 +11,10 @@ import {
   recordReceiptRequestSchema,
   recordRefundRequestSchema,
   returnOrderRequestSchema,
+  staffNoteParamsSchema,
 } from '@shop/contracts';
 import type {
+  AddStaffNoteRequest,
   AdminOrder,
   AdminOrderList,
   AdminOrderListQuery,
@@ -22,12 +25,14 @@ import type {
   RecordReceiptRequest,
   RecordRefundRequest,
   ReturnOrderRequest,
+  StaffNoteParams,
   User,
 } from '@shop/contracts';
 
 import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams, ValidQuery } from '../http/validation.js';
+import { StaffNotesService } from '../orders/staff-notes.service.js';
 import { AdminOrdersService } from './admin-orders.service.js';
 import { OrderDeliveryService } from './order-delivery.service.js';
 
@@ -37,6 +42,7 @@ export class AdminOrdersController {
   constructor(
     @Inject(AdminOrdersService) private readonly service: AdminOrdersService,
     @Inject(OrderDeliveryService) private readonly delivery: OrderDeliveryService,
+    @Inject(StaffNotesService) private readonly notes: StaffNotesService,
   ) {}
 
   @Get()
@@ -75,6 +81,31 @@ export class AdminOrdersController {
     @RequestId() requestId: string,
   ): Promise<AdminOrder> {
     await this.delivery.change(params.id, body, actor, requestId);
+    return this.service.get(params.id);
+  }
+
+  @Post(':id/notes')
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  async addNote(
+    @CurrentUser() actor: User,
+    @ValidParams(idParamsSchema) params: IdParams,
+    @ValidBody(addStaffNoteRequestSchema) body: AddStaffNoteRequest,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    await this.notes.add(params.id, body.text, { actorId: actor.id, requestId });
+    return this.service.get(params.id);
+  }
+
+  @Delete(':id/notes/:noteId')
+  @RequirePermission('orders:write')
+  @ResponseSchema(adminOrderSchema)
+  async removeNote(
+    @CurrentUser() actor: User,
+    @ValidParams(staffNoteParamsSchema) params: StaffNoteParams,
+    @RequestId() requestId: string,
+  ): Promise<AdminOrder> {
+    await this.notes.remove(params.id, params.noteId, { actorId: actor.id, requestId });
     return this.service.get(params.id);
   }
 

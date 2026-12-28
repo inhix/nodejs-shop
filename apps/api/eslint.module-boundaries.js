@@ -52,7 +52,7 @@ export const MODULE_TABLES = {
   fiscalization: ['fiscal_receipts'],
   inventory: ['inventory_reservations', 'stock_levels'],
   notifications: ['email_messages'],
-  orders: ['order_items', 'order_status_history', 'orders'],
+  orders: ['order_items', 'order_staff_notes', 'order_status_history', 'orders'],
   payments: ['payment_events', 'payments', 'payout_checks', 'refunds'],
   platform: ['audit_log', 'outbox_events'],
   shipping: ['delivery_cities', 'pickup_points', 'shipments'],

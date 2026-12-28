@@ -10,6 +10,7 @@ import { OrderHistory } from './order-history';
 import { OrderItems } from './order-items';
 import { OrderMoney } from './order-money';
 import { OrderProblemList } from './order-problem-list';
+import { OrderStaffNotes } from './order-staff-notes';
 import { OrderWaybill } from './order-waybill';
 
 interface OrderDetailsProps {
@@ -18,19 +19,22 @@ interface OrderDetailsProps {
   backTo: string;
   /** What this browser printed last (#440). */
   printFormat: WaybillPrintFormat;
+  /** The staff member looking at it; null when the API could not say. */
+  staffId: string | null;
 }
 
 /**
- * An order for the staff member handling it (#421): what is wrong, what the customer asked for and
- * what can be done first, then what to pack, for whom, its parcel, its money and its history.
+ * An order for the staff member handling it (#421): what is wrong, what the customer asked for,
+ * what colleagues noted and what can be done first, then what to pack, for whom, its parcel, its money and its history.
  */
-export function OrderDetails({ order, backTo, printFormat }: OrderDetailsProps) {
+export function OrderDetails({ order, backTo, printFormat, staffId }: OrderDetailsProps) {
   const returned = orderProblems(order).includes('refunded_outside');
   return (
     <div className="flex flex-col gap-8">
       <OrderHeader order={order} backTo={backTo} />
       <OrderProblemList order={order} />
       <OrderCustomerNote note={order.customerNote} />
+      <OrderStaffNotes orderId={order.id} notes={order.staffNotes} staffId={staffId} />
       <OrderActionForms
         orderId={order.id}
         number={order.number}

@@ -6,6 +6,7 @@ import {
   adminOrderListSchema,
   attentionListSchema,
   adminOrderSchema,
+  MAX_STAFF_NOTE_LENGTH,
   problemDetailsSchema,
   sessionSchema,
   validationProblemSchema,
@@ -304,6 +305,100 @@ describe('staff orders (real Postgres)', () => {
       ]);
       const seen = await as(staff, 'GET', `/admin/orders/${noted.id}`);
       expect(adminOrderSchema.parse(seen.json()).customerNote).toBe('Одним шматком');
+    });
+
+    describe('notes between staff (#705)', () => {
+      const TEXT = 'Телефонували, не відповідає.\nСпробуємо завтра';
+      const send = (who: { session: string }, orderId: string, text = TEXT) =>
+        as(who, 'POST', `/admin/orders/${orderId}/notes`, { text });
+      const erase = (who: { session: string }, orderId: string, noteId: string) =>
+        app.inject({
+          method: 'DELETE',
+          url: `/admin/orders/${orderId}/notes/${noteId}`,
+          headers: { authorization: `Bearer ${who.session}` },
+        });
+      const notesOf = (response: { json: () => unknown }) =>
+        adminOrderSchema.parse(response.json()).staffNotes;
+
+      it('shows them to colleagues, newest first, and marks the order in the list', async () => {
+        const phone = '+380671112255';
+        const order = await place('cod', { phone });
+        const colleague = await signIn('staff');
+        const marked = async () => {
+          const list = await as(staff, 'GET', '/admin/orders?q=0671112255');
+          return adminOrderListSchema.parse(list.json()).items.map((item) => item.hasStaffNote);
+        };
+        expect(await marked()).toEqual([false]);
+
+        expect((await send(staff, order.id)).statusCode).toBe(201);
+        const second = await send(colleague, order.id, 'Додзвонилися');
+
+        expect(notesOf(second)).toMatchObject([
+          {
+            text: 'Додзвонилися',
+            authorId: colleague.id,
+            authorName: 'staff Test',
+            deletedAt: null,
+          },
+          { text: TEXT, authorId: staff.id },
+        ]);
+        expect(await marked()).toEqual([true]);
+      });
+
+      it('lets only the author delete one, and keeps no text of it anywhere', async () => {
+        const phone = '+380671112266';
+        const order = await place('cod', { phone });
+        const other = await place('cod');
+        const noteId = notesOf(await send(staff, order.id))[0]?.id ?? '';
+        const colleague = await signIn('admin');
+
+        const refused = await erase(colleague, order.id, noteId);
+        expect(refused.statusCode).toBe(403);
+        expect(problemDetailsSchema.parse(refused.json()).code).toBe('staff_note_not_yours');
+        expect((await erase(staff, other.id, noteId)).statusCode).toBe(404);
+
+        const erased = await erase(staff, order.id, noteId);
+        expect(erased.statusCode).toBe(200);
+        const [left] = notesOf(erased);
+        expect(left).toMatchObject({ id: noteId, text: null, authorId: staff.id });
+        expect(left?.deletedAt).not.toBeNull();
+        // Again: the same, with the first time kept.
+        expect(notesOf(await erase(staff, order.id, noteId))).toEqual([left]);
+
+        const list = await as(staff, 'GET', '/admin/orders?q=0671112266');
+        expect(adminOrderListSchema.parse(list.json()).items[0]?.hasStaffNote).toBe(false);
+        const audit = await database.db
+          .select()
+          .from(auditLog)
+          .where(and(eq(auditLog.entityId, order.id), eq(auditLog.actorId, staff.id)));
+        expect(audit.map((row) => row.action).sort()).toEqual([
+          'order.staff_note_added',
+          'order.staff_note_deleted',
+        ]);
+        expect(JSON.stringify(audit)).not.toContain('Телефонували');
+      });
+
+      it('is staff-only, and the customer never gets a word of it', async () => {
+        const order = await place('cod', { userId: customer.id });
+        const noteId = notesOf(await send(staff, order.id))[0]?.id ?? '';
+
+        expect((await send(customer, order.id)).statusCode).toBe(403);
+        expect((await erase(customer, order.id, noteId)).statusCode).toBe(403);
+        for (const url of ['/me/orders', `/me/orders/${order.id}`]) {
+          const seen = await as(customer, 'GET', url);
+          expect(seen.statusCode).toBe(200);
+          expect(seen.body).toContain(order.id);
+          expect(seen.body).not.toMatch(/Телефонували|staffNote/i);
+        }
+      });
+
+      it('answers 404 for no such order, and 400 for no text or too much', async () => {
+        const order = await place('cod');
+        expect((await send(staff, randomUUID())).statusCode).toBe(404);
+        for (const text of [' ', 'а'.repeat(MAX_STAFF_NOTE_LENGTH + 1)]) {
+          expect((await send(staff, order.id, text)).statusCode).toBe(400);
+        }
+      });
     });
 
     it('filters by status, payment method and time', async () => {
