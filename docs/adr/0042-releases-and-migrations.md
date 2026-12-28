@@ -9,7 +9,7 @@ A release changes four services and often the database. Two rules already hold e
 are a separate step, never run on startup (CLAUDE.md), and the worker stops first, because an old
 worker marks events it does not know as published (#433 R5, `docs/runbooks/demo-environment.md`).
 
-GitHub Actions has a read-only role for planning; roles that change something were left to this
+GitHub Actions had a read-only role for planning; roles that change something were left to this
 phase (ADR 0009, ADR 0010).
 
 ## Decision
@@ -28,9 +28,9 @@ environment never builds its own.
 
 **The order.** Each step must succeed before the next one starts:
 
-1. Stop the worker. It has 120 seconds, Fargate's maximum, to finish its jobs.
+1. Stop the worker, and wait until it is gone. It has 120 seconds, Fargate's maximum, to finish its jobs.
 2. Run the migrations as a one-off ECS task from the new API image.
-3. Update the API and wait until it is healthy.
+3. Update the API and wait until AWS calls its rollout complete, which includes the health checks.
 4. Start the worker with the new version.
 5. Update the storefront and the admin.
 
@@ -45,7 +45,8 @@ thing and uses it, the next removes the old one. Indexes on large tables use
 **Going back.** With its deployment circuit breaker on, ECS returns a service to its last version by
 itself when new tasks do not become healthy. Going back by hand means releasing an earlier image
 again, at most one release back and never across a migration that says otherwise. The database is
-never migrated backwards; the fix is a new release.
+never migrated backwards; the fix is a new release. The version that runs can always be released
+again; if `main` has newer migrations, that release runs none (#686).
 
 **Who may change what**
 
@@ -55,8 +56,8 @@ never migrated backwards; the fix is a new release.
 - **Terraform is applied by the owner**, from a laptop, after reading the plan. CI gets no role for
   it. Terraform creates the ECS services but ignores which task definition they run; that belongs to
   the release workflow.
-- **Terraform plans in CI** use the read-only role. The public repository shows only how many
-  resources change; the owner reads the full plan locally.
+- **Terraform plans** are made by the owner too. The read-only role for plans in CI was never used and is
+  gone (#678, ADR 0010).
 
 ## Consequences
 

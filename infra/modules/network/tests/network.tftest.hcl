@@ -174,6 +174,13 @@ run "refused_connections_are_recorded" {
     condition     = jsondecode(aws_iam_role.flow.assume_role_policy).Statement[0].Condition.StringEquals["aws:SourceAccount"] == "123456789012"
     error_message = "Only this account's flow logs may use the role."
   }
+
+  assert {
+    condition = toset(flatten([
+      for statement in jsondecode(aws_iam_role_policy.flow.policy).Statement : statement.Action
+    ])) == toset(["logs:CreateLogStream", "logs:DescribeLogGroups", "logs:DescribeLogStreams", "logs:PutLogEvents"])
+    error_message = "AWS records nothing without these rights, and says nothing about it."
+  }
 }
 
 run "refuses_a_single_zone" {

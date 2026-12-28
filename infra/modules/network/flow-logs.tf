@@ -45,6 +45,13 @@ resource "aws_iam_role_policy" "flow" {
           "${aws_cloudwatch_log_group.flow.arn}:log-stream:*",
         ]
       },
+      {
+        # AWS lists it as required, and it cannot be limited to one group. `logs:CreateLogGroup` is on
+        # that list too, but the group is made here.
+        Effect   = "Allow"
+        Action   = ["logs:DescribeLogGroups"]
+        Resource = ["*"]
+      },
     ]
   })
 }

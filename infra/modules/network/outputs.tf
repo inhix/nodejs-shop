@@ -6,6 +6,9 @@ output "vpc_id" {
 output "public_subnet_ids" {
   description = "For the public load balancer."
   value       = [for zone in var.zones : aws_subnet.public[zone].id]
+
+  # AWS refuses a public load balancer while the network has no way to the internet (#686 A4).
+  depends_on = [aws_internet_gateway.this, aws_route.public_internet]
 }
 
 output "application_subnet_ids" {

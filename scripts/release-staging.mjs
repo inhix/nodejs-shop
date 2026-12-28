@@ -38,7 +38,7 @@ const ADDED_BY_AWS = [
 /**
  * @typedef {(typeof SERVICES)[number]} ServiceName
  * @typedef {(...args: string[]) => unknown} Aws the AWS command line; returns its JSON
- * @typedef {{ taskDefinition: string, rolloutState?: string, status: string }} Deployment
+ * @typedef {{ id: string, taskDefinition: string, rolloutState?: string, status: string }} Deployment
  * @typedef {object} Service
  * @property {string} serviceName
  * @property {string} taskDefinition
@@ -74,14 +74,22 @@ export function chooseCommit(root, asked) {
 }
 
 /**
- * Whether `commit` is older than what runs now. Throws when staging cannot go back to it. The
- * database may already have everything of main, so all of main has to be safe, not only what runs.
+ * Whether the release leaves the database as it is, because `commit` is older than what runs now.
+ * Throws when staging cannot go back to it. The database may already have everything of main, so all
+ * of main has to be safe, not only what runs.
+ *
+ * What runs already can be released again, to finish going back or for changed settings. The
+ * database has all it needs, and perhaps more: migrating with the older files would fail (#686 A2).
  * @param {string} root a checkout of main
  * @param {string | undefined} running
  * @param {string} commit
  */
 export function goesBack(root, running, commit) {
-  if (running === undefined || running === commit) return false;
+  if (running === undefined) return false;
+  if (running === commit) {
+    const change = ['diff', '--name-only', commit, 'HEAD', '--', 'apps/api/migrations'];
+    return gitLines(root, ...change).length > 0;
+  }
   if (!gitLines(root, 'rev-list', running).includes(commit)) return false;
   const versions = gitLines(root, 'tag', '--merged', 'HEAD', '--no-merged', commit).filter(
     isVersion,
@@ -136,9 +144,9 @@ export function missingImages(aws, commit) {
 
 /**
  * @param {Aws} aws
- * @param {{ commit: string, back: boolean, log: (text: string) => void }} release
+ * @param {{ commit: string, back: boolean, log: (text: string) => void, pause?: () => void }} release
  */
-export function release(aws, { commit, back, log }) {
+export function release(aws, { commit, back, log, pause = fifteenSeconds }) {
   const before = services(aws, SERVICES);
   const oldWorker = before.worker;
   if (oldWorker === undefined) throw new Error('Staging has no worker: apply infra/staging again.');
@@ -153,9 +161,7 @@ export function release(aws, { commit, back, log }) {
   log('Prepared the new version of every program.');
 
   update(aws, 'worker', oldWorker.taskDefinition, 0);
-  waitUntilStable(aws, ['worker']);
-  const stopped = services(aws, ['worker']).worker;
-  if (stopped === undefined || stopped.runningCount + stopped.pendingCount > 0) {
+  if (!until(pause, () => workerHasStopped(aws))) {
     restartWorker(aws, oldWorker, log);
     throw new Error('The worker did not stop.');
   }
@@ -167,8 +173,12 @@ export function release(aws, { commit, back, log }) {
       const copies = before[name]?.tags?.find(({ key }) => key === 'Copies')?.value;
       update(aws, name, versions[name] ?? '', Number(copies ?? 1));
     }
-    waitUntilStable(aws, names);
-    const now = services(aws, names);
+    /** @type {Partial<Record<ServiceName, Service>>} */
+    let now = {};
+    until(pause, () => {
+      now = services(aws, names);
+      return names.every((name) => hasSettled(now[name], before[name]));
+    });
     const failed = names.filter((name) => !runs(now[name], versions[name]));
     if (failed.length > 0) {
       throw new Error(
@@ -296,6 +306,70 @@ function services(aws, names) {
 }
 
 /**
+ * Whether AWS is done with the new version: it runs, it failed, or AWS went back. Not the same as all
+ * copies running: AWS counts those before their health checks, and its own `wait services-stable` goes
+ * by that count alone (#686 A1).
+ * @param {Service | undefined} service
+ * @param {Service | undefined} before the service before the update: its deployment says nothing yet
+ */
+function hasSettled(service, before) {
+  const [deployment, ...others] = service?.deployments ?? [];
+  return (
+    others.length === 0 &&
+    deployment !== undefined &&
+    deployment.id !== before?.deployments[0]?.id &&
+    ['COMPLETED', 'FAILED'].includes(deployment.rolloutState ?? '')
+  );
+}
+
+/**
+ * Whether no program of the worker is left. The service's own count leaves out those that are still
+ * finishing their jobs, for up to two minutes (#686 A3).
+ * @param {Aws} aws
+ */
+function workerHasStopped(aws) {
+  const { worker } = services(aws, ['worker']);
+  if (worker === undefined || worker.runningCount + worker.pendingCount > 0) return false;
+  const tasks = ['RUNNING', 'STOPPED'].flatMap((wanted) => {
+    const { taskArns } = /** @type {{ taskArns: string[] }} */ (
+      aws(
+        ...['ecs', 'list-tasks', '--cluster', NAME, '--service-name', 'worker'],
+        ...['--desired-status', wanted],
+      )
+    );
+    return taskArns;
+  });
+  // AWS describes a hundred at once; more are only there when a worker kept failing to start.
+  for (let from = 0; from < tasks.length; from += 100) {
+    const answer = /** @type {{ tasks: { lastStatus: string }[] }} */ (
+      aws('ecs', 'describe-tasks', '--cluster', NAME, '--tasks', ...tasks.slice(from, from + 100))
+    );
+    if (answer.tasks.some(({ lastStatus }) => lastStatus !== 'STOPPED')) return false;
+  }
+  return true;
+}
+
+/** Eighty times fifteen seconds: twenty minutes, as going back by itself can take AWS that long. */
+const MAX_LOOKS = 80;
+
+/**
+ * Looks again and again. False when time ran out.
+ * @param {() => void} pause
+ * @param {() => boolean} isDone
+ */
+function until(pause, isDone) {
+  for (let look = 1; look <= MAX_LOOKS; look += 1) {
+    if (isDone()) return true;
+    pause();
+  }
+  return false;
+}
+
+function fifteenSeconds() {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000);
+}
+
+/**
  * After a failed start AWS goes back by itself and the service is stable again, on the old version.
  * @param {Service | undefined} service
  * @param {string | undefined} version
@@ -336,16 +410,8 @@ function update(aws, service, version, copies) {
 }
 
 /**
- * @param {Aws} aws
- * @param {ServiceName[]} names
- */
-function waitUntilStable(aws, names) {
-  wait(aws, 'services-stable', ['--cluster', NAME, '--services', ...names]);
-}
-
-/**
- * AWS's command gives up after ten minutes, and going back by itself can take longer. Whoever calls
- * this looks at the result, so running out of time is no error here.
+ * AWS's command gives up after ten minutes, and a long migration can take more. Whoever calls this
+ * looks at the result, so running out of time is no error here.
  * @param {Aws} aws
  * @param {string} state
  * @param {string[]} args
