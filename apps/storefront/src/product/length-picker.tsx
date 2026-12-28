@@ -1,7 +1,7 @@
 'use client';
 
 import { maxLineQuantity, quantityFits } from '@shop/contracts';
-import type { Locale, Money, QuantityRule } from '@shop/contracts';
+import type { ShopLocale as Locale, Money, QuantityRule } from '@shop/contracts';
 import { Button, cn, formatLength, Input } from '@shop/ui';
 import { Minus, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';

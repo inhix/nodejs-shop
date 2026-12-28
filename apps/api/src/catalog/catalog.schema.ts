@@ -1,6 +1,7 @@
 import {
   COLOR_FAMILIES,
   FIBRE_GROUPS,
+  LOCALES,
   MAX_COLOR_FAMILIES,
   MEASURES,
   PATTERNS,
@@ -121,11 +122,11 @@ export const products = pgTable(
      * is the Latin transliteration (B), and the description (C), unaccented, `simple` config.
      */
     searchVector: tsvector().generatedAlwaysAs(
-      sql`setweight(to_tsvector('simple', shop_unaccent(coalesce(name ->> 'uk', '') || ' ' || coalesce(name ->> 'en', ''))), 'A') || setweight(to_tsvector('simple', replace(slug, '-', ' ')), 'B') || setweight(to_tsvector('simple', shop_unaccent(coalesce(description ->> 'uk', '') || ' ' || coalesce(description ->> 'en', ''))), 'C')`,
+      sql`setweight(to_tsvector('simple', shop_unaccent(coalesce(name ->> 'uk', '') || ' ' || coalesce(name ->> 'en', '') || ' ' || coalesce(name ->> 'ru', ''))), 'A') || setweight(to_tsvector('simple', replace(slug, '-', ' ')), 'B') || setweight(to_tsvector('simple', shop_unaccent(coalesce(description ->> 'uk', '') || ' ' || coalesce(description ->> 'en', '') || ' ' || coalesce(description ->> 'ru', ''))), 'C')`,
     ),
-    /** The name in both languages and the slug's words, lower-cased, for typo matching. */
+    /** The name in every language and the slug's words, lower-cased, for typo matching. */
     searchName: text().generatedAlwaysAs(
-      sql`lower(shop_unaccent(coalesce(name ->> 'uk', '') || ' ' || coalesce(name ->> 'en', '') || ' ' || replace(slug, '-', ' ')))`,
+      sql`lower(shop_unaccent(coalesce(name ->> 'uk', '') || ' ' || coalesce(name ->> 'en', '') || ' ' || coalesce(name ->> 'ru', '') || ' ' || replace(slug, '-', ' ')))`,
     ),
     ...timestamps(),
     ...softDelete(),
@@ -358,9 +359,6 @@ export const photoSizes = pgTable(
   (table) => [check('photo_sizes_widths_positive', sql`0 < ALL(${table.widths})`)],
 );
 
-/** The languages a search is counted in; same as `localeSchema` in @shop/contracts. */
-const SEARCH_LOCALES = ['uk', 'en'] as const;
-
 /**
  * How many times a text was searched on a day (ADR 0035). No customer, address or time of day,
  * on purpose: so also no `id` (a UUIDv7 holds the time) and no `timestamps()`. Deleted after 90
@@ -371,14 +369,14 @@ export const searchCounts = pgTable(
   {
     /** UTC. */
     day: date().notNull(),
-    locale: text({ enum: SEARCH_LOCALES }).notNull(),
+    locale: text({ enum: LOCALES }).notNull(),
     query: text().notNull(),
     searches: integer().notNull(),
   },
   (table) => [
     // Day first: serves the last 30 days, the clean-up and the counting itself.
     primaryKey({ columns: [table.day, table.locale, table.query] }),
-    oneOf('search_counts_locale_valid', table.locale, SEARCH_LOCALES),
+    oneOf('search_counts_locale_valid', table.locale, LOCALES),
     positive('search_counts_searches_positive', table.searches),
   ],
 );
@@ -399,7 +397,7 @@ export const productPopularity = pgTable(
   (table) => [positive('product_popularity_buyers_positive', table.buyers)],
 );
 
-/** Searches staff keep from customers, in both languages (#395, decision 9). */
+/** Searches staff keep from customers, in every language (#395, decision 9). */
 export const hiddenSearches = pgTable('hidden_searches', {
   id: id(),
   query: text().notNull().unique('hidden_searches_query_unique'),

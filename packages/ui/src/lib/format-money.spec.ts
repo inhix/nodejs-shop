@@ -21,6 +21,11 @@ describe('formatMoney', () => {
     expect(formatMoney(uah(5), 'en')).toBe('₴0.05');
   });
 
+  it('writes the same in Russian as in Ukrainian (#729)', () => {
+    expect(formatMoney(uah(123_450), 'ru')).toBe(`1${NBSP}234,50${NBSP}₴`);
+    expect(formatMoney(uah(123_450), 'uk')).toBe(`1${NBSP}234,50${NBSP}₴`);
+  });
+
   it('formats zero', () => {
     expect(formatMoney(uah(0), 'uk')).toBe(`0,00${NBSP}₴`);
     expect(formatMoney(uah(0), 'en')).toBe('₴0.00');

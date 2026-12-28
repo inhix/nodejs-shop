@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminLanguagesSchema,
-  LOCALES,
+  SHOP_LOCALES,
   problemDetailsSchema,
   sessionSchema,
   storeLanguagesSchema,
@@ -103,16 +103,16 @@ describe('the languages of the shop (#729, real Postgres)', () => {
     ).languages;
 
   it('has every language on until one is turned off, and on again', async () => {
-    expect(await inShop()).toEqual([...LOCALES]);
+    expect(await inShop()).toEqual([...SHOP_LOCALES]);
     expect((await read(admin)).json()).toEqual({ off: [], version: 1 });
 
     const off = await save(['en']);
     expect(off.statusCode).toBe(200);
     expect(adminLanguagesSchema.parse(off.json())).toEqual({ off: ['en'], version: 2 });
-    expect(await inShop()).toEqual(LOCALES.filter((locale) => locale !== 'en'));
+    expect(await inShop()).toEqual(SHOP_LOCALES.filter((locale) => locale !== 'en'));
 
     expect((await save([], 2)).statusCode).toBe(200);
-    expect(await inShop()).toEqual([...LOCALES]);
+    expect(await inShop()).toEqual([...SHOP_LOCALES]);
   });
 
   it('is only for administrators', async () => {

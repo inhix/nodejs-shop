@@ -1,6 +1,6 @@
 import type { Locale, VariantAttributes } from '@shop/contracts';
 
-const SAMPLE = { uk: 'Зразок', en: 'Sample' } as const;
+const SAMPLE: Readonly<Record<Locale, string>> = { uk: 'Зразок', en: 'Sample', ru: 'Образец' };
 
 /**
  * A sample line's name in emails and on receipts (ADR 0034): "Зразок: Льон, синій". The colour

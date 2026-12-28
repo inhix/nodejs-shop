@@ -68,5 +68,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0049](0049-support-messages.md) | Customers' messages are stored and sent to staff by email | Accepted |
 | [0050](0050-notes-on-orders.md) | Notes on orders: what the customer writes, and where it may go | Accepted |
 | [0051](0051-bulk-editing-of-products.md) | Bulk editing of products: a preview, then exactly its values | Accepted |
+| [0052](0052-russian-version.md) | The shop in Russian, next to Ukrainian and English | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

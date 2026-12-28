@@ -1,7 +1,7 @@
 import { createHmac, hkdfSync } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { MAX_POPULAR_SEARCHES, MAX_SUGGESTED_SEARCHES } from '@shop/contracts';
+import { localeSchema, MAX_POPULAR_SEARCHES, MAX_SUGGESTED_SEARCHES } from '@shop/contracts';
 import type {
   AdminHiddenSearch,
   AdminSearches,
@@ -61,7 +61,7 @@ export const TODAY = sql`(now() AT TIME ZONE 'UTC')::date`;
 
 const popularRowSchema = z.object({
   query: z.string(),
-  locale: z.enum(['uk', 'en']),
+  locale: localeSchema,
   total: z.coerce.number().int(),
 });
 
@@ -161,7 +161,7 @@ export class PopularSearchesService {
   }
 
   /**
-   * Hides a search from customers in both languages, whatever its punctuation; hiding it again
+   * Hides a search from customers in every language, whatever its punctuation; hiding it again
    * changes nothing.
    */
   async hide(request: HideSearchRequest, context: AuditContext): Promise<AdminHiddenSearch> {

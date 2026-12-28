@@ -5,6 +5,7 @@ import {
   DENSITY_RANGES,
   COLOR_FAMILIES,
   FIBRE_GROUPS,
+  localizedTextSchema,
   MAX_KOPIYKAS,
   MAX_POPULAR_FABRICS,
   MAX_SUGGESTED_CATEGORIES,
@@ -124,7 +125,7 @@ type Cursor = z.infer<typeof cursorSchema>;
 const cardRowSchema = z.object({
   id: z.uuid(),
   slug: z.string(),
-  name: z.object({ uk: z.string(), en: z.string().optional() }),
+  name: localizedTextSchema,
   category_id: z.uuid(),
   price_amount: z.coerce.number().int(),
   currency: z.string(),

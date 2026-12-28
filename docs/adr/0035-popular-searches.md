@@ -56,7 +56,7 @@ is down, it is the same code.
 **Counting never affects searching.** The answer does not wait for it, and its errors are only
 logged, without the text. Without Redis nothing is counted, as repeats could not be told.
 
-**Staff can hide a text**, in both languages: `/admin/searches`, with `catalog:write` and audited.
+**Staff can hide a text**, in every language: `/admin/searches`, with `catalog:write` and audited.
 
 *Amended by #425 (N3), 2026-12-25:* a hidden text also hides its other spellings: letter case,
 apostrophes and punctuation make no difference ("льон синій" also hides "льон синій!" and

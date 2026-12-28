@@ -1,4 +1,4 @@
-import type { Locale } from '@shop/contracts';
+import type { ShopLocale as Locale } from '@shop/contracts';
 import { getTranslations } from 'next-intl/server';
 
 import { getConfig } from '../config';

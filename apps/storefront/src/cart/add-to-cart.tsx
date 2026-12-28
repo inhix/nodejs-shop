@@ -1,7 +1,7 @@
 'use client';
 
 import { lineTotal } from '@shop/contracts';
-import type { Locale, Money } from '@shop/contracts';
+import type { ShopLocale as Locale, Money } from '@shop/contracts';
 import { Button, cn, formatLength, formatMoney, perMetre } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState, useEffect, useId, useRef, useState } from 'react';

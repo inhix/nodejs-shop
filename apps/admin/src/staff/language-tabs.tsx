@@ -1,7 +1,7 @@
 'use client';
 
-import { DEFAULT_LOCALE, LOCALES } from '@shop/contracts';
-import type { Locale } from '@shop/contracts';
+import { DEFAULT_LOCALE, SHOP_LOCALES } from '@shop/contracts';
+import type { ShopLocale } from '@shop/contracts';
 import { cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import type { FormTexts, ListField } from './languages';
 import { StaffRichText } from './rich-text/staff-rich-text';
 
 interface Shown {
-  readonly language: Locale;
+  readonly language: ShopLocale;
   /** The form's texts as typed now. */
   readonly texts: FormTexts;
 }
@@ -40,7 +40,7 @@ interface LanguageTabsProps {
 export function LanguageTabs({ label, values, answer, list, children }: LanguageTabsProps) {
   const t = useTranslations('Languages');
   const box = useRef<HTMLDivElement>(null);
-  const [language, setLanguage] = useState<Locale>(DEFAULT_LOCALE);
+  const [language, setLanguage] = useState<ShopLocale>(DEFAULT_LOCALE);
   const [texts, setTexts] = useState(values);
   const [seen, setSeen] = useState(answer);
   const refused = languagesOf(answer.errors, list);
@@ -92,7 +92,7 @@ export function LanguageTabs({ label, values, answer, list, children }: Language
           aria-label={label ?? t('label')}
           className="sticky top-0 z-10 flex flex-wrap gap-x-4 border-b bg-background"
         >
-          {LOCALES.map((option) => {
+          {SHOP_LOCALES.map((option) => {
             const missing = untranslated(texts, option, list);
             return (
               <button
@@ -128,7 +128,7 @@ export function LanguageTabs({ label, values, answer, list, children }: Language
 }
 
 interface InLanguageProps {
-  language: Locale;
+  language: ShopLocale;
   className?: string;
   children: ReactNode;
 }

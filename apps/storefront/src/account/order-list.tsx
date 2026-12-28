@@ -1,4 +1,4 @@
-import type { Locale, OrderSummary } from '@shop/contracts';
+import type { ShopLocale as Locale, OrderSummary } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import { getTranslations } from 'next-intl/server';
 

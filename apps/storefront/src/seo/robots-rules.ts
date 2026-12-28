@@ -1,4 +1,4 @@
-import { LOCALES } from '@shop/contracts';
+import { SHOP_LOCALES } from '@shop/contracts';
 import type { MetadataRoute } from 'next';
 
 import { localizedPath } from './site-urls';
@@ -24,7 +24,7 @@ export function robotsRules(origin: string, indexable: boolean): MetadataRoute.R
   if (!indexable) return { rules: { userAgent: '*', disallow: '/' } };
   const disallow = [
     '/api/',
-    ...PRIVATE_PATHS.flatMap((path) => LOCALES.map((locale) => localizedPath(path, locale))),
+    ...PRIVATE_PATHS.flatMap((path) => SHOP_LOCALES.map((locale) => localizedPath(path, locale))),
   ];
   return {
     rules: { userAgent: '*', allow: '/', disallow },

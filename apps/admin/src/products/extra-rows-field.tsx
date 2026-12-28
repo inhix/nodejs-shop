@@ -1,6 +1,6 @@
 'use client';
 
-import { LOCALES, MAX_EXTRA_SPECS } from '@shop/contracts';
+import { SHOP_LOCALES, MAX_EXTRA_SPECS } from '@shop/contracts';
 import { Button, Input } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -69,7 +69,7 @@ export function ExtraRowsField({ value, error }: ExtraRowsFieldProps) {
           aria-label={t('extraRow', { number: index + 1 })}
           className="flex flex-col gap-2 border-l-2 pl-4"
         >
-          {LOCALES.map((language) => (
+          {SHOP_LOCALES.map((language) => (
             <InLanguage key={language} language={language} className="grid grid-cols-2 gap-2">
               {COLUMNS[language].map(([column, original]) => (
                 <div key={column} className="flex flex-col gap-3">

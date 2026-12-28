@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Locale } from '@shop/contracts';
+import type { ShopLocale as Locale } from '@shop/contracts';
 import type { Metadata } from 'next';
 
 import { getConfig } from '../config';
