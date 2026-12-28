@@ -1,9 +1,9 @@
-import type { GuideArticle } from './article.js';
+import type { GuideArticle, GuideLanguage } from './article.js';
 import { STAFF_GUIDE } from './guide.js';
 
 /** The topics about pages this person can open. */
-export function guideFor(role: string): readonly GuideArticle[] {
-  return STAFF_GUIDE.filter((article) => role === 'admin' || article.adminOnly !== true);
+export function guideFor(role: string, language: GuideLanguage): readonly GuideArticle[] {
+  return STAFF_GUIDE[language].filter((article) => role === 'admin' || article.adminOnly !== true);
 }
 
 /** The topics about the page at `path`: `/orders/<id>` has those of `/orders`. May be none. */

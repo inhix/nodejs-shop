@@ -18,6 +18,9 @@ and sends what it is given to another company.
 list of the guide's questions, and the topics about the page the person is on. One lookup,
 `open_topic`, gives it any other topic. When the guide has no answer it must say so.
 
+**It speaks the person's language** (added 2026-12-28, [ADR 0054](0054-language-of-the-admin.md)): Ukrainian or
+Russian, as chosen in the admin, with the guide in the same language.
+
 **It can only read.** It has no way to change anything: it explains, and a person presses the button.
 So the worst a wrong or tricked answer can do is to be wrong.
 

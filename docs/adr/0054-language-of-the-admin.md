@@ -23,12 +23,19 @@ them, and one person always sees them in one language.
 - **One button in the header changes to the other language,** named in that language.
 - **`messages/uk.json` defines the texts,** as in the storefront. A text missing in Russian is a type error; a test
   finds one left in Ukrainian, and a sentence naming a button differently from the button itself.
+- **The staff guide is in both languages too,** in `packages/staff-guide` (`articles/` and `articles/ru/`). The topics
+  and questions have the same addresses, so a link to an answer opens in the reader's language. Tests find an answer
+  with fewer steps in one language, and a button named differently from the admin's.
+- **The helper answers in the account's language,** from the guide in that language and with its names for buttons
+  and statuses. What it looks up keeps its Ukrainian labels, and Claude is told to say the rest in Russian. Product
+  texts it writes stay as they were: the language there is the product's, not the reader's.
 
 ## Consequences
 
-- Every new text of the admin needs both languages.
+- Every new text of the admin needs both languages, and so does every new question of the guide.
 - Changing the language on one device changes another only at its next sign-in.
-- When the API cannot be reached, the language changes on this device only, and nobody is told.
+- When the API cannot be reached, the language changes on this device only, and nobody is told. The helper
+  then still answers in the old one.
 - What the shop stores stays as it is: products, notes and reasons appear as they were written, and Nova
   Poshta's answers in Ukrainian. Fields for Ukrainian texts are marked `lang="uk"`, so a Russian page does not
   check their spelling as Russian.

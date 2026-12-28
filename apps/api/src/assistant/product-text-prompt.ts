@@ -57,12 +57,12 @@ export function productTextTask(request: ProductTextRequest): string {
     [
       'Composition',
       composition
-        ?.map(({ fibre, percent }) => `${String(percent)}% ${ADMIN_NAMES.fibre[fibre]}`)
+        ?.map(({ fibre, percent }) => `${String(percent)}% ${ADMIN_NAMES.uk.fibre[fibre]}`)
         .join(', '),
     ],
     ['Width', widthCm === undefined ? undefined : `${String(widthCm)} см`],
     ['Density', densityGsm === undefined ? undefined : `${String(densityGsm)} г/м²`],
-    ['Pattern', pattern === undefined ? undefined : ADMIN_NAMES.pattern[pattern]],
+    ['Pattern', pattern === undefined ? undefined : ADMIN_NAMES.uk.pattern[pattern]],
     ['Colours', colors.length === 0 ? undefined : colors.join(', ')],
     ['Staff want to say', request.action === 'write' ? request.hint : undefined],
     ['Current description', request.action === 'write' ? undefined : request.description],

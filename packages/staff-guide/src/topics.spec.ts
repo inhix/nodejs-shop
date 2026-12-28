@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { guideFor, topicsOfPage } from './index.js';
 
 const slugs = (role: string, path: string) =>
-  topicsOfPage(guideFor(role), path).map(({ slug }) => slug);
+  topicsOfPage(guideFor(role, 'uk'), path).map(({ slug }) => slug);
 
 describe('the topics of a page', () => {
   it.each([

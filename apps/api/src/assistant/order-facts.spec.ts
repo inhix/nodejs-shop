@@ -85,9 +85,15 @@ const SHIPMENT: NonNullable<AdminOrder['shipment']> = {
   waybillNumber: null,
 } as NonNullable<AdminOrder['shipment']>;
 
-const facts = (over: Partial<AdminOrder>) => orderFacts({ ...ORDER, ...over });
+const facts = (over: Partial<AdminOrder>) => orderFacts({ ...ORDER, ...over }, 'uk');
 
 describe('what the helper knows about an order', () => {
+  it('names statuses as the Russian admin does (#729)', () => {
+    const russian = orderFacts({ ...ORDER, status: 'cancelled' }, 'ru');
+    expect(russian).toContain('«Отменён»');
+    expect(russian).not.toContain('«Скасовано»');
+  });
+
   it('does not hold what the customer or staff wrote (#705)', () => {
     expect(ORDER.customerNote).not.toBeNull();
     expect(ORDER.staffNotes).toHaveLength(1);
