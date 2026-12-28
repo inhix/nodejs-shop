@@ -144,7 +144,15 @@
     "goToCart": "Go to cart",
     "gallery": {
       "label": "Product photos",
-      "show": "Show photo {index} of {count}"
+      "show": "Show photo {index} of {count}",
+      "enlarge": "Enlarge photo",
+      "close": "Close photo",
+      "area": "Photo: scroll to look around",
+      "previous": "Previous photo",
+      "next": "Next photo",
+      "position": "{index} of {count}",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out"
     },
     "length": {
       "label": "Length",
