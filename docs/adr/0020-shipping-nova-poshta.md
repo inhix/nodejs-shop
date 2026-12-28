@@ -261,6 +261,8 @@ returns only the fields we use.
 - The directory can be up to a day old. A branch closed today can still be picked tonight; the
   waybill call then fails with a validation error, and staff agree another point with the customer
   and change the order's (#470 S5).
+- A signed-in customer's next checkout starts with the pickup point of their last order (#753), read
+  from that order; nothing more is stored. A point closed since then is not offered.
 - Hiding lockers for COD costs some COD customers convenience; it avoids parcels that Nova
   Poshta would refuse.
 - Requiring Cyrillic names refuses customers who type in Latin. The form says why.

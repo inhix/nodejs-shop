@@ -83,6 +83,43 @@ beforeEach(() => {
   delete answers.discount;
 });
 
+describe('the branch of the last order (#753)', () => {
+  const last = {
+    city: { id: '0193b6d0-0000-7000-8000-00000000c001', name: 'Тестоград', region: 'Київська' },
+    point: {
+      id: '0193b6d0-0000-7000-8000-00000000b001',
+      kind: 'branch' as const,
+      number: '1',
+      name: 'Відділення №1: вул. Тестова, 1',
+      shortAddress: 'Тестоград, Тестова, 1',
+      postalCode: null,
+      maxWeightKg: null,
+      schedule: null,
+      latitude: null,
+      longitude: null,
+    },
+  };
+
+  it('is chosen already and goes with the order; without one the city is asked', () => {
+    const page = html({ lastDelivery: last });
+    expect(hidden(page, 'pickupPointId')).toBe(last.point.id);
+    expect(page).toContain('Вибрано: Відділення №1');
+    expect(page).toContain('Вибрати інше відділення');
+    expect(page).not.toContain('role="combobox"');
+
+    const empty = html();
+    expect(hidden(empty, 'pickupPointId')).toBe('');
+    expect(empty).toContain('role="combobox"');
+  });
+
+  it('does not rule cash on delivery out when it is a locker: that choice drops it', () => {
+    const page = html({ lastDelivery: { ...last, point: { ...last.point, kind: 'locker' } } });
+    expect(hidden(page, 'pickupPointId')).toBe(last.point.id);
+    expect(page).not.toMatch(/<input[^>]*value="cod"[^>]*disabled/);
+    expect(page).not.toMatch(/<input[^>]*disabled[^>]*value="cod"/);
+  });
+});
+
 describe('CheckoutForm', () => {
   it('shows a phone the discount field and the total right before the button (#430 P17)', () => {
     const page = html();

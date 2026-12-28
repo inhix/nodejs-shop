@@ -62,6 +62,61 @@ test('a customer registers, signs out, signs back in and finds the order in the 
   await checkAccessibility(page, testInfo, '/account/orders');
 });
 
+test("checkout remembers the branch of the customer's last order (#753)", async ({
+  page,
+}, testInfo) => {
+  const customer = await newCustomer();
+  await page.goto('/login');
+  await signIn(page, customer);
+  await expect(page).toHaveURL(/\/account$/);
+  const placed = page.getByRole('heading', { name: /Замовлення №\d+/ });
+  const city = page.getByRole('combobox', { name: 'Місто' });
+
+  await addToCart(page, stack().products.hat);
+  await fillCheckout(page, { phone: uniquePhone() });
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(placed).toBeVisible();
+
+  // The next order needs no search.
+  await addToCart(page, stack().products.hat);
+  await page.goto('/checkout');
+  const other = page.getByRole('button', { name: 'Вибрати інше відділення' });
+  await hydrated(other);
+  await expect(page.getByText('Вибрано: Відділення №1')).toBeVisible();
+  await expect(city).toHaveCount(0);
+  await checkAccessibility(page, testInfo, '/checkout with the last branch');
+  await page.getByLabel('Телефон').fill(uniquePhone());
+  await placeOrder(page, /Оплата при отриманні/);
+  await expect(placed).toBeVisible();
+
+  // Another branch: the city stays, the branch is chosen anew.
+  await addToCart(page, stack().products.hat);
+  await page.goto('/checkout');
+  await hydrated(other);
+  await other.click();
+  await expect(city).toBeFocused();
+  await expect(city).toHaveValue('Тестоград');
+  await expect(page.getByRole('radio', { name: /Поштомат №20001/ })).toBeVisible();
+
+  // Had the last order gone to a locker, paying on delivery would drop it and say why.
+  runSql(
+    CONTAINERS.postgres,
+    `UPDATE orders SET pickup_point_id = '0193b6d0-0000-7000-8000-00000000b002' WHERE customer_email = '${customer.email}';`,
+  );
+  await page.goto('/checkout');
+  await hydrated(other);
+  await expect(page.getByText('Вибрано: Поштомат №20001')).toBeVisible();
+  await page.getByRole('radio', { name: /Оплата при отриманні/ }).check();
+  await expect(page.getByText(/тож виберіть відділення/)).toBeVisible();
+  await expect(page.getByText('Вибрано: Поштомат №20001')).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /Оплата при отриманні/ })).toBeChecked();
+  await page.getByRole('radio', { name: /Відділення №1/ }).check();
+  await checkAccessibility(page, testInfo, '/checkout after the locker was dropped');
+  await page.getByLabel('Телефон').fill(uniquePhone());
+  await page.getByRole('button', { name: 'Підтвердити замовлення' }).click();
+  await expect(placed).toBeVisible();
+});
+
 test('a customer saves their details, and checkout fills them in @phone', async ({
   page,
 }, testInfo) => {

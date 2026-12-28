@@ -53,6 +53,7 @@ export function DeliveryPicker({
   locale,
   branchesOnly = false,
   error,
+  initialCity = null,
   onPointChange,
 }: {
   t: DeliveryPickerText;
@@ -61,10 +62,12 @@ export function DeliveryPicker({
   /** Leaves lockers out: an order paid on delivery cannot go to one. */
   branchesOnly?: boolean;
   error?: string;
+  /** The city to start with, e.g. that of the customer's last order. */
+  initialCity?: DeliveryCity | null;
   /** The chosen point, or `null` when none is (a new city clears it). */
   onPointChange?: (point: PickupPoint | null) => void;
 }) {
-  const [city, setCity] = useState<DeliveryCity | null>(null);
+  const [city, setCity] = useState<DeliveryCity | null>(initialCity);
   const [point, setPoint] = useState<PickupPoint | null>(null);
   return (
     <div className="flex flex-col gap-4">
@@ -347,7 +350,8 @@ function PointList({
   );
 }
 
-function ChosenPoint({
+/** The point a parcel goes to, with its address and opening hours. */
+export function ChosenPoint({
   t,
   locale,
   point,

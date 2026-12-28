@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { DeliverySnapshot, PickupPointKind } from '@shop/contracts';
+import type { DeliverySnapshot, LastDelivery, PickupPointKind } from '@shop/contracts';
 import { and, eq } from 'drizzle-orm';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -20,6 +20,39 @@ export interface OrderPickupPoint {
 @Injectable()
 export class ShippingService {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+
+  /** The point and its city as the delivery picker shows them; `null` if either is closed (#753). */
+  async openPoint(pointId: string): Promise<LastDelivery['last']> {
+    const [row] = await this.db
+      .select({
+        city: { id: deliveryCities.id, name: deliveryCities.name, region: deliveryCities.region },
+        point: {
+          id: pickupPoints.id,
+          kind: pickupPoints.kind,
+          number: pickupPoints.number,
+          name: pickupPoints.name,
+          shortAddress: pickupPoints.shortAddress,
+          postalCode: pickupPoints.postalCode,
+          maxWeightKg: pickupPoints.maxWeightKg,
+          schedule: pickupPoints.schedule,
+          latitude: pickupPoints.latitude,
+          longitude: pickupPoints.longitude,
+        },
+      })
+      .from(pickupPoints)
+      .innerJoin(deliveryCities, eq(deliveryCities.id, pickupPoints.cityId))
+      .where(
+        and(
+          eq(pickupPoints.id, pointId),
+          eq(pickupPoints.isActive, true),
+          eq(deliveryCities.isActive, true),
+        ),
+      );
+    if (row === undefined) return null;
+    const { kind } = row.point;
+    // An active point always has a kind (CHECK `pickup_points_active_has_kind`).
+    return kind === null ? null : { city: row.city, point: { ...row.point, kind } };
+  }
 
   /**
    * The point if customers can pick it now (active, in an active city), with the snapshot the
