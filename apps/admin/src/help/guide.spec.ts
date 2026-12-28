@@ -4,7 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import messages from '../../messages/uk.json';
+import ru from '../../messages/ru.json';
+import uk from '../../messages/uk.json';
 import { sectionsFor } from '../staff/sections';
 import { GuideContents } from './guide-contents';
 import { GuideTopic } from './guide-topic';
@@ -15,10 +16,16 @@ function texts(value: unknown): string[] {
   return typeof value === 'object' && value !== null ? Object.values(value).flatMap(texts) : [];
 }
 
-describe('the staff guide (#550)', () => {
+describe.each([
+  { language: 'uk', messages: uk },
+  { language: 'ru', messages: ru },
+] as const)('the staff guide in $language (#550)', ({ language, messages }) => {
+  const guide = STAFF_GUIDE[language];
+  const names = ADMIN_NAMES[language];
+
   it('names only buttons, fields, statuses and pages the admin really has', () => {
     const known = new Set(texts(messages));
-    const unknown = STAFF_GUIDE.flatMap(({ slug, questions }) =>
+    const unknown = guide.flatMap(({ slug, questions }) =>
       questions.flatMap(({ id, question, answer, steps = [], notes = [] }) =>
         [question, answer, ...steps, ...notes]
           .flatMap((text) => [...text.matchAll(/«([^»]+)»/g)].map((match) => match[1] ?? ''))
@@ -31,7 +38,7 @@ describe('the staff guide (#550)', () => {
 
   it('has a topic for every page in the sidebar, for those who can open it', () => {
     for (const role of ['staff', 'admin'] as const) {
-      const pages = guideFor(role).map(({ page }) => page);
+      const pages = guideFor(role, language).map(({ page }) => page);
       const sections = sectionsFor(role).map(({ href }) => href as string);
       expect(pages).toEqual(expect.arrayContaining(sections.filter((href) => href !== '/help')));
       // And none about a page they cannot open. Security is in the header, not the sidebar.
@@ -40,9 +47,9 @@ describe('the staff guide (#550)', () => {
   });
 
   it('links every question to its answer', () => {
-    const props = { locale: 'uk' as const, messages, timeZone: 'Europe/Kyiv' };
-    const contents = renderToStaticMarkup(createElement(GuideContents, { guide: STAFF_GUIDE }));
-    for (const article of STAFF_GUIDE) {
+    const props = { locale: language, messages, timeZone: 'Europe/Kyiv' };
+    const contents = renderToStaticMarkup(createElement(GuideContents, { guide }));
+    for (const article of guide) {
       const topic = renderToStaticMarkup(
         createElement(NextIntlClientProvider, {
           ...props,
@@ -67,9 +74,9 @@ describe('the staff guide (#550)', () => {
         ),
       );
     const { create_shipment, delete_shipment, shipment_checked, shipment_lost, ...rest } =
-      ADMIN_NAMES.buttons;
+      names.buttons;
     const { change_delivery, ...actions } = rest;
-    expect(ADMIN_NAMES).toMatchObject({
+    expect(names).toMatchObject({
       orderStatus: messages.OrderStatus,
       paymentMethod: messages.Orders.methods,
       paymentStatus: OrderMoney.paymentStatus,

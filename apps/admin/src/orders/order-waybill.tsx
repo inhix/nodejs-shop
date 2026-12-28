@@ -1,6 +1,6 @@
 import type { AdminOrder, AdminShipment, WaybillPrintFormat } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 
 import { PrintForm } from '../waybills/print-form';
 import { isKnownCarrierError } from './carrier-error';
@@ -46,6 +46,7 @@ export function OrderWaybill({ order, printFormat }: OrderWaybillProps) {
 
 function Waybill({ shipment }: { shipment: AdminShipment }) {
   const t = useTranslations('OrderWaybill');
+  const locale = useLocale();
   const time = useOrderTime();
   const format = useFormatter();
   const { lengthCm, widthCm, heightCm } = shipment;
@@ -86,7 +87,7 @@ function Waybill({ shipment }: { shipment: AdminShipment }) {
         })}
       </p>
       {shipment.deliveryCost !== null && (
-        <p className={muted}>{t('cost', { amount: formatMoney(shipment.deliveryCost, 'uk') })}</p>
+        <p className={muted}>{t('cost', { amount: formatMoney(shipment.deliveryCost, locale) })}</p>
       )}
       {shipment.estimatedDeliveryDate !== null && (
         <p className={muted}>

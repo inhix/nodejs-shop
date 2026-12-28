@@ -1,6 +1,6 @@
 import type { AdminOrderSummary } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
 import { OrderLink } from '../orders/order-link';
@@ -19,6 +19,7 @@ interface WaybillTableProps {
 /** A table, or cards where a table does not fit (a phone). */
 export function WaybillTable({ orders, choice }: WaybillTableProps) {
   const t = useTranslations('Waybills');
+  const locale = useLocale();
   const tOrders = useTranslations('Orders');
   const time = useOrderTime();
   const name = ({ customer }: AdminOrderSummary) => `${customer.lastName} ${customer.firstName}`;
@@ -64,7 +65,7 @@ export function WaybillTable({ orders, choice }: WaybillTableProps) {
               </td>
               <td className="py-3 pr-4">{order.city ?? tOrders('noCity')}</td>
               <td className="py-3 pr-4 text-right whitespace-nowrap tabular-nums">
-                <span className="font-medium">{formatMoney(order.total, 'uk')}</span>
+                <span className="font-medium">{formatMoney(order.total, locale)}</span>
                 <div className="text-muted-foreground">
                   {tOrders(`methods.${order.paymentMethod}`)}
                 </div>
@@ -86,7 +87,7 @@ export function WaybillTable({ orders, choice }: WaybillTableProps) {
                 )}
                 <OrderLink order={order} wholeRow />
               </span>
-              <span className="font-medium tabular-nums">{formatMoney(order.total, 'uk')}</span>
+              <span className="font-medium tabular-nums">{formatMoney(order.total, locale)}</span>
             </div>
             <OrderWaybillState shipment={order.shipment} />
             <div>

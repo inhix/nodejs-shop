@@ -1,13 +1,20 @@
 import { getRequestConfig } from 'next-intl/server';
+import { cookies } from 'next/headers';
+
+import { LANGUAGE_COOKIE } from './language-cookie';
+import { staffLanguage } from './languages';
+import { MESSAGES } from './messages';
 
 /**
- * next-intl's per-request configuration, found by the plugin in next.config.ts. Staff work in
- * Ukrainian only, so there is one locale and no locale routing (ADR 0025); the copy still lives
- * in `messages/uk.json`, so another language needs no change to the components.
+ * next-intl's per-request configuration, found by the plugin in next.config.ts. The language is the
+ * staff member's own, never in the address: a link one sends another opens in the reader's (ADR 0054).
  */
-export default getRequestConfig(async () => ({
-  locale: 'uk',
-  messages: (await import('../../messages/uk.json')).default,
-  // The shop's time zone, not the server's (UTC in the container).
-  timeZone: 'Europe/Kyiv',
-}));
+export default getRequestConfig(async () => {
+  const locale = staffLanguage((await cookies()).get(LANGUAGE_COOKIE)?.value);
+  return {
+    locale,
+    messages: await MESSAGES[locale](),
+    // The shop's time zone, not the server's (UTC in the container).
+    timeZone: 'Europe/Kyiv',
+  };
+});

@@ -2,7 +2,7 @@ import type { AdminOverview } from '@shop/contracts';
 import { ORDER_PROBLEM_FILTERS } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
 import { attentionHref } from '../attention/attention-view';
@@ -13,6 +13,7 @@ import { StockList } from './stock-list';
 /** Today's sales (administrators), the work waiting, the problems, and what is running out. */
 export function Overview({ overview }: { overview: AdminOverview }) {
   const t = useTranslations('Overview');
+  const locale = useLocale();
   const { orders, waybills, problems, stock, today } = overview;
   const work = [
     { key: 'paid', count: orders.paid, href: ordersHref({ view: 'action', status: 'paid' }) },
@@ -40,7 +41,7 @@ export function Overview({ overview }: { overview: AdminOverview }) {
     <>
       {today !== null && (
         <Section id="today" title={t('today.title')}>
-          <p className="text-3xl font-semibold tabular-nums">{formatMoney(today.amount, 'uk')}</p>
+          <p className="text-3xl font-semibold tabular-nums">{formatMoney(today.amount, locale)}</p>
           <p className="text-sm text-muted-foreground">
             {t('today.orders', { count: today.orders })}
           </p>

@@ -23,7 +23,8 @@ this machine.
 3. Open the admin and press «Помічник» at the bottom right.
 
 The stand-in looks things up in the shop when asked exactly like this: "Замовлення 100018",
-"Це замовлення" (on an order's page), "Товар: льон", "Що потребує уваги?", "Що закінчується?".
+"Це замовлення" (on an order's page), "Товар: льон", "Що потребує уваги?", "Що закінчується?". In the Russian
+admin it reads out the Russian guide; these look-ups it still understands only in Ukrainian.
 
 Product texts: open a product; the buttons are under both descriptions. The stand-in only puts the
 form's words together, so it shows how the buttons work, not how good a text is.
@@ -49,7 +50,8 @@ requests are at http://127.0.0.1:3012 until the stand-in stops.
 4. Put it in `.env` as `ANTHROPIC_API_KEY=…` (in production: the secret store) and restart the API.
    Leave `ANTHROPIC_API_URL` unset.
 5. Ask it a few questions whose answers you know, before telling staff about it. Also let it write,
-   shorten and translate a few descriptions: is the Ukrainian natural, and is nothing made up?
+   shorten and translate a few descriptions: is the Ukrainian natural, and is nothing made up? Then ask it a
+   few questions with the admin in Russian.
 
 ## Turn on requests to the developer
 

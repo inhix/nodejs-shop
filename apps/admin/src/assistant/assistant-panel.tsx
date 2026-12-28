@@ -5,7 +5,7 @@ import { guideFor, topicsOfPage } from '@shop/staff-guide';
 import { Button } from '@shop/ui';
 import { MessageCircleQuestionMark, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
@@ -63,6 +63,7 @@ interface ChatProps {
 
 function Chat({ role, requests, open, onClose }: ChatProps) {
   const t = useTranslations('Assistant');
+  const locale = useLocale();
   const pathname = usePathname();
   const { exchanges, busy, ask, restart, changeRequest, sendRequest } = useAssistant(pathname);
   const [draft, setDraft] = useState('');
@@ -82,7 +83,7 @@ function Chat({ role, requests, open, onClose }: ChatProps) {
 
   if (!open) return null;
 
-  const guide = guideFor(role);
+  const guide = guideFor(role, locale);
   const pages = ['/help', ...guide.flatMap(({ slug, page }) => [page, `/help/${slug}`])];
   const topics = topicsOfPage(guide, pathname);
   const suggestions = (topics[0] ?? guide[0])?.questions.slice(0, SUGGESTIONS) ?? [];

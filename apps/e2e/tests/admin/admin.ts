@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
+import type { Browser, BrowserContextOptions, Locator, Page } from '@playwright/test';
 
 import { runSql } from '../../stack/containers.js';
 import { ADMIN, CONTAINERS } from '../../stack/stack-config.js';
@@ -94,6 +94,14 @@ export const test = base.extend<object, { staff: SignedIn; administrator: Signed
     { scope: 'worker' },
   ],
 });
+
+/** Chooses from a list the admin draws itself (#747). */
+export async function choose(list: Locator, option: string): Promise<void> {
+  await hydrated(list);
+  await list.click();
+  await list.page().getByRole('option', { name: option, exact: true }).click();
+  await expect(list).toHaveText(option);
+}
 
 export function idOf(sql: string): string {
   const id = runSql(CONTAINERS.postgres, sql).trim();

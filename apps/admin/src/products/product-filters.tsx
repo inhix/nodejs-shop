@@ -4,7 +4,7 @@ import Form from 'next/form';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
-import { CategoryOptions } from '../categories/category-options';
+import { categoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { SelectField } from '../staff/select-field';
 import { isFiltered, productsHref } from './list-query';
@@ -15,7 +15,7 @@ interface ProductFiltersProps {
   categories: readonly CategoryOption[];
 }
 
-/** The search and filters. A GET form: it works without JavaScript too. */
+/** The search and filters. A GET form: the search works without JavaScript too. */
 export function ProductFilters({ view, categories }: ProductFiltersProps) {
   const t = useTranslations('Products');
   const tStatus = useTranslations('ProductStatus');
@@ -36,18 +36,21 @@ export function ProductFilters({ view, categories }: ProductFiltersProps) {
           defaultValue={view.q}
         />
       </div>
-      <SelectField name="category" label={t('columns.category')} value={view.category}>
-        <option value="">{t('anyCategory')}</option>
-        <CategoryOptions options={categories} />
-      </SelectField>
-      <SelectField name="status" label={t('columns.status')} value={view.status}>
-        <option value="">{t('anyStatus')}</option>
-        {PRODUCT_STATUSES.map((status) => (
-          <option key={status} value={status}>
-            {tStatus(status)}
-          </option>
-        ))}
-      </SelectField>
+      <SelectField
+        name="category"
+        label={t('columns.category')}
+        value={view.category}
+        options={[{ value: '', label: t('anyCategory') }, ...categoryOptions(categories)]}
+      />
+      <SelectField
+        name="status"
+        label={t('columns.status')}
+        value={view.status}
+        options={[
+          { value: '', label: t('anyStatus') },
+          ...PRODUCT_STATUSES.map((status) => ({ value: status, label: tStatus(status) })),
+        ]}
+      />
       <div className="col-span-2 flex gap-2 lg:col-span-1">
         <Button type="submit">{t('apply')}</Button>
         {isFiltered(view) && (

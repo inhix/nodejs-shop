@@ -1,11 +1,13 @@
 'use client';
 
+import { LOCALES } from '@shop/contracts';
 import type { AdminContactDetails } from '@shop/contracts';
 import { Alert, AlertDescription, Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
+import { fieldIn } from '../staff/languages';
 import { keepingTyped } from '../staff/lost-answer';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
@@ -55,6 +57,7 @@ export function ContactDetailsForm({ details }: { details: AdminContactDetails }
             label={t(`details.${name}`)}
             defaultValue={values[name]}
             autoComplete="off"
+            lang={LOCALES.find((language) => name === fieldIn(language, 'hours'))}
             error={state.errors?.includes(name) === true ? t(`details.errors.${name}`) : undefined}
             hint={name === 'hoursUk' ? t('details.hoursHint') : undefined}
           />

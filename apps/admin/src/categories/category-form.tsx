@@ -15,7 +15,7 @@ import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
 import { saveCategory } from './category-form-actions';
-import { CategoryOptions } from './category-options';
+import { categoryOptions } from './category-options';
 import { CATEGORY_FIELDS, CATEGORY_TEXT_FIELDS, fieldsOf } from './category-form-state';
 import type { CategoryField, CategoryFormState, TypedCategory } from './category-form-state';
 import type { CategoryOption } from './category-tree';
@@ -118,6 +118,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
         <InLanguage language="uk">
           <FormField
             {...field('nameUk')}
+            lang="uk"
             defaultValue={values.nameUk}
             maxLength={200}
             autoComplete="off"
@@ -137,10 +138,11 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
             <Original name="name" />
           </InLanguage>
         ))}
-        <SelectField {...field('parentId')} value={values.parentId}>
-          <option value="">{t('top')}</option>
-          <CategoryOptions options={parents} />
-        </SelectField>
+        <SelectField
+          {...field('parentId')}
+          value={values.parentId}
+          options={[{ value: '', label: t('top') }, ...categoryOptions(parents)]}
+        />
         {category === undefined ? (
           slug
         ) : (
@@ -163,6 +165,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
             <InLanguage language="uk">
               <RichTextField
                 {...field('descriptionUk')}
+                lang="uk"
                 defaultValue={values.descriptionUk}
                 disabled={pending}
                 hint={t('descriptionHint')}

@@ -43,6 +43,7 @@ export function PhotoForm({ photo, variants }: PhotoFormProps) {
           <InLanguage language="uk">
             <FormField
               {...field('altUk')}
+              lang="uk"
               hint={t('altHint')}
               defaultValue={values.altUk}
               maxLength={500}
@@ -62,14 +63,15 @@ export function PhotoForm({ photo, variants }: PhotoFormProps) {
             </InLanguage>
           ))}
         </LanguageTabs>
-        <SelectField {...field('variantId')} hint={t('variantHint')} value={values.variantId}>
-          <option value="">{t('allVariants')}</option>
-          {variants.map((variant) => (
-            <option key={variant.id} value={variant.id}>
-              {variantName(variant)}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField
+          {...field('variantId')}
+          hint={t('variantHint')}
+          value={values.variantId}
+          options={[
+            { value: '', label: t('allVariants') },
+            ...variants.map((variant) => ({ value: variant.id, label: variantName(variant) })),
+          ]}
+        />
         <FormResult
           state={state}
           problem={state.problem === undefined ? undefined : t(`problems.${state.problem}`)}

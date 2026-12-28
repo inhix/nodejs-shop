@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { checkAccessibility, expect, hydrated } from '../shop.js';
-import { test } from './admin.js';
+import { choose, test } from './admin.js';
 
 test('details start from a template or another product, and only filled fields are saved', async ({
   browser,
@@ -17,12 +17,12 @@ test('details start from a template or another product, and only filled fields a
     const create = page.getByRole('button', { name: 'Створити чернетку' });
     await hydrated(create);
     await page.getByLabel('Назва українською').fill(name);
-    await page.getByLabel('Категорія').selectOption({ label: 'Тканини' });
-    await page.getByLabel('Як продається').selectOption({ label: 'На метри (тканина)' });
+    await choose(page.getByLabel('Категорія'), 'Тканини');
+    await choose(page.getByLabel('Як продається'), 'На метри (тканина)');
     await page.getByLabel('Артикул').fill(`E2E-T-${randomBytes(4).toString('hex').toUpperCase()}`);
     await page.getByLabel('Ціна, ₴').fill('100');
     if (withTemplate) {
-      await page.getByLabel('Шаблон характеристик').selectOption({ label: template });
+      await choose(page.getByLabel('Шаблон характеристик'), template);
     }
     await create.click();
     await expect(page.getByText('Чернетку створено.')).toBeVisible();
@@ -80,7 +80,7 @@ test('details start from a template or another product, and only filled fields a
   await expect(row(1)).toHaveCount(0);
 
   // A template's fields go beside what is typed, and a template is made of the form's fields.
-  await page.getByLabel('Додати поля з шаблону').selectOption({ label: template });
+  await choose(page.getByLabel('Додати поля з шаблону'), template);
   await page.getByRole('button', { name: 'Додати поля', exact: true }).click();
   await expect(page.getByText('Додано 2 поля.')).toBeVisible();
   await expect(page.getByLabel('Ширина, см')).toHaveValue('140');

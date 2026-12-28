@@ -1,6 +1,6 @@
 import type { AdminOrderSummary } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { WHOLE_ROW } from '../staff/whole-row';
 import { OrderLink } from './order-link';
@@ -19,6 +19,7 @@ interface OrderTableProps {
 /** The orders as a table, or as cards where a table does not fit (a phone). */
 export function OrderTable({ orders, list }: OrderTableProps) {
   const t = useTranslations('Orders');
+  const locale = useLocale();
   const time = useOrderTime();
   const name = ({ customer }: AdminOrderSummary) => `${customer.lastName} ${customer.firstName}`;
   return (
@@ -55,7 +56,7 @@ export function OrderTable({ orders, list }: OrderTableProps) {
               <td className="py-3 pr-4">{order.city ?? t('noCity')}</td>
               <td className="py-3 pr-4 text-right tabular-nums">{order.itemCount}</td>
               <td className="py-3 pr-4 text-right font-medium whitespace-nowrap tabular-nums">
-                {formatMoney(order.total, 'uk')}
+                {formatMoney(order.total, locale)}
               </td>
               <td className="py-3 pr-4">{t(`methods.${order.paymentMethod}`)}</td>
               <td className="py-3 pr-4">
@@ -70,7 +71,7 @@ export function OrderTable({ orders, list }: OrderTableProps) {
           <li key={order.id} className={`flex flex-col gap-1 py-3 text-sm ${WHOLE_ROW.row}`}>
             <div className="flex items-baseline justify-between gap-3">
               <OrderLink order={order} list={list} wholeRow />
-              <span className="font-medium tabular-nums">{formatMoney(order.total, 'uk')}</span>
+              <span className="font-medium tabular-nums">{formatMoney(order.total, locale)}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
               <OrderStatusBadge status={order.status} />

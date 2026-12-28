@@ -1,14 +1,15 @@
 import type { AdminProductSummary, AdminVariant, Measure, Money } from '@shop/contracts';
 import { formatLength, formatMoney, perMetre } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 /** Prices and amounts as staff read them: fabric in metres, everything else in pieces. */
 export function useProductWords() {
   const t = useTranslations('Products');
+  const locale = useLocale();
   const amount = (measure: Measure, quantity: number): string =>
-    measure === 'length' ? formatLength(quantity, 'uk') : t('pieces', { count: quantity });
-  const unit = (measure: Measure): string => (measure === 'length' ? perMetre('uk') : '');
-  const money = (value: Money) => formatMoney(value, 'uk');
+    measure === 'length' ? formatLength(quantity, locale) : t('pieces', { count: quantity });
+  const unit = (measure: Measure): string => (measure === 'length' ? perMetre(locale) : '');
+  const money = (value: Money) => formatMoney(value, locale);
   return {
     amount,
     /** As staff enter it: per piece, or per metre of fabric. */

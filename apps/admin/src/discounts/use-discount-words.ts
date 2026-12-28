@@ -1,6 +1,6 @@
 import type { AdminDiscountCode } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { daysOf } from './discount-input';
 
@@ -10,13 +10,14 @@ const dayText = (day: string) => day.split('-').toReversed().join('.');
 /** Writes a code's rules in words, the same in the list and on its page. */
 export function useDiscountWords() {
   const t = useTranslations('Discounts');
+  const locale = useLocale();
   return {
     off: ({ value }: Pick<AdminDiscountCode, 'value'>) =>
       value.kind === 'percent'
         ? `−${String(value.percent)}%`
-        : `−${formatMoney({ amount: value.amount, currency: 'UAH' }, 'uk')}`,
+        : `−${formatMoney({ amount: value.amount, currency: 'UAH' }, locale)}`,
     minOrder: ({ minOrder }: Pick<AdminDiscountCode, 'minOrder'>) =>
-      minOrder.amount === 0 ? undefined : t('minOrder', { amount: formatMoney(minOrder, 'uk') }),
+      minOrder.amount === 0 ? undefined : t('minOrder', { amount: formatMoney(minOrder, locale) }),
     days: (code: Pick<AdminDiscountCode, 'startsAt' | 'endsAt'>) => {
       const { startsOn, endsOn } = daysOf(code);
       const from = dayText(startsOn);

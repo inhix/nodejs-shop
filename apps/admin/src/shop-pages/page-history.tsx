@@ -1,6 +1,6 @@
 import type { EditedPage, PageVersionDetail, PageVersionList } from '@shop/contracts';
 import { LOCALES } from '@shop/contracts';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 
 import { useOrderTime } from '../orders/use-order-time';
@@ -66,6 +66,7 @@ export function PageHistory({ page, versions, open }: PageHistoryProps) {
 }
 
 function Texts({ page, texts }: { page: EditedPage; texts: PageVersionDetail['texts'] }) {
+  const locale = useLocale();
   const t = useTranslations();
   const fields = fieldsOf(page);
   return (
@@ -84,7 +85,7 @@ function Texts({ page, texts }: { page: EditedPage; texts: PageVersionDetail['te
                   return (
                     <div key={field}>
                       {name !== undefined && (
-                        <dt lang="uk" className="text-muted-foreground">
+                        <dt lang={locale} className="text-muted-foreground">
                           {t(`Pages.fields.${name}`)}
                         </dt>
                       )}

@@ -1,8 +1,6 @@
-/**
- * What the admin panel calls things, for the helper (ADR 0038): it must use the words staff see.
- * The admin's own texts are in its `messages/uk.json`; a test there fails when the two differ.
- */
-export const ADMIN_NAMES = {
+import type { GuideLanguage } from './article.js';
+
+const UK = {
   orderStatus: {
     pending_payment: 'Очікує оплати',
     confirmed: 'Прийнято',
@@ -137,3 +135,152 @@ export const ADMIN_NAMES = {
     print: 'Принт',
   },
 } as const;
+
+type InWords<T> = { readonly [Key in keyof T]: T[Key] extends string ? string : InWords<T[Key]> };
+
+/** The admin's names in one language. */
+export type AdminNames = InWords<typeof UK>;
+
+const RU: AdminNames = {
+  orderStatus: {
+    pending_payment: 'Ожидает оплаты',
+    confirmed: 'Принят',
+    paid: 'Оплачен',
+    fulfilling: 'Собирается',
+    shipped: 'Отправлен',
+    delivered: 'Получен',
+    completed: 'Выполнен',
+    refund_pending: 'Возвращаем деньги',
+    cancelled: 'Отменён',
+    refunded: 'Деньги возвращены',
+    returned: 'Вернулся к нам',
+  },
+  paymentMethod: {
+    card: 'Карта',
+    cod: 'При получении',
+  },
+  paymentStatus: {
+    created: 'начата',
+    processing: 'продолжается',
+    succeeded: 'оплачено',
+    failed: 'не удалась',
+    expired: 'время вышло',
+  },
+  codWaiting: 'оплата при получении посылки',
+  codNeverPaid: 'при получении, не оплачено',
+  transferWaiting: 'ждёт перевода от нас',
+  issuedByHand: 'выдан вручную',
+  refundStatus: {
+    pending: 'готовится',
+    processing: 'банк обрабатывает',
+    succeeded: 'возвращено',
+    failed: 'не удалось',
+  },
+  receiptKind: {
+    sale: 'Чек продажи',
+    return: 'Чек возврата',
+  },
+  receiptStatus: {
+    pending: 'выдаётся',
+    issued: 'выдан',
+    failed: 'не выдан',
+  },
+  waybillStatus: {
+    queued: 'в очереди на создание',
+    creating: 'создаётся',
+    needs_check: 'нужно проверить',
+    created: 'создана',
+    failed: 'не создана',
+    cancelled: 'удалена',
+    in_transit: 'в пути',
+    arrived: 'ждёт в отделении',
+    delivered: 'получена',
+    returning: 'возвращается к нам',
+    returned: 'вернулась к нам',
+    lost: 'потеряна',
+  },
+  waybillErrors: {
+    '20000201110':
+      'Имя покупателя написано не на украинском: Новая почта принимает только кириллицу.',
+    '20000201111':
+      'Имя покупателя написано не на украинском: Новая почта принимает только кириллицу.',
+    '20000300434': 'Новая почта не принимает номер телефона покупателя.',
+    '20000200032': 'В почтомат нельзя отправить посылку с оплатой при получении.',
+    '20000100533': 'Не указана фамилия покупателя.',
+    '20000100527': 'Не указано имя покупателя.',
+    '20000101698': 'Новая почта требует отчество покупателя.',
+    '20000401501': 'Слишком много запросов к Новой почте за раз. Попробуйте через минуту.',
+  },
+  problems: {
+    refunded_outside: 'Деньги уже вернули вне магазина',
+    refund_failed: 'Не удалось вернуть деньги',
+    waybill_lost: 'Новая почта потеряла посылку',
+    parcel_untracked: 'Магазин больше не отслеживает посылку',
+    waybill_needs_check: 'Неизвестно, создана ли накладная',
+    waybill_failed: 'Накладная не создана',
+    waybill_delayed: 'Накладной всё ещё нет',
+    waybill_of_cancelled: 'Заказ отменён, а накладная действует',
+    excess_payment: 'Лишняя оплата',
+    receipt_failed: 'Фискальный чек не выдан',
+    cod_blocked: 'Оплата при получении заблокирована',
+  },
+  attention: {
+    refunded_outside: 'Деньги уже вернули вне магазина',
+    transfer_due: 'Отправьте перевод покупателю',
+    refund_refused: 'Не удалось вернуть деньги',
+    refund_unconfirmed: 'LiqPay не подтвердил возврат',
+    receipt_failed: 'Фискальный чек не выдан',
+    waybill_failed: 'Накладная не создана',
+    waybill_needs_check: 'Неизвестно, создана ли накладная',
+    waybill_delayed: 'Накладной всё ещё нет',
+    waybill_lost: 'Новая почта потеряла посылку',
+    parcel_untracked: 'Магазин больше не отслеживает посылку',
+    waybill_of_cancelled: 'Заказ отменён, а накладная действует',
+  },
+  productStatus: {
+    draft: 'Черновик',
+    active: 'В продаже',
+    archived: 'В архиве',
+  },
+  buttons: {
+    start_fulfilment: 'Начать сборку',
+    cancel: 'Отменить заказ',
+    close_parcel: 'Закрыть посылку',
+    return: 'Оформить возврат',
+    late_return: 'Вернуть после 14 дней',
+    refund_by_transfer: 'Вернуть переводом',
+    record_refund: 'Записать перевод',
+    confirm_refund: 'Подтвердить возврат',
+    record_receipt: 'Чек выдан вручную',
+    change_delivery: 'Изменить доставку или получателя',
+    create_shipment: 'Создать накладную',
+    delete_shipment: 'Удалить накладную',
+    shipment_checked: 'Накладная проверена',
+    shipment_lost: 'Убрать потерянную накладную',
+  },
+  fibre: {
+    cotton: 'хлопок',
+    linen: 'лён',
+    viscose: 'вискоза',
+    polyester: 'полиэстер',
+    wool: 'шерсть',
+    silk: 'шёлк',
+    elastane: 'эластан',
+    polyamide: 'полиамид',
+    acrylic: 'акрил',
+  },
+  pattern: {
+    plain: 'Однотонная',
+    stripes: 'Полоска',
+    check: 'Клетка',
+    dots: 'Горошек',
+    floral: 'Цветы',
+    print: 'Принт',
+  },
+};
+
+/**
+ * What the admin panel calls things, for the helper (ADR 0038): it must use the words staff see.
+ * The admin's own texts are in its `messages`; a test there fails when the two differ.
+ */
+export const ADMIN_NAMES: Readonly<Record<GuideLanguage, AdminNames>> = { uk: UK, ru: RU };

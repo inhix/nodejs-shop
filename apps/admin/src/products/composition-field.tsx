@@ -28,7 +28,7 @@ export function CompositionField({ value, error }: CompositionFieldProps) {
     >
       <legend className="mb-2 text-sm font-medium">{t('composition')}</legend>
       <input type="hidden" name="composition" value={compositionText([...shares])} />
-      <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 sm:gap-x-6">
         {FIBRES.map((fibre) => (
           <label key={fibre} className="flex items-center justify-between gap-2 text-sm">
             {tFabric(`fibre.${fibre}`)}

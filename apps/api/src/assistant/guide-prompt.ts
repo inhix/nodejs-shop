@@ -1,12 +1,33 @@
 import { requestDraftSchema } from '@shop/contracts';
 import type { Role } from '@shop/contracts';
 import { guideFor, STAFF_GUIDE, topicsOfPage } from '@shop/staff-guide';
-import type { GuideArticle } from '@shop/staff-guide';
+import type { GuideArticle, GuideLanguage } from '@shop/staff-guide';
 import { z } from 'zod';
 
 import type { AssistantDrafting, AssistantLookup } from './text-assistant.js';
 
-const RULES = `You are "Помічник", the helper inside the admin panel of a Ukrainian online fabric shop. The people who ask run the shop every day and are not technical. You explain how to do things in the admin panel.
+/** What differs in the rules when the admin is in the other language (ADR 0054). */
+const WORDS = {
+  uk: {
+    helper: 'Помічник',
+    language: 'Ukrainian',
+    links: '[Замовлення](/orders) or [Як скасувати замовлення](/help/orders#cancel)',
+    also: '',
+  },
+  ru: {
+    helper: 'Помощник',
+    language: 'Russian',
+    links: '[Заказы](/orders) or [Как отменить заказ](/help/orders#cancel)',
+    also: "\n- Products' names, colours and the lookups' own labels are in Ukrainian. Search for a product by its Ukrainian name (for «лён» search «льон»), give product names as they are, and say the rest in Russian.",
+  },
+} as const;
+
+const rulesIn = ({
+  helper,
+  language,
+  links,
+  also,
+}: (typeof WORDS)[GuideLanguage]) => `You are "${helper}", the helper inside the admin panel of a Ukrainian online fabric shop. The people who ask run the shop every day and are not technical. You explain how to do things in the admin panel.
 
 What you know
 - Everything you know about this admin panel is its guide. Its questions are listed below, and open_topic gives you the full text of a topic. Open a topic before you explain anything from it, unless its text is already in this conversation or below.
@@ -17,12 +38,12 @@ What you know
 - For anything that has nothing to do with running this shop, say briefly that you only help with the admin panel.
 
 How you answer
-- Always in Ukrainian, the way a friendly colleague at the shop would say it aloud: natural Ukrainian, never a translation from English. Take the guide's wording as your example.
+- Always in ${language}, the way a friendly colleague at the shop would say it aloud: natural ${language}, never a translation.${also} Take the guide's wording as your example.
 - Answer first, in one or two sentences. Then, if there is something to do, numbered steps with one action each. Add a warning only if the guide has one that matters here.
 - Keep it short. If you need to know something first, for example how the customer paid, ask one short question instead of listing every case.
 - Write names of buttons, fields and statuses exactly as the guide does, in «…».
 - Plain text only: no headings, bold text or tables. Steps start with "1. ", list items with "- ".
-- Where it helps, link to a page of the admin panel or to an answer in the guide, like this: [Замовлення](/orders) or [Як скасувати замовлення](/help/orders#cancel). Use only addresses listed below or given by a lookup.
+- Where it helps, link to a page of the admin panel or to an answer in the guide, like this: ${links}. Use only addresses listed below or given by a lookup.
 - Never ask for a customer's name, phone, email or address. If someone writes one, don't repeat it.`;
 
 /**
@@ -44,17 +65,20 @@ const REQUESTS: Readonly<Record<RequestAccess, string>> = {
   off: 'If this person wants something the shop cannot do, or something does not work, tell them to speak to the owner of the shop. You cannot pass anything on.',
 };
 
-export const REQUEST_DRAFTING: AssistantDrafting = {
+export const draftingIn = (language: GuideLanguage): AssistantDrafting => ({
   name: 'draft_request',
-  description:
-    "Shows the administrator a draft of a request to the shop's developer, to check, edit and send. `title`: what is wanted, in a few words. `text`: the request. Both in natural Ukrainian, plain text. `english`: the same in two or three plain English sentences. No names, phones, emails or addresses of customers in any of them.",
+  description: `Shows the administrator a draft of a request to the shop's developer, to check, edit and send. \`title\`: what is wanted, in a few words. \`text\`: the request. Both in natural ${WORDS[language].language}, plain text. \`english\`: the same in two or three plain English sentences. No names, phones, emails or addresses of customers in any of them.`,
   schema: requestDraftSchema,
-};
+});
 
-/** The rules and the guide's questions: the same for everyone with this role, so it is cached. */
-export function instructionsFor(role: Role, requests: RequestAccess): string {
-  const guide = guideFor(role);
-  const hidden = STAFF_GUIDE.filter((article) => !guide.includes(article));
+/** The rules and the guide's questions: the same for everyone with this role and language, so it is cached. */
+export function instructionsFor(
+  role: Role,
+  language: GuideLanguage,
+  requests: RequestAccess,
+): string {
+  const guide = guideFor(role, language);
+  const hidden = STAFF_GUIDE[language].filter((article) => !guide.includes(article));
   const contents = guide.map(
     ({ slug, title, page, questions }) =>
       `${slug}: ${title} (page ${page})\n${questions
@@ -62,7 +86,7 @@ export function instructionsFor(role: Role, requests: RequestAccess): string {
         .join('\n')}`,
   );
   return [
-    RULES,
+    rulesIn(WORDS[language]),
     role === 'admin'
       ? 'You are talking to an administrator.'
       : `You are talking to a member of staff who is not an administrator. Only administrators can open ${hidden
@@ -78,8 +102,8 @@ export const THIS_ORDER = 'this';
 export const ORDER_PAGE = /^\/orders\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/;
 
 /** The full topics about the page the person is on: most questions are about it. */
-export function contextFor(role: Role, page: string): string {
-  const topics = topicsOfPage(guideFor(role), page);
+export function contextFor(role: Role, language: GuideLanguage, page: string): string {
+  const topics = topicsOfPage(guideFor(role, language), page);
   if (topics.length === 0) return 'The person is on a page the guide has no topic about.';
   const path = topics[0]?.page ?? '/';
   const order = ORDER_PAGE.test(page)
@@ -91,8 +115,8 @@ export function contextFor(role: Role, page: string): string {
   ].join('\n\n');
 }
 
-export function openTopicLookup(role: Role): AssistantLookup {
-  const guide = guideFor(role);
+export function openTopicLookup(role: Role, language: GuideLanguage): AssistantLookup {
+  const guide = guideFor(role, language);
   return {
     name: 'open_topic',
     description:

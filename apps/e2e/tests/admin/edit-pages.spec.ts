@@ -33,14 +33,15 @@ test('an administrator edits a page, then brings its first text back (#734)', as
   await text.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Телефон: ');
-  await page
-    .getByLabel('Вставити дані магазину: Текст')
-    .filter({ visible: true })
-    .selectOption({ label: 'Назва продавця' });
+  await page.getByLabel('Вставити дані магазину: Текст').filter({ visible: true }).click();
+  await page.getByRole('menuitem', { name: 'Назва продавця' }).click();
+  // The words go where the cursor was, and typing goes on after them.
+  await expect(text).toBeFocused();
+  await page.keyboard.type('!');
   await save.click();
   await expect(page.getByText('Збережено. Покупці вже бачать нову версію.')).toBeVisible();
   await shows('Нові повернення');
-  await expect(shop.getByText('Телефон: ФОП Приклад & Ко')).toBeVisible();
+  await expect(shop.getByText('Телефон: ФОП Приклад & Ко!')).toBeVisible();
 
   // The English text is older than the Ukrainian one now, until somebody says it still fits.
   const languages = page.getByRole('group', { name: 'Мова текстів' });
