@@ -173,3 +173,8 @@ of 2400 px, or its own size between 1200 and 2400.
   to 2 MB, against 1.2 to 2.7 MB at quality 85. The original can have 10 MB.
 - **Photos from before** get it from the same job, newest first (`photo_sizes.version`). One that cannot be
   read any more keeps the copies it has.
+
+**The view (#715)** is our own code on the dialog of `packages/ui`, without a library: the zoomed photo is
+simply larger than the area it scrolls in, so a finger, the wheel and the arrow keys move it as the browser
+does. The large copy loads only when the view is opened. Pinching is never the only way: a click and the
+buttons zoom too (WCAG 2.5.1).
