@@ -37,6 +37,7 @@ describe('the editor of category and product texts (#636)', () => {
     '<b>тег</b> R&D &copy;',
     'Відріз 100*150*2 см, `код`, ~~старе~~',
     '---',
+    'Пишіть на {{sellerEmail}}, **{{sellerName}}**\n\n- {{sellerPhone}}',
   ])('loses nothing of an older plain text: %j', (text) => {
     expect(plainRichText(reopened(text))).toBe(plainRichText(text));
   });
