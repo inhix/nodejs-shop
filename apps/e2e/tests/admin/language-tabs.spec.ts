@@ -83,3 +83,47 @@ test("a product's texts are edited one language at a time, and saved together", 
   await expect(row.getByLabel('Значення англійською')).toHaveValue('plain');
   await context.close();
 });
+
+test('categories and templates have the same switch', async ({ browser, staff }, testInfo) => {
+  const code = randomBytes(3).toString('hex');
+  const context = await browser.newContext({ storageState: staff });
+  const page = await context.newPage();
+  const ukrainian = page.getByRole('button', { name: /^Українська/ });
+  const english = page.getByRole('button', { name: /^Англійська/ });
+
+  await page.goto('/categories/new');
+  const create = page.getByRole('button', { name: 'Створити категорію' });
+  await hydrated(create);
+  await english.click();
+  await page.getByLabel('Назва англійською').fill('Batiste');
+  await create.click();
+  // The Ukrainian name is missing: it is shown, and gets the focus.
+  await expect(ukrainian).toHaveText(/є помилка/);
+  await expect(page.getByLabel('Назва українською')).toBeFocused();
+  await english.click();
+  await expect(page.getByLabel('Назва англійською')).toHaveValue('Batiste');
+  await checkAccessibility(page, testInfo, 'a new category in English');
+
+  await page.goto('/products/templates');
+  const add = page.getByRole('button', { name: 'Додати шаблон' });
+  await hydrated(add);
+  await add.click();
+  await page.getByLabel('Назва шаблону').fill(`Мови ${code}`);
+  await english.click();
+  await page.getByRole('button', { name: 'Зберегти шаблон' }).click();
+  await expect(page.getByText('Додайте хоча б одне поле.')).toBeVisible();
+  await expect(ukrainian).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Назва поля').fill('Країна');
+  await expect(english).toHaveText(/1 без перекладу/);
+  await english.click();
+  await expect(page.getByText('Українською: Країна')).toBeVisible();
+  await page.getByLabel('Назва англійською').fill('Country');
+  await expect(english).toHaveText('Англійська');
+  await page.getByRole('button', { name: 'Зберегти шаблон' }).click();
+  const change = page.getByRole('button', { name: `Змінити шаблон «Мови ${code}»` });
+  await expect(change).toBeVisible();
+  await page.getByRole('button', { name: `Видалити шаблон «Мови ${code}»` }).click();
+  await page.getByRole('button', { name: 'Так, видалити' }).click();
+  await expect(change).toHaveCount(0);
+  await context.close();
+});

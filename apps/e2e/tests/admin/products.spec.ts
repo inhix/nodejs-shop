@@ -57,6 +57,19 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
     .setInputFiles({ name: 'oksamyt.jpg', mimeType: 'image/jpeg', buffer: photo });
   await expect(page.getByText('oksamyt.jpg: додано')).toBeVisible();
 
+  // Its description in both languages, saved together (#722).
+  const photos = page.getByRole('region', { name: 'Фото' });
+  await photos.getByRole('button', { name: /^Опис і варіант/ }).click();
+  await photos.getByLabel('Що на фото, українською').fill('Смарагдовий оксамит');
+  await photos
+    .getByRole('group', { name: 'Мова опису фото' })
+    .getByRole('button', { name: /^Англійська.*1 без перекладу/ })
+    .click();
+  await expect(photos.getByText('Українською: Смарагдовий оксамит')).toBeVisible();
+  await photos.getByLabel('Що на фото, англійською').fill('Emerald velvet');
+  await photos.getByRole('button', { name: 'Зберегти опис' }).click();
+  await expect(photos.getByText('Збережено.')).toBeVisible();
+
   await page.getByLabel('Статус').selectOption({ label: 'У продажу' });
   await page.getByRole('button', { name: 'Зберегти', exact: true }).click();
   await expect(page.getByText('Збережено.').first()).toBeVisible();
