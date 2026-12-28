@@ -5,7 +5,7 @@ import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
-import { CategoryOptions } from '../categories/category-options';
+import { categoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { SelectField } from '../staff/select-field';
 import { keepingTyped } from '../staff/lost-answer';
@@ -57,15 +57,18 @@ export function NewProductForm({ categories, categoryId = '', templates }: NewPr
           {...field('categoryId')}
           label={t('categoryId')}
           value={typed?.categoryId ?? categoryId}
-        >
-          <option value="">{t('choose')}</option>
-          <CategoryOptions options={categories} />
-        </SelectField>
-        <SelectField {...field('measure')} label={t('measure')} value={typed?.measure}>
-          <option value="">{t('choose')}</option>
-          <option value="length">{t('measures.length')}</option>
-          <option value="piece">{t('measures.piece')}</option>
-        </SelectField>
+          options={[{ value: '', label: t('choose') }, ...categoryOptions(categories)]}
+        />
+        <SelectField
+          {...field('measure')}
+          label={t('measure')}
+          value={typed?.measure}
+          options={[
+            { value: '', label: t('choose') },
+            { value: 'length', label: t('measures.length') },
+            { value: 'piece', label: t('measures.piece') },
+          ]}
+        />
         <FormField
           {...field('sku')}
           label={t('sku')}
@@ -92,14 +95,11 @@ export function NewProductForm({ categories, categoryId = '', templates }: NewPr
             label={t('template')}
             hint={t('templateHint')}
             value={typed?.template}
-          >
-            <option value="">{t('noTemplate')}</option>
-            {templates.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </SelectField>
+            options={[
+              { value: '', label: t('noTemplate') },
+              ...templates.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
+          />
         )}
         <SlugField value={typed?.slug ?? ''} error={field('slug').error} />
         <Button type="submit" className="h-10 self-start px-4">

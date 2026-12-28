@@ -142,7 +142,7 @@ describe('OrderFilters', () => {
     );
     expect(shown).toContain('value="1042"');
     expect(shown).toContain('value="2026-12-01"');
-    expect(shown).toMatch(/<option value="shipped" selected="">/);
+    expect(shown).toContain('<input type="hidden" name="status" value="shipped"/>');
     expect(/<a[^>]*aria-current="page"[^>]*>([^<]*)</.exec(shown)?.[1]).toBe('Усі');
     expect(shown).toContain('Скинути');
   });

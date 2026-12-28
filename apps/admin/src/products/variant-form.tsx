@@ -54,11 +54,10 @@ export function VariantForm({ productId, measure, variant, round = 0 }: VariantF
         ? now[name]
         : tFabric(`color.${family}`);
   };
-  const families = COLOR_FAMILIES.map((family) => (
-    <option key={family} value={family}>
-      {tFabric(`color.${family}`)}
-    </option>
-  ));
+  const families = COLOR_FAMILIES.map((family) => ({
+    value: family,
+    label: tFabric(`color.${family}`),
+  }));
   return (
     <form ref={form} action={run} noValidate>
       {/* Saving resets the form when it is done: what was changed meanwhile would be lost. */}
@@ -114,14 +113,16 @@ export function VariantForm({ productId, measure, variant, round = 0 }: VariantF
               />
             </>
           )}
-          <SelectField {...field('family')} value={values.family}>
-            <option value="">{t('noFamily')}</option>
-            {families}
-          </SelectField>
-          <SelectField {...field('secondFamily')} value={values.secondFamily}>
-            <option value="">{t('noFamily')}</option>
-            {families}
-          </SelectField>
+          <SelectField
+            {...field('family')}
+            value={values.family}
+            options={[{ value: '', label: t('noFamily') }, ...families]}
+          />
+          <SelectField
+            {...field('secondFamily')}
+            value={values.secondFamily}
+            options={[{ value: '', label: t('noFamily') }, ...families]}
+          />
           <SwatchField key={round} value={values.swatchHex} error={field('swatchHex').error} />
         </div>
         <div className="mt-4 flex flex-col gap-4">
