@@ -189,7 +189,7 @@ filter in `src/http/problem-details.filter.ts`:
   `receipt_not_recordable`, `receipt_recorded_differently`, `fiscal_code_taken`, `order_not_ready_for_shipment`,
   `order_without_pickup_point`, `shipment_exists`, `shipment_busy`, `waybill_not_deletable`,
   `waybill_not_printable` (with `orderIds`),
-  `stale_version`, `details_template_taken`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
+  `stale_version`, `too_many_products` (with `limit`), `details_template_taken`, `email_not_verified`, `email_already_verified`, `discount_code_taken`,
   `discount_code_used`, `invalid_discount_window`, the discount code refusals
   `discount_code_invalid`, `discount_code_expired`,
   `discount_code_minimum`, `discount_code_exhausted`, `discount_code_already_used`,
@@ -228,6 +228,8 @@ Staff-edited rows (categories, products, variants, product images) carry a `vers
   optional field (e.g. `parentId: null` moves a category to the top level). An edit that
   changes nothing returns the row as it is: no new version, no audit entry.
 - A successful edit increments `version` and is audited with the changed fields.
+- `POST /admin/products/bulk` (ADR 0051) checks versions product by product and answers 200 with an
+  `outcome` for each, `stale_version` among them; the others are saved.
 
 Stock has a `version` of its own (`stock.version`, not the variant's), because orders and parcels
 change it too (#77). Every change raises it, so a count is refused with 409 `stock_changed` and

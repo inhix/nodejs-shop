@@ -31,6 +31,7 @@ export * from './catalog/details.js';
 export * from './catalog/details-templates.js';
 export * from './catalog/admin-categories.js';
 export * from './catalog/admin-products.js';
+export * from './catalog/bulk-products.js';
 export * from './catalog/admin-images.js';
 export * from './catalog/image-metadata.js';
 export * from './catalog/searches.js';

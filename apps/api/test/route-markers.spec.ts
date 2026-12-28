@@ -289,6 +289,8 @@ describe('route markers', () => {
       'AdminBulkShipmentsController.print': 'orders:read',
       'AdminShipmentsController.cancel': 'orders:write',
       'AdminShipmentsController.create': 'orders:write',
+      'AdminBulkProductsController.preview': 'catalog:write',
+      'AdminBulkProductsController.save': 'catalog:write',
       'AdminProductsController.addVariant': 'catalog:write',
       'AdminProductsController.create': 'catalog:write',
       'AdminProductsController.get': 'catalog:read',
