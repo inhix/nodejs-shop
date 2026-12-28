@@ -85,12 +85,12 @@ export function LanguageTabs({ label, values, answer, list, children }: Language
       {/* The margin keeps a field that gets the focus from under the tabs. */}
       <div
         ref={box}
-        className="flex flex-col gap-4 [&_:is(input,textarea,select,button,[role=textbox])]:scroll-mt-20"
+        className="flex flex-col gap-4 [&_:is(input,textarea,select,button,[role=textbox])]:scroll-mt-20 md:[&_:is(input,textarea,select,button,[role=textbox])]:scroll-mt-34"
       >
         <div
           role="group"
           aria-label={label ?? t('label')}
-          className="sticky top-0 z-10 flex flex-wrap gap-x-4 border-b bg-background"
+          className="sticky top-0 z-10 flex md:top-14 flex-wrap gap-x-4 border-b bg-background"
         >
           {LOCALES.map((option) => {
             const missing = untranslated(texts, option, list);

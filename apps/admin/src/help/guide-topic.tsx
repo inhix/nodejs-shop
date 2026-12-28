@@ -18,7 +18,7 @@ export function GuideTopic({ article }: { article: GuideArticle }) {
       </div>
       {article.questions.map(({ id, question, answer, steps, notes }) => (
         // Opened from the list by its `#id`: some space above, so the question is not at the edge.
-        <section key={id} id={id} className="flex scroll-mt-6 flex-col gap-3">
+        <section key={id} id={id} className="flex scroll-mt-6 md:scroll-mt-20 flex-col gap-3">
           <h2 className="text-lg font-semibold">{question}</h2>
           <p>{answer}</p>
           {steps !== undefined && (

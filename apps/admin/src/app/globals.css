@@ -23,3 +23,15 @@
     padding-right: 24rem;
   }
 }
+
+/*
+ * From 768 px the header stays on the screen (#735), with a form's language tabs or the bar of
+ * chosen products under it: what the keyboard's focus scrolls to stops below both.
+ */
+@layer base {
+  @media (width >= 48rem) {
+    main :is(a, button, input, select, textarea, summary, [tabindex]) {
+      scroll-margin-top: 8.5rem;
+    }
+  }
+}

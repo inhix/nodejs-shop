@@ -62,7 +62,7 @@ export function BulkProducts(props: BulkProductsProps) {
         empty
       ) : (
         <>
-          <div className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background py-2 text-sm">
+          <div className="sticky top-0 z-20 flex md:top-14 min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background py-2 text-sm">
             <label className="flex items-center gap-3 py-1">
               <input
                 type="checkbox"
