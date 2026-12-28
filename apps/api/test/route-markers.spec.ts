@@ -263,6 +263,7 @@ describe('route markers', () => {
       'AdminContactLinksController.get': 'settings:write',
       'AdminContactLinksController.save': 'settings:write',
       'StoreContactLinksController.get': 'public',
+      'StoreSupportController.send': 'public',
       'AdminOrdersController.get': 'orders:read',
       'AdminOrdersController.list': 'orders:read',
       'AdminOverviewController.get': 'orders:read',

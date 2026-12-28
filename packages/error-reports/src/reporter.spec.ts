@@ -92,6 +92,52 @@ describe('createErrorReporter', () => {
     }
   });
 
+  it('sends the code of what caused the error, as a failed query and fetch have it (#686 C4)', async () => {
+    const it = reporter();
+    const cause = Object.assign(new Error('x'), { code: '23505' });
+    it.report({ error: new Error('x', { cause: new Error('x', { cause }) }), text: 'One' });
+    await it.flush(2000);
+    expect(events()[0]?.tags).toMatchObject({ code: '23505' });
+  });
+
+  it('tells errors apart that a library throws in one place (#686 C4)', async () => {
+    const it = reporter();
+    const query = (code: string) => {
+      const error = new Error('x', { cause: Object.assign(new Error('x'), { code }) });
+      // The library's line, then ours.
+      return (ours: string) =>
+        Object.assign(error, {
+          stack: `Error: x\n    at query (/app/node_modules/orm/session.js:41:15)\n    at ${ours}`,
+        });
+    };
+    const report = (error: Error) => {
+      it.report({ error, text: 'Unhandled exception', tags: { route: '/orders' } });
+    };
+    report(query('23505')('save (/app/dist/orders.js:10:5)'));
+    report(query('23505')('save (/app/dist/orders.js:10:5)'));
+    report(query('42P01')('save (/app/dist/orders.js:10:5)'));
+    report(query('23505')('save (/app/dist/orders.js:10:90)'));
+    await it.flush(2000);
+    expect(received).toHaveLength(3);
+  });
+
+  it('reads places only, though the stack still has an old message (#686 C7)', async () => {
+    const [email = '', phone = '', name = ''] = SECRETS;
+    const error = new Error(`Refused\n    at ${email}\n    at ${name} (/${phone}.js:1:2)\nend`);
+    expect(error.stack).toContain(email);
+    error.message = 'Refused';
+    const late = new Error('x');
+    late.stack = `${late.stack ?? ''}\n    at ${email}`;
+    const it = reporter();
+    it.report({ error, text: 'One' });
+    it.report({ error: late, text: 'Two', tags: { job: '380501234567', code: '380501234567' } });
+    await it.flush(2000);
+    expect(received).toHaveLength(2);
+    const sent = received.join('\n');
+    for (const secret of [...SECRETS, '380501234567']) expect(sent).not.toContain(secret);
+    expect(sent.match(/src\/reporter\.spec\.ts/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('sends the same error once in ten minutes, and others at once', async () => {
     let time = 0;
     const it = reporter(() => time);

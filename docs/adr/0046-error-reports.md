@@ -25,9 +25,13 @@ addresses. The message is in our own log, found by the request ID. The last step
 report from a list of allowed fields (`packages/error-reports`).
 
 **Every logged error is reported.** One hook in the API's and the worker's logger does it, so no place in the
-code has to remember it. The sites use Next.js's `onRequestError`.
+code has to remember it. The sites use Next.js's `onRequestError`, which hears of pages and route handlers only.
+So `proxy.ts` reports its own errors, and the API client reports when the API gives no answer, which the
+forms turn into a message to the visitor (#686). Not reported: a promise nobody waits for, and work after
+the answer (`after()`), which has to catch its own errors.
 
-**The same error is sent once in ten minutes.** Otherwise an outage would use up the free plan's 5,000
+**The same error is sent once in ten minutes:** the same type, code, route and place, both the topmost and
+the topmost in our own code. Otherwise an outage would use up the free plan's 5,000
 reports a month within hours.
 
 ## Consequences
@@ -38,7 +42,9 @@ reports a month within hours.
 - Errors in customers' browsers stay unseen.
 - The sites' reports name places in compiled files. Readable ones would need source maps in the images; the
   page's kind and the log's own entry are there to find it with.
-- A program that stops waits up to two seconds for its last report.
+- A program that stops waits up to two seconds for its last reports. After a crash (an error nothing caught)
+  it therefore runs on that long: usually well under a second, two when Sentry does not answer. The API may
+  answer requests and the worker may begin a job in that time; both are made to be cut off at any moment.
 
 ## Alternatives considered
 

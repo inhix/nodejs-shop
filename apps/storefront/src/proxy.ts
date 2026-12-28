@@ -9,6 +9,7 @@ import { MESSAGES } from './i18n/messages';
 import { routing } from './i18n/routing';
 import { NO_PRODUCT_SLUG, productGate } from './product/product-gate';
 import { withPageQuery } from './page-query';
+import { reportError } from './report-error';
 import { contentSecurityPolicy } from './security/content-security-policy';
 
 const localeRouting = createMiddleware(routing);
@@ -38,6 +39,16 @@ export function pageContentSecurityPolicy(): string {
  * not indexable (#338).
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  try {
+    return await answer(request);
+  } catch (error) {
+    // Next.js tells `onRequestError` about pages only (#686 C1).
+    reportError({ error, text: 'The proxy failed', tags: { kind: 'proxy' } });
+    throw error;
+  }
+}
+
+async function answer(request: NextRequest): Promise<NextResponse> {
   let response = localeRouting(withPageQuery(request));
   // A redirect asks again under the address it leads to.
   if (!response.headers.has('location')) {

@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
+import { createErrorReporter } from '@shop/error-reports';
 import { LoggerModule, PinoLogger } from 'nestjs-pino';
+
+import { ErrorReportsModule } from '../logging/error-reports.module.js';
 import type { DestinationStream } from 'pino';
 import type { Pool } from 'pg';
 
@@ -65,6 +68,7 @@ import { PasswordChangedEmailJob } from '../notifications/password-changed-email
 import { PasswordResetEmailJob } from '../notifications/password-reset-email.job.js';
 import { SecondFactorLimitAlertJob } from '../notifications/second-factor-alert.job.js';
 import { StaffPasswordAlertJob } from '../notifications/staff-password-alert.job.js';
+import { SupportMessageEmailJob } from '../notifications/support-message-email.job.js';
 import { SecondFactorEmailJob } from '../notifications/second-factor-email.job.js';
 import { OrderPlacedEmailJob } from '../notifications/order-placed-email.job.js';
 import {
@@ -100,6 +104,8 @@ import { LateCodReceiptJob } from '../fiscalization/late-cod-receipt.job.js';
 import { RegisterCodDraftJob } from '../fiscalization/register-cod-draft.job.js';
 import { ReportMissingReceiptsJob } from '../fiscalization/report-missing-receipts.job.js';
 import { SaleReceiptJob } from '../fiscalization/sale-receipt.job.js';
+import { SupportRetentionJob } from '../support/support-retention.job.js';
+import { SupportJobsModule } from '../support/support.module.js';
 import { SessionCleanupJob } from '../users/session-cleanup.job.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
 import { WorkerHealthServer } from './health-server.js';
@@ -125,10 +131,12 @@ export interface WorkerModuleOptions {
 @Module({})
 export class WorkerModule {
   static forRoot(config: AppConfig, options: WorkerModuleOptions = {}): DynamicModule {
-    const logger = pinoOptions(config, 'worker');
+    const reporter = createErrorReporter({ ...config, app: 'worker' });
+    const logger = pinoOptions(config, reporter);
     return {
       module: WorkerModule,
       imports: [
+        ErrorReportsModule.forRoot(reporter),
         LoggerModule.forRoot({
           pinoHttp:
             options.logDestination === undefined ? logger : [logger, options.logDestination],
@@ -148,6 +156,7 @@ export class WorkerModule {
         InventoryJobsModule,
         ShippingJobsModule.forRoot(config),
         FiscalizationJobsModule.forRoot(config),
+        SupportJobsModule,
         NotificationsJobsModule.forRoot(config),
       ],
       providers: [
@@ -221,6 +230,8 @@ export class WorkerModule {
             SecondFactorEmailJob,
             SecondFactorLimitAlertJob,
             StaffPasswordAlertJob,
+            SupportMessageEmailJob,
+            SupportRetentionJob,
             LateEmailsJob,
             EmailRetentionJob,
             JobFailedAlertJob,

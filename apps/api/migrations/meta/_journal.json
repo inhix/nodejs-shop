@@ -561,6 +561,13 @@
       "when": 1798412488040,
       "tag": "0079_photo_sizes_by_shorter_side",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798413561451,
+      "tag": "0080_furry_mercury",
+      "breakpoints": true
     }
   ]
 }

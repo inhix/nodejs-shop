@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { reportingNoAnswer } from './report-error';
+
 /** An API answer read to the end, so it can be shown more than once. */
 export interface Answer {
   readonly status: number;
@@ -31,7 +33,7 @@ export class LastAnswers {
 
   /** Asks the API within a time limit. Remembers a good answer, forgets what it says is gone. */
   async ask(request: Request, init: RequestInit): Promise<Answer> {
-    const answer = await askApi(request, init);
+    const answer = await reportingNoAnswer(() => askApi(request, init));
     if (answer.status === 200) this.remember(request.url, answer);
     else if (!isOutage(answer)) this.answers.delete(request.url);
     return answer;

@@ -30,6 +30,7 @@ export { fiscalReceipts } from '../fiscalization/fiscalization.schema.js';
 export { emailMessages } from '../notifications/notifications.schema.js';
 export { codBlocks, discountCodes, discountRedemptions } from '../checkout/checkout.schema.js';
 export { shopSettings } from '../settings/settings.schema.js';
+export { supportMessages } from '../support/support.schema.js';
 export {
   secondFactorRecoveryCodes,
   secondFactors,
