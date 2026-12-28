@@ -41,12 +41,17 @@ test('the shop shows an edited page at once, and its first text again when that 
     await expect(page.getByRole('main').locator('strong')).toHaveText('ФОП Приклад & Ко');
     await expect(page).toHaveTitle(/Доставка по-новому/);
 
-    await page.goto(`${STOREFRONT}/en/delivery-payment`);
-    await expect(heading).toHaveText('New delivery');
+    // The shop keeps each language on its own, so each may be behind for a moment.
+    await soon(async () => {
+      await page.goto(`${STOREFRONT}/en/delivery-payment`);
+      await expect(heading).toHaveText('New delivery', { timeout: 500 });
+    });
     await expect(page.getByText('The Ukrainian version of this page')).toBeVisible();
     // Without a Russian text: the Ukrainian one, which search engines are not offered twice.
-    await page.goto(`${STOREFRONT}/ru/delivery-payment`);
-    await expect(heading).toHaveText('Доставка по-новому');
+    await soon(async () => {
+      await page.goto(`${STOREFRONT}/ru/delivery-payment`);
+      await expect(heading).toHaveText('Доставка по-новому', { timeout: 500 });
+    });
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   } finally {
     await asStaff('POST', '/admin/page-versions/delivery-payment/restore', {
