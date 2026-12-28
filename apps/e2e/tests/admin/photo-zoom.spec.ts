@@ -168,6 +168,15 @@ test('two fingers zoom a photo on a phone, and one moves it @phone', async ({ pa
   for (const up of [20, 60, 100, 140]) await touch('touchMove', [[x, y - up]]);
   await touch('touchEnd', []);
   await expect.poll(async () => (await boxOf(photo)).y).toBeLessThan(before.y - 50);
+  // The photo glides on after the finger. Chrome takes a tap meanwhile, anywhere on the page, for
+  // "stop", and not for a click: so wait until it is still.
+  await expect
+    .poll(async () => {
+      const { y: earlier } = await boxOf(photo);
+      await page.waitForTimeout(200);
+      return (await boxOf(photo)).y - earlier;
+    })
+    .toBe(0);
 
   await view.getByRole('button', { name: 'Закрити фото' }).tap();
   await expect(view).toBeHidden();
