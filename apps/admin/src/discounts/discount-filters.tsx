@@ -7,7 +7,7 @@ import { SelectField } from '../staff/select-field';
 import { discountsHref, isFiltered, SWITCHES } from './list-query';
 import type { DiscountsView } from './list-query';
 
-/** The search and filter. A GET form: it works without JavaScript too. */
+/** The search and filter. A GET form: the search works without JavaScript too. */
 export function DiscountFilters({ view }: { view: DiscountsView }) {
   const t = useTranslations('Discounts');
   return (
@@ -25,14 +25,15 @@ export function DiscountFilters({ view }: { view: DiscountsView }) {
         maxLength={32}
         defaultValue={view.q}
       />
-      <SelectField name="state" label={t('switch')} value={view.state}>
-        <option value="">{t('any')}</option>
-        {SWITCHES.map((state) => (
-          <option key={state} value={state}>
-            {t(`switches.${state}`)}
-          </option>
-        ))}
-      </SelectField>
+      <SelectField
+        name="state"
+        label={t('switch')}
+        value={view.state}
+        options={[
+          { value: '', label: t('any') },
+          ...SWITCHES.map((state) => ({ value: state, label: t(`switches.${state}`) })),
+        ]}
+      />
       <div className="flex gap-2">
         <Button type="submit">{t('apply')}</Button>
         {isFiltered(view) && (

@@ -141,7 +141,7 @@ describe('UserForms', () => {
     for (const { button } of [words.role, words.sessions, words.secondFactor]) {
       expect(shown).toContain(button);
     }
-    expect(shown).toContain('<option value="staff" selected="">');
+    expect(shown).toContain('<input type="hidden" name="role" value="staff"/>');
   });
 
   it('offers no staff role before the email is confirmed, but still takes one away', () => {

@@ -150,7 +150,7 @@ describe('the product forms', () => {
       createElement(NewProductForm, { categories, categoryId: id(2), templates: [] }),
     );
     expect(fresh).not.toContain(messages.ProductForm.slugWarning);
-    expect(fresh).toContain(`<option value="${id(2)}" selected="">`);
+    expect(fresh).toContain(`<input type="hidden" name="categoryId" value="${id(2)}"/>`);
   });
 });
 

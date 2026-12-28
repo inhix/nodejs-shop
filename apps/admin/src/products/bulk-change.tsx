@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, SubmitEvent } from 'react';
 
-import { CategoryOptions } from '../categories/category-options';
+import { categoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { answerOr } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
@@ -176,21 +176,19 @@ function ChangeForm({ categories, busy, onPreview, onEdit }: ChangeFormProps) {
       }}
     >
       <fieldset disabled={busy} className="flex max-w-md flex-col gap-4">
-        <SelectField name="field" label={t('field')} value="status">
-          {BULK_FIELDS.map((field) => (
-            <option key={field} value={field}>
-              {t(`fields.${field}`)}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField
+          name="field"
+          label={t('field')}
+          value="status"
+          options={BULK_FIELDS.map((field) => ({ value: field, label: t(`fields.${field}`) }))}
+        />
         {shape.field === 'status' && (
-          <SelectField name="status" label={t('newStatus')} value="active">
-            {PRODUCT_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {tStatus(status)}
-              </option>
-            ))}
-          </SelectField>
+          <SelectField
+            name="status"
+            label={t('newStatus')}
+            value="active"
+            options={PRODUCT_STATUSES.map((status) => ({ value: status, label: tStatus(status) }))}
+          />
         )}
         {shape.field === 'category' && (
           <SelectField
@@ -198,20 +196,22 @@ function ChangeForm({ categories, busy, onPreview, onEdit }: ChangeFormProps) {
             label={t('newCategory')}
             value=""
             error={mistake === 'category' ? t('mistakes.category') : undefined}
-          >
-            <option value="">{t('chooseCategory')}</option>
-            <CategoryOptions options={categories} />
-          </SelectField>
+            options={[{ value: '', label: t('chooseCategory') }, ...categoryOptions(categories)]}
+          />
         )}
         {priced && (
-          <SelectField key={shape.field} name="way" label={t('way')} value="percentUp">
-            {PRICE_WAYS.map((way) => (
-              <option key={way} value={way}>
-                {t(`ways.${way}`)}
-              </option>
-            ))}
-            {shape.field === 'samplePrice' && <option value="remove">{t('ways.remove')}</option>}
-          </SelectField>
+          <SelectField
+            key={shape.field}
+            name="way"
+            label={t('way')}
+            value="percentUp"
+            options={[
+              ...PRICE_WAYS.map((way) => ({ value: way, label: t(`ways.${way}`) })),
+              ...(shape.field === 'samplePrice'
+                ? [{ value: 'remove', label: t('ways.remove') }]
+                : []),
+            ]}
+          />
         )}
         {priced && shape.way !== 'remove' && (
           <FormField

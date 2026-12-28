@@ -1,3 +1,5 @@
+import type { Locator } from '@playwright/test';
+
 import { STOREFRONT } from '../../stack/stack-config.js';
 import { checkAccessibility, expect, hydrated } from '../shop.js';
 import { test } from './admin.js';
@@ -44,12 +46,36 @@ test('an administrator puts a line above the shop’s header, and takes it off a
     await expect(line).toHaveAttribute('lang', 'uk');
     await checkAccessibility(shop, testInfo, 'the shop with a line of information');
 
-    // It scrolls away; the header stays.
+    // It stays on the screen, with the header right below it.
     await hydrated(shop.getByRole('combobox').first());
+    const top = async (part: Locator) => (await part.boundingBox())?.y;
+    const height = (await line.boundingBox())?.height;
+    const banner = shop.getByRole('banner');
     await shop.mouse.wheel(0, 500);
+    await expect.poll(() => shop.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    expect(await top(line)).toBe(0);
+    expect(await top(banner)).toBe(height);
+    // What the keyboard goes back up to stops below both.
+    await shop.getByRole('contentinfo').getByRole('link').first().focus();
+    for (let step = 0; step < 10; step += 1) {
+      await shop.keyboard.press('Shift+Tab');
+      const { y = 0, height: tall = 0 } = (await banner.boundingBox()) ?? {};
+      expect(await top(shop.locator('main :focus'))).toBeGreaterThanOrEqual(y + tall);
+    }
+
+    // On a phone both hide on the way down and come back on the way up.
+    await shop.setViewportSize({ width: 390, height: 800 });
+    await shop.goto(`${STOREFRONT}/en`);
+    await hydrated(shop.getByRole('combobox').first());
+    await shop.evaluate(() => {
+      window.scrollTo(0, 600);
+    });
     await expect(line).not.toBeInViewport();
-    await expect.poll(async () => (await shop.getByRole('banner').boundingBox())?.y).toBe(0);
-    await shop.mouse.wheel(0, -2000);
+    await expect(banner).not.toBeInViewport();
+    await shop.evaluate(() => {
+      window.scrollBy(0, -60);
+    });
+    await expect.poll(() => top(line)).toBe(0);
     await line.getByRole('link').click();
     await expect(shop).toHaveURL(`${STOREFRONT}/en/delivery-payment`);
   } finally {
