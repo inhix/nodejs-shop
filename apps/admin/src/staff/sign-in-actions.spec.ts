@@ -41,7 +41,11 @@ interface Sent {
   authorization: string | null;
 }
 
-function stubApi(role: Role, secondFactor: SecondFactorState = 'verified'): Sent[] {
+function stubApi(
+  role: Role,
+  secondFactor: SecondFactorState = 'verified',
+  locale: CurrentUser['locale'] = 'uk',
+): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal('fetch', (request: Request) => {
     const path = new URL(request.url).pathname;
@@ -53,7 +57,7 @@ function stubApi(role: Role, secondFactor: SecondFactorState = 'verified'): Sent
       firstName: 'John',
       lastName: 'Doe',
       role,
-      locale: 'uk',
+      locale,
       emailVerified: true,
       paternalName: null,
       phone: null,
@@ -103,6 +107,19 @@ describe('sign-in actions', () => {
     expect(url).toBe('/orders');
     expect(state.sets).toContainEqual({ name: '__Host-session', value: TOKEN });
     expect(state.sets).toContainEqual({ name: '__Host-had-session', value: '1' });
+  });
+
+  it.each([
+    ['uk', 'uk'],
+    ['ru', 'ru'],
+    // The admin is not in English.
+    ['en', 'uk'],
+  ] as const)("shows a %s account's admin in %s (#729)", async (account, admin) => {
+    stubApi('staff', 'verified', account);
+
+    await redirectOf(signIn({ at: 0 }, form(credentials)));
+
+    expect(state.sets).toContainEqual({ name: '__Host-language', value: admin });
   });
 
   it('asks for the second factor first, keeping next', async () => {

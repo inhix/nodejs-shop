@@ -2,13 +2,11 @@
 
 import type { DaySales } from '@shop/contracts';
 import { cn, formatMoney } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 
 import { axisMax } from './chart-scale';
 import { dayName } from './day-name';
-
-const HRYVNIAS = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 });
 
 /**
  * Sales by day as bars. Pointing at a day (or touching it) names it with its numbers; the table
@@ -16,6 +14,12 @@ const HRYVNIAS = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 });
  */
 export function SalesChart({ days }: { days: readonly DaySales[] }) {
   const t = useTranslations('Reports');
+  const locale = useLocale();
+  const hryvnias = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 0,
+    // Russian would write 1500 without the space Ukrainian has.
+    useGrouping: 'always',
+  });
   const [pointed, setPointed] = useState<number | null>(null);
   const max = axisMax(Math.max(...days.map((day) => day.amount.amount)));
   const shown = pointed === null ? undefined : days[pointed];
@@ -36,7 +40,7 @@ export function SalesChart({ days }: { days: readonly DaySales[] }) {
             style={{ bottom: `${String(part * 85)}%` }}
           >
             <span className="absolute bottom-0.5 left-0 text-muted-foreground tabular-nums">
-              {HRYVNIAS.format((max * part) / 100)} ₴
+              {hryvnias.format((max * part) / 100)} ₴
             </span>
           </div>
         ))}
@@ -76,9 +80,9 @@ export function SalesChart({ days }: { days: readonly DaySales[] }) {
               transform: `translateX(-${String(((pointed + 0.5) / days.length) * 100)}%)`,
             }}
           >
-            <div className="text-muted-foreground">{dayName(shown.day)}</div>
+            <div className="text-muted-foreground">{dayName(shown.day, locale)}</div>
             <div className="text-sm font-semibold tabular-nums">
-              {formatMoney(shown.amount, 'uk')}
+              {formatMoney(shown.amount, locale)}
             </div>
             <div>{t('orders', { count: shown.orders })}</div>
           </div>
@@ -90,7 +94,7 @@ export function SalesChart({ days }: { days: readonly DaySales[] }) {
           .filter((_, index) => week || [0, middle, days.length - 1].includes(index))
           .map(({ day }) => (
             <span key={day} className={cn('whitespace-nowrap', week && 'flex-1 text-center')}>
-              {dayName(day)}
+              {dayName(day, locale)}
             </span>
           ))}
       </div>

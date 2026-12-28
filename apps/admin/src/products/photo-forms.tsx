@@ -43,6 +43,7 @@ export function PhotoForm({ photo, variants }: PhotoFormProps) {
           <InLanguage language="uk">
             <FormField
               {...field('altUk')}
+              lang="uk"
               hint={t('altHint')}
               defaultValue={values.altUk}
               maxLength={500}

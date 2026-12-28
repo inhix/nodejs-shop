@@ -117,6 +117,8 @@ export const updateProfileRequestSchema = z
     paternalName: personNameSchema.nullable().optional(),
     /** As typed; the API stores it as +380… and accepts Ukrainian mobile numbers only (#232). */
     phone: z.string().trim().min(1).max(40).nullable().optional(),
+    /** The language of emails about the account, and of the admin for staff (ADR 0054). */
+    locale: localeSchema.optional(),
   })
   .meta({
     id: 'UpdateProfileRequest',

@@ -40,7 +40,7 @@ export class AccountController {
     @Inject(ProfileService) private readonly profile: ProfileService,
   ) {}
 
-  /** Name, patronymic and phone (#400). The email and the role are not changed here. */
+  /** Name, patronymic, phone (#400) and language. The email and the role are not changed here. */
   @Patch()
   @ResponseSchema(userSchema)
   updateProfile(

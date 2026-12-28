@@ -64,7 +64,8 @@ describe('axisMax', () => {
 
 describe('dayName', () => {
   it('is the day itself, in any time zone', () => {
-    expect(dayName('2026-12-01')).toBe('1 груд.');
+    expect(dayName('2026-12-01', 'uk')).toBe('1 груд.');
+    expect(dayName('2026-12-01', 'ru')).toBe('1 дек.');
   });
 });
 

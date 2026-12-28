@@ -85,9 +85,10 @@ export function SearchTextsFields({ path, saved, values, field }: SearchTextsFie
       <div className="mt-2 flex flex-col gap-4 border-l-2 border-foreground pl-4">
         <p className="text-sm">{t('about')}</p>
         <InLanguage language="uk">
-          <FormField {...props('seoTitleUk', SEARCH_TITLE_LENGTH, 200)} />
+          <FormField {...props('seoTitleUk', SEARCH_TITLE_LENGTH, 200)} lang="uk" />
           <TextAreaField
             {...props('seoDescriptionUk', SEARCH_DESCRIPTION_LENGTH, 500)}
+            lang="uk"
             className="min-h-16"
           />
           <Preview

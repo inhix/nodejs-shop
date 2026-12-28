@@ -2299,6 +2299,7 @@ export interface components {
             lastName?: string;
             paternalName?: string | null;
             phone?: string | null;
+            locale?: components["schemas"]["Locale"];
         };
         /** @description Ends every session of the user and returns a new one for this device. */
         ChangePasswordRequest: {

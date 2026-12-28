@@ -1,7 +1,7 @@
 import { CLOSED_ORDER_STATUSES } from '@shop/contracts';
 import type { AdminOrder } from '@shop/contracts';
 import { formatMoney } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
 import { useFailureReason } from './failure-reason';
@@ -136,6 +136,7 @@ interface MoneyRowProps {
 }
 
 function MoneyRow({ name, status, amount, at, children }: MoneyRowProps) {
+  const locale = useLocale();
   const time = useOrderTime();
   return (
     <li className="flex justify-between gap-4 py-2">
@@ -146,7 +147,7 @@ function MoneyRow({ name, status, amount, at, children }: MoneyRowProps) {
         <div className="text-muted-foreground">{children}</div>
       </div>
       <div className="shrink-0 text-right tabular-nums">
-        <p className="font-medium">{formatMoney(amount, 'uk')}</p>
+        <p className="font-medium">{formatMoney(amount, locale)}</p>
         <time dateTime={at} className="text-muted-foreground">
           {time(at)}
         </time>

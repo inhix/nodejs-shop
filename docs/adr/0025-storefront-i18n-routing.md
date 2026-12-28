@@ -106,3 +106,8 @@ changed something (#643). When the API cannot say, the last answer counts, or el
 
 Russian is under `/ru` by the same rules (ADR 0052). A product's or a category's page is named in the
 sitemap and the alternates only in the languages it has a name in, and is `noindex` in the others.
+
+### The admin is in Russian too (2026-12-28, #729)
+
+The admin uses next-intl since #323 and is no longer in Ukrainian only: each staff member chooses
+between Ukrainian and Russian. It still has no locale in its addresses (ADR 0054).

@@ -118,6 +118,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
         <InLanguage language="uk">
           <FormField
             {...field('nameUk')}
+            lang="uk"
             defaultValue={values.nameUk}
             maxLength={200}
             autoComplete="off"
@@ -163,6 +164,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
             <InLanguage language="uk">
               <RichTextField
                 {...field('descriptionUk')}
+                lang="uk"
                 defaultValue={values.descriptionUk}
                 disabled={pending}
                 hint={t('descriptionHint')}

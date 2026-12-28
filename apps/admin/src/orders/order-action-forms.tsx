@@ -2,7 +2,7 @@
 
 import type { AdminOrder, AdminOrderAction, PaymentMethod } from '@shop/contracts';
 import { Alert, AlertDescription, Button, buttonVariants, FormField, formatMoney } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
@@ -63,6 +63,7 @@ interface ActionForm {
 export function OrderActionForms(props: OrderActionFormsProps) {
   const { orderId, number, allowed, method, money, refunds, receipts } = props;
   const t = useTranslations('OrderActions');
+  const locale = useLocale();
   const tMoney = useTranslations('OrderMoney');
   const [state, run, pending] = useActionState(send, {});
   const area = useAnswerFocus<HTMLElement>(state, pending);
@@ -142,9 +143,9 @@ export function OrderActionForms(props: OrderActionFormsProps) {
                 })}
               >
                 {t(`${words}.button`)}
-                {refund !== undefined && `: ${formatMoney(refund.amount, 'uk')}`}
+                {refund !== undefined && `: ${formatMoney(refund.amount, locale)}`}
                 {receipt !== undefined &&
-                  `: ${t(`record_receipt.kind.${receipt.kind}`)}, ${formatMoney(receipt.amount, 'uk')}`}
+                  `: ${t(`record_receipt.kind.${receipt.kind}`)}, ${formatMoney(receipt.amount, locale)}`}
               </summary>
               <form
                 action={run}

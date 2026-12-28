@@ -29,7 +29,7 @@ function invalidPhone(): ValidationProblemException {
  * Refuses a new name that is not one (#476 U4), with the code registration answers. A name the
  * account already has passes: older ones must not keep their owner from saving a phone.
  */
-function checkNames(user: User, names: Omit<UpdateProfileRequest, 'phone'>): void {
+function checkNames(user: User, names: Omit<UpdateProfileRequest, 'phone' | 'locale'>): void {
   const refused = (['firstName', 'lastName', 'paternalName'] as const).filter((field) => {
     const name = names[field];
     return typeof name === 'string' && name !== user[field] && !isPersonName(name);
@@ -46,7 +46,7 @@ function checkNames(user: User, names: Omit<UpdateProfileRequest, 'phone'>): voi
 }
 
 /**
- * The signed-in user's own name and phone (#400). They only fill in checkout: orders keep the
+ * The signed-in user's own name, phone (#400) and language. Name and phone only fill in checkout: orders keep the
  * contacts they were placed with, and the phone is unconfirmed, so nothing may trust it.
  */
 @Injectable()
@@ -59,13 +59,13 @@ export class ProfileService {
   /** Fields left out stay as they are; `null` removes an optional one. */
   async update(
     user: User,
-    { phone: typed, ...names }: UpdateProfileRequest,
+    { phone: typed, locale, ...names }: UpdateProfileRequest,
     requestId: string,
   ): Promise<User> {
     checkNames(user, names);
     const phone = typeof typed === 'string' ? ukrainianPhone(typed) : typed;
     if (typeof typed === 'string' && phone === undefined) throw invalidPhone();
-    const changes = { ...names, phone };
+    const changes = { ...names, phone, locale };
     if (Object.values(changes).every((value) => value === undefined)) return user;
     return this.db.transaction(async (tx) => {
       const [before] = await tx

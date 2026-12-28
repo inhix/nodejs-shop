@@ -95,6 +95,7 @@ export function DetailsFields({
         <InLanguage language="uk">
           <FormField
             {...field('careUk')}
+            lang="uk"
             defaultValue={values.careUk}
             maxLength={200}
             autoComplete="off"

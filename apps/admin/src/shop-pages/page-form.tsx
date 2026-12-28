@@ -52,7 +52,7 @@ export function PageForm({ page, version: current, saved, outdated, printing }: 
       label: t(`fields.${field}`),
       defaultValue: values[name] ?? '',
       error: refusal && t(`errors.${refusal.problem}`, { max: refusal.max ?? 0 }),
-      ...(language !== 'uk' && { lang: language }),
+      lang: language,
     };
   };
   return (

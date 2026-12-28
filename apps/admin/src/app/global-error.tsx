@@ -8,7 +8,7 @@ import './globals.css';
 
 /**
  * Takes the root layout's place when that throws. The words are here, not in `messages/uk.json`:
- * loading the messages may be what failed.
+ * loading the messages may be what failed. In Ukrainian for everyone: the language is not known here.
  */
 export default function GlobalErrorPage({ retry }: { retry: () => void }) {
   return (
