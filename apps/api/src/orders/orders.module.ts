@@ -5,6 +5,7 @@ import { AccountOrdersController, GuestOrdersController } from './orders.control
 import { OrdersService } from './orders.service.js';
 import { SalesReader } from './sales.reader.js';
 import { SealedTokenCleanupJob } from './sealed-token-cleanup.job.js';
+import { StaffNotesService } from './staff-notes.service.js';
 
 /**
  * Orders (#165). Other modules place orders and change their status through `OrdersService`
@@ -12,8 +13,8 @@ import { SealedTokenCleanupJob } from './sealed-token-cleanup.job.js';
  */
 @Module({
   controllers: [AccountOrdersController, GuestOrdersController],
-  providers: [OrdersService, SalesReader],
-  exports: [OrdersService, SalesReader],
+  providers: [OrdersService, SalesReader, StaffNotesService],
+  exports: [OrdersService, SalesReader, StaffNotesService],
 })
 export class OrdersModule {}
 

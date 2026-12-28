@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: PageProps<'/orders/[id]'>): P
 
 /** One order (#421) and staff's actions on it (#428). */
 export default async function OrderPage({ params, searchParams }: PageProps<'/orders/[id]'>) {
-  await requireStaff();
+  const staff = await requireStaff();
   const id = idParamsSchema.safeParse(await params);
   if (!id.success) notFound();
   const loaded = await loadOrder(id.data.id);
@@ -41,6 +41,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<'/or
         order={loaded.data}
         backTo={listOf(await searchParams)}
         printFormat={await lastPrintFormat()}
+        staffId={staff?.id ?? null}
       />
     );
   }

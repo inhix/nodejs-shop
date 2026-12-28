@@ -104,6 +104,7 @@ describe('choosing what to print', () => {
     total: { amount: 125_050, currency: 'UAH' },
     itemCount: 1,
     hasCustomerNote: false,
+    hasStaffNote: false,
     customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380501234567' },
     city: 'Київ',
     shipment: {

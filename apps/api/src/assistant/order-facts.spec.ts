@@ -30,6 +30,16 @@ const ORDER: AdminOrder = {
     phone: '+380501234567',
     userId: null,
   },
+  staffNotes: [
+    {
+      id: '01937a5e-0000-7000-8000-000000000008',
+      text: 'Дзвонили Олені на +380501234567, не відповідає',
+      authorId: '01937a5e-0000-7000-8000-000000000009',
+      authorName: 'Тестова Марія',
+      createdAt: AT,
+      deletedAt: null,
+    },
+  ],
   payments: [],
   refunds: [],
   discountCode: null,
@@ -78,9 +88,10 @@ const SHIPMENT: NonNullable<AdminOrder['shipment']> = {
 const facts = (over: Partial<AdminOrder>) => orderFacts({ ...ORDER, ...over });
 
 describe('what the helper knows about an order', () => {
-  it('does not hold what the customer wrote (#705)', () => {
+  it('does not hold what the customer or staff wrote (#705)', () => {
     expect(ORDER.customerNote).not.toBeNull();
-    expect(facts({})).not.toMatch(/Подзвоніть|380/);
+    expect(ORDER.staffNotes).toHaveLength(1);
+    expect(facts({})).not.toMatch(/Подзвоніть|Дзвонили|Марія|380/);
   });
 
   it('says cash on delivery waits for the parcel, not that a payment has begun', () => {

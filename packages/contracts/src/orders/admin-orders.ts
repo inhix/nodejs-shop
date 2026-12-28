@@ -4,7 +4,7 @@ import { moneySchema } from '../catalog/catalog.js';
 import { namePartSchema } from '../checkout/checkout.js';
 import { uuidInputSchema } from '../common/ids.js';
 import { paginatedSchema, paginationQuerySchema } from '../common/pagination.js';
-import { lineTextSchema } from '../common/text.js';
+import { lineTextSchema, longTextSchema } from '../common/text.js';
 import { FISCAL_RECEIPT_KINDS, FISCAL_RECEIPT_STATUSES } from '../fiscalization/fiscalization.js';
 import { localeSchema } from '../common/localized-text.js';
 import { timeInputSchema } from '../common/time.js';
@@ -139,6 +139,8 @@ export const adminOrderSummarySchema = z
     customer: adminCustomerSchema.pick({ lastName: true, firstName: true, phone: true }),
     /** Whether the customer wrote a note (#705), so staff open the order before they cut. */
     hasCustomerNote: z.boolean(),
+    /** Staff wrote a note about it that is not deleted (#705). */
+    hasStaffNote: z.boolean(),
     /** The delivery city; null for orders placed before pickup points (#245). */
     city: z.string().nullable(),
     /** The latest waybill (#438); null before one is requested. */
@@ -252,6 +254,22 @@ export const adminOrderCodBlockSchema = z
 
 export type AdminOrderCodBlock = z.infer<typeof adminOrderCodBlockSchema>;
 
+/** What a staff member wrote for colleagues about the order (#705); never sent to the customer. */
+export const adminStaffNoteSchema = z
+  .object({
+    id: z.uuid(),
+    /** Null once its author deleted it. */
+    text: z.string().nullable(),
+    authorId: z.uuid(),
+    /** The author's name, last name first. */
+    authorName: z.string().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+    deletedAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .meta({ id: 'AdminStaffNote' });
+
+export type AdminStaffNote = z.infer<typeof adminStaffNoteSchema>;
+
 export const adminTimelineEntrySchema = z
   .object({
     status: orderStatusSchema,
@@ -298,6 +316,8 @@ export const adminOrderSchema = orderSchema
   .extend({
     locale: localeSchema,
     customer: adminCustomerSchema,
+    /** Newest first, deleted ones without their text (#705). */
+    staffNotes: z.array(adminStaffNoteSchema),
     payments: z.array(adminPaymentSchema),
     /** Oldest first, failed ones included (#257). */
     refunds: z.array(adminRefundSchema),
@@ -322,6 +342,22 @@ export const adminOrderSchema = orderSchema
   .meta({ id: 'AdminOrder' });
 
 export type AdminOrder = z.infer<typeof adminOrderSchema>;
+
+export const MAX_STAFF_NOTE_LENGTH = 1000;
+
+/** `POST /admin/orders/{id}/notes`: a note for colleagues (#705). */
+export const addStaffNoteRequestSchema = z
+  .strictObject({ text: longTextSchema(MAX_STAFF_NOTE_LENGTH) })
+  .meta({ id: 'AddStaffNoteRequest' });
+
+export type AddStaffNoteRequest = z.infer<typeof addStaffNoteRequestSchema>;
+
+export const staffNoteParamsSchema = z.strictObject({
+  id: uuidInputSchema,
+  noteId: uuidInputSchema,
+});
+
+export type StaffNoteParams = z.infer<typeof staffNoteParamsSchema>;
 
 /** `POST /admin/orders/{id}/cancel`: why, shown on the order and kept in the audit log. */
 export const cancelOrderRequestSchema = z

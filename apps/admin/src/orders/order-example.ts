@@ -69,6 +69,7 @@ export const ORDER = adminOrderSchema.parse({
     phone: '+380501234567',
     userId: null,
   },
+  staffNotes: [],
   payments: [],
   refunds: [],
   discountCode: null,
@@ -87,12 +88,16 @@ export function hiddenFields(page: string): Record<string, string> {
   ) as Record<string, string>;
 }
 
+/** The staff member who looks at the example order. */
+export const STAFF = '01937a5e-0000-7000-8000-00000000000b';
+
 /** The page's HTML for an order that differs from the example, with plain spaces. */
 export function shown(over: Partial<AdminOrder> = {}, backTo = '/orders'): string {
   const children = createElement(OrderDetails, {
     order: { ...ORDER, ...over },
     backTo,
     printFormat: 'labels_a4',
+    staffId: STAFF,
   });
   const props = { locale: 'uk' as const, messages, timeZone: 'Europe/Kyiv', children };
   return renderToStaticMarkup(createElement(NextIntlClientProvider, props)).replaceAll(

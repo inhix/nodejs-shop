@@ -11,6 +11,7 @@ import { listOf, ordersHref } from './list-query';
 import type { OrdersView } from './list-query';
 import { OrderFilters } from './order-filters';
 import { OrderResults } from './order-results';
+import { OrderTable } from './order-table';
 
 const ORDER: AdminOrderSummary = {
   id: '01937a5e-0000-7000-8000-000000000001',
@@ -22,6 +23,7 @@ const ORDER: AdminOrderSummary = {
   total: { amount: 125_050, currency: 'UAH' },
   itemCount: 3,
   hasCustomerNote: false,
+  hasStaffNote: false,
   customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380501234567' },
   city: 'Київ',
   shipment: null,
@@ -113,6 +115,21 @@ describe('OrderResults', () => {
     const second = results({ view: 'all', method: 'cod', cursor: 'next1' }, page([ORDER]));
     expect(second).toContain('href="/orders?view=all&amp;method=cod"');
     expect(second).not.toContain('Далі');
+  });
+});
+
+describe('what is written about an order (#705)', () => {
+  it.each([
+    [false, false, []],
+    [true, false, ['hasCustomerNote']],
+    [false, true, ['hasStaffNote']],
+  ] as const)('marks a customer note (%s) and a staff note (%s)', (customer, staff, marks) => {
+    const orders = [{ ...ORDER, hasCustomerNote: customer, hasStaffNote: staff }];
+    const page = html(createElement(OrderTable, { orders }));
+    const found = (['hasCustomerNote', 'hasStaffNote'] as const).filter((mark) =>
+      page.includes(messages.Orders[mark]),
+    );
+    expect(found).toEqual(marks);
   });
 });
 

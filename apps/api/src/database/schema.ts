@@ -21,7 +21,12 @@ export {
   searchCounts,
 } from '../catalog/catalog.schema.js';
 export { inventoryReservations, stockLevels } from '../inventory/inventory.schema.js';
-export { orderItems, orders, orderStatusHistory } from '../orders/orders.schema.js';
+export {
+  orderItems,
+  orders,
+  orderStaffNotes,
+  orderStatusHistory,
+} from '../orders/orders.schema.js';
 export { paymentEvents, payments, payoutChecks, refunds } from '../payments/payments.schema.js';
 export { auditLog } from '../platform/audit/audit.schema.js';
 export { outboxEvents } from '../platform/outbox/outbox.schema.js';

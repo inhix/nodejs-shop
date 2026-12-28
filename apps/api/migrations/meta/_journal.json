@@ -575,6 +575,13 @@
       "when": 1798417686753,
       "tag": "0081_vengeful_paladin",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798425894827,
+      "tag": "0082_mushy_ultimates",
+      "breakpoints": true
     }
   ]
 }
