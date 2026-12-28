@@ -1,6 +1,7 @@
 'use client';
 
 import { withoutInvisible } from '@shop/contracts';
+import type { PagePlaceholder } from '@shop/contracts';
 import { cn, Label } from '@shop/ui';
 import { RICH_TEXT_CLASS } from '@shop/ui/rich-text';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -22,6 +23,10 @@ interface RichTextFieldProps {
   lang?: string;
   /** While the form is being saved. */
   disabled: boolean;
+  /** Whether photos can be added. */
+  images?: boolean;
+  /** The seller's details that can be put in the text, as `{{sellerPhone}}` (ADR 0053). */
+  details?: readonly PagePlaceholder[];
 }
 
 /** The text as it is stored, without the empty lines around it. */
@@ -42,6 +47,8 @@ export function RichTextField({
   hint,
   lang,
   disabled,
+  images = true,
+  details = [],
 }: RichTextFieldProps) {
   const id = `field-${name}`;
   const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
@@ -124,6 +131,8 @@ export function RichTextField({
           label={label}
           controls={id}
           disabled={disabled}
+          images={images}
+          details={details}
         />
         <div className="max-h-96 overflow-y-auto">
           {editor === null ? (

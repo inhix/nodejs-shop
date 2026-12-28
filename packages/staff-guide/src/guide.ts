@@ -5,6 +5,7 @@ import { categories } from './articles/categories.js';
 import { discounts } from './articles/discounts.js';
 import { money } from './articles/money.js';
 import { orders } from './articles/orders.js';
+import { pages } from './articles/pages.js';
 import { products } from './articles/products.js';
 import { reports } from './articles/reports.js';
 import { searches } from './articles/searches.js';
@@ -29,5 +30,6 @@ export const STAFF_GUIDE: readonly GuideArticle[] = [
   account,
   reports,
   users,
+  pages,
   settings,
 ];

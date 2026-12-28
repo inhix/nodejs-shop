@@ -1,3 +1,4 @@
+import type { PagePlaceholder } from '@shop/contracts';
 import { Button, cn, FormField } from '@shop/ui';
 import { useEditorState } from '@tiptap/react';
 import type { Editor } from '@tiptap/react';
@@ -82,11 +83,14 @@ interface ToolbarProps {
   /** The text's id. */
   controls: string;
   disabled: boolean;
+  images: boolean;
+  details: readonly PagePlaceholder[];
 }
 
 /** The buttons over a formatted text (#636): one stop for Tab, then the arrow keys. */
-export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
+export function Toolbar({ editor, label, controls, disabled, images, details }: ToolbarProps) {
   const t = useTranslations('RichText');
+  const tools: readonly Tool[] = images ? TOOLS : TOOLS.filter((tool) => tool !== 'image');
   const [stop, setStop] = useState<Tool>('heading');
   /** The tool whose box is open. */
   const [asking, setAsking] = useState<'link' | 'image' | null>(null);
@@ -124,14 +128,14 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
   }, [asking, editor]);
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const at = TOOLS.indexOf(stop);
+    const at = tools.indexOf(stop);
     const next = {
-      ArrowRight: (at + 1) % TOOLS.length,
-      ArrowLeft: (at + TOOLS.length - 1) % TOOLS.length,
+      ArrowRight: (at + 1) % tools.length,
+      ArrowLeft: (at + tools.length - 1) % tools.length,
       Home: 0,
-      End: TOOLS.length - 1,
+      End: tools.length - 1,
     }[event.key];
-    const tool = next === undefined ? undefined : TOOLS[next];
+    const tool = next === undefined ? undefined : tools[next];
     if (tool === undefined) return;
     event.preventDefault();
     setStop(tool);
@@ -147,7 +151,7 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
         className="flex flex-wrap gap-0.5 p-1"
         onKeyDown={move}
       >
-        {TOOLS.map((tool) => {
+        {tools.map((tool) => {
           const Icon = ICONS[tool];
           // Not `disabled`: the button would lose the focus and leave the arrow keys' row.
           const off = disabled || (state?.off.includes(tool) ?? true);
@@ -192,6 +196,28 @@ export function Toolbar({ editor, label, controls, disabled }: ToolbarProps) {
           );
         })}
       </div>
+      {details.length > 0 && (
+        <select
+          aria-label={t('detailsLabel', { label })}
+          aria-controls={controls}
+          className="mx-1 mb-1 h-9 max-w-full border border-input bg-background px-2 text-sm"
+          disabled={disabled || editor === null}
+          value=""
+          onChange={({ target }) => {
+            if (editor === null) return;
+            const text = `{{${target.value}}}`;
+            editor.chain().insertContent({ type: 'text', text }).run();
+            editor.view.focus();
+          }}
+        >
+          <option value="">{t('details')}</option>
+          {details.map((name) => (
+            <option key={name} value={name}>
+              {t(`detail.${name}`)}
+            </option>
+          ))}
+        </select>
+      )}
       {asking === 'link' && !disabled && editor !== null && (
         <LinkBox editor={editor} controls={controls} onClose={closeBox} />
       )}
