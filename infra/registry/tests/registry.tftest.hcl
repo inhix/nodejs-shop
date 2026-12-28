@@ -116,6 +116,7 @@ run "may_do_only_what_a_release_needs" {
         may = "ecs:DescribeClusters ecs:DescribeServices ecs:DescribeTasks ecs:ListTagsForResource"
         on  = "arn:aws:ecs:eu-central-1:123456789012:cluster/nodejs-shop-staging arn:aws:ecs:eu-central-1:123456789012:service/nodejs-shop-staging/* arn:aws:ecs:eu-central-1:123456789012:task/nodejs-shop-staging/*"
       }
+      ListTheTasks = { may = "ecs:ListTasks", on = "*" }
       PrepareTheNewVersion = {
         may = "ecs:RegisterTaskDefinition"
         on = join(" ", [
@@ -154,6 +155,7 @@ run "may_do_only_what_a_release_needs" {
         ArnEquals    = { "ecs:cluster" = "arn:aws:ecs:eu-central-1:123456789012:cluster/nodejs-shop-staging" }
         BoolIfExists = { "ecs:enable-execute-command" = "false" }
       })
+      ListTheTasks        = jsonencode({ ArnEquals = { "ecs:cluster" = "arn:aws:ecs:eu-central-1:123456789012:cluster/nodejs-shop-staging" } })
       UpdateServices      = jsonencode({ BoolIfExists = { "ecs:enable-execute-command" = "false" } })
       GiveTasksTheirRoles = jsonencode({ StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } })
     }
