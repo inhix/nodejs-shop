@@ -69,5 +69,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0050](0050-notes-on-orders.md) | Notes on orders: what the customer writes, and where it may go | Accepted |
 | [0051](0051-bulk-editing-of-products.md) | Bulk editing of products: a preview, then exactly its values | Accepted |
 | [0052](0052-russian-version.md) | The shop in Russian, next to Ukrainian and English | Accepted |
+| [0053](0053-page-texts-in-the-admin.md) | The front page and the footer's pages are edited in the admin, in versions | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

@@ -196,6 +196,24 @@ import {
   saveLanguagesRequestSchema,
   storeLanguagesSchema,
 } from './settings/languages.js';
+import {
+  adminContactDetailsSchema,
+  adminHomePageSchema,
+  adminTextPageSchema,
+  editedPageParamsSchema,
+  pageVersionDetailSchema,
+  pageVersionListSchema,
+  pageVersionParamsSchema,
+  restoredPageSchema,
+  restorePageRequestSchema,
+  saveContactDetailsRequestSchema,
+  saveHomePageRequestSchema,
+  saveTextPageRequestSchema,
+  storeContactDetailsSchema,
+  storeHomePageSchema,
+  storeTextPageSchema,
+  textPageParamsSchema,
+} from './settings/pages.js';
 import { supportMessageRequestSchema } from './support/support-messages.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
@@ -309,6 +327,10 @@ const incorrectCode = badRequest(
 
 const storageUnavailable = problem(
   'Image storage is not responding (`storage_unavailable`); nothing was saved. Retry after `Retry-After` seconds.',
+);
+
+const startTextsUnavailable = problem(
+  'Nobody has edited this yet, and the storefront did not give its start texts (`start_texts_unavailable`).',
 );
 
 /** Every API route. The API's contract test fails if its routes and these paths differ. */
@@ -681,6 +703,52 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': {
           description: 'The links customers see, in order; none when nothing is set.',
           content: { 'application/json': { schema: storeContactLinksSchema } },
+        },
+      },
+    },
+  },
+  '/store/home-page': {
+    get: {
+      operationId: 'getStoreHomePage',
+      tags: ['store'],
+      summary: 'The front page’s texts',
+      requestParams: { query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description:
+            '`null` until an administrator saves it: the storefront has the start texts.',
+          content: { 'application/json': { schema: storeHomePageSchema } },
+        },
+        '400': invalidRequest,
+      },
+    },
+  },
+  '/store/pages/{page}': {
+    get: {
+      operationId: 'getStoreTextPage',
+      tags: ['store'],
+      summary: 'A page of the footer',
+      requestParams: { path: textPageParamsSchema, query: storeLocaleQuerySchema },
+      responses: {
+        '200': {
+          description:
+            '`null` until an administrator saves it: the storefront has the start texts.',
+          content: { 'application/json': { schema: storeTextPageSchema } },
+        },
+        '400': invalidRequest,
+      },
+    },
+  },
+  '/store/contact-details': {
+    get: {
+      operationId: 'getStoreContactDetails',
+      tags: ['store'],
+      summary: 'The shop’s phone, email and opening hours',
+      responses: {
+        '200': {
+          description:
+            '`null` until an administrator saves it: the storefront has the start texts.',
+          content: { 'application/json': { schema: storeContactDetailsSchema } },
         },
       },
     },
@@ -1587,6 +1655,175 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: adminLanguagesSchema } },
         },
         '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/home-page': {
+    get: {
+      operationId: 'getHomePage',
+      tags: ['admin'],
+      summary: 'The texts of the front page (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'In every language; the start texts before the first save.',
+          content: { 'application/json': { schema: adminHomePageSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+        '503': startTextsUnavailable,
+      },
+    },
+    put: {
+      operationId: 'saveHomePage',
+      tags: ['admin'],
+      summary: 'Save the texts of the front page (permission `settings:write`)',
+      description:
+        'Every save is a new version. A translation left as it was while the Ukrainian text changed is `outdated`, unless `checked` names it. Customers see the change at once.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: saveHomePageRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'As stored. The same again changes nothing.',
+          content: { 'application/json': { schema: adminHomePageSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+        '503': startTextsUnavailable,
+      },
+    },
+  },
+  '/admin/pages/{page}': {
+    get: {
+      operationId: 'getTextPage',
+      tags: ['admin'],
+      summary: 'A page of the footer (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: textPageParamsSchema },
+      responses: {
+        '200': {
+          description: 'In every language; the start text before the first save.',
+          content: { 'application/json': { schema: adminTextPageSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '503': startTextsUnavailable,
+      },
+    },
+    put: {
+      operationId: 'saveTextPage',
+      tags: ['admin'],
+      summary: 'Save a page of the footer (permission `settings:write`)',
+      description:
+        'Every save is a new version. A translation left as it was while the Ukrainian text changed is `outdated`, unless `checked` names it. Customers see the change at once. The seller’s details are written as `{{sellerName}}`.',
+      security: SESSION_SECURITY,
+      requestParams: { path: textPageParamsSchema },
+      requestBody: { content: { 'application/json': { schema: saveTextPageRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'As stored. The same again changes nothing.',
+          content: { 'application/json': { schema: adminTextPageSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+        '503': startTextsUnavailable,
+      },
+    },
+  },
+  '/admin/page-versions/{page}': {
+    get: {
+      operationId: 'listPageVersions',
+      tags: ['admin'],
+      summary: 'Earlier versions of a page (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: editedPageParamsSchema },
+      responses: {
+        '200': {
+          description: 'The latest 100, newest first; none before the first save.',
+          content: { 'application/json': { schema: pageVersionListSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+  },
+  '/admin/page-versions/{page}/{version}': {
+    get: {
+      operationId: 'getPageVersion',
+      tags: ['admin'],
+      summary: 'One version of a page (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: pageVersionParamsSchema },
+      responses: {
+        '200': {
+          description: 'All its texts.',
+          content: { 'application/json': { schema: pageVersionDetailSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such version (`not_found`).'),
+      },
+    },
+  },
+  '/admin/page-versions/{page}/restore': {
+    post: {
+      operationId: 'restorePageVersion',
+      tags: ['admin'],
+      summary: 'Bring an earlier version of a page back (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      requestParams: { path: editedPageParamsSchema },
+      requestBody: { content: { 'application/json': { schema: restorePageRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'It is a new version now.',
+          content: { 'application/json': { schema: restoredPageSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such version (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/contact-details': {
+    get: {
+      operationId: 'getContactDetails',
+      tags: ['admin'],
+      summary: 'The shop’s phone, email and opening hours (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Those of the server before the first save.',
+          content: { 'application/json': { schema: adminContactDetailsSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+        '503': startTextsUnavailable,
+      },
+    },
+    put: {
+      operationId: 'saveContactDetails',
+      tags: ['admin'],
+      summary: 'Save the shop’s phone, email and opening hours (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: saveContactDetailsRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'As stored. The same again changes nothing.',
+          content: { 'application/json': { schema: adminContactDetailsSchema } },
+        },
+        '400': badRequest('Invalid body; a phone that is not Ukrainian with `invalid_phone`.'),
         '401': unauthenticated,
         '403': forbidden,
         '409': problem('Changed since `version` was read (`stale_version`).'),

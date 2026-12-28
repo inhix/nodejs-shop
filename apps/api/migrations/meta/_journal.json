@@ -610,6 +610,13 @@
       "when": 1798465695818,
       "tag": "0086_many_stranger",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798472147653,
+      "tag": "0087_strong_dreadnoughts",
+      "breakpoints": true
     }
   ]
 }
