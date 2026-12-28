@@ -103,6 +103,8 @@ export const adminVariantSchema = z
     ...variantColorFields,
     /** From the inventory module (#77). */
     stock: stockSchema,
+    /** How many people want an email when it is back (#751). */
+    waiting: z.int().min(0),
     version: versionSchema,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

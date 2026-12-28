@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import type { DynamicModule } from '@nestjs/common';
 
 import type { AppConfig } from '../config/config.js';
+import { TokenSealer } from '../platform/sealed-token.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { AdminCategoriesController } from './admin-categories.controller.js';
@@ -16,7 +17,11 @@ import {
 import { AdminProductsService } from './admin-products.service.js';
 import { BulkProductsService } from './bulk-products.service.js';
 import { AdminSearchesController } from './admin-searches.controller.js';
+import { BackInStockJob, BackInStockRetentionJob } from './back-in-stock.job.js';
+import { BackInStockModule } from './back-in-stock.module.js';
+import { BACK_IN_STOCK_SEALER } from './back-in-stock.service.js';
 import { CatalogService } from './catalog.service.js';
+import { StoreBackInStockController } from './store-back-in-stock.controller.js';
 import { StoreCatalogController } from './store-catalog.controller.js';
 import { StoreCatalogService } from './store-catalog.service.js';
 import { DetailsTemplatesController } from './details-templates.controller.js';
@@ -42,7 +47,7 @@ import { TextImagesService } from './text-images.service.js';
  * #392), templates for details (#719); the storefront's read API (#80); `CatalogService` for other modules (#159).
  */
 @Module({
-  imports: [InventoryModule],
+  imports: [InventoryModule, BackInStockModule],
   controllers: [
     AdminCategoriesController,
     AdminProductsController,
@@ -53,6 +58,7 @@ import { TextImagesService } from './text-images.service.js';
     TextImagesController,
     DetailsTemplatesController,
     StoreCatalogController,
+    StoreBackInStockController,
   ],
   providers: [
     AdminCategoriesService,
@@ -67,11 +73,11 @@ import { TextImagesService } from './text-images.service.js';
     CatalogService,
   ],
   // What other modules may read from the catalog (the cart now, checkout later).
-  exports: [CatalogService, AdminProductsService],
+  exports: [CatalogService, AdminProductsService, BackInStockModule],
 })
 export class CatalogModule {}
 
-/** The catalog's one secret, global so that `CatalogModule` stays importable without a config. */
+/** The catalog's secrets, global so that `CatalogModule` stays importable without a config. */
 @Module({})
 export class CatalogKeysModule {
   static forRoot(config: AppConfig): DynamicModule {
@@ -80,15 +86,20 @@ export class CatalogKeysModule {
       global: true,
       providers: [
         { provide: SEARCH_VISITOR_KEY, useValue: searchVisitorKey(config.ORDER_TOKEN_KEY) },
+        {
+          provide: BACK_IN_STOCK_SEALER,
+          useValue: TokenSealer.fromBase64(config.ORDER_TOKEN_KEY, config.ORDER_TOKEN_KEY_PREVIOUS),
+        },
       ],
-      exports: [SEARCH_VISITOR_KEY],
+      exports: [SEARCH_VISITOR_KEY, BACK_IN_STOCK_SEALER],
     };
   }
 }
 
 /**
  * The catalog's jobs, for the worker process: the image sweep (#179) and the search counts'
- * clean-up (#395) daily, the popular fabrics (#408) hourly, smaller photo sizes (#648) every
+ * clean-up (#395) daily, the popular fabrics (#408) hourly, what is back in stock
+ * (#751) every two minutes, smaller photo sizes (#648) every
  * minute, and the storefront's refresh after staff's changes and orders (#643, #685). `OBJECT_STORAGE`
  * comes from the global `StorageModule`.
  */
@@ -100,13 +111,15 @@ export class CatalogJobsModule {
       PhotoSizesJob,
       SearchCleanupJob,
       PopularFabricsJob,
+      BackInStockJob,
+      BackInStockRetentionJob,
       RefreshShopJob,
       RefreshShopStockJob,
       RefreshShopSettingsJob,
     ];
     return {
       module: CatalogJobsModule,
-      imports: [OrdersJobsModule],
+      imports: [OrdersJobsModule, BackInStockModule],
       providers: [
         ...jobs,
         ShopRefresher,

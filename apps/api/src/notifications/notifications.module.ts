@@ -4,12 +4,14 @@ import type { DynamicModule } from '@nestjs/common';
 
 import { DEFAULT_SHOP_NAME } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
+import { BackInStockModule } from '../catalog/back-in-stock.module.js';
 import { OrdersJobsModule } from '../orders/orders.module.js';
 import { awsTimeouts } from '../platform/aws-timeouts.js';
 import type { JobHandler } from '../platform/queue/job-handler.js';
 import { TokenSealer } from '../platform/sealed-token.js';
 import { SupportJobsModule } from '../support/support.module.js';
 import { UsersJobsModule } from '../users/users-jobs.module.js';
+import { BackInStockEmailJob } from './back-in-stock-email.job.js';
 import { EmailRetentionJob } from './email-retention.job.js';
 import { EmailVerificationJob } from './email-verification.job.js';
 import { EMAIL_JOBS, LateEmailsJob } from './late-emails.job.js';
@@ -117,6 +119,7 @@ const EVENT_EMAIL_JOBS = [
   SecondFactorLimitAlertJob,
   StaffPasswordAlertJob,
   SupportMessageEmailJob,
+  BackInStockEmailJob,
 ];
 
 /** Email for the worker process (ADR 0023): the sender and the order emails. */
@@ -125,7 +128,7 @@ export class NotificationsJobsModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: NotificationsJobsModule,
-      imports: [OrdersJobsModule, SupportJobsModule, UsersJobsModule],
+      imports: [BackInStockModule, OrdersJobsModule, SupportJobsModule, UsersJobsModule],
       providers: [
         ...EVENT_EMAIL_JOBS,
         EmailService,

@@ -21,6 +21,8 @@ const overviewVariantSchema = z
     measure: measureSchema,
     /** What can still be ordered: pieces, or 10 cm steps of fabric. */
     available: countSchema,
+    /** How many people want an email when it is back (#751). */
+    waiting: countSchema,
   })
   .meta({ id: 'OverviewVariant' });
 

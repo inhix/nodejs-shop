@@ -177,10 +177,10 @@ filter in `src/http/problem-details.filter.ts`:
   asked (`cart_empty`, `zero_total`, `order_too_large`, `cod_not_available_at_locker`,
   `cod_not_available_for_samples` at checkout (both 409 when switching an order),
   `order_too_valuable_for_locker`, `parcel_too_large_for_locker`, `carrier_refused`,
-  `invalid_verification_token`, `invalid_password_reset_token`, the cart's line and quantity
+  `invalid_verification_token`, `invalid_password_reset_token`, `invalid_stop_token`, the cart's line and quantity
   limits (`cart_limit`), and a fabric length off its minimum or step (`invalid_quantity`)); **403** `verification_for_other_account` for a confirmation link opened in another
   account;
-  **409** when the stored state changed or holds it back (`cart_not_ready`,
+  **409** when the stored state changed or holds it back (`cart_not_ready`, `in_stock`,
   `insufficient_stock`, `price_changed`, `pickup_point_unavailable`, `cod_limit`,
   `too_many_samples`,
   `too_many_unpaid_orders`, `card_payments_unavailable`, `cod_unavailable`, `cod_block_exists`, `payment_in_progress`, `order_not_fulfillable`,

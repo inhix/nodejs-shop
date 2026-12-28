@@ -3,6 +3,7 @@ import { EMAIL_MISMATCH } from '@shop/contracts';
 import type { User } from '@shop/contracts';
 import { eq, sql } from 'drizzle-orm';
 
+import { BackInStockService } from '../catalog/back-in-stock.service.js';
 import { CartService } from '../cart/cart.service.js';
 import { DRIZZLE } from '../database/database.module.js';
 import type { Database } from '../database/drizzle.js';
@@ -60,6 +61,7 @@ export class AccountDeletionService {
     @Inject(SESSION_STORE) private readonly sessions: SessionStore,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CartService) private readonly carts: CartService,
+    @Inject(BackInStockService) private readonly backInStock: BackInStockService,
     @Inject(OrdersService) private readonly orders: OrdersService,
     // From the global `PaymentsModule`.
     @Inject(RefundsService) private readonly refunds: RefundsService,
@@ -107,6 +109,7 @@ export class AccountDeletionService {
           deletedAt: sql`now()`,
         })
         .where(eq(users.id, userId));
+      await this.backInStock.forgetAddress(person.email, tx);
       await tx.delete(secondFactors).where(eq(secondFactors.userId, userId));
       await this.sessions.revokeAllForUser(userId, tx);
       // No `changes`: the audit log is never deleted, so it must not keep what was removed.

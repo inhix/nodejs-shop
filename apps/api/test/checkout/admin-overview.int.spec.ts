@@ -4,6 +4,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminOrderListSchema,
   adminOverviewSchema,
+  adminProductSchema,
   attentionListSchema,
   salesReportSchema,
   sessionSchema,
@@ -24,7 +25,12 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
-import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import {
+  backInStockRequests,
+  categories,
+  products,
+  productVariants,
+} from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { fiscalReceipts } from '../../src/fiscalization/fiscalization.schema.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
@@ -661,6 +667,27 @@ describe("the admin's overview and reports (real Postgres)", () => {
 
     expect(stock.soldOut.items.map((item) => item.sku)).toEqual([tooShort.sku]);
     expect(stock.low.count).toBe(0);
+  });
+
+  it('puts the sold-out variants most people wait for first (#751)', async () => {
+    const nobody = await variant({ onHand: 0 });
+    const wanted = await variant({ onHand: 0 });
+    await database.db.insert(backInStockRequests).values(
+      ['one@example.com', 'two@example.com'].map((email) => ({
+        variantId: wanted.id,
+        email,
+        locale: 'uk' as const,
+      })),
+    );
+
+    const { soldOut } = (await overview()).stock;
+
+    expect(soldOut.items.map(({ sku, waiting }) => [sku, waiting])).toEqual([
+      [wanted.sku, 2],
+      [nobody.sku, 0],
+    ]);
+    const product = await get('admin', `/admin/products/${soldOut.items[0]?.productId ?? ''}`);
+    expect(adminProductSchema.parse(product.json()).variants).toMatchObject([{ waiting: 2 }]);
   });
 
   it('names at most 20 variants and counts them all', async () => {

@@ -96,13 +96,15 @@ describe('worker process (real Postgres and Redis)', () => {
     expect(running.sort()).toEqual(jobs.sort());
   });
 
-  it('schedules photo sizes every minute, popular fabrics, session and sealed-token cleanup hourly, outbox, email, cart and support message cleanup daily', async () => {
+  it('schedules photo sizes every minute, what is back in stock every two, popular fabrics, session and sealed-token cleanup hourly, outbox, email, cart and support message cleanup daily', async () => {
     const schedulers = await worker.app.get(JobRunner).queue('housekeeping').getJobSchedulers();
     const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
     expect(schedulers.map(({ key, every }) => ({ key, every })).sort(byKey)).toEqual([
       { key: 'carts.delete_expired', every: 24 * 60 * 60 * 1000 },
       { key: 'catalog.count_popular_fabrics', every: 60 * 60 * 1000 },
+      { key: 'catalog.delete_old_back_in_stock', every: 24 * 60 * 60 * 1000 },
       { key: 'catalog.delete_old_searches', every: 24 * 60 * 60 * 1000 },
+      { key: 'catalog.find_back_in_stock', every: 2 * 60 * 1000 },
       { key: 'catalog.make_photo_sizes', every: 60 * 1000 },
       { key: 'catalog.sweep_images', every: 24 * 60 * 60 * 1000 },
       { key: 'notifications.delete_old_emails', every: 24 * 60 * 60 * 1000 },

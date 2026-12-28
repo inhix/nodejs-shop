@@ -345,6 +345,8 @@ describe('route markers', () => {
       'SecondFactorController.start': 'authenticated',
       'SecondFactorController.status': 'authenticated',
       'SecondFactorController.verify': 'authenticated',
+      'StoreBackInStockController.ask': 'public',
+      'StoreBackInStockController.stop': 'public',
       'StoreCartController.addItem': 'public',
       'StoreCartController.get': 'public',
       'StoreCartController.removeItem': 'public',

@@ -219,6 +219,7 @@ import {
   storeTextPageSchema,
   textPageParamsSchema,
 } from './settings/pages.js';
+import { backInStockRequestSchema, stopBackInStockRequestSchema } from './catalog/back-in-stock.js';
 import { supportMessageRequestSchema } from './support/support-messages.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
@@ -931,6 +932,38 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         },
         '400': invalidRequest,
         '404': problem('No such product, or not on sale (`not_found`).'),
+      },
+    },
+  },
+  '/store/back-in-stock-requests': {
+    post: {
+      operationId: 'askForBackInStock',
+      tags: ['store'],
+      summary: 'Ask for an email when a sold-out variant is back',
+      description:
+        'One email, about ten minutes after there is enough of it again (one piece, or three metres of fabric), in the language given. The answer is the same when the address waits already. At most 30 an hour per IP and 20 a day per address.',
+      requestBody: { content: { 'application/json': { schema: backInStockRequestSchema } } },
+      responses: {
+        '204': { description: 'The address waits for this variant.' },
+        '400': invalidRequest,
+        '404': problem('No such variant, or not on sale (`not_found`).'),
+        '409': problem('It can be ordered now (`in_stock`).'),
+        '429': rateLimited,
+      },
+    },
+  },
+  '/store/back-in-stock-requests/stop': {
+    post: {
+      operationId: 'stopBackInStock',
+      tags: ['store'],
+      summary: 'Take an address off every waiting list',
+      description: 'With the token from the link in the email. Using it again is no error.',
+      requestBody: { content: { 'application/json': { schema: stopBackInStockRequestSchema } } },
+      responses: {
+        '204': { description: 'The address waits for nothing any more.' },
+        '400': badRequest(
+          'The request is invalid (`validation_error`, `bad_request`), or the link does not work (`invalid_stop_token`).',
+        ),
       },
     },
   },

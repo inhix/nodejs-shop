@@ -531,6 +531,7 @@ describe('emails SES did not take (#476 U2; the worker wiring, real Postgres, fa
       'notifications.second_factor_changed': 'user.second_factor_changed',
       'notifications.alert_second_factor_limit': 'user.second_factor_limit_reached',
       'notifications.alert_staff_password_guessing': 'user.staff_password_guessed',
+      'notifications.back_in_stock': 'catalog.back_in_stock',
       'notifications.email_support_message': 'support.message_received',
     });
   });

@@ -33,6 +33,7 @@ import type { AuditContext } from '../platform/audit/audit.service.js';
 import { OutboxService } from '../platform/outbox/outbox.service.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
+import { BackInStockService } from './back-in-stock.service.js';
 import { writeCatalogChanged } from './catalog.events.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
 import { categoryScope } from './category-summaries.js';
@@ -120,7 +121,7 @@ interface VariantRow {
 /** Products are listed newest first; UUIDv7 IDs sort by creation, so the ID is the cursor. */
 const cursorSchema = z.strictObject({ id: z.uuid() });
 
-function toAdminVariant(row: VariantRow, stock: Stock): AdminVariant {
+function toAdminVariant(row: VariantRow, stock: Stock, waiting: number): AdminVariant {
   return {
     id: row.id,
     productId: row.productId,
@@ -137,6 +138,7 @@ function toAdminVariant(row: VariantRow, stock: Stock): AdminVariant {
     colorFamilies: row.colorFamilies,
     swatchHex: row.swatchHex,
     stock,
+    waiting,
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -163,12 +165,15 @@ function toAdminProduct(
   details: AdminProduct['details'],
   variants: readonly VariantRow[],
   stock: ReadonlyMap<string, Stock>,
+  waiting: ReadonlyMap<string, number>,
   images: AdminProduct['images'],
 ): AdminProduct {
   return {
     ...toProductFields(row),
     details,
-    variants: variants.map((variant) => toAdminVariant(variant, stockOf(stock, variant.id))),
+    variants: variants.map((variant) =>
+      toAdminVariant(variant, stockOf(stock, variant.id), waiting.get(variant.id) ?? 0),
+    ),
     images,
   };
 }
@@ -183,7 +188,7 @@ function variantTotals(
   stock: ReadonlyMap<string, Stock>,
 ): Pick<AdminProductSummary, 'variantCount' | 'measure' | 'price' | 'stock'> {
   const [cheapest, ...others] = variants
-    .map((variant) => toAdminVariant(variant, stockOf(stock, variant.id)))
+    .map((variant) => toAdminVariant(variant, stockOf(stock, variant.id), 0))
     .sort((a, b) => a.price.amount - b.price.amount);
   if (cheapest === undefined) throw new Error('A product has no variants');
   const all = [cheapest, ...others];
@@ -399,6 +404,7 @@ export class AdminProductsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(BackInStockService) private readonly backInStock: BackInStockService,
     @Inject(TextImagesService) private readonly textImages: TextImagesService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
@@ -409,23 +415,24 @@ export class AdminProductsService {
     variants: readonly VariantRow[],
     executor: DbExecutor,
   ): Promise<AdminProduct> {
-    const stock = await this.inventory.stockFor(
-      variants.map((variant) => variant.id),
-      executor,
-    );
+    const ids = variants.map((variant) => variant.id);
+    const stock = await this.inventory.stockFor(ids, executor);
+    const waiting = await this.backInStock.waitingFor(ids, executor);
     const images = await imagesOf(executor, product.id);
     return toAdminProduct(
       product,
       await adminDetailsOf(executor, product.id),
       variants,
       stock,
+      waiting,
       await toAdminImages(executor, this.storage, images),
     );
   }
 
   private async variantResponse(variant: VariantRow, executor: DbExecutor): Promise<AdminVariant> {
     const stock = await this.inventory.stockFor([variant.id], executor);
-    return toAdminVariant(variant, stockOf(stock, variant.id));
+    const waiting = await this.backInStock.waitingFor([variant.id], executor);
+    return toAdminVariant(variant, stockOf(stock, variant.id), waiting.get(variant.id) ?? 0);
   }
 
   async list(query: AdminProductListQuery): Promise<AdminProductList> {

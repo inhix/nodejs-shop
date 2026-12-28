@@ -15,6 +15,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
 import { carts } from '../../src/cart/cart.schema.js';
+import {
+  backInStockRequests,
+  categories,
+  products,
+  productVariants,
+} from '../../src/catalog/catalog.schema.js';
 import { parseConfig } from '../../src/config/config.js';
 import { orders } from '../../src/orders/orders.schema.js';
 import { payments, refunds } from '../../src/payments/payments.schema.js';
@@ -129,6 +135,21 @@ describe('POST /admin/users/{id}/deletion (real Postgres, #597)', () => {
     return row.id;
   }
 
+  async function soldOutVariant(): Promise<string> {
+    const { db } = database;
+    const name = { uk: 'Льон' };
+    const [category] = await db.insert(categories).values({ slug: 'fabric', name }).returning();
+    const [product] = await db
+      .insert(products)
+      .values({ categoryId: category?.id ?? '', slug: 'linen', name })
+      .returning();
+    const [variant] = await db
+      .insert(productVariants)
+      .values({ productId: product?.id ?? '', sku: 'LEN-1', priceAmount: 9_000 })
+      .returning();
+    return variant?.id ?? '';
+  }
+
   async function rowOf(id: string) {
     const [row] = await database.db.select().from(users).where(eq(users.id, id));
     return row;
@@ -143,6 +164,12 @@ describe('POST /admin/users/{id}/deletion (real Postgres, #597)', () => {
     const orderId = await order(person.id);
     await database.db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, orderId));
     await database.db.insert(carts).values({ userId: person.id });
+    const variantId = await soldOutVariant();
+    const others = 'somebody-else@example.com';
+    await database.db.insert(backInStockRequests).values([
+      { variantId, email: person.email, locale: 'uk' },
+      { variantId, email: others, locale: 'uk' },
+    ]);
 
     expect((await remove(person)).statusCode).toBe(204);
 
@@ -160,6 +187,7 @@ describe('POST /admin/users/{id}/deletion (real Postgres, #597)', () => {
     const { db } = database;
     expect(await db.select().from(sessions).where(eq(sessions.userId, person.id))).toEqual([]);
     expect(await db.select().from(carts).where(eq(carts.userId, person.id))).toEqual([]);
+    expect(await db.select().from(backInStockRequests)).toMatchObject([{ email: others }]);
     const [kept] = await db.select().from(orders).where(eq(orders.id, orderId));
     expect(kept).toMatchObject({ userId: person.id, customerLastName: 'Коваль' });
     const audit = await db.select().from(auditLog).where(eq(auditLog.entityId, person.id));

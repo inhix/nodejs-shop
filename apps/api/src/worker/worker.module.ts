@@ -9,9 +9,10 @@ import type { Pool } from 'pg';
 
 import { CartCleanupJob } from '../cart/cart-cleanup.job.js';
 import { CartJobsModule } from '../cart/cart.module.js';
-import { CatalogJobsModule } from '../catalog/catalog.module.js';
+import { CatalogJobsModule, CatalogKeysModule } from '../catalog/catalog.module.js';
 import { ImageSweepJob } from '../catalog/image-sweep.job.js';
 import { PhotoSizesJob } from '../catalog/photo-sizes.job.js';
+import { BackInStockJob, BackInStockRetentionJob } from '../catalog/back-in-stock.job.js';
 import { PopularFabricsJob } from '../catalog/popular-fabrics.job.js';
 import {
   RefreshShopJob,
@@ -63,6 +64,7 @@ import { DirectorySyncJob } from '../shipping/directory-sync.job.js';
 import { DirectoryBootstrap, ShippingJobsModule } from '../shipping/shipping.module.js';
 import { FiscalizationJobsModule } from '../fiscalization/fiscalization.module.js';
 import { NotificationsJobsModule } from '../notifications/notifications.module.js';
+import { BackInStockEmailJob } from '../notifications/back-in-stock-email.job.js';
 import { EmailVerificationJob } from '../notifications/email-verification.job.js';
 import { PasswordChangedEmailJob } from '../notifications/password-changed-email.job.js';
 import { PasswordResetEmailJob } from '../notifications/password-reset-email.job.js';
@@ -152,6 +154,7 @@ export class WorkerModule {
         // For its own jobs (sealed-token clean-up); other modules import it for OrdersService.
         OrdersJobsModule,
         StorageModule.forRoot(config),
+        CatalogKeysModule.forRoot(config),
         CatalogJobsModule.forRoot(config),
         InventoryJobsModule,
         ShippingJobsModule.forRoot(config),
@@ -184,6 +187,8 @@ export class WorkerModule {
             PhotoSizesJob,
             SearchCleanupJob,
             PopularFabricsJob,
+            BackInStockJob,
+            BackInStockRetentionJob,
             RefreshShopJob,
             RefreshShopStockJob,
             RefreshShopSettingsJob,
@@ -231,6 +236,7 @@ export class WorkerModule {
             SecondFactorLimitAlertJob,
             StaffPasswordAlertJob,
             SupportMessageEmailJob,
+            BackInStockEmailJob,
             SupportRetentionJob,
             LateEmailsJob,
             EmailRetentionJob,
