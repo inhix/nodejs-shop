@@ -720,8 +720,16 @@ export class AdminProductsService {
     context: AuditContext,
   ): Promise<AdminVariant> {
     return this.db.transaction(async (tx) => {
-      const { variant, changed } = await this.updateVariantIn(tx, id, request, context);
-      if (changed) await writeCatalogChanged(this.outbox, 'product', variant.productId, tx);
+      const { variant, changed, saleChanged } = await this.updateVariantIn(
+        tx,
+        id,
+        request,
+        context,
+      );
+      if (changed) {
+        const kind = saleChanged ? 'sale' : 'product';
+        await writeCatalogChanged(this.outbox, kind, variant.productId, tx);
+      }
       return this.variantResponse(variant, tx);
     });
   }
@@ -732,7 +740,7 @@ export class AdminProductsService {
     id: string,
     request: UpdateVariantRequest,
     context: AuditContext,
-  ): Promise<{ variant: VariantRow; changed: boolean }> {
+  ): Promise<{ variant: VariantRow; changed: boolean; saleChanged: boolean }> {
     const current = await lockActiveVariant(tx, id);
     if (current.version !== request.version) throw staleVersion('variant', current.version);
     assertFieldsFitMeasure(current.measure, request);
@@ -773,7 +781,9 @@ export class AdminProductsService {
         swatchHex: request.swatchHex,
       },
     );
-    if (Object.keys(changes).length === 0) return { variant: current, changed: false };
+    if (Object.keys(changes).length === 0) {
+      return { variant: current, changed: false, saleChanged: false };
+    }
     if (request.attributes !== undefined && 'attributes' in changes) {
       const others = (await activeVariants(tx, current.productId)).filter(
         (variant) => variant.id !== id,
@@ -804,7 +814,7 @@ export class AdminProductsService {
       context,
       tx,
     );
-    return { variant: updated, changed: true };
+    return { variant: updated, changed: true, saleChanged: 'sale' in changes };
   }
 
   /** A product keeps at least one variant: delete the product instead of its last one. */

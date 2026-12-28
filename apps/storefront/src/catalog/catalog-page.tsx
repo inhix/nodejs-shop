@@ -11,14 +11,14 @@ import { notFound } from 'next/navigation';
 import { getPathname, Link } from '../i18n/navigation';
 import { ExpandableText } from '../product/expandable-text';
 import { Breadcrumbs } from '../seo/breadcrumbs';
-import { getPublicCategories } from '../seo/public-catalog';
+import { getPublicCategories, hasSales } from '../seo/public-catalog';
 import { publicPageMetadata, sharedLink } from '../seo/site-metadata';
 import { categoryTrail } from '../seo/structured-data';
 import type { CatalogErrorKey } from './catalog-error';
 import { getConfig } from '../config';
 import { catalogErrorKey } from './catalog-error';
 import { FiltersForm } from './catalog-forms';
-import type { CatalogFilters, CatalogQuery } from './catalog-params';
+import type { CatalogFilters, CatalogQuery, CatalogScope } from './catalog-params';
 import {
   clearSheetParams,
   filterChips,
@@ -45,6 +45,8 @@ interface CatalogPageProps {
   locale: Locale;
   /** Absent on `/catalog`, which lists every product. */
   categorySlug?: string;
+  /** `/sale`: only what is on sale today (#752). */
+  onSale?: boolean;
   searchParams: SearchParams;
 }
 
@@ -55,17 +57,19 @@ interface CatalogPageProps {
 export async function catalogMetadata({
   locale,
   categorySlug,
+  onSale = false,
   searchParams,
 }: CatalogPageProps): Promise<Metadata> {
   const t = await getTranslations({ locale, namespace: 'Catalog' });
   const { filters } = parseCatalogParams(searchParams);
-  const path = categorySlug === undefined ? '/catalog' : (`/catalog/${categorySlug}` as const);
+  const path = catalogPath(categorySlug, onSale);
   const categories = categorySlug === undefined ? null : await getCategories(locale, categorySlug);
   const category = categories?.ok
     ? categories.data.find((c) => c.slug === categorySlug)
     : undefined;
   const seo = await publicPageMetadata(path, siteLocale(locale), {
-    indexable: isPlainCatalog(filters),
+    // An empty sale page is of no use to anybody who searches.
+    indexable: isPlainCatalog(filters) && (!onSale || (await hasSales())),
     languages: category?.languages,
   });
   if (filters.q !== undefined) return { title: t('searchTitle', { q: filters.q }), ...seo };
@@ -90,25 +94,39 @@ export async function catalogMetadata({
       };
     }
   }
-  return { title: t('title'), ...seo };
+  return onSale
+    ? { title: t('saleTitle'), description: t('saleDescription'), ...seo }
+    : { title: t('title'), ...seo };
 }
 
-/** `/catalog` and `/catalog/[categorySlug]`: the pages only pass their route values here. */
-export async function CatalogPage({ locale, categorySlug, searchParams }: CatalogPageProps) {
+function catalogPath(categorySlug: string | undefined, onSale: boolean): `/${string}` {
+  if (onSale) return '/sale';
+  return categorySlug === undefined ? '/catalog' : `/catalog/${categorySlug}`;
+}
+
+/** `/catalog`, `/catalog/[categorySlug]` and `/sale`: the pages only pass their route values here. */
+export async function CatalogPage({
+  locale,
+  categorySlug,
+  onSale = false,
+  searchParams,
+}: CatalogPageProps) {
   const t = await getTranslations({ locale, namespace: 'Catalog' });
   const tHeader = await getTranslations({ locale, namespace: 'Header' });
   const { filters, invalid } = parseCatalogParams(searchParams);
+  const scope = { category: categorySlug, onSale };
   const [categories, products, counts] = await Promise.all([
     getCategories(locale, categorySlug),
-    getProducts(toProductsQuery(filters, locale, categorySlug)),
-    getFacets(toFacetsQuery(filters, locale, categorySlug)),
+    getProducts(toProductsQuery(filters, locale, scope)),
+    getFacets(toFacetsQuery(filters, locale, scope)),
   ]);
   // Without the counts the detail filters are left out; price and stock still work.
   const facets = counts.ok ? counts.data : null;
   // The category layout already answers 404 for an unknown slug; this catches one deleted since.
   if (!products.ok && products.error.status === 404) notFound();
 
-  const path = categorySlug === undefined ? '/catalog' : `/catalog/${categorySlug}`;
+  const path = catalogPath(categorySlug, onSale);
+  const title = t(onSale ? 'saleTitle' : 'title');
   const action = getPathname({ href: path, locale });
   const category = categories.ok ? categories.data.find((c) => c.slug === categorySlug) : undefined;
   // Its text is about the whole category, so only the plain page has it (#630).
@@ -117,7 +135,7 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
       ? await getCategoryDetail(category.slug, siteLocale(locale))
       : null;
   const heading =
-    filters.q === undefined ? (category?.name ?? t('title')) : t('searchTitle', { q: filters.q });
+    filters.q === undefined ? (category?.name ?? title) : t('searchTitle', { q: filters.q });
 
   // Sorting by relevance needs a search query; the default is relevance with one, newest without.
   const sorts = STORE_PRODUCT_SORTS.filter(
@@ -133,13 +151,11 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
           name: c.name,
           path: `/catalog/${c.slug}` as const,
         }))
-      : [{ name: t('title'), path: '/catalog' as const }];
+      : [{ name: title, path }];
   const searching = filters.q !== undefined;
   const children =
     categorySlug !== undefined && categories.ok ? subcategories(categories.data, categorySlug) : [];
-  const trail = searching
-    ? [...categoryCrumbs, { name: heading, path: '/catalog' as const }]
-    : categoryCrumbs;
+  const trail = searching ? [...categoryCrumbs, { name: heading, path }] : categoryCrumbs;
 
   return (
     <div className="flex flex-col gap-5">
@@ -236,7 +252,7 @@ export async function CatalogPage({ locale, categorySlug, searchParams }: Catalo
               filters={filters}
               list={products.data}
               locale={locale}
-              categorySlug={categorySlug}
+              scope={scope}
             />
           ) : (
             <LoadError
@@ -284,20 +300,28 @@ async function Results({
   filters,
   list,
   locale,
-  categorySlug,
+  scope,
 }: {
   path: string;
   filters: CatalogFilters;
   list: StoreProductList;
   locale: Locale;
-  categorySlug: string | undefined;
+  scope: CatalogScope;
 }) {
   const t = await getTranslations('Catalog');
   if (list.items.length === 0) {
+    const noSales = scope.onSale === true && !hasFilters(filters);
     return (
       <div className="flex flex-col items-start gap-3">
-        <h2 className="text-xl font-semibold">{t('empty.title')}</h2>
-        <p className="text-muted-foreground">{t('empty.description')}</p>
+        <h2 className="text-xl font-semibold">{noSales ? t('noSales.title') : t('empty.title')}</h2>
+        <p className="text-muted-foreground">
+          {noSales ? t('noSales.description') : t('empty.description')}
+        </p>
+        {noSales && (
+          <Link href="/catalog" className={buttonVariants({ variant: 'outline' })}>
+            {t('allProducts')}
+          </Link>
+        )}
         {hasFilters(filters) && (
           <Link href={path} className={buttonVariants({ variant: 'outline' })}>
             {t('filters.clear')}
@@ -311,7 +335,7 @@ async function Results({
     <div className="flex flex-col gap-6">
       {/* Keyed by the listing, so another filter or sort starts again from what the server sent. */}
       <ProductGrid
-        key={JSON.stringify([categorySlug, filters])}
+        key={JSON.stringify([scope, filters])}
         initial={list}
         path={path}
         query={{
@@ -319,7 +343,8 @@ async function Results({
           api: {
             ...firstPage,
             locale,
-            ...(categorySlug !== undefined && { category: categorySlug }),
+            ...(scope.category !== undefined && { category: scope.category }),
+            ...(scope.onSale === true && { onSale: 'true' }),
           },
         }}
       />

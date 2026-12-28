@@ -4,6 +4,7 @@ import {
   storeCategoryListSchema,
   storePopularFabricsSchema,
   storeProductListSchema,
+  storeSalesSchema,
 } from '@shop/contracts';
 import type { Locale, ProductSummary, StoreCategory, StoreProductList } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
@@ -35,6 +36,15 @@ export const getPublicCategories = cache((locale: Locale) =>
 export const getCachedPageCategories = cache((locale: Locale) =>
   loadCategories(getPublicApiClient(), locale),
 );
+
+/**
+ * Whether anything is on sale today, for the header's link (#752). Through the cached public
+ * client: the header is on pages that Next.js keeps. No link when nobody can say.
+ */
+export const hasSales = cache(async (): Promise<boolean> => {
+  const loaded = await load(storeSalesSchema, () => getPublicApiClient().GET('/store/sales'));
+  return loaded.ok && loaded.data.active;
+});
 
 /** The newest products for the home page's "Новинки" (#338, decision 1). */
 export async function getNewestProducts(

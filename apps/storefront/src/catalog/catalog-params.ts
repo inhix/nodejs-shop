@@ -172,16 +172,23 @@ function tickedOptions(filters: CatalogFilters): Partial<Pick<CatalogFilters, Op
   );
 }
 
+/** Which part of the shop a page lists: all of it, a category, or what is on sale (#752). */
+export interface CatalogScope {
+  readonly category?: string | undefined;
+  readonly onSale?: boolean;
+}
+
 /** The `GET /store/facets` query (ADR 0033): the list's filters, without paging or sorting. */
 export function toFacetsQuery(
   filters: CatalogFilters,
   locale: Locale,
-  category?: string,
+  { category, onSale = false }: CatalogScope = {},
 ): StoreFacetsQuery {
   const { q, minPrice, maxPrice, inStock } = filters;
   return {
     locale,
     ...(category !== undefined && { category }),
+    ...(onSale && { onSale: 'true' }),
     ...(q !== undefined && { q }),
     ...(minPrice !== undefined && { minPrice: minPrice * KOPIYKAS_PER_HRYVNIA }),
     ...(maxPrice !== undefined && { maxPrice: maxPrice * KOPIYKAS_PER_HRYVNIA }),
@@ -194,11 +201,11 @@ export function toFacetsQuery(
 export function toProductsQuery(
   filters: CatalogFilters,
   locale: Locale,
-  category?: string,
+  scope: CatalogScope = {},
 ): StoreProductsQuery {
   const { sort, cursor } = filters;
   return {
-    ...toFacetsQuery(filters, locale, category),
+    ...toFacetsQuery(filters, locale, scope),
     limit: CATALOG_PAGE_SIZE,
     ...(sort !== undefined && { sort }),
     ...(cursor !== undefined && { cursor }),

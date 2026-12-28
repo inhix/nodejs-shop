@@ -7,6 +7,7 @@ import { VisitCounter } from '../../analytics/visit-counter';
 import { getContactLinks } from '../../contact/contact-links';
 import { routing } from '../../i18n/routing';
 import { shownLanguages } from '../../languages/shown-languages';
+import { hasSales } from '../../seo/public-catalog';
 import { sharedLink } from '../../seo/site-metadata';
 import { shopPictures } from '../../shop-files/shop-files';
 import { fontVariables } from '../../site/fonts';
@@ -46,7 +47,11 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
   }
   const name = await shopName(locale);
   // After the name, which waits for a visitor during the build: there is no API then.
-  const [contactLinks, languages] = await Promise.all([getContactLinks(), shownLanguages()]);
+  const [contactLinks, languages, onSale] = await Promise.all([
+    getContactLinks(),
+    shownLanguages(),
+    hasSales(),
+  ]);
   return (
     <html lang={locale} className={fontVariables}>
       <body className="flex min-h-screen flex-col antialiased">
@@ -56,6 +61,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
             shopName={name}
             logo={shopPictures().logo}
             languages={languages}
+            onSale={onSale}
           />
           <main className="mx-auto w-full max-w-310 flex-1 px-4 py-8 md:px-8 md:py-10">
             {children}

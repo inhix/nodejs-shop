@@ -29,6 +29,14 @@ VALUES ((now() AT TIME ZONE 'UTC')::date, 'uk', 'шапка', 9),
  */
 const POPULAR_FABRICS: Readonly<Record<number, number>> = { 3: 4, 4: 9, 5: 3, 6: 7 };
 
+/** The one product on sale (#752): 500 ₴ per metre, now 400 ₴. Its number, sold out like most. */
+const FABRIC_ON_SALE = 12;
+const SALE = {
+  price: { amount: 40_000, currency: 'UAH' },
+  startsOn: '2026-01-01',
+  endsOn: '2099-12-31',
+};
+
 const skuOf = (fabric: number) => `E2E-FAB-${String(fabric).padStart(2, '0')}`;
 
 /**
@@ -207,6 +215,7 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
           measure: 'length',
           sku: skuOf(index),
           pricePerMetre: { amount: 50_000, currency: 'UAH' },
+          ...(index === FABRIC_ON_SALE && { sale: SALE }),
           ...pick(FABRIC_COLOURS, index),
         },
       ],

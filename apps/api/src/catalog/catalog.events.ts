@@ -4,13 +4,14 @@ import type { DbExecutor } from '../database/drizzle.js';
 import { defineEvent } from '../platform/outbox/outbox-event.js';
 import type { OutboxService } from '../platform/outbox/outbox.service.js';
 
-const payloadSchema = z.strictObject({ kind: z.enum(['product', 'category']) });
+const payloadSchema = z.strictObject({ kind: z.enum(['product', 'category', 'sale']) });
 
 export type CatalogChanged = z.infer<typeof payloadSchema>;
 
 /**
  * Staff changed something customers see of a product (its variants, photos and stock included) or
- * of a category (#643). The aggregate ID says which; what changed is read from the catalog.
+ * of a category (#643). The aggregate ID says which; what changed is read from the catalog. `sale`: a product's sale
+ * was started, changed or ended, which can change the menu too (#752).
  */
 export const catalogChanged = defineEvent('catalog.changed', payloadSchema);
 
@@ -29,7 +30,7 @@ export async function writeCatalogChanged(
 ): Promise<void> {
   await outbox.write(
     catalogChanged,
-    { aggregateType: kind, aggregateId: id, payload: { kind } },
+    { aggregateType: kind === 'sale' ? 'product' : kind, aggregateId: id, payload: { kind } },
     executor,
   );
 }

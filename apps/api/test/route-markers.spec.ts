@@ -360,6 +360,8 @@ describe('route markers', () => {
       'StoreCatalogController.suggestions': 'public',
       // Products only, never how many bought them (ADR 0036).
       'StoreCatalogController.popularFabrics': 'public',
+      // Only whether anything is on sale today (#752).
+      'StoreCatalogController.sales': 'public',
       // Texts only, never who searched (ADR 0035).
       'StoreCatalogController.popularSearches': 'public',
       // Guests check out too; it reaches only the caller's own cart (#167).

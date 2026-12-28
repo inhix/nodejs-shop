@@ -1,4 +1,4 @@
-import type { Measure, VariantSale, VariantSaleInput } from '@shop/contracts';
+import type { Measure, ProductSale, VariantSale, VariantSaleInput } from '@shop/contracts';
 import { pricePerMetre, pricePerStep, STEPS_PER_METRE } from '@shop/contracts';
 import { sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
@@ -39,7 +39,10 @@ export const CURRENT_PRICE = currentPrice(
   sql`${productVariants.saleEndsOn}`,
 );
 
-/** The same in hand-written SQL, where the variants are `v`. */
+/** Whether the variant `v` is on sale today; never true without a sale. */
+export const V_ON_SALE = sql`coalesce(${SHOP_DAY} BETWEEN v.sale_starts_on AND v.sale_ends_on, false)`;
+
+/** `CURRENT_PRICE` in hand-written SQL, where the variants are `v`. */
 export const CURRENT_PRICE_OF_V = currentPrice(
   sql`v.price_amount`,
   sql`v.sale_price_amount`,
@@ -143,5 +146,18 @@ export function toVariantSale(
     startsOn: sale.startsOn,
     endsOn: sale.endsOn,
     state: today < sale.startsOn ? 'planned' : today > sale.endsOn ? 'ended' : 'active',
+  };
+}
+
+/** What customers see of a sale; both prices for the same quantity. */
+export function toProductSale(
+  { current, normal, currency }: { current: number; normal: number; currency: string },
+  endsOn: string | null,
+): ProductSale | null {
+  if (endsOn === null || current >= normal) return null;
+  return {
+    oldPrice: { amount: normal, currency },
+    percent: Math.floor(((normal - current) * 100) / normal),
+    endsOn,
   };
 }

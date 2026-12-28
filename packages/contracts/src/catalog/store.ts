@@ -111,6 +111,14 @@ const storeProductFilterFields = {
     .meta({ enum: ['true', 'false'] })
     .optional(),
   /**
+   * `true`: only products with a variant on sale today, each with its cheapest one (#752). Without
+   * it, a product is shown with its cheapest variant, on sale or not.
+   */
+  onSale: z
+    .stringbool({ truthy: ['true'], falsy: ['false'] })
+    .meta({ enum: ['true', 'false'] })
+    .optional(),
+  /**
    * Catalog filters (ADR 0033). Several values in one filter match any of them; filters
    * combine. `fibre`: the main fibre (from 80%) or `mixed`. `color`: either of a variant's
    * families. `width` and `density`: ranges (`WIDTH_RANGE_BOUNDS`, `DENSITY_RANGE_BOUNDS`).
@@ -239,6 +247,11 @@ export type StoreProductParams = z.infer<typeof storeProductParamsSchema>;
 export const MAX_POPULAR_FABRICS = 14;
 
 /** Bought by the most customers first (ADR 0036); how many bought is never public. */
+/** `GET /store/sales`: whether the shop has a sale page to link to today (#752). */
+export const storeSalesSchema = z.object({ active: z.boolean() }).meta({ id: 'StoreSales' });
+
+export type StoreSales = z.infer<typeof storeSalesSchema>;
+
 export const storePopularFabricsSchema = z
   .object({ items: z.array(productSummarySchema).max(MAX_POPULAR_FABRICS) })
   .meta({ id: 'StorePopularFabrics' });

@@ -31,7 +31,12 @@ export async function listProducts(request: Request): Promise<Response> {
   ) {
     return problem(400, 'validation_error');
   }
-  const loaded = await getProducts(toProductsQuery(filters, locale.data, category?.data));
+  const loaded = await getProducts(
+    toProductsQuery(filters, locale.data, {
+      category: category?.data,
+      onSale: params.onSale === 'true',
+    }),
+  );
   if (!loaded.ok) {
     // No answer is 503; an answer that broke the contract arrives as a 2xx and is the API's
     // fault, so 502, never a 2xx with an error.

@@ -67,6 +67,8 @@
   },
   "Catalog": {
     "title": "Catalog",
+    "saleTitle": "Sale",
+    "saleDescription": "Goods you can buy for less right now.",
     "searchTitle": "Search: {q}",
     "allProducts": "All products",
     "filters": {
@@ -105,6 +107,10 @@
     "empty": {
       "title": "Nothing found",
       "description": "Try another search or change the filters."
+    },
+    "noSales": {
+      "title": "Nothing is on sale right now",
+      "description": "Come back later or have a look at the whole catalog."
     },
     "pagination": {
       "label": "Catalog pages",
@@ -198,6 +204,10 @@
       "inStock": "This is in stock again. Reload the page to add it to your cart.",
       "privacy": "We delete your address after that email. More in our <link>privacy policy</link>."
     }
+  },
+  "Sale": {
+    "oldPrice": "Regular price:",
+    "until": "On sale until {day} inclusive"
   },
   "Cart": {
     "title": "Cart",

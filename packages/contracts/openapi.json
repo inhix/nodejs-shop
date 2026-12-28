@@ -3079,6 +3079,17 @@
           },
           {
             "in": "query",
+            "name": "onSale",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "fibre",
             "schema": {
               "maxItems": 10,
@@ -3287,6 +3298,17 @@
           },
           {
             "in": "query",
+            "name": "onSale",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "fibre",
             "schema": {
               "maxItems": 10,
@@ -3465,6 +3487,69 @@
                       "$ref": "#/components/schemas/ProblemDetails"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/store/sales": {
+      "get": {
+        "operationId": "getStoreSales",
+        "tags": [
+          "store"
+        ],
+        "summary": "Whether anything is on sale today",
+        "responses": {
+          "200": {
+            "description": "Counts what customers can see, sold out or not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreSales"
                 }
               }
             }
@@ -23420,6 +23505,16 @@
           "priceFrom": {
             "$ref": "#/components/schemas/Money"
           },
+          "sale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "image": {
             "anyOf": [
               {
@@ -23471,12 +23566,37 @@
           "categoryId",
           "measure",
           "priceFrom",
+          "sale",
           "image",
           "inStock",
           "composition",
           "widthCm",
           "swatches",
           "languages"
+        ],
+        "additionalProperties": false
+      },
+      "ProductSale": {
+        "type": "object",
+        "properties": {
+          "oldPrice": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "oldPrice",
+          "percent",
+          "endsOn"
         ],
         "additionalProperties": false
       },
@@ -23732,6 +23852,18 @@
         },
         "required": [
           "items"
+        ],
+        "additionalProperties": false
+      },
+      "StoreSales": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "active"
         ],
         "additionalProperties": false
       },
@@ -24042,6 +24174,16 @@
               }
             ]
           },
+          "sale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
@@ -24069,6 +24211,7 @@
           "minQuantity",
           "quantityStep",
           "pricePerMetre",
+          "sale",
           "attributes",
           "colorFamilies",
           "swatchHex",

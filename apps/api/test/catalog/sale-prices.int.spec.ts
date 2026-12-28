@@ -12,9 +12,11 @@ import {
   productDetailSchema,
   storeProductListSchema,
   sessionSchema,
+  storeProductFacetsSchema,
+  storeSalesSchema,
 } from '@shop/contracts';
 import type { AdminProduct, AdminVariant } from '@shop/contracts';
-import { eq, sql } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -24,6 +26,7 @@ import { shopDay } from '../../src/catalog/sale-price.js';
 import { ShopRefresher } from '../../src/catalog/shop-refresher.js';
 import { parseConfig } from '../../src/config/config.js';
 import { auditLog } from '../../src/platform/audit/audit.schema.js';
+import { outboxEvents } from '../../src/platform/outbox/outbox.schema.js';
 import { hashPassword } from '../../src/users/password.js';
 import { users } from '../../src/users/users.schema.js';
 import { UNUSED_STORAGE } from '../support/config.js';
@@ -340,6 +343,80 @@ describe('sale prices (#752, real Postgres)', () => {
       expect(await ids('sort=price_desc')).toEqual([middle.id, reduced.id, cheap.id]);
       expect(await ids('minPrice=25000&maxPrice=35000')).toEqual([reduced.id]);
       expect(await ids('minPrice=80000')).toEqual([]);
+    });
+  });
+
+  describe('what customers see of a sale', () => {
+    it('gives the old price as it is read, the percent rounded down and the last day', async () => {
+      const category = await newCategory();
+      const product = await created({
+        categoryId: category.id,
+        variants: [fabric(30_000, { sale: sale(20_000) }), fabric(50_000)],
+      });
+      const expected = { oldPrice: uah(30_000), percent: 33, endsOn: day(7) };
+      const [reduced, normal] = (await page(product.slug)).variants;
+      expect(reduced).toMatchObject({ pricePerMetre: uah(20_000), sale: expected });
+      expect(normal?.sale).toBeNull();
+      const [card] = await list(`category=${category.slug}`);
+      expect(card).toMatchObject({ priceFrom: uah(20_000), sale: expected });
+
+      for (const [from, to] of [
+        [1, 3],
+        [-3, -1],
+      ] as const) {
+        await moveDays(first(product).id, from, to);
+        expect((await page(product.slug)).variants[0]?.sale).toBeNull();
+        expect((await list(`category=${category.slug}`))[0]?.sale).toBeNull();
+      }
+    });
+
+    it('lists only what is on sale, each with its reduced variant, and says whether there is any', async () => {
+      const everywhere = async () =>
+        storeSalesSchema.parse((await app.inject({ url: '/store/sales' })).json()).active;
+      await database.db
+        .update(productVariants)
+        .set({ salePriceAmount: null, saleStartsOn: null, saleEndsOn: null })
+        .where(sql`true`);
+      const category = await newCategory();
+      const add = (...variants: object[]) => created({ categoryId: category.id, variants });
+      await add(piece(10_000));
+      await add(piece(20_000, { sale: sale(15_000, 1, 2) }));
+      expect(await everywhere()).toBe(false);
+      expect(await list('onSale=true')).toEqual([]);
+
+      // The cheapest variant is not the one on sale.
+      const mixed = await add(piece(10_000), piece(50_000, { sale: sale(40_000) }));
+      expect(await everywhere()).toBe(true);
+      expect(await list('onSale=true')).toMatchObject([
+        { id: mixed.id, priceFrom: uah(40_000), sale: { oldPrice: uah(50_000), percent: 20 } },
+      ]);
+      expect(await list('onSale=true&maxPrice=30000')).toEqual([]);
+      const facets = await app.inject({ url: '/store/facets?onSale=true' });
+      expect(storeProductFacetsSchema.parse(facets.json()).total).toBe(1);
+      expect((await app.inject({ url: '/store/products?onSale=yes' })).statusCode).toBe(400);
+
+      // Nobody can see a draft, so it needs no link.
+      await admin('PATCH', `/admin/products/${mixed.id}`, { version: 1, status: 'draft' });
+      expect(await everywhere()).toBe(false);
+    });
+
+    it('starting or ending a sale renews every page of the shop, another edit only the product’s', async () => {
+      const variant = first(await created({ variants: [piece(50_000)] }));
+      const kind = async () => {
+        const [event] = await database.db
+          .select()
+          .from(outboxEvents)
+          .where(eq(outboxEvents.aggregateId, variant.productId))
+          .orderBy(desc(outboxEvents.createdAt), desc(outboxEvents.id))
+          .limit(1);
+        return event?.payload;
+      };
+      const started = await patched(variant, { sale: sale(40_000) });
+      expect(await kind()).toEqual({ kind: 'sale' });
+      const renamed = await patched(started, { sku: unique('SALE') });
+      expect(await kind()).toEqual({ kind: 'product' });
+      await patched(renamed, { sale: null });
+      expect(await kind()).toEqual({ kind: 'sale' });
     });
   });
 

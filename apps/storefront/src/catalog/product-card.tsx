@@ -4,6 +4,7 @@ import { ImageIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { Link } from '../i18n/navigation';
+import { OldPrice, SaleBadge } from '../product/sale-price';
 import { cardDetails, MAX_CARD_SWATCHES } from '../fabric/fabric-text';
 
 /**
@@ -49,6 +50,9 @@ export function ProductCard({
             drawnWidth={DRAWN_WIDTH}
           />
         )}
+        {product.sale !== null && (
+          <SaleBadge sale={product.sale} className="absolute top-2 left-2" />
+        )}
       </span>
       <span className="flex flex-1 flex-col gap-2 p-4 max-md:p-2.5">
         <Heading className="line-clamp-2 font-sans font-semibold group-hover:underline max-md:text-sm">
@@ -81,6 +85,14 @@ export function ProductCard({
           {t('priceFrom', {
             price: `${formatMoney(product.priceFrom, locale)}${product.measure === 'length' ? perMetre(locale) : ''}`,
           })}
+          {product.sale !== null && (
+            <OldPrice
+              sale={product.sale}
+              measure={product.measure}
+              locale={locale}
+              className="ml-2 inline-block text-sm"
+            />
+          )}
         </span>
         {!product.inStock && (
           <span className="text-sm text-muted-foreground">{t('outOfStock')}</span>

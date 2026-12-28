@@ -1,6 +1,6 @@
 import type { Locale, Money, ProductVariant } from '@shop/contracts';
 import { cn, formatMoney, perMetre } from '@shop/ui';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 
 import { AddSample } from '../cart/add-sample';
 import { AddToCart } from '../cart/add-to-cart';
@@ -8,6 +8,7 @@ import { Link } from '../i18n/navigation';
 import { ShopFactsList } from '../site/shop-facts';
 import { BackInStockForm } from './back-in-stock-form';
 import type { FabricLength } from './length-picker';
+import { OldPrice, SaleBadge } from './sale-price';
 import type { VariantDimension, VariantOption } from './select-variant';
 import { selectVariant, VARIANT_PARAM, variantDimensions } from './select-variant';
 
@@ -60,6 +61,8 @@ export function PurchasePanel({
   productName,
 }: PurchasePanelProps) {
   const t = useTranslations('Product');
+  const tSale = useTranslations('Sale');
+  const format = useFormatter();
   const selected = selectVariant(variants, requestedVariantId);
   const dimensions = variantDimensions(variants, selected);
   const values = Object.values(selected.attributes);
@@ -75,6 +78,12 @@ export function PurchasePanel({
           ) : (
             formatMoney(selected.price, locale)
           )}
+          {selected.sale !== null && (
+            <span className="ml-3 inline-flex items-center gap-2 align-middle text-base">
+              <OldPrice sale={selected.sale} measure={selected.measure} locale={locale} />
+              <SaleBadge sale={selected.sale} />
+            </span>
+          )}
         </p>
         <p
           className={cn(
@@ -84,6 +93,16 @@ export function PurchasePanel({
         >
           {selected.inStock ? t('inStock') : t('outOfStock')}
         </p>
+        {selected.sale !== null && (
+          <p className="basis-full text-sm text-muted-foreground">
+            {tSale('until', {
+              day: format.dateTime(new Date(`${selected.sale.endsOn}T12:00:00Z`), {
+                day: 'numeric',
+                month: 'long',
+              }),
+            })}
+          </p>
+        )}
       </div>
       {dimensions.map((dimension) => (
         <OptionPicker
