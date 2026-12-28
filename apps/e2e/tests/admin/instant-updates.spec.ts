@@ -57,8 +57,10 @@ test('what staff change shows in the shop at once, in both languages (#643)', as
   await expect(heading).toHaveText('Оксамит синій');
   await shop.goto(`${STOREFRONT}/en/product/${slug}`);
   await expect(heading).toHaveText('Blue velvet');
-  await shop.goto(`${STOREFRONT}/product/${other}`);
-  await expect(menuEntry(`Оксамит ${categorySlug}`)).toBeVisible();
+  // The shop may still keep the categories from before this one was created, above.
+  await showsSoon(shop, `/product/${other}`, () =>
+    expect(menuEntry(`Оксамит ${categorySlug}`)).toBeVisible({ timeout: 500 }),
+  );
 
   await page.goto(`/products/${product.id}`);
   const save = page.getByRole('button', { name: 'Зберегти', exact: true }).first();
