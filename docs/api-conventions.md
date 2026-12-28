@@ -193,7 +193,8 @@ filter in `src/http/problem-details.filter.ts`:
   `discount_code_used`, `invalid_discount_window`, the discount code refusals
   `discount_code_invalid`, `discount_code_expired`,
   `discount_code_minimum`, `discount_code_exhausted`, `discount_code_already_used`,
-  `discount_code_not_applicable`). 503 `carrier_unavailable` when a call staff wait for (deleting or printing a waybill)
+  `discount_code_not_applicable`). 503 `start_texts_unavailable` when a page nobody
+  has edited yet is opened and the storefront does not give its texts (ADR 0053). 503 `carrier_unavailable` when a call staff wait for (deleting or printing a waybill)
   gets no answer from the carrier. A 409 from checkout may name the lines (`variantIds`, `CartProblem`).
 - The OpenAPI document (`packages/contracts/src/openapi.ts`) lists 429 and 503 with
   `Retry-After` on every operation but the health probes, 413 and 415 on every operation with

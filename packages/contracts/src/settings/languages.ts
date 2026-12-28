@@ -8,7 +8,7 @@ export const OPTIONAL_LOCALES = TRANSLATION_LOCALES;
 
 export type OptionalLocale = (typeof OPTIONAL_LOCALES)[number];
 
-const optionalLocaleSchema = z.enum(OPTIONAL_LOCALES).meta({ id: 'OptionalLocale' });
+export const optionalLocaleSchema = z.enum(OPTIONAL_LOCALES).meta({ id: 'OptionalLocale' });
 
 /** What is turned off, so that a language the shop gets later is on by itself. */
 export const adminLanguagesSchema = z

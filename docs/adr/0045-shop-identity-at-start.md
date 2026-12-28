@@ -1,6 +1,7 @@
 # 0045. The shop's name, pictures and legal texts are supplied when it starts
 
-- Status: Accepted
+- Status: Accepted; the legal texts, the home page's description and the shop's phone, email and hours
+  can also be edited in the admin, which then counts ([ADR 0053](0053-page-texts-in-the-admin.md))
 - Date: 2026-12-27
 
 ## Context

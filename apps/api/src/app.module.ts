@@ -62,7 +62,7 @@ export class AppModule {
         PaymentsModule.forRoot(config),
         checkout,
         ShippingModule.forRoot(config),
-        SettingsModule,
+        SettingsModule.forRoot(config),
         SupportModule,
         AssistantModule.forRoot(config, checkout),
       ],

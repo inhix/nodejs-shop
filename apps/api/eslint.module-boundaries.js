@@ -23,6 +23,8 @@ export const MODULES = [
   'shipping',
   'fiscalization',
   'notifications',
+  'settings',
+  'support',
   // Shared infrastructure (audit log, outbox): its tables are written only through its services.
   'platform',
 ];
@@ -57,6 +59,8 @@ export const MODULE_TABLES = {
   payments: ['payment_events', 'payments', 'payout_checks', 'refunds'],
   platform: ['audit_log', 'outbox_events'],
   shipping: ['delivery_cities', 'pickup_points', 'shipments'],
+  settings: ['page_versions', 'shop_settings'],
+  support: ['support_messages'],
   users: ['second_factor_recovery_codes', 'second_factors', 'sessions', 'users'],
 };
 
