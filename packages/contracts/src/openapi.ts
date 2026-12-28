@@ -2085,7 +2085,9 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': invalidRequest,
         '401': unauthenticated,
         '403': forbidden,
-        '409': problem('The filter finds more products than `limit` (`too_many_products`).'),
+        '409': problem(
+          'The filter finds more products than `limit` (`too_many_products`), or the last day of the sale is in the past (`sale_over`).',
+        ),
       },
     },
   },

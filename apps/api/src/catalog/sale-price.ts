@@ -128,8 +128,14 @@ export function saleBeside(
 
 /** Whether a variant's sale, on or planned, would not be lower than this normal price. */
 export function blocksPrice(row: SaleColumns, priceAmount: number): boolean {
+  const sale = openSaleOf(row);
+  return sale !== null && sale.amount >= priceAmount;
+}
+
+/** The sale that is on or planned. */
+export function openSaleOf(row: SaleColumns): StoredSale | null {
   const sale = storedSaleOf(row);
-  return sale !== null && !hasEnded(sale) && sale.amount >= priceAmount;
+  return sale === null || hasEnded(sale) ? null : sale;
 }
 
 export function toVariantSale(

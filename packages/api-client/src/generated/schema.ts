@@ -2816,6 +2816,10 @@ export interface components {
             /** @constant */
             field: "samplePrice";
             change: components["schemas"]["BulkPriceChange"] | null;
+        } | {
+            /** @constant */
+            field: "sale";
+            sale: components["schemas"]["BulkSale"] | null;
         };
         BulkPriceChange: {
             /** @constant */
@@ -2829,6 +2833,13 @@ export interface components {
             /** @constant */
             how: "fixed";
             amount: number;
+        };
+        BulkSale: {
+            discount: components["schemas"]["BulkPriceChange"];
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string;
         };
         BulkProductRequest: {
             products: components["schemas"]["BulkProductEdit"][];
@@ -2846,7 +2857,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 version: components["schemas"]["Version"];
-                price: components["schemas"]["PriceInput"];
+                price?: components["schemas"]["PriceInput"];
+                sale?: components["schemas"]["VariantSaleInput"] | null;
             }[];
         };
         UpdateProductRequest: {
@@ -3919,8 +3931,24 @@ export interface components {
                 attributes: components["schemas"]["VariantAttributes"];
                 before: components["schemas"]["Money"];
                 after: components["schemas"]["Money"];
+                sale?: {
+                    before: {
+                        price: components["schemas"]["Money"];
+                        /** Format: date */
+                        startsOn: string;
+                        /** Format: date */
+                        endsOn: string;
+                    } | null;
+                    after: {
+                        price: components["schemas"]["Money"];
+                        /** Format: date */
+                        startsOn: string;
+                        /** Format: date */
+                        endsOn: string;
+                    } | null;
+                };
             }[];
-            problem: ("unchanged" | "price_too_low" | "price_too_high" | "below_sale_price" | "not_sold_by_length" | "no_sample_price") | null;
+            problem: ("unchanged" | "price_too_low" | "price_too_high" | "below_sale_price" | "sale_not_lower" | "not_sold_by_length" | "no_sample_price") | null;
             warnings: ("no_photo" | "no_stock")[];
         };
         BulkProductResponse: {
@@ -11432,7 +11460,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The filter finds more products than `limit` (`too_many_products`). */
+            /** @description The filter finds more products than `limit` (`too_many_products`), or the last day of the sale is in the past (`sale_over`). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -9,19 +9,25 @@ import type {
   Money,
 } from '@shop/contracts';
 
+import { isDay, kyivDayOf } from '../orders/kyiv-day';
 import { kopiykasOf } from '../staff/kopiykas';
 
-export const BULK_FIELDS = ['status', 'category', 'price', 'samplePrice'] as const;
+export const BULK_FIELDS = ['status', 'category', 'price', 'sale', 'samplePrice'] as const;
 export type BulkField = (typeof BULK_FIELDS)[number];
 
 /** How a price changes, as staff choose it: nobody types a minus. */
 export const PRICE_WAYS = ['percentUp', 'percentDown', 'amountUp', 'amountDown', 'fixed'] as const;
+/** The same for a sale, which only lowers. */
+export const SALE_WAYS = ['percentDown', 'amountDown', 'fixed'] as const;
 export type PriceWay = (typeof PRICE_WAYS)[number];
 
 export type BulkSelection = BulkProductPreviewRequest['products'];
 export type BulkEdits = BulkProductRequest['products'];
 
-export type ChangeMistake = 'category' | 'number' | 'tenKopiykas';
+export type ChangeMistake = 'category' | 'number' | 'tenKopiykas' | SaleDayMistake;
+
+/** What is wrong with a sale's days, each about one of the two fields. */
+export type SaleDayMistake = 'startsOn' | 'endsOn' | 'endsBefore' | 'dayOver';
 
 /** One field as typed; empty when the form does not have it now. */
 export function textIn(form: FormData, name: string): string {
@@ -30,17 +36,37 @@ export function textIn(form: FormData, name: string): string {
 }
 
 /** The change the form asks for, or which of its fields makes no sense. */
-export function changeIn(form: FormData): BulkProductChange | ChangeMistake {
+export function changeIn(
+  form: FormData,
+  /** The day it is in Kyiv. */
+  today: string = kyivDayOf(new Date().toISOString()),
+): BulkProductChange | ChangeMistake {
   const text = (name: string) => textIn(form, name);
   const field = text('field');
   if (field === 'status') return parsed({ field, status: text('status') }) ?? 'number';
   if (field === 'category') return parsed({ field, categoryId: text('categoryId') }) ?? 'category';
   const way = text('way');
-  if (way === 'remove') return parsed({ field, change: null }) ?? 'number';
+  if (way === 'remove') {
+    return parsed(field === 'sale' ? { field, sale: null } : { field, change: null }) ?? 'number';
+  }
   const typed = kopiykasOf(text('number'));
   if (typed === null) return 'number';
   if (way === 'fixed' && typed % 10 !== 0) return 'tenKopiykas';
+  if (field === 'sale') return saleIn(text, priceChange(way, typed), today);
   return parsed({ field, change: priceChange(way, typed) }) ?? 'number';
+}
+
+function saleIn(
+  text: (name: string) => string,
+  discount: BulkPriceChange,
+  today: string,
+): BulkProductChange | ChangeMistake {
+  const [startsOn, endsOn] = [text('startsOn'), text('endsOn')];
+  if (!isDay(startsOn)) return 'startsOn';
+  if (!isDay(endsOn)) return 'endsOn';
+  if (endsOn < startsOn) return 'endsBefore';
+  if (endsOn < today) return 'dayOver';
+  return parsed({ field: 'sale', sale: { discount, startsOn, endsOn } }) ?? 'number';
 }
 
 function parsed(change: unknown): BulkProductChange | undefined {
@@ -63,10 +89,19 @@ function priceChange(way: string, typed: number): BulkPriceChange {
   }
 }
 
-type VariantPrice = BulkEdits[number]['variants'][number]['price'];
+type VariantPrice = NonNullable<BulkEdits[number]['variants'][number]['price']>;
+type PreviewVariant = BulkProductPreviewItem['variants'][number];
+export type PreviewSale = NonNullable<PreviewVariant['sale']>['after'];
 
 /** Catalog prices are in hryvnias only; the API checks it again. */
 const priceOf = ({ amount }: Money): VariantPrice => ({ amount, currency: 'UAH' });
+
+/** The new price or sale of a variant, or with `before` the old one. */
+function valueOf(variant: PreviewVariant, when: 'before' | 'after') {
+  if (variant.sale === undefined) return { price: priceOf(variant[when]) };
+  const sale = variant.sale[when];
+  return { sale: sale === null ? null : { ...sale, price: priceOf(sale.price) } };
+}
 
 const ownValues = ({ status, categoryId, samplePrice }: BulkProductPreviewItem['after']) => ({
   ...(status !== undefined && { status }),
@@ -85,7 +120,7 @@ export function editsOf(items: readonly BulkProductPreviewItem[]): BulkEdits {
     variants: variants.map((variant) => ({
       id: variant.id,
       version: variant.version,
-      price: priceOf(variant.after),
+      ...valueOf(variant, 'after'),
     })),
   }));
 }
@@ -99,15 +134,17 @@ export function undoOf(
   return results.flatMap(({ productId, outcome, version, variants }) => {
     const item = byId.get(productId);
     if (item === undefined || outcome !== 'changed' || version === null) return [];
-    const before = new Map(item.variants.map((variant) => [variant.id, variant.before]));
+    const before = new Map(
+      item.variants.map((variant) => [variant.id, valueOf(variant, 'before')]),
+    );
     return [
       {
         productId,
         version,
         ...ownValues(item.before),
         variants: variants.flatMap(({ id, version: now }) => {
-          const price = before.get(id);
-          return price === undefined ? [] : [{ id, version: now, price: priceOf(price) }];
+          const value = before.get(id);
+          return value === undefined ? [] : [{ id, version: now, ...value }];
         }),
       },
     ];
@@ -117,15 +154,25 @@ export function undoOf(
 export interface PriceLine {
   readonly before: Money;
   readonly after: Money;
+  readonly sale: PreviewVariant['sale'];
   readonly skus: readonly string[];
 }
 
 /** A product's new prices, one line for the colours that cost the same. */
 export function priceLines({ variants }: Pick<BulkProductPreviewItem, 'variants'>): PriceLine[] {
-  const groups = Map.groupBy(variants, ({ before, after }) => [before.amount, after.amount].join());
+  const groups = Map.groupBy(variants, ({ before, after, sale }) =>
+    JSON.stringify([before.amount, after.amount, sale]),
+  );
   return [...groups.values()].flatMap((group) => {
     const [first] = group;
     if (first === undefined) return [];
-    return [{ before: first.before, after: first.after, skus: group.map(({ sku }) => sku) }];
+    return [
+      {
+        before: first.before,
+        after: first.after,
+        sale: first.sale,
+        skus: group.map(({ sku }) => sku),
+      },
+    ];
   });
 }

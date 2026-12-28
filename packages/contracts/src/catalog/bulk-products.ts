@@ -9,6 +9,7 @@ import {
   productStatusSchema,
   samplePriceInputSchema,
   skuSchema,
+  variantSaleInputSchema,
 } from './admin-products.js';
 import { MAX_KOPIYKAS, moneySchema, variantAttributesSchema } from './catalog.js';
 import { measureSchema, STEPS_PER_METRE } from './measure.js';
@@ -55,6 +56,28 @@ export const bulkPriceChangeSchema = z
 
 export type BulkPriceChange = z.infer<typeof bulkPriceChangeSchema>;
 
+/**
+ * A sale for every variant (#752): how it is lowered from the normal price, or its one price, and
+ * its days. It takes the place of the sale a variant has.
+ */
+export const bulkSaleSchema = z
+  .strictObject({
+    discount: bulkPriceChangeSchema,
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date(),
+  })
+  .refine(({ startsOn, endsOn }) => startsOn <= endsOn, {
+    path: ['endsOn'],
+    message: 'A sale ends on the day it starts or later',
+  })
+  .refine(
+    ({ discount }) =>
+      discount.how === 'fixed' ||
+      (discount.how === 'percent' ? discount.basisPoints : discount.amount) < 0,
+    { path: ['discount'], message: 'A sale lowers the price' },
+  )
+  .meta({ id: 'BulkSale' });
+
 /** One kind of change for every chosen product. */
 export const bulkProductChangeSchema = z
   .discriminatedUnion('field', [
@@ -64,6 +87,8 @@ export const bulkProductChangeSchema = z
     z.strictObject({ field: z.literal('price'), change: bulkPriceChangeSchema }),
     /** `null` stops offering samples. */
     z.strictObject({ field: z.literal('samplePrice'), change: bulkPriceChangeSchema.nullable() }),
+    /** `null` ends the sales that are on or planned. */
+    z.strictObject({ field: z.literal('sale'), sale: bulkSaleSchema.nullable() }),
   ])
   .meta({ id: 'BulkProductChange' });
 
@@ -102,6 +127,8 @@ export const BULK_PREVIEW_PROBLEMS = [
   'price_too_high',
   /** Not above the price of a sale that is on or planned (#752). */
   'below_sale_price',
+  /** A sale would not be lower than the normal price, e.g. rounded to it. */
+  'sale_not_lower',
   /** Only fabric sold by length has samples. */
   'not_sold_by_length',
   /** No sample price to raise or lower. */
@@ -116,6 +143,13 @@ const bulkProductValuesSchema = z.object({
   samplePrice: moneySchema.nullable().optional(),
 });
 
+/** A sale as staff read it: its price per piece, or per metre of fabric. */
+const previewSaleSchema = z.object({
+  price: moneySchema,
+  startsOn: z.iso.date(),
+  endsOn: z.iso.date(),
+});
+
 export const bulkProductPreviewItemSchema = z
   .object({
     productId: z.uuid(),
@@ -125,7 +159,7 @@ export const bulkProductPreviewItemSchema = z
     /** The product's own field that changes: as it is, and as it would be. */
     before: bulkProductValuesSchema,
     after: bulkProductValuesSchema,
-    /** The variants whose price changes; per piece, or per metre of fabric. */
+    /** The variants whose price or sale changes; per piece, or per metre of fabric. */
     variants: z.array(
       z.object({
         id: z.uuid(),
@@ -134,6 +168,13 @@ export const bulkProductPreviewItemSchema = z
         attributes: variantAttributesSchema,
         before: moneySchema,
         after: moneySchema,
+        /**
+         * Only for a change of sales, where the normal price stays: the sale that is on or planned
+         * and the new one. An ended sale is none.
+         */
+        sale: z
+          .object({ before: previewSaleSchema.nullable(), after: previewSaleSchema.nullable() })
+          .optional(),
       }),
     ),
     /** Then `after` and `variants` are empty: the product stays as it is. */
@@ -161,12 +202,19 @@ export const bulkProductEditSchema = z
     samplePrice: samplePriceInputSchema.nullable().optional(),
     variants: z
       .array(
-        z.strictObject({
-          id: uuidInputSchema,
-          version: versionSchema,
-          /** Per piece, or per metre of fabric. */
-          price: priceInputSchema,
-        }),
+        z
+          .strictObject({
+            id: uuidInputSchema,
+            version: versionSchema,
+            /** Per piece, or per metre of fabric, like the sale's. */
+            price: priceInputSchema.optional(),
+            /** `null` ends it. */
+            sale: variantSaleInputSchema.nullable().optional(),
+          })
+          .refine(
+            ({ price, sale }) => price !== undefined || sale !== undefined,
+            'Nothing to change.',
+          ),
       )
       .max(100)
       .refine((variants) => eachOnce(variants.map(({ id }) => id)), 'Each variant once.')

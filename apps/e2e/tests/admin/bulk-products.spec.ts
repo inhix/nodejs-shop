@@ -76,6 +76,25 @@ test('staff change several products at once, look first, and take it back (#725)
   await expect(listed(names[1])).toContainText('310,00');
   await expect(listed(names[2])).toContainText('5,00');
 
+  // A sale for all three (#752): it ends by itself, so it needs its days.
+  await all.check();
+  await page.getByRole('button', { name: 'Змінити вибрані' }).click();
+  await choose(page.getByLabel('Що змінити'), 'Знижку');
+  await page.getByLabel('Відсоток, %').fill('20');
+  await show.click();
+  await expect(page.getByText('Виберіть перший день.')).toBeVisible();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format();
+  await page.getByLabel('Перший день').fill(today);
+  await page.getByLabel('Останній день').fill(today);
+  await show.click();
+  await expect(row(names[0])).toContainText(/239,00.*191,00\s₴\/м зі знижкою/);
+  await checkAccessibility(page, testInfo, 'the sales before they are saved');
+  await page.getByRole('button', { name: 'Змінити 3 товари' }).click();
+  await expect(page.getByText('Змінено товарів: 3.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Повернути, як було' }).click();
+  await expect(page.getByText('Повернуто товарів: 3.')).toBeVisible();
+  await page.getByRole('button', { name: 'До списку товарів' }).click();
+
   // The result stays when the change empties the list it came from.
   await page.goto(`${list}&status=draft`);
   await hydrated(all);

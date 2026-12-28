@@ -11384,7 +11384,7 @@
             }
           },
           "409": {
-            "description": "The filter finds more products than `limit` (`too_many_products`).",
+            "description": "The filter finds more products than `limit` (`too_many_products`), or the last day of the sale is in the past (`sale_over`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21275,6 +21275,30 @@
               "change"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "field": {
+                "type": "string",
+                "const": "sale"
+              },
+              "sale": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BulkSale"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "field",
+              "sale"
+            ],
+            "additionalProperties": false
           }
         ],
         "type": "object"
@@ -21341,6 +21365,30 @@
         ],
         "type": "object"
       },
+      "BulkSale": {
+        "type": "object",
+        "properties": {
+          "discount": {
+            "$ref": "#/components/schemas/BulkPriceChange"
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "discount",
+          "startsOn",
+          "endsOn"
+        ],
+        "additionalProperties": false
+      },
       "BulkProductRequest": {
         "type": "object",
         "properties": {
@@ -21404,12 +21452,21 @@
                 },
                 "price": {
                   "$ref": "#/components/schemas/PriceInput"
+                },
+                "sale": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VariantSaleInput"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
                 "id",
-                "version",
-                "price"
+                "version"
               ],
               "additionalProperties": false
             }
@@ -26427,6 +26484,78 @@
                 },
                 "after": {
                   "$ref": "#/components/schemas/Money"
+                },
+                "sale": {
+                  "type": "object",
+                  "properties": {
+                    "before": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "price": {
+                              "$ref": "#/components/schemas/Money"
+                            },
+                            "startsOn": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "endsOn": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            }
+                          },
+                          "required": [
+                            "price",
+                            "startsOn",
+                            "endsOn"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "after": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "price": {
+                              "$ref": "#/components/schemas/Money"
+                            },
+                            "startsOn": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "endsOn": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            }
+                          },
+                          "required": [
+                            "price",
+                            "startsOn",
+                            "endsOn"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -26449,6 +26578,7 @@
                   "price_too_low",
                   "price_too_high",
                   "below_sale_price",
+                  "sale_not_lower",
                   "not_sold_by_length",
                   "no_sample_price"
                 ]

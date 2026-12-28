@@ -28,9 +28,9 @@ import { AdminProductsService, productFilter } from './admin-products.service.js
 import { changedPrice } from './bulk-prices.js';
 import { writeCatalogChanged } from './catalog.events.js';
 import { categories, products, productVariants } from './catalog.schema.js';
-import { conflict, unknownCategory } from './editing.js';
+import { conflict, sameValue, unknownCategory } from './editing.js';
 import { firstImages } from './images.js';
-import { blocksPrice } from './sale-price.js';
+import { blocksPrice, openSaleOf, shopDay } from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 
 const PRODUCT = {
@@ -87,6 +87,9 @@ export class BulkProductsService {
     change,
   }: BulkProductPreviewRequest): Promise<BulkProductPreview> {
     if (change.field === 'category') await this.assertCategory(change.categoryId);
+    if (change.field === 'sale' && change.sale !== null && change.sale.endsOn < shopDay()) {
+      throw conflict('sale_over', "The sale's last day is in the past.");
+    }
     const rows = await this.db
       .select(PRODUCT)
       .from(products)
@@ -158,23 +161,28 @@ export class BulkProductsService {
       current = saved.product.version;
       if (saved.changed) changed = true;
     }
-    for (const { id, version: seen, price } of variants) {
+    let saleChanged = false;
+    for (const { id, version: seen, price, sale } of variants) {
       const [found] = await tx
         .select({ measure: productVariants.measure })
         .from(productVariants)
         .where(and(eq(productVariants.id, id), eq(productVariants.productId, productId)));
       if (found === undefined) throw new ProblemException(HttpStatus.NOT_FOUND);
-      const priced = found.measure === 'length' ? perMetre(price) : { price };
+      const priced =
+        price === undefined ? {} : found.measure === 'length' ? perMetre(price) : { price };
       const saved = await this.products.updateVariantIn(
         tx,
         id,
-        { version: seen, ...priced },
+        { version: seen, ...priced, ...(sale !== undefined && { sale }) },
         context,
       );
       savedVariants.push({ id, version: saved.variant.version });
       if (saved.changed) changed = true;
+      if (saved.saleChanged) saleChanged = true;
     }
-    if (changed) await writeCatalogChanged(this.outbox, 'product', productId, tx);
+    if (changed) {
+      await writeCatalogChanged(this.outbox, saleChanged ? 'sale' : 'product', productId, tx);
+    }
     return {
       productId,
       outcome: changed ? 'changed' : 'unchanged',
@@ -243,7 +251,9 @@ function previewOf(
 function ownValue(row: ProductRow, { field }: BulkProductChange): Planned['before'] {
   if (field === 'status') return { status: row.status };
   if (field === 'category') return { categoryId: row.categoryId };
-  return field === 'price' ? {} : { samplePrice: samplePriceOf(row.samplePriceAmount) };
+  return field === 'price' || field === 'sale'
+    ? {}
+    : { samplePrice: samplePriceOf(row.samplePriceAmount) };
 }
 
 function plan(
@@ -264,6 +274,8 @@ function plan(
       return planSample(row, variants, change.change);
     case 'price':
       return planPrices(variants, change.change);
+    case 'sale':
+      return planSales(variants, change.sale);
   }
 }
 
@@ -305,7 +317,40 @@ function planPrices(
   return changed.length === 0 ? 'unchanged' : { after: {}, variants: changed };
 }
 
-type PriceInput = BulkProductEdit['variants'][number]['price'];
+/** All of a product's sales, or none, like its prices. */
+function planSales(
+  variants: readonly VariantRow[],
+  sale: Extract<BulkProductChange, { field: 'sale' }>['sale'],
+): Omit<Planned, 'before'> | BulkPreviewProblem {
+  const changed: Planned['variants'] = [];
+  for (const variant of variants) {
+    const { id, version, sku, attributes, measure, priceAmount, currency } = variant;
+    const shown = (amount: number): Money => ({
+      amount: measure === 'length' ? pricePerMetre(amount) : amount,
+      currency,
+    });
+    const normal = shown(priceAmount);
+    const open = openSaleOf(variant);
+    const before =
+      open === null
+        ? null
+        : { price: shown(open.amount), startsOn: open.startsOn, endsOn: open.endsOn };
+    let after: typeof before = null;
+    if (sale !== null) {
+      const { discount, startsOn, endsOn } = sale;
+      const next = changedPrice(normal.amount, discount);
+      if (typeof next === 'string') return next;
+      if (next >= normal.amount) return 'sale_not_lower';
+      after = { price: { amount: next, currency }, startsOn, endsOn };
+    }
+    if (sameValue(before, after)) continue;
+    const unchanged = { before: normal, after: normal };
+    changed.push({ id, version, sku, attributes, ...unchanged, sale: { before, after } });
+  }
+  return changed.length === 0 ? 'unchanged' : { after: {}, variants: changed };
+}
+
+type PriceInput = NonNullable<BulkProductEdit['variants'][number]['price']>;
 
 /** 400 for what a fabric cannot cost per 10 cm (ADR 0032). */
 function perMetre(price: PriceInput): Pick<UpdateVariantRequest, 'pricePerMetre'> {
@@ -317,8 +362,8 @@ function perMetre(price: PriceInput): Pick<UpdateVariantRequest, 'pricePerMetre'
 function refusal(error: unknown): BulkProductOutcome {
   if (!(error instanceof ProblemException)) return 'failed';
   if (error.code === 'stale_version') return 'stale_version';
-  // A sale was entered after the preview.
-  if (error.code === 'sale_not_lower') return 'invalid';
+  // A price or a sale was entered after the preview, or the last day went by.
+  if (error.code === 'sale_not_lower' || error.code === 'sale_over') return 'invalid';
   if (error.getStatus() === (HttpStatus.NOT_FOUND as number)) return 'not_found';
   if (error instanceof ValidationProblemException) {
     const { errors } = error.extensions;
