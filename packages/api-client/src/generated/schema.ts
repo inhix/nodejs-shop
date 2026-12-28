@@ -1533,7 +1533,7 @@ export interface paths {
         put?: never;
         /**
          * Suggest a text for a product (permission `catalog:write`)
-         * @description Writes, improves or shortens the Ukrainian description, or translates the name and the description into English, only from what is sent. Nothing is saved. At most 30 an hour for each person. Takes up to a minute.
+         * @description Writes, improves or shortens the Ukrainian description, or translates the name and the description into English or Russian, only from what is sent. Nothing is saved. At most 30 an hour for each person. Takes up to a minute.
          */
         post: operations["suggestProductText"];
         delete?: never;
@@ -11875,6 +11875,8 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     action: "write" | "improve" | "shorten" | "translate";
+                    /** @enum {string} */
+                    into?: "en" | "ru";
                     product: {
                         name: string;
                         category?: string;

@@ -104,7 +104,7 @@ describe('CategoryTreeView', () => {
     return renderToStaticMarkup(createElement(NextIntlClientProvider, props));
   };
 
-  it('shows both names, a missing English one, and the products', () => {
+  it('shows every name, which translations are missing, and the products', () => {
     const shown = show(ITEMS);
     for (const text of [
       'Тканини',
@@ -116,7 +116,8 @@ describe('CategoryTreeView', () => {
     ]) {
       expect(shown).toContain(text);
     }
-    expect(shown.split(messages.Categories.noEnglish)).toHaveLength(2);
+    expect(shown.split(messages.Categories.noName.en)).toHaveLength(2);
+    expect(shown.split(messages.Categories.noName.ru)).toHaveLength(ITEMS.length + 1);
   });
 
   it('names each button after its category, and has none for an only one', () => {

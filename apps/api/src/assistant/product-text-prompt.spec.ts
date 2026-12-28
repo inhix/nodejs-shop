@@ -41,6 +41,12 @@ describe('what Claude gets for a product text', () => {
     );
   });
 
+  it('says which language to translate into, English unless asked', () => {
+    const translate = { action: 'translate', product: NAME } as const;
+    expect(productTextTask(translate)).toContain('\nInto: English\n');
+    expect(productTextTask({ ...translate, into: 'ru' })).toContain('\nInto: Russian\n');
+  });
+
   it('asks for a name only when translating, and for a description only when there is one', () => {
     const description = 'Опис.';
     const fits = (shape: ReturnType<typeof productTextShape>, value: object) =>

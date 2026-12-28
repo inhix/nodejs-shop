@@ -1,8 +1,9 @@
-import { fibreSchema, FIBRES } from '@shop/contracts';
+import { fibreSchema, FIBRES, LOCALES } from '@shop/contracts';
 import type { AdminProduct, Fibre } from '@shop/contracts';
 import { z } from 'zod';
 
 import { kopiykasOf } from '../staff/kopiykas';
+import { fieldIn, fieldsWith, inEvery, textFrom } from '../staff/languages';
 
 /**
  * The fabric details as the form holds them (#456). The composition and the extra rows are lists,
@@ -19,11 +20,17 @@ const extraRowSchema = z.object({
   valueUk: z.string(),
   labelEn: z.string(),
   valueEn: z.string(),
+  // A page opened before there was Russian sends none; its rows are not to be lost for that.
+  labelRu: z.string().default(''),
+  valueRu: z.string().default(''),
 });
 
 export type TypedExtraRow = z.infer<typeof extraRowSchema>;
 
-export const EMPTY_ROW: TypedExtraRow = { labelUk: '', valueUk: '', labelEn: '', valueEn: '' };
+export const EMPTY_ROW: TypedExtraRow = {
+  ...fieldsWith('label', null),
+  ...fieldsWith('value', null),
+};
 
 function parsed<T>(schema: z.ZodType<T[]>, text: string): T[] {
   try {
@@ -57,8 +64,7 @@ export const DETAIL_FIELDS = [
   'widthCm',
   'densityGsm',
   'pattern',
-  'careUk',
-  'careEn',
+  ...inEvery('care'),
   'extra',
 ] as const;
 
@@ -73,14 +79,11 @@ export function detailFieldsOf({ details }: AdminProduct): Record<DetailField, s
     widthCm: String(details?.widthCm ?? ''),
     densityGsm: String(details?.densityGsm ?? ''),
     pattern: details?.pattern ?? '',
-    careUk: details?.care?.uk ?? '',
-    careEn: details?.care?.en ?? '',
+    ...fieldsWith('care', details?.care),
     extra: extraText(
       (details?.extra ?? []).map(({ label, value }) => ({
-        labelUk: label.uk,
-        valueUk: value.uk,
-        labelEn: label.en ?? '',
-        valueEn: value.en ?? '',
+        ...fieldsWith('label', label),
+        ...fieldsWith('value', value),
       })),
     ),
   };
@@ -97,13 +100,13 @@ export function detailsInput(typed: Readonly<Record<DetailField, string>>) {
     widthCm: typed.widthCm === '' ? null : wholeNumber(typed.widthCm),
     densityGsm: typed.densityGsm === '' ? null : wholeNumber(typed.densityGsm),
     pattern: typed.pattern === '' ? null : typed.pattern,
-    care: typed.careUk === '' ? null : localized(typed.careUk, typed.careEn),
+    care: typed.careUk === '' ? null : textFrom(typed, 'care'),
     // A row without a value is a field of a template nobody filled (#719): there is nothing to save.
     extra: extraRowsIn(typed.extra)
-      .filter((row) => `${row.valueUk}${row.valueEn}`.trim() !== '')
+      .filter((row) => LOCALES.some((language) => row[fieldIn(language, 'value')].trim() !== ''))
       .map((row) => ({
-        label: localized(row.labelUk, row.labelEn),
-        value: localized(row.valueUk, row.valueEn),
+        label: textFrom(row, 'label'),
+        value: textFrom(row, 'value'),
       })),
   };
 }
@@ -111,11 +114,6 @@ export function detailsInput(typed: Readonly<Record<DetailField, string>>) {
 /** A sample's price as the API takes it; `null` for no samples. */
 export function samplePriceInput(typed: string) {
   return typed === '' ? null : { amount: kopiykasOf(typed), currency: 'UAH' };
-}
-
-/** Texts of which only the Ukrainian one is required. */
-export function localized(uk: string, en: string) {
-  return { uk, ...(en.trim() !== '' && { en }) };
 }
 
 function wholeNumber(typed: string): number {

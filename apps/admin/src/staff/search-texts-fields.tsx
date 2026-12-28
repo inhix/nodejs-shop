@@ -5,12 +5,13 @@ import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { InLanguage, Original } from './language-tabs';
+import { fieldIn, inEvery, TRANSLATIONS } from './languages';
 import { SEARCH_FIELDS } from './search-texts';
 import type { SearchField } from './search-texts';
 import { TextAreaField } from './text-area-field';
 
 /** What the page shows, which search engines get while the fields are empty. */
-const PAGE_FIELDS = ['nameUk', 'nameEn', 'descriptionUk', 'descriptionEn'] as const;
+const PAGE_FIELDS = inEvery('name', 'description');
 type Texts = Readonly<Record<SearchField | (typeof PAGE_FIELDS)[number], string>>;
 
 /** What a search engine gets of a field: a description without its formatting (#636). */
@@ -96,22 +97,35 @@ export function SearchTextsFields({ path, saved, values, field }: SearchTextsFie
             description={texts.seoDescriptionUk || texts.descriptionUk}
           />
         </InLanguage>
-        <InLanguage language="en">
-          <FormField {...props('seoTitleEn', SEARCH_TITLE_LENGTH, 200)} lang="en" />
-          <Original name="seoTitle" />
-          <TextAreaField
-            {...props('seoDescriptionEn', SEARCH_DESCRIPTION_LENGTH, 500)}
-            className="min-h-16"
-            lang="en"
-          />
-          <Original name="seoDescription" />
-          <Preview
-            label={t('preview.en')}
-            path={`/en${path}`}
-            title={texts.seoTitleEn || texts.nameEn || texts.nameUk}
-            description={texts.seoDescriptionEn || texts.descriptionEn || texts.descriptionUk}
-          />
-        </InLanguage>
+        {TRANSLATIONS.map((language) => (
+          <InLanguage key={language} language={language}>
+            <FormField
+              {...props(fieldIn(language, 'seoTitle'), SEARCH_TITLE_LENGTH, 200)}
+              lang={language}
+            />
+            <Original name="seoTitle" />
+            <TextAreaField
+              {...props(fieldIn(language, 'seoDescription'), SEARCH_DESCRIPTION_LENGTH, 500)}
+              className="min-h-16"
+              lang={language}
+            />
+            <Original name="seoDescription" />
+            <Preview
+              label={t(`preview.${language}`)}
+              path={`/${language}${path}`}
+              title={
+                texts[fieldIn(language, 'seoTitle')] ||
+                texts[fieldIn(language, 'name')] ||
+                texts.nameUk
+              }
+              description={
+                texts[fieldIn(language, 'seoDescription')] ||
+                texts[fieldIn(language, 'description')] ||
+                texts.descriptionUk
+              }
+            />
+          </InLanguage>
+        ))}
       </div>
     </details>
   );

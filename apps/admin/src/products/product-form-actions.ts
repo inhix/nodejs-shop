@@ -15,9 +15,10 @@ import { redirect } from 'next/navigation';
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
 import { kopiykasOf } from '../staff/kopiykas';
+import { fieldIn, lacksUkrainian, textFrom, TRANSLATIONS } from '../staff/languages';
 import { searchFieldAt, searchInput } from '../staff/search-texts';
 import { errorsOf, targetSchema, typedIn } from './form-input';
-import { detailsInput, localized, samplePriceInput } from './product-details-input';
+import { detailsInput, samplePriceInput } from './product-details-input';
 import {
   missingForSale,
   NEW_PRODUCT_FIELDS,
@@ -99,19 +100,18 @@ export async function saveProduct(
   const typed = typedIn(form, PRODUCT_FIELDS);
   const target = targetSchema.safeParse({ id: form.get('id'), version: form.get('version') });
   if (!target.success) return { problem: 'generic', typed };
-  if (typed.descriptionUk === '' && typed.descriptionEn !== '') {
+  if (lacksUkrainian(typed, 'description')) {
     return { errors: { descriptionUk: 'description_uk_required' }, typed };
   }
-  if (typed.careUk === '' && typed.careEn !== '') {
+  if (lacksUkrainian(typed, 'care')) {
     return { errors: { careUk: 'care_uk_required' }, typed };
   }
   const { id, version } = target.data;
   const request = updateProductRequestSchema.safeParse({
     version,
     categoryId: typed.categoryId,
-    name: localized(typed.nameUk, typed.nameEn),
-    description:
-      typed.descriptionUk === '' ? null : localized(typed.descriptionUk, typed.descriptionEn),
+    name: textFrom(typed, 'name'),
+    description: typed.descriptionUk === '' ? null : textFrom(typed, 'description'),
     slug: typed.slug,
     status: typed.status,
     details: detailsInput(typed),
@@ -161,7 +161,13 @@ function savedFieldAt(
   path: string,
   typed: Readonly<Record<ProductField, string>>,
 ): readonly [ProductField, FieldProblem] {
-  if (path === 'name.en') return ['nameEn', 'name_invalid'];
+  for (const language of TRANSLATIONS) {
+    if (path === `name.${language}`) return [fieldIn(language, 'name'), 'name_invalid'];
+    if (path === `description.${language}`) {
+      return [fieldIn(language, 'description'), 'description_invalid'];
+    }
+    if (path === `details.care.${language}`) return [fieldIn(language, 'care'), 'care_invalid'];
+  }
   if (path.startsWith('name')) {
     return ['nameUk', typed.nameUk === '' ? 'name_required' : 'name_invalid'];
   }
@@ -177,14 +183,12 @@ function savedFieldAt(
 }
 
 const SAVED_FIELDS: readonly (readonly [string, ProductField, FieldProblem])[] = [
-  ['description.en', 'descriptionEn', 'description_invalid'],
   ['categoryId', 'categoryId', 'unknown_category'],
   ['status', 'status', 'status_required'],
   ['details.composition', 'composition', 'percent_format'],
   ['details.widthCm', 'widthCm', 'width_range'],
   ['details.densityGsm', 'densityGsm', 'density_range'],
   ['details.pattern', 'pattern', 'pattern_unknown'],
-  ['details.care.en', 'careEn', 'care_invalid'],
   ['details.care', 'careUk', 'care_invalid'],
   ['details.extra', 'extra', 'extra_invalid'],
   ['samplePrice', 'samplePrice', 'sample_price'],

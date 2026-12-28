@@ -5,9 +5,10 @@ import type { AdminCategoryListItem } from '@shop/contracts';
 import { Alert, AlertDescription, Button } from '@shop/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { startTransition, useActionState, useOptimistic } from 'react';
+import { Fragment, startTransition, useActionState, useOptimistic } from 'react';
 
 import { SmallImage } from '../images/small-image';
+import { TRANSLATIONS } from '../staff/languages';
 import { MOVES, pressOf, withDrop } from '../staff/list-order';
 import { HELD, SortableItem, SortableList } from '../staff/sortable-list';
 import { WHOLE_ROW } from '../staff/whole-row';
@@ -122,7 +123,16 @@ function CategoryRow({ node, pending, first, last, handle }: CategoryRowProps) {
             {name.uk}
           </Link>
           <div className="text-muted-foreground">
-            {name.en === undefined ? <em>{t('noEnglish')}</em> : <span lang="en">{name.en}</span>} ·{' '}
+            {TRANSLATIONS.map((language) => (
+              <Fragment key={language}>
+                {name[language] === undefined ? (
+                  <em>{t(`noName.${language}`)}</em>
+                ) : (
+                  <span lang={language}>{name[language]}</span>
+                )}{' '}
+                ·{' '}
+              </Fragment>
+            ))}
             {t('products', { count: node.totalProducts })}
           </div>
         </div>

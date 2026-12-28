@@ -207,8 +207,10 @@ describe('product actions', () => {
     version: '3',
     nameUk: 'Льон',
     nameEn: '',
+    nameRu: '',
     descriptionUk: 'Рядок\r\nще один',
     descriptionEn: '',
+    descriptionRu: '',
     categoryId: id(2),
     status: 'draft',
     slug: 'lon',
@@ -218,12 +220,15 @@ describe('product actions', () => {
     pattern: '',
     careUk: '',
     careEn: '',
+    careRu: '',
     extra: '[]',
     samplePrice: '',
     seoTitleUk: '',
     seoTitleEn: '',
+    seoTitleRu: '',
     seoDescriptionUk: '',
     seoDescriptionEn: '',
+    seoDescriptionRu: '',
   };
 
   it('creates a draft with its first variant, then opens it', async () => {
@@ -293,7 +298,7 @@ describe('product actions', () => {
   it('saves every field, an emptied one as nothing', async () => {
     const sent = stubApi(saved);
     expect(await saveProduct({}, form(OLD))).toEqual({ saved: true });
-    await saveProduct({}, form({ ...OLD, nameEn: 'Linen', descriptionUk: '' }));
+    await saveProduct({}, form({ ...OLD, nameEn: 'Linen', nameRu: 'Лён', descriptionUk: '' }));
     expect(sent).toEqual([
       {
         call: `PATCH /admin/products/${id(1)}`,
@@ -319,7 +324,7 @@ describe('product actions', () => {
       },
       expect.objectContaining({
         body: expect.objectContaining({
-          name: { uk: 'Льон', en: 'Linen' },
+          name: { uk: 'Льон', en: 'Linen', ru: 'Лён' },
           description: null,
         }) as unknown,
       }),
@@ -338,6 +343,17 @@ describe('product actions', () => {
     expect(await errors({ descriptionUk: '', descriptionEn: 'Soft' })).toEqual({
       descriptionUk: 'description_uk_required',
     });
+    const long = 'x'.repeat(10_001);
+    expect(
+      await errors({ nameRu: long, descriptionRu: long, careUk: 'Прати', careRu: long }),
+    ).toEqual({
+      nameRu: 'name_invalid',
+      descriptionRu: 'description_invalid',
+      careRu: 'care_invalid',
+    });
+    expect(await errors({ descriptionUk: '', descriptionRu: 'Мягкий' })).toEqual({
+      descriptionUk: 'description_uk_required',
+    });
     expect(await errors({ descriptionUk: 'x'.repeat(10_001) })).toEqual({
       descriptionUk: 'description_invalid',
     });
@@ -350,9 +366,12 @@ describe('product actions', () => {
 
   it('saves how the page looks in Google (#630)', async () => {
     const sent = stubApi(saved);
-    await saveProduct({}, form({ ...OLD, seoTitleUk: 'Льон для сукні', seoTitleEn: 'Linen' }));
+    await saveProduct(
+      {},
+      form({ ...OLD, seoTitleUk: 'Льон для сукні', seoTitleEn: 'Linen', seoTitleRu: 'Лён' }),
+    );
     expect(sent[0]?.body).toMatchObject({
-      seoTitle: { uk: 'Льон для сукні', en: 'Linen' },
+      seoTitle: { uk: 'Льон для сукні', en: 'Linen', ru: 'Лён' },
       seoDescription: null,
     });
   });
@@ -368,7 +387,11 @@ describe('product actions', () => {
       pattern: 'stripes',
       careUk: 'Прати за 30°',
       careEn: 'Wash at 30°',
-      extra: JSON.stringify([ROW, { ...ROW, labelEn: 'Weave', valueEn: 'plain' }]),
+      careRu: 'Стирать при 30°',
+      extra: JSON.stringify([
+        ROW,
+        { ...ROW, labelEn: 'Weave', valueEn: 'plain', valueRu: 'полотняное' },
+      ]),
       samplePrice: '25',
     };
     expect(await saveProduct({}, form({ ...OLD, ...fields }))).toEqual({ saved: true });
@@ -381,10 +404,13 @@ describe('product actions', () => {
         widthCm: 150,
         densityGsm: 185,
         pattern: 'stripes',
-        care: { uk: 'Прати за 30°', en: 'Wash at 30°' },
+        care: { uk: 'Прати за 30°', en: 'Wash at 30°', ru: 'Стирать при 30°' },
         extra: [
           { label: { uk: 'Плетіння' }, value: { uk: 'полотняне' } },
-          { label: { uk: 'Плетіння', en: 'Weave' }, value: { uk: 'полотняне', en: 'plain' } },
+          {
+            label: { uk: 'Плетіння', en: 'Weave' },
+            value: { uk: 'полотняне', en: 'plain', ru: 'полотняное' },
+          },
         ],
       },
       samplePrice: uah(2500),

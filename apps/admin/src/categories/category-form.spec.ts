@@ -206,13 +206,14 @@ describe('category actions', () => {
     const texts = {
       descriptionUk: 'Льон дихає.\r\n\r\nНа літо.',
       descriptionEn: 'Linen breathes.',
+      descriptionRu: 'Лён дышит.',
       seoTitleUk: 'Льон на метраж',
       seoDescriptionUk: 'Відріз\r\nвід 0,5 м',
       seoDescriptionEn: 'Cut from 0.5 m',
     };
     await saveCategory({}, form({ ...OLD, parentId: id(5), ...texts }));
     expect(sent[0]?.body).toMatchObject({
-      description: { uk: 'Льон дихає.\n\nНа літо.', en: 'Linen breathes.' },
+      description: { uk: 'Льон дихає.\n\nНа літо.', en: 'Linen breathes.', ru: 'Лён дышит.' },
       seoTitle: { uk: 'Льон на метраж' },
       seoDescription: { uk: 'Відріз від 0,5 м', en: 'Cut from 0.5 m' },
     });
@@ -229,6 +230,7 @@ describe('category actions', () => {
   it.each([
     ['no name', { nameUk: ' ' }, { nameUk: 'name_required' }],
     ['a long name', { nameEn: 'x'.repeat(201) }, { nameEn: 'name_too_long' }],
+    ['a long Russian name', { nameRu: 'x'.repeat(201) }, { nameRu: 'name_too_long' }],
     ['an address with capitals', { slug: 'Linen' }, { slug: 'slug_format' }],
     [
       'an English text alone',
@@ -240,17 +242,26 @@ describe('category actions', () => {
       },
     ],
     [
+      'a Russian text alone',
+      { descriptionRu: 'Лён', seoTitleRu: 'Лён' },
+      { descriptionUk: 'description_uk_required', seoTitleUk: 'seo_uk_required' },
+    ],
+    [
       'texts that are too long',
       {
         descriptionUk: 'x'.repeat(10_001),
         seoTitleUk: 'x'.repeat(201),
         seoDescriptionUk: 'x',
         seoDescriptionEn: 'x'.repeat(501),
+        descriptionRu: 'x'.repeat(10_001),
+        seoTitleRu: 'x'.repeat(201),
       },
       {
         descriptionUk: 'description_invalid',
         seoTitleUk: 'seo_invalid',
         seoDescriptionEn: 'seo_invalid',
+        descriptionRu: 'description_invalid',
+        seoTitleRu: 'seo_invalid',
       },
     ],
     ['a parent that is not an ID', { parentId: 'x' }, { parentId: 'unknown_category' }],

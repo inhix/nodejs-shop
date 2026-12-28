@@ -1,14 +1,14 @@
 import type { AdminCategory } from '@shop/contracts';
 
+import { fieldsWith, inEvery } from '../staff/languages';
 import { SEARCH_FIELDS, searchFieldsOf } from '../staff/search-texts';
 import type { SearchFieldProblem } from '../staff/search-texts';
 
 /** Set on a saved category's page only (#630): a new one starts with its name and place. */
-export const CATEGORY_TEXT_FIELDS = ['descriptionUk', 'descriptionEn', ...SEARCH_FIELDS] as const;
+export const CATEGORY_TEXT_FIELDS = [...inEvery('description'), ...SEARCH_FIELDS] as const;
 
 export const CATEGORY_FIELDS = [
-  'nameUk',
-  'nameEn',
+  ...inEvery('name'),
   'parentId',
   'slug',
   ...CATEGORY_TEXT_FIELDS,
@@ -62,12 +62,10 @@ export interface CategoryDeleteState {
 /** A saved category as the form's fields hold it. */
 export function fieldsOf(category: AdminCategory): TypedCategory {
   return {
-    nameUk: category.name.uk,
-    nameEn: category.name.en ?? '',
+    ...fieldsWith('name', category.name),
     parentId: category.parentId ?? '',
     slug: category.slug,
-    descriptionUk: category.description?.uk ?? '',
-    descriptionEn: category.description?.en ?? '',
+    ...fieldsWith('description', category.description),
     ...searchFieldsOf(category),
   };
 }

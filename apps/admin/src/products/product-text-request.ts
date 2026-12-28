@@ -7,7 +7,12 @@ import {
   productTextSchema,
   widthCmSchema,
 } from '@shop/contracts';
-import type { AdminProduct, ProductText, ProductTextAction } from '@shop/contracts';
+import type {
+  AdminProduct,
+  ProductText,
+  ProductTextAction,
+  ProductTextRequest,
+} from '@shop/contracts';
 
 import { post } from '../assistant/post';
 import type { CategoryOption } from '../categories/category-tree';
@@ -62,7 +67,7 @@ export function productTextRequest(
 }
 
 export async function suggestText(
-  request: ReturnType<typeof productTextRequest>,
+  request: ReturnType<typeof productTextRequest> & Pick<ProductTextRequest, 'into'>,
 ): Promise<SuggestedText> {
   const { action, product, description } = request;
   if (product.name === '') return { ok: false, problem: 'no_name' };

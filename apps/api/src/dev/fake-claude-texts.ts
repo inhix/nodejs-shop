@@ -22,6 +22,7 @@ export function fakeProductText(request: unknown): string | undefined {
   const [facts = '', current = ''] = task.split(/^Current description: /m);
   const fact = (label: string) => new RegExp(`^${label}: (.+)$`, 'm').exec(facts)?.[1];
   const name = fact('Name') ?? '';
+  const into = fact('Into') === 'Russian' ? 'По-русски' : 'In English';
   const known = ['Composition', 'Width', 'Density', 'Pattern', 'Colours', 'Staff want to say']
     .map(fact)
     .filter((value) => value !== undefined);
@@ -29,10 +30,10 @@ export function fakeProductText(request: unknown): string | undefined {
     write: `${[name, ...known].join('. ')}.`,
     improve: current,
     shorten: current.slice(0, Math.ceil(current.length / 2)),
-    translate: `In English: ${current}`,
+    translate: `${into}: ${current}`,
   };
   const text = {
-    name: `In English: ${name}`,
+    name: `${into}: ${name}`,
     description: `${descriptions[fact('Task') ?? ''] ?? ''}\n\n${FAKE_TEXT_NOTE}`,
   };
   const { required } = parsed.data.output_config.format.schema;

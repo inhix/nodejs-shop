@@ -12,15 +12,17 @@ import { HINT_FIELD, productTextRequest, suggestText } from './product-text-requ
 import type { ProductTextProblem } from './product-text-request';
 import { StaffRichText } from '../staff/rich-text/staff-rich-text';
 
-/** The form's fields a suggestion goes into: a translation into the English ones. */
+/** The form's fields a suggestion goes into: a translation into its language's own. */
 const TARGETS = {
   uk: { name: 'nameUk', description: 'descriptionUk' },
   en: { name: 'nameEn', description: 'descriptionEn' },
+  ru: { name: 'nameRu', description: 'descriptionRu' },
 } as const;
 
 const ACTIONS: Readonly<Record<keyof typeof TARGETS, readonly ProductTextAction[]>> = {
   uk: ['write', 'improve', 'shorten'],
   en: ['translate'],
+  ru: ['translate'],
 };
 
 type State =
@@ -50,7 +52,10 @@ export function ProductTextHelper({ language, product, categories }: ProductText
     const form = box.current?.closest('form');
     if (working || form == null) return;
     setState({ at: 'working', action });
-    const request = productTextRequest(action, new FormData(form), product, categories);
+    const request = {
+      ...productTextRequest(action, new FormData(form), product, categories),
+      ...(language !== 'uk' && { into: language }),
+    };
     const answer = await suggestText(request);
     setState(
       answer.ok
@@ -116,7 +121,7 @@ export function ProductTextHelper({ language, product, categories }: ProductText
         {state.at === 'suggested' && (
           <Suggestion
             text={state.text}
-            english={language === 'en'}
+            language={language}
             onInsert={insert}
             onCancel={() => {
               setState({ at: 'rest' });
@@ -135,17 +140,17 @@ export function ProductTextHelper({ language, product, categories }: ProductText
 
 interface SuggestionProps {
   text: ProductText;
-  english: boolean;
+  language: keyof typeof TARGETS;
   onInsert: (text: ProductText) => void;
   onCancel: () => void;
 }
 
-function Suggestion({ text, english, onInsert, onCancel }: SuggestionProps) {
+function Suggestion({ text, language, onInsert, onCancel }: SuggestionProps) {
   const t = useTranslations('ProductTexts');
   return (
     <div className="flex flex-col gap-3 bg-muted p-4 text-sm">
       <p className="font-medium">{t('suggestion')}</p>
-      <div lang={english ? 'en' : undefined} className="flex flex-col gap-2 break-words">
+      <div lang={language} className="flex flex-col gap-2 break-words">
         {text.name !== undefined && <p className="font-medium">{text.name}</p>}
         {text.description !== undefined && <StaffRichText text={text.description} heading={3} />}
       </div>

@@ -1,6 +1,7 @@
-import { MAX_EXTRA_SPECS } from '@shop/contracts';
-import type { LocalizedText } from '@shop/contracts';
+import { LOCALES, MAX_EXTRA_SPECS } from '@shop/contracts';
+import type { Locale, LocalizedText } from '@shop/contracts';
 
+import { fieldIn, fieldsWith, inEvery, localized } from '../staff/languages';
 import {
   compositionIn,
   DETAIL_FIELDS,
@@ -29,17 +30,17 @@ export function fieldsIn({ extra }: Pick<DetailValues, 'extra'>): LocalizedText[
   const rows = extraRowsIn(extra).filter(({ labelUk }) => labelUk.trim() !== '');
   return rows
     .filter((row, index) => rows.findIndex((other) => sameLabel(row, other)) === index)
-    .map(({ labelUk, labelEn }) => ({
-      uk: labelUk.trim(),
-      ...(labelEn.trim() !== '' && { en: labelEn.trim() }),
-    }));
+    .map((row) => {
+      const trimmed = LOCALES.map((language) => [language, row[fieldIn(language, 'label')].trim()]);
+      return localized(Object.fromEntries(trimmed) as Record<Locale, string>);
+    });
 }
 
 /** The form with rows for these fields, empty where the product had none. Nothing typed changes. */
 export function withFields(values: DetailValues, fields: readonly LocalizedText[]): Filled {
   return withRows(
     values,
-    fields.map(({ uk, en = '' }) => ({ ...EMPTY_ROW, labelUk: uk, labelEn: en })),
+    fields.map((field) => ({ ...EMPTY_ROW, ...fieldsWith('label', field) })),
     (typed) => typed,
   );
 }
@@ -48,8 +49,8 @@ export function withFields(values: DetailValues, fields: readonly LocalizedText[
 export function withValues(values: DetailValues, from: DetailValues): Filled {
   const filled = { ...values };
   for (const name of DETAIL_FIELDS) if (from[name] !== '') filled[name] = from[name];
-  // A care text's two languages are one fact.
-  if (from.careUk !== '') filled.careEn = from.careEn;
+  // A care text is one fact in all its languages.
+  if (from.careUk !== '') for (const name of inEvery('care')) filled[name] = from[name];
   if (compositionIn(from.composition).length === 0) filled.composition = values.composition;
   return withRows(
     { ...filled, extra: values.extra },

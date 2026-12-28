@@ -3,6 +3,8 @@ import { productTextSchema, textImages } from '@shop/contracts';
 import { ADMIN_NAMES } from '@shop/staff-guide';
 import type { z } from 'zod';
 
+const LANGUAGES = { en: 'English', ru: 'Russian' } as const;
+
 /** The same for every product text. The shop's voice was decided in #563. */
 export const PRODUCT_TEXT_RULES = `You write product texts for an online shop in Ukraine that sells fabric by the metre, and some clothes. A member of staff reads your text and decides whether to use it.
 
@@ -22,7 +24,7 @@ Tasks:
 - write: a description in Ukrainian, 2 to 4 sentences: what the fabric is like, and what to sew from it. For clothes: what it is like, and when to wear it. With few facts, one sentence is enough.
 - improve: the current description in better Ukrainian. Keep every fact and about the same length; correct mistakes, clumsy phrases and advertising phrases. Facts in the current description count as given.
 - shorten: the current description at no more than half its length. Keep the facts that help to choose.
-- translate: the name, and the current description if there is one, in natural English. Add and drop nothing; keep the paragraphs.`;
+- translate: the name, and the current description if there is one, into the language after "Into", as someone who sells fabric in that language would write it. Add and drop nothing; keep the paragraphs. Into Russian: Russian words for fabrics, not Ukrainian ones in Russian letters.`;
 
 /** What the answer must look like: only what the task asks for. */
 export function productTextShape(request: ProductTextRequest): z.ZodType<ProductText> {
@@ -49,6 +51,7 @@ export function productTextTask(request: ProductTextRequest): string {
   const { category, composition, widthCm, densityGsm, pattern, colors } = product;
   const facts: readonly (readonly [string, string | undefined])[] = [
     ['Task', action],
+    ['Into', action === 'translate' ? LANGUAGES[request.into ?? 'en'] : undefined],
     ['Name', product.name],
     ['Category', category],
     [

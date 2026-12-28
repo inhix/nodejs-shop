@@ -1,11 +1,12 @@
 'use client';
 
-import { SHOP_LOCALES, MAX_EXTRA_SPECS } from '@shop/contracts';
+import { LOCALES, MAX_EXTRA_SPECS } from '@shop/contracts';
 import { Button, Input } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
 import { InLanguage, OriginalText } from '../staff/language-tabs';
+import { TRANSLATIONS } from '../staff/languages';
 import type { ListField } from '../staff/languages';
 import { EMPTY_ROW, extraRowsIn, extraText } from './product-details-input';
 import type { TypedExtraRow } from './product-details-input';
@@ -25,6 +26,10 @@ const COLUMNS = {
   en: [
     ['labelEn', 'labelUk'],
     ['valueEn', 'valueUk'],
+  ],
+  ru: [
+    ['labelRu', 'labelUk'],
+    ['valueRu', 'valueUk'],
   ],
 } as const;
 
@@ -56,11 +61,12 @@ export function ExtraRowsField({ value, error }: ExtraRowsFieldProps) {
       <InLanguage language="uk">
         <p className="text-sm text-muted-foreground">{t('extraHint')}</p>
       </InLanguage>
-      {rows.length === 0 && (
-        <InLanguage language="en">
-          <p className="text-sm text-muted-foreground">{t('extraNone')}</p>
-        </InLanguage>
-      )}
+      {rows.length === 0 &&
+        TRANSLATIONS.map((language) => (
+          <InLanguage key={language} language={language}>
+            <p className="text-sm text-muted-foreground">{t('extraNone')}</p>
+          </InLanguage>
+        ))}
       <input type="hidden" name="extra" value={extraText(rows.map(({ row }) => row))} />
       {rows.map(({ key, row }, index) => (
         <div
@@ -69,7 +75,7 @@ export function ExtraRowsField({ value, error }: ExtraRowsFieldProps) {
           aria-label={t('extraRow', { number: index + 1 })}
           className="flex flex-col gap-2 border-l-2 pl-4"
         >
-          {SHOP_LOCALES.map((language) => (
+          {LOCALES.map((language) => (
             <InLanguage key={language} language={language} className="grid grid-cols-2 gap-2">
               {COLUMNS[language].map(([column, original]) => (
                 <div key={column} className="flex flex-col gap-3">

@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import { CategoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
+import { fieldIn, TRANSLATIONS } from '../staff/languages';
 import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { RichTextField } from '../staff/rich-text/rich-text-field';
@@ -96,27 +97,29 @@ export function ProductForm({
               <ProductTextHelper language="uk" product={product} categories={categories} />
             )}
           </InLanguage>
-          <InLanguage language="en">
-            <FormField
-              {...field('nameEn')}
-              defaultValue={values.nameEn}
-              maxLength={200}
-              autoComplete="off"
-              lang="en"
-              hint={t('englishHint')}
-            />
-            <Original name="name" />
-            <RichTextField
-              {...field('descriptionEn')}
-              defaultValue={values.descriptionEn}
-              disabled={pending}
-              lang="en"
-            />
-            <Original name="description" formatted />
-            {canSuggest && (
-              <ProductTextHelper language="en" product={product} categories={categories} />
-            )}
-          </InLanguage>
+          {TRANSLATIONS.map((language) => (
+            <InLanguage key={language} language={language}>
+              <FormField
+                {...field(fieldIn(language, 'name'))}
+                defaultValue={values[fieldIn(language, 'name')]}
+                maxLength={200}
+                autoComplete="off"
+                lang={language}
+                hint={t(`translationHint.${language}`)}
+              />
+              <Original name="name" />
+              <RichTextField
+                {...field(fieldIn(language, 'description'))}
+                defaultValue={values[fieldIn(language, 'description')]}
+                disabled={pending}
+                lang={language}
+              />
+              <Original name="description" formatted />
+              {canSuggest && (
+                <ProductTextHelper language={language} product={product} categories={categories} />
+              )}
+            </InLanguage>
+          ))}
           <SelectField {...field('categoryId')} value={values.categoryId}>
             <CategoryOptions options={categories} />
           </SelectField>

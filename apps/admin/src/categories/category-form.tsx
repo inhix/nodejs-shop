@@ -7,6 +7,7 @@ import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
 import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
+import { fieldIn, TRANSLATIONS } from '../staff/languages';
 import { keepingTyped } from '../staff/lost-answer';
 import { RichTextField } from '../staff/rich-text/rich-text-field';
 import { SearchTextsFields } from '../staff/search-texts-fields';
@@ -38,7 +39,7 @@ interface CategoryFormProps {
   parentId?: string;
 }
 
-/** Both names, the parent, the page's address (#443) and, once saved, its texts (#630). */
+/** The names, the parent, the page's address (#443) and, once saved, its texts (#630). */
 export function CategoryForm({ category, parents, parentId = '' }: CategoryFormProps) {
   const t = useTranslations('CategoryForm');
   const [state, run, pending] = useActionState(send, {});
@@ -77,7 +78,8 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
                 <p>
                   {t('now', {
                     name: category.name.uk,
-                    english: category.name.en ?? t('noEnglish'),
+                    english: category.name.en ?? t('noName'),
+                    russian: category.name.ru ?? t('noName'),
                     parent:
                       parents.find((parent) => parent.id === category.parentId)?.name ?? t('top'),
                     slug: category.slug,
@@ -122,17 +124,19 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
             required
           />
         </InLanguage>
-        <InLanguage language="en">
-          <FormField
-            {...field('nameEn')}
-            defaultValue={values.nameEn}
-            maxLength={200}
-            autoComplete="off"
-            lang="en"
-            hint={t('nameEnHint')}
-          />
-          <Original name="name" />
-        </InLanguage>
+        {TRANSLATIONS.map((language) => (
+          <InLanguage key={language} language={language}>
+            <FormField
+              {...field(fieldIn(language, 'name'))}
+              defaultValue={values[fieldIn(language, 'name')]}
+              maxLength={200}
+              autoComplete="off"
+              lang={language}
+              hint={t(`translationHint.${language}`)}
+            />
+            <Original name="name" />
+          </InLanguage>
+        ))}
         <SelectField {...field('parentId')} value={values.parentId}>
           <option value="">{t('top')}</option>
           <CategoryOptions options={parents} />
@@ -164,15 +168,17 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
                 hint={t('descriptionHint')}
               />
             </InLanguage>
-            <InLanguage language="en">
-              <RichTextField
-                {...field('descriptionEn')}
-                defaultValue={values.descriptionEn}
-                disabled={pending}
-                lang="en"
-              />
-              <Original name="description" formatted />
-            </InLanguage>
+            {TRANSLATIONS.map((language) => (
+              <InLanguage key={language} language={language}>
+                <RichTextField
+                  {...field(fieldIn(language, 'description'))}
+                  defaultValue={values[fieldIn(language, 'description')]}
+                  disabled={pending}
+                  lang={language}
+                />
+                <Original name="description" formatted />
+              </InLanguage>
+            ))}
             <SearchTextsFields
               path={`/catalog/${category.slug}`}
               saved={now}

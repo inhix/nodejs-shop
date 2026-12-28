@@ -31,6 +31,7 @@ test("a product's texts are edited one language at a time, and saved together", 
   const languages = page.getByRole('group', { name: 'Мова текстів' });
   const ukrainian = languages.getByRole('button', { name: /Українська/ });
   const english = languages.getByRole('button', { name: /Англійська/ });
+  const russian = languages.getByRole('button', { name: /Російська/ });
   const save = page.getByRole('button', { name: 'Зберегти', exact: true });
   const nameUk = page.getByLabel('Назва українською');
   const nameEn = page.getByLabel('Назва англійською').first();
@@ -44,8 +45,10 @@ test("a product's texts are edited one language at a time, and saved together", 
 
   await english.click();
   await expect(nameUk).toBeHidden();
-  await expect(page.getByText(`Українською: Батист білий ${code}`)).toBeVisible();
-  await page.getByText('Показати українською').click();
+  await expect(
+    page.getByText(`Українською: Батист білий ${code}`).filter({ visible: true }),
+  ).toBeVisible();
+  await page.getByText('Показати українською').filter({ visible: true }).click();
   await expect(page.getByRole('strong').filter({ visible: true })).toHaveText('легкий');
   // What has no language is there in both.
   await page.getByLabel('Ширина, см').fill('150');
@@ -70,8 +73,16 @@ test("a product's texts are edited one language at a time, and saved together", 
   await expect(page.getByText('Введіть назву.')).toBeInViewport();
 
   await nameUk.fill(`Батист ${code}`);
+  await russian.click();
+  await expect(nameEn).toBeHidden();
+  await expect(russian).toHaveText(/4 без перекладу/);
+  await page.getByLabel('Назва російською').first().fill(`Батист тонкий ${code}`);
+  await row.getByLabel('Значення російською').fill('полотняное');
+  await checkAccessibility(page, testInfo, 'a product in Russian');
   await save.click();
   await expect(page.getByText('Збережено.')).toBeVisible();
+  // Saved from the Russian tab, which stays open.
+  await expect(russian).toHaveText(/2 без перекладу/);
   await expect(ukrainian).toHaveText('Українська');
   await expect(english).toHaveText(/1 без перекладу/);
   await page.reload();
@@ -81,6 +92,9 @@ test("a product's texts are edited one language at a time, and saved together", 
   await expect(nameEn).toHaveValue(`Batiste ${code}`);
   await expect(row.getByLabel('Назва англійською')).toHaveValue('Weave');
   await expect(row.getByLabel('Значення англійською')).toHaveValue('plain');
+  await russian.click();
+  await expect(page.getByLabel('Назва російською').first()).toHaveValue(`Батист тонкий ${code}`);
+  await expect(row.getByLabel('Значення російською')).toHaveValue('полотняное');
   await context.close();
 });
 
@@ -116,7 +130,7 @@ test('categories and templates have the same switch', async ({ browser, staff },
   await page.getByLabel('Назва поля').fill('Країна');
   await expect(english).toHaveText(/1 без перекладу/);
   await english.click();
-  await expect(page.getByText('Українською: Країна')).toBeVisible();
+  await expect(page.getByText('Українською: Країна').filter({ visible: true })).toBeVisible();
   await page.getByLabel('Назва англійською').fill('Country');
   await expect(english).toHaveText('Англійська');
   await page.getByRole('button', { name: 'Зберегти шаблон' }).click();

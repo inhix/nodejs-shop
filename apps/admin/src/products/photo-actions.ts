@@ -1,6 +1,8 @@
 'use server';
 
 import {
+  DEFAULT_LOCALE,
+  LOCALES,
   addImageRequestSchema,
   adminProductImageListSchema,
   adminProductImageSchema,
@@ -17,6 +19,7 @@ import { refresh } from 'next/cache';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
+import { fieldIn, lacksUkrainian, textFrom } from '../staff/languages';
 import { droppedIds, movedIds, pressedSchema } from '../staff/list-order';
 import { errorsOf, targetSchema, typedIn } from './form-input';
 import { PHOTO_FIELDS, photoProblemOf } from './photo-state';
@@ -26,7 +29,6 @@ import type {
   PhotoOrderState,
   PhotoProblem,
 } from './photo-state';
-import { localized } from './product-details-input';
 
 /** Server actions can be called with anything, so each checks its arguments. */
 
@@ -104,19 +106,23 @@ export async function savePhoto(
   const typed = typedIn(form, PHOTO_FIELDS);
   const target = targetSchema.safeParse({ id: form.get('id'), version: form.get('version') });
   if (!target.success) return { problem: 'generic', typed };
-  if (typed.altUk === '' && typed.altEn !== '') {
+  if (lacksUkrainian(typed, 'alt')) {
     return { errors: { altUk: 'alt_uk_required' }, typed };
   }
   const { id, version } = target.data;
   const body = updateImageRequestSchema.safeParse({
     version,
-    alt: typed.altUk === '' ? null : localized(typed.altUk, typed.altEn),
+    alt: typed.altUk === '' ? null : textFrom(typed, 'alt'),
     variantId: typed.variantId === '' ? null : typed.variantId,
   });
   if (!body.success) {
     const errors = errorsOf(
       body.error.issues,
-      (path) => [path === 'alt.en' ? 'altEn' : 'altUk', 'alt_invalid'] as const,
+      (path) =>
+        [
+          fieldIn(LOCALES.find((language) => path === `alt.${language}`) ?? DEFAULT_LOCALE, 'alt'),
+          'alt_invalid',
+        ] as const,
     );
     return { errors, typed };
   }

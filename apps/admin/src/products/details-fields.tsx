@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { Fragment, useRef, useState } from 'react';
 
 import { InLanguage, Original } from '../staff/language-tabs';
+import { fieldIn, TRANSLATIONS } from '../staff/languages';
 import { SelectField } from '../staff/select-field';
 import { CompositionField } from './composition-field';
 import { withFields } from './details-fill';
@@ -100,16 +101,18 @@ export function DetailsFields({
             placeholder={t('carePlaceholder')}
           />
         </InLanguage>
-        <InLanguage language="en">
-          <FormField
-            {...field('careEn')}
-            defaultValue={values.careEn}
-            maxLength={200}
-            autoComplete="off"
-            lang="en"
-          />
-          <Original name="care" />
-        </InLanguage>
+        {TRANSLATIONS.map((language) => (
+          <InLanguage key={language} language={language}>
+            <FormField
+              {...field(fieldIn(language, 'care'))}
+              defaultValue={values[fieldIn(language, 'care')]}
+              maxLength={200}
+              autoComplete="off"
+              lang={language}
+            />
+            <Original name="care" />
+          </InLanguage>
+        ))}
         <ExtraRowsField value={values.extra} error={field('extra').error} />
       </Fragment>
       {byLength && (

@@ -115,6 +115,9 @@ describe('product texts (#563)', () => {
       name: 'In English: Льон',
       description: `In English: Опис.\n\nЩе один.\n\n${FAKE_TEXT_NOTE}`,
     });
+    const russian = await suggest(headers, { ...translate, into: 'ru' });
+    expect(russian.json()).toEqual({ name: 'По-русски: Льон' });
+    expect((await suggest(headers, { ...translate, into: 'uk' })).statusCode).toBe(400);
   });
 
   it('is for those who may edit products', async () => {

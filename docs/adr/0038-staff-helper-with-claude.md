@@ -36,7 +36,8 @@ The shop stores no conversation: the browser holds it and sends it along. Logs h
 never texts. Anthropic keeps requests for 30 days, which this model requires.
 
 **It suggests product texts** (added 2026-12-25, #563), from buttons in the product form: write, improve
-or shorten the Ukrainian description, or translate the name and description into English. Route:
+or shorten the Ukrainian description, or translate the name and description into English or
+Russian. Route:
 `POST /admin/assistant/product-texts`, permission `catalog:write`, a limit of its own. Claude gets only
 what the form says and must not add facts; a field left empty or half typed is not sent. It answers in
 a fixed shape (`TextAssistant.compose`), checked against our contract. The API saves nothing: the
