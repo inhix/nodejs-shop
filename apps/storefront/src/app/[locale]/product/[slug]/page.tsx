@@ -123,7 +123,7 @@ export default async function ProductPage({ params }: PageProps<'/[locale]/produ
           only: there nothing else is in its column. Where the specs span both columns (a long
           list, or below 1024 px) it scrolls away, or it would slide over them.
         */}
-        <div className={cn(sideSpecs && 'lg:sticky lg:top-6 lg:row-span-2')}>
+        <div className={cn(sideSpecs && 'lg:sticky lg:top-24 lg:row-span-2')}>
           <Suspense fallback={<ProductGallery {...gallery} requestedVariantId={null} />}>
             <SelectedVariantGallery {...gallery} />
           </Suspense>

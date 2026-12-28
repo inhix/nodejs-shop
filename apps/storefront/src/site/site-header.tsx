@@ -10,12 +10,14 @@ import { CatalogNavMenu } from './catalog-nav-menu';
 import { HeaderSearch } from './header-search';
 import { NAV_ITEMS } from './nav-items';
 import { SiteMenu } from './site-menu';
+import { StickyHeader } from './sticky-header';
 
 /**
  * The site header in design E1 (#349, ADR 0030), with the shop's logo if it has one (#666):
  * - from 1024 px: the shop's name, the main sections, search, "Увійти" and "Кошик · 2";
  * - 768–1023 px: the menu button, the name, search, and account and cart icons;
  * - below 768 px: the same, with search on its own row, so the page never widens (#342).
+ * It stays on the screen while the page scrolls (#735).
  */
 export function SiteHeader({
   shopName,
@@ -28,7 +30,7 @@ export function SiteHeader({
 }) {
   const t = useTranslations();
   return (
-    <header className="border-b border-foreground">
+    <StickyHeader>
       <div className="mx-auto flex max-w-310 flex-wrap items-center gap-x-1 gap-y-2 px-2 py-2 md:gap-x-3 md:px-6 lg:px-8 lg:gap-x-6 lg:py-3">
         <SiteMenu languages={languages} />
         <Link
@@ -69,6 +71,6 @@ export function SiteHeader({
         <AccountLink />
         <CartLink />
       </div>
-    </header>
+    </StickyHeader>
   );
 }

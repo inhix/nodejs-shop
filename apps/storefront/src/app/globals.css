@@ -10,3 +10,17 @@
 [data-slot='input'] {
   height: 2.75rem;
 }
+
+/*
+ * The header stays on the screen (#735): what the keyboard's focus scrolls to stops below it. The
+ * header is two rows tall on phones, one from 768 px. Not `scroll-padding` on the page: that
+ * counts for the header's own search too, and the page would jump whenever it is used.
+ */
+:is(main, footer) :is(a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-top: 7.5rem;
+}
+@media (width >= 48rem) {
+  :is(main, footer) :is(a, button, input, select, textarea, summary, [tabindex]) {
+    scroll-margin-top: 5.5rem;
+  }
+}
