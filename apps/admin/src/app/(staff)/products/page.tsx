@@ -10,7 +10,6 @@ import { getApiClient } from '../../../api-client';
 import { categoryOptions } from '../../../categories/category-tree';
 import { loadCategories } from '../../../categories/load-categories';
 import { parseProductsView, productsHref, toApiQuery } from '../../../products/list-query';
-import { ProductFilters } from '../../../products/product-filters';
 import { ProductResults } from '../../../products/product-results';
 import { requireStaff } from '../../../staff/current-staff';
 
@@ -67,7 +66,6 @@ export default async function ProductsPage({ searchParams }: PageProps<'/product
           <AlertDescription>{t('deleted')}</AlertDescription>
         </Alert>
       )}
-      <ProductFilters view={view} categories={categories} />
       <ProductResults view={view} loaded={loaded} categories={categories} />
     </div>
   );

@@ -11,6 +11,8 @@ export function useProductWords() {
   const money = (value: Money) => formatMoney(value, 'uk');
   return {
     amount,
+    /** As staff enter it: per piece, or per metre of fabric. */
+    money: (value: Money, measure: Measure): string => `${money(value)}${unit(measure)}`,
     price: ({ pricePerMetre, price, measure }: AdminVariant): string =>
       `${money(pricePerMetre ?? price)}${unit(measure)}`,
     priceRange: ({ price: { from, to }, measure }: AdminProductSummary): string =>
