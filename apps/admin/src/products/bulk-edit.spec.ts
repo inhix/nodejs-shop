@@ -212,9 +212,7 @@ describe('what staff see', () => {
         timeZone: 'Europe/Kyiv',
         children: element,
       }),
-    )
-      .replaceAll(/[\u00a0\u202f]|&nbsp;/g, ' ')
-      .replaceAll(/<[^>]*>/g, '');
+    ).replaceAll(/[\u00a0\u202f]|&nbsp;/g, ' ');
 
   it('old and new values, warnings, and why the rest stays', () => {
     const same = {
@@ -232,12 +230,15 @@ describe('what staff see', () => {
       }),
     );
     for (const text of [
-      '239,00 ₴/м →  стане 263,00 ₴/м',
-      'Чернетка →  стане У продажу',
+      '>239,00 ₴/м<',
+      '>263,00 ₴/м<',
+      '>Чернетка<',
+      '>У продажу<',
       'Немає фото',
       'Змінити 2 товари',
       'Залишаться як є: 1',
-      'Нитка — уже так і є',
+      'Нитка<',
+      '— уже так і є',
     ]) {
       expect(shown).toContain(text);
     }
@@ -255,6 +256,6 @@ describe('what staff see', () => {
       }),
     );
     expect(shown).toContain('Змінено товарів: 1.');
-    expect(shown).toContain('Ґудзик: його щойно змінив хтось інший');
+    expect(shown).toMatch(/Ґудзик<\/a>: його щойно змінив хтось інший/);
   });
 });
