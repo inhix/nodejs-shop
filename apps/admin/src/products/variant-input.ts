@@ -11,6 +11,9 @@ export const VARIANT_FIELDS = [
   'other',
   'sku',
   'price',
+  'salePrice',
+  'saleStartsOn',
+  'saleEndsOn',
   'family',
   'secondFamily',
   'swatchHex',
@@ -30,6 +33,10 @@ export type VariantFieldProblem =
   | 'sku_taken'
   | 'price_format'
   | 'price_step'
+  | 'sale_not_lower'
+  | 'sale_over'
+  | 'day_required'
+  | 'ends_before'
   | 'family_twice'
   | 'swatch_format'
   | 'length_format'
@@ -110,17 +117,33 @@ export function otherOptionsIn(text: string): z.infer<typeof otherSchema> {
 export function variantFieldsOf(variant?: AdminVariant): Record<VariantField, string> {
   const { color = '', size = '', ...other } = variant?.attributes ?? {};
   const price = variant === undefined ? undefined : (variant.pricePerMetre ?? variant.price);
+  // A sale that is over is no longer in the form: saving it empty clears the record.
+  const sale = variant?.sale?.state === 'ended' ? null : variant?.sale;
+  const salePrice = sale?.pricePerMetre ?? sale?.price;
   return {
     color,
     size,
     other: JSON.stringify(Object.entries(other)),
     sku: variant?.sku ?? '',
     price: price === undefined ? '' : moneyToDecimal(price).replace('.', ','),
+    salePrice: salePrice === undefined ? '' : moneyToDecimal(salePrice).replace('.', ','),
+    saleStartsOn: sale?.startsOn ?? '',
+    saleEndsOn: sale?.endsOn ?? '',
     family: variant?.colorFamilies[0] ?? '',
     secondFamily: variant?.colorFamilies[1] ?? '',
     swatchHex: variant?.swatchHex ?? '',
     minQuantity: variant === undefined ? '0,5' : quantityText('length', variant.minQuantity),
     quantityStep: variant === undefined ? '0,1' : quantityText('length', variant.quantityStep),
+  };
+}
+
+/** The typed sale (#752); no sale while all three fields are empty. */
+function saleInput({ salePrice, saleStartsOn, saleEndsOn }: TypedVariant) {
+  if (`${salePrice}${saleStartsOn}${saleEndsOn}`.trim() === '') return null;
+  return {
+    price: { amount: kopiykasOf(salePrice), currency: 'UAH' },
+    startsOn: saleStartsOn,
+    endsOn: saleEndsOn,
   };
 }
 
@@ -134,6 +157,7 @@ export function variantInput(measure: Measure, typed: TypedVariant) {
   ];
   return {
     sku: typed.sku,
+    sale: saleInput(typed),
     attributes: Object.fromEntries(options.filter(([, value]) => value.trim() !== '')),
     colorFamilies: [typed.family, typed.secondFamily].filter((family) => family !== ''),
     swatchHex: typed.swatchHex === '' ? null : typed.swatchHex,

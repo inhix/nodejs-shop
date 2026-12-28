@@ -62,6 +62,7 @@ import { imageFields, photoLinks } from './photo-sizes.js';
 import type { PhotoLink } from './photo-sizes.js';
 import { categoryHasOrHadSlug, productHasOrHadSlug } from './old-slugs.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
+import { CURRENT_PRICE, CURRENT_PRICE_OF_V } from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 import { matchingCategories, searchTerms } from './search.js';
 
@@ -586,7 +587,7 @@ export class StoreCatalogService {
         -- stored price is per 10 cm (ADR 0032). A product's variants share one measure. The
         -- cheapest variant that can be bought; of all of them only when none can (#432 Q9).
         JOIN LATERAL (
-          SELECT v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
+          SELECT ${CURRENT_PRICE_OF_V} * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
               AS price_amount,
             v.currency, v.measure,
             -- One quantity of a piece, one minimum cut of fabric (ADR 0032).
@@ -678,7 +679,7 @@ export class StoreCatalogService {
       .select({
         id: productVariants.id,
         sku: productVariants.sku,
-        priceAmount: productVariants.priceAmount,
+        priceAmount: CURRENT_PRICE,
         currency: productVariants.currency,
         measure: productVariants.measure,
         minQuantity: productVariants.minQuantity,

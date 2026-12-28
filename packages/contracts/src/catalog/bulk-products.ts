@@ -100,6 +100,8 @@ export const BULK_PREVIEW_PROBLEMS = [
   /** A price would be nothing or less. */
   'price_too_low',
   'price_too_high',
+  /** Not above the price of a sale that is on or planned (#752). */
+  'below_sale_price',
   /** Only fabric sold by length has samples. */
   'not_sold_by_length',
   /** No sample price to raise or lower. */

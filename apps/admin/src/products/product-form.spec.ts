@@ -45,6 +45,7 @@ const VARIANT: AdminProduct['variants'][number] = {
   swatchHex: null,
   stock: stock(0),
   waiting: 0,
+  sale: null,
   version: 1,
   createdAt: AT,
   updatedAt: AT,

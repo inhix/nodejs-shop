@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AdminProduct, OverviewVariant, User } from '@shop/contracts';
+import type { AdminProduct, AdminVariant, OverviewVariant, User } from '@shop/contracts';
 import { ADMIN_NAMES, guideLanguage } from '@shop/staff-guide';
 import type { AdminNames } from '@shop/staff-guide';
 import { z } from 'zod';
@@ -137,10 +137,18 @@ function productFacts({ id, name, status, variants }: AdminProduct, names: Admin
       const { amount, currency } = variant.pricePerMetre ?? variant.price;
       const price = formatMoney(amount, currency, 'uk');
       const left = (steps: number) => quantity(variant.measure, steps);
-      return `- ${variantName(variant)}: ${price}${variant.measure === 'length' ? ' за метр' : ''}, можна продати ${left(variant.stock.available)}, у замовленнях ${left(variant.stock.reserved)}`;
+      return `- ${variantName(variant)}: ${price}${variant.measure === 'length' ? ' за метр' : ''}${saleFacts(variant)}, можна продати ${left(variant.stock.available)}, у замовленнях ${left(variant.stock.reserved)}`;
     }),
     ...(variants.length > VARIANTS_SHOWN ? ['- є ще інші варіанти'] : []),
   ].join('\n');
+}
+
+const SALE_STATE = { planned: 'запланована', active: 'діє', ended: 'закінчилась' } as const;
+
+function saleFacts({ sale }: AdminVariant): string {
+  if (sale === null) return '';
+  const { amount, currency } = sale.pricePerMetre ?? sale.price;
+  return `, знижка ${SALE_STATE[sale.state]}: ${formatMoney(amount, currency, 'uk')} з ${sale.startsOn} до ${sale.endsOn} включно`;
 }
 
 function stockFacts(variant: OverviewVariant): string {

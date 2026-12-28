@@ -72,5 +72,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0053](0053-page-texts-in-the-admin.md) | The front page and the footer's pages are edited in the admin, in versions | Accepted |
 | [0054](0054-language-of-the-admin.md) | The admin in Ukrainian and Russian, each staff member's own choice | Accepted |
 | [0055](0055-back-in-stock-emails.md) | An email when a sold-out variant is back | Accepted |
+| [0056](0056-sale-prices.md) | Sale prices that start and end by themselves | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

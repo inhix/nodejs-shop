@@ -95,6 +95,20 @@ export function VariantForm({ productId, measure, variant, round = 0 }: VariantF
             maxLength={20}
             autoComplete="off"
           />
+          <fieldset className="grid items-start gap-4 border p-4 sm:col-span-2 sm:grid-cols-3">
+            <legend className="px-1 font-medium">{t('sale')}</legend>
+            <FormField
+              {...field('salePrice')}
+              label={t(`salePrices.${measure}`)}
+              defaultValue={values.salePrice}
+              inputMode="decimal"
+              maxLength={20}
+              autoComplete="off"
+            />
+            <FormField {...field('saleStartsOn')} type="date" defaultValue={values.saleStartsOn} />
+            <FormField {...field('saleEndsOn')} type="date" defaultValue={values.saleEndsOn} />
+            <p className="text-muted-foreground sm:col-span-3">{t('saleHint')}</p>
+          </fieldset>
           {measure === 'length' && (
             <>
               <FormField

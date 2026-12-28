@@ -8,6 +8,8 @@ import { sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { CURRENT_PRICE_OF_V } from './sale-price.js';
+
 /** One category as `categorySummaries` returns it. The totals are `null` when it is empty. */
 export const categorySummaryRowSchema = z.object({
   id: z.uuid(),
@@ -53,7 +55,7 @@ export function categorySummaries(available: SQL, ids?: readonly string[]): SQL 
           sql`, `,
         )}]::uuid[])`;
   // Per piece, or per metre for fabric, whose stored price is per 10 cm (ADR 0032).
-  const price = sql`v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END`;
+  const price = sql`${CURRENT_PRICE_OF_V} * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END`;
   const inStock = sql`stock.available >= v.min_quantity`;
   return sql`
     WITH RECURSIVE tree AS (

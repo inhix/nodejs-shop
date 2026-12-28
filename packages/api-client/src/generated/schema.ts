@@ -2713,6 +2713,8 @@ export interface components {
             measure?: "piece";
             sku: components["schemas"]["Sku"];
             price: components["schemas"]["PriceInput"];
+            /** @default null */
+            sale?: components["schemas"]["VariantSaleInput"] | null;
             /** @default {} */
             attributes?: components["schemas"]["VariantAttributes"];
             /** @default [] */
@@ -2726,6 +2728,17 @@ export interface components {
             /** @constant */
             currency: "UAH";
         };
+        VariantSaleInput: {
+            price: {
+                amount: number;
+                /** @constant */
+                currency: "UAH";
+            };
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string;
+        };
         VariantAttributes: {
             [key: string]: string;
         };
@@ -2736,6 +2749,8 @@ export interface components {
             measure: "length";
             sku: components["schemas"]["Sku"];
             pricePerMetre: components["schemas"]["PricePerMetreInput"];
+            /** @default null */
+            sale?: components["schemas"]["VariantSaleInput"] | null;
             /**
              * @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`.
              * @default 5
@@ -2878,6 +2893,7 @@ export interface components {
             sku?: components["schemas"]["Sku"];
             price?: components["schemas"]["PriceInput"];
             pricePerMetre?: components["schemas"]["PricePerMetreInput"];
+            sale?: components["schemas"]["VariantSaleInput"] | null;
             /** @description In 10 cm steps (5 = 0.5 m); a multiple of `quantityStep`. */
             minQuantity?: number;
             quantityStep?: number;
@@ -3799,6 +3815,7 @@ export interface components {
             minQuantity: number;
             quantityStep: number;
             pricePerMetre: components["schemas"]["Money"] | null;
+            sale: components["schemas"]["VariantSale"] | null;
             attributes: components["schemas"]["VariantAttributes"];
             colorFamilies: components["schemas"]["ColorFamily"][];
             swatchHex: string | null;
@@ -3809,6 +3826,16 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        VariantSale: {
+            price: components["schemas"]["Money"];
+            pricePerMetre: components["schemas"]["Money"] | null;
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string;
+            /** @enum {string} */
+            state: "planned" | "active" | "ended";
         };
         /** @description In pieces, or in steps of 10 cm of fabric: 500 is 50 m. */
         Stock: {
@@ -3865,7 +3892,7 @@ export interface components {
                 before: components["schemas"]["Money"];
                 after: components["schemas"]["Money"];
             }[];
-            problem: ("unchanged" | "price_too_low" | "price_too_high" | "not_sold_by_length" | "no_sample_price") | null;
+            problem: ("unchanged" | "price_too_low" | "price_too_high" | "below_sale_price" | "not_sold_by_length" | "no_sample_price") | null;
             warnings: ("no_photo" | "no_stock")[];
         };
         BulkProductResponse: {

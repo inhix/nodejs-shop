@@ -19,6 +19,7 @@ import {
   RefreshShopSettingsJob,
   RefreshShopStockJob,
 } from '../catalog/refresh-shop.job.js';
+import { SaleDaysJob } from '../catalog/sale-days.job.js';
 import { SearchCleanupJob } from '../catalog/search-cleanup.job.js';
 import { CheckoutJobsModule } from '../checkout/checkout.module.js';
 import { OrderExpiryJob } from '../checkout/order-expiry.job.js';
@@ -191,6 +192,7 @@ export class WorkerModule {
             BackInStockRetentionJob,
             RefreshShopJob,
             RefreshShopStockJob,
+            SaleDaysJob,
             RefreshShopSettingsJob,
             ReservedCheckJob,
             DirectorySyncJob,

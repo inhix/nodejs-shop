@@ -55,6 +55,7 @@ import {
 } from './editing.js';
 import { firstImages, imagesOf, toAdminImages } from './images.js';
 import { imageFields, photoLinks } from './photo-sizes.js';
+import { saleBeside, saleColumns, storedSale, storedSaleOf, toVariantSale } from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 import { rememberProductSlug } from './old-slugs.js';
 import { TextImagesService } from './text-images.service.js';
@@ -81,6 +82,9 @@ const VARIANT_COLUMNS = {
   sku: productVariants.sku,
   priceAmount: productVariants.priceAmount,
   currency: productVariants.currency,
+  salePriceAmount: productVariants.salePriceAmount,
+  saleStartsOn: productVariants.saleStartsOn,
+  saleEndsOn: productVariants.saleEndsOn,
   attributes: productVariants.attributes,
   measure: productVariants.measure,
   minQuantity: productVariants.minQuantity,
@@ -107,6 +111,9 @@ interface VariantRow {
   sku: string;
   priceAmount: number;
   currency: string;
+  salePriceAmount: number | null;
+  saleStartsOn: string | null;
+  saleEndsOn: string | null;
   attributes: VariantAttributes;
   measure: Measure;
   minQuantity: number;
@@ -134,6 +141,7 @@ function toAdminVariant(row: VariantRow, stock: Stock, waiting: number): AdminVa
       row.measure === 'length'
         ? { amount: pricePerMetre(row.priceAmount), currency: row.currency }
         : null,
+    sale: toVariantSale(row),
     attributes: row.attributes,
     colorFamilies: row.colorFamilies,
     swatchHex: row.swatchHex,
@@ -299,19 +307,24 @@ async function orConflict<T>(write: Promise<T>): Promise<T> {
  * The row for a new variant. Fabric's price per metre is stored per 10 cm, its quantity of one
  * (ADR 0032); the input schema already made it a multiple of 10 kopiykas.
  */
-function variantValues(productId: string, input: VariantInput) {
+function variantValues(productId: string, input: VariantInput, pointer = '') {
+  const priceAmount =
+    input.measure === 'length' ? pricePerStep(input.pricePerMetre.amount) : input.price.amount;
   const common = {
     productId,
     sku: input.sku,
     attributes: input.attributes,
     colorFamilies: input.colorFamilies,
     swatchHex: input.swatchHex,
+    priceAmount,
+    ...saleColumns(
+      saleBeside(priceAmount, storedSale(input.measure, input.sale, `${pointer}/sale`)),
+    ),
   };
   return input.measure === 'length'
     ? {
         ...common,
         measure: input.measure,
-        priceAmount: pricePerStep(input.pricePerMetre.amount),
         currency: input.pricePerMetre.currency,
         minQuantity: input.minQuantity,
         quantityStep: input.quantityStep,
@@ -319,7 +332,6 @@ function variantValues(productId: string, input: VariantInput) {
     : {
         ...common,
         measure: input.measure,
-        priceAmount: input.price.amount,
         currency: input.price.currency,
       };
 }
@@ -528,7 +540,11 @@ export class AdminProductsService {
       const variants = await orConflict(
         tx
           .insert(productVariants)
-          .values(request.variants.map((variant) => variantValues(product.id, variant)))
+          .values(
+            request.variants.map((variant, index) =>
+              variantValues(product.id, variant, `/variants/${String(index)}`),
+            ),
+          )
           .returning(VARIANT_COLUMNS),
       );
 
@@ -729,9 +745,16 @@ export class AdminProductsService {
             amount: pricePerStep(request.pricePerMetre.amount),
             currency: request.pricePerMetre.currency,
           };
+    const saleBefore = storedSaleOf(current);
+    const sale = saleBeside(
+      price?.amount ?? current.priceAmount,
+      request.sale === undefined ? saleBefore : storedSale(current.measure, request.sale),
+      saleBefore,
+    );
     const changes = changedFields(
       {
         sku: current.sku,
+        sale: saleBefore,
         price: { amount: current.priceAmount, currency: current.currency },
         minQuantity: current.minQuantity,
         quantityStep: current.quantityStep,
@@ -741,6 +764,7 @@ export class AdminProductsService {
       },
       {
         sku: request.sku,
+        sale,
         price,
         minQuantity: request.minQuantity,
         quantityStep: request.quantityStep,
@@ -763,6 +787,7 @@ export class AdminProductsService {
         .set({
           ...(request.sku !== undefined && { sku: request.sku }),
           ...(price !== undefined && { priceAmount: price.amount, currency: price.currency }),
+          ...saleColumns(sale),
           ...(request.minQuantity !== undefined && { minQuantity: request.minQuantity }),
           ...(request.quantityStep !== undefined && { quantityStep: request.quantityStep }),
           ...(request.attributes !== undefined && { attributes: request.attributes }),
@@ -870,6 +895,9 @@ export class AdminProductsService {
           productId: { from: null, to: variant.productId },
           sku: { from: null, to: variant.sku },
           price: { from: null, to: { amount: variant.priceAmount, currency: variant.currency } },
+          ...(variant.salePriceAmount !== null && {
+            sale: { from: null, to: storedSaleOf(variant) },
+          }),
           measure: { from: null, to: variant.measure },
           minQuantity: { from: null, to: variant.minQuantity },
           quantityStep: { from: null, to: variant.quantityStep },

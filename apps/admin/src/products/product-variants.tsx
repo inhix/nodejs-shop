@@ -75,8 +75,8 @@ interface VariantItemProps {
 
 function VariantItem({ variant, only, panel, onOpen }: VariantItemProps) {
   const t = useTranslations('Product');
-  const { amount, price } = useProductWords();
-  const { measure, stock, sku, swatchHex, waiting } = variant;
+  const { amount, money, price, day } = useProductWords();
+  const { measure, stock, sku, sale, swatchHex, waiting } = variant;
   const name = Object.values(variant.attributes).join(', ') || t('onlyVariant');
   return (
     <li className="flex flex-col gap-3 py-3">
@@ -96,6 +96,15 @@ function VariantItem({ variant, only, panel, onOpen }: VariantItemProps) {
         </div>
         <div className="shrink-0 text-right tabular-nums">
           <div className="font-medium">{price(variant)}</div>
+          {sale !== null && (
+            <div className={sale.state === 'active' ? 'font-medium' : 'text-muted-foreground'}>
+              {t(`sale.${sale.state}`, {
+                price: money(sale.pricePerMetre ?? sale.price, measure),
+                from: day(sale.startsOn),
+                to: day(sale.endsOn),
+              })}
+            </div>
+          )}
           <div>{t('available', { amount: amount(measure, stock.available) })}</div>
           {stock.reserved > 0 && (
             <div className="text-muted-foreground">

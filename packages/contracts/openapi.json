@@ -20843,6 +20843,17 @@
           "price": {
             "$ref": "#/components/schemas/PriceInput"
           },
+          "sale": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariantSaleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributes": {
             "default": {},
             "$ref": "#/components/schemas/VariantAttributes"
@@ -20892,6 +20903,46 @@
         ],
         "additionalProperties": false
       },
+      "VariantSaleInput": {
+        "type": "object",
+        "properties": {
+          "price": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "currency": {
+                "type": "string",
+                "const": "UAH"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "additionalProperties": false
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "price",
+          "startsOn",
+          "endsOn"
+        ],
+        "additionalProperties": false
+      },
       "VariantAttributes": {
         "type": "object",
         "propertyNames": {
@@ -20927,6 +20978,17 @@
           },
           "pricePerMetre": {
             "$ref": "#/components/schemas/PricePerMetreInput"
+          },
+          "sale": {
+            "default": null,
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariantSaleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "minQuantity": {
             "default": 5,
@@ -21568,6 +21630,16 @@
           },
           "pricePerMetre": {
             "$ref": "#/components/schemas/PricePerMetreInput"
+          },
+          "sale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariantSaleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "minQuantity": {
             "type": "integer",
@@ -25883,6 +25955,16 @@
               }
             ]
           },
+          "sale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariantSale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributes": {
             "$ref": "#/components/schemas/VariantAttributes"
           },
@@ -25929,6 +26011,7 @@
           "minQuantity",
           "quantityStep",
           "pricePerMetre",
+          "sale",
           "attributes",
           "colorFamilies",
           "swatchHex",
@@ -25937,6 +26020,50 @@
           "version",
           "createdAt",
           "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "VariantSale": {
+        "type": "object",
+        "properties": {
+          "price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "pricePerMetre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "active",
+              "ended"
+            ]
+          }
+        },
+        "required": [
+          "price",
+          "pricePerMetre",
+          "startsOn",
+          "endsOn",
+          "state"
         ],
         "additionalProperties": false
       },
@@ -26178,6 +26305,7 @@
                   "unchanged",
                   "price_too_low",
                   "price_too_high",
+                  "below_sale_price",
                   "not_sold_by_length",
                   "no_sample_price"
                 ]
