@@ -82,6 +82,14 @@ resource "aws_iam_role_policy" "deploy" {
         Resource = ["${local.ecs}:cluster/${local.name}", "${local.ecs}:service/${local.name}/*", "${local.ecs}:task/${local.name}/*"]
       },
       {
+        # To see whether the old worker is gone. AWS has no resource to limit this by, only the cluster.
+        Sid       = "ListTheTasks"
+        Effect    = "Allow"
+        Action    = ["ecs:ListTasks"]
+        Resource  = ["*"]
+        Condition = { ArnEquals = { "ecs:cluster" = "${local.ecs}:cluster/${local.name}" } }
+      },
+      {
         Sid      = "PrepareTheNewVersion"
         Effect   = "Allow"
         Action   = ["ecs:RegisterTaskDefinition"]
