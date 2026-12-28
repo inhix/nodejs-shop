@@ -11,6 +11,7 @@ import { detailsInput } from './product-details-input';
 import { createProduct, deleteProduct, saveProduct } from './product-form-actions';
 import { fieldsOf, missingForSale } from './product-form-state';
 import { ProductForm } from './product-form';
+import { ProductVariants } from './product-variants';
 
 const { refresh, redirect } = vi.hoisted(() => ({
   refresh: vi.fn(),
@@ -472,4 +473,16 @@ describe('product actions', () => {
     await expect(deleteProduct({}, form(OLD))).rejects.toThrow('redirect /products?done=deleted');
     expect(sent).toEqual([{ call: `DELETE /admin/products/${id(1)}?version=3`, body: undefined }]);
   });
+});
+
+it.each([
+  [1, 'Чекає 1 людина'],
+  [2, 'Чекають 2 людини'],
+  [25, 'Чекають 25 людей'],
+])('says that %i wait for a sold-out variant (#751)', (waiting, words) => {
+  const variants = [{ ...VARIANT, waiting }];
+  const children = createElement(ProductVariants, { product: { ...PRODUCT, variants } });
+  const props = { locale: 'uk' as const, messages, children };
+  const shown = renderToStaticMarkup(createElement(NextIntlClientProvider, props));
+  expect(shown).toContain(words);
 });

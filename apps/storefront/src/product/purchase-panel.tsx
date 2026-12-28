@@ -6,6 +6,7 @@ import { AddSample } from '../cart/add-sample';
 import { AddToCart } from '../cart/add-to-cart';
 import { Link } from '../i18n/navigation';
 import { ShopFactsList } from '../site/shop-facts';
+import { BackInStockForm } from './back-in-stock-form';
 import type { FabricLength } from './length-picker';
 import type { VariantDimension, VariantOption } from './select-variant';
 import { selectVariant, VARIANT_PARAM, variantDimensions } from './select-variant';
@@ -46,7 +47,7 @@ function fabricLength(variant: ProductVariant): FabricLength | null {
 
 /**
  * The selected variant's price, availability and SKU, the variant picker, the add-to-cart
- * button and the shop's facts, in E1 (#361). Prices and availability are shown as the API sent
+ * button (or, sold out, the form that asks for an email when it is back, #751) and the shop's facts, in E1 (#361). Prices and availability are shown as the API sent
  * them. Renders on the server too: the page shows it with the default variant until the
  * browser reads `?variant=`.
  */
@@ -102,6 +103,7 @@ export function PurchasePanel({
         price={selected.price}
         summary={values.length > 0 ? `${productName} · ${values.join(' / ')}` : productName}
       />
+      {!selected.inStock && <BackInStockForm key={`back-${selected.id}`} variantId={selected.id} />}
       {/* Offered while the colour can be bought (ADR 0034). */}
       {samplePrice !== null && selected.inStock && (
         <AddSample

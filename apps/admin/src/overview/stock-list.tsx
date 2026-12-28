@@ -30,7 +30,12 @@ export function StockList({ name, stock: { count, items } }: StockListProps) {
                 </span>{' '}
                 <span className="text-muted-foreground">{item.sku}</span>
               </span>
-              <span className="shrink-0 tabular-nums">{amount(item.measure, item.available)}</span>
+              <span className="shrink-0 text-right tabular-nums">
+                {amount(item.measure, item.available)}
+                {item.waiting > 0 && (
+                  <span className="block font-medium">{t('waiting', { count: item.waiting })}</span>
+                )}
+              </span>
             </Link>
           </li>
         ))}

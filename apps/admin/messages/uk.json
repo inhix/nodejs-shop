@@ -230,6 +230,7 @@
       "none": "Усього вистачає: кожної тканини в продажу щонайменше 3 метри.",
       "low": "Менше 3 метрів: {count, number}",
       "soldOut": "Закінчилися: {count, number}",
+      "waiting": "{count, plural, one {Чекає # людина} few {Чекають # людини} many {Чекають # людей} other {Чекають # людини}}",
       "more": "І ще {count, number}."
     }
   },
@@ -1090,6 +1091,7 @@
     "onlyVariant": "Один варіант",
     "available": "Можна продати: {amount}",
     "reserved": "У замовленнях: {amount}",
+    "waiting": "{count, plural, one {Чекає # людина} few {Чекають # людини} many {Чекають # людей} other {Чекають # людини}}",
     "addVariant": "Додати варіант",
     "panels": {
       "edit": "Змінити",

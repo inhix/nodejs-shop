@@ -187,6 +187,16 @@
       "delivery": "Delivery of the sample is at Nova Poshta’s rates, paid on collection.",
       "returns": "A sample can be returned only if it is faulty or not the one you ordered.",
       "added": "The sample is in your cart."
+    },
+    "backInStock": {
+      "title": "Tell me when it's back",
+      "about": "We will send one email as soon as it is in stock again.",
+      "email": "Email",
+      "send": "Notify me",
+      "sending": "Saving…",
+      "done": "Done! We will write to {email} when it is back.",
+      "inStock": "This is in stock again. Reload the page to add it to your cart.",
+      "privacy": "We delete your address after that email. More in our <link>privacy policy</link>."
     }
   },
   "Cart": {
@@ -374,6 +384,15 @@
     "toAccount": "Go to your account",
     "retry": "Try again",
     "needsScript": "To confirm your email, turn on JavaScript in your browser."
+  },
+  "StopNotifications": {
+    "title": "Back-in-stock emails",
+    "stopped": "Done! You are not waiting for any product now, so there will be no more of these emails.",
+    "invalid": "This link does not work. Try opening it again from the email.",
+    "error": "We could not save your choice. Try again in a minute.",
+    "retry": "Try again",
+    "toCatalog": "Go to the catalog",
+    "needsScript": "Turn on JavaScript in your browser to stop the emails."
   },
   "Checkout": {
     "title": "Checkout",

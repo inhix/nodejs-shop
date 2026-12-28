@@ -10,19 +10,19 @@ const MIN_LENGTH = 16;
 const MAX_LENGTH = 128;
 
 /** The `token` value of a `#token=…` fragment, or `null` when there is none that could be one. */
-export function tokenFromHash(hash: string): string | null {
+export function tokenFromHash(hash: string, maxLength = MAX_LENGTH): string | null {
   const token = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash).get('token');
   if (token === null) return null;
   const trimmed = token.trim();
-  return trimmed.length >= MIN_LENGTH && trimmed.length <= MAX_LENGTH ? trimmed : null;
+  return trimmed.length >= MIN_LENGTH && trimmed.length <= maxLength ? trimmed : null;
 }
 
 /**
  * Reads the token from the address and removes the fragment at once, so it is not left in the
  * address bar, the history, or a screenshot. Browser only.
  */
-export function takeTokenFromLocation(): string | null {
-  const token = tokenFromHash(window.location.hash);
+export function takeTokenFromLocation(maxLength?: number): string | null {
+  const token = tokenFromHash(window.location.hash, maxLength);
   if (window.location.hash !== '') {
     const { pathname, search } = window.location;
     window.history.replaceState(window.history.state, '', `${pathname}${search}`);

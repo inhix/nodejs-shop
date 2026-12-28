@@ -35,8 +35,9 @@ const PHONE_QUERY = '(max-width: 767px)';
  * Adds one of the selected variant (#312, decisions 3 and 4), or the picked length of a fabric
  * (#374) with the line's total above the button (#383), and says so on the page. A plain form
  * posting to a server action, so it works before the page's scripts load, too. Disabled for a
- * variant out of stock, or a length that does not fit; the API refuses either anyway if this
- * page is stale.
+ * length that does not fit; the API refuses it anyway, and a variant that sold out meanwhile. A
+ * sold-out variant has no button, only what this form last said: the page may learn that the last
+ * piece is gone just after it was added.
  *
  * On a phone, once the button has scrolled out of view, a bar at the bottom repeats it with the
  * length and the total (#383, decision 4). Its button submits this same form (`form=`), so it
@@ -85,13 +86,17 @@ export function AddToCart({ variantId, inStock, locale, length, price, summary }
   }, [barShown]);
 
   const lengthFits = length === null || steps !== null;
-  const disabled = !inStock || pending || !lengthFits;
+  const disabled = pending || !lengthFits;
   const total =
     length === null ? price : steps === null ? null : lineTotal(length.unitPrice, steps);
   const label = pending ? t('Product.adding') : t('Product.addToCart');
 
   return (
-    <form id={formId} action={action} className="flex flex-col gap-3">
+    <form
+      id={formId}
+      action={action}
+      className={cn('flex flex-col gap-3', !inStock && state.result === 'idle' && 'hidden')}
+    >
       <input type="hidden" name="variantId" value={variantId} />
       {length !== null && inStock && (
         <>
@@ -115,15 +120,17 @@ export function AddToCart({ variantId, inStock, locale, length, price, summary }
           </p>
         </>
       )}
-      <Button
-        ref={button}
-        type="submit"
-        disabled={disabled}
-        aria-describedby="add-to-cart-status"
-        className="h-12 w-full text-[0.9375rem]"
-      >
-        {label}
-      </Button>
+      {inStock && (
+        <Button
+          ref={button}
+          type="submit"
+          disabled={disabled}
+          aria-describedby="add-to-cart-status"
+          className="h-12 w-full text-[0.9375rem]"
+        >
+          {label}
+        </Button>
+      )}
       <p id="add-to-cart-status" role="status" className="text-sm">
         {state.result === 'done' && (
           <>
