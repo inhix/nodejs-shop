@@ -35,6 +35,7 @@ test('the helper suggests a description and its translation, and only saving kee
   await expect(ukrainian).toHaveText(/підійде для штор/);
   await expect(ukrainian).toBeFocused();
 
+  await page.getByRole('button', { name: /^Англійська/ }).click();
   await translating.getByRole('button', { name: 'Перекласти з української' }).click();
   await translating.getByRole('button', { name: 'Вставити' }).click();
   await expect(page.getByLabel('Назва англійською')).toHaveValue(/^In English: Тканина/);
@@ -44,6 +45,8 @@ test('the helper suggests a description and its translation, and only saving kee
   await expect(page.getByText('Збережено.').first()).toBeVisible();
   await page.reload();
   await expect(ukrainian).toHaveText(/підійде для штор/);
+  await hydrated(page.getByRole('button', { name: /^Англійська/ }));
+  await page.getByRole('button', { name: /^Англійська/ }).click();
   await expect(english).toHaveText(/підійде для штор/);
   await context.close();
 });

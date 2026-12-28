@@ -66,6 +66,7 @@ test('what staff change shows in the shop at once, in both languages (#643)', as
   const save = page.getByRole('button', { name: 'Зберегти', exact: true }).first();
   await hydrated(save);
   await page.getByLabel('Назва українською').fill('Оксамит зелений');
+  await page.getByRole('button', { name: /^Англійська/ }).click();
   await page.getByLabel('Назва англійською').fill('Green velvet');
   await save.click();
   await expect(page.getByText('Збережено.')).toBeVisible();

@@ -4,6 +4,7 @@ import { plainRichText } from '@shop/ui/rich-text';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { InLanguage, Original } from './language-tabs';
 import { SEARCH_FIELDS } from './search-texts';
 import type { SearchField } from './search-texts';
 import { TextAreaField } from './text-area-field';
@@ -82,29 +83,35 @@ export function SearchTextsFields({ path, saved, values, field }: SearchTextsFie
       </summary>
       <div className="mt-2 flex flex-col gap-4 border-l-2 border-foreground pl-4">
         <p className="text-sm">{t('about')}</p>
-        <FormField {...props('seoTitleUk', SEARCH_TITLE_LENGTH, 200)} />
-        <TextAreaField
-          {...props('seoDescriptionUk', SEARCH_DESCRIPTION_LENGTH, 500)}
-          className="min-h-16"
-        />
-        <Preview
-          label={t('preview.uk')}
-          path={path}
-          title={texts.seoTitleUk || texts.nameUk}
-          description={texts.seoDescriptionUk || texts.descriptionUk}
-        />
-        <FormField {...props('seoTitleEn', SEARCH_TITLE_LENGTH, 200)} lang="en" />
-        <TextAreaField
-          {...props('seoDescriptionEn', SEARCH_DESCRIPTION_LENGTH, 500)}
-          className="min-h-16"
-          lang="en"
-        />
-        <Preview
-          label={t('preview.en')}
-          path={`/en${path}`}
-          title={texts.seoTitleEn || texts.nameEn || texts.nameUk}
-          description={texts.seoDescriptionEn || texts.descriptionEn || texts.descriptionUk}
-        />
+        <InLanguage language="uk">
+          <FormField {...props('seoTitleUk', SEARCH_TITLE_LENGTH, 200)} />
+          <TextAreaField
+            {...props('seoDescriptionUk', SEARCH_DESCRIPTION_LENGTH, 500)}
+            className="min-h-16"
+          />
+          <Preview
+            label={t('preview.uk')}
+            path={path}
+            title={texts.seoTitleUk || texts.nameUk}
+            description={texts.seoDescriptionUk || texts.descriptionUk}
+          />
+        </InLanguage>
+        <InLanguage language="en">
+          <FormField {...props('seoTitleEn', SEARCH_TITLE_LENGTH, 200)} lang="en" />
+          <Original name="seoTitle" />
+          <TextAreaField
+            {...props('seoDescriptionEn', SEARCH_DESCRIPTION_LENGTH, 500)}
+            className="min-h-16"
+            lang="en"
+          />
+          <Original name="seoDescription" />
+          <Preview
+            label={t('preview.en')}
+            path={`/en${path}`}
+            title={texts.seoTitleEn || texts.nameEn || texts.nameUk}
+            description={texts.seoDescriptionEn || texts.descriptionEn || texts.descriptionUk}
+          />
+        </InLanguage>
       </div>
     </details>
   );

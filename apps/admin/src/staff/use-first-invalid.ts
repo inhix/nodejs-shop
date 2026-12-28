@@ -13,7 +13,9 @@ export function useFirstInvalid(
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (pending || state.errors === undefined) return;
-    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    const refused = form.current?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [];
+    // One in a language that is not shown cannot take the focus (#722).
+    [...refused].find((field) => field.checkVisibility())?.focus();
   }, [state, pending]);
   return form;
 }

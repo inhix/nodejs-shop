@@ -119,6 +119,7 @@ test('staff write a category text and how pages look in Google, and the shop sho
   const saveProduct = page.getByRole('button', { name: 'Зберегти', exact: true }).first();
   await hydrated(saveProduct);
   await page.getByText('Як сторінка виглядає в Google').click();
+  await page.getByRole('button', { name: /^Англійська/ }).click();
   await page.getByLabel('Опис для Google англійською').fill('Lace');
   await saveProduct.click();
   // English alone is refused, at the Ukrainian field.

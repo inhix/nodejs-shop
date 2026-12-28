@@ -6,6 +6,7 @@ import { FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { Fragment, useRef, useState } from 'react';
 
+import { InLanguage, Original } from '../staff/language-tabs';
 import { SelectField } from '../staff/select-field';
 import { CompositionField } from './composition-field';
 import { withFields } from './details-fill';
@@ -90,20 +91,25 @@ export function DetailsFields({
             </option>
           ))}
         </SelectField>
-        <FormField
-          {...field('careUk')}
-          defaultValue={values.careUk}
-          maxLength={200}
-          autoComplete="off"
-          placeholder={t('carePlaceholder')}
-        />
-        <FormField
-          {...field('careEn')}
-          defaultValue={values.careEn}
-          maxLength={200}
-          autoComplete="off"
-          lang="en"
-        />
+        <InLanguage language="uk">
+          <FormField
+            {...field('careUk')}
+            defaultValue={values.careUk}
+            maxLength={200}
+            autoComplete="off"
+            placeholder={t('carePlaceholder')}
+          />
+        </InLanguage>
+        <InLanguage language="en">
+          <FormField
+            {...field('careEn')}
+            defaultValue={values.careEn}
+            maxLength={200}
+            autoComplete="off"
+            lang="en"
+          />
+          <Original name="care" />
+        </InLanguage>
         <ExtraRowsField value={values.extra} error={field('extra').error} />
       </Fragment>
       {byLength && (

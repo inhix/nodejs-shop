@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 
 import { CategoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
+import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
 import { keepingTyped } from '../staff/lost-answer';
 import { SelectField } from '../staff/select-field';
 import { RichTextField } from '../staff/rich-text/rich-text-field';
@@ -16,6 +17,7 @@ import { SearchTextsFields } from '../staff/search-texts-fields';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
 import { DetailsFields } from './details-fields';
+import { EXTRA_LIST } from './extra-rows-field';
 import { typedIn } from './form-input';
 import { FormResult } from './form-result';
 import { saveProduct } from './product-form-actions';
@@ -76,64 +78,72 @@ export function ProductForm({
       <fieldset disabled={pending} className="contents">
         <input type="hidden" name="id" value={product.id} />
         <input type="hidden" name="version" value={version} />
-        <FormField
-          {...field('nameUk')}
-          defaultValue={values.nameUk}
-          maxLength={200}
-          autoComplete="off"
-          required
-        />
-        <FormField
-          {...field('nameEn')}
-          defaultValue={values.nameEn}
-          maxLength={200}
-          autoComplete="off"
-          lang="en"
-          hint={t('englishHint')}
-        />
-        <RichTextField
-          {...field('descriptionUk')}
-          defaultValue={values.descriptionUk}
-          disabled={pending}
-        />
-        {canSuggest && (
-          <ProductTextHelper language="uk" product={product} categories={categories} />
-        )}
-        <RichTextField
-          {...field('descriptionEn')}
-          defaultValue={values.descriptionEn}
-          disabled={pending}
-          lang="en"
-        />
-        {canSuggest && (
-          <ProductTextHelper language="en" product={product} categories={categories} />
-        )}
-        <SelectField {...field('categoryId')} value={values.categoryId}>
-          <CategoryOptions options={categories} />
-        </SelectField>
-        <SelectField {...field('status')} value={values.status}>
-          {PRODUCT_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {t(`statuses.${status}`)}
-            </option>
-          ))}
-        </SelectField>
-        <SlugField current={product.slug} value={values.slug} error={field('slug').error} />
-        <SearchTextsFields
-          path={`/product/${product.slug}`}
-          saved={now}
-          values={values}
-          field={field}
-        />
-        <DetailsFields
-          productId={product.id}
-          templates={templates}
-          startWith={startWith}
-          answer={state}
-          byLength={product.variants[0]?.measure === 'length'}
-          values={values}
-          field={field}
-        />
+        <LanguageTabs values={values} answer={state} list={EXTRA_LIST}>
+          <InLanguage language="uk">
+            <FormField
+              {...field('nameUk')}
+              defaultValue={values.nameUk}
+              maxLength={200}
+              autoComplete="off"
+              required
+            />
+            <RichTextField
+              {...field('descriptionUk')}
+              defaultValue={values.descriptionUk}
+              disabled={pending}
+            />
+            {canSuggest && (
+              <ProductTextHelper language="uk" product={product} categories={categories} />
+            )}
+          </InLanguage>
+          <InLanguage language="en">
+            <FormField
+              {...field('nameEn')}
+              defaultValue={values.nameEn}
+              maxLength={200}
+              autoComplete="off"
+              lang="en"
+              hint={t('englishHint')}
+            />
+            <Original name="name" />
+            <RichTextField
+              {...field('descriptionEn')}
+              defaultValue={values.descriptionEn}
+              disabled={pending}
+              lang="en"
+            />
+            <Original name="description" formatted />
+            {canSuggest && (
+              <ProductTextHelper language="en" product={product} categories={categories} />
+            )}
+          </InLanguage>
+          <SelectField {...field('categoryId')} value={values.categoryId}>
+            <CategoryOptions options={categories} />
+          </SelectField>
+          <SelectField {...field('status')} value={values.status}>
+            {PRODUCT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {t(`statuses.${status}`)}
+              </option>
+            ))}
+          </SelectField>
+          <SlugField current={product.slug} value={values.slug} error={field('slug').error} />
+          <SearchTextsFields
+            path={`/product/${product.slug}`}
+            saved={now}
+            values={values}
+            field={field}
+          />
+          <DetailsFields
+            productId={product.id}
+            templates={templates}
+            startWith={startWith}
+            answer={state}
+            byLength={product.variants[0]?.measure === 'length'}
+            values={values}
+            field={field}
+          />
+        </LanguageTabs>
         {/* By the button: the top of this long form is out of sight. */}
         <FormResult
           state={state}
