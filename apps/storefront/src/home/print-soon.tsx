@@ -13,7 +13,7 @@ export function PrintSoon({ text }: { text: HomeText['print'] }) {
     <section
       id="print"
       aria-labelledby="home-print"
-      className="flex scroll-mt-24 flex-col gap-4 border-t border-foreground pt-10"
+      className="flex scroll-mt-[calc(var(--header-height,4.5rem)+1.5rem)] flex-col gap-4 border-t border-foreground pt-10"
     >
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="home-print" className="text-[1.75rem] font-semibold max-md:text-[1.375rem]">
