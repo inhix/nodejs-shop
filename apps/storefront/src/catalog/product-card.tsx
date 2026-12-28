@@ -50,9 +50,7 @@ export function ProductCard({
             drawnWidth={DRAWN_WIDTH}
           />
         )}
-        {product.sale !== null && (
-          <SaleBadge sale={product.sale} className="absolute top-2 left-2" />
-        )}
+        {product.sale !== null && <SaleBadge sale={product.sale} shape="hanging" />}
       </span>
       <span className="flex flex-1 flex-col gap-2 p-4 max-md:p-2.5">
         <Heading className="line-clamp-2 font-sans font-semibold group-hover:underline max-md:text-sm">
@@ -81,7 +79,7 @@ export function ProductCard({
             <span className="sr-only">{tFabric('colors', { count: product.swatches.length })}</span>
           </span>
         )}
-        <span className="mt-auto text-lg font-bold max-md:text-base">
+        <span className="mt-auto flex flex-wrap items-baseline gap-x-2 text-lg font-bold max-md:text-base">
           {t('priceFrom', {
             price: `${formatMoney(product.priceFrom, locale)}${product.measure === 'length' ? perMetre(locale) : ''}`,
           })}
@@ -90,7 +88,7 @@ export function ProductCard({
               sale={product.sale}
               measure={product.measure}
               locale={locale}
-              className="ml-2 inline-block text-sm"
+              className="text-sm"
             />
           )}
         </span>

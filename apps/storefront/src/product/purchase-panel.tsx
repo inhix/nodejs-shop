@@ -81,7 +81,7 @@ export function PurchasePanel({
           {selected.sale !== null && (
             <span className="ml-3 inline-flex items-center gap-2 align-middle text-base">
               <OldPrice sale={selected.sale} measure={selected.measure} locale={locale} />
-              <SaleBadge sale={selected.sale} />
+              <SaleBadge sale={selected.sale} shape="lying" />
             </span>
           )}
         </p>
