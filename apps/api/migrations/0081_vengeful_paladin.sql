@@ -1,0 +1,2 @@
+ALTER TABLE "orders" ADD COLUMN "customer_note" text;--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_customer_note_present" CHECK ("orders"."customer_note" IS NULL OR btrim("orders"."customer_note") <> '');

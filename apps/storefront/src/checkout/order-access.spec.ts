@@ -82,6 +82,7 @@ function order(id: string, status: string, paymentMethod: 'card' | 'cod' = 'card
     total: money(1),
     delivery: null,
     payment: { state: 'not_started' },
+    customerNote: null,
     timeline: [{ status, at: '2026-12-22T10:00:00.000Z' }],
   };
 }

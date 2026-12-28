@@ -22,6 +22,7 @@ const TEXT = {
     shipping: 'Доставка',
     total: 'Разом',
     delivery: 'Доставка Новою поштою',
+    note: 'Ваш коментар',
     payCard: (due: string) => `Оплатіть замовлення карткою до ${due}, інакше його буде скасовано.`,
     paidCard: 'Оплату карткою отримано.',
     cod: 'Оплата при отриманні у Новій пошті.',
@@ -39,6 +40,7 @@ const TEXT = {
     shipping: 'Shipping',
     total: 'Total',
     delivery: 'Delivery by Nova Poshta',
+    note: 'Your note',
     payCard: (due: string) => `Please pay by card before ${due}, or the order will be cancelled.`,
     paidCard: 'Your card payment has been received.',
     cod: 'Pay on collection at Nova Poshta.',
@@ -82,6 +84,7 @@ export function renderOrderPlaced(input: OrderPlacedInput): RenderedEmail {
     ...totals.map(([label, value]) => `${label}: ${value}`),
     '',
     ...(delivery === null ? [] : [`${t.delivery}: ${delivery}`, '']),
+    ...(input.customerNote === null ? [] : [`${t.note}: ${input.customerNote}`, '']),
     payment,
     '',
     `${t.view}: ${input.orderUrl}`,
@@ -112,6 +115,7 @@ ${rows}
 ${totalRows}
 </table>
 ${delivery === null ? '' : `<p>${escapeHtml(t.delivery)}: ${escapeHtml(delivery)}</p>`}
+${input.customerNote === null ? '' : `<p style="white-space: pre-wrap;">${escapeHtml(t.note)}: ${escapeHtml(input.customerNote)}</p>`}
 <p>${escapeHtml(payment)}</p>
 <p><a href="${escapeHtml(input.orderUrl)}">${escapeHtml(t.view)}</a></p>
 ${input.guestWithoutToken ? `<p>${escapeHtml(t.guestNoToken)}</p>` : ''}

@@ -91,6 +91,8 @@ export interface NewOrder {
    * for orders placed before it, which is why the type does too.
    */
   readonly delivery?: { readonly pickupPointId: string; readonly snapshot: DeliverySnapshot };
+  /** What the customer asked for (#705). */
+  readonly customerNote?: string;
   readonly locale: Locale;
   readonly lines: readonly NewOrderLine[];
   readonly discountAmount: number;
@@ -405,6 +407,7 @@ export class OrdersService {
         customerPaternalName: order.customer.paternalName,
         pickupPointId: order.delivery?.pickupPointId ?? null,
         deliverySnapshot: order.delivery?.snapshot ?? null,
+        customerNote: order.customerNote ?? null,
         currency: CURRENCY,
         subtotalAmount,
         discountAmount: order.discountAmount,
@@ -1035,6 +1038,7 @@ export class OrdersService {
         lastName: orders.customerLastName,
         firstName: orders.customerFirstName,
         phone: orders.customerPhone,
+        hasCustomerNote: sql<boolean>`${orders.customerNote} IS NOT NULL`,
         city: sql<string | null>`${orders.deliverySnapshot} ->> 'city'`,
         itemCount: sql<number>`(
           SELECT COALESCE(SUM(CASE oi.measure WHEN 'length' THEN 1 ELSE oi.quantity END), 0)::int
@@ -1057,6 +1061,7 @@ export class OrdersService {
         total: money(row.totalAmount),
         itemCount: row.itemCount,
         customer: { lastName: row.lastName, firstName: row.firstName, phone: row.phone },
+        hasCustomerNote: row.hasCustomerNote,
         city: row.city,
       })),
       nextCursor:
@@ -1168,6 +1173,7 @@ export class OrdersService {
       shipping: money(order.shippingAmount),
       total: money(order.totalAmount),
       delivery: order.deliverySnapshot,
+      customerNote: order.customerNote,
       payment: { state: await this.paymentState(order, history) },
       timeline: history.map((step) => ({ status: step.status, at: step.at.toISOString() })),
     };

@@ -191,6 +191,7 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
             firstName: 'Олена',
             paternalName: null,
           },
+          customerNote: 'Одним шматком',
           locale: options.locale ?? 'uk',
           lines: [
             {
@@ -307,12 +308,14 @@ describe('order emails and staff alerts (real Postgres, fake sender)', () => {
     ['another address than the account', { guest: false, confirmed: true }, 'Вітаємо!'],
     ['its own', { guest: false, confirmed: true, ownAddress: true }, 'Вітаємо, Олена!'],
   ] as const)(
-    'uses a name only for a confirmed address: %s (#476 U4)',
+    'uses a name and the note only for a confirmed address: %s (#476 U4, #705)',
     async (_, options, hello) => {
       const order = await placed(options);
       await job.handle(event(order.orderId));
       expect(sender.sent[0]?.text.split('\n')[0]).toBe(hello);
       expect(sender.sent[0]?.html.includes('Олена')).toBe(hello.includes('Олена'));
+      expect(sender.sent[0]?.html.includes('Одним шматком')).toBe(hello.includes('Олена'));
+      expect(sender.sent[0]?.text.includes('Одним шматком')).toBe(hello.includes('Олена'));
     },
   );
 

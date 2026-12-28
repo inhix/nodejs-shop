@@ -24,14 +24,23 @@ test('a cash on delivery order is packed, gets a printed waybill and is shipped'
     email: 'olena@example.com',
     phone: uniquePhone(),
   });
+  await shop.getByText('Додати коментар до замовлення').click();
+  await shop.getByLabel('Коментар до замовлення').fill('Запакуйте як подарунок.');
   await placeOrder(shop, /Оплата при отриманні/);
   const placed = shop.getByRole('heading', { level: 1, name: /Замовлення №\d+/ });
+  await expect(placed).toBeVisible();
+  await expect(shop.getByText('Запакуйте як подарунок.')).toBeVisible();
   const number = (await placed.textContent())?.match(/№(\d+)/)?.[1] ?? 'missing';
 
   const office = await browser.newContext({ storageState: staff });
   const page = await office.newPage();
   await page.goto('/orders');
+  const row = page.getByRole('row').filter({ hasText: `№${number}` });
+  await expect(row.getByText('Є коментар покупця')).toBeVisible();
   await page.getByRole('link', { name: `№${number}` }).click();
+  await expect(page.getByRole('region', { name: 'Коментар покупця' })).toContainText(
+    'Запакуйте як подарунок.',
+  );
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Замовлення №${number}`);
   await expect(page.getByText('Прийнято', { exact: true }).first()).toBeVisible();
 

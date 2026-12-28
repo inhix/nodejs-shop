@@ -66,9 +66,17 @@ test('a guest buys 1,3 м of fabric with cash on delivery @phone', async ({ page
     phone: uniquePhone(),
   });
   await expect(page.getByText(/1,3 м/).first()).toBeVisible();
+  const note = page.getByLabel('Коментар до замовлення');
+  await expect(note).toBeHidden();
+  await page.getByText('Додати коментар до замовлення').click();
+  await note.fill('Одним шматком, будь ласка.');
+  await checkAccessibility(page, testInfo, 'checkout with a note');
   await placeOrder(page, /Оплата при отриманні/);
 
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
   await expect(page.getByText(/Тканина 01.*1,3 м/).first()).toBeVisible();
   await expect(page.getByText('650,00 ₴').first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Ваш коментар' })).toContainText(
+    'Одним шматком, будь ласка.',
+  );
 });

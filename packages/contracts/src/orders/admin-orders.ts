@@ -137,6 +137,8 @@ export const adminOrderSummarySchema = z
     /** Pieces across all lines, plus one for each fabric line (ADR 0032). */
     itemCount: z.int().min(1),
     customer: adminCustomerSchema.pick({ lastName: true, firstName: true, phone: true }),
+    /** Whether the customer wrote a note (#705), so staff open the order before they cut. */
+    hasCustomerNote: z.boolean(),
     /** The delivery city; null for orders placed before pickup points (#245). */
     city: z.string().nullable(),
     /** The latest waybill (#438); null before one is requested. */

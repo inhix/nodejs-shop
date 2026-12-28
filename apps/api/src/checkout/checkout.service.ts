@@ -305,6 +305,7 @@ export class CheckoutService {
             paymentMethod: request.paymentMethod,
             customer: { ...names, email: request.customer.email, phone },
             delivery: { pickupPointId: point.id, snapshot: point.snapshot },
+            ...(request.customerNote !== undefined && { customerNote: request.customerNote }),
             locale: request.locale,
             lines,
             discountAmount: discount?.amount ?? 0,
@@ -456,6 +457,8 @@ function requestFingerprint(request: CheckoutRequest): string {
       request.locale,
       request.delivery.pickupPointId,
       request.discountCode ?? null,
+      // Only when there is one, so a repeat from before #705 still matches its order.
+      ...(request.customerNote === undefined ? [] : [request.customerNote]),
     ]),
   );
 }

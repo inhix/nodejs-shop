@@ -40,6 +40,8 @@ export interface OrderEmailContext {
   readonly locale: Locale;
   /** `null` unless the address is confirmed (`isConfirmed`). */
   readonly firstName: string | null;
+  /** What the customer wrote at checkout (#705); `null` for an unconfirmed address, as the name. */
+  readonly customerNote: string | null;
   /** The order page; a guest's carries the token in the fragment while it is kept. */
   readonly orderUrl: string;
   /** A guest whose token is gone: the link opens only in the browser they ordered from. */
@@ -92,10 +94,12 @@ export class OrderEmails {
         ? undefined
         : this.sealer.open(found.sealedToken.sealed, found.sealedToken.context);
     const base = storefrontLink(storefront, found.locale, `/orders/${found.order.id}`);
+    const confirmed = await this.isConfirmed(found);
     const context: OrderEmailContext = {
       order: found.order,
       locale: found.locale,
-      firstName: (await this.isConfirmed(found)) ? found.firstName : null,
+      firstName: confirmed ? found.firstName : null,
+      customerNote: confirmed ? found.order.customerNote : null,
       orderUrl: token === undefined ? base : `${base}#token=${encodeURIComponent(token)}`,
       guestWithoutToken: found.userId === null && token === undefined,
     };
