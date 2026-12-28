@@ -23,6 +23,7 @@ import { createApp } from '../../src/app.factory.js';
 import { parseConfig } from '../../src/config/config.js';
 import { carts, cartItems } from '../../src/cart/cart.schema.js';
 import { categories, products, productVariants } from '../../src/catalog/catalog.schema.js';
+import { shopDay } from '../../src/catalog/sale-price.js';
 import { stockLevels } from '../../src/inventory/inventory.schema.js';
 import { orderItems, orders } from '../../src/orders/orders.schema.js';
 import { OrdersService } from '../../src/orders/orders.service.js';
@@ -322,6 +323,27 @@ describe('checkout (real Postgres)', () => {
       const placed = placedOrderSchema.parse((await checkout({ cart: guest })).json());
 
       expect(placed.total.amount).toBe(33_000);
+    });
+
+    it('sells at the price of a sale, and refuses the total from before it (#752)', async () => {
+      const created = await product({ price: 10_000 });
+      const variant = created.variants[0];
+      if (variant === undefined) throw new Error('No variant');
+      const guest = await guestWith(variant.id, 3);
+      const today = shopDay();
+      const sale = { price: { amount: 7_000, currency: 'UAH' }, startsOn: today, endsOn: today };
+      await admin('PATCH', `/admin/variants/${variant.id}`, { version: variant.version, sale });
+
+      const late = await checkout({ cart: guest }, { expectedTotal: 30_000 });
+      expect([late.statusCode, code(late)]).toEqual([409, 'price_changed']);
+      const placed = placedOrderSchema.parse((await checkout({ cart: guest })).json());
+
+      expect(placed.total.amount).toBe(21_000);
+      const [item] = await database.db
+        .select()
+        .from(orderItems)
+        .where(eq(orderItems.orderId, placed.orderId));
+      expect(item?.unitPriceAmount).toBe(7_000);
     });
   });
 

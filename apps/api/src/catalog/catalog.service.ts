@@ -14,6 +14,7 @@ import type { Database, DbExecutor } from '../database/drizzle.js';
 import { OBJECT_STORAGE } from '../platform/storage/object-storage.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { categories, productImages, products, productVariants } from './catalog.schema.js';
+import { CURRENT_PRICE } from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 import { photoLinks } from './photo-sizes.js';
 import { resolveText, toStoreImage } from './store-catalog.service.js';
@@ -228,7 +229,7 @@ export class CatalogService {
         name: products.name,
         sku: productVariants.sku,
         attributes: productVariants.attributes,
-        priceAmount: productVariants.priceAmount,
+        priceAmount: CURRENT_PRICE,
         currency: productVariants.currency,
         measure: productVariants.measure,
         minQuantity: productVariants.minQuantity,

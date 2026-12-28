@@ -42,6 +42,7 @@ const VARIANT: AdminVariant = {
   swatchHex: null,
   stock: stock(0),
   waiting: 0,
+  sale: null,
   version: 1,
   createdAt: AT,
   updatedAt: AT,
@@ -83,6 +84,7 @@ it('a saved variant goes back as it was, with its older options', () => {
   };
   expect(variantInput('length', variantFieldsOf(variant))).toEqual({
     sku: 'LEN-1',
+    sale: null,
     attributes: { color: 'синій', waist: '30' },
     colorFamilies: ['blue', 'white'],
     swatchHex: '#1f3a5f',
@@ -92,6 +94,25 @@ it('a saved variant goes back as it was, with its older options', () => {
   });
   expect(otherOptionsIn('{broken')).toEqual([]);
   expect(otherOptionsIn('{"a":1}')).toEqual([]);
+});
+
+it('the form shows a sale that is on or planned, not one that is over', () => {
+  const sale = {
+    price: uah(2_000),
+    pricePerMetre: uah(20_000),
+    startsOn: '2027-01-08',
+    endsOn: '2027-01-15',
+  };
+  const fields = (state: 'planned' | 'active' | 'ended') => {
+    const { salePrice, saleStartsOn, saleEndsOn } = variantFieldsOf({
+      ...VARIANT,
+      sale: { ...sale, state },
+    });
+    return [salePrice, saleStartsOn, saleEndsOn];
+  };
+  expect(fields('planned')).toEqual(['200,00', '2027-01-08', '2027-01-15']);
+  expect(fields('active')).toEqual(fields('planned'));
+  expect(fields('ended')).toEqual(['', '', '']);
 });
 
 it.each([
@@ -180,6 +201,30 @@ describe('the actions', () => {
     expect(body).not.toHaveProperty('measure');
   });
 
+  const sale = { salePrice: '200', saleStartsOn: '2027-01-08', saleEndsOn: '2027-01-15' };
+
+  it('sends a sale, and none while its fields are empty (#752)', async () => {
+    answers(200, VARIANT);
+    await saveVariant({}, formOf({ ...changing, ...sale }));
+    await expect(request().json()).resolves.toMatchObject({
+      sale: { price: uah(20_000), startsOn: '2027-01-08', endsOn: '2027-01-15' },
+    });
+    await saveVariant({}, formOf(changing));
+    await expect(request().json()).resolves.toMatchObject({ sale: null });
+  });
+
+  it.each([
+    [{ salePrice: '' }, { salePrice: 'price_format' }],
+    [{ salePrice: '200,05' }, { salePrice: 'price_step' }],
+    [{ saleStartsOn: '' }, { saleStartsOn: 'day_required' }],
+    [{ saleEndsOn: '' }, { saleEndsOn: 'day_required' }],
+    [{ saleEndsOn: '2027-01-07' }, { saleEndsOn: 'ends_before' }],
+  ])('names the wrong field of a sale: %o', async (wrong, errors) => {
+    const state = await saveVariant({}, formOf({ ...changing, ...sale, ...wrong }));
+    expect(state.errors).toEqual(errors);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it('says at each field what is wrong, and sends nothing', async () => {
     const wrong = {
       ...changing,
@@ -224,6 +269,8 @@ describe('the actions', () => {
 
   it.each([
     [409, 'sku_taken', { errors: { sku: 'sku_taken' } }],
+    [409, 'sale_not_lower', { errors: { salePrice: 'sale_not_lower' } }],
+    [409, 'sale_over', { errors: { saleEndsOn: 'sale_over' } }],
     [409, 'duplicate_variant', { errors: { color: 'duplicate_variant' } }],
     [409, 'stale_version', { problem: 'stale_version' }],
     [409, 'measure_mismatch', { problem: 'generic' }],

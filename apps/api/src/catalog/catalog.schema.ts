@@ -197,6 +197,11 @@ export const productVariants = pgTable(
     sku: text().notNull().unique('product_variants_sku_unique'),
     priceAmount: moneyAmount(),
     currency: currency(),
+    // A sale (#752, ADR 0056): the price during it, for one quantity like the normal price, and
+    // its first and last day in Kyiv. All three or none; an ended one stays until staff change it.
+    salePriceAmount: integer(),
+    saleStartsOn: date(),
+    saleEndsOn: date(),
     attributes: jsonb().$type<VariantAttributes>().notNull().default({}),
     // ADR 0032: `piece` (every variant before fabric) or `length`, counted in 10 cm steps. The
     // price is for one quantity, so a fabric's is per 10 cm; minimum and step use the same
@@ -226,6 +231,15 @@ export const productVariants = pgTable(
     unique('product_variants_id_product_id_unique').on(table.id, table.productId),
     check('product_variants_sku_format', sql`${table.sku} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'`),
     nonNegative('product_variants_price_amount_non_negative', table.priceAmount),
+    check(
+      'product_variants_sale_complete',
+      sql`num_nonnulls(${table.salePriceAmount}, ${table.saleStartsOn}, ${table.saleEndsOn}) IN (0, 3)`,
+    ),
+    check(
+      'product_variants_sale_price_lower',
+      sql`${table.salePriceAmount} > 0 AND ${table.salePriceAmount} < ${table.priceAmount}`,
+    ),
+    check('product_variants_sale_days_in_order', sql`${table.saleStartsOn} <= ${table.saleEndsOn}`),
     check('product_variants_attributes_object', sql`jsonb_typeof(${table.attributes}) = 'object'`),
     positive('product_variants_version_positive', table.version),
     // Prices are compared and sorted across variants: one currency, until there are more

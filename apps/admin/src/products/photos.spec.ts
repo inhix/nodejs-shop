@@ -43,6 +43,7 @@ const VARIANT = {
   swatchHex: null,
   stock: { onHand: 0, reserved: 0, available: 0, version: 1 },
   waiting: 0,
+  sale: null,
   version: 1,
   createdAt: AT,
   updatedAt: AT,

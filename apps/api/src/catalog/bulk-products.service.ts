@@ -30,6 +30,7 @@ import { writeCatalogChanged } from './catalog.events.js';
 import { categories, products, productVariants } from './catalog.schema.js';
 import { conflict, unknownCategory } from './editing.js';
 import { firstImages } from './images.js';
+import { blocksPrice } from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 
 const PRODUCT = {
@@ -50,6 +51,9 @@ const VARIANT = {
   measure: productVariants.measure,
   minQuantity: productVariants.minQuantity,
   priceAmount: productVariants.priceAmount,
+  salePriceAmount: productVariants.salePriceAmount,
+  saleStartsOn: productVariants.saleStartsOn,
+  saleEndsOn: productVariants.saleEndsOn,
   currency: productVariants.currency,
 };
 
@@ -286,11 +290,15 @@ function planPrices(
   change: BulkPriceChange,
 ): Omit<Planned, 'before'> | BulkPreviewProblem {
   const changed: Planned['variants'] = [];
-  for (const { id, version, sku, attributes, measure, priceAmount, currency } of variants) {
+  for (const variant of variants) {
+    const { id, version, sku, attributes, measure, priceAmount, currency } = variant;
     const current = measure === 'length' ? pricePerMetre(priceAmount) : priceAmount;
     const next = changedPrice(current, change);
     if (typeof next === 'string') return next;
     if (next === current) continue;
+    if (blocksPrice(variant, measure === 'length' ? next / STEPS_PER_METRE : next)) {
+      return 'below_sale_price';
+    }
     const money = (amount: number): Money => ({ amount, currency });
     changed.push({ id, version, sku, attributes, before: money(current), after: money(next) });
   }
@@ -309,6 +317,8 @@ function perMetre(price: PriceInput): Pick<UpdateVariantRequest, 'pricePerMetre'
 function refusal(error: unknown): BulkProductOutcome {
   if (!(error instanceof ProblemException)) return 'failed';
   if (error.code === 'stale_version') return 'stale_version';
+  // A sale was entered after the preview.
+  if (error.code === 'sale_not_lower') return 'invalid';
   if (error.getStatus() === (HttpStatus.NOT_FOUND as number)) return 'not_found';
   if (error instanceof ValidationProblemException) {
     const { errors } = error.extensions;

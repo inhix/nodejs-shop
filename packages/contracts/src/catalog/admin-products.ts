@@ -86,6 +86,44 @@ export const samplePriceInputSchema = z
   })
   .meta({ id: 'SamplePriceInput' });
 
+/**
+ * A sale as staff enter it (#752): the price during it, per piece or per metre like the normal
+ * one, and its first and last day in Kyiv. Both days are required, so every sale ends by itself.
+ */
+export const variantSaleInputSchema = z
+  .strictObject({
+    price: z.strictObject({
+      amount: z.int().min(1).max(MAX_KOPIYKAS),
+      currency: z.literal('UAH'),
+    }),
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date(),
+  })
+  .refine(({ startsOn, endsOn }) => startsOn <= endsOn, {
+    path: ['endsOn'],
+    message: 'A sale ends on the day it starts or later',
+  })
+  .meta({ id: 'VariantSaleInput' });
+
+export type VariantSaleInput = z.infer<typeof variantSaleInputSchema>;
+
+export const SALE_STATES = ['planned', 'active', 'ended'] as const;
+
+export const variantSaleSchema = z
+  .object({
+    /** As stored: per piece, or per 10 cm of fabric, like the variant's own price. */
+    price: moneySchema,
+    /** `null` for pieces. */
+    pricePerMetre: moneySchema.nullable(),
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date(),
+    /** By the day it is in Kyiv. */
+    state: z.enum(SALE_STATES),
+  })
+  .meta({ id: 'VariantSale' });
+
+export type VariantSale = z.infer<typeof variantSaleSchema>;
+
 export const adminVariantSchema = z
   .object({
     id: z.uuid(),
@@ -99,6 +137,8 @@ export const adminVariantSchema = z
     quantityStep: z.int().min(1),
     /** Fabric's price per metre; `null` for pieces. */
     pricePerMetre: moneySchema.nullable(),
+    /** The last sale staff entered, also a planned or an ended one; `price` is the normal price. */
+    sale: variantSaleSchema.nullable(),
     attributes: variantAttributesSchema,
     ...variantColorFields,
     /** From the inventory module (#77). */
@@ -195,6 +235,7 @@ export const pieceVariantInputSchema = z
     measure: z.literal('piece').default('piece'),
     sku: skuSchema,
     price: priceInputSchema,
+    sale: variantSaleInputSchema.nullable().default(null),
     attributes: variantAttributesSchema.default({}),
     ...variantColorInput,
   })
@@ -206,6 +247,7 @@ export const lengthVariantInputSchema = z
     measure: z.literal('length'),
     sku: skuSchema,
     pricePerMetre: pricePerMetreInputSchema,
+    sale: variantSaleInputSchema.nullable().default(null),
     minQuantity: minQuantityInput.default(DEFAULT_LENGTH_MIN_QUANTITY),
     quantityStep: lengthQuantitySchema.default(DEFAULT_LENGTH_QUANTITY_STEP),
     attributes: variantAttributesSchema.default({}),
@@ -283,6 +325,8 @@ export const updateVariantRequestSchema = z
     price: priceInputSchema.optional(),
     /** Fabric only, like `minQuantity` and `quantityStep`. A variant's measure never changes. */
     pricePerMetre: pricePerMetreInputSchema.optional(),
+    /** Replaces the sale whole; `null` ends it at once. */
+    sale: variantSaleInputSchema.nullable().optional(),
     minQuantity: minQuantityInput.optional(),
     quantityStep: lengthQuantitySchema.optional(),
     attributes: variantAttributesSchema.optional(),

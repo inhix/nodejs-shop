@@ -94,6 +94,23 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
   expect(published.ok()).toBe(true);
   expect((await published.body()).includes('gps-place')).toBe(false);
   await expect(shop.getByRole('button', { name: 'Додати в кошик' })).toBeEnabled();
+
+  // A sale (#752): the shop sells at its price at once.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format();
+  await edit.click();
+  const form = variants.locator('form');
+  await form.getByLabel('Ціна зі знижкою за метр, ₴').fill('250,50');
+  await form.getByLabel('Перший день').fill(today);
+  await form.getByLabel('Останній день').fill(today);
+  await form.getByRole('button', { name: 'Зберегти варіант' }).click();
+  await expect(form.getByText('Ціна зі знижкою має бути нижчою за звичайну.')).toBeVisible();
+  await form.getByLabel('Ціна зі знижкою за метр, ₴').fill('200');
+  await form.getByRole('button', { name: 'Зберегти варіант' }).click();
+  await expect(variants.getByText(/^Зараз 200,00/)).toBeVisible();
+  await expect(async () => {
+    await shop.reload();
+    await expect(shop.getByText('200,00').first()).toBeVisible({ timeout: 1_000 });
+  }).toPass();
   await customer.close();
   await office.close();
 });

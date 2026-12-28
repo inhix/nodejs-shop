@@ -5,6 +5,7 @@ import {
   lengthQuantitySchema,
   measureSchema,
   setStockRequestSchema,
+  STEPS_PER_METRE,
   updateVariantRequestSchema,
   uuidInputSchema,
   variantInputSchema,
@@ -17,6 +18,7 @@ import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
+import { isDay } from '../orders/kyiv-day';
 import { kopiykasOf } from '../staff/kopiykas';
 import { errorsOf, targetSchema, typedIn } from './form-input';
 import {
@@ -45,6 +47,11 @@ export async function saveVariant(
   const measure = measureSchema.safeParse(form.get('measure'));
   if (!measure.success) return { problem: 'generic', typed };
   const input = variantInput(measure.data, typed);
+  const saleAmount = input.sale?.price.amount ?? 0;
+  // The API stores a price per 10 cm, so it needs whole kopiykas for them (ADR 0032).
+  if (measure.data === 'length' && saleAmount % STEPS_PER_METRE !== 0) {
+    return { errors: { salePrice: 'price_step' }, typed };
+  }
   const send = form.has('id') ? updateVariant(form, input) : addVariant(form, measure.data, input);
   const { issues, refusal } = await send;
   if (issues !== undefined) {
@@ -101,6 +108,8 @@ async function updateVariant(form: FormData, input: VariantBody): Promise<Outcom
 const REFUSED_FIELDS: Readonly<Partial<Record<string, VariantField>>> = {
   duplicate_variant: 'color',
   sku_taken: 'sku',
+  sale_not_lower: 'salePrice',
+  sale_over: 'saleEndsOn',
 };
 
 function variantFieldAt(
@@ -113,6 +122,11 @@ function variantFieldAt(
     const step = measure === 'length' && kopiykasOf(typed.price) !== null;
     return ['price', step ? 'price_step' : 'price_format'];
   }
+  if (path === 'sale.startsOn') return ['saleStartsOn', 'day_required'];
+  if (path === 'sale.endsOn') {
+    return ['saleEndsOn', isDay(typed.saleEndsOn) ? 'ends_before' : 'day_required'];
+  }
+  if (path.startsWith('sale')) return ['salePrice', 'price_format'];
   if (path.startsWith('colorFamilies')) return ['secondFamily', 'family_twice'];
   if (path === 'swatchHex') return ['swatchHex', 'swatch_format'];
   if (path === 'minQuantity' || path === 'quantityStep') {
