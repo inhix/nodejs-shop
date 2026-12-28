@@ -13,20 +13,22 @@ runs the commands here. The real shop does not run on AWS (ADR 0043).
 3. For the terminal, install AWS's
    [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
-4. On GitHub, prepare the release:
+4. Raise the budget alert, which would otherwise come on the third day (ADR 0040): in `infra/bootstrap`, set
+   `monthly_budget_usd = 50` in `terraform.tfvars` and apply it as in `infra/README.md`.
+5. On GitHub, prepare the release:
    - the environment `staging` with the secret `AWS_DEPLOY_ROLE` (`infra/README.md`, "The images");
    - in the same environment the secret `FORM_ACTIONS_KEY`, made with `openssl rand -base64 32`. Keep it:
      with a new one, forms opened before a release fail after it (ADR 0042);
    - under **Settings → Secrets and variables → Actions → Variables**, the repository variable
      `RELEASE_TO_STAGING` with the value `on`. Without it the workflow does nothing.
-5. Confirm the addresses that staging may write to: yours, `STAFF_ALERT_EMAIL`, and those you order with. AWS
+6. Confirm the addresses that staging may write to: yours, `STAFF_ALERT_EMAIL`, and those you order with. AWS
    sends each one a link. Emails to all others are refused, so a stranger never gets a test email.
 
    ```sh
    aws sesv2 create-email-identity --email-identity you@shop.example
    ```
 
-6. Check that you hear about bounced emails. This address of AWS always bounces, and within a few minutes
+7. Check that you hear about bounced emails. This address of AWS always bounces, and within a few minutes
    `alert_email` of `infra/dns` must get an email about it. If not, AWS lost the message without an error:
    the key's policy in `infra/dns/email.tf` is the first thing to look at.
 

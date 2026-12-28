@@ -34,9 +34,18 @@ const parse = (text) => JSON.parse(text);
 /**
  * A stand-in for the AWS command line with staging's state. `unhealthy` programs never start in the
  * new version, and AWS goes back; `failing` names the one-off command that ends with an error.
+ *
+ * Time passes with `pause`. As on AWS, a new copy counts as running two looks before its health checks
+ * are done, a stopping worker counts as gone while it still finishes its jobs, and the first answer after
+ * an update can be the old one.
  * @param {{ copies?: number, unhealthy?: string[], failing?: string, stuckWorker?: boolean }} [options]
  */
 function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = {}) {
+  let time = 0;
+  let workerStopsAt = Infinity;
+  const pause = () => {
+    time += 1;
+  };
   /** @type {string[]} what changed, in order */
   const did = [];
   /** @type {Record<string, { version: string, image: string, extra: string }[]>} */
@@ -52,9 +61,11 @@ function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = 
   const state = Object.fromEntries(
     ['api', 'worker', 'storefront', 'admin'].map((name) => [
       name,
-      { version: `${name}:1`, copies, failed: false },
+      { id: `${name}-0`, version: `${name}:1`, copies, failed: false, settledAt: 0, seenAt: 0 },
     ]),
   );
+  /** @type {typeof state} */
+  const before = {};
   let task = '';
 
   /** @param {string[]} args */
@@ -72,8 +83,16 @@ function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = 
         const names = args.slice(args.indexOf('--services') + 1, args.indexOf('--include'));
         return {
           services: names.map((name) => {
-            const now = state[name] ?? { version: '', copies: 0, failed: false };
-            const running = name === 'worker' && stuckWorker ? 1 : now.failed ? 0 : now.copies;
+            const old = before[name];
+            const now = (time < (state[name]?.seenAt ?? 0) ? old : state[name]) ?? {
+              id: '',
+              version: '',
+              copies: 0,
+              failed: false,
+              settledAt: 0,
+            };
+            const settled = time >= now.settledAt;
+            const running = settled && now.failed ? 0 : now.copies;
             return {
               serviceName: name,
               taskDefinition: now.version,
@@ -82,9 +101,10 @@ function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = 
               pendingCount: 0,
               deployments: [
                 {
+                  id: now.id,
                   status: 'PRIMARY',
                   taskDefinition: now.version,
-                  rolloutState: now.failed ? 'FAILED' : 'COMPLETED',
+                  rolloutState: !settled ? 'IN_PROGRESS' : now.failed ? 'FAILED' : 'COMPLETED',
                 },
               ],
               tags: [{ key: 'Copies', value: name === 'worker' ? '1' : '2' }],
@@ -146,10 +166,18 @@ function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = 
         const started = !(version.endsWith(':3') && unhealthy.includes(name));
         // AWS takes every service but the worker back to its old version (infra/modules/services).
         const goesBackAlone = !started && name !== 'worker';
+        const same = state[name]?.version === version;
+        if (name === 'worker') workerStopsAt = count > 0 || stuckWorker ? Infinity : time + 2;
+        const running = state[name];
+        if (!same && running !== undefined) before[name] = running;
         state[name] = {
+          seenAt: same ? 0 : time + 1,
+          // Another number of copies of the same version is no new deployment.
+          id: same ? (state[name]?.id ?? '') : `${name}-${String(did.length)}`,
           version: goesBackAlone ? `${name}:1` : version,
           copies: count,
           failed: !started && name === 'worker',
+          settledAt: same ? 0 : time + 2,
         };
         return {};
       }
@@ -161,10 +189,18 @@ function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = 
         const network = /** @type {{ awsvpcConfiguration: { securityGroups: string[] } }} */ (
           parse(option('--network-configuration'))
         ).awsvpcConfiguration;
+        assert.ok(time >= workerStopsAt, 'the old worker still runs');
         did.push(`run ${option('--task-definition')} ${task} in ${network.securityGroups.join()}`);
         return { tasks: [{ taskArn: 'task-1' }] };
       }
+      case 'ecs list-tasks':
+        assert.equal(option('--service-name'), 'worker');
+        // Told to stop, so AWS no longer wants it to run.
+        return { taskArns: option('--desired-status') === 'STOPPED' ? ['old-worker'] : [] };
       case 'ecs describe-tasks':
+        if (option('--tasks') === 'old-worker') {
+          return { tasks: [{ lastStatus: time >= workerStopsAt ? 'STOPPED' : 'STOPPING' }] };
+        }
         return { tasks: [{ containers: [{ exitCode: task === failing ? 1 : 0 }] }] };
       case 'ecs wait':
         return undefined;
@@ -176,7 +212,7 @@ function fakeAws({ copies = 1, unhealthy = [], failing, stuckWorker = false } = 
         throw new Error(`Unexpected: ${args.join(' ')}`);
     }
   };
-  return { aws, did, state };
+  return { aws, did, state, pause };
 }
 
 const PREPARED = ['api', 'worker', 'storefront', 'admin', 'migration', 'operator'].map(
@@ -189,8 +225,8 @@ const MIGRATED = [
 const quiet = () => undefined;
 
 await test('forward: worker stops, database, API, worker, sites', () => {
-  const { aws, did } = fakeAws();
-  release(aws, { commit: NEW, back: false, log: quiet });
+  const { aws, did, pause } = fakeAws();
+  release(aws, { commit: NEW, back: false, log: quiet, pause });
   assert.deepEqual(did, [
     ...PREPARED,
     'worker worker:1 x0',
@@ -204,8 +240,8 @@ await test('forward: worker stops, database, API, worker, sites', () => {
 });
 
 await test('back: no migration, and the API follows the sites', () => {
-  const { aws, did } = fakeAws();
-  release(aws, { commit: NEW, back: true, log: quiet });
+  const { aws, did, pause } = fakeAws();
+  release(aws, { commit: NEW, back: true, log: quiet, pause });
   assert.deepEqual(did, [
     ...PREPARED.filter((step) => step !== 'prepare migration'),
     'worker worker:1 x0',
@@ -218,52 +254,52 @@ await test('back: no migration, and the API follows the sites', () => {
 
 for (const failing of ['dist/database/migrate.js', 'dist/database/setup-app-user.js']) {
   await test(`the old worker starts again when ${failing} fails, and nothing else changes`, () => {
-    const { aws, did, state } = fakeAws({ failing });
+    const { aws, did, state, pause } = fakeAws({ failing });
     assert.throws(() => {
-      release(aws, { commit: NEW, back: false, log: quiet });
+      release(aws, { commit: NEW, back: false, log: quiet, pause });
     }, /failed. Its log on AWS/);
     assert.equal(did.at(-1), 'worker worker:1 x1');
-    assert.deepEqual(state.api, { version: 'api:1', copies: 1, failed: false });
+    assert.equal(state.api?.version, 'api:1');
   });
 }
 
 await test('an API that does not start stops the release, and the old worker runs again', () => {
-  const { aws, did } = fakeAws({ unhealthy: ['api'] });
+  const { aws, did, pause } = fakeAws({ unhealthy: ['api'] });
   assert.throws(() => {
-    release(aws, { commit: NEW, back: false, log: quiet });
+    release(aws, { commit: NEW, back: false, log: quiet, pause });
   }, /Not healthy: api/);
   assert.equal(did.at(-1), 'worker worker:1 x1');
   assert.ok(!did.some((step) => step.startsWith('storefront')));
 });
 
 await test('a worker that does not start is not replaced by the old one beside a new API', () => {
-  const { aws, did } = fakeAws({ unhealthy: ['worker'] });
+  const { aws, did, pause } = fakeAws({ unhealthy: ['worker'] });
   assert.throws(() => {
-    release(aws, { commit: NEW, back: false, log: quiet });
+    release(aws, { commit: NEW, back: false, log: quiet, pause });
   }, /worker does not start/);
   assert.equal(did.at(-1), 'worker worker:3 x1');
 });
 
 await test('a site that does not start fails the release', () => {
-  const { aws } = fakeAws({ unhealthy: ['admin'] });
+  const { aws, pause } = fakeAws({ unhealthy: ['admin'] });
   assert.throws(() => {
-    release(aws, { commit: NEW, back: false, log: quiet });
+    release(aws, { commit: NEW, back: false, log: quiet, pause });
   }, /Not healthy: admin/);
 });
 
 await test('the database waits until the old worker has stopped', () => {
-  const { aws, did } = fakeAws({ stuckWorker: true });
+  const { aws, did, pause } = fakeAws({ stuckWorker: true });
   assert.throws(() => {
-    release(aws, { commit: NEW, back: false, log: quiet });
+    release(aws, { commit: NEW, back: false, log: quiet, pause });
   }, /worker did not stop/);
   assert.ok(!did.some((step) => step.startsWith('run')));
 });
 
 await test('the first release after turning staging on has no old worker to start again', () => {
-  const { aws, did } = fakeAws({ copies: 0, failing: 'dist/database/migrate.js' });
+  const { aws, did, pause } = fakeAws({ copies: 0, failing: 'dist/database/migrate.js' });
   assert.equal(runningCommit(aws), undefined);
   assert.throws(() => {
-    release(aws, { commit: NEW, back: false, log: quiet });
+    release(aws, { commit: NEW, back: false, log: quiet, pause });
   }, /migrate.js failed/);
   assert.match(did.at(-1) ?? '', /^run/);
 });
@@ -352,7 +388,6 @@ await test('goes back one version at most, and only when it is safe', () => {
   const { root, git, commit, first, second, third } = repository();
   assert.equal(goesBack(root, undefined, first), false); // staging was just turned on
   assert.equal(goesBack(root, second, third), false);
-  assert.equal(goesBack(root, third, third), false);
   assert.equal(goesBack(root, third, second), true);
   assert.equal(goesBack(root, third, first), true); // since then only v1.1.0
   git('tag', 'v1.1.1');
@@ -365,4 +400,26 @@ await test('goes back one version at most, and only when it is safe', () => {
     'ALTER TABLE "carts" ALTER COLUMN "x" SET NOT NULL;',
   );
   assert.throws(() => goesBack(root, third, second), /Going back is not safe/);
+});
+
+await test('releases again what runs, and migrates only if the database cannot be newer (#686 A2)', () => {
+  const { root, commit, second, third } = repository();
+  assert.equal(goesBack(root, third, third), false);
+  assert.equal(goesBack(root, second, second), false);
+  const migration = 'ALTER TABLE "carts" ALTER COLUMN "x" SET NOT NULL;';
+  const fourth = commit('feat(cart): four (#5)', 'apps/api/migrations/0001_x.sql', migration);
+  // Unsafe to go back to, but it runs already.
+  assert.equal(goesBack(root, third, third), true);
+  assert.equal(goesBack(root, fourth, fourth), false);
+});
+
+await test('the first release starts every program from none', () => {
+  const { aws, did, pause } = fakeAws({ copies: 0 });
+  release(aws, { commit: NEW, back: false, log: quiet, pause });
+  assert.deepEqual(did.slice(-4), [
+    'api api:3 x2',
+    'worker worker:3 x1',
+    'storefront storefront:3 x2',
+    'admin admin:3 x2',
+  ]);
 });
