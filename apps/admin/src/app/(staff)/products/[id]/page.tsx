@@ -7,6 +7,7 @@ import { getTranslations } from 'next-intl/server';
 import { loadAssistantStatus } from '../../../../assistant/load-status';
 import { categoryOptions } from '../../../../categories/category-tree';
 import { loadCategories } from '../../../../categories/load-categories';
+import { loadTemplates } from '../../../../products/load-templates';
 import { loadProduct } from '../../../../products/load-product';
 import { ProductDelete } from '../../../../products/product-delete';
 import { ProductForm } from '../../../../products/product-form';
@@ -27,15 +28,18 @@ export default async function ProductPage({ params, searchParams }: PageProps<'/
   await requireStaff();
   const id = idParamsSchema.safeParse(await params);
   if (!id.success) notFound();
-  const [loaded, tree, { available }] = await Promise.all([
+  const [loaded, tree, { available }, templateList] = await Promise.all([
     loadProduct(id.data.id),
     loadCategories(),
     loadAssistantStatus(),
+    loadTemplates(),
   ]);
   if (!loaded.ok && loaded.error.status === 404) notFound();
   if (!loaded.ok || !tree.ok) return <ProductUnavailable />;
   const t = await getTranslations('ProductForm');
-  const { done } = await searchParams;
+  const { done, template } = await searchParams;
+  // Without the templates the product can still be edited.
+  const templates = templateList.ok ? templateList.data.items : [];
   const product = loaded.data;
   return (
     <ProductFrame title={product.name.uk} status={product.status}>
@@ -48,6 +52,8 @@ export default async function ProductPage({ params, searchParams }: PageProps<'/
         product={product}
         categories={categoryOptions(tree.data.items)}
         canSuggest={available}
+        templates={templates}
+        startWith={templates.find(({ id }) => id === template)}
       />
       <ProductPhotos product={product} />
       <ProductVariants product={product} />

@@ -119,14 +119,14 @@ describe('the product forms', () => {
 
   it('asks for width, density and a sample price only for fabric', () => {
     const fabric = show(
-      createElement(ProductForm, { product: PRODUCT, categories, canSuggest: true }),
+      createElement(ProductForm, { product: PRODUCT, categories, canSuggest: true, templates: [] }),
     );
     const piece = {
       ...PRODUCT,
       variants: [{ ...VARIANT, measure: 'piece' as const, pricePerMetre: null }],
     };
     const shown = show(
-      createElement(ProductForm, { product: piece, categories, canSuggest: false }),
+      createElement(ProductForm, { product: piece, categories, canSuggest: false, templates: [] }),
     );
     for (const name of ['widthCm', 'densityGsm', 'samplePrice']) {
       expect(fabric).toContain(`name="${name}"`);
@@ -140,11 +140,13 @@ describe('the product forms', () => {
 
   it('warns before the address of an existing product is changed, not for a new one', () => {
     const existing = show(
-      createElement(ProductForm, { product: PRODUCT, categories, canSuggest: true }),
+      createElement(ProductForm, { product: PRODUCT, categories, canSuggest: true, templates: [] }),
     );
     expect(existing).toContain(messages.ProductForm.slugWarning);
     expect(existing).toContain('value="Linen"');
-    const fresh = show(createElement(NewProductForm, { categories, categoryId: id(2) }));
+    const fresh = show(
+      createElement(NewProductForm, { categories, categoryId: id(2), templates: [] }),
+    );
     expect(fresh).not.toContain(messages.ProductForm.slugWarning);
     expect(fresh).toContain(`<option value="${id(2)}" selected="">`);
   });
@@ -198,6 +200,7 @@ describe('product actions', () => {
     sku: 'LEN-1',
     price: '1 250,50',
     slug: '',
+    template: '',
   };
   const OLD = {
     id: id(1),
@@ -241,6 +244,10 @@ describe('product actions', () => {
       { body: { variants: [{ measure: 'piece', price: uah(125_050) }] } },
     ]);
     expect(sent[0]?.body).not.toHaveProperty('slug');
+    // The template's fields have no values to save: the product's page gets its ID.
+    await expect(createProduct({}, form({ ...NEW, template: id(7) }))).rejects.toThrow(
+      `redirect /products/${id(1)}?done=created&template=${id(7)}`,
+    );
   });
 
   it('marks what is wrong with a new product and sends nothing', async () => {
@@ -393,7 +400,11 @@ describe('product actions', () => {
     ],
     [{ pattern: 'zebra' }, { pattern: 'pattern_unknown' }],
     [{ careEn: 'Wash' }, { careUk: 'care_uk_required' }],
-    [{ extra: JSON.stringify([{ ...ROW, valueUk: ' ' }]) }, { extra: 'extra_invalid' }],
+    [{ extra: JSON.stringify([{ ...ROW, labelUk: ' ' }]) }, { extra: 'extra_invalid' }],
+    [
+      { extra: JSON.stringify([{ ...ROW, valueUk: '', valueEn: 'plain' }]) },
+      { extra: 'extra_invalid' },
+    ],
     [{ samplePrice: '0' }, { samplePrice: 'sample_price' }],
     [{ samplePrice: 'сто' }, { samplePrice: 'sample_price' }],
   ])('refuses the details %j', async (fields, errors) => {
