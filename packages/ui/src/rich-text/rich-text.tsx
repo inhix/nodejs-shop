@@ -1,3 +1,4 @@
+import { PAGE_PLACEHOLDERS } from '@shop/contracts';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
@@ -15,9 +16,16 @@ export const RICH_TEXT_CLASS =
 /** The page's levels of a text's headings and of its subheadings. */
 type HeadingLevels = readonly [2 | 3, 2 | 3 | 4];
 
+/** The seller's details a text names as `{{sellerName}}` (ADR 0053), and what stands for one that is not set. */
+interface Details {
+  readonly values: Readonly<Record<string, string | undefined>>;
+  readonly missing: string;
+}
+
 interface Page {
   readonly headings: HeadingLevels;
   readonly imagesUrl: string;
+  readonly details: Details | undefined;
 }
 
 interface RichTextProps {
@@ -26,6 +34,8 @@ interface RichTextProps {
   heading: 2 | 3;
   /** Where the shop's photos are served from, without a slash at the end. */
   imagesUrl: string;
+  /** Fills in the seller's details; without it they stay as written. */
+  details?: Details;
   className?: string;
 }
 
@@ -33,14 +43,14 @@ interface RichTextProps {
  * A category or product text (#636). Built from the parts `parseRichText` knows, never from HTML,
  * so nothing written in a text can run.
  */
-export function RichText({ text, heading, imagesUrl, className }: RichTextProps) {
+export function RichText({ text, heading, imagesUrl, details, className }: RichTextProps) {
   const blocks = parseRichText(text);
   // A text with subheadings only: they come right below the page's heading, no level skipped.
   const top = blocks.some((block) => block.type === 'heading' && block.level === 1) ? 1 : 2;
   const headings = [heading, heading + 2 - top] as HeadingLevels;
   return (
     <div className={cn(RICH_TEXT_CLASS, className)}>
-      {showBlocks(blocks, { headings, imagesUrl })}
+      {showBlocks(blocks, { headings, imagesUrl, details })}
     </div>
   );
 }
@@ -50,7 +60,7 @@ function showBlocks(blocks: readonly RichBlock[], page: Page): ReactNode {
     switch (block.type) {
       case 'heading': {
         const Heading = `h${String(page.headings[block.level - 1])}` as 'h2' | 'h3' | 'h4';
-        return <Heading key={index}>{showInline(block.children)}</Heading>;
+        return <Heading key={index}>{showInline(block.children, page)}</Heading>;
       }
       case 'list': {
         const items = block.items.map((item, at) => (
@@ -81,7 +91,7 @@ function showBlocks(blocks: readonly RichBlock[], page: Page): ReactNode {
           />
         );
       case 'paragraph':
-        return <p key={index}>{showInline(block.children)}</p>;
+        return <p key={index}>{showInline(block.children, page)}</p>;
     }
   });
 }
@@ -91,29 +101,55 @@ function showItem([first, ...rest]: readonly RichBlock[], page: Page): ReactNode
   if (first === undefined) return null;
   return (
     <>
-      {first.type === 'paragraph' ? showInline(first.children) : showBlocks([first], page)}
+      {first.type === 'paragraph' ? showInline(first.children, page) : showBlocks([first], page)}
       {showBlocks(rest, page)}
     </>
   );
 }
 
-function showInline(children: readonly RichInline[]): ReactNode {
+function showInline(children: readonly RichInline[], page: Page): ReactNode {
   return children.map((child, index) => {
     switch (child.type) {
       case 'text':
-        return <Fragment key={index}>{child.text}</Fragment>;
+        return <Fragment key={index}>{filledIn(child.text, page.details)}</Fragment>;
       case 'break':
         return <br key={index} />;
       case 'strong':
-        return <strong key={index}>{showInline(child.children)}</strong>;
+        return <strong key={index}>{showInline(child.children, page)}</strong>;
       case 'em':
-        return <em key={index}>{showInline(child.children)}</em>;
+        return <em key={index}>{showInline(child.children, page)}</em>;
       case 'link':
         return (
-          <a key={index} href={child.href}>
-            {showInline(child.children)}
+          <a key={index} href={filledInAddress(child.href, page.details)}>
+            {showInline(child.children, page)}
           </a>
         );
     }
   });
+}
+
+const DETAIL = new RegExp(`\\{\\{(${PAGE_PLACEHOLDERS.join('|')})\\}\\}`, 'g');
+
+/** After the marks were read, so a value with stars in it formats nothing. */
+function filledIn(text: string, details: Details | undefined): ReactNode {
+  if (details === undefined) return text;
+  // Between two pieces of text stands the name the pattern found.
+  return text.split(DETAIL).map((piece, index) => {
+    if (index % 2 === 0) return piece;
+    const value = details.values[piece];
+    return value === undefined ? (
+      <mark key={index}>{details.missing}</mark>
+    ) : (
+      <Fragment key={index}>{value}</Fragment>
+    );
+  });
+}
+
+/** `mailto:{{sellerEmail}}`; the braces may be written as an address has them. */
+function filledInAddress(href: string, details: Details | undefined): string {
+  if (details === undefined) return href;
+  return href
+    .replaceAll('%7B', '{')
+    .replaceAll('%7D', '}')
+    .replace(DETAIL, (_whole, name: string) => details.values[name] ?? '');
 }

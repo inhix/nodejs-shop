@@ -17,6 +17,8 @@ export function sitemapEntries(
   categories: readonly Pick<StoreCategory, 'slug' | 'languages'>[],
   products: readonly Pick<ProductSummary, 'slug' | 'languages'>[],
   shown: readonly Locale[],
+  /** The languages of the pages an administrator edited, by address (#734). */
+  pages: ReadonlyMap<string, readonly Locale[]> = new Map(),
 ): MetadataRoute.Sitemap {
   const entries = (path: `/${string}`, translated: readonly Locale[] = shown) => {
     const offered = shown.filter((locale) => translated.includes(locale));
@@ -27,7 +29,7 @@ export function sitemapEntries(
   };
   return [
     ...(['/', '/catalog', ...LEGAL_PAGES.map((page) => `/${page}` as const)] as const).flatMap(
-      (path) => entries(path),
+      (path) => entries(path, pages.get(path)),
     ),
     ...categories.flatMap(({ slug, languages }) => entries(`/catalog/${slug}`, languages)),
     ...products.flatMap(({ slug, languages }) => entries(`/product/${slug}`, languages)),

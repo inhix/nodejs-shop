@@ -33,6 +33,24 @@ describe('RichText (#636)', () => {
     );
   });
 
+  it('fills in the seller’s details, which format nothing and may be missing (#734)', () => {
+    const filled = renderToStaticMarkup(
+      createElement(RichText, {
+        text: 'Пишіть: **{{sellerEmail}}**, [лист](mailto:{{sellerEmail}}), {{sellerAddress}}, {{sellerPhone}}, {{other}}',
+        heading: 2,
+        imagesUrl: '',
+        details: {
+          values: { sellerEmail: 'shop@example.com', sellerAddress: '*вул.* <b>Тестова</b>' },
+          missing: '[буде додано]',
+        },
+      }),
+    );
+    expect(filled).toContain(
+      '<p>Пишіть: <strong>shop@example.com</strong>, <a href="mailto:shop@example.com">лист</a>, ' +
+        '*вул.* &lt;b&gt;Тестова&lt;/b&gt;, <mark>[буде додано]</mark>, {{other}}</p>',
+    );
+  });
+
   it('never makes a text part of the page’s code', () => {
     const shown = html(
       '<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[а](javascript:alert(1)) [б](/x"onclick="y)',

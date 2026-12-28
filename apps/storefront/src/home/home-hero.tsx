@@ -1,4 +1,4 @@
-import type { ProductSummary } from '@shop/contracts';
+import type { HomeText, ProductSummary } from '@shop/contracts';
 import { buttonVariants, cn } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 
@@ -24,35 +24,47 @@ const bigButton = 'h-12 px-5 text-[0.9375rem]';
  *   strip, and the facts as a compact strip of three. The two wrappers become `contents` there,
  *   so their children can be ordered as one column.
  */
-export function HomeHero({ newest }: { newest: ProductSummary[] }) {
+export function HomeHero({
+  newest,
+  text,
+  printing,
+}: {
+  newest: ProductSummary[];
+  /** What an administrator may edit (#734). */
+  text: HomeText;
+  /** Without the part about printing nothing leads there. */
+  printing: boolean;
+}) {
   const t = useTranslations('Home');
   return (
     <section className="flex flex-col gap-10 max-md:gap-4 xl:flex-row xl:gap-12">
       <div className="flex flex-col gap-4 max-md:contents xl:flex-1">
         <p className="font-mono text-[0.8125rem] tracking-wide text-label uppercase max-md:order-1">
-          {t('label')}
+          {text.label}
         </p>
         <h1 className="text-5xl leading-[1.08] font-semibold max-md:order-2 max-md:text-[1.75rem]">
-          {t('title')}
+          {text.title}
         </h1>
         <div className="flex flex-col gap-4 max-md:contents lg:max-xl:flex-row lg:max-xl:items-start lg:max-xl:gap-10 xl:flex-1">
           <div className="flex flex-col gap-4 max-md:order-3 max-md:gap-3 lg:max-xl:flex-1">
             <p className="max-w-[34rem] text-lg leading-relaxed md:max-lg:max-w-none text-muted-foreground max-md:text-[0.9375rem]">
-              {t('intro')}
+              {text.intro}
             </p>
             <div className="flex flex-wrap gap-3 max-md:flex-col max-md:items-stretch">
               <Link href="/catalog" className={buttonVariants({ className: bigButton })}>
                 {t('choose')}
               </Link>
-              <a
-                href="#print"
-                className={cn(
-                  buttonVariants({ variant: 'outline', className: bigButton }),
-                  'max-md:h-auto max-md:border-0 max-md:p-0 max-md:underline max-md:underline-offset-4',
-                )}
-              >
-                {t('printSoon')}
-              </a>
+              {printing && (
+                <a
+                  href="#print"
+                  className={cn(
+                    buttonVariants({ variant: 'outline', className: bigButton }),
+                    'max-md:h-auto max-md:border-0 max-md:p-0 max-md:underline max-md:underline-offset-4',
+                  )}
+                >
+                  {t('printSoon')}
+                </a>
+              )}
             </div>
           </div>
           <ul
@@ -68,17 +80,17 @@ export function HomeHero({ newest }: { newest: ProductSummary[] }) {
                   href={href}
                   className="text-[0.9375rem] font-semibold underline-offset-4 hover:underline max-md:hidden"
                 >
-                  {t(`heroFacts.${fact}.title`)}
+                  {text.facts[fact].title}
                 </Link>
                 <span className="text-sm text-muted-foreground max-md:hidden">
-                  {t(`heroFacts.${fact}.text`)}
+                  {text.facts[fact].text}
                 </span>
                 <Link href={href} className="flex flex-col gap-0.5 md:hidden">
                   <span className="text-sm leading-tight font-semibold whitespace-nowrap">
-                    {t(`heroFacts.${fact}.short`)}
+                    {text.facts[fact].short}
                   </span>
                   <span className="text-xs leading-tight text-muted-foreground">
-                    {t(`heroFacts.${fact}.shortText`)}
+                    {text.facts[fact].shortText}
                   </span>
                 </Link>
               </li>
