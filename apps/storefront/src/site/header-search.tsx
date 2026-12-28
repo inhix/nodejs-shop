@@ -250,7 +250,7 @@ function SearchBox({ className, query }: { className?: string; query: string }) 
             event.preventDefault();
           }}
           style={{ '--panel-top': `${String(panelTop)}px` } as CSSProperties}
-          className="absolute top-full right-0 z-40 mt-1 w-full border border-foreground bg-background py-2 shadow-lg md:max-h-[calc(100dvh-6rem)] md:min-w-96 md:overflow-y-auto max-md:fixed max-md:inset-x-0 max-md:top-(--panel-top) max-md:bottom-0 max-md:mt-0 max-md:overflow-y-auto max-md:border-x-0 max-md:border-b-0 max-md:shadow-none"
+          className="absolute top-full right-0 z-40 mt-1 w-full border border-foreground bg-background py-2 shadow-lg md:max-h-[calc(100dvh-8.5rem)] md:min-w-96 md:overflow-y-auto max-md:fixed max-md:inset-x-0 max-md:top-(--panel-top) max-md:bottom-0 max-md:mt-0 max-md:overflow-y-auto max-md:overscroll-contain max-md:border-x-0 max-md:border-b-0 max-md:shadow-none"
         >
           <SearchPanel
             items={items}

@@ -192,6 +192,11 @@ import {
   storeContactLinksSchema,
 } from './settings/contact-links.js';
 import {
+  adminInfoLineSchema,
+  saveInfoLineRequestSchema,
+  storeInfoLineSchema,
+} from './settings/info-line.js';
+import {
   adminLanguagesSchema,
   saveLanguagesRequestSchema,
   storeLanguagesSchema,
@@ -749,6 +754,19 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           description:
             '`null` until an administrator saves it: the storefront has the start texts.',
           content: { 'application/json': { schema: storeContactDetailsSchema } },
+        },
+      },
+    },
+  },
+  '/store/info-line': {
+    get: {
+      operationId: 'getStoreInfoLine',
+      tags: ['store'],
+      summary: 'The line of information above the header',
+      responses: {
+        '200': {
+          description: '`null` when it is off. A missing translation is shown in Ukrainian.',
+          content: { 'application/json': { schema: storeInfoLineSchema } },
         },
       },
     },
@@ -1824,6 +1842,39 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: adminContactDetailsSchema } },
         },
         '400': badRequest('Invalid body; a phone that is not Ukrainian with `invalid_phone`.'),
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/info-line': {
+    get: {
+      operationId: 'getInfoLine',
+      tags: ['admin'],
+      summary: 'The line of information above the shop’s header (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Off and empty before the first save.',
+          content: { 'application/json': { schema: adminInfoLineSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    put: {
+      operationId: 'saveInfoLine',
+      tags: ['admin'],
+      summary: 'Save the line of information (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: saveInfoLineRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'As stored. The same again changes nothing.',
+          content: { 'application/json': { schema: adminInfoLineSchema } },
+        },
+        '400': badRequest('Invalid body; a link to another site with `not_shop_page`.'),
         '401': unauthenticated,
         '403': forbidden,
         '409': problem('Changed since `version` was read (`stale_version`).'),

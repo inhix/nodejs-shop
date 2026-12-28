@@ -110,7 +110,7 @@ export function CatalogNavMenu({ label }: { label: string }) {
           }
         }}
       >
-        <div className="max-h-[calc(100dvh-6rem)] w-[min(46rem,calc(100vw-4rem))] overflow-y-auto overscroll-contain border border-foreground bg-background p-6 shadow-lg">
+        <div className="max-h-[calc(100dvh-8.5rem)] w-[min(46rem,calc(100vw-4rem))] overflow-y-auto overscroll-contain border border-foreground bg-background p-6 shadow-lg">
           <Link
             href="/catalog"
             className="mb-4 inline-block font-semibold underline-offset-4 hover:underline"

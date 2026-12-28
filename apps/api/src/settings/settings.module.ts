@@ -13,6 +13,8 @@ import {
   StoreContactLinksController,
 } from './contact-links.controller.js';
 import { ContactLinksService } from './contact-links.service.js';
+import { AdminInfoLineController, StoreInfoLineController } from './info-line.controller.js';
+import { InfoLineService, SHOP_URL } from './info-line.service.js';
 import { AdminLanguagesController, StoreLanguagesController } from './languages.controller.js';
 import { LanguagesService } from './languages.service.js';
 import { PageVersionsService } from './page-versions.service.js';
@@ -20,7 +22,7 @@ import { AdminPagesController, StorePagesController } from './pages.controller.j
 import { SettingsStore } from './settings-store.js';
 import { START_TEXTS_SOURCE, StartTextsReader } from './start-texts.reader.js';
 
-/** What an administrator sets for the whole shop (ADR 0048): its links, languages and pages. */
+/** What an administrator sets for the whole shop (ADR 0048): its links, languages, line of information and pages. */
 @Module({})
 export class SettingsModule {
   static forRoot(config: AppConfig): DynamicModule {
@@ -34,6 +36,8 @@ export class SettingsModule {
         StoreLanguagesController,
         AdminContactDetailsController,
         StoreContactDetailsController,
+        AdminInfoLineController,
+        StoreInfoLineController,
         AdminPagesController,
         StorePagesController,
       ],
@@ -42,8 +46,10 @@ export class SettingsModule {
         ContactLinksService,
         LanguagesService,
         ContactDetailsService,
+        InfoLineService,
         PageVersionsService,
         StartTextsReader,
+        { provide: SHOP_URL, useValue: config.STOREFRONT_URL },
         { provide: START_TEXTS_SOURCE, useValue: config.STOREFRONT_URL },
       ],
     };

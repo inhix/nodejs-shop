@@ -48,9 +48,8 @@ test('an administrator sets the shop’s links, and customers see them at once (
   await expect(telegram).toHaveValue('shop_name');
   await expect(instagram).toHaveValue('https://www.instagram.com/shop');
   await expect(page.getByLabel('Показувати в магазині: Instagram')).not.toBeChecked();
-  await expect(page.getByRole('main').getByRole('textbox').first()).toHaveValue(
-    'https://www.instagram.com/shop',
-  );
+  const social = page.getByRole('region', { name: 'Соцмережі' });
+  await expect(social.getByRole('textbox').first()).toHaveValue('https://www.instagram.com/shop');
 
   await expect(async () => {
     await shop.goto(product);
