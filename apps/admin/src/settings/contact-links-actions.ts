@@ -11,7 +11,7 @@ import { z } from 'zod';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
-import { contactLinksRefusalOf } from './contact-links-state';
+import { settingsRefusalOf } from './contact-links-state';
 import type { ContactLinksState } from './contact-links-state';
 
 const typedSchema = z.strictObject({
@@ -49,7 +49,7 @@ export async function saveContactLinks(
   const client = await getApiClient();
   const refusal = await refusalFrom(() => client.PUT('/admin/contact-links', { body: body.data }));
   // Not after a refusal: with a newer version the next save would undo a colleague's change.
-  if (refusal !== null) return { result: contactLinksRefusalOf(refusal) };
+  if (refusal !== null) return { result: settingsRefusalOf(refusal) };
   refresh();
   return { result: 'done' };
 }

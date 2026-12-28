@@ -1,3 +1,4 @@
+import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
 import Image from 'next/image';
 
@@ -19,15 +20,17 @@ import { SiteMenu } from './site-menu';
 export function SiteHeader({
   shopName,
   logo,
+  languages,
 }: {
   shopName: string;
   logo: Pick<ShopPicture, 'path' | 'width' | 'height'> | undefined;
+  languages: readonly Locale[];
 }) {
   const t = useTranslations();
   return (
     <header className="border-b border-foreground">
       <div className="mx-auto flex max-w-310 flex-wrap items-center gap-x-1 gap-y-2 px-2 py-2 md:gap-x-3 md:px-6 lg:px-8 lg:gap-x-6 lg:py-3">
-        <SiteMenu />
+        <SiteMenu languages={languages} />
         <Link
           href="/"
           className="font-heading text-2xl font-semibold max-md:min-w-0 max-md:flex-1 max-md:wrap-anywhere lg:text-[1.75rem]"

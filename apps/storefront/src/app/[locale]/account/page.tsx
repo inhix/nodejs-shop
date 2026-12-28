@@ -9,6 +9,7 @@ import { requireAccount } from '../../../account/require-account';
 import { VerificationNotice } from '../../../account/verification-notice';
 import { getApiClient } from '../../../api-client';
 import { Link } from '../../../i18n/navigation';
+import { siteLocale } from '../../../i18n/site-locale';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Account' });
@@ -23,7 +24,7 @@ const RECENT_ORDERS = 3;
  * verified), the latest orders and sign-out. A guest goes to sign in and comes back here.
  */
 export default async function AccountPage() {
-  const locale = (await getLocale()) === 'en' ? 'en' : 'uk';
+  const locale = siteLocale(await getLocale());
   const t = await getTranslations('Account');
   const me = await requireAccount(locale, '/account');
   const client = await getApiClient();

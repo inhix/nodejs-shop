@@ -1,3 +1,4 @@
+import { LOCALES } from '@shop/contracts';
 import type { MetadataRoute } from 'next';
 
 import { localizedPath } from './site-urls';
@@ -16,14 +17,14 @@ export const PRIVATE_PATHS = [
 
 /**
  * `robots.txt` (#338): everything disallowed until the shop is indexable (decision 5);
- * otherwise everything but the personal pages in both languages and the route handlers, with
+ * otherwise everything but the personal pages in every language and the route handlers, with
  * the sitemap's address.
  */
 export function robotsRules(origin: string, indexable: boolean): MetadataRoute.Robots {
   if (!indexable) return { rules: { userAgent: '*', disallow: '/' } };
   const disallow = [
     '/api/',
-    ...PRIVATE_PATHS.flatMap((path) => [localizedPath(path, 'uk'), localizedPath(path, 'en')]),
+    ...PRIVATE_PATHS.flatMap((path) => LOCALES.map((locale) => localizedPath(path, locale))),
   ];
   return {
     rules: { userAgent: '*', allow: '/', disallow },

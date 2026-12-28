@@ -17,7 +17,7 @@ describe('localizedPath and pageAlternates', () => {
   });
 
   it("gives each language's address, Ukrainian as x-default, and the page's own as canonical", () => {
-    expect(pageAlternates(ORIGIN, '/product/kedy', 'en')).toEqual({
+    expect(pageAlternates(ORIGIN, '/product/kedy', 'en', ['uk', 'en'])).toEqual({
       canonical: `${ORIGIN}/en/product/kedy`,
       languages: {
         uk: `${ORIGIN}/product/kedy`,
@@ -25,24 +25,31 @@ describe('localizedPath and pageAlternates', () => {
         'x-default': `${ORIGIN}/product/kedy`,
       },
     });
-    expect(pageAlternates(ORIGIN, '/', 'uk').canonical).toBe(`${ORIGIN}/`);
+    expect(pageAlternates(ORIGIN, '/', 'uk', ['uk'])).toEqual({
+      canonical: `${ORIGIN}/`,
+      languages: { uk: `${ORIGIN}/`, 'x-default': `${ORIGIN}/` },
+    });
   });
 });
 
 describe('publicPageMetadata', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
-  it('keeps a public page open to search engines, and only a filtered one out (TQ3 of #432)', () => {
+  it('keeps a public page open to search engines, and only a filtered one out (TQ3 of #432)', async () => {
     vi.stubEnv('API_URL', 'http://api.test');
     vi.stubEnv('STOREFRONT_URL', ORIGIN);
     vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
 
-    expect(publicPageMetadata('/product/kedy', 'uk')).toEqual({
-      alternates: pageAlternates(ORIGIN, '/product/kedy', 'uk'),
+    // Only the languages that are on (#729).
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ languages: ['uk'] })));
+
+    expect(await publicPageMetadata('/product/kedy', 'uk')).toEqual({
+      alternates: pageAlternates(ORIGIN, '/product/kedy', 'uk', ['uk']),
     });
-    expect(publicPageMetadata('/catalog', 'uk', { indexable: false }).robots).toEqual({
+    expect((await publicPageMetadata('/catalog', 'uk', { indexable: false })).robots).toEqual({
       index: false,
       follow: true,
     });
@@ -68,7 +75,7 @@ describe('robotsRules', () => {
 
 describe('sitemapEntries', () => {
   it('lists the home page, catalog, legal pages, categories and products in both languages', () => {
-    const entries = sitemapEntries(ORIGIN, [{ slug: 'vzuttia' }], [{ slug: 'kedy' }]);
+    const entries = sitemapEntries(ORIGIN, [{ slug: 'vzuttia' }], [{ slug: 'kedy' }], ['uk', 'en']);
     expect(entries.map((entry) => entry.url)).toEqual([
       `${ORIGIN}/`,
       `${ORIGIN}/en`,
@@ -84,8 +91,18 @@ describe('sitemapEntries', () => {
       `${ORIGIN}/en/product/kedy`,
     ]);
     expect(entries.at(-1)?.alternates).toEqual({
-      languages: { uk: `${ORIGIN}/product/kedy`, en: `${ORIGIN}/en/product/kedy` },
+      languages: {
+        uk: `${ORIGIN}/product/kedy`,
+        en: `${ORIGIN}/en/product/kedy`,
+        'x-default': `${ORIGIN}/product/kedy`,
+      },
     });
+  });
+
+  it('leaves out a language that is turned off (#729)', () => {
+    const entries = sitemapEntries(ORIGIN, [], [{ slug: 'kedy' }], ['uk']);
+    expect(entries.filter(({ url }) => url.includes('/en'))).toEqual([]);
+    expect(entries.at(-1)?.alternates?.languages).not.toHaveProperty('en');
   });
 });
 

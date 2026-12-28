@@ -7,20 +7,12 @@ import type {
   SaveContactLinksRequest,
   StoreContactLinks,
 } from '@shop/contracts';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { sameValue, staleVersion } from '../catalog/editing.js';
-import { DRIZZLE } from '../database/database.module.js';
-import type { Database, Transaction } from '../database/drizzle.js';
 import { ValidationProblemException } from '../http/validation.js';
-import { AuditService } from '../platform/audit/audit.service.js';
 import type { AuditContext } from '../platform/audit/audit.service.js';
-import { OutboxService } from '../platform/outbox/outbox.service.js';
-import { settingsChanged } from './settings.events.js';
-import { shopSettings } from './settings.schema.js';
-
-const KEY = 'contact_links';
+import { SettingsStore } from './settings-store.js';
+import type { Setting } from './settings-store.js';
 
 const storedLinksSchema = z.array(
   z.strictObject({
@@ -32,6 +24,15 @@ const storedLinksSchema = z.array(
 
 type StoredLinks = z.infer<typeof storedLinksSchema>;
 
+const CONTACT_LINKS: Setting<StoredLinks> = {
+  key: 'contact_links',
+  schema: storedLinksSchema,
+  initial: [],
+  what: 'list of links',
+  action: 'settings.contact_links_changed',
+  field: 'links',
+};
+
 /** What a refused value is called in the answer; the admin translates it. */
 const PROBLEMS: Partial<Record<ContactNetwork, string>> = {
   telegram: 'invalid_username',
@@ -41,17 +42,11 @@ const PROBLEMS: Partial<Record<ContactNetwork, string>> = {
 /** The shop's social media and messenger links (#685): one list, saved as a whole. */
 @Injectable()
 export class ContactLinksService {
-  constructor(
-    @Inject(DRIZZLE) private readonly db: Database,
-    @Inject(AuditService) private readonly audit: AuditService,
-    @Inject(OutboxService) private readonly outbox: OutboxService,
-  ) {}
+  constructor(@Inject(SettingsStore) private readonly store: SettingsStore) {}
 
   async forStaff(): Promise<AdminContactLinks> {
-    const [row] = await this.db.select().from(shopSettings).where(eq(shopSettings.key, KEY));
-    // Nothing saved yet reads like the empty list the first save starts from.
-    if (row === undefined) return { links: [], version: 1 };
-    return { links: storedLinksSchema.parse(row.value), version: row.version };
+    const { value, version } = await this.store.read(CONTACT_LINKS);
+    return { links: value, version };
   }
 
   async forCustomers(): Promise<StoreContactLinks> {
@@ -65,36 +60,13 @@ export class ContactLinksService {
   }
 
   async save(request: SaveContactLinksRequest, context: AuditContext): Promise<AdminContactLinks> {
-    const links = checked(request.links);
-    return this.db.transaction(async (tx) => {
-      const current = await lock(tx);
-      if (current.version !== request.version) {
-        throw staleVersion('list of links', current.version);
-      }
-      const before = storedLinksSchema.parse(current.value);
-      if (sameValue(before, links)) return { links: before, version: current.version };
-      const version = current.version + 1;
-      await tx
-        .update(shopSettings)
-        .set({ value: links, version })
-        .where(eq(shopSettings.id, current.id));
-      await this.audit.record(
-        {
-          action: 'settings.contact_links_changed',
-          entityType: 'settings',
-          entityId: current.id,
-          changes: { links: { from: before, to: links } },
-        },
-        context,
-        tx,
-      );
-      await this.outbox.write(
-        settingsChanged,
-        { aggregateType: 'settings', aggregateId: current.id, payload: { key: KEY } },
-        tx,
-      );
-      return { links, version };
-    });
+    const value = checked(request.links);
+    const saved = await this.store.save(
+      CONTACT_LINKS,
+      { value, version: request.version },
+      context,
+    );
+    return { links: saved.value, version: saved.version };
   }
 }
 
@@ -116,12 +88,4 @@ function checked(typed: SaveContactLinksRequest['links']): StoredLinks {
   }
   if (errors.length > 0) throw new ValidationProblemException(errors);
   return links;
-}
-
-/** The row, made by the first save: two of them then wait for each other here as well. */
-async function lock(tx: Transaction) {
-  await tx.insert(shopSettings).values({ key: KEY, value: [] }).onConflictDoNothing();
-  const [row] = await tx.select().from(shopSettings).where(eq(shopSettings.key, KEY)).for('update');
-  if (row === undefined) throw new Error('The settings row is missing right after it was made');
-  return row;
 }

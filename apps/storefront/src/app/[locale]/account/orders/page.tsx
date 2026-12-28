@@ -8,6 +8,7 @@ import { OrderList } from '../../../../account/order-list';
 import { requireAccount } from '../../../../account/require-account';
 import { getApiClient } from '../../../../api-client';
 import { Link } from '../../../../i18n/navigation';
+import { siteLocale } from '../../../../i18n/site-locale';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Account' });
@@ -26,7 +27,7 @@ const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 export default async function AccountOrdersPage({
   searchParams,
 }: PageProps<'/[locale]/account/orders'>) {
-  const locale = (await getLocale()) === 'en' ? 'en' : 'uk';
+  const locale = siteLocale(await getLocale());
   const t = await getTranslations('Account');
   const me = await requireAccount(locale, '/account/orders');
   const raw = (await searchParams).cursor;

@@ -6,6 +6,7 @@ import type { MetadataRoute } from 'next';
 
 import { getConfig } from '../config';
 import { getKeptApiClient } from '../kept-api-client';
+import { shownLanguages } from '../languages/shown-languages';
 import { sitemapEntries } from '../seo/sitemap-entries';
 
 // Built on request from the API's kept answers: the build has no API (#338, decision 6).
@@ -23,8 +24,12 @@ const PAGE_SIZE = 100;
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { STOREFRONT_URL, STOREFRONT_INDEXABLE } = getConfig();
   if (!STOREFRONT_INDEXABLE) return [];
-  const [categories, products] = await Promise.all([loadCategories(), loadProducts()]);
-  return sitemapEntries(STOREFRONT_URL, categories, products);
+  const [categories, products, languages] = await Promise.all([
+    loadCategories(),
+    loadProducts(),
+    shownLanguages(),
+  ]);
+  return sitemapEntries(STOREFRONT_URL, categories, products, languages);
 }
 
 async function loadCategories(): Promise<StoreCategory[]> {

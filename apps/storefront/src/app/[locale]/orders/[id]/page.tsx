@@ -17,6 +17,7 @@ import { getContactLinks } from '../../../../contact/contact-links';
 import { QuestionsLine } from '../../../../contact/questions-line';
 import { OrderPayForm } from '../../../../checkout/order-pay-form';
 import { PaymentWait } from '../../../../checkout/payment-wait';
+import { siteLocale } from '../../../../i18n/site-locale';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -71,7 +72,7 @@ export default async function OrderPage({
     canPay ? cardProviders() : [],
     getContactLinks(),
   ]);
-  const time = (at: string) => orderTime(at, locale === 'en' ? 'en' : 'uk');
+  const time = (at: string) => orderTime(at, siteLocale(locale));
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <OrderEmailLink orderId={order.id} needed={false} />

@@ -2,6 +2,7 @@
 
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@shop/ui';
 import { Menu } from 'lucide-react';
+import type { Locale } from 'next-intl';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSyncExternalStore } from 'react';
 
@@ -22,7 +23,7 @@ const linkStyle = 'block py-2 underline-offset-4 hover:underline';
  * opens (decision 5), so no page waits for them. A navigation closes the menu: the links close
  * it, and the panel is keyed by the path for anything else that moves the page (signing out).
  */
-export function SiteMenu() {
+export function SiteMenu({ languages }: { languages: readonly Locale[] }) {
   const t = useTranslations();
   const locale = useLocale();
   const pathname = usePathname();
@@ -92,7 +93,7 @@ export function SiteMenu() {
               </Link>
             </DialogClose>
           )}
-          <LanguageSwitcher className="text-sm text-muted-foreground" />
+          <LanguageSwitcher languages={languages} className="text-sm text-muted-foreground" />
         </section>
       </DialogContent>
     </Dialog>

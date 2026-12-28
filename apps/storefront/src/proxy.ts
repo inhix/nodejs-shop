@@ -1,5 +1,4 @@
 import { refreshSession } from '@shop/next-session/session-refresh';
-import type { Locale } from 'next-intl';
 import createMiddleware from 'next-intl/middleware';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
@@ -7,6 +6,8 @@ import type { NextRequest } from 'next/server';
 import { getConfig, mediaOrigin } from './config';
 import { MESSAGES } from './i18n/messages';
 import { routing } from './i18n/routing';
+import { localeInPath } from './i18n/site-locale';
+import { languageOffPath } from './languages/language-gate';
 import { NO_PRODUCT_SLUG, productGate } from './product/product-gate';
 import { withPageQuery } from './page-query';
 import { reportError } from './report-error';
@@ -31,7 +32,8 @@ export function pageContentSecurityPolicy(): string {
 
 /**
  * Locale routing (ADR 0025). `/catalog` renders `[locale]=uk` and `/en/catalog` renders English;
- * `/uk/catalog` redirects to `/catalog`, so each page has one URL per language. Then a
+ * `/uk/catalog` redirects to `/catalog`, so each page has one URL per language. Before that, a page
+ * in a language that is turned off leads to the Ukrainian one (#729). Then a
  * product address not seen before is looked up for the visitor who asks (#586). Then the
  * session cookie follows the API session's sliding expiry (ADR 0012): server components cannot
  * write cookies, the proxy can. Last, pages get their Content-Security-Policy, which replaces
@@ -49,7 +51,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 async function answer(request: NextRequest): Promise<NextResponse> {
-  let response = localeRouting(withPageQuery(request));
+  const ukrainian = await languageOffPath(request.nextUrl.pathname);
+  let response =
+    ukrainian === undefined
+      ? localeRouting(withPageQuery(request))
+      : languageOff(request, ukrainian);
   // A redirect asks again under the address it leads to.
   if (!response.headers.has('location')) {
     const gate = await productGate(request.nextUrl.pathname, request.headers);
@@ -65,9 +71,11 @@ async function answer(request: NextRequest): Promise<NextResponse> {
   return response;
 }
 
-/** The language the address asks for, as in `routing`: Ukrainian has no prefix. */
-function pathLocale(request: NextRequest): Locale {
-  return /^\/en(\/|$)/.test(request.nextUrl.pathname) ? 'en' : 'uk';
+/** For now only: the language may be turned on again. */
+function languageOff(request: NextRequest, path: string): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = path;
+  return NextResponse.redirect(url, { status: 307, headers: { 'cache-control': 'no-store' } });
 }
 
 /**
@@ -86,7 +94,7 @@ function productMoved(request: NextRequest, path: string): NextResponse {
  */
 function productNotFound(request: NextRequest, routed: NextResponse): NextResponse {
   const url = request.nextUrl.clone();
-  url.pathname = `/${pathLocale(request)}/product/${NO_PRODUCT_SLUG}`;
+  url.pathname = `/${localeInPath(request.nextUrl.pathname)}/product/${NO_PRODUCT_SLUG}`;
   const headers = new Headers(routed.headers);
   headers.delete('x-middleware-next');
   return NextResponse.rewrite(url, { headers });
@@ -94,7 +102,7 @@ function productNotFound(request: NextRequest, routed: NextResponse): NextRespon
 
 /** Plain text: rendering a page costs more than this visitor should get now. */
 async function tooManyRequests(request: NextRequest, retryAfter: string): Promise<NextResponse> {
-  const locale = pathLocale(request);
+  const locale = localeInPath(request.nextUrl.pathname);
   const messages = await MESSAGES[locale]();
   return new NextResponse(messages.Catalog.errors.rateLimited, {
     status: 429,

@@ -11,6 +11,7 @@ import { StaffCodeForm } from '../../../../account/staff-code-form';
 import { getApiClient } from '../../../../api-client';
 import { orderTime } from '../../../../checkout/order-page-rules';
 import { redirect } from '../../../../i18n/navigation';
+import { siteLocale } from '../../../../i18n/site-locale';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Account' });
@@ -22,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * one marked, the others with "Вийти", and "Вийти на всіх інших пристроях".
  */
 export default async function AccountDevicesPage() {
-  const locale = (await getLocale()) === 'en' ? 'en' : 'uk';
+  const locale = siteLocale(await getLocale());
   const t = await getTranslations('Account');
   const me = await requireAccount(locale, '/account/devices');
   const client = await getApiClient();

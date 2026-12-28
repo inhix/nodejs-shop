@@ -6,6 +6,7 @@ import {
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { countCatalogChange } from './catalog-changes';
 import { contentSecurityPolicy } from './security/content-security-policy';
 import { config, proxy } from './proxy';
 
@@ -66,6 +67,28 @@ describe('proxy (locale routing)', () => {
     expect(matches('/api/delivery/cities')).toBe(false);
     expect(matches('/_next/static/chunk.js')).toBe(false);
     expect(matches('/favicon.ico')).toBe(false);
+  });
+});
+
+describe('proxy (a language that is turned off, #729)', () => {
+  const turnOn = (languages: string[]) => {
+    countCatalogChange();
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ languages })));
+  };
+  afterEach(async () => {
+    // The last answer is kept, and the tests below open English pages.
+    turnOn(['uk', 'en']);
+    await proxy(request('/en'));
+    vi.unstubAllGlobals();
+  });
+
+  it('leads to the same page in Ukrainian for now, with its query', async () => {
+    turnOn(['uk']);
+    const response = await proxy(request('/en/catalog/lon?color=blue'));
+    expect(response.status).toBe(307);
+    expect(getRedirectUrl(response)).toBe('http://shop.test/catalog/lon?color=blue');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(getRedirectUrl(await proxy(request('/catalog/lon')))).toBeNull();
   });
 });
 

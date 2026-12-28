@@ -4,7 +4,9 @@ import { check, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { id, oneOf, positive, timestamps, version } from '../database/columns.js';
 
 /** The settings an administrator edits (ADR 0048), each one row. */
-export const SETTING_KEYS = ['contact_links'] as const;
+export const SETTING_KEYS = ['contact_links', 'languages_off'] as const;
+
+export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export const shopSettings = pgTable(
   'shop_settings',

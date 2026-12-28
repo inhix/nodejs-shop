@@ -6,6 +6,7 @@ import { Link } from '../i18n/navigation';
 import type { CatalogFilters, FilterChip } from './catalog-params';
 import { clearAllParams, filterChips } from './catalog-params';
 import { useOptionLabel } from './filter-options';
+import { siteLocale } from '../i18n/site-locale';
 
 /** Whole hryvnias as the customer typed them: "1 000 ₴", no kopiykas. */
 function hryvnias(amount: number, locale: Locale): string {
@@ -25,7 +26,7 @@ function hryvnias(amount: number, locale: Locale): string {
 export function FilterChips({ path, filters }: { path: string; filters: CatalogFilters }) {
   const t = useTranslations('Catalog.chips');
   const optionLabel = useOptionLabel();
-  const locale: Locale = useLocale() === 'en' ? 'en' : 'uk';
+  const locale: Locale = siteLocale(useLocale());
   const chips = filterChips(filters);
   if (chips.length === 0) return null;
 
