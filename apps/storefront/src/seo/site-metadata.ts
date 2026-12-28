@@ -3,6 +3,7 @@ import type { Locale } from '@shop/contracts';
 import type { Metadata } from 'next';
 
 import { getConfig } from '../config';
+import { shownLanguages } from '../languages/shown-languages';
 import { shopPictures } from '../shop-files/shop-files';
 import { shopName } from '../site/shop-name';
 import { pageAlternates } from './site-urls';
@@ -13,13 +14,13 @@ import { pageAlternates } from './site-urls';
  * configuration. `indexable: false` keeps the page out of search results while its links are
  * still followed (a filtered or searched catalog page, decision 4).
  */
-export function publicPageMetadata(
+export async function publicPageMetadata(
   path: `/${string}`,
   locale: Locale,
   { indexable = true }: { indexable?: boolean } = {},
-): Pick<Metadata, 'alternates' | 'robots'> {
+): Promise<Pick<Metadata, 'alternates' | 'robots'>> {
   return {
-    alternates: pageAlternates(getConfig().STOREFRONT_URL, path, locale),
+    alternates: pageAlternates(getConfig().STOREFRONT_URL, path, locale, await shownLanguages()),
     ...(indexable ? {} : { robots: { index: false, follow: true } }),
   };
 }

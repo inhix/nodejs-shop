@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { ChangePasswordForm } from '../../../../account/change-password-form';
 import { owesCode, requireAccount } from '../../../../account/require-account';
 import { StaffCodeForm } from '../../../../account/staff-code-form';
+import { siteLocale } from '../../../../i18n/site-locale';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Account' });
@@ -13,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** Changing the password (#336): this browser stays signed in, every other one is signed out. */
 export default async function AccountPasswordPage() {
-  const locale = (await getLocale()) === 'en' ? 'en' : 'uk';
+  const locale = siteLocale(await getLocale());
   const t = await getTranslations('Account');
   const me = await requireAccount(locale, '/account/password');
   return (

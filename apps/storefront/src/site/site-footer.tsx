@@ -1,3 +1,4 @@
+import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
 
 import { ContactIcons } from '../contact/contact-icons';
@@ -13,9 +14,11 @@ import { LanguageSwitcher } from './language-switcher';
 export function SiteFooter({
   shopName,
   contactLinks,
+  languages,
 }: {
   shopName: string;
   contactLinks: readonly ContactLink[];
+  languages: readonly Locale[];
 }) {
   const t = useTranslations('Footer');
   const tLegal = useTranslations('Legal');
@@ -41,7 +44,7 @@ export function SiteFooter({
           <ContactIcons links={contactLinks} className="xl:shrink-0 xl:flex-nowrap" />
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t pt-4">
-          <LanguageSwitcher />
+          <LanguageSwitcher languages={languages} />
           <p>{t('copyright', { year: new Date().getFullYear(), shop: shopName })}</p>
         </div>
       </div>

@@ -191,6 +191,11 @@ import {
   saveContactLinksRequestSchema,
   storeContactLinksSchema,
 } from './settings/contact-links.js';
+import {
+  adminLanguagesSchema,
+  saveLanguagesRequestSchema,
+  storeLanguagesSchema,
+} from './settings/languages.js';
 import { supportMessageRequestSchema } from './support/support-messages.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
@@ -676,6 +681,19 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '200': {
           description: 'The links customers see, in order; none when nothing is set.',
           content: { 'application/json': { schema: storeContactLinksSchema } },
+        },
+      },
+    },
+  },
+  '/store/languages': {
+    get: {
+      operationId: 'listStoreLanguages',
+      tags: ['store'],
+      summary: 'The languages customers can choose',
+      responses: {
+        '200': {
+          description: 'Ukrainian first; it is always there.',
+          content: { 'application/json': { schema: storeLanguagesSchema } },
         },
       },
     },
@@ -1534,6 +1552,41 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '400': badRequest(
           'The request is invalid (`validation_error`); a value that is not of its network with `invalid_link`, `invalid_username` or `invalid_phone`.',
         ),
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Changed since `version` was read (`stale_version`).'),
+      },
+    },
+  },
+  '/admin/languages': {
+    get: {
+      operationId: 'getLanguages',
+      tags: ['admin'],
+      summary: 'The languages of the shop that are turned off (permission `settings:write`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Those that are off; none before the first save.',
+          content: { 'application/json': { schema: adminLanguagesSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    put: {
+      operationId: 'saveLanguages',
+      tags: ['admin'],
+      summary: 'Turn languages of the shop on and off (permission `settings:write`)',
+      description:
+        'All that are off, any but Ukrainian. Their pages lead to the Ukrainian ones. Orders, accounts and emails keep their language.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: saveLanguagesRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'As stored. The same again changes nothing.',
+          content: { 'application/json': { schema: adminLanguagesSchema } },
+        },
+        '400': invalidRequest,
         '401': unauthenticated,
         '403': forbidden,
         '409': problem('Changed since `version` was read (`stale_version`).'),

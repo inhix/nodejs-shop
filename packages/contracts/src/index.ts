@@ -38,6 +38,7 @@ export * from './catalog/searches.js';
 export * from './catalog/shop-refresh.js';
 export * from './catalog/store.js';
 export * from './settings/contact-links.js';
+export * from './settings/languages.js';
 export * from './support/support-messages.js';
 export * from './cart/cart.js';
 export * from './inventory/stock.js';

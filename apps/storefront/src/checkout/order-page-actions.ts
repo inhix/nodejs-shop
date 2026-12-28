@@ -3,6 +3,7 @@
 import {
   CART_TOKEN_HEADER,
   cartSchema,
+  localeSchema,
   ORDER_TOKEN_HEADER,
   orderSchema,
   secretTokenSchema,
@@ -33,7 +34,7 @@ export interface OrderActionState {
   readonly error?: string;
 }
 
-const localeSchema = z.enum(['uk', 'en']).catch('uk');
+const formLocaleSchema = localeSchema.catch('uk');
 const orderIdSchema = z.uuid();
 
 /**
@@ -115,7 +116,10 @@ async function changeOrder(form: FormData, call: OrderCall): Promise<OrderAction
     call(client, id.data, token === undefined ? {} : { [ORDER_TOKEN_HEADER]: token }),
   );
   if (!answer.ok) return { at: Date.now(), error: answer.error.code };
-  return redirect({ href: `/orders/${id.data}`, locale: localeSchema.parse(form.get('locale')) });
+  return redirect({
+    href: `/orders/${id.data}`,
+    locale: formLocaleSchema.parse(form.get('locale')),
+  });
 }
 
 /**
@@ -128,7 +132,7 @@ export async function buyAgain(
   form: FormData,
 ): Promise<OrderActionState> {
   const id = orderIdSchema.safeParse(form.get('orderId'));
-  const locale = localeSchema.parse(form.get('locale'));
+  const locale = formLocaleSchema.parse(form.get('locale'));
   if (!id.success) return { at: Date.now(), error: 'not_found' };
   const order = await getOrder(id.data, locale);
   if (order === null) return { at: Date.now(), error: 'not_found' };

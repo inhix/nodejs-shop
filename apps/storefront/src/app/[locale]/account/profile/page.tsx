@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 
 import { ProfileForm } from '../../../../account/profile-form';
 import { requireAccount } from '../../../../account/require-account';
+import { siteLocale } from '../../../../i18n/site-locale';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations({ locale: await getLocale(), namespace: 'Account' });
@@ -12,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** "Особисті дані" (#400): the name, patronymic and phone that checkout fills in. */
 export default async function AccountProfilePage() {
-  const locale = (await getLocale()) === 'en' ? 'en' : 'uk';
+  const locale = siteLocale(await getLocale());
   const t = await getTranslations('Account');
   const me = await requireAccount(locale, '/account/profile');
   return (

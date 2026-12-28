@@ -90,3 +90,14 @@ had a canonical address. Every public page now has `<link rel="canonical">` and
 `<link rel="alternate" hreflang>` (`uk`, `en`, and `x-default` pointing at `uk`) built from the
 `STOREFRONT_URL` setting, and next-intl's `alternateLinks` is off, so the two can never disagree.
 The sitemap lists both languages of each page with the same alternates.
+
+### An administrator turns languages on and off (2026-12-28, #729)
+
+Every language but Ukrainian can be turned off in the admin's settings (ADR 0048). What is stored is the
+list of languages that are **off**, so one added to the code later is on by itself. While a language is
+off, its pages lead to the same page in Ukrainian (307, not stored: it may come back), and it is missing
+from the language links, the alternates and the sitemap. The API still takes and answers in every
+language: old orders and accounts keep theirs, and so do their emails.
+
+The proxy asks the API which languages are on, at most every five minutes, and at once after staff
+changed something (#643). When the API cannot say, the last answer counts, or else all are on.

@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 import { defineEvent } from '../platform/outbox/outbox-event.js';
+import { SETTING_KEYS } from './settings.schema.js';
 
-const payloadSchema = z.strictObject({ key: z.literal('contact_links') });
+const payloadSchema = z.strictObject({ key: z.enum(SETTING_KEYS) });
 
 export type SettingsChanged = z.infer<typeof payloadSchema>;
 

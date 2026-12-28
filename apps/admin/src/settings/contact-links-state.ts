@@ -4,15 +4,15 @@ import type { AdminContactLinks, ContactNetwork } from '@shop/contracts';
 /** The API's refusals an administrator can do something about; any other is `generic`. */
 const REFUSALS = ['stale_version', 'forbidden', 'unavailable'] as const;
 
-export type ContactLinksRefusal = (typeof REFUSALS)[number] | 'generic';
+export type SettingsRefusal = (typeof REFUSALS)[number] | 'generic';
 
-export function contactLinksRefusalOf(code: string): ContactLinksRefusal {
+export function settingsRefusalOf(code: string): SettingsRefusal {
   return REFUSALS.find((known) => known === code) ?? 'generic';
 }
 
 /** What the last save came to: message keys, translated by the page. */
 export interface ContactLinksState {
-  readonly result?: 'done' | 'invalid' | ContactLinksRefusal;
+  readonly result?: 'done' | 'invalid' | SettingsRefusal;
   /** The networks whose value is not an account there; nothing was sent. */
   readonly invalid?: readonly ContactNetwork[];
 }

@@ -23,13 +23,14 @@ import { publicPageMetadata } from '../../seo/site-metadata';
 import { organizationData, websiteData } from '../../seo/structured-data';
 import { shopPictures } from '../../shop-files/shop-files';
 import { shopDescription, shopName } from '../../site/shop-name';
+import { siteLocale } from '../../i18n/site-locale';
 
 // Rendered per request from the API's cached answers (5 minutes): the build has no API.
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: PageProps<'/[locale]'>): Promise<Metadata> {
-  const locale: Locale = (await params).locale === 'en' ? 'en' : 'uk';
-  return { description: await shopDescription(locale), ...publicPageMetadata('/', locale) };
+  const locale: Locale = siteLocale((await params).locale);
+  return { description: await shopDescription(locale), ...(await publicPageMetadata('/', locale)) };
 }
 
 /**
@@ -38,7 +39,7 @@ export async function generateMetadata({ params }: PageProps<'/[locale]'>): Prom
  * which is coming.
  */
 export default async function HomePage({ params }: PageProps<'/[locale]'>) {
-  const locale: Locale = (await params).locale === 'en' ? 'en' : 'uk';
+  const locale: Locale = siteLocale((await params).locale);
   const t = await getTranslations({ locale, namespace: 'Home' });
   const name = await shopName(locale);
   const { STOREFRONT_URL: shopUrl } = getConfig();

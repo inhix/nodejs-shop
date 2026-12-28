@@ -1,5 +1,5 @@
 import { searchDescriptionFrom, STORE_PRODUCT_SORTS } from '@shop/contracts';
-import type { Locale as SiteLocale, StoreProductList } from '@shop/contracts';
+import type { StoreProductList } from '@shop/contracts';
 import { Alert, AlertDescription, buttonVariants, cn } from '@shop/ui';
 import { plainRichText, RichText } from '@shop/ui/rich-text';
 import type { Metadata } from 'next';
@@ -37,6 +37,7 @@ import { FilterSheet } from './filter-sheet';
 import { getCategories, getCategoryDetail, getFacets, getProducts } from './load-catalog';
 import { ProductGrid } from './product-grid';
 import { SortMenu } from './sort-menu';
+import { siteLocale } from '../i18n/site-locale';
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -59,7 +60,9 @@ export async function catalogMetadata({
   const t = await getTranslations({ locale, namespace: 'Catalog' });
   const { filters } = parseCatalogParams(searchParams);
   const path = categorySlug === undefined ? '/catalog' : (`/catalog/${categorySlug}` as const);
-  const seo = publicPageMetadata(path, siteLocale(locale), { indexable: isPlainCatalog(filters) });
+  const seo = await publicPageMetadata(path, siteLocale(locale), {
+    indexable: isPlainCatalog(filters),
+  });
   if (filters.q !== undefined) return { title: t('searchTitle', { q: filters.q }), ...seo };
   if (categorySlug !== undefined) {
     const categories = await getCategories(locale, categorySlug);
@@ -87,10 +90,6 @@ export async function catalogMetadata({
     }
   }
   return { title: t('title'), ...seo };
-}
-
-function siteLocale(locale: string): SiteLocale {
-  return locale === 'en' ? 'en' : 'uk';
 }
 
 /** `/catalog` and `/catalog/[categorySlug]`: the pages only pass their route values here. */
