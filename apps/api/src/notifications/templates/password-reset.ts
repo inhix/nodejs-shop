@@ -42,6 +42,20 @@ const TEXT = {
         'If the hour runs out, choose "Forgot your password?" on the shop\'s sign-in page and we will send another. Then sign in to the admin panel with the new password and set up two-step sign-in on your phone at once. If you did not ask for this, tell the shop administrator.',
     },
   },
+  ru: {
+    subject: 'Восстановление пароля',
+    body: 'Мы получили запрос на смену пароля от вашего аккаунта. Чтобы задать новый пароль, перейдите по ссылке:',
+    button: 'Задать новый пароль',
+    expiry: 'Ссылка действует один час и сработает только один раз.',
+    ignore:
+      'Если вы не просили сменить пароль, просто не обращайте внимания на это письмо: пароль останется прежним.',
+    ended: {
+      subject: 'Задайте новый пароль',
+      body: 'Администратор отключил двухэтапный вход для вашего аккаунта сотрудника, поэтому старый пароль больше не действует. Чтобы задать новый, перейдите по ссылке:',
+      ignore:
+        'Если не успеете, на странице входа в магазин нажмите «Забыли пароль?», и мы пришлём новую ссылку. С новым паролем войдите в админ-панель и сразу настройте двухэтапный вход на своём телефоне. Если вы об этом не просили, сообщите администратору магазина.',
+    },
+  },
 } as const;
 
 /** The password reset email (`user.password_reset_requested`). */

@@ -1,6 +1,15 @@
 import type { Locale, Measure } from '@shop/contracts';
 import { quantityValue } from '@shop/contracts';
 
+/** Russian as it is written in Ukraine: the same dates, and "₴" for the hryvnia. */
+const INTL_LOCALES: Readonly<Record<Locale, string>> = { uk: 'uk-UA', en: 'en-GB', ru: 'ru-UA' };
+const METRE_SIGN: Readonly<Record<Locale, string>> = { uk: 'м', en: 'm', ru: 'м' };
+const HELLO: Readonly<Record<Locale, string>> = {
+  uk: 'Вітаємо',
+  en: 'Hello',
+  ru: 'Здравствуйте',
+};
+
 /** An email's parts, rendered by a template (ADR 0023): every email has a text part. */
 export interface RenderedEmail {
   readonly subject: string;
@@ -20,22 +29,24 @@ export function escapeHtml(value: string): string {
 
 /** The first line; without a name when the address is unconfirmed (#476 U4). */
 export function greeting(locale: Locale, name: string | null): string {
-  const hello = locale === 'uk' ? 'Вітаємо' : 'Hello';
+  const hello = HELLO[locale];
   return name === null ? `${hello}!` : `${hello}, ${name}!`;
 }
 
 /** Kopiykas as the locale writes money, e.g. "1 234,50 ₴" (`uk`). Display only. */
 export function formatMoney(amount: number, currency: string, locale: Locale): string {
-  return new Intl.NumberFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+  return new Intl.NumberFormat(INTL_LOCALES[locale], {
     style: 'currency',
     currency,
     minimumFractionDigits: 2,
+    // Russian would write 1234,50 without the space Ukrainian has.
+    useGrouping: 'always',
   }).format(amount / 100);
 }
 
 /** A moment in Kyiv time, e.g. "16.12.2026, 14:30". */
 export function formatKyivTime(iso: string, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+  return new Intl.DateTimeFormat(INTL_LOCALES[locale], {
     timeZone: 'Europe/Kyiv',
     day: '2-digit',
     month: '2-digit',
@@ -63,8 +74,8 @@ ${body}
 export function formatLineQuantity(measure: Measure, quantity: number, locale: Locale): string {
   const { value, unit } = quantityValue(measure, quantity);
   if (unit === 'piece') return `× ${String(value)}`;
-  const metres = new Intl.NumberFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+  const metres = new Intl.NumberFormat(INTL_LOCALES[locale], {
     maximumFractionDigits: 1,
   }).format(value);
-  return `${metres} ${locale === 'uk' ? 'м' : 'm'}`;
+  return `${metres} ${METRE_SIGN[locale]}`;
 }

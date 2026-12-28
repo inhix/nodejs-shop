@@ -92,15 +92,15 @@ export function everyWordInCatalog(words: SQL): SQL {
   ))`;
 }
 
-/** What a category is found by: its name in both languages and its slug's words. */
+/** What a category is found by: its name in every language and its slug's words. */
 function categoryText(c: SQL): SQL {
   return sql`lower(shop_unaccent(
-    concat_ws(' ', ${c}.name ->> 'uk', ${c}.name ->> 'en', replace(${c}.slug, '-', ' '))))`;
+    concat_ws(' ', ${c}.name ->> 'uk', ${c}.name ->> 'en', ${c}.name ->> 'ru', replace(${c}.slug, '-', ' '))))`;
 }
 
 /**
  * The categories `q` names (#395), by the rules products are found by: words by their start,
- * then typos, in either language or the Latin slug. `by_word` tells the first from the second.
+ * then typos, in any language or the Latin slug. `by_word` tells the first from the second.
  * No index: a shop has tens of categories, not thousands.
  */
 export function matchingCategories(q: string): SQL {

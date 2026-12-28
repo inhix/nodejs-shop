@@ -1,4 +1,4 @@
-import type { Locale } from '@shop/contracts';
+import type { ShopLocale as Locale } from '@shop/contracts';
 import { defineRouting } from 'next-intl/routing';
 
 /**
@@ -6,7 +6,7 @@ import { defineRouting } from 'next-intl/routing';
  * language: no redirect by `Accept-Language` and no locale cookie, so every URL shows the same
  * page to every visitor and crawler.
  *
- * The locales repeat `LOCALES` from @shop/contracts (a test keeps them equal) rather than import
+ * The locales repeat `SHOP_LOCALES` from @shop/contracts (a test keeps them equal) rather than import
  * it: client components import this file, and the contracts entry point would bring Zod along.
  */
 export const routing = defineRouting({

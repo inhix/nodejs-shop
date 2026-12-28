@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, LOCALES } from '@shop/contracts';
+import { DEFAULT_LOCALE, SHOP_LOCALES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { MESSAGES } from './messages';
@@ -31,7 +31,7 @@ function placeholders(messages: object, prefix = ''): Record<string, string[]> {
 describe('locales and messages', () => {
   // The API builds links without a prefix for DEFAULT_LOCALE (#310): both must agree.
   it('routes exactly the locales the API supports, with the same default', () => {
-    expect(routing.locales).toEqual(LOCALES);
+    expect(routing.locales).toEqual(SHOP_LOCALES);
     expect(routing.defaultLocale).toBe(DEFAULT_LOCALE);
   });
 

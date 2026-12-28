@@ -1,5 +1,5 @@
 import 'server-only';
-import { localeSchema } from '@shop/contracts';
+import { shopLocaleSchema } from '@shop/contracts';
 import type { ApiError } from '@shop/next-session/api-error';
 import { retryAfterMinutes, toApiError } from '@shop/next-session/api-error';
 import type { CookieWrite } from '@shop/next-session/session-cookie';
@@ -53,7 +53,7 @@ export interface ApiAnswer {
  * The page's language, sent by the form: Next.js does not let a server action read the route's
  * locale (`next/root-params`). Anything else counts as Ukrainian, the default.
  */
-const formLocaleSchema = localeSchema.catch('uk');
+const formLocaleSchema = shopLocaleSchema.catch('uk');
 
 export function localeOf(form: FormData) {
   return formLocaleSchema.parse(form.get('locale'));

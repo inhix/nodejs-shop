@@ -1006,7 +1006,7 @@ export interface paths {
         put?: never;
         /**
          * Hide a search from customers (permission `catalog:write`)
-         * @description In both languages and any letter case. Hiding it again changes nothing.
+         * @description In every language and any letter case. Hiding it again changes nothing.
          */
         post: operations["hideSearch"];
         delete?: never;
@@ -2078,7 +2078,7 @@ export interface components {
             locale?: components["schemas"]["Locale"];
         };
         /** @enum {string} */
-        Locale: "uk" | "en";
+        Locale: "uk" | "en" | "ru";
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -2209,18 +2209,21 @@ export interface components {
             /** @default 0 */
             sortOrder?: number;
         };
-        /** @description Ukrainian is required; English is optional. */
+        /** @description Ukrainian is required; the other languages are optional. */
         LocalizedTextInput: {
             uk: string;
             en?: string;
+            ru?: string;
         };
         LocalizedLongTextInput: {
             uk: string;
             en?: string;
+            ru?: string;
         };
         LocalizedSearchDescriptionInput: {
             uk: string;
             en?: string;
+            ru?: string;
         };
         OrderCategoriesRequest: {
             parentId: string | null;
@@ -2815,7 +2818,7 @@ export interface components {
             }[];
         };
         StoreLanguages: {
-            languages: components["schemas"]["Locale"][];
+            languages: ("uk" | "en")[];
         };
         StoreCategoryList: {
             items: components["schemas"]["StoreCategory"][];
@@ -3128,10 +3131,11 @@ export interface components {
             updatedAt: string;
             productCount: number;
         };
-        /** @description Ukrainian is required; English is optional. */
+        /** @description Ukrainian is required; the other languages are optional. */
         LocalizedText: {
             uk: string;
             en?: string;
+            ru?: string;
         };
         AdminCategory: {
             /** Format: uuid */

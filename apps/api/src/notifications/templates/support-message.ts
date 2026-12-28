@@ -3,6 +3,12 @@ import type { Locale } from '@shop/contracts';
 import { escapeHtml, formatKyivTime, htmlLayout } from './format.js';
 import type { RenderedEmail } from './format.js';
 
+const LANGUAGE: Readonly<Record<Locale, string>> = {
+  uk: 'українська',
+  en: 'англійська',
+  ru: 'російська',
+};
+
 export interface SupportMessageEmail {
   readonly name: string;
   readonly email: string;
@@ -24,7 +30,7 @@ export function renderSupportMessage(
     ...(orderNumber === null
       ? []
       : ([['Замовлення', `№${String(orderNumber)} (номер вписав покупець)`]] as const)),
-    ['Мова сайту', locale === 'uk' ? 'українська' : 'англійська'],
+    ['Мова сайту', LANGUAGE[locale]],
     ['Час', `${formatKyivTime(sentAt, 'uk')} (Київ)`],
   ];
   const hint = `Щоб відповісти, просто дайте відповідь на цей лист: вона піде на ${email}. Перш ніж розповідати щось про замовлення, переконайтеся, що пише саме той, хто його зробив.`;

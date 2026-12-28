@@ -1,3 +1,4 @@
+import { LOCALES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { SECOND_FACTOR_CHANGES } from '../../users/users.events.js';
@@ -22,13 +23,13 @@ describe('second factor email', () => {
     expect(email.html).toContain('href="https://shop.example.ua/reset-password"');
   });
 
-  it('has its own subject for every change, in both languages', () => {
-    const subjects = (['uk', 'en'] as const).flatMap((locale) =>
+  it('has its own subject for every change, in every language', () => {
+    const subjects = LOCALES.flatMap((locale) =>
       SECOND_FACTOR_CHANGES.map(
         (change) => renderSecondFactorChanged({ ...input, locale, change }).subject,
       ),
     );
-    expect(new Set(subjects).size).toBe(2 * SECOND_FACTOR_CHANGES.length);
+    expect(new Set(subjects).size).toBe(LOCALES.length * SECOND_FACTOR_CHANGES.length);
   });
 
   it('escapes the name in the HTML part', () => {

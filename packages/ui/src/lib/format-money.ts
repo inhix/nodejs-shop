@@ -4,7 +4,7 @@ import type { Locale, Money } from '@shop/contracts';
  * The formatting locale per UI language. English uses British conventions (day before month,
  * as in Ukraine, once dates are formatted too); the currency shows as the ₴ sign in both.
  */
-const INTL_LOCALES: Record<Locale, string> = { uk: 'uk-UA', en: 'en-GB' };
+const INTL_LOCALES: Record<Locale, string> = { uk: 'uk-UA', en: 'en-GB', ru: 'ru-UA' };
 
 /**
  * Formats money from the API for display: `{ amount: 12550, currency: 'UAH' }` is
@@ -20,6 +20,8 @@ export function formatMoney(money: Money, locale: Locale): string {
     style: 'currency',
     currency: money.currency,
     currencyDisplay: 'narrowSymbol',
+    // Russian would write 1234,50 without the space Ukrainian has.
+    useGrouping: 'always',
   });
   // Minor units per major unit for this currency: 2 for UAH, 0 for JPY.
   const digits = format.resolvedOptions().maximumFractionDigits ?? 0;

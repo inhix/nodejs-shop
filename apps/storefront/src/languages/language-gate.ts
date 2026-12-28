@@ -1,7 +1,7 @@
 import 'server-only';
 import { createApiClient } from '@shop/api-client';
-import { DEFAULT_LOCALE, LOCALES, storeLanguagesSchema } from '@shop/contracts';
-import type { Locale } from '@shop/contracts';
+import { DEFAULT_LOCALE, SHOP_LOCALES, storeLanguagesSchema } from '@shop/contracts';
+import type { ShopLocale as Locale } from '@shop/contracts';
 
 import { catalogChanges } from '../catalog-changes';
 import { getConfig } from '../config';
@@ -38,7 +38,7 @@ async function languagesNow(): Promise<readonly Locale[]> {
   if (known?.changes === changes && Date.now() < known.until) return known.languages;
   const languages = await ask();
   known = {
-    languages: languages ?? known?.languages ?? LOCALES,
+    languages: languages ?? known?.languages ?? SHOP_LOCALES,
     until:
       Date.now() + (languages === undefined ? RETRY_AFTER_MS : PUBLIC_REVALIDATE_SECONDS * 1000),
     changes,

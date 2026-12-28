@@ -4,10 +4,20 @@ import { MAX_TEXT_IMAGES, textImages } from './text-images.js';
 import { lineTextSchema, longTextSchema } from './text.js';
 
 /** Supported languages. `uk` is the default and is always present. */
-export const LOCALES = ['uk', 'en'] as const;
+export const LOCALES = ['uk', 'en', 'ru'] as const;
 
 /** The default language: the storefront serves it without a URL prefix (ADR 0025). */
 export const DEFAULT_LOCALE = 'uk' satisfies (typeof LOCALES)[number];
+
+/**
+ * The languages the shop has pages in. Russian follows once its texts are there (#729); until then
+ * it is in no tab, setting or link, and the API already takes it.
+ */
+export const SHOP_LOCALES = ['uk', 'en'] as const satisfies readonly (typeof LOCALES)[number][];
+
+export const shopLocaleSchema = z.enum(SHOP_LOCALES);
+
+export type ShopLocale = z.infer<typeof shopLocaleSchema>;
 
 export const localeSchema = z.enum(LOCALES).meta({ id: 'Locale' });
 
@@ -21,8 +31,12 @@ export const localizedTextSchema = z
   .object({
     uk: z.string().trim().min(1),
     en: z.string().trim().min(1).optional(),
+    ru: z.string().trim().min(1).optional(),
   })
-  .meta({ id: 'LocalizedText', description: 'Ukrainian is required; English is optional.' });
+  .meta({
+    id: 'LocalizedText',
+    description: 'Ukrainian is required; the other languages are optional.',
+  });
 
 export type LocalizedText = z.infer<typeof localizedTextSchema>;
 
@@ -31,8 +45,12 @@ export const localizedTextInputSchema = z
   .strictObject({
     uk: lineTextSchema(200),
     en: lineTextSchema(200).optional(),
+    ru: lineTextSchema(200).optional(),
   })
-  .meta({ id: 'LocalizedTextInput', description: 'Ukrainian is required; English is optional.' });
+  .meta({
+    id: 'LocalizedTextInput',
+    description: 'Ukrainian is required; the other languages are optional.',
+  });
 
 /** A formatted text (ADR 0044), which may have images. */
 const formattedTextSchema = longTextSchema(10_000)
@@ -50,6 +68,7 @@ export const localizedLongTextInputSchema = z
   .strictObject({
     uk: formattedTextSchema,
     en: formattedTextSchema.optional(),
+    ru: formattedTextSchema.optional(),
   })
   .meta({ id: 'LocalizedLongTextInput' });
 
@@ -61,6 +80,7 @@ export const localizedSearchDescriptionInputSchema = z
   .strictObject({
     uk: lineTextSchema(500),
     en: lineTextSchema(500).optional(),
+    ru: lineTextSchema(500).optional(),
   })
   .meta({ id: 'LocalizedSearchDescriptionInput' });
 

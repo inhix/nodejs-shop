@@ -7165,7 +7165,7 @@
           "admin"
         ],
         "summary": "Hide a search from customers (permission `catalog:write`)",
-        "description": "In both languages and any letter case. Hiding it again changes nothing.",
+        "description": "In every language and any letter case. Hiding it again changes nothing.",
         "security": [
           {
             "session": []
@@ -17065,7 +17065,8 @@
         "type": "string",
         "enum": [
           "uk",
-          "en"
+          "en",
+          "ru"
         ]
       },
       "LoginRequest": {
@@ -17634,13 +17635,18 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "ru": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [
           "uk"
         ],
         "additionalProperties": false,
-        "description": "Ukrainian is required; English is optional."
+        "description": "Ukrainian is required; the other languages are optional."
       },
       "LocalizedLongTextInput": {
         "type": "object",
@@ -17651,6 +17657,11 @@
             "maxLength": 10000
           },
           "en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "ru": {
             "type": "string",
             "minLength": 1,
             "maxLength": 10000
@@ -17670,6 +17681,11 @@
             "maxLength": 500
           },
           "en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "ru": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500
@@ -20262,7 +20278,11 @@
             "minItems": 1,
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Locale"
+              "type": "string",
+              "enum": [
+                "uk",
+                "en"
+              ]
             }
           }
         },
@@ -21802,13 +21822,17 @@
           "en": {
             "type": "string",
             "minLength": 1
+          },
+          "ru": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
           "uk"
         ],
         "additionalProperties": false,
-        "description": "Ukrainian is required; English is optional."
+        "description": "Ukrainian is required; the other languages are optional."
       },
       "AdminCategory": {
         "type": "object",

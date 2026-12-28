@@ -25,6 +25,7 @@ interface Seed {
   readonly key: string;
   readonly uk: string;
   readonly en?: string;
+  readonly ru?: string;
   readonly description?: string;
   readonly sku?: string;
   readonly price: number;
@@ -40,7 +41,7 @@ const SEEDS: readonly Seed[] = [
     description: 'Вечірня, з шовку',
     price: 2_500,
   },
-  { key: 'white', uk: 'Біла сукня', en: 'White dress', price: 1_900 },
+  { key: 'white', uk: 'Біла сукня', en: 'White dress', ru: 'Белое платье', price: 1_900 },
   {
     key: 'lamp',
     uk: 'Настільна лампа',
@@ -114,7 +115,8 @@ describe('storefront search (real Postgres)', () => {
         headers,
         payload: {
           categoryId,
-          name: seed.en === undefined ? { uk: seed.uk } : { uk: seed.uk, en: seed.en },
+          // `undefined` is left out of the JSON.
+          name: { uk: seed.uk, en: seed.en, ru: seed.ru },
           ...(seed.description !== undefined && { description: { uk: seed.description } }),
           status: seed.status ?? 'active',
           variants: [
@@ -183,6 +185,18 @@ describe('storefront search (real Postgres)', () => {
     expect(row?.searchName).toContain('cafe');
     expect(row?.searchName).not.toContain('café');
     expect(row?.searchVector).toContain("'cafe'");
+  });
+
+  it('searches Russian names, with typos, and answers in Russian or else Ukrainian (#729)', async () => {
+    expect(await search(q('платье'))).toEqual(['white']);
+    expect(await search(q('бел плат'))).toEqual(['white']);
+    expect(await search(q('плате'))).toEqual(['white']);
+    const response = await app.inject({
+      method: 'GET',
+      url: `/store/products?category=${category}&locale=ru&limit=100`,
+    });
+    const names = storeProductListSchema.parse(response.json()).items.map(({ name }) => name);
+    expect(names).toEqual(expect.arrayContaining(['Белое платье', 'Чорна сукня']));
   });
 
   it('finds Ukrainian products from Latin letters, through the transliterated slug', async () => {

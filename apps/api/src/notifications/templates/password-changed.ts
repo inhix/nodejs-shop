@@ -54,6 +54,19 @@ const TEXT: Readonly<Record<Locale, Texts>> = {
     button: 'Set a new password',
     help: 'Having trouble? Reply to this email and we will help.',
   },
+  ru: {
+    subject: 'Ваш пароль изменён',
+    changes: {
+      changed: 'Пароль от вашего аккаунта изменён. На всех других устройствах нужно войти снова.',
+      reset:
+        'Для вашего аккаунта задан новый пароль по ссылке из письма. На всех устройствах нужно войти снова.',
+    },
+    when: (time) => `Время: ${time} (Киев).`,
+    wasYou: 'Если это сделали вы, всё в порядке.',
+    notYou: 'Если это были не вы, сразу задайте новый пароль:',
+    button: 'Задать новый пароль',
+    help: 'Не получается? Просто ответьте на это письмо, и мы поможем.',
+  },
 };
 
 /** The email about a changed password. Never the password or a link that signs in. */

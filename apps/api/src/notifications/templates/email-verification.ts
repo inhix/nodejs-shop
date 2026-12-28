@@ -24,6 +24,14 @@ const TEXT = {
     expiry: 'The link works for 24 hours.',
     ignore: 'If you did not sign up at our shop, just ignore this email.',
   },
+  ru: {
+    subject: 'Подтвердите свою электронную почту',
+    body: 'Чтобы подтвердить, что это ваш адрес, перейдите по ссылке:',
+    button: 'Подтвердить почту',
+    expiry: 'Ссылка действует 24 часа.',
+    ignore:
+      'Если вы не регистрировались в нашем магазине, просто не обращайте внимания на это письмо.',
+  },
 } as const;
 
 /**

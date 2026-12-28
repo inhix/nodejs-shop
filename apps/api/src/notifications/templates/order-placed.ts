@@ -49,6 +49,24 @@ const TEXT = {
       'Open the link in the browser you ordered from, or reply to this email and we will help.',
     thanks: 'Thank you for your order!',
   },
+  ru: {
+    subject: (number: number) => `Заказ №${String(number)} принят`,
+    received: (number: number) => `Мы получили ваш заказ №${String(number)}.`,
+    items: 'Товары',
+    subtotal: 'Сумма',
+    discount: 'Скидка',
+    shipping: 'Доставка',
+    total: 'Итого',
+    delivery: 'Доставка Новой почтой',
+    note: 'Ваш комментарий',
+    payCard: (due: string) => `Оплатите заказ картой до ${due}, иначе он будет отменён.`,
+    paidCard: 'Оплата картой получена.',
+    cod: 'Оплата при получении в Новой почте.',
+    view: 'Посмотреть заказ',
+    guestNoToken:
+      'Откройте ссылку в том браузере, где вы оформили заказ, или напишите нам в ответ на это письмо.',
+    thanks: 'Спасибо за покупку!',
+  },
 } as const;
 
 /** The order confirmation (`order.placed`, ADR 0023). */

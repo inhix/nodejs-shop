@@ -99,7 +99,8 @@ export class LiqpayProvider implements PaymentProvider {
       description: `Замовлення №${String(payment.orderNumber)}`,
       order_id: payment.paymentId,
       expired_date: liqpayDeadline(payment.expiresAt),
-      language: payment.locale,
+      // Its page has no Russian (docs/vendor/liqpay/checkout.md).
+      language: payment.locale === 'en' ? 'en' : 'uk',
       result_url: payment.returnUrl,
       server_url: payment.webhookUrl,
       paytypes: LIQPAY_PAYTYPES,

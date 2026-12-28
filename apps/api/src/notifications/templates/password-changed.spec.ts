@@ -1,3 +1,4 @@
+import { LOCALES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { renderPasswordChanged } from './password-changed.js';
@@ -21,13 +22,13 @@ describe('password changed email', () => {
     expect(email.html).toContain('href="https://shop.example.ua/reset-password"');
   });
 
-  it('tells a reset by link from a change in the account, in both languages', () => {
-    const texts = (['uk', 'en'] as const).flatMap((locale) =>
+  it('tells a reset by link from a change in the account, in every language', () => {
+    const texts = LOCALES.flatMap((locale) =>
       (['changed', 'reset'] as const).map(
         (change) => renderPasswordChanged({ ...input, locale, change }).text,
       ),
     );
-    expect(new Set(texts).size).toBe(4);
+    expect(new Set(texts).size).toBe(2 * LOCALES.length);
   });
 
   it('escapes the name in the HTML part', () => {

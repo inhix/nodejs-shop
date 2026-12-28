@@ -1,6 +1,6 @@
 import 'server-only';
-import { LOCALES, storeLanguagesSchema } from '@shop/contracts';
-import type { Locale } from '@shop/contracts';
+import { SHOP_LOCALES, storeLanguagesSchema } from '@shop/contracts';
+import type { ShopLocale as Locale } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import { cache } from 'react';
 
@@ -14,5 +14,5 @@ export const shownLanguages = cache(async (): Promise<readonly Locale[]> => {
   const loaded = await load(storeLanguagesSchema, () =>
     getPublicApiClient().GET('/store/languages'),
   );
-  return loaded.ok ? loaded.data.languages : LOCALES;
+  return loaded.ok ? loaded.data.languages : SHOP_LOCALES;
 });

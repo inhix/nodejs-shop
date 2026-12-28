@@ -1,5 +1,5 @@
 import { DEFAULT_LOCALE } from '@shop/contracts';
-import type { Locale } from '@shop/contracts';
+import type { ShopLocale as Locale } from '@shop/contracts';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 

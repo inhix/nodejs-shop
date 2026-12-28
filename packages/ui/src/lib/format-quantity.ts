@@ -1,8 +1,8 @@
 import type { Locale, Measure } from '@shop/contracts';
 import { quantityValue } from '@shop/contracts';
 
-const INTL_LOCALES: Record<Locale, string> = { uk: 'uk-UA', en: 'en-GB' };
-const METRE_SIGN: Record<Locale, string> = { uk: 'м', en: 'm' };
+const INTL_LOCALES: Record<Locale, string> = { uk: 'uk-UA', en: 'en-GB', ru: 'ru-UA' };
+const METRE_SIGN: Record<Locale, string> = { uk: 'м', en: 'm', ru: 'м' };
 
 /** A length of fabric in 10 cm steps as people read it: 13 → "1,3 м" (`uk`), "1.3 m" (`en`). */
 export function formatLength(steps: number, locale: Locale): string {

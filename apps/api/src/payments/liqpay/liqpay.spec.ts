@@ -86,6 +86,21 @@ describe('LiqPay signatures', () => {
     expect(sign(VENDOR_DATA, VENDOR_PRIVATE_KEY)).toBe(VENDOR_SIGNATURE);
   });
 
+  it('opens its page in Ukrainian for a Russian order: it has no Russian (#729)', async () => {
+    const { action } = await provider('i00000000').createPayment({
+      paymentId: '000001',
+      orderNumber: 1,
+      amount: 300,
+      expiresAt: new Date('2026-12-10T10:00:00Z'),
+      returnUrl: 'https://shop.test/ru/orders/1',
+      webhookUrl: 'https://api.shop.test/webhooks/liqpay',
+      locale: 'ru',
+    });
+    if (action.kind !== 'form') throw new Error('LiqPay opens its page with a form');
+    const data = Buffer.from(action.fields.data ?? '', 'base64').toString();
+    expect(JSON.parse(data)).toMatchObject({ language: 'uk' });
+  });
+
   it('accepts a callback signed by our shop’s key, for our shop only', async () => {
     const client = provider('sandbox_public', 'sandbox_private');
     const ours = encode({ public_key: 'sandbox_public', order_id: 'x' });

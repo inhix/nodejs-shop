@@ -1433,7 +1433,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       operationId: 'hideSearch',
       tags: ['admin'],
       summary: 'Hide a search from customers (permission `catalog:write`)',
-      description: 'In both languages and any letter case. Hiding it again changes nothing.',
+      description: 'In every language and any letter case. Hiding it again changes nothing.',
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: hideSearchRequestSchema } } },
       responses: {
