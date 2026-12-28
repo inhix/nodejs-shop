@@ -111,7 +111,7 @@ describe('toProductsQuery', () => {
           cursor: 'c1',
         },
         'en',
-        'dresses',
+        { category: 'dresses' },
       ),
     ).toEqual({
       locale: 'en',
@@ -298,12 +298,15 @@ describe('detail filters (ADR 0033, #381)', () => {
       color: ['white', 'blue'],
       sort: 'newest',
     });
-    expect(toFacetsQuery(filters, 'uk', 'fabrics')).toEqual({
+    expect(toFacetsQuery(filters, 'uk', { category: 'fabrics' })).toEqual({
       locale: 'uk',
       category: 'fabrics',
       fibre: ['cotton'],
       color: ['white', 'blue'],
     });
+    // The sale page (#752).
+    expect(toFacetsQuery(filters, 'uk', { onSale: true })).toMatchObject({ onSale: 'true' });
+    expect(toProductsQuery(filters, 'uk', { onSale: true })).toMatchObject({ onSale: 'true' });
     expect(toSearchParams(filters)).toEqual({
       fibre: ['cotton'],
       color: ['white', 'blue'],

@@ -11,6 +11,7 @@ function products(prefix: string, count: number): ProductSummary[] {
     categoryId: 'fabric',
     measure: 'length',
     priceFrom: { amount: 100, currency: 'UAH' },
+    sale: null,
     image: null,
     inStock: true,
     composition: [],

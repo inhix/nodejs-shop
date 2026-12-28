@@ -15,6 +15,7 @@ test('the public pages', async ({ page }, testInfo) => {
     '/',
     '/catalog',
     '/catalog/vzuttia',
+    '/sale',
     `/product/${products.sneakers}`,
     '/offer',
     '/login',

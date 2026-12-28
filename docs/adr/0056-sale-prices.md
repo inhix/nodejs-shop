@@ -31,6 +31,11 @@ refuses a total that is not the one the customer saw (`price_changed`), which al
 
 **Discount codes work on top,** for the whole order as before. Samples have a price of their own and no sales.
 
+**The shop shows** the old price crossed out, how much lower the new one is in whole percent, rounded down so
+that it never promises too much, and the last day. The API works these out. `/sale` is the catalog with
+`onSale=true`, where each product is shown with its cheapest variant on sale. The menu links to it only
+while something is on sale; starting or ending a sale therefore renews every page of the shop, not only the product's.
+
 **A job one minute after midnight** tells the storefront to forget its pages when a sale started or ended.
 Without it, pages would show the old price for up to five minutes. The cart and the checkout are never late.
 

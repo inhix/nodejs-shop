@@ -11,7 +11,7 @@ import { categoryTree } from '../catalog/category-tree';
 import { Link, usePathname } from '../i18n/navigation';
 import { readSignedIn, subscribeToCookieHints, unknownOnServer } from './cookie-hints';
 import { LanguageSwitcher } from './language-switcher';
-import { NAV_ITEMS } from './nav-items';
+import { navItems } from './nav-items';
 import type { CategoriesState } from './use-categories';
 import { useCategories } from './use-categories';
 
@@ -23,7 +23,7 @@ const linkStyle = 'block py-2 underline-offset-4 hover:underline';
  * opens (decision 5), so no page waits for them. A navigation closes the menu: the links close
  * it, and the panel is keyed by the path for anything else that moves the page (signing out).
  */
-export function SiteMenu({ languages }: { languages: readonly Locale[] }) {
+export function SiteMenu({ languages, onSale }: { languages: readonly Locale[]; onSale: boolean }) {
   const t = useTranslations();
   const locale = useLocale();
   const pathname = usePathname();
@@ -51,7 +51,7 @@ export function SiteMenu({ languages }: { languages: readonly Locale[] }) {
         <DialogTitle className="font-heading text-xl font-semibold">{t('Header.menu')}</DialogTitle>
         <nav aria-label={t('Header.nav')}>
           <ul className="border-t border-foreground font-semibold">
-            {NAV_ITEMS.map((item) => (
+            {navItems(onSale).map((item) => (
               <li key={item.href} className="border-b">
                 <DialogClose asChild>
                   <Link href={item.href} className={`${linkStyle} py-3`}>

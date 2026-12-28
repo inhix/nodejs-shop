@@ -39,6 +39,7 @@ export function productJsonLd(product: ProductDetail): Record<string, unknown> {
       '@type': 'Offer',
       sku: variant.sku,
       ...offerPrice(variant),
+      ...(variant.sale !== null && { priceValidUntil: variant.sale.endsOn }),
       availability: variant.inStock
         ? 'https://schema.org/InStock'
         : 'https://schema.org/OutOfStock',

@@ -29,6 +29,7 @@ const product: ProductDetail = {
       minQuantity: 1,
       quantityStep: 1,
       pricePerMetre: null,
+      sale: null,
       attributes: { size: 'M' },
       colorFamilies: [],
       swatchHex: null,
@@ -43,6 +44,7 @@ const product: ProductDetail = {
       minQuantity: 1,
       quantityStep: 1,
       pricePerMetre: null,
+      sale: null,
       attributes: { size: 'L' },
       colorFamilies: [],
       swatchHex: null,
@@ -99,6 +101,11 @@ describe('productJsonLd', () => {
           minQuantity: 5,
           quantityStep: 1,
           pricePerMetre: { amount: 24_550, currency: 'UAH' },
+          sale: {
+            oldPrice: { amount: 30_000, currency: 'UAH' },
+            percent: 18,
+            endsOn: '2027-01-15',
+          },
           attributes: {},
           colorFamilies: [],
           swatchHex: null,
@@ -112,6 +119,8 @@ describe('productJsonLd', () => {
         sku: 'LINEN-1',
         price: '245.50',
         priceCurrency: 'UAH',
+        // The price of a sale holds until its last day (#752).
+        priceValidUntil: '2027-01-15',
         priceSpecification: {
           '@type': 'UnitPriceSpecification',
           price: '245.50',

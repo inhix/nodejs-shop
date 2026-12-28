@@ -97,6 +97,20 @@ export const productImageSchema = z
   })
   .meta({ id: 'ProductImage' });
 
+/** A sale that is on today (#752); the price beside it is already the lower one. */
+export const productSaleSchema = z
+  .object({
+    /** The normal price, as customers read prices: per piece, or per metre of fabric. */
+    oldPrice: moneySchema,
+    /** How much lower, in whole percent, rounded down so that it never promises too much. */
+    percent: z.int().min(0).max(100),
+    /** The last day, in Kyiv. */
+    endsOn: z.iso.date(),
+  })
+  .meta({ id: 'ProductSale' });
+
+export type ProductSale = z.infer<typeof productSaleSchema>;
+
 export const productVariantSchema = z
   .object({
     id: z.uuid(),
@@ -109,6 +123,7 @@ export const productVariantSchema = z
     quantityStep: z.int().min(1),
     /** Fabric's price per metre, as customers read it; `null` for pieces. */
     pricePerMetre: moneySchema.nullable(),
+    sale: productSaleSchema.nullable(),
     attributes: variantAttributesSchema,
     /** Colour families for the filter and the shade of its square (ADR 0033); `[]` and `null` if not set. */
     ...variantColorFields,
@@ -132,6 +147,8 @@ export const productSummarySchema = z
      * for fabric.
      */
     priceFrom: moneySchema,
+    /** Of the variant with that price. */
+    sale: productSaleSchema.nullable(),
     image: productImageSchema.nullable(),
     /** At least one variant can be ordered now. */
     inStock: z.boolean(),

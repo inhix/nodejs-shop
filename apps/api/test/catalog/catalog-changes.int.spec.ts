@@ -283,6 +283,15 @@ describe('telling the storefront what staff changed (#643, real Postgres)', () =
       expect(received[0]?.body).toEqual({ everything: true });
     });
 
+    it('asks to forget everything after a sale: the menu may have a link more or less (#752)', async () => {
+      const [variant] = (await newProduct()).variants;
+      const day = new Date().toISOString().slice(0, 10);
+      const sale = { price: { amount: 50, currency: 'UAH' }, startsOn: day, endsOn: '2099-12-31' };
+      await call('PATCH', `/admin/variants/${variant?.id ?? ''}`, { version: 1, sale });
+      await job().handle(await lastEvent());
+      expect(received[0]?.body).toEqual({ everything: true });
+    });
+
     it.each([302, 401, 500])('fails, to be tried again, when the shop answers %i', async (code) => {
       await newProduct();
       status = code;

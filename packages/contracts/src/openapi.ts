@@ -128,6 +128,7 @@ import {
   storeCategoryListSchema,
   storeCategoryParamsSchema,
   storePopularFabricsSchema,
+  storeSalesSchema,
   storeLocaleQuerySchema,
   storeProductFacetsQuerySchema,
   storeProductFacetsSchema,
@@ -881,6 +882,19 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           content: { 'application/json': { schema: storePopularSearchesSchema } },
         },
         '400': invalidRequest,
+      },
+    },
+  },
+  '/store/sales': {
+    get: {
+      operationId: 'getStoreSales',
+      tags: ['store'],
+      summary: 'Whether anything is on sale today',
+      responses: {
+        '200': {
+          description: 'Counts what customers can see, sold out or not.',
+          content: { 'application/json': { schema: storeSalesSchema } },
+        },
       },
     },
   },

@@ -33,6 +33,7 @@ const product: ProductSummary = {
   categoryId: 'id-lon',
   measure: 'length',
   priceFrom: { amount: 30_000, currency: 'UAH' },
+  sale: null,
   image: null,
   inStock: true,
   composition: [],

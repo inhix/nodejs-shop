@@ -8,6 +8,7 @@ import {
   storeProductFacetsQuerySchema,
   storeProductFacetsSchema,
   storePopularFabricsSchema,
+  storeSalesSchema,
   storePopularSearchesSchema,
   storeProductListQuerySchema,
   storeProductListSchema,
@@ -22,6 +23,7 @@ import type {
   StoreCategoryParams,
   StoreLocaleQuery,
   StorePopularFabrics,
+  StoreSales,
   StorePopularSearches,
   StoreProductFacets,
   StoreProductFacetsQuery,
@@ -138,6 +140,12 @@ export class StoreCatalogController {
     @ValidQuery(storeLocaleQuerySchema) query: StoreLocaleQuery,
   ): Promise<StorePopularFabrics> {
     return this.service.popularFabrics(query.locale);
+  }
+
+  @Get('sales')
+  @ResponseSchema(storeSalesSchema)
+  sales(): Promise<StoreSales> {
+    return this.service.sales();
   }
 
   @Get('products/:slug')

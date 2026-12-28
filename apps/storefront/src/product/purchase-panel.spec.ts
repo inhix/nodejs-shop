@@ -32,6 +32,7 @@ function variant(
     minQuantity: 1,
     quantityStep: 1,
     pricePerMetre: null,
+    sale: null,
     attributes,
     colorFamilies: [],
     swatchHex,
@@ -74,6 +75,39 @@ describe('the sample button', () => {
       );
     expect(page({ amount: 2_500, currency: 'UAH' })).toContain(uk.Product.sample.returns);
     expect(page(null)).not.toContain(uk.Product.sample.returns);
+  });
+});
+
+describe('a sale (#752)', () => {
+  const page = (sale: ProductVariant['sale']) =>
+    html(
+      createElement(PurchasePanel, {
+        productPath: '/product/tee',
+        variants: [{ ...variant('tee', {}, null), sale }],
+        requestedVariantId: null,
+        locale: 'uk',
+        samplePrice: null,
+        productName: 'Футболка',
+      }),
+    );
+  const sale = {
+    oldPrice: { amount: 62_500, currency: 'UAH' },
+    percent: 20,
+    endsOn: '2027-01-15',
+  };
+
+  it('shows the old price crossed out, how much lower it is and the last day', () => {
+    const shown = page(sale);
+    expect(shown).toContain('500,00 ₴');
+    expect(shown).toContain('<s>625,00 ₴</s>');
+    expect(shown).toContain('Звичайна ціна:');
+    expect(shown.replaceAll('<!-- -->', '')).toContain('−20%');
+    expect(shown).toContain('Знижка діє до 15 січня включно');
+  });
+
+  it('shows none of it without a sale, and no "−0%"', () => {
+    expect(page(null)).not.toContain('<s>');
+    expect(page({ ...sale, percent: 0 })).not.toContain('−');
   });
 });
 

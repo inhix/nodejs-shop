@@ -548,6 +548,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/store/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether anything is on sale today */
+        get: operations["getStoreSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/store/popular-fabrics": {
         parameters: {
             query?: never;
@@ -3308,12 +3325,19 @@ export interface components {
             categoryId: string;
             measure: components["schemas"]["Measure"];
             priceFrom: components["schemas"]["Money"];
+            sale: components["schemas"]["ProductSale"] | null;
             image: components["schemas"]["ProductImage"] | null;
             inStock: boolean;
             composition: components["schemas"]["CompositionPart"][];
             widthCm: number | null;
             swatches: string[];
             languages: components["schemas"]["Locale"][];
+        };
+        ProductSale: {
+            oldPrice: components["schemas"]["Money"];
+            percent: number;
+            /** Format: date */
+            endsOn: string;
         };
         ProductImage: {
             /** Format: uri */
@@ -3369,6 +3393,9 @@ export interface components {
         StorePopularSearches: {
             items: string[];
         };
+        StoreSales: {
+            active: boolean;
+        };
         StorePopularFabrics: {
             items: components["schemas"]["ProductSummary"][];
         };
@@ -3421,6 +3448,7 @@ export interface components {
             minQuantity: number;
             quantityStep: number;
             pricePerMetre: components["schemas"]["Money"] | null;
+            sale: components["schemas"]["ProductSale"] | null;
             attributes: components["schemas"]["VariantAttributes"];
             colorFamilies: components["schemas"]["ColorFamily"][];
             swatchHex: string | null;
@@ -6293,6 +6321,7 @@ export interface operations {
                 minPrice?: number;
                 maxPrice?: number;
                 inStock?: "true" | "false";
+                onSale?: "true" | "false";
                 fibre?: components["schemas"]["FibreGroup"][];
                 color?: components["schemas"]["ColorFamily"][];
                 pattern?: components["schemas"]["Pattern"][];
@@ -6366,6 +6395,7 @@ export interface operations {
                 minPrice?: number;
                 maxPrice?: number;
                 inStock?: "true" | "false";
+                onSale?: "true" | "false";
                 fibre?: components["schemas"]["FibreGroup"][];
                 color?: components["schemas"]["ColorFamily"][];
                 pattern?: components["schemas"]["Pattern"][];
@@ -6456,6 +6486,48 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getStoreSales: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts what customers can see, sold out or not. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSales"];
                 };
             };
             /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */

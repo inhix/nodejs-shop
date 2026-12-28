@@ -13,6 +13,7 @@ import {
   MAX_SUGGESTED_PRODUCTS,
   MEASURES,
   measureSchema,
+  storeSalesSchema,
   PATTERNS,
   WIDTH_RANGE_BOUNDS,
   WIDTH_RANGES,
@@ -29,6 +30,8 @@ import type {
   ProductImage,
   ProductSummary,
   StoreCategory,
+  StoreSales,
+  Measure,
   StoreCategoryList,
   StorePopularFabrics,
   StoreProductFacets,
@@ -62,7 +65,7 @@ import { imageFields, photoLinks } from './photo-sizes.js';
 import type { PhotoLink } from './photo-sizes.js';
 import { categoryHasOrHadSlug, productHasOrHadSlug } from './old-slugs.js';
 import { adminDetailsOf, toStoreDetails } from './product-details.js';
-import { CURRENT_PRICE, CURRENT_PRICE_OF_V } from './sale-price.js';
+import { CURRENT_PRICE, CURRENT_PRICE_OF_V, toProductSale, V_ON_SALE } from './sale-price.js';
 import { samplePriceOf } from './sample-price.js';
 import { matchingCategories, searchTerms } from './search.js';
 
@@ -135,6 +138,8 @@ const cardRowSchema = z.object({
   name: localizedTextSchema,
   category_id: z.uuid(),
   price_amount: z.coerce.number().int(),
+  normal_price: z.coerce.number().int(),
+  sale_ends_on: z.string().nullable(),
   currency: z.string(),
   measure: measureSchema,
   in_stock: z.boolean(),
@@ -163,6 +168,25 @@ function rangeOf(column: SQL, bounds: Readonly<Record<string, { min: number; max
 
 const WIDTH_RANGE = rangeOf(sql`cards.width_cm`, WIDTH_RANGE_BOUNDS);
 const DENSITY_RANGE = rangeOf(sql`cards.density_gsm`, DENSITY_RANGE_BOUNDS);
+
+/** Prices as customers read them: per metre for fabric. */
+function saleOfVariant(variant: {
+  priceAmount: number;
+  normalPrice: number;
+  currency: string;
+  measure: Measure;
+  saleEndsOn: string | null;
+}) {
+  const shown = (amount: number) => (variant.measure === 'length' ? pricePerMetre(amount) : amount);
+  return toProductSale(
+    {
+      current: shown(variant.priceAmount),
+      normal: shown(variant.normalPrice),
+      currency: variant.currency,
+    },
+    variant.saleEndsOn,
+  );
+}
 
 /** Values as a SQL array (bound parameters, never inlined). */
 function sqlArray(values: readonly string[], type: 'text' | 'uuid'): SQL {
@@ -395,6 +419,19 @@ export class StoreCatalogService {
       .slice(0, MAX_SUGGESTED_CATEGORIES);
   }
 
+  /** Whether customers can see anything on sale today (#752). */
+  async sales(): Promise<StoreSales> {
+    const result = await this.db.execute(sql`
+      SELECT EXISTS (
+        SELECT 1 FROM product_variants v
+        JOIN products p ON p.id = v.product_id AND p.status = 'active' AND p.deleted_at IS NULL
+        JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+        WHERE v.deleted_at IS NULL AND ${V_ON_SALE}
+      ) AS active
+    `);
+    return storeSalesSchema.parse(result.rows[0]);
+  }
+
   /** "Популярні тканини" (ADR 0036): bought by the most customers first, only what is in stock. */
   async popularFabrics(locale: Locale): Promise<StorePopularFabrics> {
     const cards = await this.cards({ locale }, undefined);
@@ -432,6 +469,10 @@ export class StoreCatalogService {
         categoryId: row.category_id,
         measure: row.measure,
         priceFrom: { amount: row.price_amount, currency: row.currency },
+        sale: toProductSale(
+          { current: row.price_amount, normal: row.normal_price, currency: row.currency },
+          row.sale_ends_on,
+        ),
         image: image === undefined ? null : toStoreImage(image, linkOf, locale),
         inStock: row.in_stock,
         composition: row.composition,
@@ -557,7 +598,7 @@ export class StoreCatalogService {
       query.minPrice !== undefined ||
       query.maxPrice !== undefined;
     const cardOnly = sql`
-      p.slug, p.name, p.category_id, cheapest.currency,
+      p.slug, p.name, p.category_id, cheapest.currency, cheapest.normal_price, cheapest.sale_ends_on,
       ${search === undefined ? sql`NULL::numeric` : search.rank} AS rank,
       coalesce(d.composition, '[]'::jsonb) AS composition,
       ARRAY(
@@ -589,12 +630,16 @@ export class StoreCatalogService {
         JOIN LATERAL (
           SELECT ${CURRENT_PRICE_OF_V} * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
               AS price_amount,
+            v.price_amount * CASE v.measure WHEN 'length' THEN ${STEPS_PER_METRE} ELSE 1 END
+              AS normal_price,
+            CASE WHEN ${V_ON_SALE} THEN v.sale_ends_on::text END AS sale_ends_on,
             v.currency, v.measure,
             -- One quantity of a piece, one minimum cut of fabric (ADR 0032).
             ${byStock ? sql`coalesce(stock.available >= v.min_quantity, false)` : sql`false`} AS in_stock
           FROM product_variants v
           ${byStock ? sql`LEFT JOIN ${stock}` : sql``}
           WHERE v.product_id = p.id AND v.deleted_at IS NULL
+            ${query.onSale === true ? sql`AND ${V_ON_SALE}` : sql``}
           ORDER BY in_stock DESC, price_amount, v.id
           LIMIT 1
         ) cheapest ON true
@@ -680,6 +725,8 @@ export class StoreCatalogService {
         id: productVariants.id,
         sku: productVariants.sku,
         priceAmount: CURRENT_PRICE,
+        normalPrice: productVariants.priceAmount,
+        saleEndsOn: productVariants.saleEndsOn,
         currency: productVariants.currency,
         measure: productVariants.measure,
         minQuantity: productVariants.minQuantity,
@@ -716,6 +763,7 @@ export class StoreCatalogService {
           variant.measure === 'length'
             ? { amount: pricePerMetre(variant.priceAmount), currency: variant.currency }
             : null,
+        sale: saleOfVariant(variant),
         attributes: variant.attributes,
         colorFamilies: variant.colorFamilies,
         swatchHex: variant.swatchHex,

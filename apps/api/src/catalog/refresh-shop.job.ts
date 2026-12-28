@@ -27,8 +27,8 @@ export class RefreshShopJob implements JobHandler<EventEnvelope<CatalogChanged>>
 
   async handle({ aggregateId, occurredAt, payload }: EventEnvelope<CatalogChanged>): Promise<void> {
     if (!this.shop.isUseful(occurredAt)) return;
-    // Every product page shows its category, and so do the menus.
-    if (payload.kind === 'category') await this.shop.everything();
+    // Every product page shows its category, and so do the menus, which also link to the sales.
+    if (payload.kind !== 'product') await this.shop.everything();
     else await this.shop.products([aggregateId]);
   }
 }
