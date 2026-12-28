@@ -38,6 +38,7 @@ const order: Order = {
     city: 'Київ',
     region: 'Київська',
   },
+  customerNote: null,
   payment: { state: 'not_started' },
   timeline: [{ status: 'pending_payment', at: '2026-12-16T10:00:00.000Z' }],
 };
@@ -46,6 +47,7 @@ const input = {
   order,
   locale: 'uk' as const,
   firstName: 'Олена',
+  customerNote: null,
   orderUrl: 'https://shop.example.ua/orders/1#token=abc',
   guestWithoutToken: false,
 };
@@ -69,6 +71,16 @@ describe('order confirmation email (#263)', () => {
     expect(email.text).toContain(
       'Переглянути замовлення: https://shop.example.ua/orders/1#token=abc',
     );
+  });
+
+  it('shows the note where the caller allows it, as text (#705)', () => {
+    const customerNote = 'Одним <b>шматком</b>\nДякую';
+    const email = renderOrderPlaced({ ...input, customerNote });
+    expect(email.text).toContain(`Ваш коментар: ${customerNote}`);
+    expect(email.html).toContain('Ваш коментар: Одним &lt;b&gt;шматком&lt;/b&gt;');
+    // Only the caller knows whether the address is confirmed.
+    const unconfirmed = renderOrderPlaced({ ...input, order: { ...order, customerNote } });
+    expect(`${unconfirmed.text}${unconfirmed.html}`).not.toMatch(/коментар|шматком/);
   });
 
   it('writes English for an English order, and COD instead of a deadline', () => {

@@ -6,6 +6,7 @@ import {
   adminCategorySchema,
   adminProductSchema,
   cartSchema,
+  MAX_CUSTOMER_NOTE_LENGTH,
   orderListSchema,
   orderSchema,
   placedOrderSchema,
@@ -193,6 +194,7 @@ describe('checkout (real Postgres)', () => {
       /** The total the customer was shown; by default the cart's current subtotal. */
       expectedTotal?: number;
       customer?: Record<string, string>;
+      customerNote?: string;
     } = {},
   ) {
     const key = options.key === undefined ? randomUUID() : options.key;
@@ -210,6 +212,8 @@ describe('checkout (real Postgres)', () => {
           phone: options.phone ?? '050 123 45 67',
           ...options.customer,
         },
+        // JSON leaves an undefined field out.
+        customerNote: options.customerNote,
         locale: 'uk',
         delivery: { pickupPointId: options.pickupPointId ?? branch.id },
         expectedTotal: { amount: expectedTotal, currency: 'UAH' },
@@ -864,6 +868,38 @@ describe('checkout (real Postgres)', () => {
       expect(ids[0]).toBe(ids[1]);
       expect(await ordersCount()).toBe(before + 1);
       expect(await stockOf(variantId)).toMatchObject({ reserved: 1 });
+    });
+
+    it('keeps the note, shows it to the customer, and takes another note as another checkout (#705)', async () => {
+      const guest = await guestWith(variantOf(await product({ stock: 5 })), 1);
+      const key = randomUUID();
+      const customerNote = 'Одним шматком, будь ласка.\nДякую!';
+      const first = placedOrderSchema.parse(
+        (await checkout({ cart: guest }, { key, customerNote: `  ${customerNote} ` })).json(),
+      );
+      const again = await checkout({ cart: guest }, { key, customerNote });
+      const other = await checkout({ cart: guest }, { key, customerNote: 'Двома шматками' });
+      const without = await checkout({ cart: guest }, { key });
+
+      expect(placedOrderSchema.parse(again.json()).orderId).toBe(first.orderId);
+      expect([other, without].map((one) => [one.statusCode, code(one)])).toEqual([
+        [422, 'idempotency_key_reused'],
+        [422, 'idempotency_key_reused'],
+      ]);
+      const seen = await app.inject({
+        method: 'GET',
+        url: `/store/orders/${first.orderId}`,
+        headers: { 'x-order-token': first.accessToken ?? '' },
+      });
+      expect(orderSchema.parse(seen.json()).customerNote).toBe(customerNote);
+    });
+
+    it('refuses a note that is empty, too long or hides characters (#705)', async () => {
+      const guest = await guestWith(variantOf(await product()), 1);
+      for (const customerNote of ['  ', 'а'.repeat(MAX_CUSTOMER_NOTE_LENGTH + 1), 'a\u202Eb']) {
+        expect((await checkout({ cart: guest }, { customerNote })).statusCode).toBe(400);
+      }
+      expect(await cartLines({ cart: guest })).toHaveLength(1);
     });
 
     it('refuses the same key with a different request, but not a differently written phone (#182 H8)', async () => {

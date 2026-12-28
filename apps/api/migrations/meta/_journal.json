@@ -568,6 +568,13 @@
       "when": 1798413561451,
       "tag": "0080_furry_mercury",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798417686753,
+      "tag": "0081_vengeful_paladin",
+      "breakpoints": true
     }
   ]
 }

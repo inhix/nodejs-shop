@@ -9,8 +9,10 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeySchema,
   localeSchema,
+  MAX_CUSTOMER_NOTE_LENGTH,
   moneySchema,
   placedOrderSchema,
+  withoutInvisible,
 } from '@shop/contracts';
 import type {
   CardPaymentProvider,
@@ -103,6 +105,8 @@ export async function placeOrder(
   const key = idempotencyKeySchema.safeParse(form.get('idempotencyKey'));
   const choice = paymentChoiceSchema.safeParse(form.get('payment'));
   const paternalName = text(form, 'paternalName');
+  // Forms send line breaks as two characters, and the field counts them as one.
+  const note = withoutInvisible(text(form, 'customerNote')).replaceAll('\r\n', '\n').trim();
   const request = checkoutRequestSchema.safeParse({
     paymentMethod: choice.success ? choice.data.method : undefined,
     customer: {
@@ -112,6 +116,7 @@ export async function placeOrder(
       email: text(form, 'email'),
       phone: text(form, 'phone'),
     },
+    ...(note === '' ? {} : { customerNote: note }),
     locale,
     delivery: { pickupPointId: text(form, 'pickupPointId') },
     // The code applied on the page (#330); the API checks every rule again.
@@ -119,9 +124,10 @@ export async function placeOrder(
     expectedTotal: { amount: Number(form.get('expectedAmount')), currency: text(form, 'currency') },
   });
   const unanswered = unansweredSchema.parse(previous.unanswered ?? []);
-  const values = Object.fromEntries(
-    CONTACT_FIELDS.map((name) => [name, text(form, name).slice(0, 254)]),
-  );
+  const values = {
+    ...Object.fromEntries(CONTACT_FIELDS.map((name) => [name, text(form, name).slice(0, 254)])),
+    customerNote: note.slice(0, 2 * MAX_CUSTOMER_NOTE_LENGTH),
+  };
   const discount = (error?: string, newTotal?: Money) =>
     discountAfterRefusal(sentDiscount(form), previous.discount, error, newTotal);
   if (!key.success || !choice.success || !request.success) {

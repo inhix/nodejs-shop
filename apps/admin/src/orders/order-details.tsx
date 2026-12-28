@@ -3,6 +3,7 @@ import type { AdminOrder, WaybillPrintFormat } from '@shop/contracts';
 
 import { OrderActionForms } from './order-action-forms';
 import { OrderCustomer, OrderDelivery } from './order-customer';
+import { OrderCustomerNote } from './order-customer-note';
 import { OrderHeader } from './order-header';
 import { OrderHints } from './order-hints';
 import { OrderHistory } from './order-history';
@@ -20,8 +21,8 @@ interface OrderDetailsProps {
 }
 
 /**
- * An order for the staff member handling it (#421): what is wrong and what can be done first,
- * then what to pack, for whom, its parcel, its money and its history.
+ * An order for the staff member handling it (#421): what is wrong, what the customer asked for and
+ * what can be done first, then what to pack, for whom, its parcel, its money and its history.
  */
 export function OrderDetails({ order, backTo, printFormat }: OrderDetailsProps) {
   const returned = orderProblems(order).includes('refunded_outside');
@@ -29,6 +30,7 @@ export function OrderDetails({ order, backTo, printFormat }: OrderDetailsProps) 
     <div className="flex flex-col gap-8">
       <OrderHeader order={order} backTo={backTo} />
       <OrderProblemList order={order} />
+      <OrderCustomerNote note={order.customerNote} />
       <OrderActionForms
         orderId={order.id}
         number={order.number}

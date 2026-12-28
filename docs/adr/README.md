@@ -66,5 +66,6 @@ it is built this way, so a later reader (or reviewer) does not have to guess or 
 | [0047](0047-analytics.md) | Visits are counted with our own Umami, through the shop's server | Accepted |
 | [0048](0048-settings-in-the-admin.md) | What an administrator sets for the whole shop is in one table | Accepted |
 | [0049](0049-support-messages.md) | Customers' messages are stored and sent to staff by email | Accepted |
+| [0050](0050-notes-on-orders.md) | Notes on orders: what the customer writes, and where it may go | Accepted |
 
 Planned topics are listed in `docs/PROJECT_BRIEF.md`, section 11.

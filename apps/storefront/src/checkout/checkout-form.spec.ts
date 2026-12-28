@@ -33,6 +33,9 @@ vi.mock('../i18n/navigation', () => ({
   useRouter: () => ({ replace: () => undefined }),
 }));
 
+/** The note's part of the form. */
+const noteOf = (page: string) => /<details.*?<\/details>/s.exec(page)?.[0] ?? '';
+
 const money = (amount: number) => ({ amount, currency: 'UAH' });
 const applied = {
   at: 100,
@@ -150,5 +153,13 @@ describe('CheckoutForm', () => {
 
   it('sends a visitor with an empty cart to the cart', () => {
     expect(html({ blocked: true })).toContain('href="/cart?from=checkout"');
+  });
+});
+
+describe('the note on the order (#705)', () => {
+  it('is folded away, and open again after a refusal with what was typed', () => {
+    expect(noteOf(html())).toMatch(/^<details>/);
+    answers.order = { at: 1, key: 'k', formError: 'cod_limit', values: { customerNote: 'Одним' } };
+    expect(noteOf(html())).toMatch(/^<details open="">.*>Одним<\/textarea>/s);
   });
 });

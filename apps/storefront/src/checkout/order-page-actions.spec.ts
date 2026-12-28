@@ -137,6 +137,7 @@ const order = (status = 'pending_payment') => ({
   total: money(30_000),
   delivery: null,
   payment: { state: 'not_started' },
+  customerNote: null,
   timeline: [{ status: 'pending_payment', at: '2026-12-22T10:00:00.000Z' }],
 });
 

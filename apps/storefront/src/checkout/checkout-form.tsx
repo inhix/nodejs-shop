@@ -1,5 +1,6 @@
 'use client';
 
+import { MAX_CUSTOMER_NOTE_LENGTH } from '@shop/contracts';
 import type { CheckoutOptions, Money } from '@shop/contracts';
 import {
   Alert,
@@ -15,6 +16,7 @@ import { useActionState, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { AuthField } from '../account/auth-field';
+import { LongTextField } from '../account/long-text-field';
 import { PhoneField } from '../account/phone-field';
 import { Link, useRouter } from '../i18n/navigation';
 import { appliedDiscount, refusedDiscount } from './applied-discount';
@@ -228,6 +230,23 @@ export function CheckoutForm({
             onChange={setPayment}
             error={field('payment')}
           />
+          {/* Folded, so that the form stays short for the many who have nothing to add (#705). */}
+          <details open={(state.values?.customerNote ?? '') !== ''}>
+            <summary className="w-fit cursor-pointer py-2 text-sm font-medium underline underline-offset-4">
+              {t('addNote')}
+            </summary>
+            <div className="pt-2">
+              <LongTextField
+                name="customerNote"
+                label={t('note')}
+                hint={t('noteHint')}
+                rows={3}
+                maxLength={MAX_CUSTOMER_NOTE_LENGTH}
+                defaultValue={state.values?.customerNote}
+                error={field('customerNote')}
+              />
+            </div>
+          </details>
         </form>
         <div className="flex flex-col gap-6">
           {/* A phone gets the code and the total before the button, not in the summary below it
