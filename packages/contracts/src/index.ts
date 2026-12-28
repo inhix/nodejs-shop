@@ -28,6 +28,7 @@ export * from './common/tokens.js';
 export * from './catalog/catalog.js';
 export * from './catalog/measure.js';
 export * from './catalog/details.js';
+export * from './catalog/details-templates.js';
 export * from './catalog/admin-categories.js';
 export * from './catalog/admin-products.js';
 export * from './catalog/admin-images.js';

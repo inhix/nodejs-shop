@@ -28,6 +28,7 @@ import {
   primaryKey,
   text,
   unique,
+  uniqueIndex,
   uuid,
   timestamp,
 } from 'drizzle-orm/pg-core';
@@ -282,6 +283,27 @@ export const productDetails = pgTable(
     check('product_details_density_gsm_range', sql`${table.densityGsm} BETWEEN 20 AND 1000`),
     oneOf('product_details_pattern_valid', table.pattern, PATTERNS),
     localizedTextCheck('product_details_care_localized', table.care),
+  ],
+);
+
+/**
+ * Templates for product details (#719): names of extra rows, without values, that start a form. No
+ * product refers to one, so they are deleted for good. One name in any case of its letters.
+ */
+export const detailsTemplates = pgTable(
+  'details_templates',
+  {
+    id: id(),
+    name: text().notNull(),
+    /** `[{ "uk": "Плетіння", "en": "Weave" }, ...]`, in their order. */
+    fields: jsonb().$type<LocalizedText[]>().notNull(),
+    version: version(),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('details_templates_name_unique').on(sql`lower(${table.name})`),
+    check('details_templates_fields_array', sql`jsonb_typeof(${table.fields}) = 'array'`),
+    positive('details_templates_version_positive', table.version),
   ],
 );
 

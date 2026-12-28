@@ -31,7 +31,7 @@ exported service, which may take the caller's transaction, or reacts to its even
 | Module | Tables |
 |---|---|
 | users | `users`, `sessions`, `second_factors`, `second_factor_recovery_codes`, `addresses` |
-| catalog | `categories`, `products`, `product_variants`, `product_images`, `photo_sizes`, `product_details`, `product_popularity`, `search_counts`, `hidden_searches`, `category_old_slugs`, `product_old_slugs` |
+| catalog | `categories`, `products`, `product_variants`, `product_images`, `photo_sizes`, `product_details`, `details_templates`, `product_popularity`, `search_counts`, `hidden_searches`, `category_old_slugs`, `product_old_slugs` |
 | inventory | `stock_levels`, `inventory_reservations` |
 | cart | `carts`, `cart_items` |
 | checkout | `discount_codes`, `discount_redemptions`, `cod_blocks` |
@@ -270,6 +270,12 @@ erDiagram
         text pattern
         jsonb care "uk, en"
         jsonb extra "label + value rows, uk/en (#385)"
+    }
+    details_templates {
+        uuid id PK
+        text name UK "for staff, any case"
+        jsonb fields "names of extra rows, uk/en (#719)"
+        int version
     }
     product_images {
         uuid id PK

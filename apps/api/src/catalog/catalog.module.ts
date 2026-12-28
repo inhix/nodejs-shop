@@ -14,6 +14,8 @@ import { AdminSearchesController } from './admin-searches.controller.js';
 import { CatalogService } from './catalog.service.js';
 import { StoreCatalogController } from './store-catalog.controller.js';
 import { StoreCatalogService } from './store-catalog.service.js';
+import { DetailsTemplatesController } from './details-templates.controller.js';
+import { DetailsTemplatesService } from './details-templates.service.js';
 import { ImageUploadsService } from './image-uploads.service.js';
 import { ImageSweepJob } from './image-sweep.job.js';
 import {
@@ -32,7 +34,7 @@ import { TextImagesService } from './text-images.service.js';
 
 /**
  * The catalog: staff management of categories (#72), products and variants (#73), images (#84,
- * #392); the storefront's read API (#80); `CatalogService` for other modules (#159).
+ * #392), templates for details (#719); the storefront's read API (#80); `CatalogService` for other modules (#159).
  */
 @Module({
   imports: [InventoryModule],
@@ -43,6 +45,7 @@ import { TextImagesService } from './text-images.service.js';
     AdminImagesController,
     AdminSearchesController,
     TextImagesController,
+    DetailsTemplatesController,
     StoreCatalogController,
   ],
   providers: [
@@ -51,6 +54,7 @@ import { TextImagesService } from './text-images.service.js';
     AdminImagesService,
     ImageUploadsService,
     TextImagesService,
+    DetailsTemplatesService,
     StoreCatalogService,
     PopularSearchesService,
     CatalogService,

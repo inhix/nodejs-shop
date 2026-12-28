@@ -75,6 +75,12 @@ import {
   deleteUserRequestSchema,
 } from './users/admin-users.js';
 import {
+  createDetailsTemplateRequestSchema,
+  detailsTemplateListSchema,
+  detailsTemplateSchema,
+  updateDetailsTemplateRequestSchema,
+} from './catalog/details-templates.js';
+import {
   adminCategoryListSchema,
   adminCategorySchema,
   createCategoryRequestSchema,
@@ -1790,6 +1796,83 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '404': problem('No such product (`not_found`).'),
         '409': problem('This upload was already added (`image_exists`).'),
         '503': storageUnavailable,
+      },
+    },
+  },
+  '/admin/details-templates': {
+    get: {
+      operationId: 'listDetailsTemplates',
+      tags: ['admin'],
+      summary: 'Templates for product details, by name (permission `catalog:read`)',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'Every template: names of extra rows, without values.',
+          content: { 'application/json': { schema: detailsTemplateListSchema } },
+        },
+        '401': unauthenticated,
+        '403': forbidden,
+      },
+    },
+    post: {
+      operationId: 'createDetailsTemplate',
+      tags: ['admin'],
+      summary: 'Create a template for product details (permission `catalog:write`)',
+      security: SESSION_SECURITY,
+      requestBody: {
+        content: { 'application/json': { schema: createDetailsTemplateRequestSchema } },
+      },
+      responses: {
+        '201': {
+          description: 'The new template, version 1.',
+          content: { 'application/json': { schema: detailsTemplateSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('Another template has this name (`details_template_taken`).'),
+      },
+    },
+  },
+  '/admin/details-templates/{id}': {
+    patch: {
+      operationId: 'updateDetailsTemplate',
+      tags: ['admin'],
+      summary: 'Change a template for product details (permission `catalog:write`)',
+      description: 'No product changes: a template only starts a form.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema },
+      requestBody: {
+        content: { 'application/json': { schema: updateDetailsTemplateRequestSchema } },
+      },
+      responses: {
+        '200': {
+          description: 'The template, with its new version if anything changed.',
+          content: { 'application/json': { schema: detailsTemplateSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such template (`not_found`).'),
+        '409': problem(
+          'Changed since `version` was read (`stale_version`), or another template has this name (`details_template_taken`).',
+        ),
+      },
+    },
+    delete: {
+      operationId: 'deleteDetailsTemplate',
+      tags: ['admin'],
+      summary: 'Delete a template for product details (permission `catalog:write`)',
+      description: 'No product changes.',
+      security: SESSION_SECURITY,
+      requestParams: { path: idParamsSchema, query: versionQuerySchema },
+      responses: {
+        '204': { description: 'The template is gone.' },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '404': problem('No such template (`not_found`).'),
+        '409': problem('Changed since `version` was read (`stale_version`).'),
       },
     },
   },

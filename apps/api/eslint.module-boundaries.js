@@ -38,6 +38,7 @@ export const MODULE_TABLES = {
   catalog: [
     'categories',
     'category_old_slugs',
+    'details_templates',
     'hidden_searches',
     'photo_sizes',
     'product_details',

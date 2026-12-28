@@ -86,3 +86,13 @@ A product matched "blue" and "in stock" when it had a blue variant and any varia
 fabric whose blue was sold out was found for "blue, in stock". With `inStock`, a product's colours
 are now only those of its variants in stock, for the filter and for the numbers beside the colours.
 The other filters are about the product, not a variant, so nothing changes for them.
+
+### 2026-12-28: templates for details (#719)
+
+Staff typed the names of the extra rows anew for every product. A template (`details_templates`) keeps them
+under a name, **without values**: only the names are the same from product to product, and a value that came
+along unnoticed would be a wrong fact in the shop. Shopify's way is to duplicate a product with everything it
+has, and merchants there ask how to leave some of it out. Staff can still copy another product's details with
+the values when they mean to.
+
+A template only starts a form. No product refers to it, so changing or deleting one changes nothing in the shop.
