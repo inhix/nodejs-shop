@@ -105,6 +105,8 @@ export const orderSchema = z
     total: moneySchema,
     /** Where the parcel goes, as when the order was placed; null for orders from before #245. */
     delivery: deliverySnapshotSchema.nullable(),
+    /** What the customer wrote at checkout (#705); null without a note. */
+    customerNote: z.string().nullable(),
     /** The customer's payment, for the order page (#295). */
     payment: orderPaymentSchema,
     /** Oldest first; the first entry is the order being placed. */

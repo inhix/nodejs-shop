@@ -2022,6 +2022,7 @@ export interface components {
                 /** Format: uuid */
                 pickupPointId: string;
             };
+            customerNote?: string;
             discountCode?: string;
             /** @description The total the customer was shown, in minor units. */
             expectedTotal: {
@@ -2505,6 +2506,7 @@ export interface components {
             shipping: components["schemas"]["Money"];
             total: components["schemas"]["Money"];
             delivery: components["schemas"]["DeliverySnapshot"] | null;
+            customerNote: string | null;
             payment: components["schemas"]["OrderPayment"];
             timeline: components["schemas"]["OrderTimelineEntry"][];
         };
@@ -3218,6 +3220,7 @@ export interface components {
                 firstName: string;
                 phone: string;
             };
+            hasCustomerNote: boolean;
             city: string | null;
             shipment: {
                 status: components["schemas"]["ShipmentStatus"];
@@ -3243,6 +3246,7 @@ export interface components {
             shipping: components["schemas"]["Money"];
             total: components["schemas"]["Money"];
             delivery: components["schemas"]["DeliverySnapshot"] | null;
+            customerNote: string | null;
             payment: components["schemas"]["OrderPayment"];
             locale: components["schemas"]["Locale"];
             customer: components["schemas"]["AdminOrderCustomer"];

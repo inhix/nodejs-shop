@@ -147,6 +147,14 @@ export default async function OrderPage({
           </p>
         </div>
       </section>
+      {order.customerNote !== null && (
+        <section aria-labelledby="order-note" className="flex flex-col gap-1 text-sm">
+          <h2 id="order-note" className="text-2xl font-semibold">
+            {t('note')}
+          </h2>
+          <p className="break-words whitespace-pre-line">{order.customerNote}</p>
+        </section>
+      )}
       {order.delivery !== null && (
         <section aria-labelledby="order-delivery" className="flex flex-col gap-1 text-sm">
           <h2 id="order-delivery" className="text-2xl font-semibold">

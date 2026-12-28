@@ -1,12 +1,13 @@
 'use client';
 
 import { MAX_SUPPORT_MESSAGE_LENGTH } from '@shop/contracts';
-import { Alert, AlertDescription, Button, Label } from '@shop/ui';
+import { Alert, AlertDescription, Button } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { AuthField } from '../account/auth-field';
 import { fieldErrorKey, formErrorMessage } from '../account/auth-messages';
+import { LongTextField } from '../account/long-text-field';
 import type { AuthFormState } from '../account/form-actions';
 import { Link } from '../i18n/navigation';
 import { TRAP_FIELD } from './message-fields';
@@ -69,7 +70,13 @@ export function MessageForm() {
             autoComplete="off"
             maxLength={20}
           />
-          <MessageText {...field('message')} label={t('message')} />
+          <LongTextField
+            {...field('message')}
+            label={t('message')}
+            rows={6}
+            required
+            maxLength={MAX_SUPPORT_MESSAGE_LENGTH}
+          />
           <Button type="submit" className="h-12 self-start px-6" disabled={pending}>
             {pending ? t('sending') : t('send')}
           </Button>
@@ -85,40 +92,5 @@ export function MessageForm() {
         </form>
       )}
     </section>
-  );
-}
-
-function MessageText({
-  name,
-  label,
-  defaultValue,
-  error,
-}: {
-  name: string;
-  label: string;
-  defaultValue: string;
-  error: string | undefined;
-}) {
-  const id = `field-${name}`;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <textarea
-        id={id}
-        name={name}
-        rows={6}
-        required
-        maxLength={MAX_SUPPORT_MESSAGE_LENGTH}
-        defaultValue={defaultValue}
-        aria-invalid={error === undefined ? undefined : true}
-        aria-describedby={error === undefined ? undefined : `${id}-error`}
-        className="w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm"
-      />
-      {error !== undefined && (
-        <p id={`${id}-error`} className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }

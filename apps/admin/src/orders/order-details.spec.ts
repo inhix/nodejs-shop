@@ -48,6 +48,18 @@ describe('OrderDetails', () => {
     expect(page).toContain('25,00 ₴');
   });
 
+  it('shows what the customer asked for above the products and the buttons (#705)', () => {
+    const page = shown({
+      customerNote: 'Одним <b>шматком</b>',
+      allowedActions: ['start_fulfilment'],
+    });
+    const note = page.indexOf('Одним &lt;b&gt;шматком&lt;/b&gt;');
+    expect(note).toBeGreaterThan(-1);
+    expect(note).toBeLessThan(page.indexOf('Почати збирання'));
+    expect(note).toBeLessThan(page.indexOf('id="order-items"'));
+    expect(shown()).not.toContain(messages.Order.customerNote);
+  });
+
   it('shows how a discount changed the total, and nothing about one otherwise', () => {
     expect(shown()).not.toContain('Знижка');
     const page = shown({ discount: uah(6_500), discountCode: 'ZYMA10', total: uah(58_500) });

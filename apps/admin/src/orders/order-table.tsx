@@ -44,6 +44,7 @@ export function OrderTable({ orders, list }: OrderTableProps) {
               <th scope="row" className="py-3 pr-4 font-normal whitespace-nowrap">
                 <OrderLink order={order} list={list} wholeRow />
                 <div className="text-muted-foreground">{time(order.placedAt)}</div>
+                <NoteMark order={order} />
               </th>
               <td className="py-3 pr-4">
                 {name(order)}
@@ -82,11 +83,18 @@ export function OrderTable({ orders, list }: OrderTableProps) {
               {time(order.placedAt)} · {order.city ?? t('noCity')} ·{' '}
               {t('itemCount', { count: order.itemCount })}
             </div>
+            <NoteMark order={order} />
           </li>
         ))}
       </ul>
     </>
   );
+}
+
+/** The customer wrote something: read it before packing (#705). */
+function NoteMark({ order }: { order: AdminOrderSummary }) {
+  const t = useTranslations('Orders');
+  return order.hasCustomerNote ? <div className="font-medium">{t('hasCustomerNote')}</div> : null;
 }
 
 const NUMERIC: ReadonlySet<(typeof HEADINGS)[number]> = new Set(['items', 'total']);

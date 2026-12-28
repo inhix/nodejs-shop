@@ -477,7 +477,10 @@
     "toPay": "To pay",
     "itemsTotal": "Items",
     "awaitingPayment": "Order №{number} is waiting for payment.",
-    "openOrder": "Open the order"
+    "openOrder": "Open the order",
+    "addNote": "Add a note to the order",
+    "note": "Note to the order",
+    "noteHint": "For example: “Please cut it as one piece”. The note cannot be changed after you order."
   },
   "Order": {
     "title": "Order",
@@ -546,7 +549,8 @@
       "tooMany": "Too many attempts. Wait a minute.",
       "busy": "The service is busy right now. Try again in a moment.",
       "generic": "Something went wrong. Reload the page and try again."
-    }
+    },
+    "note": "Your note"
   },
   "Seo": {
     "home": "Home",

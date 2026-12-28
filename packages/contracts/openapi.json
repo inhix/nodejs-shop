@@ -16100,6 +16100,11 @@
             ],
             "additionalProperties": false
           },
+          "customerNote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
           "discountCode": {
             "type": "string",
             "pattern": "^[A-Za-z0-9-]{4,32}$"
@@ -18186,6 +18191,12 @@
               }
             ]
           },
+          "customerNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "payment": {
             "$ref": "#/components/schemas/OrderPayment"
           },
@@ -18210,6 +18221,7 @@
           "shipping",
           "total",
           "delivery",
+          "customerNote",
           "payment",
           "timeline"
         ],
@@ -21621,6 +21633,9 @@
             ],
             "additionalProperties": false
           },
+          "hasCustomerNote": {
+            "type": "boolean"
+          },
           "city": {
             "type": [
               "string",
@@ -21670,6 +21685,7 @@
           "total",
           "itemCount",
           "customer",
+          "hasCustomerNote",
           "city",
           "shipment"
         ],
@@ -21758,6 +21774,12 @@
               }
             ]
           },
+          "customerNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "payment": {
             "$ref": "#/components/schemas/OrderPayment"
           },
@@ -21837,6 +21859,7 @@
           "shipping",
           "total",
           "delivery",
+          "customerNote",
           "payment",
           "locale",
           "customer",

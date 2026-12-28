@@ -178,6 +178,17 @@ describe('placeOrder', () => {
     state.steps = [];
   });
 
+  it('sends the note tidied up, and shows it again after a refusal (#705)', async () => {
+    state.answers.set('/store/checkout', { status: 409, body: problem(409, 'cod_limit') });
+
+    const result = await placeOrder(IDLE, form({ customerNote: ' Одним\r\nшма\u200Bтком ' }));
+
+    expect(state.calls[0]?.body).toMatchObject({ customerNote: 'Одним\nшматком' });
+    expect(result.values).toMatchObject({ customerNote: 'Одним\nшматком' });
+    await placeOrder(IDLE, form({ customerNote: '  ' }));
+    expect(state.calls[1]?.body).not.toHaveProperty('customerNote');
+  });
+
   it("places a guest's cash-on-delivery order, keeps its token, and opens the order", async () => {
     state.answers.set('/store/checkout', { status: 201, body: placed('cod') });
 
