@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { STOREFRONT } from '../../stack/stack-config.js';
 import { expect, hydrated } from '../shop.js';
-import { test } from './admin.js';
+import { choose, test } from './admin.js';
 
 test('a new fabric with two colours, stock and a photo appears in the shop', async ({
   browser,
@@ -19,8 +19,8 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
   const create = page.getByRole('button', { name: 'Створити чернетку' });
   await hydrated(create);
   await page.getByLabel('Назва українською').fill(name);
-  await page.getByLabel('Категорія').selectOption({ label: 'Тканини' });
-  await page.getByLabel('Як продається').selectOption({ label: 'На метри (тканина)' });
+  await choose(page.getByLabel('Категорія'), 'Тканини');
+  await choose(page.getByLabel('Як продається'), 'На метри (тканина)');
   await page.getByLabel('Артикул').fill(sku);
   await page.getByLabel('Ціна, ₴').fill('250,50');
   await create.click();
@@ -44,7 +44,7 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
 
   await page.getByRole('button', { name: `Залишок ${sku}`, exact: true }).click();
   await page.getByLabel('Скільки вільно для продажу, м').fill('12,5');
-  await page.getByLabel('Причина').selectOption({ label: 'Прийшов товар' });
+  await choose(page.getByLabel('Причина'), 'Прийшов товар');
   await page.getByRole('button', { name: 'Зберегти залишок' }).click();
   await expect(page.getByText('Можна продати: 12,5 м')).toBeVisible();
 
@@ -72,7 +72,7 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
   await photos.getByRole('button', { name: 'Зберегти опис' }).click();
   await expect(photos.getByText('Збережено.')).toBeVisible();
 
-  await page.getByLabel('Статус').selectOption({ label: 'У продажу' });
+  await choose(page.getByLabel('Статус'), 'У продажу');
   await page.getByRole('button', { name: 'Зберегти', exact: true }).click();
   await expect(page.getByText('Збережено.').first()).toBeVisible();
 

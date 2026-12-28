@@ -148,8 +148,11 @@ describe('ProductResults', () => {
 it('ProductFilters offers every category and status, with the chosen ones selected', () => {
   const view = { category: CATEGORY, status: 'draft' } as const;
   const shown = html(createElement(ProductFilters, { view, categories }));
-  expect(shown).toContain(`<option value="${CATEGORY}" selected="">— Льон</option>`);
-  expect(shown).toContain('<option value="draft" selected="">Чернетка</option>');
+  expect(shown).toContain(`<input type="hidden" name="category" value="${CATEGORY}"/>`);
+  expect(shown).toContain('<input type="hidden" name="status" value="draft"/>');
+  // The chosen names are on the page before any script has run.
+  expect(shown).toContain('Льон');
+  expect(shown).toContain('Чернетка');
   expect(shown).toContain(messages.Products.reset);
   expect(html(createElement(ProductFilters, { view: {}, categories }))).not.toContain(
     messages.Products.reset,

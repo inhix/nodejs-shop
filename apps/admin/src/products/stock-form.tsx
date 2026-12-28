@@ -62,14 +62,18 @@ export function StockForm({ variant }: { variant: AdminVariant }) {
             maxLength={12}
             autoComplete="off"
           />
-          <SelectField {...field('reason')} label={t('reason')} value={state.typed?.reason}>
-            <option value="">{t('choose')}</option>
-            {STOCK_CHANGE_REASONS.map((reason) => (
-              <option key={reason} value={reason}>
-                {t(`reasons.${reason}`)}
-              </option>
-            ))}
-          </SelectField>
+          <SelectField
+            {...field('reason')}
+            label={t('reason')}
+            value={state.typed?.reason}
+            options={[
+              { value: '', label: t('choose') },
+              ...STOCK_CHANGE_REASONS.map((reason) => ({
+                value: reason,
+                label: t(`reasons.${reason}`),
+              })),
+            ]}
+          />
         </div>
         <FormResult
           state={state}

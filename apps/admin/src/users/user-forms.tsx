@@ -76,13 +76,12 @@ export function UserForms({ user, own }: UserFormsProps) {
           {confirm(
             'role',
             t('role.question'),
-            <SelectField name="role" label={t('role.field')} value={user.role}>
-              {ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {tRole(role)}
-                </option>
-              ))}
-            </SelectField>,
+            <SelectField
+              name="role"
+              label={t('role.field')}
+              value={user.role}
+              options={ROLES.map((role) => ({ value: role, label: tRole(role) }))}
+            />,
           )}
         </div>
       ) : (

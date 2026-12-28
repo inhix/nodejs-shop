@@ -84,14 +84,17 @@ export function DetailsFields({
             <FormField {...field('densityGsm')} {...number} defaultValue={values.densityGsm} />
           </div>
         )}
-        <SelectField {...field('pattern')} value={values.pattern}>
-          <option value="">{t('notSet')}</option>
-          {PATTERNS.map((pattern) => (
-            <option key={pattern} value={pattern}>
-              {tFabric(`pattern.${pattern}`)}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField
+          {...field('pattern')}
+          value={values.pattern}
+          options={[
+            { value: '', label: t('notSet') },
+            ...PATTERNS.map((pattern) => ({
+              value: pattern,
+              label: tFabric(`pattern.${pattern}`),
+            })),
+          ]}
+        />
         <InLanguage language="uk">
           <FormField
             {...field('careUk')}

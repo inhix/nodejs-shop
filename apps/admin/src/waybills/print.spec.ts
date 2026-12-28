@@ -133,8 +133,8 @@ describe('choosing what to print', () => {
   });
 
   it('starts with the format printed last', () => {
-    expect(table([order(1, 'created')], 'labels_100x100')).toMatch(
-      /value="labels_100x100" selected/,
+    expect(table([order(1, 'created')], 'labels_100x100')).toContain(
+      '<input type="hidden" name="format" value="labels_100x100"/>',
     );
   });
 });

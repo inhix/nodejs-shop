@@ -84,7 +84,7 @@ describe('the category form', () => {
     expect(existing).toContain('/catalog/c-5');
     const fresh = show(createElement(CategoryForm, { parents, parentId: id(5) }));
     expect(fresh).not.toContain(words.slugWarning);
-    expect(fresh).toContain(`<option value="${id(5)}" selected="">`);
+    expect(fresh).toContain(`<input type="hidden" name="parentId" value="${id(5)}"/>`);
   });
 
   it('offers the text and the search fields once a category is saved (#630)', () => {
