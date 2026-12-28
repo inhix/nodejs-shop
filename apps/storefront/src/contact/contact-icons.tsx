@@ -1,11 +1,11 @@
 import { cn } from '@shop/ui';
-import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 
 import type { ContactLink } from './contact-links';
-import { linkTarget, NETWORK_LOGOS, NETWORK_NAMES } from './networks';
+import { NETWORK_ICONS } from './network-icons';
+import { linkTarget, NETWORK_NAMES } from './networks';
 
-/** The links as a row of logos, or names where there is no logo (#685). Nothing for no links. */
+/** The links as a row of icons, or names where there is no icon (#685). Nothing for no links. */
 export function ContactIcons({
   links,
   className,
@@ -21,7 +21,7 @@ export function ContactIcons({
       className={cn('-mx-2 flex flex-wrap items-center gap-x-1', className)}
     >
       {links.map(({ network, url }) => {
-        const logo = NETWORK_LOGOS[network];
+        const icon = NETWORK_ICONS[network];
         return (
           <li key={network}>
             <a
@@ -30,10 +30,17 @@ export function ContactIcons({
               // 44 px: large enough for a finger.
               className="flex min-h-11 min-w-11 items-center justify-center px-2 text-sm text-foreground underline-offset-4 hover:underline"
             >
-              {logo === undefined ? (
+              {icon === undefined ? (
                 NETWORK_NAMES[network]
               ) : (
-                <Image {...logo} alt={NETWORK_NAMES[network]} unoptimized />
+                <svg
+                  role="img"
+                  aria-label={NETWORK_NAMES[network]}
+                  viewBox="0 0 24 24"
+                  className="size-6 fill-current"
+                >
+                  <path d={icon} />
+                </svg>
               )}
             </a>
           </li>

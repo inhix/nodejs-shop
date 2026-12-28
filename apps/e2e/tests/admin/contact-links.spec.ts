@@ -58,14 +58,7 @@ test('an administrator sets the shop’s links, and customers see them at once (
   }).toPass({ timeout: 15_000, intervals: [500] });
   await expect(footer.getByRole('link', { name: 'YouTube' })).toHaveAttribute('target', '_blank');
   await expect(footer.getByRole('link', { name: 'Instagram' })).toHaveCount(0);
-  // The logo is a real picture, not a broken one.
-  await expect
-    .poll(() =>
-      footer
-        .getByRole('img', { name: 'Telegram' })
-        .evaluate((image: HTMLImageElement) => image.naturalWidth),
-    )
-    .toBeGreaterThan(0);
+  await expect(footer.getByRole('img', { name: 'Telegram' })).toBeVisible();
   const question = shop.getByRole('main').getByRole('link', { name: 'Telegram' });
   await expect(question).toHaveAttribute('href', /^https:\/\/t\.me\/shop_name\?text=/);
   await checkAccessibility(shop, testInfo, 'a product with the links');

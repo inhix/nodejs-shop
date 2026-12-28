@@ -40,21 +40,25 @@ describe('photo size keys', () => {
 });
 
 describe('makePhotoSizes', () => {
-  it('makes WebP copies in four widths, in proportion', async () => {
+  it('makes four WebP copies in proportion, each filling a square of its size (#686 B5)', async () => {
     expect(await shapes(await photo(3000, 2000).jpeg().toBuffer())).toEqual([
-      { width: 160, format: 'webp', made: [160, 107] },
-      { width: 400, format: 'webp', made: [400, 267] },
-      { width: 800, format: 'webp', made: [800, 533] },
-      { width: 1200, format: 'webp', made: [1200, 800] },
+      { width: 160, format: 'webp', made: [240, 160] },
+      { width: 400, format: 'webp', made: [600, 400] },
+      { width: 800, format: 'webp', made: [1200, 800] },
+      { width: 1200, format: 'webp', made: [1800, 1200] },
     ]);
+    const upright = await shapes(await photo(2000, 3000).jpeg().toBuffer());
+    expect(upright.map(({ made }) => made[0])).toEqual([160, 400, 800, 1200]);
   });
 
-  it('never enlarges: the last copy of a small photo has its own width', async () => {
+  it('never enlarges: the last copy of a small photo has its own size', async () => {
     const widths = async (width: number) =>
-      (await shapes(await photo(width, 300).png().toBuffer())).map((size) => size.made[0]);
+      (await shapes(await photo(width, 2000).png().toBuffer())).map((size) => size.made[0]);
     expect(await widths(500)).toEqual([160, 400, 500]);
     expect(await widths(400)).toEqual([160, 400]);
     expect(await widths(90)).toEqual([90]);
+    const lying = await shapes(await photo(2000, 500).png().toBuffer());
+    expect(lying.map((size) => size.made[1])).toEqual([160, 400, 500]);
   });
 
   it('turns a photo the way it is shown', async () => {
@@ -80,7 +84,7 @@ describe('makePhotoSizes', () => {
 
   it('refuses a damaged file, one that is no photo, and one too big to open', async () => {
     const whole = await photo(900, 600).jpeg().toBuffer();
-    const huge = await photo(12_000, 12_000).png().toBuffer();
+    const huge = await photo(7100, 7100).png().toBuffer();
     for (const file of [whole.subarray(0, 1000), Buffer.from('not a photo'), huge]) {
       await expect(makePhotoSizes(file)).rejects.toThrow(UnreadablePhotoError);
     }

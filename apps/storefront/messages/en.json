@@ -42,7 +42,17 @@
     "questions": "Questions? Message us on",
     "or": "or",
     "aboutProduct": "Hello! I have a question about “{name}”.",
-    "aboutOrder": "Hello! I have a question about order №{number}."
+    "aboutOrder": "Hello! I have a question about order №{number}.",
+    "formTitle": "Leave a message",
+    "name": "Name",
+    "email": "Email",
+    "emailHint": "We will answer to this address.",
+    "orderNumber": "Order number (optional)",
+    "message": "Message",
+    "send": "Send",
+    "sending": "Sending…",
+    "sent": "Thank you! We will answer by email.",
+    "privacy": "Our <link>privacy policy</link> explains how we keep this data."
   },
   "NotFound": {
     "title": "Page not found",

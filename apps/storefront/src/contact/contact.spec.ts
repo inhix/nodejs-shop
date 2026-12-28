@@ -1,7 +1,4 @@
-import { CONTACT_NETWORKS } from '@shop/contracts';
 import type { StoreContactLinks } from '@shop/contracts';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import type { ReactElement } from 'react';
@@ -13,7 +10,7 @@ import { ContactIcons } from './contact-icons';
 import { getContactLinks } from './contact-links';
 import { ContactSection } from './contact-section';
 import { QuestionsLine } from './questions-line';
-import { NETWORK_LOGOS, withMessage } from './networks';
+import { withMessage } from './networks';
 
 vi.mock('server-only', () => ({}));
 
@@ -50,10 +47,11 @@ describe('getContactLinks (#685)', () => {
 });
 
 describe('the links in the shop', () => {
-  it('are logos with names, or names; only sites open in a new tab', () => {
+  it('are icons a screen reader can name; only sites open in a new tab', () => {
     const shown = render(createElement(ContactIcons, { links: LINKS }));
-    expect(shown).toContain('alt="Telegram"');
-    expect(shown).toContain('>TikTok</a>');
+    for (const name of ['Telegram', 'TikTok', 'Viber']) {
+      expect(shown).toContain(`role="img" aria-label="${name}"`);
+    }
     expect(shown.match(/target="_blank" rel="noopener"/g)).toHaveLength(2);
     expect(shown.match(/<a /g)).toHaveLength(3);
   });
@@ -86,12 +84,5 @@ describe('the links in the shop', () => {
     expect(shown).toContain(encodeURIComponent('замовлення №1024'));
     expect(shown).not.toContain('TikTok');
     expect(line(LINKS.filter(({ network }) => network === 'tiktok'))).toBe('');
-  });
-
-  it('have a file for every logo', () => {
-    for (const network of CONTACT_NETWORKS) {
-      const logo = NETWORK_LOGOS[network];
-      if (logo) expect(existsSync(join(import.meta.dirname, '../../public', logo.src))).toBe(true);
-    }
   });
 });

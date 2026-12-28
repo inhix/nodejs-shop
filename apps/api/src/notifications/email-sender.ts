@@ -1,7 +1,8 @@
 /** One email, provider-neutral (ADR 0023): a sender maps it to SES or Mailpit. */
 export interface EmailMessage {
   readonly from: { readonly address: string; readonly name: string | null };
-  /** Where an answer goes: the shop's support, since `from` may take no mail (#476 U3). */
+  /** Where an answer goes: the shop's support, since `from` may take no mail (#476 U3), or a
+   * customer who wrote to it (#695). */
   readonly replyTo: string;
   /** One recipient: the shop sends each email to one person. */
   readonly to: string;

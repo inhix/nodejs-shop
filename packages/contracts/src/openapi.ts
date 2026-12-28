@@ -177,6 +177,7 @@ import {
   saveContactLinksRequestSchema,
   storeContactLinksSchema,
 } from './settings/contact-links.js';
+import { supportMessageRequestSchema } from './support/support-messages.js';
 import { secretTokenSchema } from './common/tokens.js';
 import {
   assistantAnswerSchema,
@@ -662,6 +663,21 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
           description: 'The links customers see, in order; none when nothing is set.',
           content: { 'application/json': { schema: storeContactLinksSchema } },
         },
+      },
+    },
+  },
+  '/store/support-messages': {
+    post: {
+      operationId: 'sendSupportMessage',
+      tags: ['store'],
+      summary: 'Write to the shop',
+      description:
+        'Goes to the shop’s support address by email, and staff answer from there. At most 5 an hour per IP. Nothing is sent to the address given.',
+      requestBody: { content: { 'application/json': { schema: supportMessageRequestSchema } } },
+      responses: {
+        '204': { description: 'The message is stored; the email follows.' },
+        '400': invalidRequest,
+        '429': rateLimited,
       },
     },
   },

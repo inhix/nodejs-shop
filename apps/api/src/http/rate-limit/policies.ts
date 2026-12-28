@@ -213,6 +213,16 @@ export const RATE_LIMITS = {
     whenRedisIsDown: 'count-in-memory',
   },
   /**
+   * Messages from the contact form from one IP (#695): each sends an email to staff. In memory
+   * while Redis is down: the emails wait in the outbox and would all go out afterwards.
+   */
+  supportMessagesPerIp: {
+    scope: 'support-message-ip',
+    limit: 5,
+    windowMs: 60 * MINUTE_MS,
+    whenRedisIsDown: 'count-in-memory',
+  },
+  /**
    * Questions to the staff's helper (#549, decision 3): each one costs money. In memory while
    * Redis is down, so an outage does not lift the limit.
    */

@@ -36,6 +36,8 @@ export interface EmailToSend {
   readonly locale: Locale;
   /** Never stored or logged; only its hash is. */
   readonly to: string;
+  /** Where an answer goes, when not to the shop: a customer's own address (#695). */
+  readonly replyTo?: string;
   /**
    * Called only when the email is really sent (never for one already sent), so a template can
    * create what it carries, e.g. a verification token, at that moment (#267).
@@ -133,6 +135,11 @@ export class EmailService {
     return this.settings?.staffAlertEmail ?? undefined;
   }
 
+  /** The shop's support address; undefined when email is off. */
+  get supportEmail(): string | undefined {
+    return this.settings?.replyTo;
+  }
+
   /** The shop's name; undefined when email is off. */
   get shopName(): string | undefined {
     return this.settings?.shopName;
@@ -170,7 +177,7 @@ export class EmailService {
       const rendered = await email.render();
       ({ messageId } = await this.sender.send({
         from: this.settings.from,
-        replyTo: this.settings.replyTo,
+        replyTo: email.replyTo ?? this.settings.replyTo,
         to: email.to,
         subject: rendered.subject,
         text: rendered.text,
