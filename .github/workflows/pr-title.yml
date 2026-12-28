@@ -2,9 +2,10 @@ name: PR title
 
 # The PR title becomes the squash commit message on main, so it must pass commitlint.
 # Separate from CI so that editing the title re-checks it without re-running CI.
+# For every base branch: joining a stack is none of the types below, so a stacked PR gets this
+# required check when it is opened, before GitHub counts it as one for the default branch.
 on:
   pull_request:
-    branches: [main]
     types: [opened, edited, synchronize, reopened]
 
 permissions:
