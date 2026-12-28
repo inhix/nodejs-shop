@@ -99,6 +99,12 @@ import {
   variantInputSchema,
 } from './catalog/admin-products.js';
 import {
+  bulkProductPreviewRequestSchema,
+  bulkProductPreviewSchema,
+  bulkProductRequestSchema,
+  bulkProductResponseSchema,
+} from './catalog/bulk-products.js';
+import {
   addImageRequestSchema,
   addTextImageRequestSchema,
   adminProductImageListSchema,
@@ -1669,6 +1675,49 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '409': problem(
           'Slug taken (`slug_taken`), SKU taken (`sku_taken`), or two variants with the same attributes (`duplicate_variant`).',
         ),
+      },
+    },
+  },
+  '/admin/products/bulk/preview': {
+    post: {
+      operationId: 'previewBulkProducts',
+      tags: ['admin'],
+      summary: 'What a change to many products would do (permission `catalog:write`)',
+      description:
+        'Saves nothing. Up to 200 products, by their IDs or by the list’s filter, newest first. New prices are rounded to a whole hryvnia, except a fixed one. A product that cannot take the change has a `problem`; one deleted meanwhile is left out.',
+      security: SESSION_SECURITY,
+      requestBody: {
+        content: { 'application/json': { schema: bulkProductPreviewRequestSchema } },
+      },
+      responses: {
+        '200': {
+          description: 'Each product with its old and new values.',
+          content: { 'application/json': { schema: bulkProductPreviewSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
+        '409': problem('The filter finds more products than `limit` (`too_many_products`).'),
+      },
+    },
+  },
+  '/admin/products/bulk': {
+    post: {
+      operationId: 'saveBulkProducts',
+      tags: ['admin'],
+      summary: 'Save new values for many products (permission `catalog:write`)',
+      description:
+        'The values of the preview, with its versions. Each product is saved on its own, as by a single edit: one that is refused does not stop the others. To take a bulk edit back, send the old values with the versions of its answer.',
+      security: SESSION_SECURITY,
+      requestBody: { content: { 'application/json': { schema: bulkProductRequestSchema } } },
+      responses: {
+        '200': {
+          description: 'One result per product, in the request’s order.',
+          content: { 'application/json': { schema: bulkProductResponseSchema } },
+        },
+        '400': invalidRequest,
+        '401': unauthenticated,
+        '403': forbidden,
       },
     },
   },

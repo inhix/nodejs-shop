@@ -19,6 +19,7 @@ import type {
 } from '@shop/contracts';
 import { MIN_OFF_STEP_MESSAGE, minFitsStep, pricePerMetre, pricePerStep } from '@shop/contracts';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -205,6 +206,34 @@ function variantTotals(
 /** `%`, `_` and `\` in a search are literal characters, not wildcards. */
 function likePattern(text: string): string {
   return `%${text.replaceAll(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
+/** The products a list's filter finds, without the deleted ones. */
+export function productFilter({
+  categoryId,
+  status,
+  q,
+}: Pick<AdminProductListQuery, 'categoryId' | 'status' | 'q'>): SQL | undefined {
+  const pattern = q === undefined ? undefined : likePattern(q);
+  // The subquery names the outer column as "products"."id" on purpose: Drizzle renders
+  // `${products.id}` here as a bare "id", which inside the subquery means the variant's id.
+  return and(
+    isNull(products.deletedAt),
+    categoryId === undefined
+      ? undefined
+      : sql`${products.categoryId} IN (${categoryScope(categoryId)})`,
+    status === undefined ? undefined : eq(products.status, status),
+    pattern === undefined
+      ? undefined
+      : or(
+          sql`${products.name} ->> 'uk' ILIKE ${pattern}`,
+          sql`EXISTS (
+            SELECT 1 FROM ${productVariants} v
+            WHERE v.product_id = "products"."id" AND v.deleted_at IS NULL
+              AND v.sku ILIKE ${pattern}
+          )`,
+        ),
+  );
 }
 
 function duplicateVariant() {
@@ -402,32 +431,10 @@ export class AdminProductsService {
   async list(query: AdminProductListQuery): Promise<AdminProductList> {
     const after =
       query.cursor === undefined ? undefined : decodeCursor(query.cursor, cursorSchema).id;
-    const pattern = query.q === undefined ? undefined : likePattern(query.q);
-    // The subquery names the outer column as "products"."id" on purpose: Drizzle renders
-    // `${products.id}` here as a bare "id", which inside the subquery means the variant's id.
     const rows = await this.db
       .select(PRODUCT_COLUMNS)
       .from(products)
-      .where(
-        and(
-          isNull(products.deletedAt),
-          query.categoryId === undefined
-            ? undefined
-            : sql`${products.categoryId} IN (${categoryScope(query.categoryId)})`,
-          query.status === undefined ? undefined : eq(products.status, query.status),
-          pattern === undefined
-            ? undefined
-            : or(
-                sql`${products.name} ->> 'uk' ILIKE ${pattern}`,
-                sql`EXISTS (
-                  SELECT 1 FROM ${productVariants} v
-                  WHERE v.product_id = "products"."id" AND v.deleted_at IS NULL
-                    AND v.sku ILIKE ${pattern}
-                )`,
-              ),
-          after === undefined ? undefined : lt(products.id, after),
-        ),
-      )
+      .where(and(productFilter(query), after === undefined ? undefined : lt(products.id, after)))
       .orderBy(desc(products.id))
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
@@ -557,58 +564,69 @@ export class AdminProductsService {
   ): Promise<AdminProduct> {
     await this.textImages.assertStored(request.description);
     return this.db.transaction(async (tx) => {
-      const current = await lockActiveProduct(tx, id);
-      if (current.version !== request.version) throw staleVersion('product', current.version);
-      const variants = await activeVariants(tx, id);
-      const details = request.details === undefined ? undefined : storedDetails(request.details);
-      const measure = variants[0]?.measure ?? 'piece';
-      if (details !== undefined) assertDetailsFitMeasure(measure, details);
-      if (request.samplePrice !== undefined) assertSamplesFitMeasure(measure, request.samplePrice);
-      const changes = changedFields(
-        {
-          ...current,
-          samplePrice: samplePriceOf(current.samplePriceAmount),
-          details: withoutGroup(await adminDetailsOf(tx, id)),
-        },
-        { ...request, details },
-      );
-      if (Object.keys(changes).length === 0) {
-        return this.productResponse(current, variants, tx);
-      }
-      if (request.categoryId !== undefined && 'categoryId' in changes) {
-        await lockActiveCategory(tx, request.categoryId, '/categoryId');
-      }
-
-      const [updated] = await orConflict(
-        tx
-          .update(products)
-          .set({
-            ...(request.categoryId !== undefined && { categoryId: request.categoryId }),
-            ...(request.name !== undefined && { name: request.name }),
-            ...(request.description !== undefined && { description: request.description }),
-            ...(request.seoTitle !== undefined && { seoTitle: request.seoTitle }),
-            ...(request.seoDescription !== undefined && { seoDescription: request.seoDescription }),
-            ...(request.slug !== undefined && { slug: request.slug }),
-            ...(request.status !== undefined && { status: request.status }),
-            ...(request.samplePrice !== undefined && {
-              samplePriceAmount: request.samplePrice?.amount ?? null,
-            }),
-            version: current.version + 1,
-          })
-          .where(eq(products.id, id))
-          .returning(PRODUCT_COLUMNS),
-      );
-      if (updated === undefined) throw new Error('Product update returned no row');
-      await rememberProductSlug(tx, id, current.slug, updated.slug);
-      if (details !== undefined && 'details' in changes) await writeDetails(tx, id, details);
-      await this.audit.record(
-        { action: 'product.updated', entityType: 'product', entityId: id, changes },
-        context,
-        tx,
-      );
-      await writeCatalogChanged(this.outbox, 'product', id, tx);
-      return this.productResponse(updated, variants, tx);
+      const { product, variants, changed } = await this.updateIn(tx, id, request, context);
+      if (changed) await writeCatalogChanged(this.outbox, 'product', id, tx);
+      return this.productResponse(product, variants, tx);
     });
+  }
+
+  /** The update inside the caller's transaction; the caller tells the shop (`writeCatalogChanged`). */
+  async updateIn(
+    tx: Transaction,
+    id: string,
+    request: UpdateProductRequest,
+    context: AuditContext,
+  ): Promise<{ product: ProductRow; variants: readonly VariantRow[]; changed: boolean }> {
+    const current = await lockActiveProduct(tx, id);
+    if (current.version !== request.version) throw staleVersion('product', current.version);
+    const variants = await activeVariants(tx, id);
+    const details = request.details === undefined ? undefined : storedDetails(request.details);
+    const measure = variants[0]?.measure ?? 'piece';
+    if (details !== undefined) assertDetailsFitMeasure(measure, details);
+    if (request.samplePrice !== undefined) assertSamplesFitMeasure(measure, request.samplePrice);
+    const changes = changedFields(
+      {
+        ...current,
+        samplePrice: samplePriceOf(current.samplePriceAmount),
+        details: withoutGroup(await adminDetailsOf(tx, id)),
+      },
+      { ...request, details },
+    );
+    if (Object.keys(changes).length === 0) {
+      return { product: current, variants, changed: false };
+    }
+    if (request.categoryId !== undefined && 'categoryId' in changes) {
+      await lockActiveCategory(tx, request.categoryId, '/categoryId');
+    }
+
+    const [updated] = await orConflict(
+      tx
+        .update(products)
+        .set({
+          ...(request.categoryId !== undefined && { categoryId: request.categoryId }),
+          ...(request.name !== undefined && { name: request.name }),
+          ...(request.description !== undefined && { description: request.description }),
+          ...(request.seoTitle !== undefined && { seoTitle: request.seoTitle }),
+          ...(request.seoDescription !== undefined && { seoDescription: request.seoDescription }),
+          ...(request.slug !== undefined && { slug: request.slug }),
+          ...(request.status !== undefined && { status: request.status }),
+          ...(request.samplePrice !== undefined && {
+            samplePriceAmount: request.samplePrice?.amount ?? null,
+          }),
+          version: current.version + 1,
+        })
+        .where(eq(products.id, id))
+        .returning(PRODUCT_COLUMNS),
+    );
+    if (updated === undefined) throw new Error('Product update returned no row');
+    await rememberProductSlug(tx, id, current.slug, updated.slug);
+    if (details !== undefined && 'details' in changes) await writeDetails(tx, id, details);
+    await this.audit.record(
+      { action: 'product.updated', entityType: 'product', entityId: id, changes },
+      context,
+      tx,
+    );
+    return { product: updated, variants, changed: true };
   }
 
   /** Soft-deletes the product and its variants together. */
@@ -679,71 +697,82 @@ export class AdminProductsService {
     context: AuditContext,
   ): Promise<AdminVariant> {
     return this.db.transaction(async (tx) => {
-      const current = await lockActiveVariant(tx, id);
-      if (current.version !== request.version) throw staleVersion('variant', current.version);
-      assertFieldsFitMeasure(current.measure, request);
-      assertMinFitsStep(current, request);
-      // Fabric's price per metre is stored per 10 cm; changes are recorded as stored.
-      const price =
-        request.pricePerMetre === undefined
-          ? request.price
-          : {
-              amount: pricePerStep(request.pricePerMetre.amount),
-              currency: request.pricePerMetre.currency,
-            };
-      const changes = changedFields(
-        {
-          sku: current.sku,
-          price: { amount: current.priceAmount, currency: current.currency },
-          minQuantity: current.minQuantity,
-          quantityStep: current.quantityStep,
-          attributes: current.attributes,
-          colorFamilies: current.colorFamilies,
-          swatchHex: current.swatchHex,
-        },
-        {
-          sku: request.sku,
-          price,
-          minQuantity: request.minQuantity,
-          quantityStep: request.quantityStep,
-          attributes: request.attributes,
-          colorFamilies: request.colorFamilies,
-          swatchHex: request.swatchHex,
-        },
-      );
-      if (Object.keys(changes).length === 0) return this.variantResponse(current, tx);
-      if (request.attributes !== undefined && 'attributes' in changes) {
-        const others = (await activeVariants(tx, current.productId)).filter(
-          (variant) => variant.id !== id,
-        );
-        assertDistinct([...others.map((variant) => variant.attributes), request.attributes]);
-      }
-
-      const [updated] = await orConflict(
-        tx
-          .update(productVariants)
-          .set({
-            ...(request.sku !== undefined && { sku: request.sku }),
-            ...(price !== undefined && { priceAmount: price.amount, currency: price.currency }),
-            ...(request.minQuantity !== undefined && { minQuantity: request.minQuantity }),
-            ...(request.quantityStep !== undefined && { quantityStep: request.quantityStep }),
-            ...(request.attributes !== undefined && { attributes: request.attributes }),
-            ...(request.colorFamilies !== undefined && { colorFamilies: request.colorFamilies }),
-            ...(request.swatchHex !== undefined && { swatchHex: request.swatchHex }),
-            version: current.version + 1,
-          })
-          .where(eq(productVariants.id, id))
-          .returning(VARIANT_COLUMNS),
-      );
-      if (updated === undefined) throw new Error('Variant update returned no row');
-      await this.audit.record(
-        { action: 'variant.updated', entityType: 'product_variant', entityId: id, changes },
-        context,
-        tx,
-      );
-      await writeCatalogChanged(this.outbox, 'product', current.productId, tx);
-      return this.variantResponse(updated, tx);
+      const { variant, changed } = await this.updateVariantIn(tx, id, request, context);
+      if (changed) await writeCatalogChanged(this.outbox, 'product', variant.productId, tx);
+      return this.variantResponse(variant, tx);
     });
+  }
+
+  /** As `updateIn`, for a variant. */
+  async updateVariantIn(
+    tx: Transaction,
+    id: string,
+    request: UpdateVariantRequest,
+    context: AuditContext,
+  ): Promise<{ variant: VariantRow; changed: boolean }> {
+    const current = await lockActiveVariant(tx, id);
+    if (current.version !== request.version) throw staleVersion('variant', current.version);
+    assertFieldsFitMeasure(current.measure, request);
+    assertMinFitsStep(current, request);
+    // Fabric's price per metre is stored per 10 cm; changes are recorded as stored.
+    const price =
+      request.pricePerMetre === undefined
+        ? request.price
+        : {
+            amount: pricePerStep(request.pricePerMetre.amount),
+            currency: request.pricePerMetre.currency,
+          };
+    const changes = changedFields(
+      {
+        sku: current.sku,
+        price: { amount: current.priceAmount, currency: current.currency },
+        minQuantity: current.minQuantity,
+        quantityStep: current.quantityStep,
+        attributes: current.attributes,
+        colorFamilies: current.colorFamilies,
+        swatchHex: current.swatchHex,
+      },
+      {
+        sku: request.sku,
+        price,
+        minQuantity: request.minQuantity,
+        quantityStep: request.quantityStep,
+        attributes: request.attributes,
+        colorFamilies: request.colorFamilies,
+        swatchHex: request.swatchHex,
+      },
+    );
+    if (Object.keys(changes).length === 0) return { variant: current, changed: false };
+    if (request.attributes !== undefined && 'attributes' in changes) {
+      const others = (await activeVariants(tx, current.productId)).filter(
+        (variant) => variant.id !== id,
+      );
+      assertDistinct([...others.map((variant) => variant.attributes), request.attributes]);
+    }
+
+    const [updated] = await orConflict(
+      tx
+        .update(productVariants)
+        .set({
+          ...(request.sku !== undefined && { sku: request.sku }),
+          ...(price !== undefined && { priceAmount: price.amount, currency: price.currency }),
+          ...(request.minQuantity !== undefined && { minQuantity: request.minQuantity }),
+          ...(request.quantityStep !== undefined && { quantityStep: request.quantityStep }),
+          ...(request.attributes !== undefined && { attributes: request.attributes }),
+          ...(request.colorFamilies !== undefined && { colorFamilies: request.colorFamilies }),
+          ...(request.swatchHex !== undefined && { swatchHex: request.swatchHex }),
+          version: current.version + 1,
+        })
+        .where(eq(productVariants.id, id))
+        .returning(VARIANT_COLUMNS),
+    );
+    if (updated === undefined) throw new Error('Variant update returned no row');
+    await this.audit.record(
+      { action: 'variant.updated', entityType: 'product_variant', entityId: id, changes },
+      context,
+      tx,
+    );
+    return { variant: updated, changed: true };
   }
 
   /** A product keeps at least one variant: delete the product instead of its last one. */

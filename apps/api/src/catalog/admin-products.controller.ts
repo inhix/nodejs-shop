@@ -14,6 +14,10 @@ import {
   adminProductListSchema,
   adminProductSchema,
   adminVariantSchema,
+  bulkProductPreviewRequestSchema,
+  bulkProductPreviewSchema,
+  bulkProductRequestSchema,
+  bulkProductResponseSchema,
   createProductRequestSchema,
   idParamsSchema,
   updateProductRequestSchema,
@@ -28,6 +32,10 @@ import type {
   AdminProductList,
   AdminProductListQuery,
   AdminVariant,
+  BulkProductPreview,
+  BulkProductPreviewRequest,
+  BulkProductRequest,
+  BulkProductResponse,
   CreateProductRequest,
   IdParams,
   UpdateProductRequest,
@@ -44,6 +52,7 @@ import { CurrentUser, RequestId, RequirePermission } from '../http/access.js';
 import { ResponseSchema } from '../http/response-schema.js';
 import { ValidBody, ValidParams, ValidQuery } from '../http/validation.js';
 import { AdminProductsService } from './admin-products.service.js';
+import { BulkProductsService } from './bulk-products.service.js';
 
 /** Staff management of products (#73). */
 @Controller('admin/products')
@@ -112,6 +121,34 @@ export class AdminProductsController {
     @RequestId() requestId: string,
   ): Promise<AdminVariant> {
     return this.service.addVariant(params.id, body, { actorId: user.id, requestId });
+  }
+}
+
+/** Changes to many products at once (#725). */
+@Controller('admin/products/bulk')
+export class AdminBulkProductsController {
+  constructor(@Inject(BulkProductsService) private readonly service: BulkProductsService) {}
+
+  @Post('preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('catalog:write')
+  @ResponseSchema(bulkProductPreviewSchema)
+  preview(
+    @ValidBody(bulkProductPreviewRequestSchema) body: BulkProductPreviewRequest,
+  ): Promise<BulkProductPreview> {
+    return this.service.preview(body);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('catalog:write')
+  @ResponseSchema(bulkProductResponseSchema)
+  save(
+    @ValidBody(bulkProductRequestSchema) body: BulkProductRequest,
+    @CurrentUser() user: User,
+    @RequestId() requestId: string,
+  ): Promise<BulkProductResponse> {
+    return this.service.save(body, { actorId: user.id, requestId });
   }
 }
 

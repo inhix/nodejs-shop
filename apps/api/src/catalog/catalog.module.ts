@@ -8,8 +8,13 @@ import { AdminCategoriesController } from './admin-categories.controller.js';
 import { AdminCategoriesService } from './admin-categories.service.js';
 import { AdminImagesController } from './admin-images.controller.js';
 import { AdminImagesService } from './admin-images.service.js';
-import { AdminProductsController, AdminVariantsController } from './admin-products.controller.js';
+import {
+  AdminBulkProductsController,
+  AdminProductsController,
+  AdminVariantsController,
+} from './admin-products.controller.js';
 import { AdminProductsService } from './admin-products.service.js';
+import { BulkProductsService } from './bulk-products.service.js';
 import { AdminSearchesController } from './admin-searches.controller.js';
 import { CatalogService } from './catalog.service.js';
 import { StoreCatalogController } from './store-catalog.controller.js';
@@ -41,6 +46,7 @@ import { TextImagesService } from './text-images.service.js';
   controllers: [
     AdminCategoriesController,
     AdminProductsController,
+    AdminBulkProductsController,
     AdminVariantsController,
     AdminImagesController,
     AdminSearchesController,
@@ -51,6 +57,7 @@ import { TextImagesService } from './text-images.service.js';
   providers: [
     AdminCategoriesService,
     AdminProductsService,
+    BulkProductsService,
     AdminImagesService,
     ImageUploadsService,
     TextImagesService,

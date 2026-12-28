@@ -1135,6 +1135,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/products/bulk/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a change to many products would do (permission `catalog:write`)
+         * @description Saves nothing. Up to 200 products, by their IDs or by the list’s filter, newest first. New prices are rounded to a whole hryvnia, except a fixed one. A product that cannot take the change has a `problem`; one deleted meanwhile is left out.
+         */
+        post: operations["previewBulkProducts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/products/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save new values for many products (permission `catalog:write`)
+         * @description The values of the preview, with its versions. Each product is saved on its own, as by a single edit: one that is refused does not stop the others. To take a bulk edit back, send the old values with the versions of its answer.
+         */
+        post: operations["saveBulkProducts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/products/{id}": {
         parameters: {
             query?: never;
@@ -2324,6 +2364,69 @@ export interface components {
             /** @constant */
             currency: "UAH";
         };
+        BulkProductPreviewRequest: {
+            products: {
+                ids: string[];
+            } | {
+                filter: {
+                    /** Format: uuid */
+                    categoryId?: string;
+                    status?: components["schemas"]["ProductStatus"];
+                    q?: string;
+                };
+            };
+            change: components["schemas"]["BulkProductChange"];
+        };
+        BulkProductChange: {
+            /** @constant */
+            field: "status";
+            status: components["schemas"]["ProductStatus"];
+        } | {
+            /** @constant */
+            field: "category";
+            /** Format: uuid */
+            categoryId: string;
+        } | {
+            /** @constant */
+            field: "price";
+            change: components["schemas"]["BulkPriceChange"];
+        } | {
+            /** @constant */
+            field: "samplePrice";
+            change: components["schemas"]["BulkPriceChange"] | null;
+        };
+        BulkPriceChange: {
+            /** @constant */
+            how: "percent";
+            basisPoints: number;
+        } | {
+            /** @constant */
+            how: "amount";
+            amount: number;
+        } | {
+            /** @constant */
+            how: "fixed";
+            amount: number;
+        };
+        BulkProductRequest: {
+            products: components["schemas"]["BulkProductEdit"][];
+        };
+        BulkProductEdit: {
+            /** Format: uuid */
+            productId: string;
+            version: components["schemas"]["Version"];
+            status?: components["schemas"]["ProductStatus"];
+            /** Format: uuid */
+            categoryId?: string;
+            samplePrice?: components["schemas"]["SamplePriceInput"] | null;
+            /** @default [] */
+            variants?: {
+                /** Format: uuid */
+                id: string;
+                version: components["schemas"]["Version"];
+                price: components["schemas"]["PriceInput"];
+            }[];
+        };
         UpdateProductRequest: {
             version: components["schemas"]["Version"];
             /** Format: uuid */
@@ -3188,6 +3291,54 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        BulkProductPreview: {
+            items: components["schemas"]["BulkProductPreviewItem"][];
+        };
+        BulkProductPreviewItem: {
+            /** Format: uuid */
+            productId: string;
+            version: components["schemas"]["Version"];
+            name: components["schemas"]["LocalizedText"];
+            measure: components["schemas"]["Measure"];
+            before: {
+                status?: components["schemas"]["ProductStatus"];
+                /** Format: uuid */
+                categoryId?: string;
+                samplePrice?: components["schemas"]["Money"] | null;
+            };
+            after: {
+                status?: components["schemas"]["ProductStatus"];
+                /** Format: uuid */
+                categoryId?: string;
+                samplePrice?: components["schemas"]["Money"] | null;
+            };
+            variants: {
+                /** Format: uuid */
+                id: string;
+                version: components["schemas"]["Version"];
+                sku: components["schemas"]["Sku"];
+                attributes: components["schemas"]["VariantAttributes"];
+                before: components["schemas"]["Money"];
+                after: components["schemas"]["Money"];
+            }[];
+            problem: ("unchanged" | "price_too_low" | "price_too_high" | "not_sold_by_length" | "no_sample_price") | null;
+            warnings: ("no_photo" | "no_stock")[];
+        };
+        BulkProductResponse: {
+            results: components["schemas"]["BulkProductResult"][];
+        };
+        BulkProductResult: {
+            /** Format: uuid */
+            productId: string;
+            /** @enum {string} */
+            outcome: "changed" | "unchanged" | "stale_version" | "not_found" | "unknown_category" | "invalid" | "failed";
+            version: components["schemas"]["Version"] | null;
+            variants: {
+                /** Format: uuid */
+                id: string;
+                version: components["schemas"]["Version"];
+            }[];
         };
         DetailsTemplateList: {
             items: components["schemas"]["DetailsTemplate"][];
@@ -9070,6 +9221,197 @@ export interface operations {
             };
             /** @description Slug taken (`slug_taken`), SKU taken (`sku_taken`), or two variants with the same attributes (`duplicate_variant`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    previewBulkProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkProductPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Each product with its old and new values. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkProductPreview"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The filter finds more products than `limit` (`too_many_products`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is larger than the API accepts (`payload_too_large`). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    saveBulkProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkProductRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per product, in the request’s order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkProductResponse"];
+                };
+            };
+            /** @description The request is invalid: `validation_error` lists each field in `errors`; a malformed body or URL is `bad_request`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Signed in, but missing the permission (`forbidden`), the second factor has to be set up first (`second_factor_setup_required`), or this session has not passed it (`second_factor_required`). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
