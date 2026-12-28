@@ -864,6 +864,17 @@ export class OrdersService {
     return rows.map((row) => row.id);
   }
 
+  /** Where the customer's newest order goes (#753); `null` without an order. */
+  async lastPickupPointId(owner: OrderOwner): Promise<string | null> {
+    const [last] = await this.db
+      .select({ pickupPointId: orders.pickupPointId })
+      .from(orders)
+      .where(ownedBy(owner))
+      .orderBy(desc(orders.id))
+      .limit(1);
+    return last?.pickupPointId ?? null;
+  }
+
   /** The customer's orders, newest first. */
   async listForUser(owner: OrderOwner, query: OrderListQuery): Promise<OrderList> {
     const after =

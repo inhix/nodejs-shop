@@ -33,6 +33,7 @@ import {
   pickupPointListSchema,
   printWaybillsQuerySchema,
   storeCitySearchQuerySchema,
+  lastDeliverySchema,
   storePickupPointListQuerySchema,
   waybillsPdfSchema,
 } from './shipping/shipping.js';
@@ -611,6 +612,23 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
         '401': unauthenticated,
         '403': problem('This session has not passed the second factor (`second_factor_required`).'),
         '409': problem('The account has no second factor (`second_factor_off`).'),
+      },
+    },
+  },
+  '/me/last-delivery': {
+    get: {
+      operationId: 'getLastDelivery',
+      tags: ['orders'],
+      summary: 'The branch or locker of the customer’s last order',
+      description:
+        'For the next checkout. The last of the orders in `GET /me/orders`, whatever became of it; `null` without one, or when its pickup point is closed now.',
+      security: SESSION_SECURITY,
+      responses: {
+        '200': {
+          description: 'The city and the pickup point, as they are now.',
+          content: { 'application/json': { schema: lastDeliverySchema } },
+        },
+        '401': unauthenticated,
       },
     },
   },

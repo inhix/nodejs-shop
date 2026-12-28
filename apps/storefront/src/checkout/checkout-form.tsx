@@ -1,16 +1,8 @@
 'use client';
 
 import { MAX_CUSTOMER_NOTE_LENGTH } from '@shop/contracts';
-import type { CheckoutOptions, Money } from '@shop/contracts';
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  buttonVariants,
-  cn,
-  DeliveryPicker,
-  formatMoney,
-} from '@shop/ui';
+import type { CheckoutOptions, LastDelivery, Money } from '@shop/contracts';
+import { Alert, AlertDescription, Button, buttonVariants, cn, formatMoney } from '@shop/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useActionState, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -27,6 +19,8 @@ import { applyDiscount } from './discount-actions';
 import type { AwaitingPayment } from './order-access';
 import { DiscountBox } from './discount-box';
 import { placeOrder } from './order-actions';
+import { DeliveryChoice } from './delivery-choice';
+import type { RememberedPoint } from './delivery-choice';
 import { PaymentChoice } from './payment-choice';
 import type { CodBlock } from './payment-choice';
 import { ProviderForm } from './provider-form';
@@ -51,6 +45,8 @@ interface CheckoutFormProps {
   /** The visitor's session now; the form remembers the one it opened with (#430 P15). */
   session: CheckoutSession;
   prefill: CheckoutPrefill;
+  /** Where the signed-in customer's last order went, chosen already (#753). */
+  lastDelivery?: LastDelivery['last'];
   options: CheckoutOptions;
   /** The cart holds samples alone: they are paid by card only (ADR 0034). */
   samplesOnly: boolean;
@@ -71,6 +67,7 @@ export function CheckoutForm({
   awaitingPayment = null,
   session,
   prefill,
+  lastDelivery = null,
   options,
   samplesOnly,
   expected,
@@ -103,6 +100,14 @@ export function CheckoutForm({
   const toPay = discount?.total ?? expected;
   const [locker, setLocker] = useState(false);
   const [payment, setPayment] = useState('');
+  const [remembered, setRemembered] = useState<RememberedPoint>('kept');
+  const choosePayment = (chosen: string) => {
+    setPayment(chosen);
+    // Only a locker picked just now rules cash on delivery out; a remembered one gives way to it.
+    if (chosen === 'cod' && remembered === 'kept' && lastDelivery?.point.kind === 'locker') {
+      setRemembered('dropped');
+    }
+  };
   const codBlocked: CodBlock | null = samplesOnly ? 'samples' : locker ? 'locker' : null;
   // Cash on delivery cannot go to a locker: a choice made before picking one is dropped.
   const chosenPayment = codBlocked !== null && payment === 'cod' ? '' : payment;
@@ -211,9 +216,12 @@ export function CheckoutForm({
             <noscript>
               <p className="text-sm text-destructive">{t('needsScript')}</p>
             </noscript>
-            <DeliveryPicker
-              t={t}
-              locale={locale}
+            <DeliveryChoice
+              last={lastDelivery}
+              remembered={remembered}
+              onLeave={() => {
+                setRemembered('left');
+              }}
               error={
                 field('pickupPointId') ?? (refusal?.place === 'delivery' ? refusalText : undefined)
               }
@@ -227,7 +235,7 @@ export function CheckoutForm({
             cashOnDelivery={options.cashOnDelivery}
             codBlocked={codBlocked}
             value={chosenPayment}
-            onChange={setPayment}
+            onChange={choosePayment}
             error={field('payment')}
           />
           {/* Folded, so that the form stays short for the many who have nothing to add (#705). */}

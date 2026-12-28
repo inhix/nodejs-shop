@@ -1733,6 +1733,85 @@
         }
       }
     },
+    "/me/last-delivery": {
+      "get": {
+        "operationId": "getLastDelivery",
+        "tags": [
+          "orders"
+        ],
+        "summary": "The branch or locker of the customer’s last order",
+        "description": "For the next checkout. The last of the orders in `GET /me/orders`, whatever became of it; `null` without one, or when its pickup point is closed now.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The city and the pickup point, as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastDelivery"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session (`unauthenticated`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (`rate_limited`). Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$",
+                  "description": "Seconds to wait before retrying."
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me/orders": {
       "get": {
         "operationId": "listMyOrders",
@@ -22469,6 +22548,144 @@
         "additionalProperties": false,
         "description": "Shown once; each works once. Earlier ones stop."
       },
+      "LastDelivery": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "$ref": "#/components/schemas/DeliveryCity"
+                  },
+                  "point": {
+                    "$ref": "#/components/schemas/PickupPoint"
+                  }
+                },
+                "required": [
+                  "city",
+                  "point"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ],
+        "additionalProperties": false
+      },
+      "DeliveryCity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "region"
+        ],
+        "additionalProperties": false
+      },
+      "PickupPoint": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PickupPointKind"
+          },
+          "number": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shortAddress": {
+            "type": "string"
+          },
+          "postalCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "maxWeightKg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeeklySchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "name",
+          "shortAddress",
+          "postalCode",
+          "maxWeightKg",
+          "schedule",
+          "latitude",
+          "longitude"
+        ],
+        "additionalProperties": false
+      },
+      "WeeklySchedule": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
       "OrderList": {
         "type": "object",
         "properties": {
@@ -24291,28 +24508,6 @@
         ],
         "additionalProperties": false
       },
-      "DeliveryCity": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "region": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "region"
-        ],
-        "additionalProperties": false
-      },
       "PickupPointList": {
         "type": "object",
         "properties": {
@@ -24334,90 +24529,6 @@
           "nextCursor"
         ],
         "additionalProperties": false
-      },
-      "PickupPoint": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/PickupPointKind"
-          },
-          "number": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "shortAddress": {
-            "type": "string"
-          },
-          "postalCode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "maxWeightKg": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "schedule": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WeeklySchedule"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "latitude": {
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "longitude": {
-            "type": [
-              "number",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "number",
-          "name",
-          "shortAddress",
-          "postalCode",
-          "maxWeightKg",
-          "schedule",
-          "latitude",
-          "longitude"
-        ],
-        "additionalProperties": false
-      },
-      "WeeklySchedule": {
-        "type": "object",
-        "propertyNames": {
-          "type": "string"
-        },
-        "additionalProperties": {
-          "type": "string"
-        }
       },
       "Cart": {
         "type": "object",

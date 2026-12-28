@@ -99,6 +99,16 @@ export const pickupPointSchema = z
 
 export type PickupPoint = z.infer<typeof pickupPointSchema>;
 
+/**
+ * `GET /me/last-delivery` (#753): where the customer's last order goes, to offer it at the next
+ * checkout. `null` without an order, and when the point or its city is closed now.
+ */
+export const lastDeliverySchema = z
+  .object({ last: z.object({ city: deliveryCitySchema, point: pickupPointSchema }).nullable() })
+  .meta({ id: 'LastDelivery' });
+
+export type LastDelivery = z.infer<typeof lastDeliverySchema>;
+
 export const pickupPointListSchema = paginatedSchema(pickupPointSchema).meta({
   id: 'PickupPointList',
 });

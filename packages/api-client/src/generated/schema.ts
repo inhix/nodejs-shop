@@ -257,6 +257,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/last-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The branch or locker of the customer’s last order
+         * @description For the next checkout. The last of the orders in `GET /me/orders`, whatever became of it; `null` without one, or when its pickup point is closed now.
+         */
+        get: operations["getLastDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/orders": {
         parameters: {
             query?: never;
@@ -3097,6 +3117,34 @@ export interface components {
         RecoveryCodes: {
             recoveryCodes: string[];
         };
+        LastDelivery: {
+            last: {
+                city: components["schemas"]["DeliveryCity"];
+                point: components["schemas"]["PickupPoint"];
+            } | null;
+        };
+        DeliveryCity: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            region: string;
+        };
+        PickupPoint: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PickupPointKind"];
+            number: string;
+            name: string;
+            shortAddress: string;
+            postalCode: string | null;
+            maxWeightKg: number | null;
+            schedule: components["schemas"]["WeeklySchedule"] | null;
+            latitude: number | null;
+            longitude: number | null;
+        };
+        WeeklySchedule: {
+            [key: string]: string;
+        };
         OrderList: {
             items: components["schemas"]["OrderSummary"][];
             nextCursor: string | null;
@@ -3469,31 +3517,9 @@ export interface components {
         DeliveryCityList: {
             items: components["schemas"]["DeliveryCity"][];
         };
-        DeliveryCity: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            region: string;
-        };
         PickupPointList: {
             items: components["schemas"]["PickupPoint"][];
             nextCursor: string | null;
-        };
-        PickupPoint: {
-            /** Format: uuid */
-            id: string;
-            kind: components["schemas"]["PickupPointKind"];
-            number: string;
-            name: string;
-            shortAddress: string;
-            postalCode: string | null;
-            maxWeightKg: number | null;
-            schedule: components["schemas"]["WeeklySchedule"] | null;
-            latitude: number | null;
-            longitude: number | null;
-        };
-        WeeklySchedule: {
-            [key: string]: string;
         };
         Cart: {
             lines: components["schemas"]["CartLine"][];
@@ -5520,6 +5546,57 @@ export interface operations {
             };
             /** @description The body is not in a content type this route accepts (`unsupported_media_type`). */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests (`rate_limited`). Retry after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The database is busy (`database_busy`); nothing was changed. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getLastDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The city and the pickup point, as they are now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LastDelivery"];
+                };
+            };
+            /** @description No valid session (`unauthenticated`). */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { checkoutOptionsSchema, userSchema } from '@shop/contracts';
-import type { CheckoutOptions } from '@shop/contracts';
+import { checkoutOptionsSchema, lastDeliverySchema, userSchema } from '@shop/contracts';
+import type { CheckoutOptions, LastDelivery } from '@shop/contracts';
 import { Alert, AlertDescription } from '@shop/ui';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
@@ -50,8 +50,11 @@ export default async function CheckoutPage() {
     await getSessionToken(),
   );
   const signedIn = session === 'active';
-  const prefill = signedIn ? await prefillOf() : {};
-  const options = await checkoutOptions();
+  const [prefill, lastDelivery, options] = await Promise.all([
+    signedIn ? prefillOf() : {},
+    signedIn ? lastDeliveryOf() : null,
+    checkoutOptions(),
+  ]);
   return (
     <div className="flex flex-col gap-6">
       {cart.ok && !blocked && analyticsOn() && <StepCounter step="checkout" />}
@@ -75,6 +78,7 @@ export default async function CheckoutPage() {
           awaitingPayment={awaitingPayment}
           session={session}
           prefill={prefill}
+          lastDelivery={lastDelivery}
           options={options}
           samplesOnly={cart.data.lines.every((line) => line.kind === 'sample')}
           // Shipping is paid to the carrier (0); a discount code lowers it on the page (#330).
@@ -104,6 +108,13 @@ async function prefillOf(): Promise<CheckoutPrefill> {
     ...(paternalName !== null && { paternalName }),
     ...(phone !== null && { phone }),
   };
+}
+
+/** The branch of the customer's last order (#753); nothing when the API cannot say. */
+async function lastDeliveryOf(): Promise<LastDelivery['last']> {
+  const client = await getApiClient();
+  const answer = await load(lastDeliverySchema, () => client.GET('/me/last-delivery'));
+  return answer.ok ? answer.data.last : null;
 }
 
 /** What checkout can offer (#310); `null` when the API cannot say. */
