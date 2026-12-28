@@ -48,6 +48,7 @@ const order: Order = {
     city: 'Київ',
     region: 'Київська',
   },
+  customerNote: null,
   payment: { state: 'paid' },
   timeline: [{ status: 'paid', at: '2026-12-16T10:00:00.000Z' }],
 };
@@ -56,6 +57,7 @@ const uk: OrderEmailContext = {
   order,
   locale: 'uk',
   firstName: 'Олена',
+  customerNote: null,
   orderUrl: 'https://shop.example.ua/orders/1',
   guestWithoutToken: false,
 };

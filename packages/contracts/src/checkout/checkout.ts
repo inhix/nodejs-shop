@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { MAX_KOPIYKAS, moneySchema } from '../catalog/catalog.js';
 import { localeSchema } from '../common/localized-text.js';
-import { lineTextSchema } from '../common/text.js';
+import { lineTextSchema, longTextSchema } from '../common/text.js';
 import { orderStatusSchema, paymentMethodSchema } from '../orders/order-status.js';
 import { emailSchema } from '../users/users.js';
 import { idempotencyKeySchema } from '../common/tokens.js';
@@ -35,6 +35,9 @@ export const idempotencyKeyHeaderSchema = z.object({
   }),
 });
 
+/** The customer's note on an order (#705). */
+export const MAX_CUSTOMER_NOTE_LENGTH = 500;
+
 export const checkoutRequestSchema = z
   .strictObject({
     paymentMethod: paymentMethodSchema,
@@ -50,6 +53,8 @@ export const checkoutRequestSchema = z
     locale: localeSchema.default('uk'),
     /** An active pickup point from `GET /store/delivery/points`; cash on delivery: a branch. */
     delivery: z.strictObject({ pickupPointId: z.uuid() }),
+    /** What the customer asks for, e.g. "one uncut piece" (#705). Changes nothing else in the order. */
+    customerNote: longTextSchema(MAX_CUSTOMER_NOTE_LENGTH).optional(),
     /** A discount code (#293): one per order; the shown total must include its discount. */
     discountCode: discountCodeTextSchema.optional(),
     /**

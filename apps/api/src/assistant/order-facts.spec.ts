@@ -19,6 +19,7 @@ const ORDER: AdminOrder = {
   shipping: uah(0),
   total: uah(65_000),
   delivery: null,
+  customerNote: 'Подзвоніть Олені на +380501234567',
   payment: { state: 'cash_on_delivery' },
   locale: 'uk',
   customer: {
@@ -77,6 +78,11 @@ const SHIPMENT: NonNullable<AdminOrder['shipment']> = {
 const facts = (over: Partial<AdminOrder>) => orderFacts({ ...ORDER, ...over });
 
 describe('what the helper knows about an order', () => {
+  it('does not hold what the customer wrote (#705)', () => {
+    expect(ORDER.customerNote).not.toBeNull();
+    expect(facts({})).not.toMatch(/Подзвоніть|380/);
+  });
+
   it('says cash on delivery waits for the parcel, not that a payment has begun', () => {
     expect(facts({ payments: [PAYMENT] })).toContain('оплата при отриманні посилки');
     const returned = facts({ status: 'returned', payments: [PAYMENT] });

@@ -116,7 +116,7 @@ describe('staff orders (real Postgres)', () => {
   /** A reserved one-item order, placed the way checkout does. */
   async function place(
     paymentMethod: PaymentMethod,
-    options: { phone?: string; email?: string; userId?: string } = {},
+    options: { phone?: string; email?: string; userId?: string; customerNote?: string } = {},
   ): Promise<{ id: string; number: number; variantId: string }> {
     const variantId = await variant();
     const placed = await database.db.transaction(async (tx) => {
@@ -131,6 +131,7 @@ describe('staff orders (real Postgres)', () => {
             firstName: 'Олена',
             paternalName: 'Петрівна',
           },
+          ...(options.customerNote !== undefined && { customerNote: options.customerNote }),
           locale: 'uk',
           lines: [
             {
@@ -287,6 +288,22 @@ describe('staff orders (real Postgres)', () => {
         customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380671112233' },
         city: null,
       });
+    });
+
+    it('marks orders with a note from the customer, and shows it in the order (#705)', async () => {
+      const phone = '+380671112244';
+      const plain = await place('cod', { phone });
+      const noted = await place('cod', { phone, customerNote: 'Одним шматком' });
+
+      const list = adminOrderListSchema.parse(
+        (await as(staff, 'GET', '/admin/orders?q=0671112244')).json(),
+      );
+      expect(list.items.map((item) => [item.id, item.hasCustomerNote])).toEqual([
+        [noted.id, true],
+        [plain.id, false],
+      ]);
+      const seen = await as(staff, 'GET', `/admin/orders/${noted.id}`);
+      expect(adminOrderSchema.parse(seen.json()).customerNote).toBe('Одним шматком');
     });
 
     it('filters by status, payment method and time', async () => {

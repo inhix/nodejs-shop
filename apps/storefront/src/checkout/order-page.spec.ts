@@ -48,6 +48,7 @@ function order(status: Order['status'], payment: Order['payment']['state']): Ord
     shipping: uah(0),
     total: uah(0),
     delivery: null,
+    customerNote: null,
     payment: { state: payment },
     timeline: [{ status, at: '2026-12-22T10:00:00.000Z' }],
   };
@@ -84,6 +85,13 @@ describe('the order page', () => {
     const found = { ok: true, data: order('confirmed', 'not_started') };
     expect(await page(found, { placed: 'earlier' })).toContain(uk.Order.placedEarlier);
     expect(await page(found)).not.toContain(uk.Order.placedEarlier);
+  });
+
+  it('shows what the customer wrote, as text, and no empty heading without it (#705)', async () => {
+    const data = order('confirmed', 'not_started');
+    const withNote = { ...data, customerNote: 'Одним <b>шматком</b>' };
+    expect(await page({ ok: true, data: withNote })).toContain('Одним &lt;b&gt;шматком&lt;/b&gt;');
+    expect(await page({ ok: true, data })).not.toContain(uk.Order.note);
   });
 
   it('says where the money of a cancelled order is (#430 P8)', async () => {

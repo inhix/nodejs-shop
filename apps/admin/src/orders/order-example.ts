@@ -58,6 +58,7 @@ export const ORDER = adminOrderSchema.parse({
     city: 'Тестоград',
     region: 'Київська',
   },
+  customerNote: null,
   payment: { state: 'cash_on_delivery' },
   locale: 'uk',
   customer: {

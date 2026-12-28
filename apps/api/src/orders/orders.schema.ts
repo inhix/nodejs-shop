@@ -142,6 +142,8 @@ export const orders = pgTable(
     pickupPointId: uuid().references(() => pickupPoints.id, { onDelete: 'restrict' }),
     /** The point as it was at purchase, like the price snapshot on order items. */
     deliverySnapshot: jsonb().$type<DeliverySnapshot>(),
+    /** What the customer asked for at checkout (#705). Never sent to a provider, never logged. */
+    customerNote: text(),
     currency: currency(),
     subtotalAmount: moneyAmount(),
     discountAmount: moneyAmount().default(0),
@@ -229,6 +231,10 @@ export const orders = pgTable(
     check(
       'orders_customer_paternal_name_present',
       sql`${table.customerPaternalName} IS NULL OR btrim(${table.customerPaternalName}) <> ''`,
+    ),
+    check(
+      'orders_customer_note_present',
+      sql`${table.customerNote} IS NULL OR btrim(${table.customerNote}) <> ''`,
     ),
     // Checkout sets both or, for orders placed before #245, neither.
     check(

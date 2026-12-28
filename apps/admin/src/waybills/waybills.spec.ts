@@ -21,6 +21,7 @@ const ORDER: AdminOrderSummary = {
   placedAt: '2026-12-23T22:30:00.000Z',
   total: { amount: 125_050, currency: 'UAH' },
   itemCount: 3,
+  hasCustomerNote: false,
   customer: { lastName: 'Коваль', firstName: 'Олена', phone: '+380501234567' },
   city: 'Київ',
   shipment: null,
