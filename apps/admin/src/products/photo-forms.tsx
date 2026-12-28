@@ -5,6 +5,7 @@ import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
+import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
 import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
@@ -38,20 +39,27 @@ export function PhotoForm({ photo, variants }: PhotoFormProps) {
       <fieldset disabled={pending} className="flex max-w-xl flex-col gap-4">
         <input type="hidden" name="id" value={photo.id} />
         <input type="hidden" name="version" value={version} />
-        <FormField
-          {...field('altUk')}
-          hint={t('altHint')}
-          defaultValue={values.altUk}
-          maxLength={500}
-          autoComplete="off"
-        />
-        <FormField
-          {...field('altEn')}
-          lang="en"
-          defaultValue={values.altEn}
-          maxLength={500}
-          autoComplete="off"
-        />
+        <LanguageTabs label={t('language')} values={values} answer={state}>
+          <InLanguage language="uk">
+            <FormField
+              {...field('altUk')}
+              hint={t('altHint')}
+              defaultValue={values.altUk}
+              maxLength={500}
+              autoComplete="off"
+            />
+          </InLanguage>
+          <InLanguage language="en">
+            <FormField
+              {...field('altEn')}
+              lang="en"
+              defaultValue={values.altEn}
+              maxLength={500}
+              autoComplete="off"
+            />
+            <Original name="alt" />
+          </InLanguage>
+        </LanguageTabs>
         <SelectField {...field('variantId')} hint={t('variantHint')} value={values.variantId}>
           <option value="">{t('allVariants')}</option>
           {variants.map((variant) => (

@@ -21,6 +21,8 @@ interface Shown {
 const ShownLanguage = createContext<Shown | null>(null);
 
 interface LanguageTabsProps {
+  /** The switch's name, when the page has another one. */
+  label?: string;
   /** The form's fields as it starts with them. */
   values: FormTexts;
   /** The form's last answer, a new object each time. */
@@ -35,7 +37,7 @@ interface LanguageTabsProps {
  * languages; `InLanguage` only hides the others. After a refusal it shows the language with the mistake.
  * Buttons, not ARIA tabs: the texts of one language are in several places of the form.
  */
-export function LanguageTabs({ values, answer, list, children }: LanguageTabsProps) {
+export function LanguageTabs({ label, values, answer, list, children }: LanguageTabsProps) {
   const t = useTranslations('Languages');
   const box = useRef<HTMLDivElement>(null);
   const [language, setLanguage] = useState<Locale>(DEFAULT_LOCALE);
@@ -87,7 +89,7 @@ export function LanguageTabs({ values, answer, list, children }: LanguageTabsPro
       >
         <div
           role="group"
-          aria-label={t('label')}
+          aria-label={label ?? t('label')}
           className="sticky top-0 z-10 flex flex-wrap gap-x-4 border-b bg-background"
         >
           {LOCALES.map((option) => {

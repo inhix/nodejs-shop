@@ -6,10 +6,12 @@ import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { typedIn } from '../products/form-input';
+import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
 import { keepingTyped } from '../staff/lost-answer';
 import { RichTextField } from '../staff/rich-text/rich-text-field';
 import { SearchTextsFields } from '../staff/search-texts-fields';
 import { SelectField } from '../staff/select-field';
+import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
 import { saveCategory } from './category-form-actions';
 import { CategoryOptions } from './category-options';
@@ -41,6 +43,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
   const t = useTranslations('CategoryForm');
   const [state, run, pending] = useActionState(send, {});
   const version = useSeen(category?.version, state, pending);
+  const form = useFirstInvalid(state, pending);
   const now = category === undefined ? { ...EMPTY, parentId } : fieldsOf(category);
   const values: TypedCategory = state.typed ?? now;
   const field = (name: CategoryField) => {
@@ -58,7 +61,7 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
     />
   );
   return (
-    <form action={run} className="flex max-w-xl flex-col gap-4" noValidate>
+    <form ref={form} action={run} className="flex max-w-xl flex-col gap-4" noValidate>
       {/* Always there, so a screen reader hears the result when it appears. */}
       <div aria-live="polite" className="empty:hidden">
         {state.saved === true && (
@@ -109,64 +112,76 @@ export function CategoryForm({ category, parents, parentId = '' }: CategoryFormP
           <input type="hidden" name="version" value={version} />
         </>
       )}
-      <FormField
-        {...field('nameUk')}
-        defaultValue={values.nameUk}
-        maxLength={200}
-        autoComplete="off"
-        required
-      />
-      <FormField
-        {...field('nameEn')}
-        defaultValue={values.nameEn}
-        maxLength={200}
-        autoComplete="off"
-        lang="en"
-        hint={t('nameEnHint')}
-      />
-      <SelectField {...field('parentId')} value={values.parentId}>
-        <option value="">{t('top')}</option>
-        <CategoryOptions options={parents} />
-      </SelectField>
-      {category === undefined ? (
-        slug
-      ) : (
-        <details open={values.slug !== category.slug || state.errors?.slug !== undefined}>
-          <summary className="cursor-pointer py-1 text-sm underline underline-offset-4">
-            {t('slugChange')}
-          </summary>
-          <div className="mt-2 flex flex-col gap-3 border-l-2 border-foreground pl-4">
-            <p className="text-sm">
-              {t('slugNow', { slug: category.slug })}
-              <br />
-              {t('slugWarning')}
-            </p>
-            {slug}
-          </div>
-        </details>
-      )}
-      {category !== undefined && (
-        <>
-          <RichTextField
-            {...field('descriptionUk')}
-            defaultValue={values.descriptionUk}
-            disabled={pending}
-            hint={t('descriptionHint')}
+      <LanguageTabs values={values} answer={state}>
+        <InLanguage language="uk">
+          <FormField
+            {...field('nameUk')}
+            defaultValue={values.nameUk}
+            maxLength={200}
+            autoComplete="off"
+            required
           />
-          <RichTextField
-            {...field('descriptionEn')}
-            defaultValue={values.descriptionEn}
-            disabled={pending}
+        </InLanguage>
+        <InLanguage language="en">
+          <FormField
+            {...field('nameEn')}
+            defaultValue={values.nameEn}
+            maxLength={200}
+            autoComplete="off"
             lang="en"
+            hint={t('nameEnHint')}
           />
-          <SearchTextsFields
-            path={`/catalog/${category.slug}`}
-            saved={now}
-            values={values}
-            field={field}
-          />
-        </>
-      )}
+          <Original name="name" />
+        </InLanguage>
+        <SelectField {...field('parentId')} value={values.parentId}>
+          <option value="">{t('top')}</option>
+          <CategoryOptions options={parents} />
+        </SelectField>
+        {category === undefined ? (
+          slug
+        ) : (
+          <details open={values.slug !== category.slug || state.errors?.slug !== undefined}>
+            <summary className="cursor-pointer py-1 text-sm underline underline-offset-4">
+              {t('slugChange')}
+            </summary>
+            <div className="mt-2 flex flex-col gap-3 border-l-2 border-foreground pl-4">
+              <p className="text-sm">
+                {t('slugNow', { slug: category.slug })}
+                <br />
+                {t('slugWarning')}
+              </p>
+              {slug}
+            </div>
+          </details>
+        )}
+        {category !== undefined && (
+          <>
+            <InLanguage language="uk">
+              <RichTextField
+                {...field('descriptionUk')}
+                defaultValue={values.descriptionUk}
+                disabled={pending}
+                hint={t('descriptionHint')}
+              />
+            </InLanguage>
+            <InLanguage language="en">
+              <RichTextField
+                {...field('descriptionEn')}
+                defaultValue={values.descriptionEn}
+                disabled={pending}
+                lang="en"
+              />
+              <Original name="description" formatted />
+            </InLanguage>
+            <SearchTextsFields
+              path={`/catalog/${category.slug}`}
+              saved={now}
+              values={values}
+              field={field}
+            />
+          </>
+        )}
+      </LanguageTabs>
       <Button type="submit" className="h-10 self-start px-4" disabled={pending}>
         {pending ? t('working') : category === undefined ? t('create') : t('save')}
       </Button>

@@ -146,7 +146,9 @@ test('staff write a category text and how pages look in Google, and the shop sho
   await page.goto(`/categories/${category.id}`);
   const english = page.getByRole('textbox', { name: 'Текст про категорію англійською' });
   await hydrated(save);
+  await page.getByRole('button', { name: /^Англійська/ }).click();
   await english.fill('For dresses.');
+  await page.getByRole('button', { name: /^Українська/ }).click();
   await text.fill('Для суконь.');
   await save.click();
   await expect(page.getByText('Збережено.')).toBeVisible();

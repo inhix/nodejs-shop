@@ -223,6 +223,10 @@ test('staff add photos to a text, describe them, and the shop shows them (#636)'
   const englishTool = page
     .getByRole('toolbar', { name: 'Оформлення: Текст про категорію англійською' })
     .getByRole('button', { name: 'Фото', exact: true });
+  const source = await text.getByRole('img', { name: 'Знак магазину' }).getAttribute('src');
+  expect(source).not.toBeNull();
+  const showEnglish = page.getByRole('button', { name: /^Англійська/ });
+  await showEnglish.click();
   await english.fill('Linen.');
   await englishTool.click();
   const nearby = page.getByRole('group', { name: 'Фото з тексту іншою мовою' });
@@ -234,8 +238,6 @@ test('staff add photos to a text, describe them, and the shop shows them (#636)'
   await page.keyboard.press('Enter');
   const sign = english.getByRole('img', { name: 'The shop’s sign' });
   await expect(sign).toBeVisible();
-  const source = await text.getByRole('img', { name: 'Знак магазину' }).getAttribute('src');
-  expect(source).not.toBeNull();
   await expect(sign).toHaveAttribute('src', source ?? '');
   await englishTool.click();
   // Open again without that one: the text has it now.
@@ -247,6 +249,8 @@ test('staff add photos to a text, describe them, and the shop shows them (#636)'
   await expect(page.getByText('Збережено.')).toBeVisible();
   // Opened again, so that the next «Збережено.» is the next save's.
   await page.reload();
+  await hydrated(showEnglish);
+  await showEnglish.click();
   await expect(english.getByRole('img')).toHaveCount(1);
 
   const shop = await browser.newPage();
@@ -266,6 +270,7 @@ test('staff add photos to a text, describe them, and the shop shows them (#636)'
   }
 
   await hydrated(save);
+  await page.getByRole('button', { name: /^Українська/ }).click();
   await text.getByRole('img', { name: 'Льон [сувій]' }).click();
   await tool.click();
   await page.getByRole('button', { name: 'Прибрати фото' }).click();
