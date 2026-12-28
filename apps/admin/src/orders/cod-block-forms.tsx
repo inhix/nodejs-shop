@@ -85,13 +85,15 @@ export function CodBlockForms({ phone, userId, blocks }: CodBlockFormsProps) {
             <input type="hidden" name="phone" value={phone} />
             {userId !== null && <input type="hidden" name="userId" value={userId} />}
             {targets.length > 1 ? (
-              <SelectField name="target" label={t('block.target')} value={state.target ?? 'phone'}>
-                {targets.map((target) => (
-                  <option key={target} value={target}>
-                    {t(`targets.${target}`, { phone })}
-                  </option>
-                ))}
-              </SelectField>
+              <SelectField
+                name="target"
+                label={t('block.target')}
+                value={state.target ?? 'phone'}
+                options={targets.map((target) => ({
+                  value: target,
+                  label: t(`targets.${target}`, { phone }),
+                }))}
+              />
             ) : (
               <>
                 <input type="hidden" name="target" value={targets[0]} />

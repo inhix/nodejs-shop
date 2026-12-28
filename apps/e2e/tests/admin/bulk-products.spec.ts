@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
 
 import { checkAccessibility, expect, hydrated } from '../shop.js';
-import { test } from './admin.js';
+import { choose, test } from './admin.js';
 
 test('staff change several products at once, look first, and take it back (#725)', async ({
   browser,
@@ -30,7 +30,7 @@ test('staff change several products at once, look first, and take it back (#725)
 
   // The prices, 10% up: a mistake first, then a look.
   await expect(page.getByRole('heading', { name: 'Змінити 3 товари' })).toBeFocused();
-  await page.getByLabel('Що змінити').selectOption({ label: 'Ціну' });
+  await choose(page.getByLabel('Що змінити'), 'Ціну');
   const show = page.getByRole('button', { name: 'Показати зміни' });
   const percent = page.getByLabel('Відсоток, %');
   await show.click();
@@ -81,7 +81,7 @@ test('staff change several products at once, look first, and take it back (#725)
   await hydrated(all);
   await all.check();
   await page.getByRole('button', { name: 'Змінити вибрані' }).click();
-  await page.getByLabel('Новий статус').selectOption({ label: 'В архіві' });
+  await choose(page.getByLabel('Новий статус'), 'В архіві');
   await show.click();
   await expect(row(names[0])).toContainText(/Чернетка.*В архіві/);
   await page.getByRole('button', { name: 'Змінити 3 товари' }).click();
@@ -96,8 +96,8 @@ async function draft(page: Page, name: string, price: string): Promise<void> {
   const create = page.getByRole('button', { name: 'Створити чернетку' });
   await hydrated(create);
   await page.getByLabel('Назва українською').fill(name);
-  await page.getByLabel('Категорія').selectOption({ label: 'Тканини' });
-  await page.getByLabel('Як продається').selectOption({ label: 'На метри (тканина)' });
+  await choose(page.getByLabel('Категорія'), 'Тканини');
+  await choose(page.getByLabel('Як продається'), 'На метри (тканина)');
   await page.getByLabel('Артикул').fill(`E2E-B-${randomBytes(4).toString('hex').toUpperCase()}`);
   await page.getByLabel('Ціна, ₴').fill(price);
   await create.click();

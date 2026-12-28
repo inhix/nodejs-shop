@@ -40,7 +40,7 @@
  */
 @media (width < 48rem) {
   [data-slot='input'],
-  select {
+  [data-slot='select-trigger'] {
     height: 2.75rem;
   }
   [data-slot='button'] {

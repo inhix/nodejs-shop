@@ -51,8 +51,12 @@ export default async function LocaleLayout({ children, params }: LayoutProps<'/[
     <html lang={locale} className={fontVariables}>
       <body className="flex min-h-screen flex-col antialiased">
         <NextIntlClientProvider>
-          <InfoLine locale={locale} />
-          <SiteHeader shopName={name} logo={shopPictures().logo} languages={languages} />
+          <SiteHeader
+            line={<InfoLine locale={locale} />}
+            shopName={name}
+            logo={shopPictures().logo}
+            languages={languages}
+          />
           <main className="mx-auto w-full max-w-310 flex-1 px-4 py-8 md:px-8 md:py-10">
             {children}
           </main>

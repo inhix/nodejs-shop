@@ -1,7 +1,7 @@
 'use client';
 
 import type { DetailsTemplate } from '@shop/contracts';
-import { Button, Label } from '@shop/ui';
+import { Button, Label, Select } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
@@ -47,21 +47,16 @@ export function DetailsTools({ productId, templates, read, onFill }: DetailsTool
           <Label htmlFor="details-template">{t('template')}</Label>
           <div className="flex gap-2">
             {/* Without a name: it is not one of the product's fields. */}
-            <select
+            <Select
               id="details-template"
+              className="h-10 w-auto flex-1"
               value={template?.id ?? ''}
-              onChange={(event) => {
-                setChosen(event.target.value);
-              }}
-              className="h-10 min-w-0 flex-1 border border-input bg-background px-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-            >
-              <option value="">{t('choose')}</option>
-              {templates.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: t('choose') },
+                ...templates.map(({ id, name }) => ({ value: id, label: name })),
+              ]}
+              onValueChange={setChosen}
+            />
             <Button
               type="button"
               variant="outline"

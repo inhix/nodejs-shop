@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 import type { ReactNode } from 'react';
 
-import { CategoryOptions } from '../categories/category-options';
+import { categoryOptions } from '../categories/category-options';
 import type { CategoryOption } from '../categories/category-tree';
 import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
 import { fieldIn, TRANSLATIONS } from '../staff/languages';
@@ -122,16 +122,19 @@ export function ProductForm({
               )}
             </InLanguage>
           ))}
-          <SelectField {...field('categoryId')} value={values.categoryId}>
-            <CategoryOptions options={categories} />
-          </SelectField>
-          <SelectField {...field('status')} value={values.status}>
-            {PRODUCT_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {t(`statuses.${status}`)}
-              </option>
-            ))}
-          </SelectField>
+          <SelectField
+            {...field('categoryId')}
+            value={values.categoryId}
+            options={categoryOptions(categories)}
+          />
+          <SelectField
+            {...field('status')}
+            value={values.status}
+            options={PRODUCT_STATUSES.map((status) => ({
+              value: status,
+              label: t(`statuses.${status}`),
+            }))}
+          />
           <SlugField current={product.slug} value={values.slug} error={field('slug').error} />
           <SearchTextsFields
             path={`/product/${product.slug}`}

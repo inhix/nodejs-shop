@@ -9,7 +9,7 @@ import { SelectField } from '../staff/select-field';
 import { isFiltered, ordersHref, statusOptions } from './list-query';
 import type { OrdersView } from './list-query';
 
-/** The two views, then the search and filters. A GET form: it works without JavaScript too. */
+/** The two views, then the search and filters. A GET form: the search works without JavaScript too. */
 export function OrderFilters({ view }: { view: OrdersView }) {
   const t = useTranslations('Orders');
   const tStatus = useTranslations('OrderStatus');
@@ -49,22 +49,27 @@ export function OrderFilters({ view }: { view: OrdersView }) {
             defaultValue={view.q}
           />
         </div>
-        <SelectField name="status" label={t('columns.status')} value={view.status}>
-          <option value="">{t('anyStatus')}</option>
-          {statusOptions(view.view).map((status) => (
-            <option key={status} value={status}>
-              {tStatus(status)}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField name="method" label={t('columns.payment')} value={view.method}>
-          <option value="">{t('anyMethod')}</option>
-          {PAYMENT_METHODS.map((method) => (
-            <option key={method} value={method}>
-              {t(`methods.${method}`)}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField
+          name="status"
+          label={t('columns.status')}
+          value={view.status}
+          options={[
+            { value: '', label: t('anyStatus') },
+            ...statusOptions(view.view).map((status) => ({
+              value: status,
+              label: tStatus(status),
+            })),
+          ]}
+        />
+        <SelectField
+          name="method"
+          label={t('columns.payment')}
+          value={view.method}
+          options={[
+            { value: '', label: t('anyMethod') },
+            ...PAYMENT_METHODS.map((method) => ({ value: method, label: t(`methods.${method}`) })),
+          ]}
+        />
         <FormField name="from" type="date" label={t('from')} defaultValue={view.from} />
         <FormField name="to" type="date" label={t('to')} defaultValue={view.to} />
         <div className="col-span-2 flex gap-2 lg:col-span-1">

@@ -1,9 +1,18 @@
 import type { PagePlaceholder } from '@shop/contracts';
-import { Button, cn, FormField } from '@shop/ui';
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  FormField,
+} from '@shop/ui';
 import { useEditorState } from '@tiptap/react';
 import type { Editor } from '@tiptap/react';
 import {
   Bold,
+  ChevronDown,
   Heading2,
   Heading3,
   ImagePlus,
@@ -91,6 +100,7 @@ interface ToolbarProps {
 export function Toolbar({ editor, label, controls, disabled, images, details }: ToolbarProps) {
   const t = useTranslations('RichText');
   const tools: readonly Tool[] = images ? TOOLS : TOOLS.filter((tool) => tool !== 'image');
+  const inserted = useRef(false);
   const [stop, setStop] = useState<Tool>('heading');
   /** The tool whose box is open. */
   const [asking, setAsking] = useState<'link' | 'image' | null>(null);
@@ -197,26 +207,44 @@ export function Toolbar({ editor, label, controls, disabled, images, details }: 
         })}
       </div>
       {details.length > 0 && (
-        <select
-          aria-label={t('detailsLabel', { label })}
-          aria-controls={controls}
-          className="mx-1 mb-1 h-9 max-w-full border border-input bg-background px-2 text-sm"
-          disabled={disabled || editor === null}
-          value=""
-          onChange={({ target }) => {
-            if (editor === null) return;
-            const text = `{{${target.value}}}`;
-            editor.chain().insertContent({ type: 'text', text }).run();
-            editor.view.focus();
-          }}
-        >
-          <option value="">{t('details')}</option>
-          {details.map((name) => (
-            <option key={name} value={name}>
-              {t(`detail.${name}`)}
-            </option>
-          ))}
-        </select>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              className="mx-1 mb-1 h-9 max-w-full gap-2 px-2.5 font-normal"
+              aria-label={t('detailsLabel', { label })}
+              disabled={disabled || editor === null}
+            >
+              {t('details')}
+              <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="w-auto max-w-(--radix-dropdown-menu-content-available-width) min-w-(--radix-dropdown-menu-trigger-width) border border-foreground shadow-lg ring-0"
+            // To the text and the word just put there, not back to the button.
+            onCloseAutoFocus={(event) => {
+              if (!inserted.current) return;
+              inserted.current = false;
+              event.preventDefault();
+              editor?.view.focus();
+            }}
+          >
+            {details.map((name) => (
+              <DropdownMenuItem
+                key={name}
+                className="min-h-11 cursor-pointer px-2.5 text-base md:min-h-9 md:text-sm"
+                onSelect={() => {
+                  if (editor === null) return;
+                  const text = `{{${name}}}`;
+                  editor.chain().insertContent({ type: 'text', text }).run();
+                  inserted.current = true;
+                }}
+              >
+                {t(`detail.${name}`)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {asking === 'link' && !disabled && editor !== null && (
         <LinkBox editor={editor} controls={controls} onClose={closeBox} />

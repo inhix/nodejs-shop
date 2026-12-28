@@ -95,13 +95,11 @@ export function DiscountForm({ code }: { code?: AdminDiscountCode }) {
           <p className="border-l-2 border-foreground pl-4 text-sm">{t('usedNote')}</p>
         ) : (
           <div className="grid items-start gap-4 sm:grid-cols-2">
-            <SelectField {...field('kind')} value={values.kind}>
-              {DISCOUNT_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {t(`kinds.${kind}`)}
-                </option>
-              ))}
-            </SelectField>
+            <SelectField
+              {...field('kind')}
+              value={values.kind}
+              options={DISCOUNT_KINDS.map((kind) => ({ value: kind, label: t(`kinds.${kind}`) }))}
+            />
             <FormField
               {...field('value')}
               {...number}
@@ -137,13 +135,15 @@ export function DiscountForm({ code }: { code?: AdminDiscountCode }) {
             defaultValue={values.endsOn}
           />
         </div>
-        <SelectField {...field('active')} value={values.active} hint={t('activeHint')}>
-          {SWITCHES.map((option) => (
-            <option key={option} value={option}>
-              {tList(`switches.${option}`)}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField
+          {...field('active')}
+          value={values.active}
+          hint={t('activeHint')}
+          options={SWITCHES.map((option) => ({
+            value: option,
+            label: tList(`switches.${option}`),
+          }))}
+        />
         <FormField
           {...field('note')}
           hint={t('noteHint')}

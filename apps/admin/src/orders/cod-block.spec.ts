@@ -146,9 +146,10 @@ describe('cash on delivery in the customer section', () => {
 
   it('offers the account only when there is one and it is not blocked (#477 V18)', () => {
     const customer = { ...ORDER.customer, userId: ACCOUNT };
-    const option = '<option value="account"';
+    // A list to choose from, or the only one left.
+    const choice = 'role="combobox"';
     expect(shown()).not.toContain(words.targets.account);
-    expect(shown({ customer })).toContain(option);
+    expect(shown({ customer })).toContain(choice);
     const left = (target: 'phone' | 'account') =>
       hiddenFields(shown({ customer, codBlocks: [block(target)] })).target;
     expect(left('phone')).toBe('account');

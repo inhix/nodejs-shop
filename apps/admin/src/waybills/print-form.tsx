@@ -27,13 +27,15 @@ export function PrintForm({ orderIds, format, counted = false }: PrintFormProps)
         <input key={id} type="hidden" name="orderId" value={id} />
       ))}
       <div className="w-full max-w-xs">
-        <SelectField name="format" label={t('format')} value={format}>
-          {WAYBILL_PRINT_FORMATS.map((name) => (
-            <option key={name} value={name}>
-              {t(`formats.${name}`)}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField
+          name="format"
+          label={t('format')}
+          value={format}
+          options={WAYBILL_PRINT_FORMATS.map((name) => ({
+            value: name,
+            label: t(`formats.${name}`),
+          }))}
+        />
       </div>
       <Button type="submit" className="h-10 px-4" disabled={orderIds.length === 0}>
         {counted ? t('printSome', { count: orderIds.length }) : t('print')}
