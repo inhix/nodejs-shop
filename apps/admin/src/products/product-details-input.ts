@@ -52,8 +52,17 @@ export function extraText(rows: readonly TypedExtraRow[]): string {
   );
 }
 
-type DetailField =
-  'composition' | 'widthCm' | 'densityGsm' | 'pattern' | 'careUk' | 'careEn' | 'extra';
+export const DETAIL_FIELDS = [
+  'composition',
+  'widthCm',
+  'densityGsm',
+  'pattern',
+  'careUk',
+  'careEn',
+  'extra',
+] as const;
+
+export type DetailField = (typeof DETAIL_FIELDS)[number];
 
 /** Saved details as the form's fields hold them. */
 export function detailFieldsOf({ details }: AdminProduct): Record<DetailField, string> {
@@ -89,10 +98,13 @@ export function detailsInput(typed: Readonly<Record<DetailField, string>>) {
     densityGsm: typed.densityGsm === '' ? null : wholeNumber(typed.densityGsm),
     pattern: typed.pattern === '' ? null : typed.pattern,
     care: typed.careUk === '' ? null : localized(typed.careUk, typed.careEn),
-    extra: extraRowsIn(typed.extra).map((row) => ({
-      label: localized(row.labelUk, row.labelEn),
-      value: localized(row.valueUk, row.valueEn),
-    })),
+    // A row without a value is a field of a template nobody filled (#719): there is nothing to save.
+    extra: extraRowsIn(typed.extra)
+      .filter((row) => `${row.valueUk}${row.valueEn}`.trim() !== '')
+      .map((row) => ({
+        label: localized(row.labelUk, row.labelEn),
+        value: localized(row.valueUk, row.valueEn),
+      })),
   };
 }
 

@@ -38,6 +38,7 @@ test('every page', async ({ browser, administrator }, testInfo) => {
     [orderPage()]: /^Замовлення №\d+$/,
     '/products': 'Товари',
     '/products/new': 'Новий товар',
+    '/products/templates': 'Шаблони характеристик',
     [productPage()]: 'Тканина 01',
     '/categories': 'Категорії',
     '/categories/new': 'Нова категорія',

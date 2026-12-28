@@ -43,16 +43,24 @@ export default async function ProductsPage({ searchParams }: PageProps<'/product
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold">{t('title')}</h1>
-        <Link
-          href={
-            view.category === undefined
-              ? '/products/new'
-              : `/products/new?category=${view.category}`
-          }
-          className={buttonVariants({ className: 'mt-2 h-10 self-start px-4' })}
-        >
-          {t('add')}
-        </Link>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Link
+            href={
+              view.category === undefined
+                ? '/products/new'
+                : `/products/new?category=${view.category}`
+            }
+            className={buttonVariants({ className: 'h-10 px-4' })}
+          >
+            {t('add')}
+          </Link>
+          <Link
+            href="/products/templates"
+            className={buttonVariants({ variant: 'outline', className: 'h-10 px-4' })}
+          >
+            {t('templates')}
+          </Link>
+        </div>
       </div>
       {params.done === 'deleted' && (
         <Alert role="status">

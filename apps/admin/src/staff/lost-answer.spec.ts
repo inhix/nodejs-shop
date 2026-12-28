@@ -147,7 +147,7 @@ describe('an answer lost between the browser and the admin app', () => {
     ],
     [
       'a new product',
-      createElement(NewProductForm, { categories: [], categoryId: undefined }),
+      createElement(NewProductForm, { categories: [], categoryId: undefined, templates: [] }),
       { nameUk: 'Льон', price: '250' },
       { problem: 'unavailable', typed: { nameUk: 'Льон', price: '250' } },
     ],
@@ -157,6 +157,7 @@ describe('an answer lost between the browser and the admin app', () => {
         product: PRODUCT as never,
         categories: [],
         canSuggest: false,
+        templates: [],
       }),
       { nameUk: 'Льон', descriptionUk: 'Щільний льон' },
       { problem: 'unavailable', typed: { nameUk: 'Льон', descriptionUk: 'Щільний льон' } },

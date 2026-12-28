@@ -1,5 +1,6 @@
 'use client';
 
+import type { DetailsTemplate } from '@shop/contracts';
 import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
@@ -24,10 +25,11 @@ interface NewProductFormProps {
   categories: readonly CategoryOption[];
   /** The category it starts with. */
   categoryId: string | undefined;
+  templates: readonly DetailsTemplate[];
 }
 
 /** Only what the shop needs to keep a draft (#455); everything else is set on its page. */
-export function NewProductForm({ categories, categoryId = '' }: NewProductFormProps) {
+export function NewProductForm({ categories, categoryId = '', templates }: NewProductFormProps) {
   const t = useTranslations('ProductForm');
   const [state, run, pending] = useActionState(send, {});
   const { typed } = state;
@@ -84,6 +86,21 @@ export function NewProductForm({ categories, categoryId = '' }: NewProductFormPr
           autoComplete="off"
           required
         />
+        {templates.length > 0 && (
+          <SelectField
+            {...field('template')}
+            label={t('template')}
+            hint={t('templateHint')}
+            value={typed?.template}
+          >
+            <option value="">{t('noTemplate')}</option>
+            {templates.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </SelectField>
+        )}
         <SlugField value={typed?.slug ?? ''} error={field('slug').error} />
         <Button type="submit" className="h-10 self-start px-4">
           {pending ? t('working') : t('create')}

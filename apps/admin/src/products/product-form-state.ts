@@ -13,6 +13,7 @@ export const NEW_PRODUCT_FIELDS = [
   'sku',
   'price',
   'slug',
+  'template',
 ] as const;
 
 export const PRODUCT_FIELDS = [

@@ -5,6 +5,7 @@ import {
   createProductRequestSchema,
   skuSchema,
   updateProductRequestSchema,
+  uuidInputSchema,
 } from '@shop/contracts';
 import type { ApiError } from '@shop/next-session/api-error';
 import { load } from '@shop/next-session/api-result';
@@ -80,7 +81,11 @@ export async function createProduct(
     client.POST('/admin/products', { body: request.data }),
   );
   if (!created.ok) return { ...refused(created.error, NEW_PRODUCT_FIELDS), typed };
-  redirect(`/products/${created.data.id}?done=created`);
+  // A template has no values, so nothing of it can be saved yet: the product's page puts it in the form.
+  const template = uuidInputSchema.safeParse(typed.template);
+  redirect(
+    `/products/${created.data.id}?done=created${template.success ? `&template=${template.data}` : ''}`,
+  );
 }
 
 /**

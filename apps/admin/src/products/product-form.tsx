@@ -1,7 +1,7 @@
 'use client';
 
 import { PRODUCT_STATUSES } from '@shop/contracts';
-import type { AdminProduct } from '@shop/contracts';
+import type { AdminProduct, DetailsTemplate } from '@shop/contracts';
 import { Button, FormField } from '@shop/ui';
 import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
@@ -36,10 +36,18 @@ interface ProductFormProps {
   categories: readonly CategoryOption[];
   /** Whether the shop has the helper, which can suggest texts (#563). */
   canSuggest: boolean;
+  templates: readonly DetailsTemplate[];
+  startWith?: DetailsTemplate;
 }
 
 /** A product's texts, category, status, address (#455) and fabric details (#456). */
-export function ProductForm({ product, categories, canSuggest }: ProductFormProps) {
+export function ProductForm({
+  product,
+  categories,
+  canSuggest,
+  templates,
+  startWith,
+}: ProductFormProps) {
   const t = useTranslations('ProductForm');
   const tStatus = useTranslations('ProductStatus');
   const [state, run, pending] = useActionState(send, {});
@@ -118,6 +126,10 @@ export function ProductForm({ product, categories, canSuggest }: ProductFormProp
           field={field}
         />
         <DetailsFields
+          productId={product.id}
+          templates={templates}
+          startWith={startWith}
+          answer={state}
           byLength={product.variants[0]?.measure === 'length'}
           values={values}
           field={field}
