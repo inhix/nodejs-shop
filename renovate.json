@@ -6,10 +6,10 @@
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Europe/Kyiv",
-  "schedule": ["* * * * 1"],
+  "schedule": ["* * 1-7 * *"],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
-  "prConcurrentLimit": 5,
+  "prConcurrentLimit": 10,
   "labels": ["dependencies"],
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
@@ -20,6 +20,54 @@
     "schedule": ["* * 1 * *"]
   },
   "packageRules": [
+    {
+      "description": "What only builds and checks the code: one PR a month. Rules below take their packages out again.",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": [
+        "@axe-core/playwright",
+        "@commitlint/**",
+        "@eslint/js",
+        "@nestjs/cli",
+        "@playwright/test",
+        "@testcontainers/**",
+        "@types/**",
+        "@vitest/**",
+        "eslint",
+        "eslint-**",
+        "husky",
+        "lint-staged",
+        "msw",
+        "openapi-typescript",
+        "pino-pretty",
+        "prettier",
+        "testcontainers",
+        "turbo",
+        "typescript",
+        "typescript-eslint",
+        "vitest",
+        "zod-openapi"
+      ],
+      "groupName": "Development tools"
+    },
+    {
+      "description": "The same for CI's actions and the images only CI and local development use.",
+      "matchDatasources": ["docker", "github-tags", "github-releases"],
+      "matchPackageNames": [
+        "actions/**",
+        "aquasec/trivy",
+        "axllent/mailpit",
+        "chrislusf/seaweedfs",
+        "ghcr.io/terraform-linters/tflint",
+        "github/codeql-action",
+        "pnpm/action-setup"
+      ],
+      "groupName": "Development tools"
+    },
+    {
+      "description": "Majors wait for a tick in the dependency dashboard. Security fixes do not: Renovate's vulnerabilityAlerts skip this, the schedule and the limit.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
     {
       "description": "Node.js 26 everywhere at once: .nvmrc, engines, Docker base image, @types/node.",
       "matchDepNames": ["node", "@types/node"],
@@ -69,13 +117,6 @@
       "matchManagers": ["terraform"],
       "matchDepTypes": ["required_version"],
       "rangeStrategy": "replace"
-    },
-    {
-      "description": "The Redis client's majors need a plan: v6 changes the protocol and adds a command timeout.",
-      "matchDatasources": ["npm"],
-      "matchPackageNames": ["redis"],
-      "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true
     }
   ]
 }

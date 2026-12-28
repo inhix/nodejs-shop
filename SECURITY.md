@@ -17,8 +17,10 @@ Only the `main` branch is supported. There are no released versions yet.
 - CodeQL scans the code on every pull request and weekly.
 - Trivy scans the API, storefront and admin images on every pull request and weekly.
 - Dependency review blocks pull requests that add vulnerable or strong-copyleft dependencies.
-- Renovate (the GitHub app) opens dependency update PRs weekly; only versions at least 7 days old
-  are installed. A weekly `pnpm audit` fails on high or critical advisories in any dependency,
+- Renovate (the GitHub app) opens ordinary dependency updates in the first week of each month, the
+  development tools together in one PR, and a new major version only when it is ticked in the
+  dependency dashboard. Fixes for known vulnerabilities in our direct dependencies come at once, on
+  any day. Only versions at least 7 days old are installed. A weekly `pnpm audit` fails on high or critical advisories in any dependency,
   dev tooling included.
 - Secret scanning with push protection is enabled; GitHub Actions are pinned by commit SHA.
 
@@ -40,7 +42,7 @@ Counted from the day the advisory is published, or a report reaches us, until th
 
 - The severity is the advisory's. It may be lowered when the shop cannot reach the vulnerable code;
   the reason is written in the pull request or next to the ignored entry, with an expiry date.
-- The owner checks once a week: Renovate's pull requests, the Dependabot and code scanning alerts,
+- The owner checks once a week: Renovate's pull requests with the `security` label, the Dependabot and code scanning alerts,
   and the weekly runs of the CI and CodeQL workflows.
 - If no fix exists in time, the affected part is switched off or the risk is written down and
   checked again every week.
