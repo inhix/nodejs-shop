@@ -15,8 +15,8 @@ function photo(width: number, height: number) {
   return sharp({ create: { width, height, channels: 3, background: { r: 230, g: 20, b: 60 } } });
 }
 
-async function shapes(original: Uint8Array) {
-  const sizes = await makePhotoSizes(original);
+async function shapes(original: Uint8Array, large = false) {
+  const sizes = await makePhotoSizes(original, large);
   return Promise.all(
     sizes.map(async ({ width, content }) => {
       const made = await sharp(content).metadata();
@@ -59,6 +59,17 @@ describe('makePhotoSizes', () => {
     expect(await widths(90)).toEqual([90]);
     const lying = await shapes(await photo(2000, 500).png().toBuffer());
     expect(lying.map((size) => size.made[1])).toEqual([160, 400, 500]);
+  });
+
+  it('adds a large copy when asked, as big as the photo allows (#715)', async () => {
+    const last = async (width: number, height: number) =>
+      (await shapes(await photo(width, height).jpeg().toBuffer(), true)).slice(3);
+    expect(await last(3000, 4000)).toEqual([
+      { width: 1200, format: 'webp', made: [1200, 1600] },
+      { width: 2400, format: 'webp', made: [2400, 3200] },
+    ]);
+    expect((await last(1800, 2400)).map(({ width }) => width)).toEqual([1200, 1800]);
+    expect((await last(1200, 1600)).map(({ width }) => width)).toEqual([1200]);
   });
 
   it('turns a photo the way it is shown', async () => {

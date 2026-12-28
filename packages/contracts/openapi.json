@@ -19084,6 +19084,16 @@
               "$ref": "#/components/schemas/PhotoCopy"
             }
           },
+          "large": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "alt": {
             "type": [
               "string",
@@ -19106,6 +19116,7 @@
         "required": [
           "url",
           "copies",
+          "large",
           "alt",
           "variantId"
         ],

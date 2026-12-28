@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
-import { desc, notExists, eq, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, not, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DRIZZLE } from '../database/database.module.js';
@@ -11,8 +11,10 @@ import type { ObjectStorage } from '../platform/storage/object-storage.js';
 import { photoSizes } from './catalog.schema.js';
 import {
   forgetPhotoSizes,
+  giveUpPhotoSizes,
+  outdatedSizes,
   photoKeys,
-  recordPhotoSizes,
+  postponePhotoSizes,
   startPhotoSizes,
   storePhotoSizes,
   UnreadablePhotoError,
@@ -32,9 +34,9 @@ const RUN_MS = 60 * 1000;
 const INTERRUPTED_AFTER = sql`now() - interval '10 minutes'`;
 
 /**
- * Makes the smaller copies of every photo that has none yet, newest first (ADR 0027, #648). One job
- * for new photos, those from before it existed, and those an outage interrupted; until it is done,
- * the shop shows the original.
+ * Makes the copies of every photo that has none yet, or an older set of sizes, newest first (ADR 0027,
+ * #648, #715). One job for new photos, those from before it existed, and those an outage interrupted;
+ * until it is done, the shop shows the original or the older copies.
  *
  * A photo that cannot be read fails the job once, so that staff hear of it, and is not tried again.
  * The same goes for one the worker stopped on, perhaps for lack of memory: opened again every
@@ -68,12 +70,12 @@ export class PhotoSizesJob implements JobHandler<Record<string, never>> {
         const unreadablePhoto = error instanceof UnreadablePhotoError;
         const inUse = (await usedPhotoKeys(this.db, [key])).has(key);
         if (unreadablePhoto && inUse) {
-          await recordPhotoSizes(this.db, key, []);
+          await giveUpPhotoSizes(this.db, key);
           this.logger.error({ err: error, key }, 'A photo cannot be read; it is shown as it is');
           unreadable += 1;
           continue;
         }
-        await forgetPhotoSizes(this.db, key);
+        await (inUse ? postponePhotoSizes : forgetPhotoSizes)(this.db, key);
         // Deleted while the job ran, so its file is gone: nothing is wrong (#686 B4). Anything else,
         // such as storage being down, may pass: the job is tried again.
         if (!unreadablePhoto) throw error;
@@ -108,7 +110,7 @@ export class PhotoSizesJob implements JobHandler<Record<string, never>> {
           this.db
             .select({ id: photoSizes.id })
             .from(photoSizes)
-            .where(eq(photoSizes.originalKey, photos.key)),
+            .where(and(eq(photoSizes.originalKey, photos.key), not(outdatedSizes))),
         ),
       )
       .orderBy(desc(photos.addedAt), desc(photos.key))

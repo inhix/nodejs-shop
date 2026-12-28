@@ -1,5 +1,5 @@
 import type { PhotoCopy } from '@shop/contracts';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { DbExecutor } from '../database/drizzle.js';
 import type { ObjectStorage } from '../platform/storage/object-storage.js';
@@ -13,6 +13,16 @@ import { categories, photoSizes, productImages } from './catalog.schema.js';
  * sharp there (#686 B5).
  */
 export const PHOTO_WIDTHS = [160, 400, 800, 1200] as const;
+const LARGEST_IN_FRAME = Math.max(...PHOTO_WIDTHS);
+
+/**
+ * Of a product's photo also one copy to look at the weave in the shop's large view (#715). Never
+ * among `copies`: a sharp screen would load it for the product page.
+ */
+export const LARGE_PHOTO_WIDTH = 2400;
+
+/** Raised when the sizes change: the job then makes those of every older photo again. */
+export const PHOTO_SIZES_VERSION = 2;
 
 export const PHOTO_SIZE_TYPE = 'image/webp';
 
@@ -24,6 +34,9 @@ const MAX_PIXELS = 50_000_000;
 
 /** Fabric is chosen by colour, so better than the usual 80 (#648, decision 3). */
 const QUALITY = 85;
+
+/** Seen enlarged, so less is enough: 0.7 to 2 MB for woven cloth, a third less than at 85 (#715). */
+const LARGE_QUALITY = 75;
 
 export interface PhotoSize {
   readonly width: number;
@@ -53,10 +66,10 @@ export class UnreadablePhotoError extends Error {
 
 /**
  * The photo in every size up to its own, smallest first, and never enlarged: one whose shorter side
- * is under 1200 also gets a copy in its own size. The copies keep the colour profile and nothing else that
+ * is under 1200 also gets a copy in its own size, and so does one under 2400 when `large`. The copies keep the colour profile and nothing else that
  * is hidden in the file (#601), and are turned the way the photo is shown.
  */
-export async function makePhotoSizes(original: Uint8Array): Promise<PhotoSize[]> {
+export async function makePhotoSizes(original: Uint8Array, large = false): Promise<PhotoSize[]> {
   // Here, because only the worker needs it; the API would load native code for nothing. Outside
   // the `try`: a missing library says nothing about the photo.
   const { default: sharp } = await import('sharp');
@@ -64,7 +77,8 @@ export async function makePhotoSizes(original: Uint8Array): Promise<PhotoSize[]>
     const photo = sharp(original, { limitInputPixels: MAX_PIXELS }).autoOrient();
     const own = (await photo.metadata()).autoOrient;
     const shorterSide = Math.min(own.width, own.height);
-    const widths = [...new Set(PHOTO_WIDTHS.map((width) => Math.min(width, shorterSide)))];
+    const wanted = [...PHOTO_WIDTHS, ...(large ? [LARGE_PHOTO_WIDTH] : [])];
+    const widths = [...new Set(wanted.map((width) => Math.min(width, shorterSide)))];
     const sizes: PhotoSize[] = [];
     // One after another: the worker has half a processor and other jobs.
     for (const width of widths) {
@@ -72,7 +86,7 @@ export async function makePhotoSizes(original: Uint8Array): Promise<PhotoSize[]>
         .clone()
         .resize({ width, height: width, fit: 'outside' })
         .keepIccProfile()
-        .webp({ quality: QUALITY, smartSubsample: true })
+        .webp({ quality: width > LARGEST_IN_FRAME ? LARGE_QUALITY : QUALITY, smartSubsample: true })
         .toBuffer();
       sizes.push({ width, content });
     }
@@ -120,12 +134,24 @@ export async function forgetPhotoSizes(db: DbExecutor, originalKey: string): Pro
   return (row?.widths ?? []).map((width) => photoSizeKey(originalKey, width));
 }
 
-/** Notes that a photo is about to be opened. False when it has a row already. */
+/** A photo whose sizes are to be made again: what was made is complete, but an older set. */
+export const outdatedSizes = sql`(
+  ${photoSizes.version} < ${PHOTO_SIZES_VERSION}
+  AND ${photoSizes.startedAt} IS NULL
+  AND cardinality(${photoSizes.widths}) > 0
+)`;
+
+/** Notes that a photo is about to be opened. False when that is done or being done already. */
 export async function startPhotoSizes(db: DbExecutor, originalKey: string): Promise<boolean> {
   const started = await db
     .insert(photoSizes)
-    .values({ originalKey, widths: [], startedAt: sql`now()` })
-    .onConflictDoNothing()
+    .values({ originalKey, widths: [], startedAt: sql`now()`, version: PHOTO_SIZES_VERSION })
+    // The older sizes stay in use until the new ones are there.
+    .onConflictDoUpdate({
+      target: photoSizes.originalKey,
+      set: { startedAt: sql`now()`, version: PHOTO_SIZES_VERSION },
+      setWhere: outdatedSizes,
+    })
     .returning({ id: photoSizes.id });
   return started.length > 0;
 }
@@ -138,7 +164,7 @@ export async function storePhotoSizes(
 ): Promise<void> {
   const original = await storage.read(originalKey);
   if (original === undefined) throw new UnreadablePhotoError('there is no such file');
-  const sizes = await makePhotoSizes(original);
+  const sizes = await makePhotoSizes(original, originalKey.startsWith('products/'));
   for (const { width, content } of sizes) {
     await storage.write(photoSizeKey(originalKey, width), content, PHOTO_SIZE_TYPE);
   }
@@ -150,11 +176,29 @@ export async function storePhotoSizes(
   );
 }
 
+/** Another try later: the row goes, or, when older sizes are in use, is outdated again. */
+export async function postponePhotoSizes(db: DbExecutor, originalKey: string): Promise<void> {
+  const row = eq(photoSizes.originalKey, originalKey);
+  await db.delete(photoSizes).where(and(row, sql`cardinality(${photoSizes.widths}) = 0`));
+  await db
+    .update(photoSizes)
+    .set({ startedAt: null, version: PHOTO_SIZES_VERSION - 1 })
+    .where(row);
+}
+
 /**
- * No widths: the photo cannot be read, so it is shown as it is and not tried again. Records nothing
- * when the photo was deleted meanwhile, and its row with it.
+ * The photo cannot be read, so it is shown as it is, or in the older sizes it has, and not tried
+ * again.
  */
-export async function recordPhotoSizes(
+export async function giveUpPhotoSizes(db: DbExecutor, originalKey: string): Promise<void> {
+  await db
+    .update(photoSizes)
+    .set({ startedAt: null })
+    .where(eq(photoSizes.originalKey, originalKey));
+}
+
+/** Records nothing when the photo was deleted meanwhile, and its row with it. */
+async function recordPhotoSizes(
   db: DbExecutor,
   originalKey: string,
   widths: number[],
@@ -165,10 +209,11 @@ export async function recordPhotoSizes(
     .where(eq(photoSizes.originalKey, originalKey));
 }
 
-/** A photo as the API returns it: the original's address and its smaller copies. */
+/** A photo as the API returns it: the original's address, its smaller copies and the large one. */
 export interface PhotoLink {
   readonly url: string;
   readonly copies: PhotoCopy[];
+  readonly large: PhotoCopy | null;
 }
 
 /** The links of these photos, by their originals' keys, with one query for all. */
@@ -185,13 +230,17 @@ export async function photoLinks(
           .from(photoSizes)
           .where(inArray(photoSizes.originalKey, [...new Set(keys)]));
   const widths = new Map(rows.map((row) => [row.key, row.widths]));
-  return (key) => ({
-    url: storage.publicUrl(key),
-    copies: (widths.get(key) ?? []).map((width) => ({
+  return (key) => {
+    const all = (widths.get(key) ?? []).map((width) => ({
       width,
       url: storage.publicUrl(photoSizeKey(key, width)),
-    })),
-  });
+    }));
+    return {
+      url: storage.publicUrl(key),
+      copies: all.filter(({ width }) => width <= LARGEST_IN_FRAME),
+      large: all.find(({ width }) => width > LARGEST_IN_FRAME) ?? null,
+    };
+  };
 }
 
 /** `imageUrl` and `imageCopies` of something that may have no photo. */

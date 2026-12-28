@@ -2672,6 +2672,7 @@ export interface components {
             /** Format: uri */
             url: string;
             copies: components["schemas"]["PhotoCopy"][];
+            large: components["schemas"]["PhotoCopy"] | null;
             alt: string | null;
             variantId: string | null;
         };

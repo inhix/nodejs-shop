@@ -15,7 +15,7 @@ import {
 import { ImageSweepJob } from '../../src/catalog/image-sweep.job.js';
 import { ImageUploadsService } from '../../src/catalog/image-uploads.service.js';
 import { PhotoSizesJob } from '../../src/catalog/photo-sizes.job.js';
-import { photoSizeKey } from '../../src/catalog/photo-sizes.js';
+import { PHOTO_SIZES_VERSION, photoLinks, photoSizeKey } from '../../src/catalog/photo-sizes.js';
 import type { ObjectStorage } from '../../src/platform/storage/object-storage.js';
 import { S3ObjectStorage } from '../../src/platform/storage/s3-object-storage.js';
 import { createTestDatabase } from '../support/postgres.js';
@@ -78,9 +78,9 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
     return key;
   }
 
-  async function categoryPhoto(): Promise<string> {
+  async function categoryPhoto(content = picture): Promise<string> {
     const key = `categories/${categoryId}/${randomUUID()}.jpg`;
-    await objects.write(key, picture, 'image/jpeg');
+    await objects.write(key, content, 'image/jpeg');
     await database.db
       .update(categories)
       .set({ imageKey: key })
@@ -216,6 +216,75 @@ describe('smaller photo sizes (real Postgres, real S3 emulator, #648)', () => {
     down.mockRestore();
     await job.handle();
     expect(await widthsOf(key)).toEqual([160, 400, 600]);
+  });
+
+  describe('the large copy (#715)', () => {
+    let big: Buffer;
+    const FRAMES = [160, 400, 800, 1200];
+
+    beforeAll(async () => {
+      big = await sharp({ create: { width: 2600, height: 3000, channels: 3, background: 'red' } })
+        .jpeg()
+        .toBuffer();
+    });
+
+    /** A photo whose copies were made before there was a large one. */
+    async function olderPhoto(): Promise<string> {
+      const key = await productPhoto(big);
+      await database.db.insert(photoSizes).values({ originalKey: key, widths: FRAMES, version: 1 });
+      return key;
+    }
+
+    it("is made of products' photos only, and given apart from the copies for the frames", async () => {
+      const [product, category] = [await productPhoto(big), await categoryPhoto(big)];
+      await job.handle();
+
+      const linkOf = await photoLinks(database.db, objects, [product, category]);
+      expect(linkOf(product).copies.map(({ width }) => width)).toEqual(FRAMES);
+      expect(linkOf(product).large).toEqual({
+        width: 2400,
+        url: objects.publicUrl(photoSizeKey(product, 2400)),
+      });
+      expect((await fetch(linkOf(product).large?.url ?? '')).status).toBe(200);
+      expect(linkOf(category).large).toBeNull();
+    });
+
+    it('comes to photos that have the older copies, once', async () => {
+      const key = await olderPhoto();
+      const read = objects.read.bind(objects);
+      let meanwhile: number[] | undefined;
+      const opened = vi.spyOn(objects, 'read').mockImplementation(async (asked) => {
+        meanwhile = await widthsOf(key);
+        return read(asked);
+      });
+      await job.handle();
+      await job.handle();
+
+      expect(meanwhile).toEqual(FRAMES);
+      expect(await widthsOf(key)).toEqual([...FRAMES, 2400]);
+      expect(opened).toHaveBeenCalledOnce();
+    });
+
+    it('leaves the older copies in use when storage is down, and tries again', async () => {
+      const key = await olderPhoto();
+      const down = vi.spyOn(objects, 'write').mockRejectedValue(new Error('storage is down'));
+      await expect(job.handle()).rejects.toThrow('storage is down');
+      expect(await widthsOf(key)).toEqual(FRAMES);
+
+      down.mockRestore();
+      await job.handle();
+      expect(await widthsOf(key)).toEqual([...FRAMES, 2400]);
+    });
+
+    it('leaves them in use, without another try, when the original cannot be read', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const key = await olderPhoto();
+      await objects.delete(key);
+      await expect(job.handle()).rejects.toThrow(UnrecoverableError);
+      await expect(job.handle()).resolves.toBeUndefined();
+      const [row] = await database.db.select().from(photoSizes);
+      expect(row).toMatchObject({ widths: FRAMES, startedAt: null, version: PHOTO_SIZES_VERSION });
+    });
   });
 
   it('deletes the copies with their photo', async () => {

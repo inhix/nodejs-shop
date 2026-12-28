@@ -239,7 +239,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
       (await call('GET', `/store/products/${product.slug}?locale=en`, undefined, null)).json(),
     );
     expect(page.images).toEqual([
-      { url: image.url, copies: [], alt: 'Dress, front', variantId: null },
+      { url: image.url, copies: [], large: null, alt: 'Dress, front', variantId: null },
     ]);
     const list = storeProductListSchema.parse(
       (await call('GET', '/store/products?limit=100', undefined, null)).json(),
@@ -247,6 +247,7 @@ describe('product and category images (real Postgres and SeaweedFS)', () => {
     expect(list.items.find((item) => item.id === product.id)?.image).toEqual({
       url: image.url,
       copies: [],
+      large: null,
       alt: 'Сукня спереду',
       variantId: null,
     });
