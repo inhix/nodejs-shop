@@ -7,6 +7,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
   adminContactDetailsSchema,
   adminHomePageSchema,
+  adminInfoLineSchema,
   adminTextPageSchema,
   pageVersionDetailSchema,
   pageVersionListSchema,
@@ -180,6 +181,8 @@ describe('texts of the pages (#734, real Postgres)', () => {
         '/admin/contact-details',
         { version: 1, phone: '0501234567', email: 'a@example.com', hours: { uk: 'Пн' } },
       ],
+      ['GET', '/admin/info-line'],
+      ['PUT', '/admin/info-line', { version: 1, shown: true, text: { uk: 'Рядок' }, link: null }],
     ] as const;
     for (const [method, url, payload] of requests) {
       expect((await call(method, url, payload, null)).statusCode, url).toBe(401);
@@ -320,5 +323,55 @@ describe('texts of the pages (#734, real Postgres)', () => {
       (await call('GET', '/store/contact-details')).json(),
     );
     expect(shown.details).toEqual({ ...details, phone: '+380441234567' });
+  });
+
+  it('shows a line above the header, with a link to a page of the shop only (#735)', async () => {
+    const url = '/admin/info-line';
+    const inStore = async () => (await call('GET', '/store/info-line')).json<unknown>();
+    expect((await call('GET', url)).json()).toEqual({
+      shown: false,
+      text: null,
+      link: null,
+      version: 1,
+    });
+    expect(await inStore()).toEqual({ line: null });
+
+    const line = { shown: true, text: { uk: 'Доставка по Україні', en: 'Delivery' } };
+    const elsewhere = await call('PUT', url, {
+      ...line,
+      version: 1,
+      link: 'https://other.example/',
+    });
+    expect(elsewhere.statusCode).toBe(400);
+    expect(validationProblemSchema.parse(elsewhere.json()).errors).toMatchObject([
+      { pointer: '/link', code: 'not_shop_page' },
+    ]);
+    const empty = await call('PUT', url, { version: 1, shown: true, text: null, link: null });
+    expect(empty.statusCode).toBe(400);
+    expect(await inStore()).toEqual({ line: null });
+
+    const saved = await call('PUT', url, { ...line, version: 1, link: '/en/delivery-payment' });
+    expect(adminInfoLineSchema.parse(saved.json())).toEqual({
+      ...line,
+      link: '/delivery-payment',
+      version: 2,
+    });
+    expect(await inStore()).toEqual({ line: { text: line.text, link: '/delivery-payment' } });
+    const [event] = await database.db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.eventType, 'settings.changed'));
+    expect(event?.payload).toEqual({ key: 'info_line' });
+    const [entry] = await database.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'settings.info_line_changed'));
+    expect(entry?.actorId).toBe(admin.id);
+
+    expect((await call('PUT', url, { ...line, version: 1, link: null })).statusCode).toBe(409);
+    // Turned off, it keeps its text for the next time.
+    const off = await call('PUT', url, { ...line, version: 2, shown: false, link: null });
+    expect(off.json()).toMatchObject({ shown: false, text: line.text });
+    expect(await inStore()).toEqual({ line: null });
   });
 });

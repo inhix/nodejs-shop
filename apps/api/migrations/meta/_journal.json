@@ -617,6 +617,13 @@
       "when": 1798472147653,
       "tag": "0087_strong_dreadnoughts",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798482194225,
+      "tag": "0088_tired_ravenous",
+      "breakpoints": true
     }
   ]
 }

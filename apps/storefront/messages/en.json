@@ -29,7 +29,8 @@
       "found": "{count, plural, =0 {No suggestions} one {# suggestion} other {# suggestions}}",
       "popular": "Popular searches"
     },
-    "openCatalog": "Open the catalog"
+    "openCatalog": "Open the catalog",
+    "info": "Shop information"
   },
   "Footer": {
     "copyright": "© {year} {shop}"

@@ -30,6 +30,9 @@ without what follows `?`. Telegram: a username. Viber: a phone number. So no lin
 **A change shows at once** through the `settings.changed` event, which makes the storefront forget what it
 keeps (#643).
 
+**The line above the header links to the shop's own pages only** (#735): the address is checked against
+the shop's and kept as a path without its language, so visitors stay in theirs.
+
 ## Consequences
 
 - A new setting needs a schema, routes and a migration for its key, but no new table.

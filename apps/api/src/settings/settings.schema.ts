@@ -16,7 +16,12 @@ import { id, oneOf, positive, timestamps, version } from '../database/columns.js
 import { users } from '../users/users.schema.js';
 
 /** The settings an administrator edits (ADR 0048), each one row. */
-export const SETTING_KEYS = ['contact_links', 'languages_off', 'contact_details'] as const;
+export const SETTING_KEYS = [
+  'contact_links',
+  'languages_off',
+  'contact_details',
+  'info_line',
+] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
 

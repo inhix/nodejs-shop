@@ -29,7 +29,8 @@
       "found": "{count, plural, =0 {Підказок немає} one {# підказка} few {# підказки} many {# підказок} other {# підказки}}",
       "popular": "Часто шукають"
     },
-    "openCatalog": "Відкрити каталог"
+    "openCatalog": "Відкрити каталог",
+    "info": "Інформація магазину"
   },
   "Footer": {
     "copyright": "© {year} {shop}"
