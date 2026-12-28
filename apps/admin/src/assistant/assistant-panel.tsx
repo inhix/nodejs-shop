@@ -38,7 +38,8 @@ export function AssistantPanel({ role, requests }: { role: string; requests: boo
         <Button
           ref={button}
           type="button"
-          className="fixed right-4 bottom-4 z-40 shadow-md"
+          // On phones in the header, where it covers nothing.
+          className="fixed right-4 bottom-4 z-40 shadow-md max-md:top-1.5 max-md:right-2 max-md:bottom-auto max-md:shadow-none"
           onClick={() => {
             setOpen(true);
           }}

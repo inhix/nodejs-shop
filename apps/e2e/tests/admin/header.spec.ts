@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 
-import { expect, hydrated } from '../shop.js';
+import { checkAccessibility, expect, hydrated } from '../shop.js';
 import { test } from './admin.js';
 
 const box = async (locator: Locator) => {
@@ -53,21 +53,47 @@ test('the header and the menu stay, and nothing hides behind them (#735)', async
   await context.close();
 });
 
-test('on a phone the header scrolls away and leaves the room to the page (#735) @phone', async ({
+test('on a phone the sections are in a menu, and the header leaves room for the page @phone', async ({
   browser,
   administrator,
-}) => {
-  const context = await browser.newContext({
-    storageState: administrator,
-    viewport: { width: 390, height: 800 },
-  });
+  contextOptions,
+}, testInfo) => {
+  const context = await browser.newContext({ ...contextOptions, storageState: administrator });
   const page = await context.newPage();
   await page.goto('/pages/home');
+  const menu = page.getByRole('button', { name: 'Меню' });
+  await hydrated(menu);
+  // The page starts under the header, not under a list of sections.
+  expect((await box(page.getByRole('heading', { level: 1 }))).top).toBeLessThan(160);
   await page.evaluate(() => {
     window.scrollTo(0, 1500);
   });
-  await expect(page.getByRole('banner')).not.toBeInViewport();
+  const header = page.getByRole('banner');
   const tabs = page.getByRole('group', { name: 'Мова текстів' });
-  await expect.poll(async () => (await box(tabs)).top).toBe(0);
+  expect((await box(header)).top).toBe(0);
+  await expect
+    .poll(async () => (await box(tabs)).top)
+    .toBeGreaterThanOrEqual((await box(header)).bottom - 1);
+  // One row of tabs, or a field hides behind them once the phone's keyboard is open.
+  expect((await box(tabs)).bottom - (await box(tabs)).top).toBeLessThan(60);
+  // The helper's button is in the header, over no part of the page.
+  const helper = page.getByRole('button', { name: 'Помічник' });
+  expect((await box(helper)).bottom).toBeLessThan((await box(header)).bottom);
+
+  await menu.click();
+  const dialog = page.getByRole('dialog', { name: 'Меню' });
+  await expect(dialog.getByRole('link', { name: 'Сторінки' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(dialog.getByRole('button', { name: 'Вийти' })).toBeVisible();
+  await checkAccessibility(page, testInfo, "the admin's menu on a phone");
+  await dialog.getByRole('link', { name: 'Замовлення' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Замовлення');
+  await expect(dialog).toBeHidden();
+  // The section already open closes it too.
+  await menu.click();
+  await dialog.getByRole('link', { name: 'Замовлення' }).click();
+  await expect(dialog).toBeHidden();
   await context.close();
 });

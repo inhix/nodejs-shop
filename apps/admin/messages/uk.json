@@ -152,6 +152,8 @@
     }
   },
   "Shell": {
+    "menu": "Меню",
+    "closeMenu": "Закрити меню",
     "navLabel": "Розділи",
     "overview": "Огляд",
     "attention": "Потребують уваги",

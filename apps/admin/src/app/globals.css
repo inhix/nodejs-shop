@@ -25,13 +25,29 @@
 }
 
 /*
- * From 768 px the header stays on the screen (#735), with a form's language tabs or the bar of
- * chosen products under it: what the keyboard's focus scrolls to stops below both.
+ * The header stays on the screen (#735), with a form's language tabs or the bar of chosen
+ * products under it: what the keyboard's focus scrolls to stops below both.
  */
 @layer base {
-  @media (width >= 48rem) {
-    main :is(a, button, input, select, textarea, summary, [tabindex]) {
-      scroll-margin-top: 8.5rem;
-    }
+  main :is(a, button, input, select, textarea, summary, [tabindex]) {
+    scroll-margin-top: 8.5rem;
+  }
+}
+
+/*
+ * On a phone fields and buttons are as tall as the shop's, easier to hit with a finger. Outside
+ * any layer, so it wins over the components' own height.
+ */
+@media (width < 48rem) {
+  [data-slot='input'],
+  select {
+    height: 2.75rem;
+  }
+  [data-slot='button'] {
+    min-height: 2.75rem;
+  }
+  [data-slot='button'][data-size^='icon'] {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
   }
 }
