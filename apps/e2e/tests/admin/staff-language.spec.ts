@@ -22,7 +22,16 @@ test('a staff member works in Russian, here and on their next device (#729)', as
   await expect(page).toHaveTitle(/Админ-панель/);
   // The page changed in place: what was typed is still there.
   await expect(page.getByRole('searchbox', { name: 'Поиск' })).toHaveValue('льон');
-  for (const path of ['/', '/orders', '/products', '/reports', '/settings', '/pages/home']) {
+  for (const path of [
+    '/',
+    '/orders',
+    '/products',
+    '/reports',
+    '/settings',
+    '/pages/home',
+    '/help',
+    '/help/orders',
+  ]) {
     await page.goto(path);
     await expect(page.getByRole('button', { name: 'Українська', exact: true })).toBeVisible();
     await checkAccessibility(page, testInfo, `${path} in Russian`);

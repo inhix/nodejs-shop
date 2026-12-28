@@ -2,12 +2,13 @@ import { PassThrough, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { guideLanguage } from '@shop/staff-guide';
 import type { AssistantEvent, AssistantQuestion, AssistantStatus, User } from '@shop/contracts';
 
 import { ProblemException } from '../http/problem-details.filter.js';
 import { RATE_LIMITS } from '../http/rate-limit/policies.js';
 import { RateLimiter } from '../http/rate-limit/rate-limiter.js';
-import { contextFor, instructionsFor, openTopicLookup, REQUEST_DRAFTING } from './guide-prompt.js';
+import { contextFor, instructionsFor, draftingIn, openTopicLookup } from './guide-prompt.js';
 import { RequestsService } from './requests.service.js';
 import { ShopLookups } from './shop-lookups.js';
 import { TEXT_ASSISTANT } from './text-assistant.js';
@@ -39,7 +40,8 @@ export class AssistantService {
 
   /** The answer as it is written, one JSON event a line. */
   async ask({ page, messages }: AssistantQuestion, user: User): Promise<Readable> {
-    const { id, role } = user;
+    const { id, role, locale } = user;
+    const language = guideLanguage(locale);
     if (this.assistant === undefined) {
       throw assistantNotConfigured();
     }
@@ -47,11 +49,11 @@ export class AssistantService {
     const requests = this.requests.accessOf(user);
     const left = new AbortController();
     const events = this.assistant.answer({
-      instructions: instructionsFor(role, requests),
-      context: contextFor(role, page),
+      instructions: instructionsFor(role, language, requests),
+      context: contextFor(role, language, page),
       messages,
-      lookups: [openTopicLookup(role), ...this.lookups.for(user, page)],
-      drafting: requests === 'send' ? REQUEST_DRAFTING : undefined,
+      lookups: [openTopicLookup(role, language), ...this.lookups.for(user, page)],
+      drafting: requests === 'send' ? draftingIn(language) : undefined,
       signal: left.signal,
     });
     const body = new PassThrough();

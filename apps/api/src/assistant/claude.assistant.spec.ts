@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { z } from 'zod';
 
 import { ClaudeAssistant } from './claude.assistant.js';
-import { REQUEST_DRAFTING } from './guide-prompt.js';
+import { draftingIn } from './guide-prompt.js';
 import type { AssistantRequest } from './text-assistant.js';
 
 const CLAUDE = 'https://claude.test';
@@ -277,7 +277,7 @@ describe('ClaudeAssistant', () => {
       name: 'draft_request',
       input,
     });
-    const withDrafts = () => ask(undefined, REQUEST_DRAFTING);
+    const withDrafts = () => ask(undefined, draftingIn('uk'));
 
     it('gives the draft to the person and ends there', async () => {
       const { sent } = claude(() => streamed([text('Перевірте.'), drafted(DRAFT)], 'tool_use'));

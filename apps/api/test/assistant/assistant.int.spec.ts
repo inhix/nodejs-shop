@@ -9,7 +9,7 @@ import {
   problemDetailsSchema,
   sessionSchema,
 } from '@shop/contracts';
-import type { AssistantEvent, Role } from '@shop/contracts';
+import type { AssistantEvent, Locale, Role } from '@shop/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/app.factory.js';
@@ -88,12 +88,13 @@ describe("the staff's helper (#549)", () => {
     return started;
   }
 
-  async function signIn(role: Role): Promise<Record<string, string>> {
+  async function signIn(role: Role, locale: Locale = 'uk'): Promise<Record<string, string>> {
     const email = `helper-${String(people++)}@example.com`;
     await database.db.insert(users).values({
       email,
       passwordHash,
       role,
+      locale,
       firstName: 'Олена',
       lastName: 'Коваль',
     });
@@ -126,6 +127,21 @@ describe("the staff's helper (#549)", () => {
     const text = answer.map((event) => (event.type === 'text' ? event.text : '')).join('');
     expect(text).toContain('«Готові до відправлення»');
     expect(text).toContain('(/help/waybills#print)');
+  });
+
+  it('answers from the Russian guide when the person works in Russian (#729)', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: ASK,
+      headers: await signIn('staff', 'ru'),
+      payload: question('Как распечатать наклейки?'),
+    });
+    const text = events(response.body)
+      .map((event) => (event.type === 'text' ? event.text : ''))
+      .join('');
+    expect(text).toContain('«Готовы к отправке»');
+    expect(text).toContain('(/help/waybills#print)');
+    expect(received[0]).toContain('Always in Russian');
   });
 
   it('sends Claude nothing about the person or the order they look at', async () => {

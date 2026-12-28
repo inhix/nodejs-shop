@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { AdminProduct, OverviewVariant, User } from '@shop/contracts';
-import { ADMIN_NAMES } from '@shop/staff-guide';
+import { ADMIN_NAMES, guideLanguage } from '@shop/staff-guide';
+import type { AdminNames } from '@shop/staff-guide';
 import { z } from 'zod';
 
 import { AdminProductsService } from '../catalog/admin-products.service.js';
@@ -39,7 +40,7 @@ export class ShopLookups {
         name: 'look_up_order',
         description: `Shows one order as it is now: status, payment, refunds, receipts, waybill, products, history, what is wrong with it, and which buttons its page has. \`number\` is the order's number, or "${THIS_ORDER}" for the order on the person's screen.`,
         argument: { name: 'number', schema: z.string().regex(/^(?:this|\d{1,10})$/) },
-        run: (number) => this.order(number, page),
+        run: (number) => this.order(number, page, user),
       },
       {
         needs: 'orders:read',
@@ -53,7 +54,7 @@ export class ShopLookups {
         name: 'find_products',
         description: `Finds products by a part of their Ukrainian name or of a SKU, with each variant's price and stock. At most ${String(PRODUCTS_SHOWN)}.`,
         argument: { name: 'search', schema: z.string().trim().min(1).max(100) },
-        run: (search) => this.findProducts(search),
+        run: (search) => this.findProducts(search, user),
       },
       {
         needs: 'inventory:read',
@@ -65,9 +66,10 @@ export class ShopLookups {
     return lookups.filter(({ needs }) => hasPermission(user.role, needs));
   }
 
-  private async order(number: string, page: string): Promise<string> {
+  private async order(number: string, page: string, user: User): Promise<string> {
     const id = number === THIS_ORDER ? ORDER_PAGE.exec(page)?.[1] : await this.idOf(Number(number));
-    return id === undefined ? 'Такого замовлення немає.' : orderFacts(await this.orders.get(id));
+    if (id === undefined) return 'Такого замовлення немає.';
+    return orderFacts(await this.orders.get(id), guideLanguage(user.locale));
   }
 
   /** The list also finds orders by phone, and digits can be one: that is not the order asked for. */
@@ -91,7 +93,7 @@ export class ShopLookups {
         : 'Потребують уваги (сторінка /attention):',
       ...waiting.items.map(
         ({ kind, since, order }) =>
-          `- Замовлення №${String(order.number)} (${orderAddress(order.number)}): «${ADMIN_NAMES.attention[kind]}», чекає з ${formatKyivTime(since, 'uk')}`,
+          `- Замовлення №${String(order.number)} (${orderAddress(order.number)}): «${namesFor(user).attention[kind]}», чекає з ${formatKyivTime(since, 'uk')}`,
       ),
       waiting.nextCursor !== null && '- є ще інші, усі на сторінці /attention',
     ]
@@ -99,12 +101,12 @@ export class ShopLookups {
       .join('\n');
   }
 
-  private async findProducts(search: string): Promise<string> {
+  private async findProducts(search: string, user: User): Promise<string> {
     const { items, nextCursor } = await this.products.list({ q: search, limit: PRODUCTS_SHOWN });
     if (items.length === 0) return 'Таких товарів не знайдено.';
     const found = await Promise.all(items.map(({ id }) => this.products.get(id)));
     return [
-      ...found.map(productFacts),
+      ...found.map((product) => productFacts(product, namesFor(user))),
       ...(nextCursor === null ? [] : ['Є ще інші товари: уточніть пошук.']),
     ].join('\n\n');
   }
@@ -123,10 +125,14 @@ export class ShopLookups {
   }
 }
 
-function productFacts({ id, name, status, variants }: AdminProduct): string {
+function namesFor({ locale }: User): AdminNames {
+  return ADMIN_NAMES[guideLanguage(locale)];
+}
+
+function productFacts({ id, name, status, variants }: AdminProduct, names: AdminNames): string {
   return [
     `${name.uk}, сторінка: /products/${id}`,
-    `Статус: «${ADMIN_NAMES.productStatus[status]}»`,
+    `Статус: «${names.productStatus[status]}»`,
     ...variants.slice(0, VARIANTS_SHOWN).map((variant) => {
       const { amount, currency } = variant.pricePerMetre ?? variant.price;
       const price = formatMoney(amount, currency, 'uk');

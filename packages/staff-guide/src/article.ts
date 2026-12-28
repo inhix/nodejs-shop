@@ -1,3 +1,11 @@
+/** The languages of the admin, so of its guide (ADR 0054). */
+export type GuideLanguage = 'uk' | 'ru';
+
+/** The guide's language for an account's: Ukrainian for one the admin is not in. */
+export function guideLanguage(language: string): GuideLanguage {
+  return language === 'ru' ? 'ru' : 'uk';
+}
+
 /** One question staff would ask, and its answer. */
 export interface GuideQuestion {
   /** Part of the address (`/help/orders#cancel`): never change it, links keep it. */
