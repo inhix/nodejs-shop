@@ -8,7 +8,11 @@ import NextLink from 'next/link';
 import { getPathname, usePathname } from '../i18n/navigation';
 
 /** Each language's own name: a reader looks for their language in their language. */
-const NATIVE_NAMES: Record<Locale, string> = { uk: 'Українська', en: 'English' };
+const NATIVE_NAMES: Record<Locale, string> = {
+  uk: 'Українська',
+  en: 'English',
+  ru: 'Русский',
+};
 
 /**
  * Links to the current page in each language that is on (#729), in the footer and the phone menu
@@ -31,7 +35,7 @@ export function LanguageSwitcher({
   if (languages.length < 2) return null;
   return (
     <nav aria-label={t('language')} className={className}>
-      <ul className="flex gap-4">
+      <ul className="flex flex-wrap gap-x-4 gap-y-2">
         {languages.map((locale) => (
           <li key={locale}>
             <NextLink

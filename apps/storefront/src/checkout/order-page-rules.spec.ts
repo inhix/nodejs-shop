@@ -132,6 +132,7 @@ describe('orderTime', () => {
     // 12:05 UTC is 14:05 in Kyiv in winter.
     expect(orderTime('2026-12-22T12:05:00.000Z', 'uk')).toBe('22.12.2026, 14:05');
     expect(orderTime('2026-07-01T21:30:00.000Z', 'en')).toBe('02/07/2026, 00:30');
+    expect(orderTime('2026-07-01T21:30:00.000Z', 'ru')).toBe('02.07.2026, 00:30');
   });
 });
 

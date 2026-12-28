@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { OPTIONAL_LOCALES, SHOP_LOCALES } from '@shop/contracts';
+import { OPTIONAL_LOCALES, LOCALES } from '@shop/contracts';
 import type {
   AdminLanguages,
   OptionalLocale,
   SaveLanguagesRequest,
-  ShopLocale,
+  Locale,
   StoreLanguages,
 } from '@shop/contracts';
 import { z } from 'zod';
@@ -33,8 +33,8 @@ export class LanguagesService {
   }
 
   async forCustomers(): Promise<StoreLanguages> {
-    const off: readonly ShopLocale[] = (await this.store.read(LANGUAGES_OFF)).value;
-    return { languages: SHOP_LOCALES.filter((locale) => !off.includes(locale)) };
+    const off: readonly Locale[] = (await this.store.read(LANGUAGES_OFF)).value;
+    return { languages: LOCALES.filter((locale) => !off.includes(locale)) };
   }
 
   async save(

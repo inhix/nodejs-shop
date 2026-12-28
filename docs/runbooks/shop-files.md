@@ -11,11 +11,12 @@ shop-files/
   share.jpg         or share.png: for shared links, best 1200 x 630 px, up to 600 KB
   legal/
     uk/             offer.md, privacy.md, delivery-payment.md, returns.md, contacts.md
-    en/             the same five
+    en/, ru/        the same five
 ```
 
-Each picture is optional. `legal/` is all or nothing: without it the general texts of this repository are
-shown, with it all ten files are needed. A `README.md` for your own notes may stand anywhere.
+Each picture is optional. Without `legal/` the general texts of this repository are
+shown. With it, all five files are needed in `uk/` and in every other folder that is there; a language
+without a folder shows your Ukrainian texts. A `README.md` for your own notes may stand anywhere.
 
 ## Writing the legal texts
 
@@ -47,7 +48,7 @@ log lists every problem:
 ```
 Invalid configuration:
   - SHOP_FILES_DIR: Logo.svg: expected logo.svg, logo.png, icon.png, icon.svg, share.jpg, share.png
-  - SHOP_FILES_DIR: legal/en/returns.md: is missing, all pages are needed in every language
+  - SHOP_FILES_DIR: legal/en/returns.md: is missing, a language needs all its pages
 ```
 
 So try a change before the real shop is restarted with it: start a second container with the new folder,

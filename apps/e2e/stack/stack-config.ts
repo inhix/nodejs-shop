@@ -99,6 +99,7 @@ export const E2E_API_ENV: Record<string, string> = {
 export const SHOP_NAMES = {
   SHOP_NAME_UK: 'Сім’я & {льон}',
   SHOP_NAME_EN: "Family's & {linen}",
+  SHOP_NAME_RU: 'Семья & {лён}',
   SHOP_DESCRIPTION_UK: 'Льон на метри з доставкою по Україні.',
 } as const;
 

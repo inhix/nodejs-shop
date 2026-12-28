@@ -1,4 +1,4 @@
-import type { Category } from '@shop/contracts';
+import type { Category, Locale } from '@shop/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { robotsRules } from './robots-rules';
@@ -56,18 +56,51 @@ describe('publicPageMetadata', () => {
   });
 });
 
+describe('publicPageMetadata of a page that is not translated (#729)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps it from search engines in that language only, and names it nowhere', async () => {
+    vi.stubEnv('API_URL', 'http://api.test');
+    vi.stubEnv('STOREFRONT_URL', ORIGIN);
+    vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ languages: ['uk', 'en', 'ru'] })));
+    const languages: Locale[] = ['uk', 'en'];
+
+    const russian = await publicPageMetadata('/product/kedy', 'ru', { languages });
+    expect(russian.robots).toEqual({ index: false, follow: true });
+    const english = await publicPageMetadata('/product/kedy', 'en', { languages });
+    expect(english).toEqual({
+      alternates: pageAlternates(ORIGIN, '/product/kedy', 'en', languages),
+    });
+    // The shop's own pages are there in every language.
+    expect(await publicPageMetadata('/offer', 'ru')).toEqual({
+      alternates: pageAlternates(ORIGIN, '/offer', 'ru', ['uk', 'en', 'ru']),
+    });
+  });
+});
+
 describe('robotsRules', () => {
   it('disallows everything while the shop is not indexable, with no sitemap', () => {
     expect(robotsRules(ORIGIN, false)).toEqual({ rules: { userAgent: '*', disallow: '/' } });
   });
 
-  it('disallows the personal pages in both languages and points to the sitemap', () => {
+  it('disallows the personal pages in every language and points to the sitemap', () => {
     const robots = robotsRules(ORIGIN, true);
     expect(robots.sitemap).toBe(`${ORIGIN}/sitemap.xml`);
     const rules = Array.isArray(robots.rules) ? robots.rules[0] : robots.rules;
     expect(rules?.allow).toBe('/');
     expect(rules?.disallow).toEqual(
-      expect.arrayContaining(['/api/', '/account', '/en/account', '/checkout', '/en/orders']),
+      expect.arrayContaining([
+        '/api/',
+        '/account',
+        '/en/account',
+        '/checkout',
+        '/en/orders',
+        '/ru/cart',
+      ]),
     );
     expect(rules?.disallow).not.toContain('/catalog');
   });
@@ -75,7 +108,13 @@ describe('robotsRules', () => {
 
 describe('sitemapEntries', () => {
   it('lists the home page, catalog, legal pages, categories and products in both languages', () => {
-    const entries = sitemapEntries(ORIGIN, [{ slug: 'vzuttia' }], [{ slug: 'kedy' }], ['uk', 'en']);
+    const languages: Locale[] = ['uk', 'en', 'ru'];
+    const entries = sitemapEntries(
+      ORIGIN,
+      [{ slug: 'vzuttia', languages }],
+      [{ slug: 'kedy', languages }],
+      ['uk', 'en'],
+    );
     expect(entries.map((entry) => entry.url)).toEqual([
       `${ORIGIN}/`,
       `${ORIGIN}/en`,
@@ -100,9 +139,26 @@ describe('sitemapEntries', () => {
   });
 
   it('leaves out a language that is turned off (#729)', () => {
-    const entries = sitemapEntries(ORIGIN, [], [{ slug: 'kedy' }], ['uk']);
+    const entries = sitemapEntries(ORIGIN, [], [{ slug: 'kedy', languages: ['uk', 'en'] }], ['uk']);
     expect(entries.filter(({ url }) => url.includes('/en'))).toEqual([]);
     expect(entries.at(-1)?.alternates?.languages).not.toHaveProperty('en');
+  });
+
+  it('leaves out a language a product or a category has no name in (#729)', () => {
+    const entries = sitemapEntries(
+      ORIGIN,
+      [{ slug: 'vzuttia', languages: ['uk'] }],
+      [{ slug: 'kedy', languages: ['uk', 'ru'] }],
+      ['uk', 'en', 'ru'],
+    );
+    const addresses = entries.map(({ url }) => url.slice(ORIGIN.length));
+    expect(addresses.slice(0, 3)).toEqual(['/', '/en', '/ru']);
+    expect(addresses.slice(-3)).toEqual(['/catalog/vzuttia', '/product/kedy', '/ru/product/kedy']);
+    expect(Object.keys(entries.at(-1)?.alternates?.languages ?? {})).toEqual([
+      'uk',
+      'ru',
+      'x-default',
+    ]);
   });
 });
 

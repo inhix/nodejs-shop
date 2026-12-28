@@ -6,11 +6,12 @@ import { Link } from '../i18n/navigation';
 import type { CatalogFilters, FilterChip } from './catalog-params';
 import { clearAllParams, filterChips } from './catalog-params';
 import { useOptionLabel } from './filter-options';
+import { INTL_LOCALES } from '../i18n/intl-locales';
 import { siteLocale } from '../i18n/site-locale';
 
 /** Whole hryvnias as the customer typed them: "1 000 ₴", no kopiykas. */
 function hryvnias(amount: number, locale: Locale): string {
-  return new Intl.NumberFormat(locale === 'en' ? 'en-GB' : 'uk-UA', {
+  return new Intl.NumberFormat(INTL_LOCALES[locale], {
     style: 'currency',
     currency: 'UAH',
     currencyDisplay: 'narrowSymbol',
@@ -41,11 +42,11 @@ export function FilterChips({ path, filters }: { path: string; filters: CatalogF
       case 'price':
         if (chip.min !== undefined && chip.max !== undefined) {
           return t('priceRange', {
-            // "50–200 ₴" in Ukrainian, where the sign follows; "₴50–₴200" in English.
+            // "50–200 ₴" in Ukrainian and Russian, where the sign follows; "₴50–₴200" in English.
             min:
-              locale === 'uk'
-                ? new Intl.NumberFormat('uk-UA').format(chip.min)
-                : hryvnias(chip.min, locale),
+              locale === 'en'
+                ? hryvnias(chip.min, locale)
+                : new Intl.NumberFormat(INTL_LOCALES[locale]).format(chip.min),
             max: hryvnias(chip.max, locale),
           });
         }

@@ -16,9 +16,9 @@ would stay wrong until the next build.
 
 - What the shop is called and looks like is set on the server, not in the admin: it rarely changes, and
   a mistake would show on every page. What staff change often (links, products, texts) is in the admin.
-- The name and the home page's description are settings: `SHOP_NAME_UK`, `SHOP_NAME_EN`,
-  `SHOP_DESCRIPTION_UK`, `SHOP_DESCRIPTION_EN`. Unset, the neutral texts stay. The Ukrainian name also
-  stands in for a missing English one. A description falls back in its own language, so a search result
+- The name and the home page's description are settings: `SHOP_NAME_*` and
+  `SHOP_DESCRIPTION_*`, one per language. Unset, the neutral texts stay. The Ukrainian name also
+  stands in for a missing one. A description falls back in its own language, so a search result
   never mixes two.
 - The API and the worker read `SHOP_NAME_UK` for alerts to staff, for the staff's sign-in code app, and
   for the sender of emails unless `EMAIL_FROM_NAME` is set.

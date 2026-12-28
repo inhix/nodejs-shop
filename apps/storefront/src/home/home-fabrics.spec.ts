@@ -16,6 +16,7 @@ function products(prefix: string, count: number): ProductSummary[] {
     composition: [],
     widthCm: null,
     swatches: [],
+    languages: ['uk'],
   }));
 }
 const ids = (list: readonly ProductSummary[]) => list.map((product) => product.id);

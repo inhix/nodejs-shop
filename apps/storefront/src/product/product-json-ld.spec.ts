@@ -10,6 +10,7 @@ const product: ProductDetail = {
   description: 'Тепле худі',
   seoTitle: null,
   seoDescription: null,
+  languages: ['uk'],
   category: {
     id: '01930000-0000-7000-8000-000000000002',
     parentId: null,

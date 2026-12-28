@@ -8,7 +8,7 @@ import {
   checkoutRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeySchema,
-  shopLocaleSchema,
+  localeSchema,
   MAX_CUSTOMER_NOTE_LENGTH,
   moneySchema,
   placedOrderSchema,
@@ -73,7 +73,7 @@ export interface OrderFormState {
 const MAX_UNANSWERED = 5;
 const unansweredSchema = z.array(checkoutRequestSchema).max(MAX_UNANSWERED).catch([]);
 
-const formLocaleSchema = shopLocaleSchema.catch('uk');
+const formLocaleSchema = localeSchema.catch('uk');
 
 /** The contacts sent back to refill the form (React resets a form after its action). */
 const CONTACT_FIELDS = ['lastName', 'firstName', 'paternalName', 'email', 'phone'] as const;

@@ -60,15 +60,16 @@ export async function catalogMetadata({
   const t = await getTranslations({ locale, namespace: 'Catalog' });
   const { filters } = parseCatalogParams(searchParams);
   const path = categorySlug === undefined ? '/catalog' : (`/catalog/${categorySlug}` as const);
+  const categories = categorySlug === undefined ? null : await getCategories(locale, categorySlug);
+  const category = categories?.ok
+    ? categories.data.find((c) => c.slug === categorySlug)
+    : undefined;
   const seo = await publicPageMetadata(path, siteLocale(locale), {
     indexable: isPlainCatalog(filters),
+    languages: category?.languages,
   });
   if (filters.q !== undefined) return { title: t('searchTitle', { q: filters.q }), ...seo };
   if (categorySlug !== undefined) {
-    const categories = await getCategories(locale, categorySlug);
-    const category = categories.ok
-      ? categories.data.find((c) => c.slug === categorySlug)
-      : undefined;
     if (category !== undefined) {
       const detail = isPlainCatalog(filters)
         ? await getCategoryDetail(categorySlug, siteLocale(locale))

@@ -7,9 +7,9 @@ import {
   storeProductListSchema,
 } from '@shop/contracts';
 import type {
-  Category,
   CategoryDetail,
   Locale,
+  StoreCategory,
   StoreProductFacets,
   StoreProductList,
 } from '@shop/contracts';
@@ -29,7 +29,7 @@ import type { StoreFacetsQuery, StoreProductsQuery } from './catalog-params';
  * metadata all read it, so they must pass the same arguments.
  */
 export const getCategories = cache(
-  async (locale: Locale, categorySlug?: string): Promise<Loaded<Category[]>> => {
+  async (locale: Locale, categorySlug?: string): Promise<Loaded<StoreCategory[]>> => {
     const kept = await getPublicCategories(locale);
     if (!kept.ok || categorySlug === undefined) return kept;
     if (kept.data.some((category) => category.slug === categorySlug)) return kept;

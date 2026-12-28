@@ -2275,7 +2275,7 @@ export interface components {
             off: components["schemas"]["OptionalLocale"][];
         };
         /** @enum {string} */
-        OptionalLocale: "en";
+        OptionalLocale: "en" | "ru";
         CreateDiscountCodeRequest: {
             code: string;
             value: components["schemas"]["DiscountValue"];
@@ -2818,7 +2818,7 @@ export interface components {
             }[];
         };
         StoreLanguages: {
-            languages: ("uk" | "en")[];
+            languages: components["schemas"]["Locale"][];
         };
         StoreCategoryList: {
             items: components["schemas"]["StoreCategory"][];
@@ -2835,6 +2835,7 @@ export interface components {
             priceFrom: components["schemas"]["Money"] | null;
             imageUrl: string | null;
             imageCopies: components["schemas"]["PhotoCopy"][];
+            languages: components["schemas"]["Locale"][];
         };
         PhotoCopy: {
             width: number;
@@ -2851,6 +2852,7 @@ export interface components {
             description: string | null;
             seoTitle: string | null;
             seoDescription: string | null;
+            languages: components["schemas"]["Locale"][];
         };
         StoreProductList: {
             items: components["schemas"]["ProductSummary"][];
@@ -2871,6 +2873,7 @@ export interface components {
             composition: components["schemas"]["CompositionPart"][];
             widthCm: number | null;
             swatches: string[];
+            languages: components["schemas"]["Locale"][];
         };
         ProductImage: {
             /** Format: uri */
@@ -2942,6 +2945,7 @@ export interface components {
             description: string | null;
             seoTitle: string | null;
             seoDescription: string | null;
+            languages: components["schemas"]["Locale"][];
             category: components["schemas"]["Category"];
             details: components["schemas"]["ProductDetails"] | null;
             samplePrice: components["schemas"]["Money"] | null;

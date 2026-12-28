@@ -27,6 +27,7 @@ function answer(request: Request): Promise<Response> {
     priceFrom: { amount: 1000, currency: 'UAH' },
     imageUrl: null,
     imageCopies: [],
+    languages: ['uk'],
   }));
   return Promise.resolve(Response.json(storeCategoryListSchema.parse({ items })));
 }

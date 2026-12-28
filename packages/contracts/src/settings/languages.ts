@@ -1,13 +1,10 @@
 import { z } from 'zod';
 
 import { versionSchema } from '../catalog/admin-categories.js';
-import { DEFAULT_LOCALE, SHOP_LOCALES, shopLocaleSchema } from '../common/localized-text.js';
-import type { ShopLocale } from '../common/localized-text.js';
+import { localeSchema, TRANSLATION_LOCALES } from '../common/localized-text.js';
 
 /** The languages an administrator can turn off (#729): all but the main one. */
-export const OPTIONAL_LOCALES = SHOP_LOCALES.filter(
-  (locale): locale is Exclude<ShopLocale, typeof DEFAULT_LOCALE> => locale !== DEFAULT_LOCALE,
-);
+export const OPTIONAL_LOCALES = TRANSLATION_LOCALES;
 
 export type OptionalLocale = (typeof OPTIONAL_LOCALES)[number];
 
@@ -33,7 +30,7 @@ export type SaveLanguagesRequest = z.infer<typeof saveLanguagesRequestSchema>;
 
 /** The languages customers can choose, the main one first. */
 export const storeLanguagesSchema = z
-  .object({ languages: z.array(shopLocaleSchema).min(1) })
+  .object({ languages: z.array(localeSchema).min(1) })
   .meta({ id: 'StoreLanguages' });
 
 export type StoreLanguages = z.infer<typeof storeLanguagesSchema>;

@@ -22,9 +22,13 @@ administrator can turn any other language off (ADR 0025, Amendments).
 **What stays Ukrainian:** Nova Poshta's cities and branches, the names on fiscal receipts, and LiqPay's
 payment page, which has no Russian.
 
-**The API and the emails come first, the pages after.** `LOCALES` is what the API takes; `SHOP_LOCALES` is
-what the shop has pages in, and Russian joins it once its texts are there. Until then no switch or link shows
-it. Staff can already write its texts, so that the shop has some on its first day.
+**Search engines are offered a page only in the languages its name is translated into.** Otherwise the
+Russian address would be the Ukrainian text once more. The store API lists those languages in `languages`
+for a product and a category; the storefront leaves the others out of the sitemap and of `hreflang`, and
+marks them `noindex`. This holds for English too. Customers can open such a page and order from it.
+
+**The legal pages are translated too,** and say that the Ukrainian text is the binding one. A shop with legal
+texts of its own (ADR 0045) and none in Russian shows its Ukrainian ones there.
 
 ## Consequences
 

@@ -213,7 +213,12 @@ test('the panel shows popular searches, and one picked becomes a recent one @pho
 // #666: a page made during the build would keep the neutral name. Password reset and email
 // confirmation once were, and a product's page is kept in memory, so they are here too.
 test('every page carries the shop’s own name @phone', async ({ page }) => {
-  const { SHOP_NAME_UK: uk, SHOP_NAME_EN: en, SHOP_DESCRIPTION_UK: about } = SHOP_NAMES;
+  const {
+    SHOP_NAME_UK: uk,
+    SHOP_NAME_EN: en,
+    SHOP_NAME_RU: ru,
+    SHOP_DESCRIPTION_UK: about,
+  } = SHOP_NAMES;
   const expectName = async (path: string, name: string) => {
     await page.goto(path);
     await expect(page.getByRole('banner').getByRole('link', { name, exact: true })).toBeVisible();
@@ -240,6 +245,7 @@ test('every page carries the shop’s own name @phone', async ({ page }) => {
   }
   await expectName('/en', en);
   await expectName('/en/reset-password', en);
+  await expectName('/ru', ru);
   await page.goto('/en');
   // Not set in English: the neutral text, not the Ukrainian one.
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /^An online/);

@@ -101,3 +101,8 @@ language: old orders and accounts keep theirs, and so do their emails.
 
 The proxy asks the API which languages are on, at most every five minutes, and at once after staff
 changed something (#643). When the API cannot say, the last answer counts, or else all are on.
+
+### Russian, and pages that are not translated (2026-12-28, #729)
+
+Russian is under `/ru` by the same rules (ADR 0052). A product's or a category's page is named in the
+sitemap and the alternates only in the languages it has a name in, and is `noindex` in the others.

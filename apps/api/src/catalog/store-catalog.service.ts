@@ -5,6 +5,7 @@ import {
   DENSITY_RANGES,
   COLOR_FAMILIES,
   FIBRE_GROUPS,
+  LOCALES,
   localizedTextSchema,
   MAX_KOPIYKAS,
   MAX_POPULAR_FABRICS,
@@ -67,6 +68,11 @@ import { matchingCategories, searchTerms } from './search.js';
 /** The requested language, falling back to Ukrainian (always present). */
 export function resolveText(text: LocalizedText, locale: Locale): string {
   return text[locale] ?? text.uk;
+}
+
+/** The languages a product or a category has a name in: what its page is translated into. */
+function languagesOf(name: LocalizedText): Locale[] {
+  return LOCALES.filter((locale) => name[locale] !== undefined);
 }
 
 interface StoredImage {
@@ -304,6 +310,7 @@ export class StoreCatalogService {
             ? null
             : { amount: row.price_amount, currency: row.currency },
         ...imageFields(row.image_key === null ? null : linkOf(row.image_key)),
+        languages: languagesOf(row.name),
       };
     });
   }
@@ -429,6 +436,7 @@ export class StoreCatalogService {
         composition: row.composition,
         widthCm: row.width_cm,
         swatches: [...new Set(row.swatches)],
+        languages: languagesOf(row.name),
       };
     });
   }
@@ -617,6 +625,7 @@ export class StoreCatalogService {
       name: resolveText(row.name, locale),
       description: row.description === null ? null : resolveText(row.description, locale),
       ...searchFields(row, locale),
+      languages: languagesOf(row.name),
     };
   }
 
@@ -691,6 +700,7 @@ export class StoreCatalogService {
       name: resolveText(row.name, locale),
       description: row.description === null ? null : resolveText(row.description, locale),
       ...searchFields(row, locale),
+      languages: languagesOf(row.name),
       category,
       details: details === null ? null : toStoreDetails(details, locale),
       samplePrice: samplePriceOf(row.samplePriceAmount),
