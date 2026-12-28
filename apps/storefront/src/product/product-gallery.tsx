@@ -1,13 +1,14 @@
 'use client';
 
 import type { ProductImage as Image, ProductVariant } from '@shop/contracts';
-import { cn, Photo } from '@shop/ui';
-import { ImageIcon } from 'lucide-react';
+import { cn, DialogTrigger, Photo } from '@shop/ui';
+import { ImageIcon, ZoomIn } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 import { galleryImages } from './gallery-images';
+import { PhotoViewer } from './photo-viewer';
 import { selectVariant, VARIANT_PARAM } from './select-variant';
 
 /**
@@ -28,7 +29,8 @@ interface ProductGalleryProps {
 
 /**
  * The product's photos: one large in a 4:5 frame, with a row of thumbnails to switch it when
- * there are several (ADR 0027). The selected variant's own photos come first.
+ * there are several (ADR 0027). The selected variant's own photos come first. A click on the large
+ * one opens it whole, over the screen (#715).
  */
 export function ProductGallery({
   images,
@@ -45,19 +47,31 @@ export function ProductGallery({
   const shownUrl = chosen?.variantId === variant.id ? chosen.url : ordered[0]?.url;
   const shown = ordered.find((image) => image.url === shownUrl) ?? ordered[0];
 
+  const show = ({ url }: Image) => {
+    setChosen({ variantId: variant.id, url });
+  };
+
   return (
     <div className="flex flex-col gap-3">
       <div className="relative flex aspect-square items-center justify-center overflow-hidden border bg-muted text-muted-foreground">
         {shown === undefined ? (
           <ImageIcon aria-hidden className="size-12" />
         ) : (
-          <Photo
-            url={shown.url}
-            copies={shown.copies}
-            alt={shown.alt ?? productName}
-            drawnWidth={MAIN_DRAWN_WIDTH}
-            eager
-          />
+          <PhotoViewer images={ordered} shown={shown} onShow={show} productName={productName}>
+            <DialogTrigger className="absolute inset-0 cursor-zoom-in focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset">
+              <Photo
+                url={shown.url}
+                copies={shown.copies}
+                alt={shown.alt ?? productName}
+                drawnWidth={MAIN_DRAWN_WIDTH}
+                eager
+              />
+              <span className="absolute right-2 bottom-2 flex size-10 items-center justify-center bg-background/90 text-foreground">
+                <ZoomIn aria-hidden className="size-5" />
+                <span className="sr-only">{t('enlarge')}</span>
+              </span>
+            </DialogTrigger>
+          </PhotoViewer>
         )}
       </div>
       {ordered.length > 1 && (
@@ -67,7 +81,7 @@ export function ProductGallery({
               <button
                 type="button"
                 onClick={() => {
-                  setChosen({ variantId: variant.id, url: image.url });
+                  show(image);
                 }}
                 aria-pressed={image.url === shown?.url}
                 aria-label={t('show', { index: index + 1, count: ordered.length })}
