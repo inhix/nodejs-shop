@@ -1,6 +1,7 @@
 import type { AdminProductSummary } from '@shop/contracts';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 
 import type { CategoryOption } from '../categories/category-tree';
 import { SmallImage } from '../images/small-image';
@@ -14,10 +15,12 @@ const NUMERIC: ReadonlySet<(typeof HEADINGS)[number]> = new Set(['price', 'stock
 interface ProductTableProps {
   products: readonly AdminProductSummary[];
   categories: readonly CategoryOption[];
+  /** A checkbox for the product. */
+  choice: (product: AdminProductSummary) => ReactNode;
 }
 
 /** The products as a table, or as cards where a table does not fit (a phone). */
-export function ProductTable({ products, categories }: ProductTableProps) {
+export function ProductTable({ products, categories, choice }: ProductTableProps) {
   const t = useTranslations('Products');
   const { priceRange } = useProductWords();
   const names = new Map(categories.map(({ id, name }) => [id, name]));
@@ -43,6 +46,7 @@ export function ProductTable({ products, categories }: ProductTableProps) {
             <tr key={product.id} className={WHOLE_ROW.row}>
               <th scope="row" className="py-2 pr-4 font-normal">
                 <div className="flex items-center gap-3">
+                  <Choice>{choice(product)}</Choice>
                   <SmallImage
                     url={product.imageUrl}
                     copies={product.imageCopies}
@@ -74,6 +78,7 @@ export function ProductTable({ products, categories }: ProductTableProps) {
       <ul className="flex flex-col divide-y border-y lg:hidden">
         {products.map((product) => (
           <li key={product.id} className={`flex gap-3 py-3 text-sm ${WHOLE_ROW.row}`}>
+            <Choice>{choice(product)}</Choice>
             <SmallImage
               url={product.imageUrl}
               copies={product.imageCopies}
@@ -100,6 +105,15 @@ export function ProductTable({ products, categories }: ProductTableProps) {
         ))}
       </ul>
     </>
+  );
+}
+
+/** Above the row's link, with some room around it: a near miss would open the product. */
+function Choice({ children }: { children: ReactNode }) {
+  return (
+    <label className={`-m-2 flex self-stretch p-2 lg:items-center ${WHOLE_ROW.above}`}>
+      {children}
+    </label>
   );
 }
 
