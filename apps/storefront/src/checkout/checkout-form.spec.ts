@@ -1,4 +1,4 @@
-import type { ShopLocale as Locale } from '@shop/contracts';
+import type { Locale } from '@shop/contracts';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import type * as React from 'react';

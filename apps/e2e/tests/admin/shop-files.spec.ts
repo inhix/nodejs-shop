@@ -104,6 +104,8 @@ test('the legal pages show the shop’s own texts with the seller’s details (#
     ['/returns', 'Повернення прикладу'],
     ['/contacts', 'Контакти прикладу'],
     ['/en/returns', 'Example returns'],
+    // The example has no Russian texts: the Ukrainian ones, not this repository's general ones.
+    ['/ru/returns', 'Повернення прикладу'],
   ] as const) {
     await page.goto(`${STOREFRONT}${path}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);

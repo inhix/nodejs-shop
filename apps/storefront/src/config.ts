@@ -95,12 +95,14 @@ export const configSchema = z
     /**
      * The shop's own name, and what search engines show under its home page (#666): never
      * committed. Unset, the neutral texts of `messages/` are used. The Ukrainian name also stands
-     * in for the English one; an unset description falls back in its own language.
+     * in for a missing one; an unset description falls back in its own language.
      */
     SHOP_NAME_UK: shopNameField,
     SHOP_NAME_EN: shopNameField,
+    SHOP_NAME_RU: shopNameField,
     SHOP_DESCRIPTION_UK: sellerField,
     SHOP_DESCRIPTION_EN: sellerField,
+    SHOP_DESCRIPTION_RU: sellerField,
     /**
      * Umami, which counts visits and the steps to an order (#676, ADR 0047): its address as this
      * server reaches it, and the site's ID there. Both or neither; unset, nothing is counted.
@@ -133,7 +135,8 @@ export const configSchema = z
   })
   .superRefine((config, context) => {
     // Ukrainian is the default language: its pages must not keep the neutral name.
-    if (config.SHOP_NAME_EN !== undefined && config.SHOP_NAME_UK === undefined) {
+    const translated = config.SHOP_NAME_EN ?? config.SHOP_NAME_RU;
+    if (translated !== undefined && config.SHOP_NAME_UK === undefined) {
       context.addIssue({ code: 'custom', path: ['SHOP_NAME_UK'], message: 'Needed too' });
     }
     if ((config.ANALYTICS_URL === undefined) !== (config.ANALYTICS_SITE_ID === undefined)) {

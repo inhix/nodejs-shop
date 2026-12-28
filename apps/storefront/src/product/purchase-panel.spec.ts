@@ -1,4 +1,4 @@
-import type { ShopLocale as Locale, Money, ProductVariant } from '@shop/contracts';
+import type { Locale, Money, ProductVariant } from '@shop/contracts';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';

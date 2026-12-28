@@ -68,13 +68,14 @@ process prints the variable names (never the values) and exits with code 1.
 
 ## Languages
 
-Ukrainian is the default and has no URL prefix; English is under `/en` (ADR 0025). Locale
+Ukrainian is the default and has no URL prefix; English is under `/en`, Russian under `/ru`
+(ADR 0025, ADR 0052). Locale
 routing runs in `src/proxy.ts` with next-intl; `/uk/...` redirects to the unprefixed URL.
 
-- Text lives in `messages/uk.json` and `messages/en.json`. Add a key to both: `uk.json` types
-  `t(...)`, so an unknown key or one missing from `en.json` fails `pnpm typecheck`, and
-  `messages.spec.ts` fails on a key that exists only in `en.json`.
-- Link with `Link` from `src/i18n/navigation.ts`, not `next/link`: it adds `/en` when needed.
+- Text lives in `messages/{uk,en,ru}.json`. Add a key to all three: `uk.json` types `t(...)`, so an
+  unknown key or one missing from a translation fails `pnpm typecheck`, and `messages.spec.ts` fails on
+  a key that exists only in a translation.
+- Link with `Link` from `src/i18n/navigation.ts`, not `next/link`: it adds `/en` or `/ru` when needed.
 - Server components read text with `getTranslations` or `useTranslations`; client components
   with `useTranslations` (the layout passes the messages to them).
 
@@ -169,14 +170,14 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
   back to `?from=bank`: the page re-checks every 3 s for a minute, actions hidden, then offers
   them again; the return is never taken as payment.
 - `/offer`, `/privacy`, `/delivery-payment`, `/returns`, `/contacts` (and `/en/...`, #340): the
-  information and legal pages, from Markdown in `content/legal/{uk,en}/` rendered with `marked`
+  information and legal pages, from Markdown in `content/legal/{uk,en,ru}/` rendered with `marked`
   per request (`src/legal/`). `{{sellerName}}` and the other placeholders are filled in, escaped,
   from the `SELLER_*` settings (optional locally, required once `STOREFRONT_INDEXABLE=true`);
-  a missing one shows "[буде додано]". The Ukrainian texts are binding; English pages say so. The
+  a missing one shows "[буде додано]". The Ukrainian texts are binding; the others say so. The
   texts are **drafts** to be reviewed by the owner or a lawyer before launch (#184); the real shop's own ones come
   from its server (`docs/runbooks/shop-files.md`). The
   standalone build ships the folder through `outputFileTracingIncludes`. A test keeps each
-  English text's sections and placeholders in step with the Ukrainian one.
+  translation's sections and placeholders in step with the Ukrainian text.
 - `GET /api/delivery/cities?q=` and `GET /api/delivery/points?cityId=` (`src/checkout/`): the
   checkout's search as you type. Outside locale routing; the query is checked with the
   contracts, the API is asked with the visitor's IP, answers are `private, max-age=300`, errors

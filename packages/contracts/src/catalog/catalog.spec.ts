@@ -85,6 +85,7 @@ describe('product detail', () => {
     description: null,
     seoTitle: null,
     seoDescription: null,
+    languages: ['uk'],
     category: { id: ID, parentId: null, slug: 'shoes', name: 'Взуття', sortOrder: 0 },
     details: null,
     samplePrice: null,
@@ -160,6 +161,7 @@ describe('what the storefront and the user endpoints expose', () => {
         'composition',
         'widthCm',
         'swatches',
+        'languages',
       ],
     ],
     [
@@ -172,6 +174,7 @@ describe('what the storefront and the user endpoints expose', () => {
         'description',
         'seoTitle',
         'seoDescription',
+        'languages',
         'category',
         'details',
         'samplePrice',
@@ -184,7 +187,17 @@ describe('what the storefront and the user endpoints expose', () => {
     [
       'CategoryDetail',
       categoryDetailSchema,
-      ['id', 'parentId', 'slug', 'name', 'sortOrder', 'description', 'seoTitle', 'seoDescription'],
+      [
+        'id',
+        'parentId',
+        'slug',
+        'name',
+        'sortOrder',
+        'description',
+        'seoTitle',
+        'seoDescription',
+        'languages',
+      ],
     ],
     [
       'StoreCategory',
@@ -200,6 +213,7 @@ describe('what the storefront and the user endpoints expose', () => {
         'priceFrom',
         'imageUrl',
         'imageCopies',
+        'languages',
       ],
     ],
     [

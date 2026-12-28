@@ -29,6 +29,7 @@ const category: StoreCategory = {
   priceFrom: { amount: 24_550, currency: 'UAH' },
   imageUrl: null,
   imageCopies: [],
+  languages: ['uk'],
 };
 const request = (query: string) => new Request(`http://127.0.0.1:3001/api/categories${query}`);
 

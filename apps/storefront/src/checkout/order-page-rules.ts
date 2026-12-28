@@ -1,5 +1,7 @@
 import type { Locale, Order } from '@shop/contracts';
 
+import { INTL_LOCALES } from '../i18n/intl-locales';
+
 /** What the order page offers for an order as it is now (#334). The API decides in the end. */
 export interface OrderPageActions {
   /** "Оплатити": a card order still waiting for its payment. */
@@ -57,7 +59,7 @@ export function paymentLine(
 
 /** A moment of the order's history, in Kyiv: "22.12.2026, 14:05". */
 export function orderTime(at: string, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale === 'uk' ? 'uk-UA' : 'en-GB', {
+  return new Intl.DateTimeFormat(INTL_LOCALES[locale], {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',

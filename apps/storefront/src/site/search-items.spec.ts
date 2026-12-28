@@ -21,6 +21,7 @@ function category(
     priceFrom: { amount: 24_550, currency: 'UAH' },
     imageUrl: null,
     imageCopies: [],
+    languages: ['uk'],
     ...options,
   };
 }
@@ -37,6 +38,7 @@ const product: ProductSummary = {
   composition: [],
   widthCm: null,
   swatches: [],
+  languages: ['uk'],
 };
 
 const linen = category('lon', 'Льон', 1, { parentId: 'id-tkanyny' });

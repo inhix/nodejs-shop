@@ -166,13 +166,25 @@ describe('the legal texts of the shop’s folder (#666)', () => {
     expect(read().legalTexts).toBeUndefined();
   });
 
-  it('are refused when a page, a language or all of them are missing', () => {
+  it('are refused when a page or the Ukrainian ones are missing', () => {
     rmSync(join(folder, 'legal/en/returns.md'));
     expect(read).toThrow('legal/en/returns.md: is missing');
-    rmSync(join(folder, 'legal/en'), { recursive: true });
-    expect(read).toThrow('legal/en/offer.md: is missing');
     rmSync(join(folder, 'legal/uk'), { recursive: true });
     expect(read).toThrow('legal/uk/offer.md: is missing');
+  });
+
+  it('may do without a translation: its pages then show the Ukrainian ones (#729)', async () => {
+    rmSync(join(folder, 'legal/en'), { recursive: true });
+    expect(read().legalTexts?.size).toBe(5);
+    vi.stubEnv('API_URL', 'http://api.test');
+    vi.stubEnv('STOREFRONT_URL', 'https://shop.example.com');
+    vi.stubEnv('ASSETS_BASE_URL', 'https://media.example.com/shop-media');
+    vi.stubEnv('SHOP_FILES_DIR', folder);
+    vi.resetModules();
+    const { loadLegalText } = await import('../legal/load-legal');
+    expect(await loadLegalText('offer', 'ru')).toBe(await loadLegalText('offer', 'uk'));
+    expect(await loadLegalText('offer', 'uk')).toMatch(/прикладу/);
+    vi.unstubAllEnvs();
   });
 
   it('are refused under a mistyped name, instead of showing the general ones', () => {
@@ -181,8 +193,8 @@ describe('the legal texts of the shop’s folder (#666)', () => {
     mkdirSync(join(folder, 'legal/ua'));
     mkdirSync(join(folder, 'docs'));
     expect(read).toThrow('legal/uk/oferta.md: expected offer.md');
-    expect(read).toThrow('legal/offer.md: expected only the folders uk, en');
-    expect(read).toThrow('legal/ua: expected only the folders uk, en');
+    expect(read).toThrow('legal/offer.md: expected only the folders uk, en, ru');
+    expect(read).toThrow('legal/ua: expected only the folders uk, en, ru');
     expect(read).toThrow('docs/: the only folder expected here is legal/');
   });
 

@@ -161,8 +161,9 @@ describe('the shop’s name and description', () => {
     expect(config.SHOP_DESCRIPTION_EN).toBeUndefined();
   });
 
-  it('refuses an English name alone, a name of several lines and one too long', () => {
+  it('refuses a translated name alone, a name of several lines and one too long', () => {
     expect(() => parseConfig({ ...valid, SHOP_NAME_EN: 'Linen' })).toThrow('SHOP_NAME_UK');
+    expect(() => parseConfig({ ...valid, SHOP_NAME_RU: 'Лён' })).toThrow('SHOP_NAME_UK');
     expect(() => parseConfig({ ...valid, SHOP_NAME_UK: 'Льон\nі шовк' })).toThrow('SHOP_NAME_UK');
     expect(() => parseConfig({ ...valid, SHOP_NAME_UK: 'Л'.repeat(41) })).toThrow('SHOP_NAME_UK');
   });

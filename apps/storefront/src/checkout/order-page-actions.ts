@@ -3,7 +3,7 @@
 import {
   CART_TOKEN_HEADER,
   cartSchema,
-  shopLocaleSchema,
+  localeSchema,
   ORDER_TOKEN_HEADER,
   orderSchema,
   secretTokenSchema,
@@ -34,7 +34,7 @@ export interface OrderActionState {
   readonly error?: string;
 }
 
-const formLocaleSchema = shopLocaleSchema.catch('uk');
+const formLocaleSchema = localeSchema.catch('uk');
 const orderIdSchema = z.uuid();
 
 /**

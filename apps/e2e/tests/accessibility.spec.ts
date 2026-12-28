@@ -20,6 +20,8 @@ test('the public pages', async ({ page }, testInfo) => {
     '/login',
     '/register',
     '/en',
+    '/ru',
+    '/ru/privacy',
   ]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();

@@ -15,16 +15,6 @@ export const TRANSLATION_LOCALES = LOCALES.filter(
     locale !== DEFAULT_LOCALE,
 );
 
-/**
- * The languages the shop has pages in. Russian follows once its texts are there (#729); until then
- * it is in no setting or link, while staff already write its texts.
- */
-export const SHOP_LOCALES = ['uk', 'en'] as const satisfies readonly (typeof LOCALES)[number][];
-
-export const shopLocaleSchema = z.enum(SHOP_LOCALES);
-
-export type ShopLocale = z.infer<typeof shopLocaleSchema>;
-
 export const localeSchema = z.enum(LOCALES).meta({ id: 'Locale' });
 
 export type Locale = z.infer<typeof localeSchema>;

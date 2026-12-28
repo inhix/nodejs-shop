@@ -567,13 +567,35 @@ describe('storefront catalog (real Postgres)', () => {
     const uk = { seoTitle: 'Льон на метраж', seoDescription: 'Відріз від 0,5 м.' };
     // An English page keeps its English name rather than take a Ukrainian title.
     const en = { seoTitle: null, seoDescription: 'Cut from 0.5 m.' };
+    // Which languages their names are in, whatever the language asked for (#729).
     expect(await read('uk')).toMatchObject({
-      category: { ...uk, description: 'Льон дихає.' },
-      product: uk,
+      category: { ...uk, description: 'Льон дихає.', languages: ['uk', 'en'] },
+      product: { ...uk, languages: ['uk'] },
     });
     expect(await read('en')).toMatchObject({
-      category: { ...en, description: 'Льон дихає.' },
-      product: en,
+      category: { ...en, description: 'Льон дихає.', languages: ['uk', 'en'] },
+      product: { ...en, languages: ['uk'] },
+    });
+
+    await admin('PATCH', `/admin/products/${product.id}`, {
+      version: 2,
+      name: { uk: 'Льон', ru: 'Лён' },
+    });
+    const russian = await read('ru');
+    expect(russian.product).toMatchObject({ name: 'Лён', languages: ['uk', 'ru'] });
+    const lists = await Promise.all(
+      [`products?category=${slug}&locale=ru`, 'categories?locale=ru'].map((path) =>
+        app.inject({ method: 'GET', url: `/store/${path}` }),
+      ),
+    );
+    expect(storeProductListSchema.parse(lists[0]?.json()).items[0]?.languages).toEqual([
+      'uk',
+      'ru',
+    ]);
+    const listed = storeCategoryListSchema.parse(lists[1]?.json()).items;
+    expect(listed.find((item) => item.slug === slug)).toMatchObject({
+      name: 'Льон',
+      languages: ['uk', 'en'],
     });
   });
 

@@ -2,6 +2,7 @@ import 'server-only';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { DEFAULT_LOCALE } from '@shop/contracts';
 import type { Locale } from '@shop/contracts';
 
 import { shopFiles } from '../shop-files/shop-files';
@@ -16,8 +17,9 @@ const texts = new Map<string, Promise<string>>();
 
 export function loadLegalText(page: LegalPage, locale: Locale): Promise<string> {
   const key = `${locale}/${page}` as const;
-  const own = shopFiles().legalTexts?.get(key);
-  if (own !== undefined) return Promise.resolve(own);
+  const own = shopFiles().legalTexts;
+  const ownText = own?.get(key) ?? own?.get(`${DEFAULT_LOCALE}/${page}`);
+  if (ownText !== undefined) return Promise.resolve(ownText);
   let text = texts.get(key);
   if (text === undefined) {
     text = readFile(join(process.cwd(), 'content', 'legal', locale, `${page}.md`), 'utf8');

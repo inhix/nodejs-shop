@@ -21,6 +21,7 @@ const category = {
   priceFrom: price,
   imageUrl: null,
   imageCopies: [],
+  languages: ['uk', 'en'],
 };
 const product = (slug: string) => ({
   id,
@@ -34,6 +35,7 @@ const product = (slug: string) => ({
   composition: [],
   widthCm: null,
   swatches: [],
+  languages: ['uk', 'en'],
 });
 
 vi.mock('../kept-api-client', () => ({

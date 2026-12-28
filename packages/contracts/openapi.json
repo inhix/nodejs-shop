@@ -17956,7 +17956,8 @@
       "OptionalLocale": {
         "type": "string",
         "enum": [
-          "en"
+          "en",
+          "ru"
         ]
       },
       "CreateDiscountCodeRequest": {
@@ -20285,11 +20286,7 @@
             "minItems": 1,
             "type": "array",
             "items": {
-              "type": "string",
-              "enum": [
-                "uk",
-                "en"
-              ]
+              "$ref": "#/components/schemas/Locale"
             }
           }
         },
@@ -20385,6 +20382,12 @@
             "items": {
               "$ref": "#/components/schemas/PhotoCopy"
             }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Locale"
+            }
           }
         },
         "required": [
@@ -20397,7 +20400,8 @@
           "measure",
           "priceFrom",
           "imageUrl",
-          "imageCopies"
+          "imageCopies",
+          "languages"
         ],
         "additionalProperties": false
       },
@@ -20468,6 +20472,12 @@
               "string",
               "null"
             ]
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Locale"
+            }
           }
         },
         "required": [
@@ -20478,7 +20488,8 @@
           "sortOrder",
           "description",
           "seoTitle",
-          "seoDescription"
+          "seoDescription",
+          "languages"
         ],
         "additionalProperties": false
       },
@@ -20571,6 +20582,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Locale"
+            }
           }
         },
         "required": [
@@ -20584,7 +20601,8 @@
           "inStock",
           "composition",
           "widthCm",
-          "swatches"
+          "swatches",
+          "languages"
         ],
         "additionalProperties": false
       },
@@ -20923,6 +20941,12 @@
               "null"
             ]
           },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
           "category": {
             "$ref": "#/components/schemas/Category"
           },
@@ -20967,6 +20991,7 @@
           "description",
           "seoTitle",
           "seoDescription",
+          "languages",
           "category",
           "details",
           "samplePrice",

@@ -125,6 +125,11 @@ export async function seed(adminPassword: string): Promise<Omit<StackState, 'pid
   const hat = await product('Шапка', 'Hat', [
     { sku: 'E2E-HAT', price: { amount: 30_000, currency: 'UAH' }, attributes: {} },
   ]);
+  // The one product with a Russian name (#729).
+  await call('PATCH', `/admin/products/${hat.id}`, {
+    version: 1,
+    name: { uk: 'Шапка', en: 'Hat', ru: 'Шапка зимняя' },
+  });
   for (const variant of [...sneakers.variants, ...hat.variants]) {
     await call('PUT', `/admin/variants/${variant.id}/stock`, {
       available: 100,

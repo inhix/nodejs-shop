@@ -27,6 +27,7 @@ describe('lengthText', () => {
   it('writes the field in the page language', () => {
     expect(lengthText(13, 'uk')).toBe('1,3');
     expect(lengthText(13, 'en')).toBe('1.3');
+    expect(lengthText(13, 'ru')).toBe('1,3');
     expect(lengthText(20, 'uk')).toBe('2');
   });
 });

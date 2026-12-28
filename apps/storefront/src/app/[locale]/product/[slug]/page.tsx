@@ -59,7 +59,9 @@ export async function generateMetadata({
   return {
     title,
     description,
-    ...(await publicPageMetadata(`/product/${product.slug}`, locale)),
+    ...(await publicPageMetadata(`/product/${product.slug}`, locale, {
+      languages: product.languages,
+    })),
     openGraph: {
       ...(await sharedLink(locale, image && { url: image.url, alt: image.alt ?? product.name })),
       title,

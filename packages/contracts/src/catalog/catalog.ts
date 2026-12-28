@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { slugSchema } from '../common/localized-text.js';
+import { localeSchema, slugSchema } from '../common/localized-text.js';
 import { httpUrlSchema, lineTextSchema } from '../common/text.js';
 import { compositionPartSchema, productDetailsSchema, variantColorFields } from './details.js';
 import { measureSchema } from './measure.js';
@@ -55,12 +55,19 @@ const searchFields = {
   seoDescription: z.string().nullable(),
 };
 
+/**
+ * The languages it has a name in, Ukrainian first (#729). In the others customers read Ukrainian, so
+ * search engines are not offered its page there.
+ */
+export const translatedInto = { languages: z.array(localeSchema) };
+
 /** A category page: what the lists of categories leave out. */
 export const categoryDetailSchema = categorySchema
   .extend({
     /** Shown under its products: paragraphs, no markup. */
     description: z.string().nullable(),
     ...searchFields,
+    ...translatedInto,
   })
   .meta({ id: 'CategoryDetail' });
 
@@ -133,6 +140,7 @@ export const productSummarySchema = z
     widthCm: z.int().nullable(),
     /** The variants' colour shades, in their order, each once: the card's colour squares. */
     swatches: z.array(z.string()),
+    ...translatedInto,
   })
   .meta({ id: 'ProductSummary' });
 
@@ -144,6 +152,7 @@ export const productDetailSchema = z
     name: z.string(),
     description: z.string().nullable(),
     ...searchFields,
+    ...translatedInto,
     category: categorySchema,
     /** Composition, width, density, pattern and care (ADR 0033); `null` when none are set. */
     details: productDetailsSchema.nullable(),

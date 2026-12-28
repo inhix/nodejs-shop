@@ -269,12 +269,12 @@ erDiagram
         int density_gsm "fabric only"
         text pattern
         jsonb care "uk, en"
-        jsonb extra "label + value rows, uk/en (#385)"
+        jsonb extra "label + value rows, by language (#385)"
     }
     details_templates {
         uuid id PK
         text name UK "for staff, any case"
-        jsonb fields "names of extra rows, uk/en (#719)"
+        jsonb fields "names of extra rows, by language (#719)"
         int version
     }
     product_images {

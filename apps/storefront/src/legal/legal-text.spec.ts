@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { LOCALES } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import en from '../../messages/en.json';
@@ -66,7 +67,7 @@ describe('a part that is only true while visits are counted (#676)', () => {
     expect(legalTextProblem('# A\n\ntext {{#analytics}}x{{/analytics}}')).toContain('own');
   });
 
-  it.each(['uk', 'en'])('stands in the %s privacy policy, about visits and how long', (locale) => {
+  it.each(LOCALES)('stands in the %s privacy policy, about visits and how long', (locale) => {
     const path = join(import.meta.dirname, '../../content/legal', locale, 'privacy.md');
     const policy = readFileSync(path, 'utf8');
     const [on, off] = [forAnalytics(policy, true), forAnalytics(policy, false)];
@@ -85,8 +86,8 @@ describe('the legal texts (content/legal)', () => {
   const placeholders = (source: string) =>
     [...source.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort();
 
-  it.each(LEGAL_PAGES)('%s exists in both languages, with only known placeholders', (page) => {
-    for (const locale of ['uk', 'en']) {
+  it.each(LEGAL_PAGES)('%s exists in every language, with only known placeholders', (page) => {
+    for (const locale of LOCALES) {
       const source = text(locale, page);
       expect(source.startsWith('# ')).toBe(true);
       expect(unknownPlaceholders(source)).toEqual([]);
@@ -95,9 +96,11 @@ describe('the legal texts (content/legal)', () => {
     }
   });
 
-  it.each(LEGAL_PAGES)('%s in English follows the Ukrainian: same sections and details', (page) => {
-    expect(sections(text('en', page))).toBe(sections(text('uk', page)));
-    expect(placeholders(text('en', page))).toEqual(placeholders(text('uk', page)));
+  it.each(LEGAL_PAGES)('%s follows the Ukrainian in translation: sections and details', (page) => {
+    for (const locale of ['en', 'ru']) {
+      expect(sections(text(locale, page))).toBe(sections(text('uk', page)));
+      expect(placeholders(text(locale, page))).toEqual(placeholders(text('uk', page)));
+    }
   });
 });
 
@@ -109,13 +112,20 @@ describe('what the shop says about returning samples and cut fabric (#432 Q6)', 
   it.each([
     ['uk', 'returns', /не приймаємо назад і не обмінюємо/, /замінимо його або повернемо кошти/],
     ['uk', 'offer', /не приймає назад і не обмінює/, /замінює або повертає за нього кошти/],
+    ['ru', 'returns', /не принимаем обратно и не обмениваем/, /заменим его или верн[её]м деньги/],
+    [
+      'ru',
+      'offer',
+      /не принимает обратно и не обменивает/,
+      /заменяет или возвращает за него деньги/,
+    ],
     ['en', 'returns', /do not take back or exchange/, /replace it or refund you/],
     ['en', 'offer', /does not take back or exchange/, /replaced or refunded/],
   ])('%s/%s refuses good ones and replaces or refunds bad ones', (locale, page, good, bad) => {
     const source = text(locale, page);
     expect(source).toMatch(good);
     expect(source).toMatch(bad);
-    expect(source).toMatch(/відрізану на замовлену|cut to the length/);
+    expect(source).toMatch(/відрізану на замовлену|отрезанную на заказанную|cut to the length/);
   });
 
   it.each([

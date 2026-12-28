@@ -1,6 +1,6 @@
 import 'server-only';
 import { currentUserSchema } from '@shop/contracts';
-import type { CurrentUser, ShopLocale as Locale } from '@shop/contracts';
+import type { CurrentUser, Locale } from '@shop/contracts';
 import { load } from '@shop/next-session/api-result';
 import type { Loaded } from '@shop/next-session/api-result';
 

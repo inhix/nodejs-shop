@@ -1,5 +1,5 @@
 import { maxLineQuantity, quantityFits, STEPS_PER_METRE } from '@shop/contracts';
-import type { QuantityRule } from '@shop/contracts';
+import type { Locale, QuantityRule } from '@shop/contracts';
 
 /**
  * Fabric lengths on the storefront (ADR 0032): quantities are whole 10 cm steps (13 = 1.3 m).
@@ -21,12 +21,12 @@ export function parseLength(text: string): number | null {
 }
 
 /** A length in steps as the field shows it, in the page's language: 13 → "1,3" / "1.3". */
-export function lengthText(steps: number, locale: 'uk' | 'en'): string {
+export function lengthText(steps: number, locale: Locale): string {
   const metres = Math.floor(steps / STEPS_PER_METRE);
   const tenths = steps % STEPS_PER_METRE;
   return tenths === 0
     ? String(metres)
-    : `${String(metres)}${locale === 'uk' ? ',' : '.'}${String(tenths)}`;
+    : `${String(metres)}${locale === 'en' ? '.' : ','}${String(tenths)}`;
 }
 
 /** The quick lengths this fabric can be cut to: within its line limit, minimum and step. */

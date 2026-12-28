@@ -10,6 +10,7 @@ import {
   moneySchema,
   photoCopySchema,
   productSummarySchema,
+  translatedInto,
 } from './catalog.js';
 import { measureSchema } from './measure.js';
 import { MAX_SUGGESTED_SEARCHES } from './searches.js';
@@ -42,7 +43,7 @@ function queryList<T extends z.ZodEnum>(schema: T, size: number) {
 
 /**
  * The storefront's read API (#80), under `/store/...`. Public; text comes back in one
- * language, falling back to Ukrainian where English is missing.
+ * language, falling back to Ukrainian where a translation is missing.
  */
 
 /** `?locale=uk|en`, default `uk`. */
@@ -70,6 +71,7 @@ export const storeCategorySchema = categorySchema
     imageUrl: httpUrlSchema.nullable(),
     /** Its smaller copies; empty without an image too. */
     imageCopies: z.array(photoCopySchema),
+    ...translatedInto,
   })
   .meta({ id: 'StoreCategory' });
 
