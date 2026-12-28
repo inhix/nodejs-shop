@@ -65,7 +65,9 @@ test('a new fabric with two colours, stock and a photo appears in the shop', asy
     .getByRole('group', { name: 'Мова опису фото' })
     .getByRole('button', { name: /^Англійська.*1 без перекладу/ })
     .click();
-  await expect(photos.getByText('Українською: Смарагдовий оксамит')).toBeVisible();
+  await expect(
+    photos.getByText('Українською: Смарагдовий оксамит').filter({ visible: true }),
+  ).toBeVisible();
   await photos.getByLabel('Що на фото, англійською').fill('Emerald velvet');
   await photos.getByRole('button', { name: 'Зберегти опис' }).click();
   await expect(photos.getByText('Збережено.')).toBeVisible();

@@ -1,5 +1,6 @@
 import type { AdminVariant } from '@shop/contracts';
 
+import { inEvery } from '../staff/languages';
 import type { FileProblem } from '../images/upload-file';
 
 /** The API's refusals staff can do something about; any other is `generic`. */
@@ -28,7 +29,7 @@ export interface PhotoOrderState {
   readonly edge?: boolean;
 }
 
-export const PHOTO_FIELDS = ['altUk', 'altEn', 'variantId'] as const;
+export const PHOTO_FIELDS = [...inEvery('alt'), 'variantId'] as const;
 export type PhotoField = (typeof PHOTO_FIELDS)[number];
 export type PhotoFieldProblem = 'alt_uk_required' | 'alt_invalid';
 

@@ -9,8 +9,8 @@ import { refresh } from 'next/cache';
 
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
+import { localized } from '../staff/languages';
 import { targetSchema, typedIn } from './form-input';
-import { localized } from './product-details-input';
 import { templateProblemOf, typedFieldsIn } from './template-state';
 import type { TemplateState } from './template-state';
 
@@ -24,7 +24,7 @@ export async function saveTemplate(
   if (typed.length === 0) return { problem: 'fields_required', name };
   const body = createDetailsTemplateRequestSchema.safeParse({
     name,
-    fields: typed.map(({ uk, en }) => localized(uk, en)),
+    fields: typed.map(localized),
   });
   if (!body.success) {
     const inName = body.error.issues.some(({ path }) => path[0] === 'name');

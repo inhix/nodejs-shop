@@ -6,6 +6,7 @@ import {
   patternSchema,
   widthCmSchema,
 } from '../catalog/details.js';
+import { TRANSLATION_LOCALES } from '../common/localized-text.js';
 import { lineTextSchema, longTextSchema } from '../common/text.js';
 
 export const PRODUCT_TEXT_HINT_MAX = 300;
@@ -30,11 +31,13 @@ export type ProductTextAction = (typeof PRODUCT_TEXT_ACTIONS)[number];
 
 /**
  * `POST /admin/assistant/product-texts` (#563): writes, improves or shortens the Ukrainian
- * description, or translates the name and the description into English.
+ * description, or translates the name and the description.
  */
 export const productTextRequestSchema = z
   .strictObject({
     action: z.enum(PRODUCT_TEXT_ACTIONS),
+    /** The language of a translation; English without it. */
+    into: z.enum(TRANSLATION_LOCALES).optional(),
     product: productFactsSchema,
     /** The Ukrainian description now. Not used for `write`. */
     description: longTextSchema(10_000).optional(),

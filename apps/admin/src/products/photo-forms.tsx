@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 
 import { InLanguage, LanguageTabs, Original } from '../staff/language-tabs';
+import { fieldIn, fieldsWith, TRANSLATIONS } from '../staff/languages';
 import { SelectField } from '../staff/select-field';
 import { useFirstInvalid } from '../staff/use-first-invalid';
 import { useSeen } from '../staff/use-seen';
@@ -26,8 +27,7 @@ export function PhotoForm({ photo, variants }: PhotoFormProps) {
   const form = useFirstInvalid(state, pending);
   const version = useSeen(photo.version, state, pending);
   const values = state.typed ?? {
-    altUk: photo.alt?.uk ?? '',
-    altEn: photo.alt?.en ?? '',
+    ...fieldsWith('alt', photo.alt),
     variantId: photo.variantId ?? '',
   };
   const field = (name: PhotoField) => {
@@ -49,16 +49,18 @@ export function PhotoForm({ photo, variants }: PhotoFormProps) {
               autoComplete="off"
             />
           </InLanguage>
-          <InLanguage language="en">
-            <FormField
-              {...field('altEn')}
-              lang="en"
-              defaultValue={values.altEn}
-              maxLength={500}
-              autoComplete="off"
-            />
-            <Original name="alt" />
-          </InLanguage>
+          {TRANSLATIONS.map((language) => (
+            <InLanguage key={language} language={language}>
+              <FormField
+                {...field(fieldIn(language, 'alt'))}
+                lang={language}
+                defaultValue={values[fieldIn(language, 'alt')]}
+                maxLength={500}
+                autoComplete="off"
+              />
+              <Original name="alt" />
+            </InLanguage>
+          ))}
         </LanguageTabs>
         <SelectField {...field('variantId')} hint={t('variantHint')} value={values.variantId}>
           <option value="">{t('allVariants')}</option>

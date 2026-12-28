@@ -40,6 +40,11 @@ test('the helper suggests a description and its translation, and only saving kee
   await translating.getByRole('button', { name: 'Вставити' }).click();
   await expect(page.getByLabel('Назва англійською')).toHaveValue(/^In English: Тканина/);
   await expect(english).toHaveText(/^In English: .*підійде для штор/s);
+  // The same help in the Russian tab, into its own fields.
+  await page.getByRole('button', { name: /^Російська/ }).click();
+  await translating.getByRole('button', { name: 'Перекласти з української' }).click();
+  await translating.getByRole('button', { name: 'Вставити' }).click();
+  await expect(page.getByLabel('Назва російською')).toHaveValue(/^По-русски: Тканина/);
 
   await page.getByRole('button', { name: 'Зберегти', exact: true }).click();
   await expect(page.getByText('Збережено.').first()).toBeVisible();

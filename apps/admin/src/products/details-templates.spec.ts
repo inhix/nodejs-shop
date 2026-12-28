@@ -27,6 +27,8 @@ const row = (labelUk: string, valueUk = '', labelEn = '', valueEn = ''): TypedEx
   valueUk,
   labelEn,
   valueEn,
+  labelRu: '',
+  valueRu: '',
 });
 
 function details(over: Partial<DetailValues>, rows: readonly TypedExtraRow[] = []): DetailValues {
@@ -37,6 +39,7 @@ function details(over: Partial<DetailValues>, rows: readonly TypedExtraRow[] = [
     pattern: '',
     careUk: '',
     careEn: '',
+    careRu: '',
     extra: JSON.stringify(rows),
     ...over,
   };
@@ -149,13 +152,15 @@ describe('the actions', () => {
     return data;
   };
   const FIELDS = JSON.stringify([
-    { uk: 'Країна', en: '' },
-    { uk: '', en: ' ' },
+    { uk: 'Країна', en: '', ru: 'Страна' },
+    { uk: '', en: ' ', ru: '' },
+    // As a page opened before there was Russian sends them.
+    { uk: 'Усадка', en: '' },
   ]);
 
   it('adds, changes and deletes a template', async () => {
     const sent = stubApi(() => new Response(null, { status: 204 }));
-    const body = { name: 'Льон', fields: [{ uk: 'Країна' }] };
+    const body = { name: 'Льон', fields: [{ uk: 'Країна', ru: 'Страна' }, { uk: 'Усадка' }] };
     const target = { id: ID, version: '2' };
     expect(await saveTemplate({}, form({ name: ' Льон ', fields: FIELDS }))).toEqual({
       saved: true,

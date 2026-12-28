@@ -161,7 +161,14 @@ describe('the photo actions', () => {
     expect(sent).toHaveBeenCalledOnce();
   });
 
-  const describing = { id: A, version: '1', altUk: 'Синій льон', altEn: '', variantId: id(5) };
+  const describing = {
+    id: A,
+    version: '1',
+    altUk: 'Синій льон',
+    altEn: '',
+    altRu: '',
+    variantId: id(5),
+  };
 
   it('saves the description and the variant; both can be emptied', async () => {
     answers(200, photo(A));

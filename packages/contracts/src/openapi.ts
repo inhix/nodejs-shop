@@ -2245,7 +2245,7 @@ const paths: NonNullable<ZodOpenApiObject['paths']> = {
       tags: ['admin'],
       summary: 'Suggest a text for a product (permission `catalog:write`)',
       description:
-        'Writes, improves or shortens the Ukrainian description, or translates the name and the description into English, only from what is sent. Nothing is saved. At most 30 an hour for each person. Takes up to a minute.',
+        'Writes, improves or shortens the Ukrainian description, or translates the name and the description into English or Russian, only from what is sent. Nothing is saved. At most 30 an hour for each person. Takes up to a minute.',
       security: SESSION_SECURITY,
       requestBody: { content: { 'application/json': { schema: productTextRequestSchema } } },
       responses: {

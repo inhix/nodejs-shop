@@ -1,4 +1,5 @@
-import type { LocalizedText } from '@shop/contracts';
+import { LOCALES } from '@shop/contracts';
+import type { Locale, LocalizedText } from '@shop/contracts';
 import { z } from 'zod';
 
 /** The API's refusals staff can do something about; any other is `generic`. */
@@ -25,24 +26,27 @@ export interface TemplateState {
   readonly name?: string;
 }
 
-/** A template's fields as its form types them, both languages of each. */
-export interface TypedField {
-  readonly uk: string;
-  readonly en: string;
-}
+/** A template's fields as its form types them, each in every language. */
+export type TypedField = Readonly<Record<Locale, string>>;
 
-const typedFieldsSchema = z.array(z.object({ uk: z.string(), en: z.string() }));
+const typedFieldsSchema = z.array(
+  z.object({ uk: z.string(), en: z.string(), ru: z.string().default('') }),
+);
 
 /** They travel as JSON in one form field. A row left empty is no field. */
 export function typedFieldsIn(text: string): TypedField[] {
   try {
     const fields = typedFieldsSchema.catch([]).parse(JSON.parse(text));
-    return fields.filter(({ uk, en }) => `${uk}${en}`.trim() !== '');
+    return fields.filter((field) => LOCALES.some((language) => field[language].trim() !== ''));
   } catch {
     return [];
   }
 }
 
+export function typedField({ uk, en = '', ru = '' }: LocalizedText): TypedField {
+  return { uk, en, ru };
+}
+
 export function fieldsText(fields: readonly LocalizedText[]): string {
-  return JSON.stringify(fields.map(({ uk, en = '' }) => ({ uk, en })));
+  return JSON.stringify(fields.map(typedField));
 }

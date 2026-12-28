@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { getApiClient } from '../api-client';
 import { refusalFrom } from '../orders/api-refusal';
 import { typedIn } from '../products/form-input';
-import { localized } from '../products/product-details-input';
+import { fieldIn, textFrom, TRANSLATIONS, typedAnywhere } from '../staff/languages';
 import { searchFieldAt, searchInput } from '../staff/search-texts';
 import { CATEGORY_FIELDS, categoryProblemOf } from './category-form-state';
 import type {
@@ -43,11 +43,9 @@ export async function saveCategory(
   form: FormData,
 ): Promise<CategoryFormState> {
   const typed: TypedCategory = typedIn(form, CATEGORY_FIELDS);
-  const { descriptionUk, descriptionEn } = typed;
   const request = createCategoryRequestSchema.safeParse({
-    name: localized(typed.nameUk, typed.nameEn),
-    description:
-      descriptionUk === '' && descriptionEn === '' ? null : localized(descriptionUk, descriptionEn),
+    name: textFrom(typed, 'name'),
+    description: typedAnywhere(typed, 'description') ? textFrom(typed, 'description') : null,
     ...searchInput(typed),
     parentId: typed.parentId === '' ? null : typed.parentId,
     ...(typed.slug !== '' && { slug: typed.slug }),
@@ -150,17 +148,19 @@ function refused({ code, fieldErrors }: ApiError): CategoryFormState {
 function errorsOf(issues: readonly z.core.$ZodIssue[], typed: TypedCategory) {
   const errors: Partial<Record<CategoryField, FieldProblem>> = {};
   for (const { path } of issues) {
+    const translation = TRANSLATIONS.find((language) => path[1] === language);
     const search = searchFieldAt(path.join('.'), typed);
     if (search !== undefined) errors[search[0]] = search[1];
     else if (path[0] === 'slug') errors.slug = 'slug_format';
     else if (path[0] === 'parentId') errors.parentId = 'unknown_category';
     else if (path[0] === 'description') {
-      if (path[1] === 'en') errors.descriptionEn = 'description_invalid';
-      else {
+      if (translation !== undefined) {
+        errors[fieldIn(translation, 'description')] = 'description_invalid';
+      } else {
         errors.descriptionUk =
           typed.descriptionUk === '' ? 'description_uk_required' : 'description_invalid';
       }
-    } else if (path[1] === 'en') errors.nameEn = 'name_too_long';
+    } else if (translation !== undefined) errors[fieldIn(translation, 'name')] = 'name_too_long';
     else errors.nameUk = typed.nameUk === '' ? 'name_required' : 'name_too_long';
   }
   return errors;

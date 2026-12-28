@@ -23,8 +23,8 @@ administrator can turn any other language off (ADR 0025, Amendments).
 payment page, which has no Russian.
 
 **The API and the emails come first, the pages after.** `LOCALES` is what the API takes; `SHOP_LOCALES` is
-what the shop has pages in, and Russian joins it once its texts are there. Until then no tab, switch or link
-shows it.
+what the shop has pages in, and Russian joins it once its texts are there. Until then no switch or link shows
+it. Staff can already write its texts, so that the shop has some on its first day.
 
 ## Consequences
 

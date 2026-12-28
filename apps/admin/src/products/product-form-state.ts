@@ -1,6 +1,7 @@
 import type { AdminProduct } from '@shop/contracts';
 import { moneyToDecimal } from '@shop/ui';
 
+import { fieldsWith, inEvery } from '../staff/languages';
 import { SEARCH_FIELDS, searchFieldsOf } from '../staff/search-texts';
 import type { SearchFieldProblem } from '../staff/search-texts';
 import { detailFieldsOf } from './product-details-input';
@@ -17,10 +18,7 @@ export const NEW_PRODUCT_FIELDS = [
 ] as const;
 
 export const PRODUCT_FIELDS = [
-  'nameUk',
-  'nameEn',
-  'descriptionUk',
-  'descriptionEn',
+  ...inEvery('name', 'description'),
   'categoryId',
   'status',
   'slug',
@@ -28,8 +26,7 @@ export const PRODUCT_FIELDS = [
   'widthCm',
   'densityGsm',
   'pattern',
-  'careUk',
-  'careEn',
+  ...inEvery('care'),
   'extra',
   'samplePrice',
   ...SEARCH_FIELDS,
@@ -116,10 +113,8 @@ export interface ProductDeleteState {
 /** A saved product as the form's fields hold it. */
 export function fieldsOf(product: AdminProduct): Record<ProductField, string> {
   return {
-    nameUk: product.name.uk,
-    nameEn: product.name.en ?? '',
-    descriptionUk: product.description?.uk ?? '',
-    descriptionEn: product.description?.en ?? '',
+    ...fieldsWith('name', product.name),
+    ...fieldsWith('description', product.description),
     categoryId: product.categoryId,
     status: product.status,
     slug: product.slug,

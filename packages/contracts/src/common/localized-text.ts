@@ -9,9 +9,15 @@ export const LOCALES = ['uk', 'en', 'ru'] as const;
 /** The default language: the storefront serves it without a URL prefix (ADR 0025). */
 export const DEFAULT_LOCALE = 'uk' satisfies (typeof LOCALES)[number];
 
+/** What a text may be translated into: every language but the default one. */
+export const TRANSLATION_LOCALES = LOCALES.filter(
+  (locale): locale is Exclude<(typeof LOCALES)[number], typeof DEFAULT_LOCALE> =>
+    locale !== DEFAULT_LOCALE,
+);
+
 /**
  * The languages the shop has pages in. Russian follows once its texts are there (#729); until then
- * it is in no tab, setting or link, and the API already takes it.
+ * it is in no setting or link, while staff already write its texts.
  */
 export const SHOP_LOCALES = ['uk', 'en'] as const satisfies readonly (typeof LOCALES)[number][];
 

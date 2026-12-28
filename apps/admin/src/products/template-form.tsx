@@ -1,6 +1,6 @@
 'use client';
 
-import { MAX_EXTRA_SPECS } from '@shop/contracts';
+import { DEFAULT_LOCALE, LOCALES, MAX_EXTRA_SPECS } from '@shop/contracts';
 import type { DetailsTemplate } from '@shop/contracts';
 import { Button, FormField, Input } from '@shop/ui';
 import { useTranslations } from 'next-intl';
@@ -12,7 +12,7 @@ import { keepingTyped } from '../staff/lost-answer';
 import { useSeen } from '../staff/use-seen';
 import { FormResult } from './form-result';
 import { saveTemplate } from './template-actions';
-import { typedFieldsIn } from './template-state';
+import { fieldsText, typedField, typedFieldsIn } from './template-state';
 import type { TemplateState, TypedField } from './template-state';
 
 const send = keepingTyped<TemplateState>(saveTemplate, (form) => {
@@ -27,7 +27,7 @@ const FIELDS_LIST: ListField = {
       .length,
 };
 
-const EMPTY: TypedField = { uk: '', en: '' };
+const EMPTY: TypedField = { uk: '', en: '', ru: '' };
 
 /** A template's name and fields; a new one without `template`. */
 export function TemplateForm({ template }: { template?: DetailsTemplate }) {
@@ -36,14 +36,14 @@ export function TemplateForm({ template }: { template?: DetailsTemplate }) {
   const version = useSeen(template?.version, state, pending);
   // The key keeps each row's inputs its own when one above it is removed.
   const [rows, setRows] = useState(() =>
-    (template?.fields ?? [EMPTY]).map(({ uk, en = '' }, key) => ({ key, uk, en })),
+    (template?.fields ?? [EMPTY]).map((field, key) => ({ key, ...typedField(field) })),
   );
   // What is refused about the fields is about their Ukrainian names: only those are required.
   const answer = useMemo(
     () => (state.problem?.startsWith('fields_') === true ? { errors: { fields: true } } : {}),
     [state],
   );
-  const fields = JSON.stringify(rows.map(({ uk, en }) => ({ uk, en })));
+  const fields = fieldsText(rows);
   return (
     <form action={run} className="flex max-w-xl flex-col gap-4" noValidate>
       <fieldset disabled={pending} className="contents">
@@ -71,7 +71,7 @@ export function TemplateForm({ template }: { template?: DetailsTemplate }) {
               aria-label={t('field', { number: index + 1 })}
               className="flex flex-col gap-2"
             >
-              {(['uk', 'en'] as const).map((language) => (
+              {LOCALES.map((language) => (
                 <InLanguage key={language} language={language} className="flex flex-col gap-3">
                   <label className="flex flex-col gap-1 text-sm">
                     {t(`fieldName.${language}`)}
@@ -86,10 +86,10 @@ export function TemplateForm({ template }: { template?: DetailsTemplate }) {
                       }}
                       maxLength={200}
                       autoComplete="off"
-                      lang={language === 'en' ? 'en' : undefined}
+                      lang={language}
                     />
                   </label>
-                  {language === 'en' && <OriginalText text={row.uk} />}
+                  {language !== DEFAULT_LOCALE && <OriginalText text={row.uk} />}
                 </InLanguage>
               ))}
               <InLanguage language="uk" className="flex">
