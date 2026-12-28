@@ -7,8 +7,8 @@ import { Link } from '../i18n/navigation';
 import { getPublicApiClient } from '../public-api-client';
 
 /**
- * One line above the header, from the admin (#735). It scrolls away with the page; the header
- * below it stays. Nothing when it is off or the API cannot say: no page depends on it.
+ * One line above the header, from the admin (#735). It stays on the screen with
+ * the header. Nothing when it is off or the API cannot say: no page depends on it.
  */
 export async function InfoLine({ locale }: { locale: Locale }) {
   const [t, loaded] = await Promise.all([

@@ -1,6 +1,7 @@
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
 import Image from 'next/image';
+import type { ReactNode } from 'react';
 
 import { AccountLink } from '../account/account-link';
 import { CartLink } from '../cart/cart-link';
@@ -20,17 +21,20 @@ import { StickyHeader } from './sticky-header';
  * It stays on the screen while the page scrolls (#735).
  */
 export function SiteHeader({
+  line,
   shopName,
   logo,
   languages,
 }: {
+  /** The shop's line of information, above everything else. */
+  line: ReactNode;
   shopName: string;
   logo: Pick<ShopPicture, 'path' | 'width' | 'height'> | undefined;
   languages: readonly Locale[];
 }) {
   const t = useTranslations();
   return (
-    <StickyHeader>
+    <StickyHeader line={line}>
       <div className="mx-auto flex max-w-310 flex-wrap items-center gap-x-1 gap-y-2 px-2 py-2 md:gap-x-3 md:px-6 lg:px-8 lg:gap-x-6 lg:py-3">
         <SiteMenu languages={languages} />
         <Link
