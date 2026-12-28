@@ -11,7 +11,7 @@ test('a staff member works in Russian, here and on their next device (#729)', as
   await enterPassword(page, member);
   await setUpSecondFactor(page, member.password);
   await page.goto('/products');
-  const search = page.getByRole('textbox', { name: 'Пошук' });
+  const search = page.getByRole('searchbox', { name: 'Пошук' });
   const russian = page.getByRole('button', { name: 'Русский' });
   await hydrated(russian);
   await search.fill('льон');
@@ -21,7 +21,7 @@ test('a staff member works in Russian, here and on their next device (#729)', as
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page).toHaveTitle(/Админ-панель/);
   // The page changed in place: what was typed is still there.
-  await expect(page.getByRole('textbox', { name: 'Поиск' })).toHaveValue('льон');
+  await expect(page.getByRole('searchbox', { name: 'Поиск' })).toHaveValue('льон');
   for (const path of ['/', '/orders', '/products', '/reports', '/settings', '/pages/home']) {
     await page.goto(path);
     await expect(page.getByRole('button', { name: 'Українська', exact: true })).toBeVisible();
