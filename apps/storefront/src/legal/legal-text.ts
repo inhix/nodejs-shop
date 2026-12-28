@@ -1,8 +1,16 @@
+import { PAGE_PLACEHOLDERS } from '@shop/contracts';
+import type { PagePlaceholder, TextPage } from '@shop/contracts';
 import { Marked } from 'marked';
 
 /** The legal and info pages (#340): their paths and the Markdown file each one reads. */
-export const LEGAL_PAGES = ['offer', 'privacy', 'delivery-payment', 'returns', 'contacts'] as const;
-export type LegalPage = (typeof LEGAL_PAGES)[number];
+export const LEGAL_PAGES = [
+  'offer',
+  'privacy',
+  'delivery-payment',
+  'returns',
+  'contacts',
+] as const satisfies readonly TextPage[];
+export type LegalPage = TextPage;
 
 /** The seller's details a text may name with `{{sellerName}}` and the like. */
 export interface SellerDetails {
@@ -14,6 +22,12 @@ export interface SellerDetails {
   readonly sellerHours?: string;
   /** The shop's public address, `STOREFRONT_URL`. */
   readonly shopUrl: string;
+}
+
+/** A text that starts with its title, `# …`, in the two parts the admin edits (#734). */
+export function titleAndText(source: string): { title: string; text: string } {
+  const [first = '', ...rest] = source.trim().split('\n');
+  return { title: first.replace(/^# +/, ''), text: rest.join('\n').trim() };
 }
 
 /** A part of a text that is only true while visits are counted (#676): between two lines of their own. */
@@ -41,15 +55,7 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
-const FIELDS: ReadonlySet<string> = new Set<keyof SellerDetails>([
-  'sellerName',
-  'sellerTaxId',
-  'sellerAddress',
-  'sellerPhone',
-  'sellerEmail',
-  'sellerHours',
-  'shopUrl',
-]);
+const FIELDS: ReadonlySet<string> = new Set<PagePlaceholder>(PAGE_PLACEHOLDERS);
 
 /** The `{{name}}` placeholders a text uses that are not seller details (a typo in a text). */
 export function unknownPlaceholders(source: string): string[] {

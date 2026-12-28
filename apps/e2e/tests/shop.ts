@@ -101,19 +101,19 @@ export function create(path: string, body: unknown): Promise<{ id: string }> {
   return asStaff('POST', path, body);
 }
 
-/** A change staff would make in the admin, through the API. */
+/** What staff would read or change in the admin, through the API. */
 export async function asStaff<T = { id: string }>(
-  method: 'POST' | 'PATCH' | 'PUT',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT',
   path: string,
-  body: unknown,
+  body?: unknown,
 ): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     method,
     headers: {
       authorization: `Bearer ${stack().adminToken}`,
-      'content-type': 'application/json',
+      ...(body !== undefined && { 'content-type': 'application/json' }),
     },
-    body: JSON.stringify(body),
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new Error(`${method} ${path}: ${String(response.status)}`);
   return (await response.json()) as T;

@@ -172,7 +172,9 @@ imports Tailwind and then `@shop/ui/styles.css`. Format money with `formatMoney`
 - `/offer`, `/privacy`, `/delivery-payment`, `/returns`, `/contacts` (and `/en/...`, #340): the
   information and legal pages, from Markdown in `content/legal/{uk,en,ru}/` rendered with `marked`
   per request (`src/legal/`). `{{sellerName}}` and the other placeholders are filled in, escaped,
-  from the `SELLER_*` settings (optional locally, required once `STOREFRONT_INDEXABLE=true`);
+  from the `SELLER_*` settings (optional locally, required once `STOREFRONT_INDEXABLE=true`).
+  A page an administrator saved comes from the API instead, and so do the front page's texts and the
+  shop's phone, email and hours (ADR 0053); the API reads the first texts at `/api/start-texts`;
   a missing one shows "[буде додано]". The Ukrainian texts are binding; the others say so. The
   texts are **drafts** to be reviewed by the owner or a lawyer before launch (#184); the real shop's own ones come
   from its server (`docs/runbooks/shop-files.md`). The

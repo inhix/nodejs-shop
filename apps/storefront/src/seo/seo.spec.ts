@@ -144,6 +144,15 @@ describe('sitemapEntries', () => {
     expect(entries.at(-1)?.alternates?.languages).not.toHaveProperty('en');
   });
 
+  it('leaves out a language an edited page has no text in (#734)', () => {
+    const pages = new Map<string, Locale[]>([['/offer', ['uk']]]);
+    const entries = sitemapEntries(ORIGIN, [], [], ['uk', 'en'], pages);
+    const addresses = entries.map(({ url }) => url.slice(ORIGIN.length));
+    expect(addresses).toContain('/offer');
+    expect(addresses).not.toContain('/en/offer');
+    expect(addresses).toContain('/en/privacy');
+  });
+
   it('leaves out a language a product or a category has no name in (#729)', () => {
     const entries = sitemapEntries(
       ORIGIN,

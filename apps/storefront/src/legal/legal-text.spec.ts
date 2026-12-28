@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { LOCALES } from '@shop/contracts';
+import { LOCALES, saveTextPageRequestSchema } from '@shop/contracts';
 import { describe, expect, it } from 'vitest';
 
 import en from '../../messages/en.json';
@@ -12,10 +12,29 @@ import {
   LEGAL_PAGES,
   legalTextProblem,
   renderLegalText,
+  titleAndText,
   unknownPlaceholders,
 } from './legal-text';
 
 const SHOP = 'https://shop.example.com';
+
+describe('titleAndText (#734)', () => {
+  it('takes the title off the text', () => {
+    expect(titleAndText('# Оферта\n\nПерший.\n\n## Далі\n')).toEqual({
+      title: 'Оферта',
+      text: 'Перший.\n\n## Далі',
+    });
+  });
+
+  it.each(LEGAL_PAGES)('gives a %s the admin can save, in every language', (page) => {
+    for (const locale of LOCALES) {
+      const path = join(import.meta.dirname, '../../content/legal', locale, `${page}.md`);
+      const text = titleAndText(forAnalytics(readFileSync(path, 'utf8'), true));
+      const request = { version: 1, texts: { uk: text } };
+      expect(saveTextPageRequestSchema.safeParse(request).error).toBeUndefined();
+    }
+  });
+});
 
 describe('renderLegalText', () => {
   it('renders the Markdown and fills in the seller, escaped', () => {

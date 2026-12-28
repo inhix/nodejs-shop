@@ -14,6 +14,10 @@ shop-files/
     en/, ru/        the same five
 ```
 
+An administrator can also edit the legal texts, and the shop's phone, email and opening hours, in the admin
+(ADR 0053). A page saved there counts instead of its file, so a file changed later does not show. The name,
+tax number and address in `SELLER_*` always count.
+
 Each picture is optional. Without `legal/` the general texts of this repository are
 shown. With it, all five files are needed in `uk/` and in every other folder that is there; a language
 without a folder shows your Ukrainian texts. A `README.md` for your own notes may stand anywhere.
@@ -32,7 +36,8 @@ without a folder shows your Ukrainian texts. A `README.md` for your own notes ma
 6. The privacy policy must name everybody who receives customers' data
    (`docs/security-data-and-keys.md`).
 
-The page's name in the footer and in the browser tab does not change with the file's title.
+The page's name in the footer and in the browser tab does not change with the file's title. A page saved in
+the admin gives the browser tab its own title.
 
 ## Giving the folder to the storefront
 

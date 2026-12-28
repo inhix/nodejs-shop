@@ -647,6 +647,7 @@
       "contacts": "Contacts"
     },
     "missing": "[to be added]",
+    "unavailable": "This page cannot be shown right now. Try again in a minute.",
     "ukrainianPrevails": "This is a translation for your convenience. The Ukrainian version of this page is the binding one and prevails.",
     "footerLabel": "Information for buyers"
   },

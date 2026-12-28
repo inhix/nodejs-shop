@@ -10,6 +10,7 @@ import { CategoryIndex } from '../../home/category-index';
 import { homeCategories } from '../../home/home-categories';
 import { HERO_NEWEST, HOME_GRID, homeFabrics } from '../../home/home-fabrics';
 import { HomeHero } from '../../home/home-hero';
+import { homePage } from '../../home/home-text';
 import { PrintSoon } from '../../home/print-soon';
 import { Link } from '../../i18n/navigation';
 import { sellerDetails } from '../../legal/seller';
@@ -22,7 +23,7 @@ import { JsonLd } from '../../seo/json-ld';
 import { publicPageMetadata } from '../../seo/site-metadata';
 import { organizationData, websiteData } from '../../seo/structured-data';
 import { shopPictures } from '../../shop-files/shop-files';
-import { shopDescription, shopName } from '../../site/shop-name';
+import { shopName } from '../../site/shop-name';
 import { siteLocale } from '../../i18n/site-locale';
 
 // Rendered per request from the API's cached answers (5 minutes): the build has no API.
@@ -30,7 +31,11 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: PageProps<'/[locale]'>): Promise<Metadata> {
   const locale: Locale = siteLocale((await params).locale);
-  return { description: await shopDescription(locale), ...(await publicPageMetadata('/', locale)) };
+  const { text, languages } = await homePage(locale);
+  return {
+    description: text.description,
+    ...(await publicPageMetadata('/', locale, languages && { languages })),
+  };
 }
 
 /**
@@ -44,26 +49,30 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
   const name = await shopName(locale);
   const { STOREFRONT_URL: shopUrl } = getConfig();
   const { logo } = shopPictures();
-  const [categories, newest, popular, contactLinks] = await Promise.all([
-    getPublicCategories(locale),
-    getNewestProducts(locale, HERO_NEWEST + HOME_GRID),
-    getPopularFabrics(locale),
-    getContactLinks(),
-  ]);
+  const [categories, newest, popular, contactLinks, { text, printing }, seller] = await Promise.all(
+    [
+      getPublicCategories(locale),
+      getNewestProducts(locale, HERO_NEWEST + HOME_GRID),
+      getPopularFabrics(locale),
+      getContactLinks(),
+      homePage(locale),
+      sellerDetails(locale),
+    ],
+  );
   const listed = categories.ok ? homeCategories(categories.data) : [];
   const { hero, grid } = homeFabrics(newest.ok ? newest.data.items : [], popular);
   return (
     <div className="flex flex-col gap-14 max-md:gap-10">
       <JsonLd
         data={organizationData(
-          sellerDetails(),
+          seller,
           name,
           logo && `${shopUrl}${logo.path}`,
           contactLinks.filter((link) => !isMessenger(link)).map(({ url }) => url),
         )}
       />
       <JsonLd data={websiteData(name, shopUrl)} />
-      <HomeHero newest={hero} />
+      <HomeHero newest={hero} text={text} printing={printing} />
       {listed.length > 0 && (
         <section aria-labelledby="home-categories" className="flex flex-col gap-4">
           <h2 id="home-categories" className="text-[1.75rem] font-semibold max-md:text-[1.375rem]">
@@ -92,7 +101,7 @@ export default async function HomePage({ params }: PageProps<'/[locale]'>) {
           </ul>
         </section>
       )}
-      <PrintSoon />
+      {printing && <PrintSoon text={text.print} />}
     </div>
   );
 }
